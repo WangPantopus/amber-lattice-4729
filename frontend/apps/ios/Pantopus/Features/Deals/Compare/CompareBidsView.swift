@@ -322,21 +322,6 @@ struct CompareBidsFollower: ViewModifier {
     }
 }
 
-/// What came of a tap, above the buttons.
-struct CompareBidsToast: View {
-    let model: CompareBidsModel
-
-    var body: some View {
-        if let message = model.toast {
-            ToastView(message: message)
-                .padding(.bottom, Spacing.s3)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .dismissToast(after: message) { model.toast = nil }
-                .accessibilityIdentifier("compareBids.toast")
-        }
-    }
-}
-
 extension GigCompareResponse {
     /// The instructions this task has; ones that are over are given anew.
     var liveDeal: Deal? {
@@ -495,24 +480,5 @@ private struct CompareBidCard: View {
         .compactMap { $0?.trimmingCharacters(in: CharacterSet(charactersIn: ". ")) }
         .filter { !$0.isEmpty }
         .joined(separator: ". ")
-    }
-}
-
-/// The photo the person shows, else their initials.
-struct BidderFace: View {
-    let person: GigCompareBid.Person
-    let size: CGFloat
-
-    var body: some View {
-        Circle()
-            .fill(Theme.Color.primary100)
-            .frame(width: size, height: size)
-            .overlay {
-                Text(person.initials ?? GigDetailViewModel.initialsFromName(person.name))
-                    .font(.system(size: size * 0.36, weight: .bold))
-                    .foregroundStyle(Theme.Color.primaryInkStrong)
-            }
-            .overlay { AvatarPhoto(url: person.photoUrl.flatMap(URL.init(string:))) }
-            .accessibilityHidden(true)
     }
 }

@@ -255,6 +255,11 @@ private struct BidFormPage: View {
         }
     }
 
+    /// The one thing a review can't do without.
+    private var firstStep: String? {
+        model.totalCents == nil ? "Enter your total first." : nil
+    }
+
     private var buttons: some View {
         DealBottomBar(
             primary: DealAct(
@@ -267,7 +272,8 @@ private struct BidFormPage: View {
                 Task { await model.review() }
             },
             quiet: DealAct(title: "Save draft", identifier: "bidForm.saveDraft", run: onSaveDraft),
-            why: NetworkMonitor.shared.isOnline ? model.stillNeeds : DealWords.offline
+            why: NetworkMonitor.shared.isOnline ? model.stillNeeds ?? firstStep : DealWords.offline,
+            isNextStep: NetworkMonitor.shared.isOnline && model.stillNeeds == nil
         )
     }
 }

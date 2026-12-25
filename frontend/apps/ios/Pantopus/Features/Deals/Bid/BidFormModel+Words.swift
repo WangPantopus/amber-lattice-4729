@@ -93,12 +93,18 @@ extension BidFormModel {
     var coverage: Coverage? {
         guard !rows.isEmpty else { return nil }
         let left = rows.filter { answers[$0.key] == .excluded }.count
-        let unsure = rows.filter { answers[$0.key] == nil || answers[$0.key] == .unsure }.count
+        let open = rows.filter { answers[$0.key] == nil }.count
+        let unsure = rows.filter { answers[$0.key] == .unsure }.count
         if left > 0 {
             let title = left == 1 ? "One requirement isn\u{2019}t covered"
                 : "\(DealWords.capital(DealWords.number(left))) requirements aren\u{2019}t covered"
             let line = "The poster asked for \(left == 1 ? "it" : "them"). You can still send the \(noun)."
             return Coverage(title: title, line: line, tone: .warning)
+        }
+        if open > 0 {
+            let title = open == 1 ? "One thing isn\u{2019}t answered yet"
+                : "\(DealWords.capital(DealWords.number(open))) things aren\u{2019}t answered yet"
+            return Coverage(title: title, line: "The poster will see \u{201C}not said\u{201D}.", tone: .warning)
         }
         if unsure > 0 {
             let title = "You\u{2019}re unsure about \(DealWords.number(unsure))"

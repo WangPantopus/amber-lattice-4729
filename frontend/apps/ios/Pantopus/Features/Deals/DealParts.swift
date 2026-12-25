@@ -14,7 +14,7 @@ struct DealHeading: View {
     let text: String
 
     var body: some View {
-        Text(text)
+        Text(text.dotsStay)
             .scaledFont(22, weight: .bold)
             .foregroundStyle(Theme.Color.appText)
             .fixedSize(horizontal: false, vertical: true)
@@ -367,6 +367,8 @@ struct DealBottomBar: View {
     var quiet: DealAct?
     /// Why the filled one is gray.
     var why: String?
+    /// The reason is only the next step, nothing that went wrong.
+    var isNextStep = false
 
     var body: some View {
         VStack(spacing: Spacing.s1) {
@@ -374,7 +376,7 @@ struct DealBottomBar: View {
             if let why {
                 Text(why)
                     .scaledFont(14, weight: .medium)
-                    .foregroundStyle(Theme.Color.warning)
+                    .foregroundStyle(isNextStep ? Theme.Color.appTextSecondary : Theme.Color.warning)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity)

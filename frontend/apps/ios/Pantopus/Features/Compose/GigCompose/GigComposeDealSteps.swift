@@ -252,6 +252,13 @@ struct GigWindowEndPicker: View {
                 .tint(Theme.Color.primary600)
                 .accessibilityIdentifier("composeGig_windowEnd")
             }
+        } else {
+            // The date above is only a suggestion until it is touched, and "Continue" waits for it.
+            Text("Choose a day and a time.")
+                .scaledFont(13)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("composeGig_scheduledStart_hint")
         }
     }
 
