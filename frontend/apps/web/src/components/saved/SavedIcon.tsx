@@ -1,5 +1,5 @@
 import {
-  Bookmark, CalendarDays, ClipboardList, Leaf, MapPin, Newspaper, Search, ShoppingBag, Store, TicketPercent, type LucideIcon,
+  Bookmark, CalendarDays, ClipboardList, Leaf, MapPin, Newspaper, Package, Search, ShoppingBag, Store, TicketPercent, type LucideIcon,
 } from 'lucide-react';
 import type { SavedCategoryKey } from './saved';
 
@@ -8,6 +8,7 @@ const LOOKS: Record<SavedCategoryKey, { Icon: LucideIcon; tone: string }> = {
   plans: { Icon: CalendarDays, tone: 'bg-app-personal-bg text-app-personal' },
   tasks: { Icon: ClipboardList, tone: 'bg-app-home-bg text-app-home' },
   items: { Icon: ShoppingBag, tone: 'bg-app-home-bg text-app-home' },
+  products: { Icon: Package, tone: 'bg-app-business-bg text-app-business' },
   businesses: { Icon: Store, tone: 'bg-app-business-bg text-app-business' },
   offers: { Icon: TicketPercent, tone: 'bg-app-business-bg text-app-business' },
   places: { Icon: MapPin, tone: 'bg-app-surface-sunken text-app-secondary' },

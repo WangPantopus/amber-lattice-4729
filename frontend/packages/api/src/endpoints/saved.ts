@@ -4,9 +4,9 @@ import { get, post, put, del } from '../client';
 // Everything a person saved, whatever it is (backend/routes/saved.js). Only ever their own.
 
 export type SavedKind =
-  | 'post' | 'plan' | 'task' | 'item' | 'business' | 'offer' | 'place' | 'steps' | 'card' | 'task_search' | 'item_search';
+  | 'post' | 'plan' | 'task' | 'item' | 'product' | 'business' | 'offer' | 'place' | 'steps' | 'card' | 'task_search' | 'item_search';
 export type SavedCategoryKey =
-  | 'posts' | 'plans' | 'tasks' | 'items' | 'businesses' | 'offers' | 'places' | 'guide' | 'searches';
+  | 'posts' | 'plans' | 'tasks' | 'items' | 'products' | 'businesses' | 'offers' | 'places' | 'guide' | 'searches';
 
 export interface SavedCategory {
   key: SavedCategoryKey;
@@ -63,4 +63,14 @@ export async function undo(token: string): Promise<{ restored: boolean }> {
 
 export async function savePlan(planId: string): Promise<{ saved: boolean }> {
   return put(`/api/saved/plan/${encodeURIComponent(planId)}`);
+}
+
+/** Saves one product or service of a business. */
+export async function saveProduct(itemId: string): Promise<{ saved: boolean }> {
+  return put(`/api/saved/product/${encodeURIComponent(itemId)}`);
+}
+
+/** Which of a business's products and services the person saved, for its page. */
+export async function productsAt(businessId: string): Promise<{ ids: string[] }> {
+  return get('/api/saved/products', { business_id: businessId });
 }
