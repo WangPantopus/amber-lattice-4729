@@ -59,7 +59,11 @@ internal fun IncludesStep(
     val ui = state.includes ?: return
     HeadlineBlock("What must the job include?")
     SubcopyBlock(
-        if (ui.offers == null || ui.named.isNotEmpty()) "I ticked what your description names. Tap to change it." else "Tap what the job needs.",
+        if (ui.offers == null || ui.named.isNotEmpty()) {
+            "I ticked what your description names. Tap to change it."
+        } else {
+            "Tap what the job needs."
+        },
     )
     IncludesFields(ui, state.form.includes.orEmpty(), vm::setIncludes, onRetry = { vm.loadIncludes(again = true) })
 }
@@ -105,7 +109,13 @@ internal fun WindowEndRow(
         )
         if (end != null) CareTextAction("Any time is fine", { vm.setWindowEnd(null) }, Modifier.testTag("composeGig_windowEnd.clear"))
         if (tooEarly) DealProblem("It has to be after the start, ${hourWords(start)}.")
-        DealNote(if (end != null) "Helpers choose their own time in between." else "Give an end too, and helpers choose their own time in between.")
+        DealNote(
+            if (end != null) {
+                "Helpers choose their own time in between."
+            } else {
+                "Give an end too, and helpers choose their own time in between."
+            },
+        )
     }
     if (picking) {
         TimeOnlyPickerDialog(
@@ -149,7 +159,13 @@ private fun GigComposeUiState.asked(): List<MustRow> {
     return listed.ifEmpty { form.includes.orEmpty().filterValues { it == RequirementPickDto.BY_HELPER }.keys.map { MustRow(it, it) } }
 }
 
-private fun GigComposeFormState.untilShown(): String = untilForNewTask(scheduledStartISO.takeIf { scheduleType == GigComposeScheduleType.OneTime }, deadlineISO)
+private fun GigComposeFormState.untilShown(): String =
+    untilForNewTask(
+        scheduledStartISO.takeIf {
+            scheduleType == GigComposeScheduleType.OneTime
+        },
+        deadlineISO,
+    )
 
 /** "Let Pantopus handle it", under the ways to set the price; once it has instructions, what they are. */
 @Composable
@@ -177,7 +193,14 @@ internal fun ComposerHandleItSheet(
     state: GigComposeUiState,
     vm: GigComposeViewModel,
 ) = HandleItSheet(
-    ui = HandleItUi(terms = terms, asked = state.asked(), untilShown = state.form.untilShown(), posted = false, offers = state.form.way.asksPrice),
+    ui =
+        HandleItUi(
+            terms = terms,
+            asked = state.asked(),
+            untilShown = state.form.untilShown(),
+            posted = false,
+            offers = state.form.way.asksPrice,
+        ),
     onTerms = vm::changeHandleIt,
     onUse = vm::useHandleIt,
     onManual = vm::keepManual,
@@ -211,7 +234,11 @@ internal fun ReviewTaskStep(
                     {
                         DealRow(
                             "Included",
-                            if (included.isEmpty()) "Nothing in particular" else "${included.size} ${if (included.size == 1) "thing" else "things"}",
+                            when (included.size) {
+                                0 -> "Nothing in particular"
+                                1 -> "1 thing"
+                                else -> "${included.size} things"
+                            },
                             Modifier.testTag("gigReview.included"),
                             onClick = if (included.isEmpty()) null else ({ showsIncluded = !showsIncluded }),
                             does = if (showsIncluded) "Hide them" else "Show them",
@@ -241,7 +268,15 @@ private fun OnlyYouSeeThis(
     val form = state.form
     val terms = form.handleIt.takeIf { state.offersHandleIt && form.way != GigEngagementMode.InstantAccept }
     DealLabel("Only you see this")
-    if (terms != null) DealCard(DealWords.ASSIST, DealWords.assistLine(form.way.asksPrice), Modifier.testTag("gigReview.assist"), tone = DealTone.Info, onClick = vm::openHandleIt)
+    if (terms != null) {
+        DealCard(
+            DealWords.ASSIST,
+            DealWords.assistLine(form.way.asksPrice),
+            Modifier.testTag("gigReview.assist"),
+            tone = DealTone.Info,
+            onClick = vm::openHandleIt,
+        )
+    }
     val asked = state.asked()
     val rows: List<Pair<String, String>?> =
         if (terms == null) {
@@ -258,7 +293,9 @@ private fun OnlyYouSeeThis(
     val shown = (rows + address).filterNotNull()
     if (shown.isNotEmpty()) DealRowsCard(rows = shown.map { (label, value) -> { DealRow(label, value) } })
     if (form.way == GigEngagementMode.InstantAccept) {
-        form.holdCard?.let { DealRowsCard(rows = listOf({ DealRow("Held when someone accepts", "${form.priceValue?.let(::gigMoney)} on ${it.label}") })) }
+        form.holdCard?.let {
+            DealRowsCard(rows = listOf({ DealRow("Held when someone accepts", "${form.priceValue?.let(::gigMoney)} on ${it.label}") }))
+        }
     }
     DealNote("Nothing is posted until you tap Post task. Helpers see your area, never your address, until you pick one.")
 }

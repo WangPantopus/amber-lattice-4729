@@ -37,9 +37,9 @@ import app.pantopus.android.ui.screens.deals.work.FindWorkRoutes
 import app.pantopus.android.ui.screens.deals.work.FindWorkScreen
 import app.pantopus.android.ui.screens.deals.work.FindWorkViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
-import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import javax.inject.Inject
 
 /** The deal agent's pages (docs/product/deal-agent/02-pilot-contract.md, section 14), each with an address of its own. */
 object DealPages {

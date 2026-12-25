@@ -442,7 +442,15 @@ class ExploreMapViewModel
                             metaLead = priceLabel(gig.price) ?: "Open",
                             distanceLabel = distanceLabel(miles),
                             distanceMiles = miles,
-                            badge = if (bids > 0) ExploreBadge(offerCount(gig.priceStyle, bids, gig.category), ExploreBadgeTone.Bids) else null,
+                            badge =
+                                if (bids > 0) {
+                                    ExploreBadge(
+                                        offerCount(gig.priceStyle, bids, gig.category),
+                                        ExploreBadgeTone.Bids,
+                                    )
+                                } else {
+                                    null
+                                },
                             city = gig.approxLocation?.label,
                             sourceId = gig.id,
                             verified = false,

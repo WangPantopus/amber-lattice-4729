@@ -110,7 +110,12 @@ fun CompareBidsScreen(
                 DealFooter(
                     primary =
                         best?.let {
-                            DealAction(it.review.label, { viewModel.review(it) }, enabled = it.review.enabled && online, tag = "compare.review")
+                            DealAction(
+                                it.review.label,
+                                { viewModel.review(it) },
+                                enabled = it.review.enabled && online,
+                                tag = "compare.review",
+                            )
                         },
                     quiet = page?.profilesLabel?.let { DealAction(it, openProfiles, tag = "compare.profiles") },
                     why = best?.review?.why ?: DealWords.OFFLINE.takeIf { !online && best != null },
@@ -163,7 +168,12 @@ private fun HandleItCard(
     val open = routes.onHandleIt ?: return
     // After "over" the same sheet starts them again, as if for the first time.
     if (page.deal.runs) {
-        DealCard("Change instructions", "Your limit, what it must include and until when.", Modifier.testTag("compare.instructions"), onClick = open)
+        DealCard(
+            "Change instructions",
+            "Your limit, what it must include and until when.",
+            Modifier.testTag("compare.instructions"),
+            onClick = open,
+        )
     } else {
         DealCard(DealWords.HANDLE_IT, DealWords.HANDLE_IT_LINE, Modifier.testTag("compare.handleIt"), tone = DealTone.Info, onClick = open)
     }
@@ -295,7 +305,11 @@ private fun ProfilesSheet(
                     icon = null,
                     tone = CareTone.Sky,
                     title = bid.person.name,
-                    subtitle = listOfNotNull(bid.person.ratingShort, bid.person.badges.joinToString(" · ").ifEmpty { null }).joinToString("\n"),
+                    subtitle =
+                        listOfNotNull(
+                            bid.person.ratingShort,
+                            bid.person.badges.joinToString(" · ").ifEmpty { null },
+                        ).joinToString("\n"),
                     onClick =
                         bid.userId?.let { id ->
                             {

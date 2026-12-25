@@ -5,11 +5,11 @@ import app.pantopus.android.data.api.services.BusinessInboxApi
 import app.pantopus.android.data.api.services.CallsApi
 import app.pantopus.android.data.api.services.ChatApi
 import app.pantopus.android.data.api.services.ChatItemApi
+import app.pantopus.android.data.api.services.DealsApi
 import app.pantopus.android.data.api.services.GroupChatApi
 import app.pantopus.android.data.api.services.LinkPreviewApi
 import app.pantopus.android.data.api.services.NeighborMessagesApi
 import app.pantopus.android.data.api.services.PersonaDmApi
-import app.pantopus.android.data.api.services.DealsApi
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn

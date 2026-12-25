@@ -31,8 +31,6 @@ import app.pantopus.android.data.offers.OffersRepository
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.gigs.offerWord
 import dagger.hilt.android.lifecycle.HiltViewModel
-import javax.inject.Inject
-import kotlin.math.abs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +39,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import javax.inject.Inject
+import kotlin.math.abs
 
 data class BidFormUi(
     val gig: GigDto? = null,
@@ -66,8 +66,7 @@ data class BidFormUi(
     val problem: String? = null,
     /** They have to set up how they get paid first. */
     val payoutsFirst: Boolean = false,
-    /** Out, as the server said: the page closes. */
-    /** "Bid submitted.", once the server said so. */
+    /** "Bid submitted.", once the server said so: the page closes. */
     val sent: String? = null,
 ) {
     /** What the helper is asked for; what the poster has themself isn't. */
@@ -77,11 +76,19 @@ data class BidFormUi(
         offers.firstOrNull { it.key == row.key }?.excludedLine ?: "The poster sees that it’s not included."
 
     /** On a posted price a yes has that price. */
+
     /** What the task's page says once it is out, as after the older sheet. */
     val doneLine: String
         get() {
             val word = offerWord(gig?.priceStyle, category = gig?.category)
-            val done = if (mine != null) "updated" else if (word == "bid") "submitted" else "sent"
+            val done =
+                if (mine != null) {
+                    "updated"
+                } else if (word == "bid") {
+                    "submitted"
+                } else {
+                    "sent"
+                }
             return "${word.replaceFirstChar { it.uppercase() }} $done."
         }
 
@@ -91,7 +98,10 @@ data class BidFormUi(
     val tooLow: Boolean get() = purpose == BidPurpose.Suggest && form.amountValue?.let { it <= (gig?.price ?: 0.0) } == true
 
     val canReview: Boolean
-        get() = price != null && !tooLow && (purpose != BidPurpose.Suggest || form.note.isNotBlank()) && (form.startsAt == null) == (form.endsAt == null)
+        get() {
+            val saysWhy = purpose != BidPurpose.Suggest || form.note.isNotBlank()
+            return price != null && !tooLow && saysWhy && (form.startsAt == null) == (form.endsAt == null)
+        }
 }
 
 /**
@@ -150,7 +160,8 @@ class BidFormViewModel
             val list = gig.category?.let { (deals.requirements(it) as? NetworkResult.Success)?.data }
             val known = gig.requirements.orEmpty().map { it.key }.toSet()
             _ui.update { now ->
-                val typed = if (keep) now.form else BidForm.fromJson(saved[FORM]) ?: BidForm.fromJson(drafts.read(gigId)) ?: opening(mine, purpose)
+                val kept = if (keep) now.form else BidForm.fromJson(saved[FORM]) ?: BidForm.fromJson(drafts.read(gigId))
+                val typed = kept ?: opening(mine, purpose)
                 now.copy(
                     gig = gig,
                     purpose = purpose,
@@ -161,7 +172,15 @@ class BidFormViewModel
                         typed.copy(
                             answers = typed.answers.filterKeys { it in known },
                             // Another kind of work has other extras; one it doesn't have would refuse the whole bid.
-                            extras = if (list == null) typed.extras else typed.extras.filterKeys { key -> list.extras.any { it.key == key } },
+                            extras =
+                                if (list == null) {
+                                    typed.extras
+                                } else {
+                                    typed.extras.filterKeys {
+                                            key ->
+                                        list.extras.any { it.key == key }
+                                    }
+                                },
                         ),
                     loading = false,
                     failed = false,
@@ -191,7 +210,9 @@ class BidFormViewModel
             when {
                 gig.status?.lowercase() != "open" -> "This task isn’t open any more."
                 // The suggestion that is out already can be confirmed or changed; a second one can't be made.
-                saved.get<String>(PURPOSE_KEY) == BidPurpose.Suggest.wire && answer.priceSuggested == true && mine?.isSuggestedPrice != true ->
+                saved.get<String>(PURPOSE_KEY) == BidPurpose.Suggest.wire &&
+                    answer.priceSuggested == true &&
+                    mine?.isSuggestedPrice != true ->
                     "You’ve suggested another price already. That works once."
                 else -> null
             }
@@ -245,7 +266,11 @@ class BidFormViewModel
         }
 
         private val trip: BidTripDto?
-            get() = saved.get<ArrayList<Double>>(TRIP)?.let { (minutes, miles, cents, other) -> BidTripDto(minutes.toInt(), miles, cents.toInt(), other.toInt()) }
+            get() =
+                saved.get<ArrayList<Double>>(TRIP)?.let {
+                        (minutes, miles, cents, other) ->
+                    BidTripDto(minutes.toInt(), miles, cents.toInt(), other.toInt())
+                }
 
         /** "Use for this bid": the estimate again, with the helper's own numbers. */
         fun useTrip(trip: BidTripDto) {
@@ -277,11 +302,28 @@ class BidFormViewModel
                     saved[REVIEWING] = false
                     _ui.update { it.copy(previewing = false, reviewing = false, problem = error.message) }
                 }
-                else -> _ui.update { it.copy(previewing = false, previewFailed = it.preview == null, problem = error.message.takeIf { _ -> it.preview != null }) }
+                else ->
+                    _ui.update {
+                        it.copy(
+                            previewing = false,
+                            previewFailed = it.preview == null,
+                            problem =
+                                error.message.takeIf {
+                                        _ ->
+                                    it.preview != null
+                                },
+                        )
+                    }
             }
         }
 
-        private fun scopeOf(now: BidFormUi) = now.gig?.takeIf { it.requirements != null }?.let { now.form.scope(now.asked, it.scopeVersion) }
+        private fun scopeOf(now: BidFormUi) =
+            now.gig?.takeIf { it.requirements != null }?.let {
+                now.form.scope(
+                    now.asked,
+                    it.scopeVersion,
+                )
+            }
 
         /** Its list is another one now: read it again, keep the answers to what is still asked, and say so over them. */
         private suspend fun taskChanged() {

@@ -124,7 +124,8 @@ class CompareBidsViewModel
                     resumePayment(page)
                 }
                 is NetworkResult.Failure -> {
-                    val gone = result.error is NetworkError.Forbidden || result.error == NetworkError.NotFound || result.error.code == CONFLICT
+                    val error = result.error
+                    val gone = error is NetworkError.Forbidden || error == NetworkError.NotFound || error.code == CONFLICT
                     // Not theirs, off, or a task where the first to accept has it: the task's own page says what is so.
                     if (gone) switches.refresh()
                     _ui.update { it.copy(loading = false, failed = !gone, leave = gone) }

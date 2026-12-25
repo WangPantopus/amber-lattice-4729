@@ -265,7 +265,14 @@ private fun WindowEditor(
     DealRowsCard(
         rows =
             listOf(
-                { DealRow("From", window.from.time().format(CLOCK), Modifier.testTag("work.window.$index.from"), onClick = { onPick(FROM) }) },
+                {
+                    DealRow(
+                        "From",
+                        window.from.time().format(CLOCK),
+                        Modifier.testTag("work.window.$index.from"),
+                        onClick = { onPick(FROM) },
+                    )
+                },
                 { DealRow("To", window.to.time().format(CLOCK), Modifier.testTag("work.window.$index.to"), onClick = { onPick(TO) }) },
             ),
     )

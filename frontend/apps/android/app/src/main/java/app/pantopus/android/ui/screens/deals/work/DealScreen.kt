@@ -76,7 +76,13 @@ fun DealScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }
     LaunchedEffect(ui.closed) { if (ui.closed) routes.onBack() }
     val edit: () -> Unit = {
-        if (page != null) if (page.isHelper) routes.onEditSearch(page.id) else page.terms.gigId?.let(routes.onEditInstructions)
+        if (page != null) {
+            if (page.isHelper) {
+                routes.onEditSearch(page.id)
+            } else {
+                page.terms.gigId?.let(routes.onEditInstructions)
+            }
+        }
     }
     val press: (AICareControlDto) -> Unit = { control ->
         when {
@@ -134,7 +140,9 @@ private fun DealBar(
     val (first, second) = page.barControls()
     val action: (AICareControlDto, String) -> DealAction = { control, label ->
         val opens = control.kind == DealControls.OPEN
-        DealAction(label, { press(control) }, enabled = ui.working == null && (online || opens), busy = ui.working == control.kind, tag = "deal.${control.kind}")
+        DealAction(label, {
+            press(control)
+        }, enabled = ui.working == null && (online || opens), busy = ui.working == control.kind, tag = "deal.${control.kind}")
     }
     DealFooter(
         primary = first?.let { action(it, it.label) },
@@ -213,7 +221,14 @@ private fun Standing(page: DealPageResponse) {
     DealGroup {
         page.statusLine?.let { DealLabel(it.lowercase().replaceFirstChar { c -> c.uppercase() }, Modifier.testTag("deal.status")) }
         page.sentence?.let { DealHeading(it) }
-        page.line?.let { DealCard(it, null, Modifier.testTag("deal.line"), tone = if (page.state == DealPageResponse.ON) DealTone.Info else DealTone.Plain) }
+        page.line?.let {
+            DealCard(
+                it,
+                null,
+                Modifier.testTag("deal.line"),
+                tone = if (page.state == DealPageResponse.ON) DealTone.Info else DealTone.Plain,
+            )
+        }
     }
     val rows = page.summary.ifEmpty { page.rows }
     if (page.state != DealPageResponse.OVER) DealRows(rows, Modifier.testTag("deal.summary"))
@@ -298,13 +313,30 @@ private fun ReviewAgainSheet(
                 subtitle = shown?.title ?: "One moment…".takeIf { review.busy },
                 facts =
                     listOfNotNull(
-                        shown?.allowed?.takeIf { it.isNotEmpty() }?.let { DecisionFact(PantopusIcon.Check, "I can", it.joinToString(". ") + ".") },
-                        shown?.never?.takeIf { it.isNotEmpty() }?.let { DecisionFact(PantopusIcon.CircleSlash, "I never", it.joinToString(". ") + ".") },
+                        shown?.allowed?.takeIf { it.isNotEmpty() }?.let {
+                            DecisionFact(
+                                PantopusIcon.Check,
+                                "I can",
+                                it.joinToString(". ") + ".",
+                            )
+                        },
+                        shown?.never?.takeIf { it.isNotEmpty() }?.let {
+                            DecisionFact(
+                                PantopusIcon.CircleSlash,
+                                "I never",
+                                it.joinToString(". ") + ".",
+                            )
+                        },
                         shown?.othersSee?.let { DecisionFact(PantopusIcon.Eye, it) },
                     ),
                 warning = warning?.let { DecisionFact(PantopusIcon.AlertCircle, it) },
                 primary =
-                    DecisionButton("Start again", "start", busy = review.busy && shown != null, enabled = shown?.cardId != null && online && !review.busy),
+                    DecisionButton(
+                        "Start again",
+                        "start",
+                        busy = review.busy && shown != null,
+                        enabled = shown?.cardId != null && online && !review.busy,
+                    ),
                 quiet = listOf(DecisionButton("Change it first", "edit", enabled = !review.busy)),
                 ifNothing = shown?.endsLine,
             ),

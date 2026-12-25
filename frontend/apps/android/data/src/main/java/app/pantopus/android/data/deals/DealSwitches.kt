@@ -73,7 +73,8 @@ class DealSwitches
                         if (id == userId) return@collect
                         reading?.cancel()
                         userId = id
-                        said.value = if (id == null) Said() else Said(prefs.getBoolean(id + SCOPE, false), prefs.getBoolean(id + DEALS, false))
+                        said.value =
+                            if (id == null) Said() else Said(prefs.getBoolean(id + SCOPE, false), prefs.getBoolean(id + DEALS, false))
                         refresh()
                     }
                 }

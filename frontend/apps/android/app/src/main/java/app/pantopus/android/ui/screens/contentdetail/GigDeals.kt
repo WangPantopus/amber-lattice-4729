@@ -35,9 +35,9 @@ import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Spacing
+import kotlinx.coroutines.flow.StateFlow
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlinx.coroutines.flow.StateFlow
 
 /*
  * What the deal agent adds to a task's own page (docs/product/deal-agent/02-pilot-contract.md, sections 3.2, 4 and 8). All
@@ -104,7 +104,13 @@ internal fun ComparePanel(
             )
         }
         routes.onHandleIt?.let { open ->
-            DealCard(DealWords.HANDLE_IT, DealWords.HANDLE_IT_LINE, Modifier.testTag("gigDetail.handleIt"), tone = DealTone.Info, onClick = open)
+            DealCard(
+                DealWords.HANDLE_IT,
+                DealWords.HANDLE_IT_LINE,
+                Modifier.testTag("gigDetail.handleIt"),
+                tone = DealTone.Info,
+                onClick = open,
+            )
         }
     }
 }
@@ -151,7 +157,10 @@ internal fun CounterAsks(
     message: String?,
 ) {
     if (include.isEmpty() && message.isNullOrBlank()) return
-    Column(modifier = Modifier.fillMaxWidth().testTag("gigDetail.yourBid.counterAsks"), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("gigDetail.yourBid.counterAsks"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s1),
+    ) {
         if (include.isNotEmpty()) {
             Text(
                 "They also ask you to: ${include.joinToString(" · ")}",

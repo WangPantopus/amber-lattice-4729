@@ -16,8 +16,6 @@ import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.deals.DealsRepository
 import app.pantopus.android.data.gigs.GigDraftQueue
 import app.pantopus.android.data.gigs.GigQueuedDraft
-import app.pantopus.android.ui.screens.deals.DealSaved
-import app.pantopus.android.ui.screens.deals.DealSaver
 import app.pantopus.android.data.gigs.GigSavedSearchesRepository
 import app.pantopus.android.data.gigs.GigsRepository
 import app.pantopus.android.data.gigs.GigsV2Repository
@@ -27,6 +25,8 @@ import app.pantopus.android.data.realtime.SocketManager
 import app.pantopus.android.data.widget.WidgetSnapshotStore
 import app.pantopus.android.data.widget.WidgetTaskSnapshot
 import app.pantopus.android.ui.screens.compose.gig.GigComposeViewModel
+import app.pantopus.android.ui.screens.deals.DealSaved
+import app.pantopus.android.ui.screens.deals.DealSaver
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow

@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
+import app.pantopus.android.data.api.models.deals.DealTermsDto
+import app.pantopus.android.data.api.models.deals.RequirementPickDto
 import app.pantopus.android.data.api.models.geo.GeoResolveRequest
 import app.pantopus.android.data.api.models.geo.GeoSuggestion
 import app.pantopus.android.data.api.models.geo.NormalizedAddress
@@ -28,8 +30,6 @@ import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.GeoApi
 import app.pantopus.android.data.api.services.HomesApi
 import app.pantopus.android.data.businesses.BusinessesRepository
-import app.pantopus.android.data.api.models.deals.DealTermsDto
-import app.pantopus.android.data.api.models.deals.RequirementPickDto
 import app.pantopus.android.data.deals.DealRole
 import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.deals.DealsRepository
@@ -50,17 +50,17 @@ import app.pantopus.android.ui.screens.shared.wizard.WizardProgressLabel
 import app.pantopus.android.ui.screens.shared.wizard.WizardSecondaryCta
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.ZoneId
-import java.time.LocalTime
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.NonCancellable
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeParseException
 import java.util.UUID
 import javax.inject.Inject
@@ -269,7 +269,8 @@ open class GigComposeViewModel
                         if (state.includes == null) return@update state
                         val list = if (reply != null) IncludesUi(reply.items, reply.max) else IncludesUi(failed = true)
                         val known = reply?.items.orEmpty().map { it.key }.toSet()
-                        val picks = if (FIELD_INCLUDES in touchedFields) state.form.includes.orEmpty().filterKeys { it in known } else list.named
+                        val mine = state.form.includes.orEmpty().filterKeys { it in known }
+                        val picks = if (FIELD_INCLUDES in touchedFields) mine else list.named
                         state.copy(includes = list, form = if (reply == null) state.form else state.form.copy(includes = picks))
                     }
                     persist()
@@ -326,11 +327,18 @@ open class GigComposeViewModel
             val gigId = state.createdGigId ?: return
             val terms = state.form.handleIt ?: return
             val by = saver ?: return
-            if (!state.offersHandleIt || state.form.way == GigEngagementMode.InstantAccept || state.instructions == PostedInstructions.Saving) return
+            if (!state.offersHandleIt || state.form.way == GigEngagementMode.InstantAccept) return
+            if (state.instructions == PostedInstructions.Saving) return
             _state.update { it.copy(instructions = PostedInstructions.Saving) }
             viewModelScope.launch {
                 withContext(NonCancellable) {
-                    val asked = state.form.includes.orEmpty().filterValues { it == RequirementPickDto.BY_HELPER }.keys.map { MustRow(it, it) }
+                    val asked =
+                        state.form.includes.orEmpty().filterValues { it == RequirementPickDto.BY_HELPER }.keys.map {
+                            MustRow(
+                                it,
+                                it,
+                            )
+                        }
                     val saved = by.save(DealRole.Poster, terms.toDto(asked), gigId)
                     val deal = (saved as? DealSaved.Done)?.dealId
                     // Taken back while they were being saved: they go with their task.
@@ -1332,7 +1340,10 @@ open class GigComposeViewModel
         private fun enqueueDraft() {
             // With a limit in it, it is this account's alone.
             val whose = switches?.takeIf { it.scopeOn.value }?.account
-            val draft = queuedDraftOf(_state.value.form, id = queuedDraftId).let { if (whose == null) it else it.copy(form = it.form + (KEY_ACCOUNT to whose)) }
+            val draft =
+                queuedDraftOf(_state.value.form, id = queuedDraftId).let {
+                    if (whose == null) it else it.copy(form = it.form + (KEY_ACCOUNT to whose))
+                }
             queuedDraftId = draft.id
             draftQueue.enqueue(draft)
         }
@@ -1442,7 +1453,11 @@ open class GigComposeViewModel
                 form.currentStep == GigComposeStep.Describe && form.composeMode == ComposeMode.Magic ->
                     // Ghost link beside the primary CTA → manual picker.
                     WizardSecondaryCta(label = "Pick category", testTag = "gigCompose.cta.pickCategory")
-                form.currentStep == GigComposeStep.Includes -> WizardSecondaryCta(label = "Skip this", testTag = "gigCompose.cta.skipIncludes")
+                form.currentStep == GigComposeStep.Includes ->
+                    WizardSecondaryCta(
+                        label = "Skip this",
+                        testTag = "gigCompose.cta.skipIncludes",
+                    )
                 form.currentStep in SAVES_A_DRAFT && state.includes != null ->
                     WizardSecondaryCta(label = "Save draft", testTag = "gigCompose.cta.saveDraft")
                 else -> null

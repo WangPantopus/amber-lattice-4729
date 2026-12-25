@@ -19,9 +19,9 @@ import app.pantopus.android.data.orders.StorefrontOrdersRepository
 import app.pantopus.android.data.store.Stored
 import app.pantopus.android.data.tables.TableRequestsRepository
 import app.pantopus.android.data.takencare.TakenCareFeature
-import app.pantopus.android.ui.screens.deals.work.DealControls
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.ToastMessage
+import app.pantopus.android.ui.screens.deals.work.DealControls
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable

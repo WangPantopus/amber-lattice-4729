@@ -34,10 +34,10 @@ import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.auth.OAuthSessionStore
 import app.pantopus.android.data.auth.TokenStorage
 import app.pantopus.android.data.away.HomeWhileAwayFeature
-import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.businessdiscovery.BusinessMapFeature
 import app.pantopus.android.data.chats.ActiveChatThread
 import app.pantopus.android.data.chats.ChatOutbox
+import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.guidance.GuidanceRepository
 import app.pantopus.android.data.homerecord.HomeRecordFixtures
 import app.pantopus.android.data.moments.MomentsDot

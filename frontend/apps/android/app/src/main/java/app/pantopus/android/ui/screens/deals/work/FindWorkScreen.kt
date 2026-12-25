@@ -61,8 +61,21 @@ fun FindWorkScreen(
         footer = {
             if (!ui.loading && !ui.failed) {
                 DealFooter(
-                    primary = DealAction("Find matching jobs", viewModel::find, enabled = online && !ui.busy, busy = ui.busy, tag = "findWork.find"),
-                    quiet = DealAction("Edit availability", { availability = true }, enabled = !ui.busy, tag = "findWork.editAvailability"),
+                    primary =
+                        DealAction(
+                            "Find matching jobs",
+                            viewModel::find,
+                            enabled = online && !ui.busy,
+                            busy = ui.busy,
+                            tag = "findWork.find",
+                        ),
+                    quiet =
+                        DealAction(
+                            "Edit availability",
+                            { availability = true },
+                            enabled = !ui.busy,
+                            tag = "findWork.editAvailability",
+                        ),
                     why = DealWords.OFFLINE.takeIf { !online },
                 )
             }
@@ -117,7 +130,16 @@ private fun FindWorkForm(
         )
     }
     val noHome = ui.problem("radius_miles")?.takeIf { "home" in it }
-    if (noHome != null) DealCard(noHome, null, Modifier.testTag("findWork.addHome"), tone = DealTone.Warn, onClick = routes.onAddHome, live = true)
+    if (noHome != null) {
+        DealCard(
+            noHome,
+            null,
+            Modifier.testTag("findWork.addHome"),
+            tone = DealTone.Warn,
+            onClick = routes.onAddHome,
+            live = true,
+        )
+    }
     DealGroup {
         DealHeading("Which jobs fit?")
         DealRowsCard(
@@ -209,7 +231,7 @@ private fun FindWorkForm(
         DealCard("Use my estimates", "Start with twice the straight-line distance. I can edit the trip before I bid.", tone = DealTone.Info)
         val until = gigInstant(ui.until)?.atZone(ZoneId.systemDefault())?.format(UNTIL)
         DealNote(
-            if (until != null) "I’ll find matches until $until. You choose which bids to send." else "I’ll find matches. You choose which bids to send.",
+            "I’ll find matches${until?.let { " until $it" }.orEmpty()}. You choose which bids to send.",
             Modifier.testTag("findWork.until"),
         )
     }

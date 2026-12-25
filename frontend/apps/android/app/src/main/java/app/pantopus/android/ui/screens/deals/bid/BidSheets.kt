@@ -82,7 +82,10 @@ internal fun RequirementSheet(
                 title = requirement.label,
                 subtitle = "The poster asked for this.",
                 primary = DecisionButton("Save", SAVE, enabled = answer != null),
-                quiet = listOf(DecisionButton("Clear my answer", CLEAR, enabled = ui.form.answer(requirement.key) != null || answer != null)),
+                quiet =
+                    listOf(
+                        DecisionButton("Clear my answer", CLEAR, enabled = ui.form.answer(requirement.key) != null || answer != null),
+                    ),
             ),
         onButton = { if (it.key == SAVE) onSave(answer) else onSave(null) },
         onClose = onClose,
@@ -114,7 +117,13 @@ internal fun RequirementSheet(
                     DealRowsCard(
                         rows =
                             ui.extras.map { offer ->
-                                { DealRow(offer.label, extrasWords(listOf(offer), ui.form).substringAfterLast(", "), onClick = { onExtras(answer) }) }
+                                {
+                                    DealRow(
+                                        offer.label,
+                                        extrasWords(listOf(offer), ui.form).substringAfterLast(", "),
+                                        onClick = { onExtras(answer) },
+                                    )
+                                }
                             },
                     )
                     DealNote(EXTRAS_ARE_IN)
@@ -234,7 +243,15 @@ private fun StepButton(
             .border(1.dp, PantopusColors.appBorderStrong, CircleShape)
             .testTag(tag),
     contentAlignment = Alignment.Center,
-) { PantopusIconImage(icon, says, size = 17.dp, strokeWidth = 2.4f, tint = if (enabled) PantopusColors.appText else PantopusColors.appTextMuted) }
+) {
+    PantopusIconImage(
+        icon,
+        says,
+        size = 17.dp,
+        strokeWidth = 2.4f,
+        tint = if (enabled) PantopusColors.appText else PantopusColors.appTextMuted,
+    )
+}
 
 /** Which of a time's three parts is being picked. */
 private enum class TimePart { Day, From, To }
@@ -250,7 +267,8 @@ internal fun YourTimeSheet(
     val zone = gig.zone
     val opens = (gig.timeWindowStart ?: gig.scheduledStart).zoned(zone)
     val closes = gig.timeWindowEnd.zoned(zone)
-    val first = form.startsAt.zoned(zone) ?: opens ?: ZonedDateTime.now(zone).plusDays(1).withHour(9).withMinute(0).withSecond(0).withNano(0)
+    val tomorrow = ZonedDateTime.now(zone).plusDays(1).withHour(9).withMinute(0).withSecond(0).withNano(0)
+    val first = form.startsAt.zoned(zone) ?: opens ?: tomorrow
     val minutes = ((gig.estimatedDuration ?: 1.0) * 60).toLong().coerceAtLeast(15)
     var day by rememberSaveable { mutableStateOf(first.toLocalDate()) }
     var from by rememberSaveable { mutableStateOf(first.toLocalTime()) }
@@ -278,8 +296,22 @@ internal fun YourTimeSheet(
                 DealRowsCard(
                     rows =
                         listOfNotNull(
-                            { DealRow("Day", start.format(DAY), Modifier.testTag("bid.time.day"), onClick = if (oneDay) null else ({ picking = TimePart.Day })) },
-                            { DealRow("From", start.format(CLOCK), Modifier.testTag("bid.time.from"), onClick = { picking = TimePart.From }) },
+                            {
+                                DealRow(
+                                    "Day",
+                                    start.format(DAY),
+                                    Modifier.testTag("bid.time.day"),
+                                    onClick = if (oneDay) null else ({ picking = TimePart.Day }),
+                                )
+                            },
+                            {
+                                DealRow(
+                                    "From",
+                                    start.format(CLOCK),
+                                    Modifier.testTag("bid.time.from"),
+                                    onClick = { picking = TimePart.From },
+                                )
+                            },
                             { DealRow("To", end.format(CLOCK), Modifier.testTag("bid.time.to"), onClick = { picking = TimePart.To }) },
                         ),
                 )
@@ -356,7 +388,8 @@ internal fun TripSheet(
             centsPerMile = dollarsToCents(perMile) ?: 0,
             otherMinutes = other.toIntOrNull() ?: 0,
         )
-    val fits = typed.minutes <= DAY_MINUTES && typed.otherMinutes <= DAY_MINUTES && typed.miles <= MOST_MILES && typed.centsPerMile <= MOST_PER_MILE
+    val inADay = typed.minutes <= DAY_MINUTES && typed.otherMinutes <= DAY_MINUTES
+    val fits = inADay && typed.miles <= MOST_MILES && typed.centsPerMile <= MOST_PER_MILE
     DecisionSheet(
         ui =
             DecisionUi(
@@ -375,7 +408,16 @@ internal fun TripSheet(
                 DealRowsCard(
                     rows =
                         listOf(
-                            { DealNumberRow("Round-trip time", minutes, { minutes = it.digits(4) }, after = "min", placeholder = "0", tag = "trip.minutes") },
+                            {
+                                DealNumberRow(
+                                    "Round-trip time",
+                                    minutes,
+                                    { minutes = it.digits(4) },
+                                    after = "min",
+                                    placeholder = "0",
+                                    tag = "trip.minutes",
+                                )
+                            },
                             {
                                 DealNumberRow(
                                     "Miles there and back",
@@ -388,9 +430,20 @@ internal fun TripSheet(
                                 )
                             },
                             {
-                                DealNumberRow("Cost per mile", perMile, { perMile = cleanDollars(it) }, before = "$", placeholder = "$0", decimal = true, tag = "trip.perMile")
+                                DealNumberRow("Cost per mile", perMile, {
+                                    perMile = cleanDollars(it)
+                                }, before = "$", placeholder = "$0", decimal = true, tag = "trip.perMile")
                             },
-                            { DealNumberRow("Setup and disposal time", other, { other = it.digits(4) }, after = "min", placeholder = "0", tag = "trip.other") },
+                            {
+                                DealNumberRow(
+                                    "Setup and disposal time",
+                                    other,
+                                    { other = it.digits(4) },
+                                    after = "min",
+                                    placeholder = "0",
+                                    tag = "trip.other",
+                                )
+                            },
                         ),
                 )
                 if (!fits) DealProblem("Check these numbers: a day at most, 500 miles and $10 a mile.", Modifier.padding(top = 8.dp))

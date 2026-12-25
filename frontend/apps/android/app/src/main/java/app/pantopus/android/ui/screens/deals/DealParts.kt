@@ -288,7 +288,15 @@ fun DealRow(
         )
     }
     val said: @Composable (Modifier, TextAlign) -> Unit = { place, align ->
-        Text(value, fontSize = if (strong) 17.sp else 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = color, textAlign = align, modifier = place)
+        Text(
+            value,
+            fontSize = if (strong) 17.sp else 16.sp,
+            lineHeight = 22.sp,
+            fontWeight = FontWeight.Bold,
+            color = color,
+            textAlign = align,
+            modifier = place,
+        )
     }
     val arrow: @Composable () -> Unit = {
         if (onClick != null) PantopusIconImage(PantopusIcon.ChevronRight, null, size = 18.dp, tint = PantopusColors.appTextMuted)

@@ -28,8 +28,8 @@ import app.pantopus.android.ui.screens.autopilot.DecisionUi
 import app.pantopus.android.ui.screens.deals.DealSaved
 import app.pantopus.android.ui.screens.deals.DealSaver
 import app.pantopus.android.ui.screens.deals.DealWords
-import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.screens.deals.bid.zone
+import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -92,7 +92,14 @@ class HandleItViewModel
                 }
                 ruleId = running?.id
                 revision = running?.revision
-                val short = gig.category?.let { (deals.requirements(it) as? NetworkResult.Success)?.data?.items }.orEmpty().associateBy { it.key }
+                val short =
+                    gig.category?.let {
+                        (
+                            deals.requirements(
+                                it,
+                            ) as? NetworkResult.Success
+                        )?.data?.items
+                    }.orEmpty().associateBy { it.key }
                 val asked =
                     gig.requirements.orEmpty().filter { it.isForHelper }.map { row ->
                         MustRow(row.key, row.label, short[row.key]?.short, short[row.key]?.core == true)
@@ -151,7 +158,12 @@ class HandleItViewModel
             }
         }
 
-        private fun still(edit: (HandleItUi) -> HandleItUi) = _ui.update { ui -> ui.copy(sheet = ui.sheet?.let { edit(it.copy(busy = false)) }) }
+        private fun still(edit: (HandleItUi) -> HandleItUi) =
+            _ui.update { ui ->
+                ui.copy(
+                    sheet = ui.sheet?.let { edit(it.copy(busy = false)) },
+                )
+            }
 
         companion object {
             const val GIG_KEY = "gigId"

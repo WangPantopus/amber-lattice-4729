@@ -131,7 +131,10 @@ internal fun PauseEverythingSheet(
         picture = {
             if (shown != null) {
                 DealGroup(Modifier.testTag("takenCare.pauseCards")) {
-                    shown.cards.forEach { card -> DealCard(card.title, card.line, tone = if (card.tone == "warn") DealTone.Warn else DealTone.Plain) }
+                    shown.cards.forEach {
+                            card ->
+                        DealCard(card.title, card.line, tone = if (card.tone == "warn") DealTone.Warn else DealTone.Plain)
+                    }
                     shown.note?.let { DealNote(it) }
                 }
             } else if (ui.loading) {

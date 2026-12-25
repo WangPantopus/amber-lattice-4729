@@ -183,7 +183,13 @@ fun HandleItSheet(
         takesKeyboard = true,
         picture = {
             DealGroup {
-                DealChoice(DealWords.ASSIST, DealWords.assistLine(ui.offers), chosen = true, onChoose = {}, modifier = Modifier.testTag("handleIt.assist"))
+                DealChoice(
+                    DealWords.ASSIST,
+                    DealWords.assistLine(ui.offers),
+                    chosen = true,
+                    onChoose = {},
+                    modifier = Modifier.testTag("handleIt.assist"),
+                )
                 DealRowsCard(
                     rows =
                         listOfNotNull(
@@ -211,7 +217,13 @@ fun HandleItSheet(
                             {
                                 DealRow(
                                     "Compare until",
-                                    untilWords(terms.until ?: ui.untilShown, ui.zone)?.let { it + ui.zone.otherClock()?.let { name -> "\n$name" }.orEmpty() } ?: "Choose",
+                                    untilWords(terms.until ?: ui.untilShown, ui.zone)?.let {
+                                        it +
+                                            ui.zone.otherClock()?.let {
+                                                    name ->
+                                                "\n$name"
+                                            }.orEmpty()
+                                    } ?: "Choose",
                                     Modifier.testTag("handleIt.until"),
                                     onClick = { pickingUntil = true },
                                     does = "Choose another time",
@@ -285,7 +297,10 @@ internal fun mustWords(
     val said = if (chosen.any { !it.core }) chosen.filterNot { it.core } else chosen
     val shorts = said.mapNotNull { it.short }
     return when {
-        shorts.size == said.size && said.size <= 3 -> shorts.joinToString(" + ") { it.lowercase(Locale.US) }.replaceFirstChar { it.uppercase() }
+        shorts.size == said.size && said.size <= 3 ->
+            shorts.joinToString(
+                " + ",
+            ) { it.lowercase(Locale.US) }.replaceFirstChar { it.uppercase() }
         chosen.size == asked.size && asked.size > 1 -> "All ${DealWords.number(asked.size)} things"
         chosen.size == 1 -> chosen.first().label
         else -> "${DealWords.numberFirst(chosen.size)} of ${DealWords.number(asked.size)} things"

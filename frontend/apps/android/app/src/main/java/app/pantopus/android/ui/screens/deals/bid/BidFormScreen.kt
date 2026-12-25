@@ -45,8 +45,8 @@ import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
-import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.screens.gigs.gigMoney
+import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 
 /** "Send a bid" (09B) and, once it is filled in, "Review your bid" (02A). */
@@ -147,7 +147,15 @@ private fun SendABid(
             )
         },
     ) {
-        if (ui.changed) DealCard("The task changed. Check your ${gig.word()}.", CHECK_LINE, Modifier.testTag("bidForm.changed"), tone = DealTone.Warn, live = true)
+        if (ui.changed) {
+            DealCard(
+                "The task changed. Check your ${gig.word()}.",
+                CHECK_LINE,
+                Modifier.testTag("bidForm.changed"),
+                tone = DealTone.Warn,
+                live = true,
+            )
+        }
         ui.problem?.let { DealSaid(it, Modifier.testTag("bidForm.problem")) }
         DealGroup {
             DealHeading(gig.titleAndDay(), Modifier.testTag("bidForm.title"))
@@ -162,7 +170,17 @@ private fun SendABid(
         }
         DealGroup {
             if (gig.requirements != null && ui.extras.isNotEmpty()) {
-                DealRowsCard(rows = listOf({ DealRow("Other paid extras", extrasWords(ui.extras, ui.form), Modifier.testTag("bidForm.extras"), onClick = { open = EXTRAS }) }))
+                DealRowsCard(
+                    rows =
+                        listOf({
+                            DealRow(
+                                "Other paid extras",
+                                extrasWords(ui.extras, ui.form),
+                                Modifier.testTag("bidForm.extras"),
+                                onClick = { open = EXTRAS },
+                            )
+                        }),
+                )
             }
             if (ui.asked.isNotEmpty()) {
                 DealNote("Each row opens Included, Excluded or Unsure. You can add notes about access or equipment.")
@@ -194,7 +212,15 @@ private fun TimeAndPrice(
     rows =
         listOf(
             {
-                DealRow("Your time", ui.form.timeWords(gig) ?: ui.mine?.proposedTime?.takeIf { it.isNotBlank() } ?: "Choose", Modifier.testTag("bidForm.time"), onClick = onTime, does = "Choose your time")
+                DealRow(
+                    "Your time",
+                    ui.form.timeWords(gig) ?: ui.mine?.proposedTime?.takeIf {
+                        it.isNotBlank()
+                    } ?: "Choose",
+                    Modifier.testTag("bidForm.time"),
+                    onClick = onTime,
+                    does = "Choose your time",
+                )
             },
             {
                 if (ui.purpose == BidPurpose.Yes) {
@@ -228,7 +254,14 @@ private fun AnswerRow(
             else -> null
         }
     if (answer == BidAnswerDto.INCLUDED) {
-        DealChoice(row.label, null, chosen = true, onChoose = onOpen, modifier = Modifier.testTag("bidForm.row.${row.key}"), kind = ChoiceKind.Opens)
+        DealChoice(
+            row.label,
+            null,
+            chosen = true,
+            onChoose = onOpen,
+            modifier = Modifier.testTag("bidForm.row.${row.key}"),
+            kind = ChoiceKind.Opens,
+        )
     } else {
         DealCard(row.label, said, Modifier.testTag("bidForm.row.${row.key}"), onClick = onOpen)
     }
@@ -351,11 +384,21 @@ private fun ReviewBody(
     DealGroup {
         val rate = shown.rate
         if (rate != null) {
-            DealCard(rate.title, rate.line, Modifier.testTag("bidReview.rate"), tone = if (rate.tone == "warn") DealTone.Warn else DealTone.Info)
+            DealCard(
+                rate.title,
+                rate.line,
+                Modifier.testTag("bidReview.rate"),
+                tone = if (rate.tone == "warn") DealTone.Warn else DealTone.Info,
+            )
         } else {
             DealCard("Say how long it takes to see your hourly pay.", null, Modifier.testTag("bidReview.noRate"))
         }
-        shown.leastCents?.let { DealNote("$${typedDollars(it / 100.0)} or more reaches your minimum.", Modifier.testTag("bidReview.least")) }
+        shown.leastCents?.let {
+            DealNote(
+                "$${typedDollars(it / 100.0)} or more reaches your minimum.",
+                Modifier.testTag("bidReview.least"),
+            )
+        }
         shown.warnings.forEach { DealCard(it.line, null, Modifier.testTag("bidReview.warning.${it.kind}"), tone = DealTone.Warn) }
         shown.note?.let { DealNote(it) }
         CareTextAction("Edit estimate ›", onEditTrip, Modifier.testTag("bidReview.editEstimate"), saidAs = "Edit estimate")

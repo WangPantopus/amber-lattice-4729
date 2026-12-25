@@ -14,8 +14,6 @@ package app.pantopus.android.ui.screens.my_bids
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.pantopus.android.data.deals.DealSwitches
-import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.api.models.offers.BidDto
 import app.pantopus.android.data.api.models.offers.BidGigDto
 import app.pantopus.android.data.api.models.offers.UpdateBidBody
@@ -24,7 +22,9 @@ import app.pantopus.android.data.api.models.reviews.CreateReviewBody
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
+import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.gigs.GigsRepository
+import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.offers.OffersRepository
 import app.pantopus.android.data.reviews.ReviewsRepository
 import app.pantopus.android.ui.components.StatusChipVariant

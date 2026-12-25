@@ -918,8 +918,7 @@ class MyTasksViewModel
             count: Int,
             priceStyle: String?,
             category: String?,
-        ): String =
-            if (count > 0) "Review ${offerCount(priceStyle, count, category)}" else "Review ${offerWord(priceStyle, 2, category)}"
+        ): String = if (count > 0) "Review ${offerCount(priceStyle, count, category)}" else "Review ${offerWord(priceStyle, 2, category)}"
 
         private fun bannerFor(
             tab: String,

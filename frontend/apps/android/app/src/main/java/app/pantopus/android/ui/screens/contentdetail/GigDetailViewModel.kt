@@ -9,8 +9,6 @@ import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.core.notifications.GigActiveNotification
 import app.pantopus.android.core.notifications.GigActiveNotifier
 import app.pantopus.android.core.notifications.taskLine
-import app.pantopus.android.data.deals.DealSwitches
-import app.pantopus.android.data.realtime.GigRooms
 import app.pantopus.android.data.api.models.gigs.CancellationPreviewResponse
 import app.pantopus.android.data.api.models.gigs.GigActiveStatusResponse
 import app.pantopus.android.data.api.models.gigs.GigBidDto
@@ -36,6 +34,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.businesses.BusinessTeamRepository
+import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.files.FilesRepository
 import app.pantopus.android.data.gigs.GigOwnerActionsRepository
 import app.pantopus.android.data.gigs.GigStopValidation
@@ -44,6 +43,7 @@ import app.pantopus.android.data.gigs.GigsRepository
 import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.offers.OffersRepository
 import app.pantopus.android.data.payments.PaymentsRepository
+import app.pantopus.android.data.realtime.GigRooms
 import app.pantopus.android.data.realtime.SocketManager
 import app.pantopus.android.data.reviews.ReviewsRepository
 import app.pantopus.android.ui.screens.gigs.GigsCategory
@@ -941,7 +941,8 @@ class GigDetailViewModel
                         if (showLoading) {
                             _state.value = ContentDetailUiState.Error(result.error.displayMessage("Couldn't load detail."))
                         } else if (viewerIsOwner) {
-                            _bidsReadError.value = result.error.displayMessage("Couldn't refresh ${offerWord(rawGig?.priceStyle, 2, rawGig?.category)}.")
+                            val offers = offerWord(rawGig?.priceStyle, 2, rawGig?.category)
+                            _bidsReadError.value = result.error.displayMessage("Couldn't refresh $offers.")
                         }
                     }
                 }
@@ -2603,7 +2604,11 @@ class GigDetailViewModel
             val followed = realtimeJob != null
             realtimeJob?.cancel()
             realtimeJob = null
-            if (rooms == null) socket.emit("gig:leave", JSONObject().put("gigId", gigId)) else if (followed) rooms.leave(gigId)
+            if (rooms == null) {
+                socket.emit("gig:leave", JSONObject().put("gigId", gigId))
+            } else if (followed) {
+                rooms.leave(gigId)
+            }
         }
 
         // MARK: - Tip (Block 3D)
@@ -2767,7 +2772,11 @@ class GigDetailViewModel
             private fun updateBidDock(gig: GigDto) =
                 ContentDetailDock(
                     secondary = ContentDetailDockButton(label = "Message", icon = PantopusIcon.Send),
-                    primary = ContentDetailDockButton(label = "Update ${offerWord(gig.priceStyle, category = gig.category)}", icon = PantopusIcon.Pencil),
+                    primary =
+                        ContentDetailDockButton(
+                            label = "Update ${offerWord(gig.priceStyle, category = gig.category)}",
+                            icon = PantopusIcon.Pencil,
+                        ),
                 )
 
             @Suppress("CyclomaticComplexMethod", "LongParameterList")

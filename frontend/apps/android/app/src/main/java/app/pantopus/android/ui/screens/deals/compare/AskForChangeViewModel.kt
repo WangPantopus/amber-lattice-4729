@@ -83,7 +83,18 @@ class AskForChangeViewModel
                 when (val result = deals.counterDraft(gigId, bidId)) {
                     is NetworkResult.Success -> {
                         val draft = result.data
-                        val drafted = draft.amountCents?.let { if (it % CENTS == 0) "${it / CENTS}" else String.format(Locale.US, "%.2f", it / 100.0) }
+                        val drafted =
+                            draft.amountCents?.let {
+                                if (it % CENTS == 0) {
+                                    "${it / CENTS}"
+                                } else {
+                                    String.format(
+                                        Locale.US,
+                                        "%.2f",
+                                        it / 100.0,
+                                    )
+                                }
+                            }
                         _ui.update {
                             it.copy(
                                 draft = draft,

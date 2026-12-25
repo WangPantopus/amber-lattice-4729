@@ -127,7 +127,16 @@ enum class BidPurpose(val wire: String) {
 
 internal fun dollarsToCents(typed: String): Int? = typed.trim().toBigDecimalOrNull()?.movePointRight(2)?.toBigInteger()?.toInt()
 
-internal fun typedDollars(value: Double): String = if (value % 1.0 == 0.0) value.toLong().toString() else String.format(Locale.US, "%.2f", value)
+internal fun typedDollars(value: Double): String =
+    if (value % 1.0 == 0.0) {
+        value.toLong().toString()
+    } else {
+        String.format(
+            Locale.US,
+            "%.2f",
+            value,
+        )
+    }
 
 /** Digits and one point, two places after it. */
 internal fun cleanDollars(typed: String): String {

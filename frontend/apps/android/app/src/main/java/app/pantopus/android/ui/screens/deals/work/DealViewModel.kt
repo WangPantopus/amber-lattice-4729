@@ -105,7 +105,14 @@ class DealViewModel
                 is NetworkResult.Failure -> {
                     val gone = result.error == NetworkError.NotFound
                     if (gone) switches.refresh()
-                    _ui.update { it.copy(loading = false, failed = !gone && it.page == null, gone = gone, page = if (gone) null else it.page) }
+                    _ui.update {
+                        it.copy(
+                            loading = false,
+                            failed = !gone && it.page == null,
+                            gone = gone,
+                            page = if (gone) null else it.page,
+                        )
+                    }
                 }
             }
         }
@@ -166,7 +173,20 @@ class DealViewModel
                         }
                         is DealSaved.Refused -> {
                             if (result.changed) read()
-                            _ui.update { it.copy(review = review.copy(busy = false, failed = result.words, preview = review.preview.takeUnless { _ -> result.changed })) }
+                            _ui.update {
+                                it.copy(
+                                    review =
+                                        review.copy(
+                                            busy = false,
+                                            failed = result.words,
+                                            preview =
+                                                review.preview.takeUnless {
+                                                        _ ->
+                                                    result.changed
+                                                },
+                                        ),
+                                )
+                            }
                         }
                         else -> _ui.update { it.copy(review = review.copy(busy = false)) }
                     }

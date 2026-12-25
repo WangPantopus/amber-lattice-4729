@@ -100,10 +100,17 @@ private fun BidBody(
     DealGroup {
         BidPerson(bid.person, large = true)
         bid.userId?.let { id ->
-            CareButton("View profile", { routes.onProfile(id) }, Modifier.fillMaxWidth().testTag("bid.profile"), kind = CareButtonKind.Outlined)
+            CareButton(
+                "View profile",
+                { routes.onProfile(id) },
+                Modifier.fillMaxWidth().testTag("bid.profile"),
+                kind = CareButtonKind.Outlined,
+            )
         }
     }
-    ui.page?.recommendation?.takeIf { it.bidId == bid.id }?.let { DealCard(it.title, it.line, Modifier.testTag("bid.why"), tone = DealTone.Info) }
+    ui.page?.recommendation?.takeIf {
+        it.bidId == bid.id
+    }?.let { DealCard(it.title, it.line, Modifier.testTag("bid.why"), tone = DealTone.Info) }
     DealGroup {
         bid.timeLine?.let { DealHeading(it, Modifier.testTag("bid.time")) }
         if (bid.rows.isNotEmpty()) {
