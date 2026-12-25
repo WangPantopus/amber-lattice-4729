@@ -64,6 +64,8 @@ final class GoodsSellModel {
     private(set) var compsText: String?
     private(set) var options: GoodsOptionsDTO?
     private(set) var isWorking = false
+    /// It is being put up, not only its photos read.
+    private(set) var isPublishing = false
     var problem: String?
     private let api: APIClient
     @ObservationIgnored private var requestId = UUID().uuidString.lowercased()
@@ -139,8 +141,8 @@ final class GoodsSellModel {
 
     func publish() async {
         guard canPublish, !isWorking else { return }
-        isWorking = true
-        defer { isWorking = false }
+        (isWorking, isPublishing) = (true, true)
+        defer { (isWorking, isPublishing) = (false, false) }
         problem = nil
         let words = details.trimmingCharacters(in: .whitespacesAndNewlines)
         let specs = GoodsItemBody.Specs(

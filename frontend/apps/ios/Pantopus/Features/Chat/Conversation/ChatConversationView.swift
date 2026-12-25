@@ -196,7 +196,9 @@ public struct ChatConversationView: View {
                 onOpenProfile: headerProfileTap,
                 momentsUserId: mode == .dm ? viewModel.profileUserId : nil,
                 // People call as themselves, so not from a business's inbox.
-                callUserId: mode == .dm && !viewModel.isBusinessReply ? viewModel.profileUserId : nil
+                callUserId: mode == .dm && !viewModel.isBusinessReply ? viewModel.profileUserId : nil,
+                groupLine: viewModel.group?.groupLine,
+                onOpenGroup: openGroup
             )
             if isSelecting {
                 ChatSelectionTopBar(count: selectedMessageIds.count, onCancel: exitSelection)
@@ -456,6 +458,7 @@ public struct ChatConversationView: View {
             )
             .modifier(DetailsSheetSizing(inPanel: inPanel))
         }
+        .modifier(GroupPage(viewModel: viewModel, onOpenProfile: onOpenProfile, onLeft: onBack))
         // A one-to-one chat with a person: may a Christmas card go to them (TABCARD)?
         .task(id: "\(cardRecipientId ?? "")|\(HolidayCardDoors.shared.isOpen)") {
             guard let id = cardRecipientId else {
@@ -691,6 +694,8 @@ public struct ChatConversationView: View {
         }
         switch viewModel.counterparty {
         case let .person(name, _, _, _, _): return "Message \(firstWord(name))…"
+        // A group chat people started: its name's first word says little ("Message The…").
+        case .group where viewModel.group != nil: return "Message the group…"
         case let .group(name, _): return "Message \(firstWord(name))…"
         case .ai: return "Ask Pantopus AI…"
         }
@@ -708,6 +713,12 @@ public struct ChatConversationView: View {
         mode == .creatorThread && (resolvedCreatorContext.quota?.isMaxed ?? false)
     }
 
+    /// Opens a group's page. Nil for someone who left: they keep what was said, not who is in it now.
+    private var openGroup: (@MainActor () -> Void)? {
+        guard viewModel.group?.group?.role != nil else { return nil }
+        return { viewModel.isShowingGroup = true }
+    }
+
     /// What Esc puts away here, one thing at a time: the emoji, the messages picked, the reply or the edit (its words stay
     /// in the box), then the details beside the conversation (not while a block is on its way: only they say when it
     /// failed) or the Ask panel or sheet this is.
@@ -719,6 +730,12 @@ public struct ChatConversationView: View {
         }
         if viewModel.isShowingDetails, !viewModel.isBlocking {
             return ChatEscape(title: "Close") { viewModel.isShowingDetails = false }
+        }
+        // The group's page as a sheet hears Esc itself; beside the chat it hears it from here.
+        if viewModel.isShowingGroup, let details = viewModel.groupDetails {
+            return ChatEscape(title: "Close", whileTyping: details.typedName != nil) {
+                if !details.stepsBack() { viewModel.isShowingGroup = false }
+            }
         }
         if viewModel.aiTopic != nil { return ChatEscape(title: "Close", perform: onBack) }
         return nil

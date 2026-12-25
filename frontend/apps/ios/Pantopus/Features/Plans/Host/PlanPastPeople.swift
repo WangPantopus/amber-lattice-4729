@@ -206,7 +206,7 @@ struct PlanPastPeopleScreen: View {
         let beside = WideLayout.isBigScreen && !typeSize.isAccessibilitySize && width >= PlaceColumnsSplit.minimumScreenWidth
         VStack(spacing: 0) {
             if beside {
-                PlanNavBar(title: "People from a past plan", leading: .back) { model.isOpen = false }
+                PlanNavBar(title: "People from a past plan", leading: .back, leadingWaits: model.isSending) { model.isOpen = false }
                 HStack(spacing: 0) {
                     page { plansList(beside: true) }
                         .frame(maxWidth: .infinity)
@@ -217,7 +217,11 @@ struct PlanPastPeopleScreen: View {
                         .frame(maxWidth: .infinity)
                 }
             } else {
-                PlanNavBar(title: model.chosenPlan?.title ?? "People from a past plan", leading: .back) { model.back() }
+                PlanNavBar(
+                    title: model.chosenPlan?.title ?? "People from a past plan",
+                    leading: .back,
+                    leadingWaits: model.isSending
+                ) { model.back() }
                 page {
                     if let plan = model.chosenPlan {
                         PlanPastNames(model: model, plan: plan)
@@ -230,7 +234,8 @@ struct PlanPastPeopleScreen: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(Theme.Color.appSurfaceMuted.ignoresSafeArea())
-        .keepsTypedWords(model.holdsChoice)
+        // While invitations are on their way it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(model.holdsChoice, isBusy: model.isSending)
         .presentationDragIndicator(.visible)
         // Past plans and their people: page-sized on an iPad.
         .presentationSizingPageOnIPad()

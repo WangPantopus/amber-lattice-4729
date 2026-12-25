@@ -37,7 +37,8 @@ public enum ChatFilter: String, CaseIterable, Sendable, Hashable {
 /// Variant for the per-row avatar treatment.
 public enum ConversationRowVariant: Sendable, Hashable {
     case dm
-    case group(extraAvatars: [String], extraCount: Int)
+    /// `startedByPeople`: a group chat people started goes by one mark, not by its members' initials.
+    case group(extraAvatars: [String], extraCount: Int, startedByPeople: Bool = false)
     case aiAssistant
 }
 

@@ -193,8 +193,9 @@ public struct EditBidSheetView: View {
             Task { await submit() }
         }
         .closesOnEscape(enabled: isUntouched && !submitting, perform: onCancel)
-        // Nor does a tap beside the sheet drop what is typed, on a big screen.
-        .keepsTypedWords(!isUntouched)
+        // Nor does a tap beside the sheet drop what is typed, on a big screen. While it is being sent it stays, on a phone too:
+        // only it says when that failed.
+        .keepsTypedWords(!isUntouched, isBusy: submitting)
         .accessibilityIdentifier("edit-bid-sheet")
         .onAppear { failure?.clear() }
         .presentationDetentsFittingContentOnIPad(MailPadLayout.sheetDetents(contentHeight: contentHeight))

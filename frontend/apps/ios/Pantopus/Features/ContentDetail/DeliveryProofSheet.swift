@@ -123,7 +123,8 @@ public struct DeliveryProofSheetView: View {
         .sendsOnCommandReturn("Mark as Delivered", enabled: canSubmit && !submitted, isSending: submitting) {
             Task { await submit() }
         }
-        .keepsTypedWords(!closesFreely)
+        // While it is being sent it stays, on a phone too: closed, the task would stay undelivered without a word.
+        .keepsTypedWords(!closesFreely, isBusy: submitting)
         .closesOnEscape(enabled: closesFreely, perform: onDismiss)
     }
 
@@ -180,6 +181,7 @@ public struct DeliveryProofSheetView: View {
                     .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
+            .disabled(submitting)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("deliveryProof.close")
         }

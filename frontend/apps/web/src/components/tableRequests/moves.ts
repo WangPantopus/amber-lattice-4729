@@ -40,17 +40,19 @@ export function movedOn<T>(error: unknown): T | null {
   return statusOf(error) === 409 && request ? request : null;
 }
 
+/** `request` with another id than was asked about: that one took its place, and nothing was done to it. */
 export interface Moved { request: tableRequests.TableRequest | null; problem: string | null }
 
 /** Letting a table go can't be taken back, so it asks once. `offered`: the café has only offered another time. */
 export async function mayMove(kind: string, offered = false): Promise<boolean> {
-  if (kind === 'table_let_go' && offered) return askFirst({ title: 'Say no to this time?', confirmLabel: 'Say no', cancelLabel: 'Not yet' });
+  if (kind === 'table_let_go' && offered) return askFirst({ title: 'Say no to this time?', confirmLabel: 'Say no', cancelLabel: 'Not yet', givesUp: true });
   return kind !== 'table_let_go' || askFirst({ title: 'Let the table go?', confirmLabel: 'Let it go', cancelLabel: 'Keep it', variant: 'destructive' });
 }
 
 export async function moveTable(client: QueryClient, kind: string, id: string): Promise<Moved> {
   const read = (request: tableRequests.TableRequest | null) => {
-    if (request) client.setQueryData(tableKey(id), request);
+    // By its own id: a table that was exchanged meanwhile answers with the request that took its place.
+    if (request) client.setQueryData(tableKey(request.id), request);
     needsYouChanged(client);
     void client.invalidateQueries({ queryKey: ['plans'] });
   };
@@ -67,7 +69,59 @@ export async function moveTable(client: QueryClient, kind: string, id: string): 
     }
     const now = movedOn<tableRequests.TableRequest>(error);
     if (now || statusOf(error) === 409) read(now);
+    // The café was faster, and said yes: what is so, and whether it should go all the same.
+    const { confirm } = (error as { data?: { confirm?: tableRequests.TableConfirm | null } } | null)?.data ?? {};
+    if (confirm && kind !== 'table_let_go') {
+      const gone = await askFirst({ title: confirm.title, description: confirm.line ?? undefined, confirmLabel: confirm.yes, cancelLabel: confirm.no, variant: 'destructive' });
+      return gone ? moveTable(client, 'table_let_go', id) : { request: now, problem: null };
+    }
     return { request: now, problem: whyNot(error) };
+  }
+}
+
+/** One id for each table and new time, until its answer is known: asked twice, it is one request. */
+const askedAgain = new Map<string, string>();
+
+/** "Ask for noon instead": the café is asked for the plan's new time, and the old table goes back. The new request has an id of its own. */
+export function askAgain(client: QueryClient, id: string, at: string): Promise<Moved> {
+  const key = `${id}|${at}`;
+  // The second click of a double click waits for the first one's answer.
+  const running = asking.get(key) ?? askOnceMore(client, id, at, key).finally(() => asking.delete(key));
+  asking.set(key, running);
+  return running;
+}
+const asking = new Map<string, Promise<Moved>>();
+
+async function askOnceMore(client: QueryClient, id: string, at: string, key: string): Promise<Moved> {
+  const requestId = askedAgain.get(key) ?? crypto.randomUUID();
+  askedAgain.set(key, requestId);
+  const keep = (request: tableRequests.TableRequest) => { client.setQueryData(tableKey(request.id), request); needsYouChanged(client); void client.invalidateQueries({ queryKey: ['plans'] }); return request; };
+  const ask = async () => {
+    const request = keep(await tableRequests.askTableAgain(id, at, requestId));
+    askedAgain.delete(key);
+    void client.invalidateQueries({ queryKey: tableKey(id) });
+    return { request, problem: null };
+  };
+  const refused = (error: unknown) => {
+    askedAgain.delete(key);
+    const now = movedOn<tableRequests.TableRequest>(error);
+    return { request: now && keep(now), problem: whyNot(error) };
+  };
+  try {
+    return await ask();
+  } catch (error) {
+    if (isRefusal(error)) return refused(error);
+    // Only the answer may have been lost. The same one once more brings it, or makes sure it goes.
+    try {
+      return await ask();
+    } catch (again) {
+      if (isRefusal(again)) return refused(again);
+      const found = await tableRequests.getTable(id).catch(() => null);
+      if (found) keep(found);
+      // The old table has gone back: it went through, and its page says so.
+      const went = !!found && !found.actions.some((action) => action.kind === 'table_ask_again');
+      return { request: null, problem: went ? null : MAYBE_SENT };
+    }
   }
 }
 
@@ -90,8 +144,10 @@ async function askAboutOne(client: QueryClient, question: plans.TableQuestion): 
   const go = question.actions.find((action) => isTableMove(action.kind));
   if (!go) return null;
   const keep = question.actions.find((action) => action.kind === 'keep');
-  if (!(await askFirst({ title: question.title, description: question.line, confirmLabel: go.label, cancelLabel: keep?.label ?? 'Keep it' }))) return null;
+  if (!(await askFirst({ title: question.title, description: question.line, confirmLabel: go.label, cancelLabel: keep?.label ?? 'Keep it', givesUp: true }))) return null;
   const { request, problem } = await moveTable(client, go.kind, go.request_id);
+  // Exchanged meanwhile, on another screen: nothing was let go.
+  if (!problem && request && request.id !== go.request_id) return `You had already asked for another time. ${request.title}.`;
   if (!problem && request) toast.success(request.title);
   return problem;
 }

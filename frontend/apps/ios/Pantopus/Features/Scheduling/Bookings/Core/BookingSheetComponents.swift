@@ -24,13 +24,14 @@ struct SheetTitle: View {
 extension View {
     /// A sheet's title with a ✕ at its end, on a big screen only: a card there draws no handle, and it stays open while words
     /// are typed in it (`keepsTypedWords`), so it needs a way out of its own. On a phone the title is as it was and the
-    /// sheet is pulled down.
-    @ViewBuilder func closesSheetAtCorner() -> some View {
+    /// sheet is pulled down. The ✕ waits, as pulling it down does, while something only the sheet can tell the end of is on its
+    /// way.
+    @ViewBuilder func closesSheetAtCorner(waits: Bool = false) -> some View {
         if WideLayout.isBigScreen {
             HStack(alignment: .top, spacing: Spacing.s3) {
                 // One line of title stands level with the ✕.
                 frame(maxWidth: .infinity, minHeight: BookingSheetCloseButton.side, alignment: .leading)
-                BookingSheetCloseButton()
+                BookingSheetCloseButton().disabled(waits)
             }
         } else {
             self

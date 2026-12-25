@@ -104,7 +104,8 @@ struct ProfileLeaveCardSheet: View {
         .background(Theme.Color.appBg)
         // "Not now", or Close and Done once there is nothing left to say.
         .mailClosesOnEscape(dropsWords: isReady && (model.sending || !model.text.isEmpty), perform: onClose)
-        .keepsTypedWords(isReady && (model.sending || !model.text.isEmpty))
+        // While it is being sent it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(isReady && !model.text.isEmpty, isBusy: model.sending)
         .task { await model.load() }
         .accessibilityIdentifier("profileLeaveCardSheet")
     }
@@ -135,7 +136,7 @@ struct ProfileLeaveCardSheet: View {
                 Text(problem).scaledFont(14).foregroundStyle(Theme.Color.error).fixedSize(horizontal: false, vertical: true)
             }
             buttons {
-                GhostButton(title: "Not now") { onClose() }
+                GhostButton(title: "Not now", isEnabled: !model.sending) { onClose() }
                 PrimaryButton(title: model.sending ? "Leaving…" : "Leave card", isLoading: model.sending, isEnabled: isReady) {
                     await leave()
                 }

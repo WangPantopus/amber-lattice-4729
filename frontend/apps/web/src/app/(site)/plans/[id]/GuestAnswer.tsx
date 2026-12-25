@@ -12,6 +12,7 @@ import StillComing from '@/components/planMessages/StillComing';
 import { useSettling } from '@/components/takenCareOf/useSettling';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { stampEntryIntent } from '@/lib/entryIntent';
+import { askFirst } from '@/components/takenCareOf/useSettling';
 
 // Plans for the holidays, H1: the plan's page for a guest without an account (docs/product/plans-holidays/
 // 06-screens.md, W1 to W3). W1 is the invitation and its form; W2 the wait after "I'm in" (for the host's yes, or for
@@ -671,8 +672,8 @@ export function GiftCard({ planId, initial, onChanged, isHost }: { planId: strin
             ) : gift.can_join || editing ? wishField : null}
           </>
         )}
-        {isHost && <button type="button" className="min-h-11 text-sm font-semibold text-app-link" disabled={busy} onClick={() => {
-          if (!drawn || window.confirm('Draw names again? Everyone in the exchange gets a new name.')) void call('POST', '/draw');
+        {isHost && <button type="button" className="min-h-11 text-sm font-semibold text-app-link" disabled={busy} onClick={async () => {
+          if (!drawn || await askFirst({ title: 'Draw names again?', description: 'Everyone in the exchange gets a new name.', confirmLabel: 'Draw again', cancelLabel: 'Not now', givesUp: true })) void call('POST', '/draw');
         }}>{drawn ? 'Draw again' : 'Draw names now'}</button>}
         {line ? <p className="text-sm leading-5 text-app-error" role="status">{line}</p> : null}
       </section>

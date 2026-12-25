@@ -134,7 +134,7 @@ struct ApproveDeclineSheet: View {
         @Bindable var viewModel = viewModel
         return ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                SheetTitle(text: viewModel.title).closesSheetAtCorner()
+                SheetTitle(text: viewModel.title).closesSheetAtCorner(waits: viewModel.submitting)
                 BookingRequesterCard(booking: viewModel.booking)
                 BookingSlotCard(booking: viewModel.booking, accent: viewModel.owner.theme.accent)
                 if viewModel.mode == .review {
@@ -163,7 +163,8 @@ struct ApproveDeclineSheet: View {
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .background(Theme.Color.appSurface)
         .dismissesOnEscape(enabled: viewModel.note.isEmpty && !viewModel.submitting)
-        .keepsTypedWords(!viewModel.note.isEmpty)
+        // While it is being sent it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(!viewModel.note.isEmpty, isBusy: viewModel.submitting)
         .accessibilityIdentifier("scheduling.approveDeclineSheet")
     }
 

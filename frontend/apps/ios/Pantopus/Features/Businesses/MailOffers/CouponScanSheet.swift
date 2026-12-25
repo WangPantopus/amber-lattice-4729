@@ -70,7 +70,8 @@ struct CouponScanSheet: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("couponScan.sheet")
         // Close drops a typed code without asking, so Esc is Close only while nothing is typed. No key redeems.
-        .keepsTypedWords(!viewModel.closesFreely)
+        // While the coupon is being used it stays, on a phone too: only it says whether that worked.
+        .keepsTypedWords(!viewModel.closesFreely, isBusy: viewModel.isRedeeming)
         .closesOnEscape(enabled: viewModel.closesFreely) { dismiss() }
         .task { await requestCameraIfNeeded() }
         .onChange(of: viewModel.codeText) { _, _ in viewModel.tidyCode() }
@@ -87,6 +88,7 @@ struct CouponScanSheet: View {
                     .pointerHighlight()
             }
             .buttonStyle(.plain)
+            .disabled(viewModel.isRedeeming)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("couponScan.close")
             VStack(spacing: 1) {

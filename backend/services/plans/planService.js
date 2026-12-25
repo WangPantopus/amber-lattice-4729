@@ -361,7 +361,8 @@ async function loadCardContext(plans, viewer, { withPeople = false } = {}) {
         .in('post_id', onIds).not('unit_price_cents', 'is', null);
       if (moneyError) throw new Error(`Failed to load plan details: ${moneyError.message}`);
       // Their own refund that their bank sent back: how it stands.
-      const mine = (money || []).filter((row) => row.refunded_cents > 0 && [...ctx.myRequestByPlan.values()].some((own) => own.id === row.id));
+      const own = new Set((myRequests.data || []).map((row) => row.id));
+      const mine = (money || []).filter((row) => row.refunded_cents > 0 && own.has(row.id));
       const returned = mine.length ? await require('../returnedRefunds').shownFor(mine.map((row) => row.payment_id)) : new Map();
       for (const row of money || []) ctx.moneyByRequest.set(row.id, { ...row, returned: returned.get(row.payment_id) || null });
     }

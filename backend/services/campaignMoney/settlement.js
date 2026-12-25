@@ -578,11 +578,60 @@ async function tellSupport(campaign, refund) {
   }).catch(() => null);
 }
 
-/** refund.updated and friends: a pending unspent-budget refund that has now gone through closes its campaign. */
-async function stripeRefundChanged(refund) {
-  if (refund?.metadata?.type !== 'mail_campaign_unspent' || !refund.metadata.campaign_id) return false;
+/**
+ * A refund the ledger counts as sent came back from the business's bank, or another of the same payment went through in its place
+ * (by hand in Stripe, or by a campaign that settled again): noted once each, so that the campaign's page says what reached the card
+ * (metrics.budgetOf). It moves no money. Messages can arrive late and out of order, so it goes by how the refund stands at Stripe now.
+ */
+async function noteReturned(campaign, { id }) {
+  const rows = await shared.ledgerRows(campaign.id, ['unspent_refunded', 'refund_returned', 'refund_repaid']);
+  const counted = rows.some((row) => row.entry_type !== 'refund_returned' && row.stripe_ref === id);
+  if (!counted && !rows.some((row) => row.entry_type === 'refund_returned')) return;
+  const refund = await stripe().refunds.retrieve(id);
+  const back = counted && refusedByBank(refund);
+  if (!back && (counted || refund.status !== 'succeeded')) return;
+  const type = back ? 'refund_returned' : 'refund_repaid';
+  const first = await shared.writeLedger({
+    campaign_id: campaign.id, entry_type: type, amount_cents: Math.max(1, Number(refund.amount)), direction: back ? 'credit' : 'debit',
+    stripe_ref: id, idempotency_key: `${type}:${id}`, metadata: back ? { failure_reason: refund.failure_reason || null } : {},
+  });
+  // One that is still settling sends it again by itself: support was told so (tellSupport), and nobody should repay it as well.
+  if (!back || !first || campaign.status === 'settling') return;
+  await tellAdmins(refund, 'the unspent budget of a mail campaign', 'The campaign is closed, so nothing sends it again. Its page tells the business that their bank sent the money back, and that Pantopus has to look at it. That goes away once a refund of the same payment goes through at Stripe. If you pay them another way, it stays: tell them.', campaign.id);
+}
+
+/** The admins hear by email of money that is owed to a business. Never throws: the ledger has it already. */
+async function tellAdmins(refund, forWhat, stands, campaignId) {
+  // eslint-disable-next-line global-require
+  const told = await require('../adminAlerts').notifyOwnRefundSentBack({
+    refundId: refund.id, cents: refund.amount, forWhat, who: 'business', stands, ids: [['Campaign in Pantopus', campaignId]],
+  }).catch(() => false);
+  if (!told) logger.error('campaignMoney.returned_refund_not_told', { campaignId, refundId: refund.id });
+}
+
+/**
+ * refund.updated and friends: a pending unspent-budget refund that has now gone through closes its campaign, and one that came back
+ * after that is noted. True when the refund was a campaign's.
+ */
+async function stripeRefundChanged(refund, eventType) {
+  const type = refund?.metadata?.type;
+  if (type === 'mail_campaign_duplicate') {
+    // The second payment for one campaign (funding.settleStrayPayment). One of the messages about it, so that it is told of once.
+    if (eventType === 'refund.failed') {
+      await tellAdmins(refund, 'a mail campaign that was paid twice', "It was the second payment, given back in full. Nothing in Pantopus tells the business that the money didn't reach them.", refund.metadata.campaign_id);
+    }
+    return true;
+  }
+  if (type !== 'mail_campaign_unspent' || !refund.metadata.campaign_id) {
+    // Made by hand in Stripe: it matters only in place of one that came back. (`payment_id`: a refund of one of our own payments.)
+    if (type || refund?.metadata?.payment_id || !refund?.payment_intent) return false;
+    const paidFor = await campaignForCharge({ paymentIntentId: idOf(refund.payment_intent) });
+    if (paidFor) await noteReturned(paidFor, refund);
+    return Boolean(paidFor);
+  }
   const campaign = await shared.loadCampaign(refund.metadata.campaign_id);
   if (campaign && refusedByBank(refund)) await tellSupport(campaign, refund);
+  if (campaign) await noteReturned(campaign, refund);
   if (campaign?.status === 'settling') {
     const why = refund.metadata.why || campaign.close_reason || null;
     const cancelled = ['moderation_rejected', 'below_floor'].includes(why);

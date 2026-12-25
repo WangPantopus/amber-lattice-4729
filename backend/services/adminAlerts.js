@@ -620,27 +620,34 @@ async function notifyRefundSentBack({ payment, refundId, refundRowId, returnedAt
 }
 
 /**
- * The bank sent back the refund of a stamp book (services/mailStamps.js). A book is bought from Pantopus itself, outside the
- * payments that /app/admin/refunds lists, so this email is all there is of it.
+ * The bank sent back the refund of something bought from Pantopus itself (a stamp book, a mail campaign, a property value review
+ * packet) or from a creator. None of them is among the payments that /app/admin/refunds lists, so this email is all there is of it.
  *
- * @param {{ refundId: string, cents: number, stamps: number, userId: string }} params  userId: who bought it
+ * @param {object} params
+ * @param {string} params.refundId  Stripe's id of the refund.
+ * @param {number} params.cents
+ * @param {string} params.forWhat   "a book of 10 stamps"
+ * @param {string} [params.who]     Who should have got the money: "buyer", "business", "member".
+ * @param {string} params.stands    How things stand for them now, in sentences.
+ * @param {[string, string][]} params.ids  Ids worth having, with their names.
+ * @param {string|null} [params.creatorAccount]  The creator's Stripe account, when they were paid and not Pantopus.
  * @returns {Promise<boolean>} true when an email was handed to the mailer.
  */
-async function notifyStampRefundSentBack({ refundId, cents, stamps, userId }) {
+async function notifyOwnRefundSentBack({ refundId, cents, forWhat, who = 'buyer', stands, ids, creatorAccount = null }) {
   const to = await recipients();
   if (!to.length) return false;
   const amount = `$${(cents / 100).toFixed(2)}`;
   const words = [
-    `A refund of ${amount} for a book of ${stamps} stamps was sent back by the buyer's bank. The money is in the Pantopus balance at Stripe.`,
-    'The stamps were taken back when the book was refunded, and they stay gone. So the buyer has neither the money nor the stamps, and their Stamps page says "Book refunded".',
-    `Find the refund at Stripe and see why it failed. If the buyer disputed the charge with their bank as well, answer the dispute there instead, so they are not paid twice. Otherwise repay them ${amount}: at Stripe if it lets you refund it again, or another way.`,
+    `A refund of ${amount} for ${forWhat} was sent back by the ${who}'s bank. The money is in the ${creatorAccount ? "creator's own Stripe balance, not in Pantopus's" : 'Pantopus balance at Stripe'}.`,
+    stands,
+    `Find the refund at Stripe${creatorAccount ? ", in the creator's account," : ''} and see why it failed. If the ${who} disputed the charge with their bank as well, answer the dispute there instead, so they are not paid twice. Otherwise ${creatorAccount ? `the creator still owes them ${amount}: ask the creator to repay it,` : `repay them ${amount}:`} at Stripe if it lets you refund it again, or another way.`,
   ];
-  const ids = [['Refund at Stripe', refundId], ['Buyer in Pantopus', userId]];
-  return deliver({ to, subject: `[Pantopus] A refund of ${amount} for stamps was sent back by the bank`,
-    text: [...words, ids.map(([name, id]) => `${name}: ${id}`).join('\n')].join('\n\n'),
+  const all = [['Refund at Stripe', refundId], ...(creatorAccount ? [['Creator at Stripe', creatorAccount]] : []), ...ids];
+  return deliver({ to, subject: `[Pantopus] A refund of ${amount} for ${forWhat} was sent back by the bank`,
+    text: [...words, all.map(([name, id]) => `${name}: ${id}`).join('\n')].join('\n\n'),
     html: `${words.map((one) => `<p>${escapeHtml(one)}</p>`).join('\n')}
-<ul>${ids.map(([name, id]) => `<li>${escapeHtml(name)}: <code>${escapeHtml(id)}</code></li>`).join('')}</ul>`,
-    label: 'stamp-refund-sent-back', meta: { refundId } });
+<ul>${all.map(([name, id]) => `<li>${escapeHtml(name)}: <code>${escapeHtml(id)}</code></li>`).join('')}</ul>`,
+    label: 'own-refund-sent-back', meta: { refundId } });
 }
 
 const GUEST_CARD_REPORT_EVERY_MS = 60 * 60 * 1000;
@@ -991,7 +998,7 @@ module.exports = {
   notifyClaimsStillWaiting,
   notifyReportToReview,
   notifyRefundSentBack,
-  notifyStampRefundSentBack,
+  notifyOwnRefundSentBack,
   notifyGuestCardReported,
   notifyListingToReview,
   notifyRemovalVoteToReview,

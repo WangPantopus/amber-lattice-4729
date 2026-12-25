@@ -128,7 +128,8 @@ public struct TransactionReviewSheetView: View {
         .sendsOnCommandReturn("Submit Review", enabled: !submitted && canSubmit && !submitting) { Task { await submit() } }
         // Done once it is sent; before that only while nothing is chosen or typed. A tap beside the sheet on a big screen too.
         .closesOnEscape(enabled: submitted || isUntouched, perform: onClose)
-        .keepsTypedWords(!submitted && !isUntouched)
+        // While it is being sent it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(!submitted && !isUntouched, isBusy: submitting)
         .accessibilityIdentifier("txnReview.sheet")
     }
 

@@ -62,6 +62,7 @@ struct DispatchAccessSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Cancel", action: onClose)
+                        .disabled(model.working != nil)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Save") {
@@ -77,8 +78,9 @@ struct DispatchAccessSheet: View {
         }
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
-        .keepsTypedWords(hasChanges)
-        .closesOnEscape("Cancel", enabled: !hasChanges, perform: onClose)
+        // While it is being saved it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(hasChanges, isBusy: model.working != nil)
+        .closesOnEscape("Cancel", enabled: !hasChanges && model.working == nil, perform: onClose)
         .onAppear {
             if let raw = model.dispatch?.access?.kind, let known = DispatchAccessKind(rawValue: raw) { kind = known }
             note = model.dispatch?.access?.instructions ?? ""

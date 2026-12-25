@@ -517,6 +517,7 @@ async function takeBackMade(card: MadeCard): Promise<boolean> {
     title: 'Take this card back?',
     description: `Its link stops working${card.to ? `, and ${card.to} can’t open it` : ''}. This can’t be undone.`,
     confirmLabel: 'Take it back',
+    givesUp: true,
   });
   if (!yes) return false;
   try {

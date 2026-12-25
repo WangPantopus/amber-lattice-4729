@@ -417,7 +417,8 @@ private struct MakeOfferSheet: View {
         .padding(Spacing.s5)
         .presentationDetentsFittingContentOnIPad([.medium])
         .sendsOnCommandReturn("Send Offer", enabled: canSend, isSending: sending, perform: send)
-        .keepsTypedWords(!closesFreely)
+        // While it is being sent it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(!closesFreely, isBusy: sending)
         .dismissesOnEscape(enabled: closesFreely)
     }
 
