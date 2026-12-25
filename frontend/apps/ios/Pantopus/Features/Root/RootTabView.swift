@@ -758,8 +758,7 @@ extension RootTabView {
             expandMonthlyReceipt = true
             showProfile = true
             _ = router.consume()
-        case let .saved(category):
-            openSaved(category)
+        case let .saved(category): openSaved(category)
         case .creatorInbox:
             openProfile(at: .creatorInbox)
         case let .fanInbox(personaId):
