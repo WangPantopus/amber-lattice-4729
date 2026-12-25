@@ -156,7 +156,7 @@ async function priceEdit(gig, changes) {
 }
 
 /** The poster's notice of an offer on a set price. */
-async function notifyOffer(gig, bid) {
+async function notifyOffer(gig, bid, { idempotencyKey = null } = {}) {
   const name = await loadTaskPersonName(bid.user_id, 'Someone');
   const title = gig.title || 'your task';
   const suggested = isSuggested(bid);
@@ -169,6 +169,7 @@ async function notifyOffer(gig, bid) {
     icon: '🙋',
     link: `/gigs/${gig.id}`,
     metadata: { gig_id: gig.id, bid_id: bid.id, suggested_price: suggested },
+    ...(idempotencyKey ? { idempotencyKey } : {}),
   });
 }
 

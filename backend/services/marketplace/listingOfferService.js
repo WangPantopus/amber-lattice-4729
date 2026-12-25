@@ -744,7 +744,12 @@ async function tellAcceptedIfUntold(offer, title) {
   if (offer.status !== 'accepted') return;
   const { data, error } = await supabaseAdmin.from('Notification').select('id').eq('user_id', offer.buyer_id).eq('type', 'listing_offer_accepted').eq('metadata->>offerId', offer.id).limit(1);
   if (error) throw new Error(`Notices read failed: ${error.message}`);
-  if (!data.length) await afterYes(offer, { offer, title, by: 'seller', declined: [] });
+  if (data.length) return;
+  // Who was declined by that yes, in the same step: they heard nothing either.
+  const { data: declined, error: declinedError } = await supabaseAdmin.from('ListingOffer').select('id, buyer_id, status').eq('listing_id', offer.listing_id).eq('status', 'declined')
+    .gte('responded_at', offer.responded_at).lte('responded_at', new Date(Date.parse(offer.responded_at) + 1000).toISOString()).limit(500);
+  if (declinedError) throw new Error(`Declined offers read failed: ${declinedError.message}`);
+  await afterYes(offer, { offer, title, by: 'seller', declined: declined.map((one) => ({ id: one.id, buyer_id: one.buyer_id, was: 'pending' })) });
 }
 
 // ─── takeListingBack ─────────────────────────────────────────

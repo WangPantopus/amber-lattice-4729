@@ -2,7 +2,7 @@
 
 **For:** the web, iPhone (with iPad and the open Duo) and Android builds of phase 5, as far as it goes without money: parts 5A and 5B of the design's page 21. Build from this page.
 **The design:** [Revision 2](./design-revision-2.html), pages 12, 13, 21, 25 and 26. **Why something is as it is:** [README.md](./README.md), decisions 58 and 72 to 80.
-**Server code:** `backend/services/deals/accept.js`, `reserve.js`, `stays.js` and `items/reserve.js`; `supabase/migrations/20261226231500_helper_accepts_work.sql` and `20261226233000_reserve_by_hand.sql`.
+**Server code:** `backend/services/deals/accept.js`, `reserve.js`, `stays.js` and `items/reserve.js`; `supabase/migrations/20261226231500_helper_accepts_work.sql` and `20261226233000_reserve_by_hand.sql`, `20261226234000_reserve_and_yes_repairs.sql`.
 
 ## Changes
 
@@ -42,14 +42,15 @@ The sheet of "Find work for me" (contract 02, section 9, and with "Negotiate for
 - **Before the button, the whole of `allowed`, `never`, `others_see` and `ends_line`.** They are the permission. The summary has "Say yes for me · Up to two jobs".
 
 **What it says yes to.** A job at a posted price that leaves the minimum after fee and travel, in the helper's hours, with the time between jobs kept on both sides, asking only for what they said they do, with a day and a length, posted at least five minutes ago, by an adult with a verified home. With "Negotiate for me", also the bid two people settled, five minutes after they did.
-**What it never says yes to:** Need now, licensed work, work by the hour or open to offers, a job that repeats, looking after a child, anything asked for in words alone (in the description, as tools, a deposit, insurance or special instructions), something that starts within three hours, a poster it has said yes to before, and for a week a poster who asked for less than the minimum.
+**What it never says yes to:** Need now, licensed work, work by the hour or open to offers, a job that repeats, looking after a child, anything asked for in words alone (as tools, a deposit, insurance or special instructions, or in a description that asks for something or is longer than 240 characters), something that starts within three hours, a poster it has said yes to before, and for a week a poster who asked for less than the minimum.
 
 **What the helper sees of it**
 
 - The deal's page has `yeses[]`, newest first: `{ gig_id, bid_id, title, line: "$60 · Saturday, January 2, 9–10 AM", state, state_line, link }`. `state` is `waiting` ("They pick by Sat at 11 AM. Nothing is booked yet."), `asked` ("They asked for a change. Answer them yourself.") or `booked`. It stands above the matches, under **"I said yes to"**, also while the search is paused or over. A row opens the task, where today's "Withdraw" takes the yes back, free, until the poster picks.
 - Its `line`: "I said yes to one job. The poster picks." Its `promise`: "I say yes only inside what you allowed. The poster picks and pays."
 - A notice for each: "I said yes to a $60 job" · "Rake leaves, Saturday, January 2, 9–10 AM. Maya still picks and pays. You can take it back until then."; for a settled bid "I sent your $75 bid". A receipt on Taken care of: "Said yes for you: Rake leaves".
-- When its hours are taken by another booking, a yes that still waits is taken back, and both hear it: "I took back my yes: Rake leaves" · "That time is taken now, so I can’t keep it." (`deal_took_back`). A yes on a task that went to somebody else is no longer in `yeses`.
+- **Rewritten by the helper** (price, time, answers or message), the bid is theirs: `by_pantopus` and `by_line` are gone, nothing takes it back for them, and it still counts among the jobs they allowed.
+- When its hours are taken by another booking, a yes that still waits is taken back, also in the moment its poster reserves or picks it (`409 BID_CHANGED`: "They can’t make that time any more. Choose someone else."), and both hear it: "I took back my yes: Rake leaves" · "That time is taken now, so I can’t keep it." (`deal_took_back`). A yes on a task that went to somebody else is no longer in `yeses`.
 - When a booked one is called off by either side, or the switch goes off, it stops: "I won’t say yes by myself", with why. `terms.auto` is `null` again.
 
 **What the poster sees.** The same offer as from anyone, and who wrote it: `by_pantopus: true` on the bid in `GET /api/gigs/{id}/bids` and Compare bids, there also `by_line: "Pantopus, for Alex"`. Draw it under the name. Everything else about picking and paying is today's.
@@ -59,7 +60,7 @@ The sheet of "Find work for me" (contract 02, section 9, and with "Negotiate for
 For the poster, on Compare bids (`GET /api/gigs/{id}/compare`):
 
 - Each bid has `reserve`: `{ label: "Reserve", line: "Keep Alex until 2:30 PM and pay later. Nothing is held on your card, and you can cancel for free.", amount_cents, until }`, or `null`. It is the quiet button beside "Review $85 booking", and its line is read before it is tapped.
-- `POST /api/gigs/{g}/bids/{b}/reserve` with `{ amount_cents, cap_cents?, request_id? }` answers `201 { reservation }`; the same tap again `200` with the same end. `amount_cents` is what the poster saw. `cap_cents` is the most they pay, when a screen asks for it; the limit of their own instruction counts in any case.
+- `POST /api/gigs/{g}/bids/{b}/reserve` with `{ amount_cents, cap_cents?, request_id? }` answers `201 { reservation }`; the same tap again `200` with the same end. `amount_cents` is what the poster saw. `cap_cents` is the most they pay, when a screen asks for it; the limit of their own instruction counts in any case. For a business only the limit of whoever taps counts, and it is shown to nobody else.
 - **It ends after two hours,** or with the offer, the task's closing or its start, whichever is first. Less than fifteen minutes is no reservation. A second tap never moves the end, and one offer is reserved once.
 - `reservation` on the page is 06B without a hold: `title` "Alex · $85 reserved", `lead` "Cancel free until 2:30 PM", `line` "Nothing is held on your card.", `rows`, `what_happens` (`title` "What happens at 2:30 PM", `line` "Alex is free again, and nothing is charged. Their bid stays open until Sunday at 11 AM, and you can still book it."), `pay` ("Pay $85 and book"), `cancel` ("Cancel for free") and `others_see` ("What Alex sees"). It stands above the list; there is no recommendation while it is there, and every other bid's `review` is disabled with why.
 - **"Pay $85 and book" is today's checkout** (`accept`, the payment sheet, `finalize-accept`). While it is open, `state` is `paying` and `cancel` is `null`. Left without paying, it is reserved as before until the same end.
