@@ -1,6 +1,6 @@
-# The checklist on iPhone, iPad and the iPhone Duo: phases 1 and 2
+# The checklist on iPhone, iPad and the iPhone Duo: phases 1 to 3
 
-Every line of [the checklist](./01-checklist.md) that the iOS app builds in phases 1 and 2, ticked after it was seen in the running
+Phase 3 is the last part of this page. First, every line of [the checklist](./01-checklist.md) that the iOS app builds in phases 1 and 2, ticked after it was seen in the running
 app against a local backend and database (December 25, 2026): on an iPhone, on a 13" iPad (the whole screen, half of it and a phone's
 width) and on the iPhone Duo (closed, half folded and open), with two people. Like [the website's list](./05-checked-web.md) it is a
 file of its own, so that the sessions for the web, iOS and Android don't edit the same rows. Everything is behind `gig_scope` and
@@ -73,3 +73,42 @@ file of its own, so that the sessions for the web, iOS and Android don't edit th
 - A poster whose device is in another time zone than the task types times on their own clock. A helper's times are on the task's.
 - Photos of a task are uploaded when they are picked, before "Save draft", as before.
 - A date in the composer counts only once it was touched, as before, although one is shown. A line under it now says so.
+
+# Phase 3: offers for discussion and "Negotiate for me"
+
+Seen on December 25, 2026 on an iPhone, a 13" iPad and the iPhone Duo with two people, on a local backend with the job that answers for
+Pantopus run by hand. Built from [the contract](./05-negotiation-contract.md) and [the drawings](./06-six-screens.html). Behind
+`deal_negotiation`, off. A fresh reviewer then read all of it beside the design and used the running app; 15 points, all repaired.
+
+| Line | Where in the app | Seen |
+|---|---|---|
+| 02.3, 03.4 | "Negotiate for me" beside "Assist me" on the one sheet, from the composer, a task's page, Compare bids and a deal, and in "Find work for me"; never chosen at first; what it may do and never does stand above the button | ✓ |
+| 02.13 | "I'll do this one by hand" on a discussion: Pantopus sends nothing more there | ✓ |
+| 10.5 | An offer's time is on the clock at the task, inside its window | ✓ |
+| 12.4 | A discussion that ended elsewhere says so in the server's words, and offers nothing | ✓ (reading "Already taken" itself: only on the server) |
+| 19.1 | "For discussion" on every page, row and preview; both people can do all of it by hand | ✓ |
+| 19.5 | Every offer says who made it, with a line when Pantopus wrote it, when it runs out and what changed; the yes stands under the whole offer | ✓ |
+| 19.6 | A yes to an older offer, a lost answer, a pass while the other one writes, taking over: one step each | ✓ |
+| 30.1 | A poster's discussion beside the bids on the iPad and the open Duo; what is being written stays through a fold | ✓ |
+
+## Decided on iOS
+
+| Decision | Why |
+|---|---|
+| While a discussion is open and there is no bid yet, the task page's main button is "See the discussion", with a quiet "Send a bid without it" that first says that it ends the discussion | Two forms for one price side by side, and one quietly ends the other |
+| A sheet that is open while the other person answers closes, and the page says so; if they passed, it says "Nothing was sent." | What was being written was about an older offer |
+| When a step's answer got lost, the page is read before anything is said: it is there, or it wasn't sent, or nobody knows yet | An offer uses a turn. A second try carries the same number, so it can't count twice |
+| After a step the buttons wait a second and a half | "Send $85 bid" takes the place of the yes, and a second tap sent it |
+| Why something wasn't sent stands over a sheet's buttons and scrolls the row it is about into sight | Under the form it was out of sight, and the button seemed to do nothing |
+| A tap on an amount that is already there selects all of it | "80" before "70" made $8,070 |
+| How many offers are left stands at the button of the last one | That is where it matters |
+| "Bids" on an open discussion's row says "Your bid" or the other person's name with the bid | A discussion and a bid of the same person are two things |
+| The "It isn't sent" and "Sent to Maya" lines show on the page they are about, also when that page opened a moment later | The line came up on the page under it, already gone |
+| The buttons for negotiating are shown when the server says so, not by a switch in the app | One that is under way has to be found and ended while the switch is off |
+
+## Not checked, and still weak
+
+- Not checked: the payment behind "Review $85 booking" (no Stripe keys locally), VoiceOver by ear, real devices, and a business's
+  managers.
+- An offer that is being written is lost when the sheet closes. It is never kept, so that it can't be sent late.
+- Pantopus answers after about five minutes. The page doesn't say so while it waits.
