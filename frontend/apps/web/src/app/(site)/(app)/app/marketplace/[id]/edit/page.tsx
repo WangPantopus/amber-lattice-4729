@@ -207,18 +207,22 @@ export default function EditListingPage() {
       const samePlace = placeBefore?.location === location && placeBefore?.mode === locationMode;
       if (!samePlace) data.locationPrecision = locOption?.precision || 'approx_area';
 
+      const town = [location?.city, location?.state].filter(Boolean).join(', ') || null;
       if (samePlace) {
         // Nothing about the place was touched: it stays as it is.
       } else if ((locationMode === 'meetup' || locationMode === 'exact') && location) {
         data.latitude = location.latitude;
         data.longitude = location.longitude;
         // The name is public. An address goes into it only when the seller chose to show the exact one.
-        data.locationName = locationMode === 'exact' ? location.label || location.address : [location.city, location.state].filter(Boolean).join(', ') || undefined;
+        data.locationName = locationMode === 'exact' ? location.label || location.address : town;
         data.locationAddress = location.address;
       } else {
         // Clear coordinates for neighborhood/none modes
         data.latitude = null;
         data.longitude = null;
+        // A name that was an address doesn't stay behind.
+        const name = placeBefore?.location?.label ?? '';
+        if (placeBefore?.mode === 'exact' || /^\d/.test(name)) data.locationName = town;
       }
 
       await api.listings.updateListing(listingId, data);
@@ -428,7 +432,7 @@ export default function EditListingPage() {
             {offersItem ? (
               <>
                 <div id="facts" className="scroll-mt-20"><FactFields list={facts} draft={item} onChange={changeItem} failed={factList.isError} onRetry={() => { void factList.refetch(); }} /></div>
-                <div id="handoff" className="scroll-mt-20"><HandoffFields draft={item} onChange={changeItem} big={!!facts?.needs_loading} free={isFree} /></div>
+                <div id="handoff" className="scroll-mt-20"><HandoffFields draft={item} onChange={changeItem} big={!!facts?.needs_loading} free={isFree} shown={locationMode === 'exact'} /></div>
               </>
             ) : null}
 

@@ -558,7 +558,7 @@ export default function CreateListingModal({
 
               {/* Delivery toggle. "Open to trades / swaps" is hidden until trades have a
                   full flow: buyers can't propose one yet and sellers can't answer one. */}
-              {offersItem ? <HandoffFields draft={item} onChange={changeItem} big={!!facts?.needs_loading} free={isFree} /> : template?.layer === 'goods' && (
+              {offersItem ? <HandoffFields draft={item} onChange={changeItem} big={!!facts?.needs_loading} free={isFree} shown={locationMode === 'exact'} /> : template?.layer === 'goods' && (
                 <div className="space-y-2">
                   <label className="flex items-center gap-2">
                     <input type="checkbox" checked={deliveryAvailable} onChange={(e) => setDeliveryAvailable(e.target.checked)} className="rounded text-primary-600" />

@@ -200,7 +200,7 @@ export default function ListingDetailPage() {
 
         <SellerSection listing={listing} />
 
-        {item?.handoff || (item && isOwner && !listing.is_wanted) ? <HandoffCard item={item} listingId={listingId} own={isOwner} meetup={listing.meetup_preference} /> : null}
+        {item?.handoff || (item && isOwner && !listing.is_wanted) ? <HandoffCard item={item} listingId={listingId} own={isOwner} meetup={listing.meetup_preference} shown={listing.location_precision === 'exact_place'} /> : null}
         {item?.handoff ? null : (
           <MeetupDeliveryCard
             meetupPreference={listing.meetup_preference}
