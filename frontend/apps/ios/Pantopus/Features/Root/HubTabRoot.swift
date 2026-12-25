@@ -3758,6 +3758,9 @@ public struct HubTabRoot: View {
                     Task { @MainActor in push(.publicProfile(userId: userId)) }
                 }
             )
+            .id(gigId)
+            // It opens pages of its own over itself: compared by its task, the stack isn't laid out again and again.
+            .pushedPage(gigId)
         case let .composeGig(category, checklist):
             GigComposeWizardView(preselectedCategoryKey: category, checklistLink: checklist) { gigId in
                 // Replace the wizard with the gig's detail so Back goes

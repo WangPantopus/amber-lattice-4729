@@ -19,6 +19,8 @@ enum DealWords {
     static let notSent = "We couldn\u{2019}t send this. Try again."
     /// The other person answered while something was being written.
     static let newerAnswer = "There\u{2019}s a newer answer. Look at it first."
+    /// It ended while something was being written.
+    static let nothingSent = "Nothing was sent."
     static let promise = "I\u{2019}ll look for the best fit within your rules. You can see what I did and stop new actions at any time."
 
     /// On a deal of a kind this version has no screens for.

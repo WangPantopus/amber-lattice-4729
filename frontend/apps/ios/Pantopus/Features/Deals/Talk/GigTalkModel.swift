@@ -106,7 +106,7 @@ final class GigTalkModel {
         if busy == nil, fresh.revision != openedOn, sheet != nil || asking != nil {
             sheet = nil
             asking = nil
-            notice = Notice(words: DealWords.newerAnswer)
+            notice = Notice(words: fresh.isLive ? DealWords.newerAnswer : DealWords.nothingSent)
         }
     }
 
