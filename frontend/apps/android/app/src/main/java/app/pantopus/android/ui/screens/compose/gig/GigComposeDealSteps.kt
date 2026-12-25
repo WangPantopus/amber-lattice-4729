@@ -373,7 +373,11 @@ internal fun PostedInstructionsNote(
         PostedInstructions.Saving -> DealCard("Saving your instructions…", null, Modifier.testTag("gigCompose.instructions.saving"))
         PostedInstructions.Saved ->
             DealCard(
-                if (state.form.way.asksPrice) "I’ll compare the people who say yes." else "I’ll compare the bids for you.",
+                when {
+                    state.form.way.asksPrice -> "I’ll compare the people who say yes."
+                    state.form.handleIt?.let(state::negotiates) == true -> "I’ll compare the bids and negotiate for you."
+                    else -> "I’ll compare the bids for you."
+                },
                 "You’ll pick and pay. See or change it in Taken care of.",
                 Modifier.fillMaxWidth().testTag("gigCompose.instructions.saved"),
                 tone = DealTone.Good,

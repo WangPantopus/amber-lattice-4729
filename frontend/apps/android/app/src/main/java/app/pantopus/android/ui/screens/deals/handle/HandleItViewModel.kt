@@ -10,6 +10,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.DealPageResponse
 import app.pantopus.android.data.api.models.deals.DealTermsDto
 import app.pantopus.android.data.api.models.gigs.GigPriceStyle
@@ -83,7 +84,15 @@ class HandleItViewModel
         /** With "Negotiate for me" the permission is read again a moment after every change. */
         private fun follow(sheet: HandleItUi?) = readBack.follow(sheet?.takeIf { it.negotiates }?.let(::dto))
 
-        private fun dto(sheet: HandleItUi) = sheet.terms.toDto(sheet.asked, read ?: DealTermsDto(), withLevel = sheet.levels.isNotEmpty())
+        private fun dto(sheet: HandleItUi) =
+            sheet.terms.toDto(
+                sheet.asked,
+                read ?: DealTermsDto(),
+                withLevel =
+                    sheet.levels.any {
+                        it.id == DealLevelDto.NEGOTIATE && it.offered
+                    },
+            )
 
         fun readAgain() = readBack.again()
 
@@ -118,6 +127,10 @@ class HandleItViewModel
                     gig.requirements.orEmpty().filter { it.isForHelper }.map { row ->
                         MustRow(row.key, row.label, short[row.key]?.short, short[row.key]?.core == true, supply = row.kind == "supply")
                     }
+                // A way that isn't offered may be the switch, gone off since the phone last read it: then there is only the first
+                // way, as before. A reason that lies in the task stays, in gray.
+                if (opening.levels.any { !it.offered }) switches.checkAgain(deals = true)
+                val levels = opening.levels.takeIf { switches.talksOn.value }.orEmpty()
                 val terms = HandleItTerms.fromWords(saved.get<ArrayList<String>>(TYPED)) ?: startingFrom(running, opening.terms)
                 _ui.update {
                     HandleItTaskUi(
@@ -132,8 +145,7 @@ class HandleItViewModel
                                 editing = running != null && running.state != DealPageResponse.OVER,
                                 problems = opening.problems.filter { one -> one.field == null }.map { one -> TermsProblem(null, one.line) },
                                 warning = warning,
-                                // Without the switch there is only the first way, as before.
-                                levels = opening.levels.takeIf { switches.talksOn.value }.orEmpty(),
+                                levels = levels,
                             ),
                         loading = false,
                     )
