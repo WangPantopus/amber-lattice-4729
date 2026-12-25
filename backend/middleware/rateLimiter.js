@@ -259,6 +259,16 @@ const identityCheckLimiter = rateLimit({
   message: { error: 'Too many identity check requests. Please try again later.' },
 });
 
+// While Stripe looks at a resident's ID (VERIFY2) the app reads the result every 3 seconds for up to 30.
+const homeIdCheckStatusLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 120,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.id || clientIpKey(req),
+  message: { error: 'Too many identity check requests. Please try again later.' },
+});
+
 // Saving/recovering a residency application sends no mail. Give retries their
 // own signed-in budget so they cannot consume the separate postcard allowance.
 // Status and cancellation remain available when submissions are throttled.
@@ -698,6 +708,7 @@ module.exports = {
   homeDocumentFactsLimiter,
   ownershipClaimLimiter,
   identityCheckLimiter,
+  homeIdCheckStatusLimiter,
   homeResidencySubmissionLimiter,
   homePostcardRequestLimiter,
   postcardLimiter,

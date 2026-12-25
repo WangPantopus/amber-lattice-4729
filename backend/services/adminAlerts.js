@@ -566,13 +566,14 @@ const RETURNED_DISPUTE = {
  * @param {string[]} [params.failed]   Those made by hand in its place that didn't go through either.
  * @param {{ id: string, cents: number }[]} [params.since]  Other refunds of the same payment made after it.
  * @param {{ id: string, cents: number }[]} [params.extra]  What was refunded at Stripe beyond what was owed.
+ * @param {number} [params.twice]     What the bank gave them in a dispute although they had it already, in cents.
  * @param {'open'|'lost'|null} [params.dispute]  A dispute over the same payment.
  * @param {boolean} [params.stuck]     Something at Stripe can't be recorded.
- * @param {('stuck'|'over')[]} [params.cleared]  What they were told of before, and has come right since.
+ * @param {('stuck'|'over'|'dispute')[]} [params.cleared]  What they were told of before, and has come right since.
  * @param {boolean} [params.first]     Whether they hear of this one for the first time.
  * @returns {Promise<boolean>} true when an email was handed to the mailer.
  */
-async function notifyRefundSentBack({ payment, refundId, refundRowId, returnedAt, stand, failed = [], since = [], extra = [], dispute = null, stuck = false, cleared = [], first = true }) {
+async function notifyRefundSentBack({ payment, refundId, refundRowId, returnedAt, stand, failed = [], since = [], extra = [], twice = 0, dispute = null, stuck = false, cleared = [], first = true }) {
   const to = await recipients();
   if (!to.length) return false;
   const usd = (cents) => `$${(cents / 100).toFixed(2)}`;
@@ -580,7 +581,7 @@ async function notifyRefundSentBack({ payment, refundId, refundRowId, returnedAt
   const total = (list) => usd(list.reduce((sum, one) => sum + one.cents, 0));
   const page = `${appBaseUrl()}/app/admin/refunds?refund=${encodeURIComponent(refundRowId)}`;
   const careful = Boolean(dispute) || since.length > 0;
-  const what = careful ? 'Check before you repay: a' : stand.owed > 0 || first ? 'A' : stand.over > 0 ? 'Maybe paid twice: a'
+  const what = careful ? 'Check before you repay: a' : stand.owed > 0 || first ? 'A' : stand.over > 0 || twice > 0 ? 'Maybe paid twice: a'
     : extra.length ? 'More was refunded than was owed: a' : stuck ? "Something at Stripe doesn't add up: a" : 'Come right since: a';
   const subject = `[Pantopus] ${what} refund of ${amount} was sent back by the bank`;
   const again = stand.made + stand.again;
@@ -588,9 +589,11 @@ async function notifyRefundSentBack({ payment, refundId, refundRowId, returnedAt
   const words = [
     ...(cleared.includes('stuck') ? ["What couldn't be recorded before adds up again. Nothing is left to do about that."] : []),
     ...(cleared.includes('over') ? [`The refund at Stripe didn't go through after all, so nothing was paid twice. ${stand.settled > 0 ? `${usd(stand.settled)} still counts as settled another way: make sure that the customer really gets it.` : ''}`.trim()] : []),
+    ...(cleared.includes('dispute') ? ['The bank decided the dispute for the customer and took this money back for them. Nothing is left to repay.'] : []),
     ...(dispute ? [RETURNED_DISPUTE[dispute]] : []),
     ...(since.length ? [`After this refund, the same payment was refunded again: ${total(since)}. That counts as a refund of its own, which whoever was paid gives back. If it was meant to make this one good, don't repay: say on the page below that this one was settled another way, and put it right with whoever was paid.`] : []),
     ...(stand.over > 0 ? [`This refund was settled another way, and refunded at Stripe as well: ${usd(stand.over)} may have been paid twice. Look at both.`] : []),
+    ...(twice > 0 ? [`In the dispute the bank took ${usd(twice)} for the customer that they had already, from a refund or another way: that much may have been paid twice. Look at the dispute at Stripe.`] : []),
     ...(extra.length ? [`${total(extra)} more was refunded at Stripe than was owed. Pantopus can't count that part: whoever was paid still gets it. Look at the payment at Stripe.`] : []),
     ...(stuck ? ["Something refunded at Stripe can't be recorded in Pantopus. Compare the payment at Stripe with what Pantopus shows."] : []),
   ];
@@ -614,6 +617,30 @@ async function notifyRefundSentBack({ payment, refundId, refundRowId, returnedAt
   const html = `${words.map((one) => (one === page ? `<p><a href="${escapeHtml(page)}">This refund in Pantopus</a></p>` : `<p>${escapeHtml(one)}</p>`)).join('\n')}
 <ul>${ids.map(([name, id]) => `<li>${escapeHtml(name)}: <code>${escapeHtml(id)}</code></li>`).join('')}</ul>`;
   return deliver({ to, subject, text, html, label: 'refund-sent-back', meta: { paymentId: payment.id, refundId } });
+}
+
+/**
+ * The bank sent back the refund of a stamp book (services/mailStamps.js). A book is bought from Pantopus itself, outside the
+ * payments that /app/admin/refunds lists, so this email is all there is of it.
+ *
+ * @param {{ refundId: string, cents: number, stamps: number, userId: string }} params  userId: who bought it
+ * @returns {Promise<boolean>} true when an email was handed to the mailer.
+ */
+async function notifyStampRefundSentBack({ refundId, cents, stamps, userId }) {
+  const to = await recipients();
+  if (!to.length) return false;
+  const amount = `$${(cents / 100).toFixed(2)}`;
+  const words = [
+    `A refund of ${amount} for a book of ${stamps} stamps was sent back by the buyer's bank. The money is in the Pantopus balance at Stripe.`,
+    'The stamps were taken back when the book was refunded, and they stay gone. So the buyer has neither the money nor the stamps, and their Stamps page says "Book refunded".',
+    `Find the refund at Stripe and see why it failed. If the buyer disputed the charge with their bank as well, answer the dispute there instead, so they are not paid twice. Otherwise repay them ${amount}: at Stripe if it lets you refund it again, or another way.`,
+  ];
+  const ids = [['Refund at Stripe', refundId], ['Buyer in Pantopus', userId]];
+  return deliver({ to, subject: `[Pantopus] A refund of ${amount} for stamps was sent back by the bank`,
+    text: [...words, ids.map(([name, id]) => `${name}: ${id}`).join('\n')].join('\n\n'),
+    html: `${words.map((one) => `<p>${escapeHtml(one)}</p>`).join('\n')}
+<ul>${ids.map(([name, id]) => `<li>${escapeHtml(name)}: <code>${escapeHtml(id)}</code></li>`).join('')}</ul>`,
+    label: 'stamp-refund-sent-back', meta: { refundId } });
 }
 
 const GUEST_CARD_REPORT_EVERY_MS = 60 * 60 * 1000;
@@ -725,6 +752,18 @@ async function notifyMovedOutToReview({ caseId, home, answered = false }) {
 ${caseLink(caseId)}`;
   return deliver({ to, subject: `[Pantopus] ${answered ? 'Answer to a moved-out report' : 'Moved-out report to review'} · ${where}`, text, html,
     label: 'moved-out-to-review', meta: { caseId } });
+}
+
+/** Someone at a home says the person confirmed as its owner of record isn't its owner (VERIFY2): the wait stopped. */
+async function notifyOwnerObjection({ caseId, home }) {
+  const to = await recipients();
+  if (!to.length || !caseId) return false;
+  const where = formatArea(home);
+  const what = 'Someone with access to a home says the person whose ID matched its owner of record doesn\'t own it. The claim stopped and waits for a person.';
+  const text = [what, '', `Case: ${caseId}`, `Area: ${where}`, '', `Read it: ${caseUrl(caseId)}`].join('\n');
+  const html = `<p>${escapeHtml(what)}</p><ul><li>Case: <code>${escapeHtml(caseId)}</code></li><li>Area: ${escapeHtml(where)}</li></ul>
+${caseLink(caseId)}`;
+  return deliver({ to, subject: `[Pantopus] Owner check stopped · ${where}`, text, html, label: 'owner-objection', meta: { caseId } });
 }
 
 /**
@@ -952,10 +991,12 @@ module.exports = {
   notifyClaimsStillWaiting,
   notifyReportToReview,
   notifyRefundSentBack,
+  notifyStampRefundSentBack,
   notifyGuestCardReported,
   notifyListingToReview,
   notifyRemovalVoteToReview,
   notifyMovedOutToReview,
+  notifyOwnerObjection,
   notifyAddressWatchCase,
   notifyPostcardReported,
   notifyProbationDisputeToReview,

@@ -35,6 +35,8 @@ import { myHomesQuery } from '@/lib/myHomes';
 import { queryKeys } from '@/lib/query-keys';
 import { useVerifyOptions } from './fastVerify/useVerifyOptions';
 import FastVerified from './fastVerify/FastVerified';
+import { isVersion2 } from './fastVerify/version2';
+import { homeLine } from './fastVerify/fastVerifyWords';
 
 export interface VerifiedSuccessProps {
   /** "Go to your place" — clears the flag and shows the verified dashboard. */
@@ -58,6 +60,9 @@ export default function VerifiedSuccess({ onContinue, homeId: verifiedHomeId = n
   // FASTVERIFY: verified by a fast check, B3 says how and what still needs a mailed code (null with the flags off).
   const verify = useVerifyOptions(homeId);
   const fast = verify.data?.level === 'fast' ? verify.data.fast : null;
+  // VERIFY2: with more than one check standing, this page is about the one that just passed.
+  const latest = isVersion2(verify.data)
+    ? [...(verify.data.evidence ?? [])].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0]?.kind : undefined;
   const access = useQuery({
     queryKey: queryKeys.placeAccess(homeId ?? ''),
     queryFn: () => api.homeIam.getMyHomeAccess(homeId as string),
@@ -78,8 +83,8 @@ export default function VerifiedSuccess({ onContinue, homeId: verifiedHomeId = n
   if (fast && homeId) {
     return (
       <FastVerified
-        kind={fast.kind}
-        address={home?.address || 'your home'}
+        kind={latest ?? fast.kind}
+        address={(isVersion2(verify.data) ? homeLine(home) : home?.address) || 'your home'}
         renter={access.data?.hasAccess === true && access.data.role_base === 'lease_resident'}
         onMailCode={verify.data?.options.some(o => o.id === 'mail' && o.available)
           ? () => router.push(`/app/homes/${homeId}/verify-postcard?return=place`) : undefined}

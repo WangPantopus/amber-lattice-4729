@@ -302,7 +302,7 @@ async function flagFloorPlanSheet({ userId, sheet, permission, summary, original
 
 // Cases that decide something for a person: whether they get into a home or stay in it, or a hold on their request. The
 // rest (a county record, a floor-plan sheet, an address check) only record what a reviewer found.
-const MEMBERSHIP_TRIGGERS = ['probation_dispute', 'moved_out_report', 'removal_vote'];
+const MEMBERSHIP_TRIGGERS = ['probation_dispute', 'moved_out_report', 'removal_vote', 'owner_objection', 'sale_recorded'];
 const PEOPLE_TRIGGERS = [...MEMBERSHIP_TRIGGERS, ...HOLD_TRIGGERS];
 // people and records wait for a decision; blocked are the holds a reviewer kept, until one lifts them.
 const GROUPS = ['people', 'records', 'blocked'];
@@ -367,7 +367,8 @@ async function byId(table, columns, ids) {
 
 const reasonOf = (row, code) => (Array.isArray(row.reasons) ? row.reasons : []).find((reason) => reason?.code === code) || null;
 const liftOf = (row) => reasonOf(row, 'HOLD_LIFTED');
-const reporterOf = (row) => (row.trigger === 'moved_out_report' ? reasonOf(row, 'MOVED_OUT_REPORTED')?.reporter_id || null : null);
+const REPORTS = { moved_out_report: 'MOVED_OUT_REPORTED', owner_objection: 'OWNER_OBJECTED' };
+const reporterOf = (row) => (REPORTS[row.trigger] ? reasonOf(row, REPORTS[row.trigger])?.reporter_id || null : null);
 
 /** Cases with the home, the address and the people they name, as the claims queue shows them (routes/admin.js). */
 async function describeCases(cases) {

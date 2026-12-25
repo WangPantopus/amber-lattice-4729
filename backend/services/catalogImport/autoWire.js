@@ -92,7 +92,8 @@ function rowOf(line, existing, { id, businessId, categoryId, sortOrder, image, o
     modifiers: line.modifiers.length || line.cleared.has('modifiers') ? line.modifiers : existing?.modifiers || [],
     image_url: photo.url,
     image_file_id: photo.file ?? null,
-    status: 'active',
+    // One its owner is hiding stays hidden.
+    status: existing?.status === 'draft' ? 'draft' : 'active',
     sort_order: existing?.sort_order ?? sortOrder,
     in_stock: stock,
     fulfillment_modes: existing?.fulfillment_modes?.length ? existing.fulfillment_modes : ['pickup'],
@@ -103,7 +104,7 @@ function rowOf(line, existing, { id, businessId, categoryId, sortOrder, image, o
   // While the business already takes orders, an item its owner keeps off ordering stays off: an import never
   // switches it back on. Before that, nothing has been chosen yet, and what can be ordered is.
   const keptOff = orderingOn && Boolean(existing) && existing.is_orderable !== true;
-  row.is_orderable = canOrder(row) && line.is_orderable && !keptOff;
+  row.is_orderable = canOrder({ ...row, choices_left_out: line.choices_left_out }) && line.is_orderable && !keptOff;
   return row;
 }
 
@@ -119,14 +120,6 @@ async function attachLate(businessId, rows, results) {
     const { error } = await query;
     if (error) logger.warn('Catalog photo not attached', { businessId, itemId: row.id, error: error.message });
   }
-}
-
-/** What customers book follows a service whose price or length just changed. */
-async function syncBookings(rows) {
-  if (!rows.length) return;
-  const linked = new Set((await readByIds(rows.map((row) => row.id), (ids) => supabaseAdmin.from('EventType')
-    .select('catalog_item_id').in('catalog_item_id', ids))).map((link) => link.catalog_item_id));
-  await inTurns(rows.filter((row) => linked.has(row.id)), (row) => serviceBooking.syncServiceBooking(row));
 }
 
 // Blocks every service alike, so it is said once and the rest aren't tried.
@@ -272,7 +265,7 @@ async function publishCatalog({ job, businessId, actorUserId, categories, items,
     void copying.done.then((results) => attachLate(businessId, rows.filter((row) => lateIds.has(row.id)), results))
       .catch((err) => logger.warn('Catalog photos not attached', { businessId, error: err.message }));
   }
-  await syncBookings(rows.filter((row, i) => !plan[i].created));
+  await serviceBooking.syncServiceBookings(rows.filter((row, i) => !plan[i].created));
   const booking = await bookOnline({
     businessId, actorUserId, rows: options.autoBook ? rows.filter((row, i) => canBook(row) && plan[i].line.enable_booking) : [],
   });

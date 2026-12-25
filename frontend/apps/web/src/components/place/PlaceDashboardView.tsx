@@ -30,6 +30,8 @@ import { IdentityGroup } from './PlaceIdentitySection';
 import { GROUP_TO_SLUG } from './detail/sections';
 import { claimWaitingLabel } from '@/components/homes/ClaimApprovalChecklist';
 import type { MyClaim } from '@/lib/myHomes';
+import SaleQuestionCard from './fastVerify/SaleQuestionCard';
+import { claimHasDocument, claimOwnerCheck, ownerLabel } from './fastVerify/ownerCheck';
 
 // Opened by a tap, so they come after the page's first scripts.
 const VerifyPromptSheet = dynamic(() => import('./VerifyPromptSheet'), { ssr: false });
@@ -103,6 +105,9 @@ export default function PlaceDashboardView({
   onAutoOpened,
 }: PlaceDashboardViewProps) {
   const [verifyOpen, setVerifyOpen] = useState(false);
+  // VERIFY2: a claimed home's owner check says what the claim waits on.
+  const ownerCheck = claim ? claimOwnerCheck(claim) : null;
+  const ownerWaiting = ownerCheck ? ownerLabel(ownerCheck, claimHasDocument(claim)) : null;
   const openVerify = () => setVerifyOpen(true);
   const [governmentsOpen, setGovernmentsOpen] = useState(false);
 
@@ -160,12 +165,15 @@ export default function PlaceDashboardView({
         onAddPlace={onAddPlace}
       />
 
+      {claim ? null : <SaleQuestionCard homeId={homeId} address={intelligence.place.label} options={verifyOptions} className="mt-4" />}
+
       {claim ? (
         <div className="mt-4">
           {/* The apps' words for what the claim waits on; My Homes has its checklist. */}
           <VerifyBanner
             icon={Clock}
-            title={`Your claim is in review. ${claimWaitingLabel(claim)}.`}
+            title={ownerCheck?.state === 'waiting' ? `You're confirmed as the owner of record. ${ownerWaiting}.`
+              : `Your claim is in review. ${ownerWaiting ?? claimWaitingLabel(claim)}.`}
             cta="Check claim status"
             onClick={() => onOpenClaimStatus?.()}
           />
