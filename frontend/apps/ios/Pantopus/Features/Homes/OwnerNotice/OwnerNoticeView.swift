@@ -179,6 +179,8 @@ struct OwnerNoticeView: View {
                         .stroke(isWriting ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: isWriting ? 1.5 : 1)
                 )
                 .disabled(viewModel.isSending)
+                // The placeholder is read as the box's value, and only while it is empty.
+                .accessibilityLabel("Anything else we should know? (optional)")
                 .accessibilityIdentifier("ownerNotice.note")
         }
     }

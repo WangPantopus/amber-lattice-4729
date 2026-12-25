@@ -327,6 +327,8 @@ struct PhoneCheckView: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .stroke(focus == field ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: focus == field ? 1.5 : 1)
             )
+            // The placeholder is read as the box's value, and only while it is empty.
+            .accessibilityLabel(label)
     }
 }
 
