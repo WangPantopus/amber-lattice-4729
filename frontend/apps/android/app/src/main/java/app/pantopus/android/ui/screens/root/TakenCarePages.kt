@@ -126,11 +126,11 @@ internal fun NavHostController.openOnce(route: String) = navigate(route) { launc
  */
 internal fun NavHostController.openLink(link: String) {
     val to = DeepLinkRouter.resolveString(link)
+    if (to is DeepLinkRouter.Destination.Table) return openTable(to.requestId)
     val route =
         when (to) {
             DeepLinkRouter.Destination.YourWeek -> TakenCarePages.WEEK
             DeepLinkRouter.Destination.HomeWhileAway -> TakenCarePages.AT_HOME
-            is DeepLinkRouter.Destination.Table -> TablePages.table(to.requestId)
             else -> to.planRoute() ?: takenCareLinkRoute(to) ?: listRoute(link)
         }
     if (route != null) openOnce(route) else DeepLinkRouter.handle(link)

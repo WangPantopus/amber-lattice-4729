@@ -3782,12 +3782,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             // A table asked for at a café: its page over Today, or the café's own in Business Mode.
             is DeepLinkRouter.Destination.Table -> {
                 navController.navigateToRootTab(PantopusRoute.Today)
-                navController.navigate(TablePages.table(pending.requestId)) { launchSingleTop = true }
+                navController.openTable(pending.requestId)
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BusinessTables -> {
                 bizLinks.business(pending.businessId)?.let { bizLinks.open?.invoke(it, BusinessTab.Home, null, null) }
-                navController.navigate(TablePages.cafe(pending.businessId, pending.requestId)) { launchSingleTop = true }
+                navController.openCafeTables(pending.businessId, pending.requestId)
                 DeepLinkRouter.consume()
             }
             DeepLinkRouter.Destination.HomeWhileAway -> {
@@ -5139,7 +5139,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 }
                             },
                             openConnections = { navController.navigate(ChildRoutes.CONNECTIONS) },
-                            openTable = { navController.openOnce(TablePages.table(it)) },
+                            openTable = navController::openTable,
                             openChat = { roomId, title, _ ->
                                 navController.navigate(
                                     ChildRoutes.chatConversationRoom(
