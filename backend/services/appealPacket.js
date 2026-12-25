@@ -206,6 +206,24 @@ async function stripeChargeChanged(object, connectedAccount) {
   return true;
 }
 
+/**
+ * Stripe's refund.failed: the buyer's bank sent back the refund of a packet. The packet went when it was refunded and stays gone
+ * (`confirm`), so the buyer has neither: the admins hear of it. True when the refund was a packet's.
+ */
+async function stripeRefundFailed(refund, connectedAccount) {
+  const paymentIntent = typeof refund.payment_intent === 'string' ? refund.payment_intent : refund.payment_intent?.id;
+  if (connectedAccount || !paymentIntent) return false;
+  const { metadata } = await stripe().paymentIntents.retrieve(paymentIntent);
+  if (!metadata?.appeal_packet_home) return false;
+  const told = await require('./adminAlerts').notifyOwnRefundSentBack({
+    refundId: refund.id, cents: refund.amount, forWhat: 'a property value review packet',
+    stands: 'The packet was taken back when it was refunded, and it stays gone. So the buyer has neither the money nor the packet, and its page offers to sell it to them again.',
+    ids: [['Buyer in Pantopus', metadata.appeal_packet_user], ['Home', metadata.appeal_packet_home]],
+  });
+  if (!told) require('../utils/logger').error('The admins were not told of a returned refund of a packet', { refundId: refund.id });
+  return true;
+}
+
 // ─── The words ─────────────────────────────────────────────────────────────
 
 const TITLE = 'Property value review packet';
@@ -523,4 +541,4 @@ function pdf(packet, { now = new Date() } = {}) {
   });
 }
 
-module.exports = { forOwner, facts, summary, card, pdf, purchased, checkout, confirm, stripeChargeChanged, canSell, recordRows, comparisonRows, TITLE, PRICE_CENTS };
+module.exports = { forOwner, facts, summary, card, pdf, purchased, checkout, confirm, stripeChargeChanged, stripeRefundFailed, canSell, recordRows, comparisonRows, TITLE, PRICE_CENTS };
