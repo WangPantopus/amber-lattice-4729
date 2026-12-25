@@ -207,6 +207,7 @@ export default function MarketplaceSearch({
         </svg>
 
         <input
+          autoCorrect="off"
           ref={inputRef}
           value={value}
           onChange={(e) => onChange(e.target.value)}

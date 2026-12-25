@@ -245,6 +245,8 @@ public struct NewMessageView: View {
                 }
                 if sections.isEmpty {
                     searchEmptyState
+                } else if viewModel.searchFailed {
+                    RefreshNotice(text: "Couldn't search everyone on Pantopus.") { viewModel.retrySearch() }
                 }
             }
             .wideColumnsMargins(Spacing.s4)

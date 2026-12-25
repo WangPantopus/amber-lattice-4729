@@ -239,6 +239,7 @@ struct PayWalletPersonPicker: View {
                 }
             }
             .searchable(text: $search, prompt: "Search your connections")
+            .autocorrectionDisabled()
             .refreshable { await load() }
             // Under the list, so it is seen whichever person was tapped.
             .safeAreaInset(edge: .bottom, spacing: Spacing.s0) {
@@ -273,9 +274,8 @@ struct PayWalletPersonPicker: View {
     }
 
     private var shown: [RelationshipDTO] {
-        let needle = search.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !needle.isEmpty else { return people }
-        return people.filter { (Self.name(of: $0) ?? "").lowercased().contains(needle) }
+        let words = SearchWords(search)
+        return words.isEmpty ? people : people.filter { words.match(Self.name(of: $0)) }
     }
 
     private static func name(of relationship: RelationshipDTO) -> String? {
@@ -316,10 +316,8 @@ struct PayWalletPersonPicker: View {
 
     private func load() async {
         do {
-            let response: RelationshipsListResponse = try await APIClient.shared.request(
-                RelationshipsEndpoints.list(status: "accepted", limit: 200)
-            )
-            people = response.relationships.filter { $0.otherUser != nil }
+            let connections = try await RelationshipsEndpoints.allAccepted { try await APIClient.shared.request($0) }
+            people = connections.filter { $0.otherUser != nil }
             failed = false
         } catch {
             if !Task.isCancelled { failed = people.isEmpty }

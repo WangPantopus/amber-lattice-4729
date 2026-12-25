@@ -356,6 +356,12 @@ private struct CardPassOnPicker: View {
             .accessibilityElement(children: .combine)
         case let .failed(message):
             hint(message)
+            Button("Try again") { model.searchAgain() }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(MailPaper.cardLink)
+                .frame(minHeight: 44)
+                .mailWordHighlight()
+                .accessibilityIdentifier("passOnSearchRetry")
         case let .found(people) where people.isEmpty:
             hint("No one by that name. Check the spelling, or send it to their email.")
         case let .found(people):

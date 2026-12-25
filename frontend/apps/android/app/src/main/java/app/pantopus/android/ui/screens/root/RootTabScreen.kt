@@ -10658,6 +10658,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenClaimOwnership = { homeId ->
                             navController.navigate(ChildRoutes.claimOwnership(homeId))
                         },
+                        onOpenHome = { homeId -> navController.navigate(ChildRoutes.homeDashboard(homeId)) },
                         onOpenAddHome = { navController.navigate(ChildRoutes.ADD_HOME) },
                         onOpenInviteToken = { token ->
                             navController.navigate(ChildRoutes.tokenAccept(token))

@@ -444,7 +444,7 @@ export default function ComposeMailModal({
                 <div className="space-y-2">
                   <label className="text-xs font-medium text-app-text-secondary">Step 3 — Attn Person</label>
                   <div className="relative" ref={quickRecipients.containerRef}>
-                    <input type="text" placeholder="Search by name or username" value={quickComposeData.recipientQuery}
+                    <input autoCorrect="off" type="text" placeholder="Search by name or username" value={quickComposeData.recipientQuery}
                       onChange={(e) => handleQuickRecipientInputChange(e.target.value)} onKeyDown={quickRecipients.handleKeyDown}
                       onFocus={quickRecipients.reopen}
                       onBlur={() => { window.setTimeout(quickRecipients.close, 120); }}
@@ -559,7 +559,7 @@ export default function ComposeMailModal({
                 <div className="space-y-2">
                   <label className="text-xs font-medium text-app-text-secondary">Recipient User</label>
                   <div className="relative" ref={structuredRecipients.containerRef}>
-                    <input type="text" placeholder="Search by name or username" value={structuredComposeData.recipientQuery}
+                    <input autoCorrect="off" type="text" placeholder="Search by name or username" value={structuredComposeData.recipientQuery}
                       onChange={(e) => handleStructuredRecipientInputChange(e.target.value)} onKeyDown={structuredRecipients.handleKeyDown}
                       onFocus={structuredRecipients.reopen}
                       onBlur={() => { window.setTimeout(structuredRecipients.close, 120); }}

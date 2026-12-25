@@ -299,6 +299,7 @@ export default function AddressAutocomplete({
   return (
     <div className="relative">
       <input
+        autoCorrect="off"
         // ARIA 1.2 combobox: the input owns the popup rather than being wrapped in one.
         role="combobox"
         aria-expanded={open && suggestions.length > 0}

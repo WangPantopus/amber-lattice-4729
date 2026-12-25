@@ -25,13 +25,12 @@ final class PlaceLaunchViewModel {
     private(set) var isLoadingPreview = false
     var query = "" {
         didSet {
-            if query != oldValue {
-                selected = nil
-                suggestions = []
-                errorMessage = nil
-                lookupTask?.cancel()
-                isLoadingPreview = false
-            }
+            // The field writes its text back when typing ends: not a new question.
+            guard query != oldValue else { return }
+            selected = nil
+            errorMessage = nil
+            lookupTask?.cancel()
+            isLoadingPreview = false
             scheduleAutocomplete()
         }
     }
@@ -59,6 +58,7 @@ final class PlaceLaunchViewModel {
     private func scheduleAutocomplete() {
         autocompleteTask?.cancel()
         let q = query.trimmingCharacters(in: .whitespaces)
+        // The last suggestions stay up until the next answer.
         guard q.count >= 3 else { suggestions = []
             return
         }
@@ -71,7 +71,9 @@ final class PlaceLaunchViewModel {
 
     private func fetchSuggestions(_ q: String) async {
         do {
-            let response: GeoAutocompleteResponse = try await api.request(GeoEndpoints.autocomplete(query: q))
+            let response: GeoAutocompleteResponse = try await api.request(
+                GeoEndpoints.autocomplete(query: q, near: AddressSuggestions.knownPoint, streetOnly: true)
+            )
             guard !Task.isCancelled, q == query.trimmingCharacters(in: .whitespaces) else { return }
             suggestions = response.suggestions
         } catch {
@@ -93,6 +95,19 @@ final class PlaceLaunchViewModel {
     }
 
     // MARK: - Selection → preview
+
+    /// Return, or "See your place": the suggestion the words name, else the address as it was typed.
+    func lookUp() {
+        let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty else { return }
+        if selected == nil, let named = suggestions.first(where: { $0.isNamed(by: typed) }) {
+            select(named)
+            return
+        }
+        autocompleteTask?.cancel()
+        suggestions = []
+        loadPreview(address: selected?.label ?? typed)
+    }
 
     func select(_ suggestion: GeoSuggestion) {
         query = suggestion.label
@@ -135,30 +150,30 @@ final class PlaceLaunchViewModel {
     }
 
     func retryPreview() {
-        guard !isLoadingPreview, let selected else { return }
-        loadPreview(address: selected.label)
+        guard !isLoadingPreview, let lookedUpAddress else { return }
+        loadPreview(address: lookedUpAddress)
     }
 
     func prepareForAuth() -> Bool {
-        guard let selected, selected.label == query,
-              PlacePendingStore.stash(selected) else {
-            step = .hero
-            errorMessage = "Choose an address suggestion to keep this preview through sign-in."
-            return false
-        }
-        return true
+        keepsPreview(orSays: "Look up your address again to keep it through sign-in.")
     }
 
     /// Signed-in "Save a place": keeps the chosen preview for the private
     /// save confirmation (`PendingPlaceView`).
     func prepareForSave() -> Bool {
-        guard let selected, selected.label == query,
-              PlacePendingStore.stash(selected) else {
-            step = .hero
-            errorMessage = "Choose an address suggestion to save this place."
-            return false
-        }
-        return true
+        keepsPreview(orSays: "Look up the address again to save it.")
+    }
+
+    /// Keeps the address the preview shows: the suggestion picked, else the preview's own address (the words
+    /// typed, where it names none).
+    private func keepsPreview(orSays problem: String) -> Bool {
+        if let selected, PlacePendingStore.stash(selected) { return true }
+        if case let .preview(preview) = step, let lookedUpAddress, PlacePendingStore.stash(
+            label: preview.place?.oneLine ?? lookedUpAddress, latitude: nil, longitude: nil
+        ) { return true }
+        step = .hero
+        errorMessage = problem
+        return false
     }
 
     func backToHero() {

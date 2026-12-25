@@ -512,6 +512,7 @@ export default function AskTheMap({
       >
         <Search size={15} aria-hidden="true" />
         <input
+          autoCorrect="off"
           value={text}
           maxLength={100}
           onChange={(e) => setText(e.target.value)}
