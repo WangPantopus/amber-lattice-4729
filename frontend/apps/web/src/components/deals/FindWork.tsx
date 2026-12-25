@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { deals } from '@pantopus/api';
 import { GIG_CATEGORIES } from '@pantopus/types';
 import DecisionSheet from '@/components/decision/DecisionSheet';
@@ -24,14 +24,12 @@ import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, OpenRow, Shee
 import { dealPath } from './paths';
 import Permission, { Levels, samePermission, useReadBack } from './Permission';
 import { fromField, toField } from './times';
+import WindowFields, { windowText, windowsProblem } from './WindowFields';
 import { NOT_LOADED, OFFLINE_NOT_SENT, PROMISE, codeOf, isRefusal, reasonOf } from './words';
 
 const MOST_CATEGORIES = 8;
-const MOST_WINDOWS = 7;
 /** The allowance the search starts from. */
 const TRIP_MINUTES = 30;
-const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 /** As typed. */
 interface Search {
@@ -62,46 +60,14 @@ const termsOf = (search: Search, was: string | null): deals.HelperTerms => ({
   until: was && toField(was).slice(0, 10) === search.until ? was : fromField(`${search.until}T21:00`)?.toISOString() ?? null,
 });
 
-const hour = (time: string) => { const [h, m] = time.split(':').map(Number); return `${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''}`; };
-const half = (time: string) => (Number(time.slice(0, 2)) < 12 ? 'AM' : 'PM');
-/** "Sat–Sun · 9–5", as the server says it. */
-function windowText({ days, from, to }: deals.WorkWindow): string {
-  const sorted = [...days].sort((a, b) => a - b);
-  const run = sorted.length > 1 && sorted.every((day, i) => !i || day === sorted[i - 1] + 1);
-  const said = sorted.length === 7 ? 'Every day' : run ? `${DAYS[sorted[0] - 1]}–${DAYS[sorted[sorted.length - 1] - 1]}` : sorted.map((day) => DAYS[day - 1]).join(', ');
-  const [a, b] = [Number(from.slice(0, 2)), Number(to.slice(0, 2))];
-  const plain = from.endsWith(':00') && to.endsWith(':00') && a >= 6 && a < 12 && b > 12 && b <= 18;
-  return `${said} · ${plain ? `${hour(from)}–${hour(to)}` : `${hour(from)}${half(from) === half(to) ? '' : ` ${half(from)}`}–${hour(to)} ${half(to)}`}`;
-}
-
 function Availability({ id, search, onSave, onBack }: { id: string; search: Search; onSave: (windows: deals.WorkWindow[], until: string) => void; onBack: () => void }) {
   const [windows, setWindows] = useState(search.windows);
   const [until, setUntil] = useState(search.until);
-  const change = (i: number, part: Partial<deals.WorkWindow>) => setWindows(windows.map((one, at) => (at === i ? { ...one, ...part } : one)));
-  const wrong = !windows.length ? 'Say when you’re available.' : windows.some((one) => !one.days.length) ? 'Choose at least one day.' : windows.some((one) => !one.from || !one.to || one.from >= one.to) ? 'A day has to end after it starts. For a night, add two times.' : !until ? 'Choose the last day.' : null;
+  const wrong = windowsProblem(windows, 'Say when you’re available.') ?? (!until ? 'Choose the last day.' : null);
   return (
     <form className="space-y-4" data-testid="availability" onSubmit={(event) => { event.preventDefault(); /* The form behind the sheet hears it too: saving the times must never start the search. */ event.stopPropagation(); if (!wrong) onSave(windows, until); }}>
       <h2 id={id} tabIndex={-1} className="pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">When can you work?</h2>
-      {windows.map((one, i) => (
-        <fieldset key={i} className="min-w-0 space-y-3 rounded-xl border border-app-border p-3" data-testid="availability.window">
-          <legend className="sr-only">{windows.length > 1 ? `Times ${i + 1}` : 'Times'}</legend>
-          <div className="grid grid-cols-7 gap-1 max-[260px]:grid-cols-4">
-            {DAYS.map((name, at) => {
-              const on = one.days.includes(at + 1);
-              return (
-                <button key={name} type="button" aria-pressed={on} aria-label={DAY_NAMES[at]} onClick={() => change(i, { days: on ? one.days.filter((day) => day !== at + 1) : [...one.days, at + 1] })}
-                  className={`min-h-[44px] min-w-0 rounded-lg text-[13px] font-semibold transition ${on ? 'bg-primary-600 text-white hover:bg-primary-700' : 'bg-app-surface-sunken text-app-text hover:bg-app-hover dark:bg-app-surface-raised'} ${FOCUS}`}>{name}</button>
-              );
-            })}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <input type="time" aria-label="From" value={one.from} onChange={(event) => change(i, { from: event.target.value })} className={`flex-1 basis-28 ${FIELD}`} data-testid="availability.from" /><span aria-hidden>–</span>
-            <input type="time" aria-label="Until" value={one.to} onChange={(event) => change(i, { to: event.target.value })} className={`flex-1 basis-28 ${FIELD}`} data-testid="availability.to" />
-            {windows.length > 1 ? <button type="button" aria-label="Remove these times" onClick={() => setWindows(windows.filter((_, at) => at !== i))} className={`flex h-11 w-11 items-center justify-center rounded-lg text-app-text-secondary hover:bg-app-hover ${FOCUS}`}><Trash2 aria-hidden className="h-5 w-5" /></button> : null}
-          </div>
-        </fieldset>
-      ))}
-      {windows.length < MOST_WINDOWS ? <button type="button" onClick={() => setWindows([...windows, { days: [], from: '18:00', to: '21:00' }])} className={`gap-1.5 ${TEXT_BUTTON}`}><Plus aria-hidden className="h-4 w-4" />Add other times</button> : null}
+      <WindowFields windows={windows} onChange={setWindows} added={{ days: [], from: '18:00', to: '21:00' }} testId="availability" />
       <div className={FIELDS}>
         <FieldRow label="Search ends">{(field) => <input id={field} type="date" value={until} onChange={(event) => setUntil(event.target.value)} className={FIELD} data-testid="availability.until" />}</FieldRow>
       </div>

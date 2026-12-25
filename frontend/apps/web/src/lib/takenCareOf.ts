@@ -41,6 +41,8 @@ const GROUP_CHATS_KEPT = 'pantopus.groupChats';
 const GIG_SCOPE_KEPT = 'pantopus.gigScope';
 const DEAL_AGENT_KEPT = 'pantopus.dealAgent';
 const NEGOTIATION_KEPT = 'pantopus.dealNegotiation';
+/** And for `deal_items`. */
+const DEAL_ITEMS_KEPT = 'pantopus.dealItems';
 
 function keptFor(key: string): string | null {
   try {
@@ -126,6 +128,27 @@ export const useNegotiation = (enabled = true): { on: boolean; known: boolean } 
   const talks = useKeptSwitch('deal_negotiation', NEGOTIATION_KEPT, enabled && scope.on);
   return scope.on ? talks : { on: false, known: scope.known };
 };
+/**
+ * Buying and selling items (`deal_items`; docs/product/deal-agent/07-items-contract.md, section 2): facts, a day and an hour in an offer, one
+ * question for everyone, a seller's offers in one list. Inside the Marketplace, and nothing to do with `gig_scope`.
+ */
+export const useDealItems = (enabled = true): { on: boolean; known: boolean } => {
+  const items = useKeptSwitch('deal_items', DEAL_ITEMS_KEPT, enabled && launchFeatures.marketplace);
+  return launchFeatures.marketplace ? items : { on: false, known: true };
+};
+/** "Find it for me" and "Sell with Pantopus": `deal_agent` beside `deal_items` and the page that shows and stops them. */
+export const useItemDeals = (enabled = true): { on: boolean; known: boolean } => {
+  const items = useDealItems(enabled);
+  const deals = useInnerSwitch('deal_agent', DEAL_AGENT_KEPT, enabled && items.on);
+  return items.on ? deals : { on: false, known: items.known };
+};
+/** A deal's own page and its rows: a task's, a search's, a buyer's or a seller's. */
+export const useAnyDeal = (enabled = true): { on: boolean; known: boolean } => {
+  const [gigs, items] = [useDealAgent(enabled), useItemDeals(enabled)];
+  return { on: gigs.on || items.on, known: gigs.on || items.on || (gigs.known && items.known) };
+};
 /** For code outside rendering (which links to open): the last answers on this device. */
+export const dealItemsOn = (): boolean => launchFeatures.marketplace && typeof window !== 'undefined' && !!keptFor(DEAL_ITEMS_KEPT);
+export const itemDealsOn = (): boolean => dealItemsOn() && takenCareOfOn() && !!keptFor(DEAL_AGENT_KEPT);
 export const gigScopeOn = (): boolean => launchFeatures.openGigs && typeof window !== 'undefined' && !!keptFor(GIG_SCOPE_KEPT);
 export const dealAgentOn = (): boolean => gigScopeOn() && takenCareOfOn() && !!keptFor(DEAL_AGENT_KEPT);
