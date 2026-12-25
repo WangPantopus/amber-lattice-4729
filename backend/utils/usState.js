@@ -197,4 +197,8 @@ function stateName(code) {
   return STATE_NAME_BY_CODE[String(code || '').trim().toUpperCase()] || null;
 }
 
-module.exports = { resolveUsState, STATE_CODES, stateName };
+// The territories' postal codes. The map provider files each under a country of its own, so asked for the US alone it finds
+// none of their addresses. The state lookup above leaves them out: they have no address confidentiality page.
+const TERRITORIES = ['PR', 'VI', 'GU', 'AS', 'MP'];
+
+module.exports = { resolveUsState, STATE_CODES, stateName, TERRITORIES };

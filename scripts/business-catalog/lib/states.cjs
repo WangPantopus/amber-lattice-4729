@@ -1,7 +1,16 @@
 'use strict';
-// The fifty states and DC: their codes, their names (a source sometimes spells a state out) and a box around each,
-// padded half a degree, that lets a regional build read only the Parquet row groups near its states. A state the box
-// table lacks (Alaska crosses the date line) makes the read take the whole country, which is only slower.
+// The fifty states, DC and the five territories: their codes, their names (a source sometimes spells a state out) and a
+// box around each, padded half a degree, that lets a regional build read only the Parquet row groups near its states. A
+// state the box table lacks (Alaska crosses the date line) makes the read take the whole country, which is only slower.
+
+// The place sources file these under countries of their own, so a place there names its country and often no state.
+const TERRITORIES = {
+  AS: ['American Samoa', [-171.2, -14.6, -168.1, -11.0]],
+  GU: ['Guam', [144.6, 13.2, 145.0, 13.7]],
+  MP: ['Northern Mariana Islands', [144.8, 14.1, 146.1, 20.6]],
+  PR: ['Puerto Rico', [-68.0, 17.8, -65.2, 18.6]],
+  VI: ['U.S. Virgin Islands', [-65.1, 17.6, -64.5, 18.5]],
+};
 
 const STATES = {
   AL: ['Alabama', [-88.5, 30.1, -84.9, 35.0]],
@@ -55,6 +64,7 @@ const STATES = {
   WV: ['West Virginia', [-82.7, 37.2, -77.7, 40.7]],
   WI: ['Wisconsin', [-92.9, 42.4, -86.2, 47.4]],
   WY: ['Wyoming', [-111.1, 41.0, -104.0, 45.0]],
+  ...TERRITORIES,
 };
 
 const CODES = Object.keys(STATES);
@@ -68,6 +78,8 @@ const FIPS_TO_STATE = {
   '40': 'OK', '41': 'OR', '42': 'PA', '44': 'RI', '45': 'SC', '46': 'SD', '47': 'TN', '48': 'TX', '49': 'UT',
   '50': 'VT', '51': 'VA', '53': 'WA', '54': 'WV', '55': 'WI', '56': 'WY',
 };
+// The territories', which the Census counts in files of their own.
+const FIPS_TO_TERRITORY = { 60: 'AS', 66: 'GU', 69: 'MP', 72: 'PR', 78: 'VI' };
 const STATE_TO_FIPS = Object.fromEntries(Object.entries(FIPS_TO_STATE).map(([fips, code]) => [code, fips]));
 
 /** Parses `--states WA,OR` into codes; refuses an unknown one. Null means the whole country. */
@@ -102,4 +114,36 @@ function stateCodeSql(column) {
   return `(CASE WHEN ${word} IN (${CODES.map((c) => `'${c}'`).join(',')}) THEN ${word} ELSE (CASE ${word} ${names} ELSE NULL END) END)`;
 }
 
-module.exports = { STATES, CODES, FIPS_TO_STATE, STATE_TO_FIPS, parseStates, boxAround, stateCodeSql };
+const quoted = (codes) => codes.map((code) => `'${code}'`).join(', ');
+/** SQL lists: the territories, and every country code a source files a United States place under. */
+const TERRITORIES_SQL = quoted(Object.keys(TERRITORIES));
+const COUNTRIES_SQL = quoted(['US', ...Object.keys(TERRITORIES)]);
+
+/** SQL for a place's state as its source says it: a territory is known by the country. */
+const placeStateSql = (country, region) => `CASE WHEN ${country} IN (${TERRITORIES_SQL}) THEN ${country} ELSE ${region} END`;
+
+/**
+ * SQL for a row's five-digit ZIP. A territory's is taken wherever it stands in the text ("PR 00647", "000820"), with the
+ * two zeros a number loses put back ("667"), and only when it is one of that territory's: some rows say 00000 or another
+ * state's.
+ */
+function zip5Sql(state, postcode) {
+  const own = { AS: '96799', GU: '969[123][0-9]', MP: '9695[0-2]', PR: '00[679][0-9]{2}', VI: '008[0-9]{2}' };
+  const short = { PR: '[679][0-9]{2}', VI: '8[0-9]{2}' };
+  const cases = Object.entries(own).map(([code, zip]) => `WHEN '${code}' THEN coalesce(nullif(regexp_extract(${postcode}, '${zip}'), '')
+        ${short[code] ? `, CASE WHEN regexp_full_match(trim(${postcode}), '${short[code]}') THEN '00' || trim(${postcode}) END` : ''})`);
+  return `CASE ${state} ${cases.join('\n      ')}
+      ELSE nullif(regexp_extract(${postcode}, '^\\s*(\\d{5})', 1), '') END`;
+}
+
+/**
+ * SQL for the state a ZIP says, for a row that names none: `usual` is the state most rows with its first three digits
+ * name. American Samoa shares 967 with Hawaii, and Guam 969 with the Northern Marianas and three other countries.
+ */
+const stateOfZipSql = (zip, usual) => `CASE WHEN ${zip} = '96799' THEN 'AS' WHEN ${zip} BETWEEN '96950' AND '96952' THEN 'MP'
+      WHEN ${zip} BETWEEN '96910' AND '96932' THEN 'GU' WHEN ${zip} LIKE '969%' THEN NULL ELSE ${usual} END`;
+
+module.exports = {
+  STATES, CODES, TERRITORIES, TERRITORIES_SQL, COUNTRIES_SQL, FIPS_TO_STATE, FIPS_TO_TERRITORY, STATE_TO_FIPS,
+  parseStates, boxAround, stateCodeSql, placeStateSql, zip5Sql, stateOfZipSql,
+};
