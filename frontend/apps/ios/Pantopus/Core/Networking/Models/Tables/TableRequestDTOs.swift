@@ -182,6 +182,8 @@ public struct CafeTableDTO: Decodable, Sendable, Hashable, Identifiable {
     public let line: String
     /// "Maya, group of 7".
     public let from: String
+    /// Which of the business's places it is for.
+    public let place: String?
     /// Where it stands: "Held for Maya until Friday at noon".
     public let note: String?
     public let answerLine: String?
@@ -199,6 +201,16 @@ public struct CafeTableDTO: Decodable, Sendable, Hashable, Identifiable {
         state == TableRequestDTO.State.asked.rawValue
     }
 
+    /// "Saturday at 9:00 AM", and under it which place.
+    var whenAndWhere: String {
+        [line, place].compactMap(\.self).joined(separator: "\n")
+    }
+
+    /// "Maya, 2 people, Saturday at 9:00 AM" says who by itself.
+    var noteNamesThem: Bool {
+        note?.hasPrefix("\(firstName),") == true
+    }
+
     /// "Maya".
     var firstName: String {
         String(from.prefix { $0 != "," && $0 != " " })
@@ -209,7 +221,7 @@ public struct CafeTableDTO: Decodable, Sendable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, state, title, line, from, note, at, actions
+        case id, state, title, line, from, note, at, actions, place
         case answerLine = "answer_line"
         case nothingLine = "nothing_line"
         case timeZone = "time_zone"
@@ -224,7 +236,7 @@ extension CafeTableDTO {
     var saidNo: CafeTableDTO {
         CafeTableDTO(
             id: id, state: TableRequestDTO.State.saidNo.rawValue, title: title.replacingOccurrences(of: "?", with: ""), line: line, from: from,
-            note: "\(firstName) knows you can\u{2019}t", answerLine: nil, nothingLine: nil, at: at, timeZone: timeZone,
+            place: place, note: "\(firstName) knows you can\u{2019}t", answerLine: nil, nothingLine: nil, at: at, timeZone: timeZone,
             holdUntil: nil, holdUntilLine: nil, stopLine: nil, actions: []
         )
     }

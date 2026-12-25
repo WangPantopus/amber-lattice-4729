@@ -128,14 +128,14 @@ private struct CafeTableAnswers: View {
                 side: .business
             )
         }
-        var facts = [Decision.Fact(icon: .users, title: request.from)]
+        var facts = request.noteNamesThem ? [] : [Decision.Fact(icon: .users, title: request.from)]
         if let line = request.note { facts.append(Decision.Fact(icon: .info, title: line)) }
         if request.isAsked, let line = request.answerLine { facts.append(Decision.Fact(icon: .clock, title: line)) }
         return Decision(
             id: "cafeTable.\(request.state)",
             look: .cafeTable,
             title: request.title,
-            subtitle: request.line,
+            subtitle: request.whenAndWhere,
             facts: facts,
             note: note,
             acts: acts,
