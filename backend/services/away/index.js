@@ -275,9 +275,10 @@ async function today({ user, opens, now: at = new Date() }) {
   }
   const loose = found ? openWords(found.open, trip.now, 'on the list at home') : null;
   if (trip?.state === 'ahead' && loose) item(trip.id, 'away_ready', 'Before you go', loose, trip.first.toMillis());
-  // On the morning they are back there is no day left to say anything about.
-  const line = trip?.state === 'away' && trip.now < trip.back ? todayLine(found, trip) : null;
-  return { away: line ? { title: 'At home', line, link: LINK, private: true, open: Boolean(loose) } : null, items, gone: trip?.state === 'away' };
+  // On the morning they are back they are at home again, and there is no day left to say anything about.
+  const gone = trip?.state === 'away' && trip.now < trip.back;
+  const line = gone ? todayLine(found, trip) : null;
+  return { away: line ? { title: 'At home', line, link: LINK, private: true, open: Boolean(loose) } : null, items, gone };
 }
 
 /** "7:02 AM at home", when the phone tells another time than home's: { time_zone, label, times_line }, else null. */
@@ -291,4 +292,4 @@ async function homeClock({ homeId, deviceZone, zone, now }) {
   return { time_zone: home.zone, label: 'at home', times_line: offset(zone) === offset(home.zone) ? 'Times here are the time at home.' : null };
 }
 
-module.exports = { AwayError, ROW_ID, isOn, awayAt, page, ask, hide, pause, done, today, homeClock, tidy };
+module.exports = { SWITCH, AwayError, ROW_ID, isOn, awayAt, page, ask, hide, pause, done, today, homeClock, tidy };
