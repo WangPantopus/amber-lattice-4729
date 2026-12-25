@@ -28,6 +28,7 @@ import { COMPARE_KEY } from './keys';
 import MarkedRows from './MarkedRows';
 import OfferSheet, { type OfferStart } from './OfferSheet';
 import { Caption, InfoCard, Lines, Note } from './parts';
+import { By } from './OfferCard';
 import { bidPath, bidsPath, talkPath } from './paths';
 import { DealStatusCard } from './PosterCard';
 import { AskSheet } from './QuestionSheets';
@@ -90,6 +91,7 @@ function BidRow({ gigId, bid, open, picked, wide, inPlace }: { gigId: string; bi
             </span>
             <span className="block text-[14px] leading-5 text-app-text-secondary">{wide ? person.rating_short : person.rating_line}</span>
             {person.badges.length ? <span className={`block ${BADGES}`}>{person.badges.join(' · ')}</span> : null}
+            {bid.by_line ? <span className="mt-0.5 block text-[14px] leading-5 text-app-text-secondary" data-testid="compare.by"><By automatic>{bid.by_line}</By></span> : null}
           </span>
         </span>
         <span className="mt-2 block">
@@ -134,6 +136,7 @@ function BidDetail({ gigId, bid, onAsk, onPropose, onQuestion }: { gigId: string
           <h2 id="compare-bid" tabIndex={-1} className="min-w-0 text-[22px] font-bold leading-8 text-app-text outline-none [overflow-wrap:anywhere]">{bid.person.name}</h2>
           {profile ? <Link href={profile} className={TEXT_BUTTON} data-testid="compare.profile">View profile</Link> : null}
         </div>
+        {bid.by_line ? <p className="text-[15px] leading-6 text-app-text-secondary"><By automatic>{bid.by_line}</By></p> : null}
         <p className="text-[15px] leading-6 text-app-text-secondary">{bid.person.rating_line}</p>
         {bid.time_line ? <p className="text-[16px] leading-6 text-app-text">{bid.time_line}</p> : null}
       </div>

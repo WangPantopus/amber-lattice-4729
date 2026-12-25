@@ -4436,6 +4436,10 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
     if (await onBusinessSide(gig.user_id, bid.user_id)) {
       return res.status(400).json({ error: 'You cannot accept your own task' });
     }
+    // One of the two may have blocked the other since the bid; which of them isn't said.
+    if (await blockService.isBlocked(gig.user_id, bid.user_id)) {
+      return res.status(409).json({ code: 'BIDDER_NOT_ELIGIBLE', error: "This bidder can't take tasks right now. Choose someone else." });
+    }
     // The task may have been edited, or the bidder's age or licence changed, since the bid.
     const refusal = await gigEligibility.takeRefusal(bid.user_id, gig);
     if (refusal) {
