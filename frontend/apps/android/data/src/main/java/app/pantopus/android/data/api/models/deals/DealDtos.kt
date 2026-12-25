@@ -33,6 +33,8 @@ data class DealTermsDto(
     @Json(name = "buffer_minutes") val bufferMinutes: Int? = null,
     /** A poster's: the task it is for. Only in answers. */
     @Json(name = "gig_id") val gigId: String? = null,
+    /** The clock its times are on: the task's, or a helper's home's. Only in answers. */
+    val zone: String? = null,
     /*
      * For "Negotiate for me", which these screens don't have yet. They go back as they came, so an edit here never drops
      * what was chosen elsewhere.

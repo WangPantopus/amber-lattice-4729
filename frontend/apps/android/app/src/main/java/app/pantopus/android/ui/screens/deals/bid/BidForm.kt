@@ -226,6 +226,10 @@ internal fun ZoneId.otherClock(now: Instant = Instant.now()): String? =
     takeIf { it.rules.getOffset(now) != ZoneId.systemDefault().rules.getOffset(now) }
         ?.let { TimeZone.getTimeZone(it).getDisplayName(false, TimeZone.LONG, Locale.US).replace(" Standard Time", " time") }
 
+/** "Pacific Time", from the server's name of the task's clock; null where the phone's own says the same. */
+internal fun String?.otherClockName(): String? =
+    this?.let { runCatching { ZoneId.of(it) }.getOrNull() }?.otherClock()?.replace(" time", " Time")
+
 /** "Sat, Jan 2 · 10–11 AM", or null while there is none. */
 internal fun BidForm.timeWords(gig: GigDto): String? {
     val from = startsAt.zoned(gig.zone) ?: return null

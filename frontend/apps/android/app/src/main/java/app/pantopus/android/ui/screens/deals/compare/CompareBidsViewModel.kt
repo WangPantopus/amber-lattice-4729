@@ -19,6 +19,7 @@ import app.pantopus.android.data.realtime.SocketManager
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.ToastMessage
 import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.bid.otherClockName
 import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutCoordinator
 import app.pantopus.android.ui.screens.gigs.checkout.GigPaymentIdentitySource
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -38,6 +39,8 @@ data class CompareUi(
     val page: CompareBidsResponse? = null,
     val loading: Boolean = true,
     val failed: Boolean = false,
+    /** "Pacific Time", when the phone is on another clock than the task. */
+    val clock: String? = null,
     /** The bid whose change is being taken back. */
     val takingBack: String? = null,
     /** The bid that is read once more before the payment step, as it was when it was chosen. */
@@ -89,6 +92,7 @@ class CompareBidsViewModel
         private var live: Job? = null
         private var accepted = false
         private var resumed = false
+        private var clockRead = false
 
         val checkout =
             GigBidCheckoutCoordinator(
@@ -122,6 +126,7 @@ class CompareBidsViewModel
                     keepReview(page)
                     followTimes(page)
                     resumePayment(page)
+                    readClock()
                 }
                 is NetworkResult.Failure -> {
                     val error = result.error
@@ -131,6 +136,14 @@ class CompareBidsViewModel
                     _ui.update { it.copy(loading = false, failed = !gone, leave = gone) }
                 }
             }
+        }
+
+        /** Whose clock the times are on: read once, from the task itself. */
+        private suspend fun readClock() {
+            if (clockRead) return
+            val zone = (gigs.detail(gigId) as? NetworkResult.Success)?.data?.gig?.timeZone ?: return
+            clockRead = true
+            _ui.update { it.copy(clock = zone.otherClockName()) }
         }
 
         /** A payment that was begun and not finished ("Finish $85 booking") comes up again by itself, once. */

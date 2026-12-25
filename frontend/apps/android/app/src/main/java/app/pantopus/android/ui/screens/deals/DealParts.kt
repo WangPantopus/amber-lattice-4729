@@ -90,6 +90,9 @@ object DealWords {
 
     private val NUMBERS = listOf("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
 
+    /** Once on a page with times, when the phone is on another clock: "Pacific Time". */
+    fun atTheTask(clock: String): String = "Times are at the task: $clock."
+
     /** On a posted price there are no bids, and nothing to counter. */
     fun assistLine(offers: Boolean): String = if (offers) "Compare the people who say yes." else ASSIST_LINE
 

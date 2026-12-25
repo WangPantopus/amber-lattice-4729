@@ -128,7 +128,7 @@ fun CompareBidsScreen(
                     DealCard(page.empty?.title.orEmpty(), page.empty?.line, Modifier.testTag("compare.empty"))
                     routes.onHandleIt?.let { InstructionsCard(page.deal.runs, it) }
                 }
-                else -> ComparedBids(page, best, routes)
+                else -> ComparedBids(page, best, ui.clock, routes)
             }
         }
     }
@@ -141,6 +141,7 @@ fun CompareBidsScreen(
 private fun ComparedBids(
     page: CompareBidsResponse,
     best: ComparedBidDto?,
+    clock: String?,
     routes: CompareRoutes,
 ) {
     DealHeading(page.title, Modifier.testTag("compare.title"))
@@ -154,6 +155,7 @@ private fun ComparedBids(
         page.recommendation?.let { DealCard(it.title, it.line, Modifier.testTag("compare.why"), tone = DealTone.Info) }
         page.noPick?.let { DealCard(it, null, Modifier.testTag("compare.noPick"), tone = DealTone.Info) }
         page.reviewLine?.let { DealNote(it, Modifier.testTag("compare.reviewBy")) }
+        clock?.let { DealNote(DealWords.atTheTask(it), Modifier.testTag("compare.clock")) }
         routes.onHandleIt?.let { InstructionsCard(page.deal.runs, it) }
     }
 }

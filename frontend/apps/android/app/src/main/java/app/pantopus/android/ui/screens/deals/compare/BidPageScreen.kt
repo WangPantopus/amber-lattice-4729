@@ -113,6 +113,7 @@ private fun BidBody(
     }?.let { DealCard(it.title, it.line, Modifier.testTag("bid.why"), tone = DealTone.Info) }
     DealGroup {
         bid.timeLine?.let { DealHeading(it, Modifier.testTag("bid.time")) }
+        ui.clock?.takeIf { bid.timeLine != null }?.let { DealNote(DealWords.atTheTask(it), Modifier.testTag("bid.clock")) }
         if (bid.rows.isNotEmpty()) {
             DealRowsCard(Modifier.testTag("bid.rows"), bid.rows.map { row -> { IncludedRow(row) } })
         } else {

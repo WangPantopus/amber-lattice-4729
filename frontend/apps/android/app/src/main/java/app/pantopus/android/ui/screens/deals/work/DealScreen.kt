@@ -47,6 +47,8 @@ import app.pantopus.android.ui.screens.deals.DealRows
 import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
+import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.bid.otherClockName
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
@@ -204,6 +206,7 @@ private fun DealBody(
             YourSearch(page)
         }
     }
+    WhoseClock(page)
     if (page.history.isNotEmpty()) {
         DealGroup {
             DealLabel("Lately")
@@ -215,6 +218,13 @@ private fun DealBody(
 
 private const val ONCE_A_DAY = "You get at most one notification a day, and only when something new fits."
 private const val NEVER_WIDER = "I never widen the distance or lower your minimum by myself."
+
+/** A comparison's times are at the task, a search's at the helper's own home. */
+@Composable
+private fun WhoseClock(page: DealPageResponse) {
+    val clock = page.terms.zone.otherClockName() ?: return
+    DealNote(if (page.isHelper) "Times are at your home: $clock." else DealWords.atTheTask(clock), Modifier.testTag("deal.clock"))
+}
 
 /** Paused or over, and every comparison: where it stands, in the server's words. */
 @Composable
