@@ -26,6 +26,7 @@ import { WaitingQuestions } from '@/components/deals/items/WaitingQuestions';
 import { itemOf } from '@/components/deals/items/draft';
 import ItemOffer from '@/components/deals/items/ItemOffer';
 import HaveIt from '@/components/deals/items/HaveIt';
+import { useItemTalkChanged } from '@/components/deals/items/useItemTalk';
 import MyOffer, { EndedOffer, LookAgainCard, endedWords } from '@/components/deals/items/MyOffer';
 import ItemTalkWay from '@/components/deals/items/ItemTalkWay';
 import { offersPath } from '@/components/deals/items/paths';
@@ -83,6 +84,9 @@ export default function ListingDetailPage() {
     router,
   } = useListingDetail();
 
+  /** Whether terms can still be suggested first hangs on it too. */
+  const talksChanged = useItemTalkChanged(listingId);
+  const offerChanged = async () => { await refreshOffer(); void talksChanged(null); };
   // Their offer went while its sheet was open: the sheet closes and says so, and never turns into an empty form.
   const offerId = existingOffer?.id ?? null;
   const hadOffer = useRef(offerId);
@@ -268,7 +272,7 @@ export default function ListingDetailPage() {
           sellerId={listing.user_id || listing.creator?.id || null}
           open={showOfferModal}
           onClose={() => setShowOfferModal(false)}
-          onChanged={refreshOffer}
+          onChanged={offerChanged}
         />
       ) : item ? (
         <ItemOffer
@@ -277,8 +281,8 @@ export default function ListingDetailPage() {
           condition={listing.condition ? CONDITION_LABELS[listing.condition] ?? listing.condition : null}
           open={showOfferModal}
           onClose={() => setShowOfferModal(false)}
-          onSent={() => { void refreshOffer(); }}
-          onGone={(words) => { toast.error(words); void refreshOffer(); }}
+          onSent={() => { void offerChanged(); }}
+          onGone={(words) => { toast.error(words); void offerChanged(); }}
         />
       ) : showOfferModal && (
         <OfferModal
