@@ -63,9 +63,12 @@ public struct DispatchPaymentDTO: Decodable, Sendable, Hashable {
     public let state: String?
     public let amountText: String?
     public let payeeGetsText: String?
+    /// What became of a refund that this person's bank sent back; shown under the amount.
+    public let refundNote: String?
 
     private enum CodingKeys: String, CodingKey {
         case role, state
+        case refundNote = "refund_note"
         case amountText = "amount_text"
         case payeeGetsText = "payee_gets_text"
     }
@@ -76,10 +79,12 @@ public struct DispatchPaymentDTO: Decodable, Sendable, Hashable {
         state = c.lenient(String.self, forKey: .state)
         amountText = c.lenient(String.self, forKey: .amountText)
         payeeGetsText = c.lenient(String.self, forKey: .payeeGetsText)
+        refundNote = c.lenient(String.self, forKey: .refundNote)
     }
 
     /// The person's words for the hold or payment.
     var sentence: String? {
+        if let refundNote { return "\(RefundNote.sent). \(refundNote)" }
         guard let amount = amountText else { return nil }
         switch state {
         case "authorized": return "\(amount) held on your card until it's done."

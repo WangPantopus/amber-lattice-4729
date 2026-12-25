@@ -54,7 +54,10 @@ struct GigRefundView: View {
         if let message = model.releaseMessage { Section { Text(message) } }
         if !model.requests.isEmpty {
             Section("History") {
-                ForEach(model.requests) { receipt in Text(receipt.message) }
+                ForEach(model.requests) { receipt in
+                    Text(receipt.message(returned: model.refundNote != nil))
+                }
+                RefundNote(model.refundNote)
             }
         }
         Section {

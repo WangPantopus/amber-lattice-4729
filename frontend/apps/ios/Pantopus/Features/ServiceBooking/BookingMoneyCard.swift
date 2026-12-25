@@ -35,6 +35,7 @@ struct BookingMoneyCard: View {
                         .foregroundStyle(Theme.Color.appText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                RefundNote(money.refundNote)
                 if let payNow {
                     PrimaryButton(title: payNow.title, isLoading: payNow.isPaying) { await payNow.pay() }
                         .accessibilityIdentifier("bookingMoney.payNow")

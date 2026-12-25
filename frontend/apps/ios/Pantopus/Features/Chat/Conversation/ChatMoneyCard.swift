@@ -70,6 +70,7 @@ struct ChatMoneyCardView: View {
             } else {
                 summary
             }
+            RefundNote(card.refundNote, size: 13)
             if card.actions.pay {
                 Button { onOpen(card.invoiceId) } label: {
                     HStack(spacing: Spacing.s2) {

@@ -1102,6 +1102,8 @@ public struct GigPaymentDTO: Decodable, Sendable, Hashable {
     public let amountToPayee: Double?
     public let tipAmount: Double?
     public let refundedAmount: Double?
+    /// What became of a refund that this person's bank sent back; shown under the amount.
+    public let refundNote: String?
     /// A poster-fault fee charged from the hold; `nil` for every other state.
     public let gigFee: GigPaymentFeeDTO?
 
@@ -1117,6 +1119,7 @@ public struct GigPaymentDTO: Decodable, Sendable, Hashable {
         case amountToPayee = "amount_to_payee"
         case tipAmount = "tip_amount"
         case refundedAmount = "refunded_amount"
+        case refundNote = "refund_note"
         case gigFee = "gig_fee"
     }
 
@@ -1136,6 +1139,7 @@ public struct GigPaymentDTO: Decodable, Sendable, Hashable {
         amountToPayee: Double? = nil,
         tipAmount: Double? = nil,
         refundedAmount: Double? = nil,
+        refundNote: String? = nil,
         gigFee: GigPaymentFeeDTO? = nil
     ) {
         self.id = id
@@ -1153,6 +1157,7 @@ public struct GigPaymentDTO: Decodable, Sendable, Hashable {
         self.amountToPayee = amountToPayee
         self.tipAmount = tipAmount
         self.refundedAmount = refundedAmount
+        self.refundNote = refundNote
         self.gigFee = gigFee
     }
 }
