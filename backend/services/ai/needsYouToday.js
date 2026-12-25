@@ -609,6 +609,14 @@ async function dealItems(read) {
         link, subject: { type: 'gig', id: item.gig_id }, actions: [open('Check it', link)],
       };
     }),
+    // Reserved for two hours at most, and nobody is booked before it is paid.
+    ...(found.reserved || []).map((item) => {
+      const until = inZone(item.until, read.timeZone);
+      return {
+        id: `bid_reserved:${item.bid_id}`, type: 'bid_reserved', step: STEP.closing, closes: true, title: `Pay to book ${item.name}: ${item.title}`, subtitle: null, line: `Reserved until ${dealWords.near(until, read.now)}`, deadline: until, hideAfter: until,
+        link: item.link, subject: { type: 'gig', id: item.gig_id }, actions: [open('See it', item.link)],
+      };
+    }),
     ...found.matches.map((item) => {
       const link = `pantopus://deals/${item.deal_id}`;
       return {

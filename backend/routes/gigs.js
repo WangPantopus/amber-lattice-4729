@@ -45,9 +45,10 @@ const gigBidList = require('../services/gigBidList');
 const jobScope = require('../services/deals/scope');
 const takeHome = require('../services/deals/takeHome');
 const compareBids = require('../services/deals/compare');
+const dealReserve = require('../services/deals/reserve');
 const dealStore = require('../services/deals/store');
 const dealInstructions = require('../services/deals/instructions');
-const { DealError, scopeOn, scopeRoute, dealsOn } = require('../services/deals/switches');
+const { DealError, scopeOn, scopeRoute, dealRoute, dealsOn } = require('../services/deals/switches');
 const { tellOutdated } = require('../services/deals/outdated');
 const dealTalks = require('../services/deals/talk/talks');
 const { gigZone } = require('../services/deals/places');
@@ -4239,7 +4240,28 @@ async function comparedGig(req) {
 /** GET /api/gigs/:gigId/compare: the bids side by side and, for a poster who asked Pantopus, which one fits best. */
 router.get('/:gigId/compare', verifyToken, scopeRoute(async (req, res) => {
   const gig = await comparedGig(req);
-  res.json(await compareBids.page(gig, await dealInstructions.forTask(req.user, gig.id)));
+  res.json(await compareBids.page(gig, { ...await dealInstructions.forTask(req.user, gig.id), reserving: await dealReserve.reserveOn(req.user) }));
+}));
+
+// ─── Reserving one before paying (docs/product/deal-agent/09-commitment-contract.md, section 4) ───
+const reserveRoute = (handler) => dealRoute(dealReserve.reserveOn, () => new DealError(404, 'RESERVE_OFF', 'Not found'), handler);
+const reserveSchema = Joi.object({ request_id: Joi.string().uuid(), amount_cents: Joi.number().integer().min(0).required(), cap_cents: Joi.number().integer().min(1).max(99999999).allow(null).default(null) });
+
+/** POST /api/gigs/:gigId/bids/:bidId/reserve: keeps this one until `reservation.until`. Nothing is paid, and nobody is booked. */
+router.post('/:gigId/bids/:bidId/reserve', verifyToken, validate(reserveSchema), reserveRoute(async (req, res) => {
+  const gig = await comparedGig(req);
+  const { status, reservation } = await dealReserve.reserve(req.user, gig, req.params.bidId, req.body);
+  res.status(status).json({ reservation });
+}));
+
+/** POST /api/gigs/:gigId/bids/:bidId/reserve/cancel: lets it go, for free. */
+router.post('/:gigId/bids/:bidId/reserve/cancel', verifyToken, reserveRoute(async (req, res) => {
+  res.json(await dealReserve.cancel(await comparedGig(req), req.params.bidId));
+}));
+
+/** GET /api/gigs/:gigId/bids/:bidId/reservation: its receipt, also once it is over. The poster's alone. */
+router.get('/:gigId/bids/:bidId/reservation', verifyToken, reserveRoute(async (req, res) => {
+  res.json({ receipt: await dealReserve.receipt(await comparedGig(req), req.params.bidId) });
 }));
 
 /** GET /api/gigs/:gigId/bids/:bidId/counter-draft: a change to ask for, for the poster to edit and send. Nothing is sent. */
@@ -4394,6 +4416,8 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
     const { expected } = req.body || {};
     const moved = await takeRefusal(req.user, gig, bid, expected);
     if (moved) return sendDealError(res, moved);
+    // Somebody else is reserved: that is let go first.
+    await dealReserve.assertFree(req.user, gig, bid);
 
     // Recheck old bids and membership changes before payment or worker assignment.
     if (await onBusinessSide(gig.user_id, bid.user_id)) {
@@ -4619,6 +4643,7 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
       paymentIntentId: null,
     });
   } catch (err) {
+    if (err instanceof DealError) return sendDealError(res, err);
     logger.error('Accept bid: unexpected error', { error: err?.message, stack: err?.stack });
     return res.status(500).json({ error: 'Failed to accept bid' });
   }
@@ -7570,7 +7595,9 @@ router.get('/:id/my-bid', verifyToken, async (req, res) => {
       ? { ...ownBid(gig, latest), status: latest.status === 'assigned' ? 'accepted' : latest.status, is_suggested_price: gigPriceRules.isSuggested(latest) }
       : null;
     // Another price can be suggested once a task, in whatever offer that was.
-    return res.json({ bid, price_suggested: (data || []).some(gigPriceRules.isSuggested) });
+    // Kept for them while the poster pays (services/deals/reserve.js).
+    const reservation = bid && ['pending', 'pending_payment'].includes(bid.status) && await dealReserve.reserveOn(req.user) ? await dealReserve.forHelper(await compareBids.readGig(gigId), bid) : undefined;
+    return res.json({ bid, price_suggested: (data || []).some(gigPriceRules.isSuggested), ...(reservation === undefined ? {} : { reservation }) });
   } catch (err) {
     logger.error('My bid fetch error', { error: err.message, gigId, userId });
     return res.status(500).json({ error: 'Failed to fetch my bid' });

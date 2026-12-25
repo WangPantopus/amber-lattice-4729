@@ -786,6 +786,25 @@ async function reviewOffer({ offerId, buyerId, factsVersion, keep }) {
   return { offer: done.offer };
 }
 
+const LET_GO_REFUSED = {
+  NOT_FOUND: () => refusal(404, 'OFFER_NOT_FOUND', 'Offer not found'),
+  NOT_HELD: () => refusal(409, 'OFFER_OVER', 'This offer isn’t open any more.'),
+  CHARGED: () => refusal(409, 'ALREADY_CHARGED', 'Your card was charged for this, or is being charged right now. Message the seller about giving it back.'),
+};
+/** The buyer lets go of an item that is held for them, for free (let_go_listing_offer): it is on sale again, a hold on their card goes, and the seller hears it. */
+async function letGoOffer({ offerId, buyerId }) {
+  const { data: done, error } = await supabaseAdmin.rpc('let_go_listing_offer', { p_offer_id: offerId, p_buyer_id: buyerId });
+  if (error) {
+    logger.error('Failed to let go of an accepted offer', { error: error.message, offerId });
+    throw error;
+  }
+  if (done.error) throw (LET_GO_REFUSED[done.error] || LET_GO_REFUSED.NOT_HELD)();
+  // Also on a second tap: a hold the first one couldn't let go of is tried again.
+  await releasePaymentsOf(done.offer.listing_id, [done.offer]);
+  if (!done.reused) await tellAbout(done.offer, done.offer.seller_id, { type: 'listing_offer_declined', icon: '↩️', title: `${await getUserName(buyerId)} let it go: ${done.title || 'your item'}`, body: `${done.back ? 'It’s back on sale. ' : ''}Nothing was charged.` });
+  return { offer: done.offer };
+}
+
 // ─── declineOffer ────────────────────────────────────────────
 
 async function declineOffer({ offerId, sellerId }) {
@@ -1446,6 +1465,7 @@ module.exports = {
   acceptByRule,
   takeListingBack,
   reviewOffer,
+  letGoOffer,
   declineOffer,
   withdrawOffer,
   completeTransaction,

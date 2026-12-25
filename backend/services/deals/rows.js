@@ -6,6 +6,7 @@
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
 const { isUuid, clip } = require('../ai/assistantKit');
 const store = require('./store');
 const terms = require('./terms');
@@ -169,10 +170,12 @@ async function pausePreview(user, { others = 0, now }) {
   const compares = coming.filter((row) => !isSearch(row) && row.level !== 'negotiate').length;
   const bargains = coming.length - searches - compares;
   const said = [searches ? `${words.numberWord(searches)} ${words.plural(searches, 'search', 'searches')}` : null, bargains ? `${words.numberWord(bargains)} ${words.plural(bargains, 'negotiation')}` : null, compares ? `${words.numberWord(compares)} ${words.plural(compares, 'comparison')}` : null].filter(Boolean);
+  const automatic = coming.length ? (await store.mine(user.id)).some((row) => row.enabled && row.config.auto) : false;
   const cards = said.length ? [{
     tone: 'plain', title: `${words.listed([said[0], ...said.slice(1).map(words.lower)])} will pause`,
-    line: `No new ${negotiating ? 'offers or suggestions' : 'suggestions'} from ${coming.length === 1 ? 'it' : 'them'}.${negotiating ? ' Offers already sent stay until they run out.' : ''}${others ? ' Other standing tasks will pause too.' : ''}`, link: null,
+    line: `No new ${[automatic ? 'yeses' : null, negotiating ? 'offers' : null].filter(Boolean).map((word) => `${word}, `).join('').replace(/, $/, ' or ')}suggestions from ${coming.length === 1 ? 'it' : 'them'}.${negotiating ? ' Offers already sent stay until they run out.' : ''}${others ? ' Other standing tasks will pause too.' : ''}`, link: null,
   }] : [{ tone: 'plain', title: 'Everything Pantopus does by itself will pause', line: 'Weekly and repeating plans, pickup reminders, check-backs and plan alerts stop.', link: null }];
+  cards.push(...await require('./stays').cardsFor(user, now).catch((err) => { logger.warn('deals.stays_not_read', { userId: user.id, error: err.message }); return [{ tone: 'plain', title: 'What you’ve agreed to stays', line: 'Pausing doesn’t cancel a booking, a reservation or an accepted offer.', link: null }]; }));
   return { title: 'Pause automatic work?', cards, note: `Briefings stay on.${said.length ? ' Review deal permissions before restarting.' : ''}`, yes: 'Pause all now', no: 'Keep running' };
 }
 
@@ -181,7 +184,7 @@ async function pausePreview(user, { others = 0, now }) {
 /** Bids to compare, new matches, and the person's own bids on tasks that changed: plain facts, worded by needsYouToday.js. */
 async function waitingFor(user, { now = Date.now() } = {}) {
   const [deals, scoped] = await Promise.all([dealsOn(user), scopeOn(user)]);
-  const out = { compare: [], matches: [], outdated: [], talks: scoped ? await require('./talk/brief').waitingFor(user, now) : [] };
+  const out = { compare: [], matches: [], outdated: [], reserved: await require('./stays').toPay(user, now), talks: scoped ? await require('./talk/brief').waitingFor(user, now) : [] };
   if (deals) {
     const rows = (await store.mine(user.id)).filter((row) => row.enabled && !board.isItemRole(row));
     const read = rows.length ? await readFor(rows) : null;

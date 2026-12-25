@@ -1,0 +1,44 @@
+'use strict';
+
+/**
+ * An item that is held for a buyer, as both read it (docs/product/deal-agent/09-commitment-contract.md, section 5): their accepted offer keeps it for
+ * a week, whoever said the yes. Nothing new is stored: the end is the offer's own, and the buyer can let it go for free until something
+ * was charged. And the buyer's own limit, asked once more before they say yes to a counter-offer.
+ */
+
+const dealStore = require('../store');
+const words = require('../words');
+const { DealError } = require('../switches');
+const { kindMeant } = require('../../../config/itemFacts');
+const handoff = require('./handoff');
+const offers = require('./offers');
+
+/** `state`: where the payment stands, from the buyer's checkout. `name`: the buyer, for the seller. Null when nothing is held for them. */
+function view(listing, offer, { reader, state = null, name = null, now: ms = Date.now() }) {
+  if (offer.status !== 'accepted' || !offer.accepted_until) return null;
+  const zone = handoff.zoneOf(listing);
+  const now = words.at(ms, zone);
+  const until = words.near(words.at(offer.accepted_until, zone), now);
+  const price = words.dollars(offers.termsOf(offer).total_cents);
+  const free = !offers.termsOf(offer).total_cents;
+  const held = ['authorized', 'processing'].includes(state);
+  const seller = held ? 'Buyer’s card held. Ask them to confirm before you hand it over.' : free ? 'It’s kept for them until then.' : 'Not paid yet. Wait for confirmation before preparing or leaving.';
+  if (reader === 'seller') return { state: held ? 'held' : 'reserved', until: offer.accepted_until, title: `Reserved for ${name || 'the buyer'} until ${until}`, line: seller };
+  return {
+    state: held ? 'held' : 'reserved', until: offer.accepted_until, title: free ? `${listing.title} · reserved` : `${listing.title} · ${price} reserved`,
+    lead: held ? 'Cancel free until you confirm that you have it' : `Cancel free until ${until}`, line: held ? `${price} is held on your card. You haven’t been charged.` : free ? 'There’s nothing to pay.' : 'Nothing is held on your card.',
+    what_happens: held ? { title: 'What happens next', line: 'You’re charged when you confirm that you have it, never because time passed.' } : { title: `What happens ${/^\d|^noon|^midnight/.test(until) ? `at ${until}` : until}`, line: 'The seller can sell it to someone else. Nothing is charged.' },
+    cancel: { label: 'Cancel for free' }, others_see: { title: 'What the seller sees', line: `Reserved for you until ${until}. ${seller}` },
+  };
+}
+
+/** A yes to a counter-offer over what this buyer said they'd pay for such a thing asks once more. Throws 409 OVER_LIMIT. */
+async function assertUnderLimit(user, listing, offer) {
+  if (offer.buyer_id !== user.id || offer.status !== 'countered') return;
+  const total = Math.round(Number(offer.counter_amount) * 100);
+  const kind = listing.item_facts?.kind || kindMeant(listing.title);
+  const goal = (await dealStore.mine(user.id)).find((row) => row.enabled && !dealStore.isOver(row) && row.config.role === 'buyer' && row.config.limit_cents && row.config.kind && row.config.kind === kind && row.config.limit_cents < total);
+  if (goal) throw new DealError(409, 'OVER_LIMIT', `That’s ${words.dollars(total)}, over the ${words.dollars(goal.config.limit_cents)} you said you’d pay.`, { limit_cents: goal.config.limit_cents, total_cents: total });
+}
+
+module.exports = { view, assertUnderLimit };

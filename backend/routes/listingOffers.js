@@ -14,6 +14,8 @@ const listingOfferService = require('../services/marketplace/listingOfferService
 const { hydrateListingCreatorIdentities, serializeTaskPerson } = require('../utils/listingCreatorIdentity');
 const { itemsOn, itemsRoute } = require('../services/deals/switches');
 const dealItems = require('../services/deals/items/listing');
+const itemReserve = require('../services/deals/items/reserve');
+const { itemReserveOn } = require('../services/deals/reserve');
 
 // ============ VALIDATION ============
 
@@ -137,14 +139,20 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
 
     // What each one says, in words for its reader (07-items-contract.md, section 5).
     const views = offers?.length && await itemsOn(req.user) ? await dealItems.viewsOf(listing, offers, { reader: isSeller ? 'seller' : 'buyer' }) : null;
+    const reserving = views && await itemReserveOn(req.user);
     const enriched = await Promise.all(
-      (offers || []).map(async (offer, i) => ({
+      (offers || []).map(async (offer, i) => {
+        const checkout = !isSeller ? await listingOfferService.buyerCheckoutSummary({ offer, listing, buyerId: userId }) : undefined;
+        return {
         ...offer,
         ...(views ? { view: views.get(offer.id) } : {}),
-        ...(!isSeller ? { checkout: await listingOfferService.buyerCheckoutSummary({ offer, listing, buyerId: userId }) } : {}),
+        ...(!isSeller ? { checkout } : {}),
+        // The item is held for them: until when, and what happens then, for each side in its own words.
+        ...(reserving ? { reservation: itemReserve.view(listing, offer, { reader: isSeller ? 'seller' : 'buyer', state: isSeller ? views.get(offer.id).payment?.state : checkout?.state, name: String(serializeTaskPerson(people[i].buyer.creator)?.displayName || '').split(/\s+/)[0] || null }) } : {}),
         buyer: serializeTaskPerson(people[i].buyer.creator),
         seller: serializeTaskPerson(people[i].seller.creator),
-      }))
+        };
+      })
     );
 
     return res.json({ offers: enriched });
@@ -179,6 +187,11 @@ router.post('/:listingId/offers/:offerId/counter', verifyToken, verifyOfferBelon
  */
 router.post('/:listingId/offers/:offerId/accept', verifyToken, verifyOfferBelongsToListing, async (req, res) => {
   try {
+    // A buyer's yes to a counter-offer over their own limit asks once more; `over_limit: true` is that second yes.
+    if (req.body?.over_limit !== true && await itemReserveOn(req.user)) {
+      const [{ data: listing }, { data: offer }] = await Promise.all([supabaseAdmin.from('Listing').select('id, title, item_facts').eq('id', req.params.listingId).maybeSingle(), supabaseAdmin.from('ListingOffer').select('buyer_id, status, counter_amount').eq('id', req.params.offerId).maybeSingle()]);
+      if (listing && offer) await itemReserve.assertUnderLimit(req.user, listing, offer);
+    }
     const { offer } = await listingOfferService.acceptOffer({
       offerId: req.params.offerId,
       userId: req.user.id,
@@ -203,6 +216,21 @@ router.post('/:listingId/offers/:offerId/review', verifyToken, verifyOfferBelong
     return res.status(err.status || 500).json(refused(err, 'Failed to save this'));
   }
 }));
+
+/**
+ * POST /api/listings/:listingId/offers/:offerId/let-go
+ * The buyer lets go of an item that is held for them, for free. Behind `deal_reserve`.
+ */
+router.post('/:listingId/offers/:offerId/let-go', verifyToken, verifyOfferBelongsToListing, async (req, res) => {
+  try {
+    if (!(await itemReserveOn(req.user))) return res.status(404).json({ error: 'Not found', code: 'RESERVE_OFF' });
+    const { offer } = await listingOfferService.letGoOffer({ offerId: req.params.offerId, buyerId: req.user.id });
+    return res.json({ offer });
+  } catch (err) {
+    if (!err.status) logger.error('Let go of offer failed', { error: err.message, offerId: req.params.offerId });
+    return res.status(err.status || 500).json(refused(err, 'Failed to let this go'));
+  }
+});
 
 /**
  * POST /api/listings/:listingId/offers/:offerId/decline
