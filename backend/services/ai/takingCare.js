@@ -27,6 +27,7 @@ const orderHelp = require('../businessCommerce/orderHelp');
 const { money } = require('../businessMoney/shared');
 const planTell = require('../plans/planTell');
 const tables = require('../tables');
+const dealRows = require('../deals/rows');
 const { zoneFor, inZone, iso, monthDay, dayWords, pastDay, capital, dayAndTime, daysFrom, fullClock } = require('./plainTimes');
 
 const PAUSED_LINE = 'Paused. Weekly and repeating plans, pickup reminders, check-backs and plan alerts have stopped. Your briefings stay on.';
@@ -67,10 +68,13 @@ async function alertsOf(userId) {
 }
 
 /** Everything the page and its count rest on. Throws when any of it can't be read. */
-async function facts(userId, now, reader = null) {
-  const [paused, ruleRows, waiting, plans, alerts, asks, refunds, forecasts, checks, tableRows] = await Promise.all([
-    pauses.pausedAt(userId), rules.readRules(userId), followUps.listWaiting(userId), planSeries.waitingOf(userId), alertsOf(userId),
+async function facts(userId, now, reader = null, user = null) {
+  const paused = await pauses.pausedAt(userId);
+  const [ruleRows, waiting, plans, alerts, asks, refunds, forecasts, checks, tableRows, deals] = await Promise.all([
+     rules.readRules(userId), followUps.listWaiting(userId), planSeries.waitingOf(userId), alertsOf(userId),
     homeAsks.mine(userId, new Date(now)), orderHelp.waitingOf(userId, now), planTell.watched(userId, now), planTell.isOn(userId), tables.mine({ id: userId, role: null }, { now, reader, asking: false }),
+    // Deals are for people with their own switches (services/deals). Without the person their role isn't known, and there are none.
+    user ? dealRows.rowsOf(user, { now: DateTime.fromMillis(now, { zone: reader || 'UTC' }), paused }) : { on: false, coming: [], off: [] },
   ]);
   const on = ruleRows.filter((rule) => rule.enabled);
   // A plan on its last date has nothing left to post.
@@ -95,16 +99,17 @@ async function facts(userId, now, reader = null) {
     forecasts: forecasts.filter((plan) => !own.has(plan.post_id)), forecastsOfRows: forecasts.filter((plan) => own.has(plan.post_id)), checks,
     // Asked of a café, held or set, until its day is over.
     tables: tableRows.filter(({ state }) => TABLE_STATES.includes(state)),
+    deals,
   };
 }
 
 const TABLE_STATES = ['asked', 'held', 'other_time', 'taken'];
 
-const countOf = (found) => found.on.length + found.waiting.length + found.series.length + found.alerts.length + found.asks.length + found.refunds.length + found.forecasts.length + found.tables.length;
+const countOf = (found) => found.on.length + found.waiting.length + found.series.length + found.alerts.length + found.asks.length + found.refunds.length + found.forecasts.length + found.tables.length + found.deals.coming.length;
 
 /** The line under Needs you: { count, paused, line }. Throws when it can't be read. */
-async function summary(userId, now = new Date()) {
-  const found = await facts(userId, now.getTime());
+async function summary(userId, now = new Date(), user = null) {
+  const found = await facts(userId, now.getTime(), null, user);
   const count = countOf(found);
   const paused = Boolean(found.paused);
   const line = !count ? null : paused ? 'Everything Pantopus does for you is paused' : `Pantopus is taking care of ${count} ${count === 1 ? 'thing' : 'things'}`;
@@ -422,9 +427,9 @@ async function receipts(userId, { from = null, to = null, after = null, limit, n
     return q.order(column, { ascending: false }).order('id', { ascending: false }).limit(limit + 1);
   };
   const [runs, cards] = await Promise.all([
-    between(supabaseAdmin.from('AgentRequest').select('id, origin, kind, status, summary, subject, outcome, closed_at, rule:rule_id(kind, config)')
+    between(supabaseAdmin.from('AgentRequest').select('id, origin, kind, status, summary, subject, outcome, closed_at, rule_id, rule:rule_id(kind, config)')
       .eq('user_id', userId).in('status', ['done', 'couldnt'])
-      .or(`origin.eq.follow_up,and(origin.eq.rule,kind.in.(${DONE_RULES.join(',')})),and(origin.eq.nudge,kind.eq.${ALERT_NUDGE}),and(kind.eq.${homeAsks.KIND},status.eq.done)`), 'closed_at', 'request'),
+      .or(`origin.eq.follow_up,and(origin.eq.rule,kind.in.(${[...DONE_RULES, ...dealRows.RUN_KINDS].join(',')})),and(origin.eq.nudge,kind.eq.${ALERT_NUDGE}),and(kind.eq.${homeAsks.KIND},status.eq.done)`), 'closed_at', 'request'),
     between(supabaseAdmin.from('AgentStep').select('id, name, title:payload->>title, result, done_at')
       .eq('user_id', userId).eq('type', 'proposal').eq('status', 'done').in('name', Object.keys(CARD_WORDS)), 'done_at', 'card'),
   ]);
@@ -469,6 +474,10 @@ async function worded(page, now) {
       if (done) return out('check_back', `Checked back: ${about}`, `You got a notification at ${time}`, opened);
       return out('check_back', `Check back: ${about}`, run.outcome?.error === 'paused' ? 'Not checked. You had paused.' : "Couldn't be checked");
     }
+    if (dealRows.RUN_KINDS.includes(run.kind)) {
+      const said = dealRows.receiptOf(run, time);
+      return out(said.kind, said.title, said.line, said.link);
+    }
     if (run.origin === 'nudge') return out('plan_alert', clip(titleOf.get(run.outcome?.notification_id), 80) || 'A plan near you', `You got a notification at ${time}`, opened);
     if (run.kind === 'pickup_reminder') return out('pickup_reminder', `Pickup reminder for ${nameFor(run.rule || {})}`, done ? `Sent at ${time}` : "Couldn't be sent");
     const posted = planOf.get(run.outcome?.plan_id);
@@ -490,7 +499,7 @@ const byNext = (a, b) => (Date.parse(a.next_at) || Infinity) - (Date.parse(b.nex
  * from. Also for "Home while you're away" (services/away), which shows no forecasts and doesn't wait for them (`weather`).
  */
 async function rowsNow(user, now, { weather = true } = {}) {
-  const found = await facts(user.id, now.toMillis(), now.zoneName);
+  const found = await facts(user.id, now.toMillis(), now.zoneName, user);
   const both = [...found.on, ...found.off];
   // A paused one says only that.
   const said = (list) => Promise.all(list.map(async (plan) => ({ plan, words: await planTell.watchedWords(plan, now, { read: weather && !found.paused }) })));
@@ -514,7 +523,7 @@ async function rowsNow(user, now, { weather = true } = {}) {
   const comingUp = [
     ...[...found.on.map((rule) => ruleRow(rule, state)), ...found.waiting.map((item) => checkBackRow(item, { now, state })), ...found.series.map((one) => withForecast(seriesRow(one, { now, state }), weekly.has(one.plan.post_id) ? null : forecastOf.get(one.plan.post_id))), ...found.asks.map((ask) => askRow(ask, { now })),
       ...found.refunds.map((one) => refundRow(one, { now })), ...forecasts.map((one) => forecastRow(one, { now, state })),
-      ...found.tables.map((one) => tableRow(one, { now }))].sort(byNext),
+      ...found.tables.map((one) => tableRow(one, { now })), ...found.deals.coming].sort(byNext),
     ...found.alerts.map((alert) => alertRow(alert, { now, state })),
   ];
   const off = [
@@ -522,6 +531,7 @@ async function rowsNow(user, now, { weather = true } = {}) {
       ...ruleRow(rule, 'off'), why: rule.paused_reason || 'you', line: WHY[rule.paused_reason]?.(nameFor(rule)) || 'You paused it',
     })),
     ...found.alertsOff.map((alert) => alertRow(alert, { now, state: 'off', off: found.alertsWhy })),
+    ...found.deals.off,
   ];
   return { found, comingUp, off };
 }
@@ -558,7 +568,17 @@ async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
     has_earlier: hasEarlier,
     off,
     ...(away ? { away_row: AWAY_ROW } : {}),
+    // Only for people with the deal switches: the app then asks for the question before Pause all (pausePreview).
+    ...(found.deals.on ? { deals: true } : {}),
   };
+}
+
+/** GET /api/ai/taken-care-of/pause-preview: what would stop, for people with deals. */
+async function pausePreview(user, { deviceZone = null, now: at = new Date() } = {}) {
+  const now = clockIn(await zoneFor(user.id, deviceZone), at);
+  const found = await facts(user.id, at.getTime(), now.zoneName, user);
+  const others = found.on.length + found.waiting.length + found.series.length + found.alerts.length + found.forecasts.length;
+  return dealRows.pausePreview(user, { others, now });
 }
 
 /** GET /api/ai/taken-care-of/earlier: what was done before today, newest first. */
@@ -570,4 +590,4 @@ async function earlier(user, { before = null, limit = null, deviceZone = null, n
   return { items: found.items, next_before: found.more && found.last ? cursorOf(found.last) : null };
 }
 
-module.exports = { summary, page, rowsNow, earlier, CursorError };
+module.exports = { summary, page, pausePreview, rowsNow, earlier, CursorError };

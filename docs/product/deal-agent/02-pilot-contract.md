@@ -105,17 +105,17 @@ Request: `{ bid_amount, starts_at?, ends_at?, scope?, trip?: { minutes, miles, c
   "rate": { "title": "Estimated $44 per hour", "line": "$66 for 90 minutes after travel. Your minimum is $35 per hour.", "tone": "info" },
   "note": "Based on straight-line distance and your travel allowances.",
   "trip": { "minutes": 30, "miles": 5, "cents_per_mile": 125, "other_minutes": 0 },
-  "least_cents": 7100,
+  "least_cents": null,
   "warnings": [ { "kind": "overlap", "line": "This overlaps “Move boxes”, Saturday, 10 AM–noon." } ],
   "button": "Send $85 bid"
 }
 ```
 
 - `rate` is `null` when the length isn't known: show "Say how long it takes to see your hourly pay." in its place. `tone: "warn"` (amber) when it is under their minimum: "Estimated $28 per hour" · "$42 for 90 minutes after travel. That's under your $35 minimum."
-- `least_cents`: the smallest whole-dollar bid that reaches their minimum, or `null`. Show it only under a rate that is too low: "$71 or more reaches your minimum."
+- `least_cents`: the smallest whole-dollar bid that reaches their minimum, or `null`. Show it only under a rate that is too low: "$70 or more reaches your minimum."
 - `warnings` never stop the bid. `kind`: `overlap`, `short_gap` ("Only 15 minutes after “Move boxes”. You asked for 30."), `missing` ("You marked haul-away as not included. The poster asked for it.").
 - **"Edit estimate ›"** opens a sheet "Your trip" with four fields: "Round-trip time", "Miles there and back", "Cost per mile", "Setup and disposal time". "Use for this bid" asks for the preview again. The line under it: "Only you see this."
-- With extras, two rows more before "Helper fee": "Extra bags × 4 $8.00" and "Total bid $93.00".
+- With extras, more rows before "Helper fee": "Extra bags × 4 $8.00" and "Total bid $93.00". What goes out again (bags, materials, fuel, a rental, a second helper) is a row of its own after the travel cost, "What the extras cost you −$8.00", and isn't counted as pay.
 
 ## 6. Compare bids: `GET /api/gigs/{id}/compare`
 
@@ -247,7 +247,7 @@ Saving is 8.1 and 8.2 with `role: "helper"`, `subject: null`. A clock change tha
 ```
 
 - `terms` is what the sheet needs to open for editing.
-- **A match** (`role: "helper"`): `{ gig_id, title, when_line, price_line, pay_line, place_line, fit, why, link }`: "Leaf cleanup" · "Sat · 9 AM–noon, about 1 hour" · "They pay $85" or "You name the price" · "About $44 an hour after travel" or "$71 or more reaches your $35 an hour" · "3 mi" · `fit: "yes" | "ask"` · for `ask`, `why`: "They don't say how long it takes." Those with `ask` stand under **"Ask first"**. At most 20, best first: the highest net for an hour, then the soonest, then the id.
+- **A match** (`role: "helper"`): `{ gig_id, title, when_line, price_line, pay_line, place_line, fit, why, link }`: "Leaf cleanup" · "Sat · 9 AM–noon, about 1 hour" · "They pay $85" or "You name the price" · "About $44 an hour after travel" or "$70 or more reaches your $35 an hour" · "3 mi" · `fit: "yes" | "ask"` · for `ask`, `why`: "They don't say how long it takes." Those with `ask` stand under **"Ask first"**. At most 20, best first: the highest net for an hour, then the soonest, then the id.
 - `none`: `{ title: "Nothing fits yet.", line: "I'll keep looking until Fri, Jan 8.", actions: ["Change search", "Stop"] }`.
 - `role: "poster"`: no `matches`; "Compare bids" opens the page of section 6.
 

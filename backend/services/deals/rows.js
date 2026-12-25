@@ -1,0 +1,170 @@
+'use strict';
+
+/**
+ * Deals on the pages people already have (docs/product/deal-agent/02-pilot-contract.md, section 11): their rows and receipts on Taken care of, the
+ * question before "Pause all", and what waits in Needs you. Every sentence is written here. Only the owner ever gets one of these.
+ */
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const { isUuid, clip } = require('../ai/assistantKit');
+const store = require('./store');
+const terms = require('./terms');
+const words = require('./words');
+const places = require('./places');
+const scope = require('./scope');
+const { dealsOn, scopeOn } = require('./switches');
+
+const RUN_KINDS = ['deal_found', 'deal_compared', 'deal_ended'];
+const link = (row) => `pantopus://deals/${row.id}`;
+const control = (kind, label, more = {}) => ({ kind, label, style: 'plain', id: null, link: null, on_row: false, confirm: null, ...more });
+
+const GIG_FIELDS = 'id, user_id, title, status, category, accepted_by, requirements, scope_version, price, pay_type, engagement_mode, schedule_type, scheduled_start, time_window_start, time_window_end, deadline, estimated_duration, approx_location';
+
+/** What the rows rest on, read once for all of them: the tasks, their waiting bids, and the helper's bookings. */
+async function readFor(rows) {
+  const gigIds = [...new Set(rows.map((row) => row.config.gig_id).filter(isUuid))];
+  const helperId = rows.find((row) => row.config.role === 'helper' && row.enabled)?.user_id;
+  const [gigs, bids, booked] = await Promise.all([
+    gigIds.length ? supabaseAdmin.from('Gig').select(GIG_FIELDS).in('id', gigIds) : { data: [] },
+    gigIds.length ? supabaseAdmin.from('GigBid').select('id, gig_id, user_id, status, expires_at').in('gig_id', gigIds).in('status', ['pending', 'countered', 'accepted', 'pending_payment']) : { data: [] },
+    helperId ? places.bookedOf(helperId) : [],
+  ]);
+  if (gigs.error || bids.error) throw new Error(`Deals’ tasks read failed: ${(gigs.error || bids.error).message}`);
+  const names = await require('../../utils/identityProfiles').localDisplayNames([...new Set((gigs.data || []).map((gig) => gig.accepted_by).filter(Boolean))]).catch(() => new Map());
+  const live = (gigId) => (bids.data || []).filter((bid) => bid.gig_id === gigId && ['pending', 'countered'].includes(bid.status) && !(Date.parse(bid.expires_at) <= Date.now()));
+  return {
+    gigOf: new Map((gigs.data || []).map((gig) => [gig.id, gig])),
+    waiting: (gigId) => live(gigId).length,
+    // When the first of them lapses, in ms, or null.
+    firstLapse: (gigId) => live(gigId).map((bid) => Date.parse(bid.expires_at)).filter(Number.isFinite).sort((a, b) => a - b)[0] || null,
+    hiredName: (gig) => (gig?.accepted_by ? String(names.get(String(gig.accepted_by)) || '').split(/\s+/)[0] || null : null),
+    booked,
+  };
+}
+
+/** Whether what a poster's deal works on is over, though the job hasn't looked yet: 'fulfilled', 'closed', 'ended' or null. */
+function overNow(row, gig, now) {
+  if (store.isOver(row)) return row.paused_reason;
+  if (row.config.role === 'poster' && gig?.status !== 'open') return gig?.accepted_by ? 'fulfilled' : 'closed';
+  return Date.parse(row.ends_at) <= now ? 'ended' : null;
+}
+
+function offLine(row, over, { gig, name, now }) {
+  if (over === 'fulfilled') return name ? `You hired ${name}.` : 'You hired someone.';
+  if (over === 'closed') return 'The task is closed.';
+  const at = words.at(Date.parse(row.ends_at) <= now.toMillis() ? row.ends_at : row.updated_at, now.zoneName);
+  if (row.config.role === 'helper') return row.config.found ? `Search ended ${words.shortDay(at, now)}.` : 'Search ended. No matches.';
+  return gig ? `Ended ${words.shortWhen(at, now)}.` : 'The task is gone.';
+}
+
+/** One row of Taken care of, with the page about it. */
+function view(row, read, { now, paused }) {
+  const { config } = row;
+  const helper = config.role === 'helper';
+  const gig = helper ? null : read.gigOf.get(config.gig_id);
+  const over = overNow(row, gig, now.toMillis());
+  // Pause all stopped it, and is still on: it stands with everything else that is paused.
+  const withAll = paused && !over && row.paused_reason === 'review';
+  const state = over ? 'off' : withAll ? 'paused' : row.enabled ? 'on' : 'off';
+  const until = words.at(config.until, config.zone).setZone(now.zoneName);
+  const title = helper ? terms.helperTitle(config) : clip(gig?.title, 80) || 'A task of yours';
+  const count = helper ? 0 : read.waiting(config.gig_id);
+  const miles = `${config.radius_miles} ${words.plural(config.radius_miles, 'mile')}`;
+  const booked = helper ? read.booked.filter((item) => item.from < until.toMillis()).length : 0;
+  let line;
+  if (over) line = offLine(row, over, { gig, name: read.hiredName(gig), now });
+  else if (withAll) line = 'Paused with everything else';
+  else if (!row.enabled) line = row.paused_reason === 'review' ? 'Paused. Review it to start again.' : 'You paused it.';
+  else if (helper) {
+    line = config.found ? `${words.numberWord(config.found)} ${words.plural(config.found, 'job fits', 'jobs fit')} within ${miles}.${booked ? ` ${booked} booked.` : ''}`
+      : `Looking for ${terms.jobWords(config)} within ${miles}. ${booked ? `${booked} booked.` : 'No bookings yet.'}`;
+  } else if (!count) line = `No bids yet. Ends ${words.shortWhen(until, now)}.`;
+  else line = `${count === 1 ? 'One bid so far' : `Comparing ${words.numberWord(count).toLowerCase()} bids`}. Ends ${words.shortWhen(until, now)}. You pick and pay.`;
+  const said = helper ? terms.helperWords(config, now) : gig ? terms.posterWords(gig, config, now) : null;
+  const noun = helper ? 'search' : 'comparison';
+  const controls = over ? [
+    control('delete_rule', 'Delete', { style: 'destructive', id: row.id, confirm: { title: 'Delete this?', body: 'Pantopus forgets what it did here. Your bids, bookings and payments stay.', yes: 'Delete', no: 'Keep it' } }),
+  ] : [
+    control('deal_open', helper ? 'See matching jobs' : 'Compare bids', { link: helper ? link(row) : `pantopus://gigs/${config.gig_id}/bids` }),
+    ...(row.enabled ? [control('deal_pause', `Pause this ${noun}`, { style: 'filled', id: row.id })] : withAll ? [] : [control('deal_resume', 'Review and start again', { style: 'filled', id: row.id, on_row: true })]),
+    control('deal_edit', helper ? 'Change search' : 'Change instructions', { id: row.id }),
+    control('deal_end', helper ? 'Stop looking' : 'Stop comparing', { style: 'destructive', id: row.id, confirm: { title: helper ? 'Stop looking?' : 'Stop comparing?', body: helper ? 'Pantopus stops this search. Bids you sent stay.' : 'The bids stay on your task. You can still compare them yourself.', yes: 'Stop', no: 'Keep it' } }),
+  ];
+  return {
+    id: `deal:${row.id}`, kind: helper ? 'deal_work' : 'deal_bids', title, line, state,
+    next_at: state === 'on' ? until.toUTC().toISO() : null, why: state === 'off' ? over || (row.paused_reason === 'review' ? 'review' : 'you') : null, deal_id: row.id, revision: row.revision, link: link(row),
+    detail: {
+      sentence: said ? said.sentence : 'The task this was about is gone.',
+      next: state === 'on' ? `Ends ${words.shortWhen(until, now)}` : null,
+      note: state === 'paused' ? 'It waits for you to review it once you resume.' : helper ? 'You choose which bids to send. Nobody sees your minimum or your travel numbers.' : 'You pick and pay. Only you see your limit.',
+    },
+    lately: [], controls,
+  };
+}
+
+async function rowFor(row, { now, paused }) {
+  return view(row, await readFor([row]), { now, paused });
+}
+
+/** For Taken care of: { coming, off } rows of this person's deals. Nothing at all while the switches are off. */
+async function rowsOf(user, { now, paused }) {
+  if (!(await dealsOn(user))) return { on: false, coming: [], off: [] };
+  const rows = await store.mine(user.id);
+  if (!rows.length) return { on: true, coming: [], off: [] };
+  const read = await readFor(rows);
+  const views = rows.map((row) => view(row, read, { now, paused: Boolean(paused) }));
+  return { on: true, coming: views.filter((one) => one.state !== 'off'), off: views.filter((one) => one.state === 'off') };
+}
+
+// ─── What was done ─────────────────────────────────────────────────────────
+
+/** A run of a deal as a receipt: { kind, title, line, link }. `time`: when it was, already in words. */
+function receiptOf(run, time) {
+  const about = clip(run.outcome?.about, 80) || 'your search';
+  const to = run.rule_id ? `pantopus://deals/${run.rule_id}` : null;
+  if (run.kind === 'deal_found') return { kind: 'deal', title: `Found ${run.outcome?.count === 1 ? '1 job that fits' : `${run.outcome?.count || 'some'} jobs that fit`}`, line: `${about} · ${time}`, link: to };
+  if (run.kind === 'deal_compared') return { kind: 'deal', title: `Compared ${words.numberWord(run.outcome?.count || 2).toLowerCase()} ${words.plural(run.outcome?.count || 2, 'bid')}: ${about}`, line: time, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}/bids` : to };
+  return { kind: 'deal', title: `${run.outcome?.role === 'poster' ? 'Comparison' : 'Search'} ended: ${about}`, line: time, link: to };
+}
+
+// ─── Before Pause all ──────────────────────────────────────────────────────
+
+/** GET /api/ai/taken-care-of/pause-preview: what stops, and what doesn't. `others`: how many other standing things there are. */
+async function pausePreview(user, { others = 0, now }) {
+  const { coming } = await rowsOf(user, { now, paused: false });
+  const searches = coming.filter((row) => row.kind === 'deal_work').length;
+  const compares = coming.length - searches;
+  const said = [searches ? `${words.numberWord(searches)} ${words.plural(searches, 'search', 'searches')}` : null, compares ? `${words.numberWord(compares)} ${words.plural(compares, 'comparison')}` : null].filter(Boolean);
+  const cards = said.length ? [{
+    tone: 'plain', title: `${words.listed([said[0], ...said.slice(1).map(words.lower)])} will pause`,
+    line: `No new suggestions from ${coming.length === 1 ? 'it' : 'them'}.${others ? ' Other standing tasks will pause too.' : ''}`, link: null,
+  }] : [{ tone: 'plain', title: 'Everything Pantopus does by itself will pause', line: 'Weekly and repeating plans, pickup reminders, check-backs and plan alerts stop.', link: null }];
+  return { title: 'Pause automatic work?', cards, note: `Briefings stay on.${said.length ? ' Review deal permissions before restarting.' : ''}`, yes: 'Pause all now', no: 'Keep running' };
+}
+
+// ─── Needs you ─────────────────────────────────────────────────────────────
+
+/** Bids to compare, new matches, and the person's own bids on tasks that changed: plain facts, worded by needsYouToday.js. */
+async function waitingFor(user, { now = Date.now() } = {}) {
+  const [deals, scoped] = await Promise.all([dealsOn(user), scopeOn(user)]);
+  const out = { compare: [], matches: [], outdated: [] };
+  if (deals) {
+    const rows = (await store.mine(user.id)).filter((row) => row.enabled);
+    const read = rows.length ? await readFor(rows) : null;
+    for (const row of rows) {
+      const gig = row.config.role === 'poster' ? read.gigOf.get(row.config.gig_id) : null;
+      if (overNow(row, gig, now)) continue;
+      if (gig && read.waiting(gig.id)) out.compare.push({ deal_id: row.id, gig_id: gig.id, title: gig.title, count: read.waiting(gig.id), until: new Date(Math.min(Date.parse(row.config.until), read.firstLapse(gig.id) || Infinity)).toISOString() });
+      if (row.config.role === 'helper' && row.config.fresh) out.matches.push({ deal_id: row.id, count: row.config.fresh, title: terms.helperTitle(row.config) });
+    }
+  }
+  if (scoped) {
+    const { data, error } = await supabaseAdmin.from('GigBid').select('id, status, scope_version, expires_at, gig:gig_id(id, title, status, requirements, scope_version)')
+      .eq('user_id', user.id).in('status', ['pending', 'countered']).gt('expires_at', new Date(now).toISOString()).limit(50);
+    if (error) throw new Error(`Own bids read failed: ${error.message}`);
+    for (const bid of data || []) if (bid.gig?.status === 'open' && scope.isOutdated(bid.gig, bid)) out.outdated.push({ gig_id: bid.gig.id, bid_id: bid.id, title: bid.gig.title, until: bid.expires_at });
+  }
+  return out;
+}
+
+module.exports = { RUN_KINDS, rowFor, rowsOf, receiptOf, pausePreview, waitingFor, readFor, overNow, link };

@@ -260,7 +260,10 @@ async function claimSale(offer, { anyStatus = false } = {}) {
 
 /** Puts back an offer completed by the sale claimed `at`. Answers whether this call did. */
 async function reopenOffer(offerId, at) {
-  const { data, error } = await supabaseAdmin.from('ListingOffer').update({ status: 'accepted', completed_at: null, updated_at: new Date().toISOString() })
+  const { data, error } = await supabaseAdmin.from('ListingOffer').update({
+    status: 'accepted', completed_at: null, updated_at: new Date().toISOString(),
+    final_item_cents: null, final_fee_cents: null, payment_evidence: null, sale_payment_id: null,
+  })
     .eq('id', offerId).eq('status', 'completed').eq('completed_at', at).select('id');
   if (error) logger.error('Failed to reopen offer after a failed sale', { error: error.message, offerId });
   return Boolean(data?.length);
@@ -1068,8 +1071,25 @@ async function settleUnfinishedSales({ olderThanMs = 10 * 60 * 1000 } = {}) {
  * finish the same card sale at once, whoever notes it on the payment does the rest.
  * @param {{ late?: boolean }} [opts]  late: the seller was last told that the payment was still going through
  */
+/**
+ * What the sale came to, on the offer itself (docs/product/deal-agent/02-pilot-contract.md, section 13): the price record later comparisons
+ * need. It says how sure it is: `confirmed` when Pantopus charged the card, else `self_reported`. How much of the price was for
+ * delivery isn't known here, so it stays empty. A refund or a dispute is noted by the database (note_listing_sale_reversal). Never
+ * stops a sale.
+ */
+async function recordSale(offer, payment) {
+  const { error } = await supabaseAdmin.from('ListingOffer').update({
+    final_item_cents: Math.round(Number(offer.amount) * 100) || 0,
+    final_fee_cents: payment ? payment.amount_platform_fee ?? null : null,
+    payment_evidence: payment ? 'confirmed' : 'self_reported',
+    sale_payment_id: payment?.id || null,
+  }).eq('id', offer.id).eq('status', 'completed');
+  if (error) logger.warn('A sale was not recorded', { offerId: offer.id, error: error.message });
+}
+
 async function afterSale(offer, payment, at, { late = false } = {}) {
   const offerId = offer.id;
+  await recordSale(offer, payment);
   if (payment) {
     const noted = await noteSaleOnPayment(payment.id, at) || await noteSaleOnPayment(payment.id, at);
     if (noted === 'done') return;

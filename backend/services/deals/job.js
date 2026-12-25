@@ -1,0 +1,138 @@
+'use strict';
+
+/**
+ * What a running deal does by itself in the pilot (docs/product/deal-agent/02-pilot-contract.md, sections 11 and 12): look, compare, tell its owner, stop when
+ * it is over. It never writes to anyone else, sends a bid, hires or pays. Each row is claimed first, so two servers never run one, and the
+ * pause, the switches and the row are read again right before anything is said.
+ */
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const pauses = require('../ai/pauses');
+const standing = require('../ai/rules');
+const store = require('./store');
+const terms = require('./terms');
+const words = require('./words');
+const work = require('./work');
+const rows = require('./rows');
+const { dealsOnOrThrow } = require('./switches');
+
+const BATCH = 50;
+const LEASE_MS = 15 * 60 * 1000;
+const LOOK_MS = 30 * 60 * 1000;
+const TELL_EVERY_MS = 24 * 60 * 60 * 1000;
+const BEFORE_END_MS = 3 * 60 * 60 * 1000;
+const iso = (ms) => new Date(ms).toISOString();
+
+async function claimDue(now) {
+  const { data, error } = await pauses.dueRows('user_id', (select) => supabaseAdmin.from('AgentRule').select(select(store.FIELDS))
+    .eq('kind', store.KIND).eq('enabled', true).lte('next_run_at', iso(now)).order('next_run_at', { ascending: true }).limit(BATCH));
+  if (error) throw new Error(`Due deals read failed: ${error.message}`);
+  const mine = [];
+  for (const row of data || []) {
+    const { data: claimed } = await supabaseAdmin.from('AgentRule').update({ next_run_at: iso(now + LEASE_MS) })
+      .eq('id', row.id).eq('enabled', true).eq('revision', row.revision).eq('next_run_at', row.next_run_at).select('id');
+    if (claimed?.length) mine.push(row);
+  }
+  return mine;
+}
+
+/** Written only while the deal runs and is as it was read. */
+async function moveOn(row, { nextMs, config = null, ran = false }, now) {
+  const { error } = await supabaseAdmin.from('AgentRule').update({
+    next_run_at: iso(nextMs), ...(config ? { config: { ...row.config, ...config } } : {}), ...(ran ? { last_run_at: iso(now), run_count: (row.run_count || 0) + 1 } : {}),
+  }).eq('id', row.id).eq('enabled', true).eq('revision', row.revision);
+  if (error) throw new Error(`Deal move failed: ${error.message}`);
+}
+
+/** Still on, unpaused and allowed, right now. */
+async function stillOn(row) {
+  if (await pauses.isPaused(row.user_id)) return false;
+  const { data, error } = await supabaseAdmin.from('AgentRule').select('id').eq('id', row.id).eq('enabled', true).eq('revision', row.revision).maybeSingle();
+  if (error) throw new Error(`Deal read failed: ${error.message}`);
+  return Boolean(data);
+}
+
+async function runRecord(row, kind, summary, outcome) {
+  await standing.recordRun({ ...row, kind }, { ok: true, name: kind, summary, outcome });
+}
+
+/** The jobs already told about, from this deal's own runs. */
+async function told(row) {
+  const { data, error } = await supabaseAdmin.from('AgentRequest').select('outcome, closed_at').eq('rule_id', row.id).eq('kind', 'deal_found').order('closed_at', { ascending: false }).limit(60);
+  if (error) throw new Error(`Deal runs read failed: ${error.message}`);
+  return { ids: new Set((data || []).flatMap((run) => run.outcome?.gig_ids || [])), lastAt: data?.[0] ? Date.parse(data[0].closed_at) : 0 };
+}
+
+async function runHelper(row, now) {
+  const { fits } = await work.matchesFor(row, { now });
+  const before = await told(row);
+  const fresh = fits.filter((item) => !before.ids.has(item.gig.id));
+  const nextMs = Math.min(now + LOOK_MS, Date.parse(row.ends_at));
+  if (!fresh.length || now - before.lastAt < TELL_EVERY_MS) return moveOn(row, { nextMs, config: { found: fits.length } }, now);
+  if (!(await stillOn(row))) return undefined;
+  const title = terms.helperTitle(row.config);
+  const count = fresh.length;
+  // Recorded before it is said: a stop in between costs one notice, never a second one.
+  await runRecord(row, 'deal_found', `Found ${count} ${words.plural(count, 'job that fits', 'jobs that fit')}`, { count, about: title, gig_ids: fresh.map((item) => item.gig.id) });
+  await moveOn(row, { nextMs, config: { found: fits.length, fresh: count }, ran: true }, now);
+  await standing.notify(row.user_id, {
+    title: `${count} ${words.plural(count, 'job fits', 'jobs fit')} your ${title === 'Weekend work' ? 'weekend' : 'search'}`, body: 'Open it to see when and how far.', link: rows.link(row),
+    key: `deal:${row.id}:found:${new Date(now).toISOString().slice(0, 13)}`, ruleId: row.id, kind: 'deal_found', expiresAt: Math.min(now + TELL_EVERY_MS, Date.parse(row.ends_at)),
+  });
+  return 'told';
+}
+
+async function runPoster(row, now) {
+  const read = await rows.readFor([row]);
+  const gig = read.gigOf.get(row.config.gig_id);
+  const over = rows.overNow(row, gig, now);
+  if (over) return finish(row, over, gig?.title);
+  const ends = Date.parse(row.ends_at);
+  const remindAt = ends - BEFORE_END_MS;
+  if (now < remindAt) return moveOn(row, { nextMs: Math.min(remindAt, now + LOOK_MS) }, now);
+  const count = read.waiting(gig.id);
+  if (count && !row.config.told && (await stillOn(row))) {
+    await runRecord(row, 'deal_compared', `Compared ${count} ${words.plural(count, 'bid')}`, { count, about: gig.title, gig_id: gig.id });
+    await moveOn(row, { nextMs: Math.min(now + LOOK_MS, ends), config: { told: true }, ran: true }, now);
+    await standing.notify(row.user_id, {
+      title: `${words.numberWord(count)} ${words.plural(count, 'bid')} to compare`, body: gig.title, link: `pantopus://gigs/${gig.id}/bids`, key: `deal:${row.id}:compare:${row.revision}`, ruleId: row.id, kind: 'deal_compared', expiresAt: ends,
+    });
+    return 'told';
+  }
+  return moveOn(row, { nextMs: Math.min(now + LOOK_MS, ends) }, now);
+}
+
+async function finish(row, reason, about) {
+  const done = await store.finish(row, reason);
+  if (!done) return undefined;
+  if (reason === 'ended') await runRecord(row, 'deal_ended', 'Ended', { about: about || terms.helperTitle(row.config), role: row.config.role });
+  return 'finished';
+}
+
+/** Every 10 minutes (jobs/index.js). A switch that can't be read stops nothing for good: the claim runs out and it is tried again. */
+async function runDeals({ now = Date.now() } = {}) {
+  const due = await claimDue(now);
+  const done = { claimed: due.length, told: 0, finished: 0, suspended: 0 };
+  const people = new Map();
+  for (const row of due) {
+    try {
+      if (!people.has(row.user_id)) {
+        const { data: person, error } = await supabaseAdmin.from('User').select('id, role').eq('id', row.user_id).maybeSingle();
+        if (error || !person) throw new Error('Owner read failed');
+        people.set(row.user_id, await dealsOnOrThrow(person));
+      }
+      if (!people.get(row.user_id)) { await store.suspendAll(row.user_id); done.suspended += 1; continue; }
+      if (await pauses.isPaused(row.user_id)) { await store.suspendAll(row.user_id); done.suspended += 1; continue; }
+      const what = Date.parse(row.ends_at) <= now && row.config.role === 'helper' ? await finish(row, 'ended') : row.config.role === 'helper' ? await runHelper(row, now) : await runPoster(row, now);
+      if (what === 'told') done.told += 1;
+      if (what === 'finished') done.finished += 1;
+    } catch (err) {
+      logger.warn('deals.run_failed', { ruleId: row.id, error: err.message });
+    }
+  }
+  if (due.length) logger.info('deals.run', done);
+  return done;
+}
+
+module.exports = { runDeals };

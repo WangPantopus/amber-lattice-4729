@@ -30,6 +30,8 @@ const { resolveModel } = require('../config/anthropic');
 const { userTimeZone } = require('../services/ai/chatContext');
 const { inferEngagementMode } = require('../services/offerScoringService');
 const gigPriceRules = require('../services/gigPriceRules');
+const jobScope = require('../services/deals/scope');
+const { DealError, scopeOn } = require('../services/deals/switches');
 const {
   careDetailsSchema,
   logisticsDetailsSchema,
@@ -70,6 +72,8 @@ const magicPostSchema = Joi.object({
     title: Joi.string().max(255).required(),
     description: Joi.string().max(5000).required(),
     category: Joi.string().max(100).optional(),
+    // What the job must include, from the category's list (GET /api/gigs/requirements).
+    requirements: Joi.array().max(6).items(Joi.object({ key: Joi.string().max(40).required(), by: Joi.string().valid('helper', 'poster').default('helper') })).allow(null).optional(),
     tags: Joi.array().items(Joi.string().max(50)).max(5).optional(),
     pay_type: Joi.string().valid('fixed', 'hourly', 'offers').default('offers'),
     // The same dollar rule as POST /api/gigs, within this composer's own caps.
@@ -518,7 +522,10 @@ router.post('/magic-post', verifyToken, validate(magicPostSchema), async (req, r
       { engagement_mode: resolvedEngagementMode, pay_type: draft.pay_type, price }, effectiveUserId, req.body.hold_payment_method_id);
     if (card.refusal) return res.status(card.refusal.status).json(card.refusal.body);
 
+    const requirements = await scopeOn(req.user) ? jobScope.cleanRequirements(draft.requirements, draft.category) : undefined;
+
     const gigData = {
+      ...(requirements ? { requirements } : {}),
       title: draft.title,
       description: draft.description,
       price,
@@ -614,13 +621,18 @@ router.post('/magic-post', verifyToken, validate(magicPostSchema), async (req, r
     const { data: gig, error } = await supabaseAdmin
       .from('Gig')
       .insert(gigData)
-      .select('id, title, description, price, category, status, created_at, user_id, created_by, undo_expires_at, schedule_type, pay_type')
+      .select('id, title, description, price, category, status, created_at, user_id, created_by, undo_expires_at, schedule_type, pay_type, requirements, scope_version')
       .single();
 
     if (error) {
       logger.error('Magic post insert error', { error: error.message, userId });
       return res.status(500).json({ error: 'Failed to create task' });
     }
+
+    // What the job includes, only for a task that says so: installed apps get the answer they know.
+    const { requirements: _stored, scope_version: scopeVersion, ...postedGig } = gig;
+    const rows = jobScope.requirementRows(gig);
+    if (rows) Object.assign(postedGig, { requirements: rows, scope_version: scopeVersion });
 
     // ── Compute nearby helpers + urgent fanout in parallel (with timeout) ──
     const locationCoords = normalizedLocation
@@ -730,7 +742,7 @@ router.post('/magic-post', verifyToken, validate(magicPostSchema), async (req, r
     res.status(201).json({
       message: 'Task posted',
       gig: {
-        ...gig,
+        ...postedGig,
         undo_window_ms: UNDO_WINDOW_MS,
         can_undo: true,
       },
@@ -738,6 +750,7 @@ router.post('/magic-post', verifyToken, validate(magicPostSchema), async (req, r
       notified_count: notifiedCount,
     });
   } catch (err) {
+    if (err instanceof DealError) return res.status(err.status).json({ error: err.message, code: err.code });
     logger.error('Magic post error', { error: err.message, userId });
     res.status(500).json({ error: 'Failed to create task' });
   }
