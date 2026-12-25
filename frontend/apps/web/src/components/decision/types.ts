@@ -30,7 +30,7 @@ export interface DecisionView {
   words?: string;
   /** While the person changes them. */
   onWords?: (words: string) => void;
-  /** What is asked for, where the words are the person's own. */
+  /** What is asked for, where the words are the person's own; or who gets them ("Sam gets:"). */
   wordsLabel?: string;
   /** The most letters they may be. */
   wordsMax?: number;
@@ -49,7 +49,7 @@ export interface DecisionView {
   warning?: string;
   /** Nothing left for them to do. */
   good?: string;
-  yes?: DecisionButton & { plain?: boolean };
+  yes?: DecisionButton & { plain?: boolean; /** What the yes also does, right below it. */ note?: string };
   /** The quiet second choices; usually one. */
   others?: DecisionButton[];
   /** What happens if they do nothing. */

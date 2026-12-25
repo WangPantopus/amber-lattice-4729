@@ -449,7 +449,7 @@ export interface NeedsYouToday {
   /** With `finding_things` on, when nothing needs the person: one plan or event soon. */
   idea?: Idea | null;
   /** With `home_while_away` on. While away: one line about home, which only this person may see. */
-  away?: { title: string; line: string; link: string; private: true } | null;
+  away?: { title: string; line: string; link: string; private: true; /** Something there is still open: `quiet` is null then. */ open?: boolean } | null;
   /** This device tells another time than home does. */
   home_clock?: { time_zone: string; label: string; times_line: string } | null;
 }
@@ -620,6 +620,8 @@ export interface TakenCareOf {
   done_problem: string | null;
   has_earlier: boolean;
   off: TakenCareRow[];
+  /** With `home_while_away` on: the way to that page, always in the same words. */
+  away_row?: { title: string; line: string | null; link: string } | null;
 }
 
 export async function getTakenCareOf(): Promise<TakenCareOf> {

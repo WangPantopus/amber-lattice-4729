@@ -32,6 +32,7 @@ import { PlanChecks, TipLater } from '@/components/plans/PlanChecks';
 import { PlanPaymentReturn } from '@/components/plans/PlanPayment';
 import { buildPlanShareUrl } from '@pantopus/utils';
 import ShareButton from '@/components/chat/send/ShareButton';
+import PlanTableRow from '@/components/tableRequests/PlanTableRow';
 import { askFirst } from '@/components/takenCareOf/useSettling';
 import RefundNote from '@/components/money/RefundNote';
 
@@ -262,6 +263,7 @@ export default function PlanPage() {
             {plan.place.note && <p className="whitespace-pre-wrap break-words text-sm">{plan.place.note}</p>}
           </section>
         )}
+      {isHost && <PlanTableRow row={plan.table_row} />}
       {isIn && active && !plan.dates && plan.starts_at && (
         <div className="flex flex-wrap gap-2">
           <button

@@ -1,3 +1,4 @@
+import type { PlanTableRow } from './tableRequests';
 import { del, get, patch, post, put, uploadFile } from '../client';
 
 export const kindNames = {
@@ -173,6 +174,8 @@ export interface TableQuestion {
   next?: TableQuestion | null;
 }
 export interface Detail extends Card {
+  /** The host's alone, with `table_requests` on: how it stands with a table there. */
+  table_row?: PlanTableRow | null;
   place?: {
     name: string;
     latitude: number | null;

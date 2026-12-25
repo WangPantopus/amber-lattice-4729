@@ -37,6 +37,8 @@ export interface AwayRow {
   who: string;
   /** "covered", "waiting", "open" or "hidden". */
   state: string;
+  /** Sam said yes, or it is done. */
+  ticked?: boolean;
   /** The bins: why they can't be asked for now, or from when ("You can ask Sam from Sunday at 5:00 PM"). */
   ask_line?: string | null;
   actions: AwayAction[];

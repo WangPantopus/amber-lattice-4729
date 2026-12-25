@@ -67,7 +67,50 @@ export async function moveTable(client: QueryClient, kind: string, id: string): 
     }
     const now = movedOn<tableRequests.TableRequest>(error);
     if (now || statusOf(error) === 409) read(now);
+    // The café was faster, and said yes: what is so, and whether it should go all the same.
+    const { confirm } = (error as { data?: { confirm?: tableRequests.TableConfirm | null } } | null)?.data ?? {};
+    if (confirm && kind !== 'table_let_go') {
+      const gone = await askFirst({ title: confirm.title, description: confirm.line ?? undefined, confirmLabel: confirm.yes, cancelLabel: confirm.no, variant: 'destructive' });
+      return gone ? moveTable(client, 'table_let_go', id) : { request: now, problem: null };
+    }
     return { request: now, problem: whyNot(error) };
+  }
+}
+
+/** One id for each table and new time, until its answer is known: asked twice, it is one request. */
+const askedAgain = new Map<string, string>();
+
+/** "Ask for noon instead": the café is asked for the plan's new time, and the old table goes back. The new request has an id of its own. */
+export function askAgain(client: QueryClient, id: string, at: string): Promise<Moved> {
+  const key = `${id}|${at}`;
+  // The second click of a double click waits for the first one's answer.
+  const running = asking.get(key) ?? askOnceMore(client, id, at, key).finally(() => asking.delete(key));
+  asking.set(key, running);
+  return running;
+}
+const asking = new Map<string, Promise<Moved>>();
+
+async function askOnceMore(client: QueryClient, id: string, at: string, key: string): Promise<Moved> {
+  const requestId = askedAgain.get(key) ?? crypto.randomUUID();
+  askedAgain.set(key, requestId);
+  const keep = (request: tableRequests.TableRequest) => { client.setQueryData(tableKey(request.id), request); needsYouChanged(client); void client.invalidateQueries({ queryKey: ['plans'] }); return request; };
+  const ask = async () => {
+    const request = keep(await tableRequests.askTableAgain(id, at, requestId));
+    askedAgain.delete(key);
+    void client.invalidateQueries({ queryKey: tableKey(id) });
+    return { request, problem: null };
+  };
+  const refused = (error: unknown) => {
+    askedAgain.delete(key);
+    const now = movedOn<tableRequests.TableRequest>(error);
+    return { request: now && keep(now), problem: whyNot(error) };
+  };
+  try {
+    return await ask();
+  } catch (error) {
+    if (isRefusal(error)) return refused(error);
+    // Only the answer may have been lost. The same one once more brings it, or makes sure it goes.
+    try { return await ask(); } catch (again) { return isRefusal(again) ? refused(again) : { request: null, problem: MAYBE_SENT }; }
   }
 }
 

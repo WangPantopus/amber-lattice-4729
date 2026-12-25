@@ -22,7 +22,7 @@ import { useSocketEvent } from '@/hooks/useSocket';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { TABLES_PATH } from '@/lib/takenCareOf';
 import { ELSEWHERE, remember } from './elsewhere';
-import { isTableMove, LOOK_AGAIN_MS, mayMove, moveTable, statusOf, tableKey } from './moves';
+import { askAgain, isTableMove, LOOK_AGAIN_MS, mayMove, moveTable, statusOf, tableKey } from './moves';
 
 const OVER: Look = { icon: Clock, tile: 'bg-app-surface-sunken text-app-text-secondary' };
 const LOOK: Record<string, Look> = {
@@ -67,7 +67,12 @@ export default function TablePage({ id }: { id: string }) {
     <PageFrame title={request ? `Table at ${request.business.name}` : 'Your table'} note={request?.location && request.location.name !== request.business.name ? request.location.name : null} back="/app/today" testId="table.screen">
       <AgeLine readAt={read.dataUpdatedAt} updating={read.isFetching && !!request} />
       {gone ? <p className="px-1 text-[15px] leading-6 text-app-text" data-testid="table.gone">This request isn’t here any more.</p>
-        : request ? <Stands request={request} onMove={(kind) => moveTable(client, kind, id)} />
+        : request ? <Stands request={request} onMove={(kind) => moveTable(client, kind, id)} onAskAgain={async (at) => {
+          const answer = await askAgain(client, id, at);
+          // The new request is another page; the old one isn't gone back to.
+          if (answer.request && answer.request.id !== id) router.replace(`${TABLES_PATH}/${answer.request.id}`);
+          return answer;
+        }} />
           : read.isError ? <CouldNotLoad title="Couldn’t load your table" body="It may be your connection, or it may be us. Nothing has changed." trying={read.isFetching} onRetry={again} testId="table.error" />
             : <RowsWaiting rows={2} label="Loading your table" />}
     </PageFrame>
@@ -75,7 +80,7 @@ export default function TablePage({ id }: { id: string }) {
 }
 
 /** Where it stands. */
-export function Stands({ request, onMove }: { request: tableRequests.TableRequest; onMove: (kind: string) => Promise<{ problem: string | null }> }) {
+export function Stands({ request, onMove, onAskAgain }: { request: tableRequests.TableRequest; onMove: (kind: string) => Promise<{ problem: string | null }>; onAskAgain?: (at: string) => Promise<{ problem: string | null }> }) {
   const { isOnline } = useOnlineStatus();
   const [busy, setBusy] = useState<string | null>(null);
   // Past its end, a hold isn't shown as one, whatever this page last read.
@@ -86,7 +91,7 @@ export function Stands({ request, onMove }: { request: tableRequests.TableReques
   const [problem, setProblem] = useState<string | null>(null);
   const [telling, setTelling] = useState<Tell | null>(null);
   const acted = useRef(false);
-  const said = `${request.state}|${request.title}|${request.ends_at ?? ''}|${ended}`;
+  const said = `${request.id}|${request.state}|${request.title}|${request.ends_at ?? ''}|${request.moved?.line ?? ''}|${ended}`;
   // "Let it go" comes where "Take it" was.
   const settling = useSettling(said, acted);
   const before = useRef(said);
@@ -110,10 +115,22 @@ export function Stands({ request, onMove }: { request: tableRequests.TableReques
     setProblem(words);
     if (words) mine.current = false;
   };
+  const again = async (at: string) => {
+    if (busy || !onAskAgain) return;
+    acted.current = true;
+    mine.current = true;
+    setBusy('table_ask_again');
+    setProblem(null);
+    const { problem: words } = await onAskAgain(at);
+    setBusy(null);
+    setProblem(words);
+    if (words) mine.current = false;
+  };
   const buttonOf = (action: tableRequests.TableAction): (DecisionButton & { filled: boolean }) | null => {
     const base = { label: action.label, filled: action.style === 'filled', disabled: busy !== null && busy !== action.kind };
     if (isTableMove(action.kind)) return { ...base, disabled: base.disabled || !isOnline, working: busy === action.kind ? 'Saving…' : undefined, onPress: () => { void press(action.kind); } };
-    const { plan_id: planId } = action;
+    const { plan_id: planId, at } = action;
+    if (action.kind === 'table_ask_again') return at && onAskAgain ? { ...base, disabled: base.disabled || !isOnline, working: busy === action.kind ? 'Asking…' : undefined, onPress: () => { void again(at); } } : null;
     if (action.kind === 'plan_tell_open' && planId) return { ...base, onPress: () => setTelling({ planId, about: tellAbout(action.about), requestId: action.request_id }) };
     if (action.kind === 'plan_change' && planId) return { ...base, href: planChangePath(action) };
     if (action.kind === 'table_elsewhere') return { ...base, href: ELSEWHERE, onPress: () => remember(action) };
@@ -123,6 +140,8 @@ export function Stands({ request, onMove }: { request: tableRequests.TableReques
   const buttons = (ended ? [] : request.actions).map(buttonOf).filter((button) => button !== null);
   const yes = buttons.find((button) => button.filled) ?? buttons[0];
   const waits = WAITS.has(request.state);
+  const moved = ended ? null : request.moved;
+  const asksAgain = request.actions.some((action) => action.kind === 'table_ask_again');
   const view: DecisionView = ended ? { look: OVER, title: 'The time for this has passed', line: request.line ?? undefined, facts: [{ icon: Clock, title: 'We’re checking what came of it' }], warning: !isOnline ? 'You can look, but not answer.' : undefined } : {
     look: LOOK[request.state] ?? OVER,
     title: request.title,
@@ -131,12 +150,17 @@ export function Stands({ request, onMove }: { request: tableRequests.TableReques
       ...request.facts.map((title, i) => ({ icon: waits && i === 0 ? Clock : Info, title })),
     ],
     warning: !isOnline ? 'You can look, but not answer.' : problem ?? undefined,
-    yes: yes ? { ...yes, plain: !yes.filled } : undefined,
+    yes: yes ? { ...yes, plain: !yes.filled, note: asksAgain ? moved?.note ?? undefined : undefined } : undefined,
     others: buttons.filter((button) => button !== yes),
   };
   return (
     <>
-      <div {...settling} className="rounded-2xl border border-app-border bg-app-surface p-5" data-testid={`table.${request.state}`}><Decision view={view} headingId={HEADING} /></div>
+      <div {...settling} className="rounded-2xl border border-app-border bg-app-surface p-5" data-testid={`table.${request.state}`}>
+        {moved ? (
+          <p role="status" className="mb-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-[16px] font-semibold leading-6 text-app-warning" data-testid="table.moved">{moved.line}
+            {moved.note && !asksAgain ? <span className="mt-1 block font-normal">{moved.note}</span> : null}</p>
+        ) : null}
+        <Decision view={view} headingId={HEADING} /></div>
       <TellGroup tell={telling} onClose={() => setTelling(null)} />
     </>
   );

@@ -14,6 +14,7 @@ import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { isOnline } from '@/lib/connectivity';
 import { MEMORY_PATH, TABLES_PATH, TAKEN_CARE_OF_PATH, usePlanMessages } from '@/lib/takenCareOf';
 import { isTableMove, mayMove, moveTable } from '@/components/tableRequests/moves';
+import { LOOKS } from '@/components/dayHelp/looks';
 import TellGroup, { tellAbout, type Tell } from '@/components/planMessages/TellGroup';
 import AgeLine from './AgeLine';
 import Link from './OnlineLink';
@@ -163,6 +164,8 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
   page: ai.TakenCareOf; openId: string | null; controls: Controls;
   repeats?: Record<string, string>; hrefOf?: (id: string) => string; alsoLast?: ReactNode; onReceipt?: (id: string) => void;
 }) {
+  const awayHref = webPathForAppLink(page.away_row?.link);
+  const away = page.away_row && awayHref ? <Row look={LOOKS.home} title={page.away_row.title} line={page.away_row.line} href={awayHref} testId="takenCareOf.away" /> : null;
   if (page.empty) {
     return (
       <>
@@ -172,7 +175,7 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
           <p className="mt-1 max-w-xs text-[16px] leading-6 text-app-text-secondary">When you ask Pantopus for something, you can follow it here.</p>
           <Link href={ASSISTANT_PATH} className={`mt-6 px-6 ${FILLED_BUTTON}`}>Ask for something</Link>
         </div>
-        <RowList><Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" /></RowList>
+        <RowList><Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" />{away}</RowList>
       </>
     );
   }
@@ -211,7 +214,7 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
           </RowList>
         </Section>
       ) : null}
-      <RowList><Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" />{alsoLast}</RowList>
+      <RowList><Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" />{alsoLast}{away}</RowList>
     </>
   );
 }
