@@ -284,13 +284,6 @@ public enum GigsEndpoints {
         Endpoint(method: .put, path: "/api/gigs/\(gigId)/bids/\(bidId)", body: body)
     }
 
-    /// `POST /api/gigs/:gigId/bids/:bidId/accept` — poster accepts a bid.
-    /// Paid gigs return PaymentSheet params and require `finalizeAcceptBid`
-    /// after the sheet completes.
-    public static func acceptBid(gigId: String, bidId: String) -> Endpoint {
-        Endpoint(method: .post, path: "/api/gigs/\(gigId)/bids/\(bidId)/accept")
-    }
-
     /// `POST /api/gigs/:gigId/bids/:bidId/finalize-accept` — completes a
     /// paid bid acceptance after PaymentSheet authorizes the charge.
     public static func finalizeAcceptBid(gigId: String, bidId: String) -> Endpoint {
@@ -405,14 +398,6 @@ public enum GigsEndpoints {
     /// Route `backend/routes/gigs.js:5099`.
     public static func counterBid(gigId: String, bidId: String, body: CounterBidBody) -> Endpoint {
         Endpoint(method: .post, path: "/api/gigs/\(gigId)/bids/\(bidId)/counter", body: body)
-    }
-
-    /// `POST /api/gigs/:gigId/bids/:bidId/counter/accept` — bidder
-    /// accepts the poster's counter: `bid_amount` becomes the counter
-    /// amount and the bid reverts to `pending`. Returns `{bid}`.
-    /// Route `backend/routes/gigs.js:5187`.
-    public static func acceptCounter(gigId: String, bidId: String) -> Endpoint {
-        Endpoint(method: .post, path: "/api/gigs/\(gigId)/bids/\(bidId)/counter/accept")
     }
 
     /// `POST /api/gigs/:gigId/bids/:bidId/counter/decline` — bidder
@@ -535,6 +520,33 @@ public enum GigsEndpoints {
     }
 }
 
+public extension GigsEndpoints {
+    /// `POST /api/gigs/:gigId/bids/:bidId/accept` — poster accepts a bid.
+    /// Paid gigs return PaymentSheet params and require `finalizeAcceptBid`
+    /// after the sheet completes.
+    /// `expected`: the bid as it was on the screen (Compare bids); one that moved since answers `409 BID_CHANGED`.
+    static func acceptBid(gigId: String, bidId: String, expected: GigExpectedBid? = nil) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/gigs/\(gigId)/bids/\(bidId)/accept",
+            body: expected.map(AcceptBidBody.init(expected:))
+        )
+    }
+
+    /// `POST /api/gigs/:gigId/bids/:bidId/counter/accept` — bidder
+    /// accepts the poster's counter: `bid_amount` becomes the counter
+    /// amount and the bid reverts to `pending`. Returns `{bid}`.
+    /// Route `backend/routes/gigs.js:5187`.
+    /// `include`: the rows the counter also asks for, as they were shown; nil where it asks for a price alone.
+    static func acceptCounter(gigId: String, bidId: String, include: [String]? = nil) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/gigs/\(gigId)/bids/\(bidId)/counter/accept",
+            body: include.map(AcceptCounterBody.init(include:))
+        )
+    }
+}
+
 /// Body for `POST /api/gigs/:gigId/start`: the assignment terms the screen
 /// displayed. Every key is sent, with `null` for a value the screen showed as
 /// absent, so the route binds the displayed assignment (route
@@ -634,10 +646,13 @@ public struct MarkCompletedBody: Encodable, Sendable {
 public struct CounterBidBody: Encodable, Sendable {
     public let amount: Double
     public let message: String?
+    /// The rows it also asks for, by their keys.
+    public let include: [String]?
 
-    public init(amount: Double, message: String? = nil) {
+    public init(amount: Double, message: String? = nil, include: [String]? = nil) {
         self.amount = amount
         self.message = message
+        self.include = include
     }
 }
 
@@ -770,12 +785,27 @@ public struct PlaceBidBody: Encodable, Sendable {
     /// A yes to the price on the screen: refused if the price has moved since,
     /// instead of read as another price.
     public let atPostedPrice: Bool?
+    /// The helper's own time, both or neither, and what the bid says about the task's rows (`gig_scope`).
+    public let startsAt: String?
+    public let endsAt: String?
+    public let scope: GigBidScope?
 
-    public init(bidAmount: Double, message: String? = nil, proposedTime: String? = nil, atPostedPrice: Bool? = nil) {
+    public init(
+        bidAmount: Double,
+        message: String? = nil,
+        proposedTime: String? = nil,
+        atPostedPrice: Bool? = nil,
+        startsAt: String? = nil,
+        endsAt: String? = nil,
+        scope: GigBidScope? = nil
+    ) {
         self.bidAmount = bidAmount
         self.message = message
         self.proposedTime = proposedTime
         self.atPostedPrice = atPostedPrice
+        self.startsAt = startsAt
+        self.endsAt = endsAt
+        self.scope = scope
     }
 
     enum CodingKeys: String, CodingKey {
@@ -783,5 +813,8 @@ public struct PlaceBidBody: Encodable, Sendable {
         case message
         case proposedTime = "proposed_time"
         case atPostedPrice = "at_posted_price"
+        case startsAt = "starts_at"
+        case endsAt = "ends_at"
+        case scope
     }
 }

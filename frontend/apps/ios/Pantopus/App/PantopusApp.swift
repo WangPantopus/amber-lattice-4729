@@ -35,6 +35,7 @@ struct PantopusApp: App {
                 .dismissesKeyboardOnTapOutside()
                 // A window opened for a chat, a post or a plan goes straight to it.
                 .opensWindowLink()
+                .modifier(ForgetsUnfinishedTask())
                 // Each window knows its own scene, and which window the person is using (`AppScenes`).
                 .carriesAppScene()
                 .environment(environment)

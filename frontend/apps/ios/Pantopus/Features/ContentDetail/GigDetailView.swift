@@ -20,6 +20,8 @@ public struct GigDetailView: View {
     @State private var viewModel: GigDetailViewModel
     @State private var bidSheetTarget: EditBidSheetTarget?
     @State private var bidFailure = EditBidFailure()
+    // What a job includes (`gig_scope`) — the bid form with answers, Compare bids and a drafted change
+    @State private var deals = GigDealPages()
     @State private var deliveryTarget: DeliveryProofTarget?
     @State private var showTipSheet = false
     @State private var refundTarget: GigRefundViewModel?
@@ -81,19 +83,33 @@ public struct GigDetailView: View {
     }
 
     public var body: some View {
-        TransactionalDetailShell(
-            state: viewModel.displayState,
-            overflowItems: overflowItems,
-            topBarAccessory: topBarAccessories,
-            onBack: onBack,
-            onPrimaryAction: { presentPrimaryAction() },
-            onSecondaryAction: { openChat() },
-            onQuietAction: { namedPrice = .suggestion },
-            onRetry: { Task { await viewModel.load() } },
-            onOpenCounterparty: onOpenProfile,
-            onMessageCounterparty: { openChat() },
-            scrollFooter: { lifecycleFooter }
-        )
+        ScrollViewReader { proxy in
+            TransactionalDetailShell(
+                state: viewModel.displayState,
+                overflowItems: overflowItems,
+                topBarAccessory: topBarAccessories,
+                onBack: onBack,
+                onPrimaryAction: {
+                    if viewModel.answersBelow {
+                        withAnimation { proxy.scrollTo("yourBid", anchor: .center) }
+                    } else {
+                        presentPrimaryAction()
+                    }
+                },
+                onSecondaryAction: { openChat() },
+                onQuietAction: {
+                    if viewModel.usesScope {
+                        deals.form = BidFormTarget(gigId: viewModel.gigId, kind: .suggest)
+                    } else {
+                        namedPrice = .suggestion
+                    }
+                },
+                onRetry: { Task { await viewModel.load() } },
+                onOpenCounterparty: onOpenProfile,
+                onMessageCounterparty: { openChat() },
+                scrollFooter: { lifecycleFooter }
+            )
+        }
         .safeAreaInset(edge: .bottom) {
             if viewModel.stopRecovery.available {
                 Button("Task action status") { presentSavedStop() }
@@ -207,6 +223,7 @@ public struct GigDetailView: View {
                     .presentationDetentsFittingContentOnIPad([.large])
             }
         )
+        .modifier(GigDealSheets(viewModel: viewModel, pages: $deals, toast: $toast, onOpenProfile: onOpenProfile))
         .modifier(GigSetPriceSheets(
             viewModel: viewModel,
             namedPrice: $namedPrice,
@@ -343,12 +360,22 @@ public struct GigDetailView: View {
         if case .loaded = viewModel.state {
             // Launch cut #4 (Open gigs): the bids panels and task Q&A are
             // hidden; the lifecycle panels below stay.
+            if viewModel.comparesBids { GigCompareEntry(viewModel: viewModel, pages: $deals) }
             if viewModel.showOwnerBidsPanel, LaunchFeatures.openGigs {
                 GigOwnerBidsPanel(
                     bids: viewModel.ownerBids,
                     inFlightBidId: viewModel.bidActionInFlight,
-                    onAccept: { bid in Task { await acceptBid(bid) } },
-                    onCounter: { bid in counterTarget = GigCounterSheetTarget(id: bid.id, bid: bid) },
+                    onAccept: { bid in
+                        // What a bid leaves out is read before a yes: Compare bids has it.
+                        if viewModel.comparesBids, bid.status?.lowercased() == "pending" {
+                            deals.comparing = GigComparing(bidId: bid.id)
+                        } else {
+                            Task { await acceptBid(bid) }
+                        }
+                    },
+                    onCounter: { bid in
+                        if viewModel.usesScope { deals.asking = bid } else { counterTarget = GigCounterSheetTarget(id: bid.id, bid: bid) }
+                    },
                     onReject: { bid in rejectCandidate = bid },
                     onWithdrawCounter: { bid in withdrawCounterCandidate = bid },
                     bidDialogs: { AnyView(bidQuestions($0)) },
@@ -357,7 +384,9 @@ public struct GigDetailView: View {
                     readError: viewModel.ownerBidsReadError,
                     onRetry: { Task { await viewModel.retryOwnerBids() } },
                     isRefreshing: viewModel.ownerBidsRefreshing,
-                    style: viewModel.priceStyle
+                    style: viewModel.priceStyle,
+                    comparesBids: viewModel.comparesBids,
+                    compared: deals.compared
                 )
             }
             // Urgent / starts-asap live stepper (RN `ActiveTaskPanel`).
@@ -379,9 +408,14 @@ public struct GigDetailView: View {
             // elsewhere "Your bid" with Update / Withdraw and, while a
             // counter-offer is live, Accept / Decline.
             if let note = viewModel.viewerOfferNote, LaunchFeatures.openGigs {
-                GigViewerOfferPanel(viewModel: viewModel, note: note) { message, isError in
-                    toast = ToastMessage(text: message, kind: isError ? .error : .success)
-                }
+                GigViewerOfferPanel(
+                    viewModel: viewModel,
+                    note: note,
+                    onAnswer: { deals.form = BidFormTarget(gigId: viewModel.gigId, kind: $0) },
+                    onToast: { message, isError in
+                        toast = ToastMessage(text: message, kind: isError ? .error : .success)
+                    }
+                )
             } else if viewModel.showViewerBidPanel, LaunchFeatures.openGigs {
                 GigViewerBidPanel(
                     viewModel: viewModel,
@@ -390,6 +424,7 @@ public struct GigDetailView: View {
                         toast = ToastMessage(text: message, kind: isError ? .error : .success)
                     }
                 )
+                .id("yourBid")
             }
             if let note = viewModel.needNowNote {
                 GigNoteCard(title: "Need now", text: note, identifier: "gigDetail.needNow") {}
@@ -1022,6 +1057,7 @@ public struct GigDetailView: View {
 
     /// "I'll do it for $40".
     private func sayYes() {
+        if viewModel.usesScope { return deals.form = BidFormTarget(gigId: viewModel.gigId, kind: .yes) }
         bidFailure.clear()
         Task {
             if await viewModel.makeOffer(failure: bidFailure) {
@@ -1036,6 +1072,7 @@ public struct GigDetailView: View {
 
     private func presentBidSheet() {
         guard let gig = viewModel.rawGig else { return }
+        if viewModel.usesScope { return deals.form = BidFormTarget(gigId: gig.id) }
         bidSheetTarget = EditBidSheetTarget(
             id: "new-bid-\(gig.id)",
             gigId: gig.id,
@@ -1049,6 +1086,7 @@ public struct GigDetailView: View {
     /// `bidId != nil` flips the submit path to `PUT .../bids/:bidId`.
     private func presentUpdateBidSheet() {
         guard let gig = viewModel.rawGig, let bid = viewModel.viewerBid else { return }
+        if viewModel.usesScope { return deals.form = BidFormTarget(gigId: gig.id) }
         bidSheetTarget = EditBidSheetTarget(
             id: "edit-bid-\(bid.id)",
             gigId: gig.id,
