@@ -2901,6 +2901,7 @@ public struct YouTabRoot: View {
                     Task { @MainActor in path.append(.editBusinessPage(businessId: id)) }
                 }
             )
+            .opensPagesOver()
         case let .editBusinessPage(businessId):
             EditBusinessPageView(
                 businessId: businessId,

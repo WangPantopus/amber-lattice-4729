@@ -62,6 +62,8 @@ struct TakenCareRow: View {
     var button: RowButton?
     /// It rests while everything is paused.
     var isMuted = false
+    /// Tapped, and being asked about: the chevron makes way for that.
+    var isWorking = false
     let identifier: String
     let onOpen: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -74,45 +76,67 @@ struct TakenCareRow: View {
     }
 
     var body: some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s0))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: Spacing.s2))
-        layout {
-            if opens {
-                Button(action: onOpen) {
-                    content
-                        .openedBesideMark(isOpen)
-                        .contentShape(Rectangle())
-                        .pointerTextRowHover()
+        if let button, !typeSize.isAccessibilitySize {
+            // Under the words where they would be squeezed beside it: "Open notification settings".
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: Spacing.s2) {
+                    row.frame(minWidth: Self.leastWords, idealWidth: Self.leastWords, maxWidth: .infinity)
+                    small(button)
                 }
-                .buttonStyle(.plain)
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(isOpen ? .isSelected : [])
-                .accessibilityIdentifier(identifier)
-            } else {
-                content
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier(identifier)
+                VStack(alignment: .leading, spacing: Spacing.s0) {
+                    row
+                    small(button)
+                        .padding(.leading, 50)
+                        .padding(.top, -Spacing.s2)
+                }
             }
-            if let button {
-                Button(action: button.action) {
-                    Text(button.title)
-                        .scaledFont(15, weight: .semibold)
-                        .foregroundStyle(Theme.Color.primaryInk)
-                        .fixedSize()
-                        .opacity(button.isBusy ? 0 : 1)
-                        .overlay { if button.isBusy { ProgressView().controlSize(.small) } }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                        .pointerHighlightsWords()
-                }
-                .buttonStyle(.plain)
-                .disabled(button.isBusy || !button.isEnabled)
-                .opacity(button.isEnabled ? 1 : 0.45)
-                .accessibilityLabel("\(button.title), \(title)")
-                .accessibilityIdentifier("\(identifier).button")
+        } else {
+            VStack(alignment: .leading, spacing: Spacing.s0) {
+                row
+                if let button { small(button) }
             }
         }
+    }
+
+    /// The least room the picture and the words need beside a button.
+    private static let leastWords: CGFloat = 210
+
+    @ViewBuilder private var row: some View {
+        if opens {
+            Button(action: onOpen) {
+                content
+                    .openedBesideMark(isOpen)
+                    .contentShape(Rectangle())
+                    .pointerTextRowHover()
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isOpen ? .isSelected : [])
+            .accessibilityIdentifier(identifier)
+        } else {
+            content
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier(identifier)
+        }
+    }
+
+    private func small(_ button: RowButton) -> some View {
+        Button(action: button.action) {
+            Text(button.title)
+                .scaledFont(15, weight: .semibold)
+                .foregroundStyle(Theme.Color.primaryInk)
+                .fixedSize()
+                .opacity(button.isBusy ? 0 : 1)
+                .overlay { if button.isBusy { ProgressView().controlSize(.small) } }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                .pointerHighlightsWords()
+        }
+        .buttonStyle(.plain)
+        .disabled(button.isBusy || !button.isEnabled)
+        .opacity(button.isEnabled ? 1 : 0.45)
+        .accessibilityLabel("\(button.title), \(title)")
+        .accessibilityIdentifier("\(identifier).button")
     }
 
     private var content: some View {
@@ -129,7 +153,9 @@ struct TakenCareRow: View {
                         .fixedSize()
                 }
             }
-            if opens, button == nil {
+            if isWorking {
+                ProgressView().controlSize(.small)
+            } else if opens, button == nil {
                 Icon(.chevronRight, size: 16, strokeWidth: 2.25, color: Theme.Color.appTextMuted)
                     .accessibilityHidden(true)
             }

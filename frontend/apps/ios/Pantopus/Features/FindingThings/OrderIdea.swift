@@ -21,6 +21,7 @@ enum OrderIdea {
             title: idea.title,
             subtitle: idea.line,
             facts: facts(order),
+            small: order.totalNote,
             note: note(model, isOnline: isOnline),
             acts: acts(model, idea, isOnline: isOnline),
             ifNothing: order.nothingLine
@@ -69,8 +70,8 @@ enum OrderIdea {
         return Decision.Note(words: [words.title + ".", words.line].compactMap(\.self).joined(separator: " "), tone: .warning)
     }
 
-    /// What there is to know before "Check out", in the order it is asked: what, how much, when, whether it can be taken
-    /// back, where, and what nobody here can tell.
+    /// What there is to know before "Check out": what, when, when they are charged, where, and what nobody here can tell.
+    /// The price is on the button, and only there.
     private static func facts(_ order: IdeaOrderDTO) -> [Decision.Fact] {
         func fact(_ icon: PantopusIcon, _ lines: String?...) -> Decision.Fact? {
             let said = lines.compactMap(\.self)
@@ -82,10 +83,8 @@ enum OrderIdea {
         let place = order.location
         return [
             hasSeveral ? fact(.shoppingBag, items) : nil,
-            fact(.creditCard, order.totalText, order.totalNote),
-            fact(.store, order.payLine),
             fact(.clock, order.readyLine, order.byLine),
-            fact(.store, order.answerLine, order.cancelLine),
+            fact(.creditCard, order.answerLine),
             fact(.mapPin, place?.name == order.business.name ? nil : place?.name, place?.address),
             fact(.info, order.careLine)
         ].compactMap(\.self)
@@ -219,7 +218,8 @@ struct OrdersInstead: ViewModifier {
         case .useLocation, .typePlace:
             orders.askWhere()
             if action.known == .typePlace { orders.typesTown() }
-        case .directions, .web: onRun(action)
+        // The shop opens over this, and Back from it comes back here.
+        case .directions, .web, .checkout, .choose: onRun(action)
         // "Change my ask" goes back to the answer it was asked from.
         case .change, .signIn: isOrdering = false
         default:

@@ -69,6 +69,8 @@ final class Checkout {
 
     /// Closes the screen shown last, as its own Close does.
     private var leave: (@MainActor () -> Void)?
+    /// The screen shown last makes way together with a sheet of its own (a shop's bag), not only once that is closed.
+    private var takesItsSheets = false
 
     /// Asked for while the one before it was still sliding away, when the system would drop it: it opens right after.
     private var waiting: UIViewController?
@@ -81,9 +83,10 @@ final class Checkout {
     }
 
     /// Shows `screen` over everything in its window, sliding up as a cover does. False when that window has closed.
-    func show(_ screen: UIViewController, leave: @escaping @MainActor () -> Void) -> Bool {
+    func show(_ screen: UIViewController, takesItsSheets: Bool = false, leave: @escaping @MainActor () -> Void) -> Bool {
         guard let host = host() else { return false }
         self.leave = leave
+        self.takesItsSheets = takesItsSheets
         screen.modalPresentationStyle = .overFullScreen
         if host.presentedViewController == nil {
             host.present(screen, animated: true)
@@ -126,7 +129,9 @@ final class Checkout {
     /// Closes for another screen asked for in this window. Something open over the checkout, Stripe's sheet above all, is
     /// finished first.
     fileprivate func stepAside() {
-        guard let screen = window?.rootViewController?.presentedViewController, screen.presentedViewController == nil else { return }
+        guard let screen = window?.rootViewController?.presentedViewController else { return }
+        // Over a shop's bag only Stripe's sheet is one more.
+        guard (takesItsSheets ? screen.presentedViewController?.presentedViewController : screen.presentedViewController) == nil else { return }
         leave?()
     }
 

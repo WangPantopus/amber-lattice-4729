@@ -31,11 +31,13 @@ struct DecisionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             if part != .acting {
+                if let already = decision.already { done(already) }
                 if decision.isCentered, !isLargest { centered } else { heading }
                 if let words = decision.words { message(words) }
                 if let field = decision.field { DecisionField(field: field, text: text, isBusy: decision.isBusy) }
                 if let card = decision.card { DecisionCard(card: card) }
                 if !decision.facts.isEmpty { facts }
+                if let words = decision.small { small(words, isCentered: false).accessibilityIdentifier("decision.small") }
             }
             if part != .reading {
                 if !decision.choices.isEmpty { choices }
@@ -52,6 +54,21 @@ struct DecisionView: View {
     }
 
     // MARK: What it is
+
+    private func done(_ words: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+            Icon(.check, size: 16, strokeWidth: 2.6, color: Theme.Color.success)
+                .accessibilityHidden(true)
+            Text(words)
+                .scaledFont(16, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        // Clear of the Close in the corner.
+        .padding(.trailing, Spacing.s10)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("decision.already")
+    }
 
     private var heading: some View {
         let layout = decision.isStacked
@@ -294,13 +311,13 @@ struct DecisionView: View {
         if let words = decision.ifNothing { small(words).accessibilityIdentifier("decision.ifNothing") }
     }
 
-    private func small(_ words: String) -> some View {
+    private func small(_ words: String, isCentered: Bool = true) -> some View {
         Text(words)
             .scaledFont(14)
             .foregroundStyle(Theme.Color.appTextSecondary)
-            .multilineTextAlignment(isLargest ? .leading : .center)
+            .multilineTextAlignment(isLargest || !isCentered ? .leading : .center)
             .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: isLargest ? .leading : .center)
+            .frame(maxWidth: .infinity, alignment: isLargest || !isCentered ? .leading : .center)
     }
 
     private var box: RoundedRectangle {
@@ -313,6 +330,7 @@ private struct DecisionField: View {
     let field: Decision.Field
     @Binding var text: String
     let isBusy: Bool
+    @FocusState private var isWriting: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -324,14 +342,16 @@ private struct DecisionField: View {
                 .scaledFont(16)
                 .foregroundStyle(Theme.Color.appText)
                 .lineLimit(3...8)
+                .focused($isWriting)
                 .padding(Spacing.s4)
-                .typesInFieldOnTap()
+                .typesInFieldOnTap($isWriting)
                 .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
                 .disabled(isBusy)
                 .onChange(of: text) { _, now in if now.utf16.count > field.most { text = now.studioCut(field.most) } }
                 .accessibilityLabel(field.label)
                 .accessibilityIdentifier("decision.field")
         }
+        .onAppear { if field.startsWriting { isWriting = true } }
     }
 }
 

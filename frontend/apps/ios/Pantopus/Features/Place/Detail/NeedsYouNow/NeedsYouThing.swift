@@ -28,10 +28,22 @@ struct NeedsYouThing: Identifiable, Equatable {
     var link: String?
     var task: TaskRef?
 
-    /// Under its title on a row: until when, or what it is about. Two tables held at one café differ only in their day.
+    /// Under its title on a row: what it is about, then until when. Two new times for one business differ only in them.
     var rowWords: String? {
-        guard kind == "table_answer" else { return line ?? subtitle }
-        return [subtitle, line].compactMap(\.self).joined(separator: "\n")
+        let words = [subtitle, line].compactMap(\.self).filter { !$0.isEmpty }
+        return words.isEmpty ? nil : words.joined(separator: "\n")
+    }
+
+    /// "New time for Gutter cleaning" opens My bookings, with this booking on top.
+    @MainActor
+    func wantItsBooking() {
+        if kind == "booking_new_time", let id = id.split(separator: ":").last { BookingNewTimeWanted.want(String(id)) }
+    }
+
+    /// It can be answered where it stands: a row shows its buttons under it. One button that only opens it is the row itself.
+    var hasButtons: Bool {
+        guard let first = acts.first else { return false }
+        return acts.count > 1 || !first.opens
     }
 
     /// It can't wait: closes, or is due, within three hours.
@@ -77,6 +89,11 @@ struct NeedsYouAct: Identifiable, Equatable {
 
     var id: String {
         label
+    }
+
+    /// It only opens something.
+    var opens: Bool {
+        if case .open = kind { true } else { false }
     }
 
     /// It tells the server something, so it waits for a connection.
@@ -276,6 +293,16 @@ struct NeedsYouLook: Equatable {
     static func of(_ kind: String) -> NeedsYouLook {
         if let look = looks[kind] { return look }
         return kind.hasPrefix("dispatch_") ? business(.calendarCheck) : NeedsYouLook(.sparkles, Theme.Color.magicInk, Theme.Color.magicBg)
+    }
+
+    /// On "Taken care of": a plan's picture is what the server says of its weather, never what the words say.
+    static func of(_ row: AITakenCareRowDTO) -> NeedsYouLook {
+        guard ["weekly_plan", "repeating_plan", "plan_weather"].contains(row.kind) else { return of(row.kind) }
+        return switch row.weather {
+        case "dry": NeedsYouLook(.sun, Theme.Color.warning, Theme.Color.warmAmberBg)
+        case "likely": sky(.cloudRain)
+        default: sky(.calendar)
+        }
     }
 
     private static let looks: [String: NeedsYouLook] = [

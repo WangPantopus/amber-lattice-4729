@@ -38,6 +38,8 @@ struct AddressTodayTabView: View {
     @State private var now = NeedsYouNowModel()
     /// A page the simpler Today opens over itself: everything that needs the person, or "Taken care of".
     @State private var nowPage: TodayNowPage?
+    /// A plan, a table or an order opened from it, over it.
+    @State private var nowPages = PagesOver()
     /// Around you (2026-11-14): Today's second half for the place shown, and which half shows.
     @State private var aroundYou = TodayAroundYouModel()
     /// "Finding things" (`finding_things`, 2026-12-24): the choice that is open, and the one pick on Around you.
@@ -86,8 +88,12 @@ struct AddressTodayTabView: View {
             .task(id: "\(resolveKey)|\(TakenCareOfFlags.shared.isOn)") {
                 if rootTabs.selected == .today { await needsYou.load() }
             }
-            .modifier(TodayNowUpdates(model: now, page: $nowPage, account: currentUserID, homeId: shownHomeId, isKnown: resolved))
-            .modifier(FindsThings(model: finder) { words in askTopic = .today(homeId: nil, words: words) })
+            .modifier(TodayNowUpdates(model: now, page: $nowPage, pages: nowPages, account: currentUserID, homeId: shownHomeId, isKnown: resolved))
+            .modifier(FindsThings(
+                model: finder,
+                onAsk: { askTopic = .today(homeId: nil, words: $0) },
+                onAskAtOnce: { askTopic = .today(homeId: nil, intro: $0) }
+            ))
             .modifier(picksAround)
             .onChange(of: "\(rootTabs.selected)|\(currentUserID ?? "")") { _, _ in finder.close() }
             // Around you reads once the place is known, and again each time Today
@@ -224,6 +230,7 @@ struct AddressTodayTabView: View {
                 needsYou: needsYou,
                 now: nowModel,
                 nowPage: $nowPage,
+                nowPages: nowPages,
                 localBriefs: aroundYou.magazine,
                 // The server's brief is for the person's home or saved address, not a city kept on the phone.
                 dayBrief: detail.area == nil && claimInReview == nil ? dayBrief : nil,
@@ -492,7 +499,7 @@ extension AddressTodayTabView {
     }
 
     private var firstVisitNeeds: some View {
-        TodayNowSection(now: TodayNowExtras(model: now, page: $nowPage, homeId: nil, tabs: rootTabs), saysAllSet: false)
+        TodayNowSection(now: TodayNowExtras(model: now, page: $nowPage, homeId: nil, tabs: rootTabs, pages: nowPages), saysAllSet: false)
     }
 
     /// The assistant takes the side of Around you's second page. Turning to Around you beside it closes the story or post
@@ -545,7 +552,7 @@ extension AddressTodayTabView {
                 // Level with the strip beside it where one of these starts the right column.
                 Group {
                     if let nowModel {
-                        TodayNowSection(now: TodayNowExtras(model: nowModel, page: $nowPage, homeId: nil, tabs: rootTabs))
+                        TodayNowSection(now: TodayNowExtras(model: nowModel, page: $nowPage, homeId: nil, tabs: rootTabs, pages: nowPages))
                     } else {
                         TodayNeedsYouCard(model: needsYou)
                     }
@@ -743,6 +750,7 @@ private struct AddressTodayLoaded: View {
     /// The simpler Today's list; nil while its switch is off.
     let now: NeedsYouNowModel?
     @Binding var nowPage: TodayNowPage?
+    let nowPages: PagesOver
     /// The place's Around you magazine: its first two stories are "Top local briefs around you".
     let localBriefs: AroundYouMagazineModel
     let dayBrief: TodayDayBriefModel?
@@ -821,7 +829,7 @@ private struct AddressTodayLoaded: View {
     }
 
     private func extras(_ now: NeedsYouNowModel) -> TodayNowExtras {
-        TodayNowExtras(model: now, page: $nowPage, homeId: viewModel.calendarHomeId, tabs: rootTabs)
+        TodayNowExtras(model: now, page: $nowPage, homeId: viewModel.calendarHomeId, tabs: rootTabs, pages: nowPages)
     }
 
     private func loadedScroll(_ intel: PlaceIntelligence) -> some View {

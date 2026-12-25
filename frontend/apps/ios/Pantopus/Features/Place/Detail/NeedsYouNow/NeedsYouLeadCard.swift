@@ -42,12 +42,20 @@ struct NeedsYouLead: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("needsYou.lead")
-            if !thing.acts.isEmpty { acts }
+            if !thing.acts.isEmpty { NeedsYouThingActs(thing: thing, busyAct: busyAct, canSend: canSend, onAct: onAct) }
         }
         .padding(.vertical, Spacing.s4)
     }
+}
 
-    private var acts: some View {
+/// A thing's own buttons: on its card, or under its row.
+private struct NeedsYouThingActs: View {
+    let thing: NeedsYouThing
+    let busyAct: String?
+    let canSend: Bool
+    let onAct: (NeedsYouAct) -> Void
+
+    var body: some View {
         NeedsYouActs(acts: thing.acts.map { act in
             let busy = busyAct == act.id
             return NeedsYouActLabel(
@@ -126,37 +134,93 @@ struct NeedsYouActs: View {
     }
 }
 
-/// One of the others: a row that opens it.
+/// One of the others: a row that opens it. One that can be answered here shows its buttons under it, and the arrow folds
+/// them away again.
 struct NeedsYouRow: View {
+    /// What a row with buttons needs; nil where the opened one stands beside the list with them.
+    struct Unfolding {
+        let isOpen: Bool
+        var busyAct: String?
+        var canSend = true
+        let onToggle: () -> Void
+        let onAct: (NeedsYouAct) -> Void
+    }
+
     let thing: NeedsYouThing
     var isOpen = false
+    var unfolding: Unfolding?
     let onOpen: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    /// Its buttons are under it now, or a tap shows them.
+    private var buttons: Unfolding? {
+        thing.hasButtons ? unfolding : nil
+    }
+
+    /// Open, with no button that opens it ("Still coming?"): then its words do.
+    private var wordsOpenIt: Bool {
+        buttons?.isOpen == true && !thing.acts.contains(where: \.opens) && (thing.link != nil || thing.task != nil)
+    }
+
     var body: some View {
-        Button(action: onOpen) {
-            HStack(alignment: .center, spacing: Spacing.s3) {
-                if !typeSize.isAccessibilitySize {
-                    NeedsYouPicture(look: thing.picture, size: 38)
+        VStack(spacing: Spacing.s0) {
+            HStack(spacing: Spacing.s0) {
+                Button(action: wordsOpenIt ? onOpen : buttons?.onToggle ?? onOpen) {
+                    row
+                        .openedBesideMark(isOpen)
+                        .contentShape(Rectangle())
+                        .pointerTextRowHover()
                 }
-                NeedsYouWords(thing: thing, large: false)
-                Icon(.chevronRight, size: 16, strokeWidth: 2.25, color: Theme.Color.appTextMuted)
-                    .accessibilityHidden(true)
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(isOpen ? [.isButton, .isSelected] : .isButton)
+                .accessibilityHint(hint)
+                .accessibilityIdentifier("needsYou.row.\(thing.kind)")
+                if wordsOpenIt, let buttons {
+                    Button(action: buttons.onToggle) {
+                        arrow(.chevronUp)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.pill)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.trailing, -14)
+                    .accessibilityLabel("Hide its buttons")
+                    .accessibilityIdentifier("needsYou.row.fold")
+                }
             }
-            .padding(.vertical, Spacing.s3)
-            .frame(minHeight: 48)
-            .openedBesideMark(isOpen)
-            .contentShape(Rectangle())
-            .pointerTextRowHover()
+            if let buttons, buttons.isOpen {
+                NeedsYouThingActs(thing: thing, busyAct: buttons.busyAct, canSend: buttons.canSend, onAct: buttons.onAct)
+                    .padding(.top, 2)
+                    .padding(.bottom, Spacing.s4)
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(isOpen ? [.isButton, .isSelected] : .isButton)
-        .accessibilityIdentifier("needsYou.row.\(thing.kind)")
+    }
+
+    private var hint: String {
+        guard let buttons, !wordsOpenIt else { return "" }
+        return buttons.isOpen ? "Hides its buttons." : "Shows its buttons."
+    }
+
+    private var row: some View {
+        HStack(alignment: .center, spacing: Spacing.s3) {
+            if !typeSize.isAccessibilitySize {
+                NeedsYouPicture(look: thing.picture, size: 38)
+            }
+            NeedsYouWords(thing: thing, large: false)
+            if !wordsOpenIt { arrow(buttons.map { $0.isOpen ? .chevronUp : .chevronDown } ?? .chevronRight) }
+        }
+        .padding(.vertical, Spacing.s3)
+        .frame(minHeight: 48)
+    }
+
+    private func arrow(_ icon: PantopusIcon) -> some View {
+        Icon(icon, size: 16, strokeWidth: 2.25, color: Theme.Color.appTextMuted)
+            .accessibilityHidden(true)
     }
 }
 
-/// Its words. Large, its title, subtitle and when; on a row the title, and when it matters or else its subtitle.
+/// Its words: its title, what it is about and until when.
 struct NeedsYouWords: View {
     let thing: NeedsYouThing
     let large: Bool

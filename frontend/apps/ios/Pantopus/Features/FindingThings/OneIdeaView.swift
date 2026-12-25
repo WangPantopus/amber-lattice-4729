@@ -22,9 +22,10 @@ struct OneIdeaView: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            TakenCareTopBar(title: model.heading ?? title, subtitle: model.answer?.near?.label, onBack: onBack)
+            bar
             if let idea = model.idea, let point = idea.point {
                 ScrollView {
+                    bar.scrolling.wideColumnsMargins(Spacing.s4)
                     WideColumns {
                         if let age {
                             TodayAgeLine(words: age, isUpdating: false)
@@ -43,6 +44,7 @@ struct OneIdeaView: View {
                 // Nothing for a second column: one, off the Duo's fold.
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.s0) {
+                        bar.scrolling
                         if let age { TodayAgeLine(words: age, isUpdating: false) }
                         main
                     }
@@ -57,6 +59,10 @@ struct OneIdeaView: View {
         .animation(.easeInOut(duration: 0.2), value: model.isSlow)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("oneIdea.screen")
+    }
+
+    private var bar: TakenCareTopBar {
+        TakenCareTopBar(title: model.heading ?? title, subtitle: model.answer?.near?.label, onBack: onBack, titleScrolls: true)
     }
 
     /// Offline with an idea already there: how old it is.

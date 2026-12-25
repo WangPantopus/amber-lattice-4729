@@ -38,7 +38,7 @@ struct TakingCareList: View {
                 ForEach(rows.prefix(Self.most)) { row in
                     if row.id != rows.first?.id { TakenCareDivider() } else if isPaused { PlaceRowDivider() }
                     TakenCareRow(
-                        look: .of(row.kind),
+                        look: .of(row),
                         title: row.title,
                         line: row.line,
                         isMuted: row.state == "paused",

@@ -17,19 +17,26 @@ struct CafeTablePage: View {
     /// "Offer another time", with the time chosen.
     @State private var offered: Date?
 
+    private var bar: TakenCareTopBar {
+        TakenCareTopBar(title: "Table request", onBack: back, titleScrolls: true)
+    }
+
+    /// From "Offer another time" back to the request, not out of it.
+    private func back() {
+        if offered == nil {
+            onBack()
+        } else if model.busy == nil {
+            offered = nil
+            model.moved()
+        }
+    }
+
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            TakenCareTopBar(title: "Table request") {
-                // From "Offer another time" back to the request, not out of it.
-                if offered == nil {
-                    onBack()
-                } else if model.busy == nil {
-                    offered = nil
-                    model.moved()
-                }
-            }
+            bar
             ScrollView {
-                Group {
+                VStack(alignment: .leading, spacing: Spacing.s0) {
+                    bar.scrolling
                     if let request = model.request(id) {
                         CafeTableAnswers(model: model, request: request, offered: $offered, onTouched: onTouched)
                             .id(request.id)

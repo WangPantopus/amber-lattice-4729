@@ -33,6 +33,8 @@ final class PlanTellModel {
     }
 
     private(set) var isEditing = false
+    /// "Edit the message" was just tapped: the cursor goes into the words.
+    private(set) var askedToEdit = false
     private(set) var isSending = false
     private(set) var problem: String? {
         didSet {
@@ -74,6 +76,7 @@ final class PlanTellModel {
             isEditing = false
         }
         copied = nil
+        askedToEdit = false
         gone = nil
         couldNotRead = false
         page = nil
@@ -115,6 +118,7 @@ final class PlanTellModel {
             copied = words
         }
         isEditing = true
+        askedToEdit = true
         movedAt = Date()
     }
 

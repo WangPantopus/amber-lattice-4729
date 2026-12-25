@@ -30,10 +30,21 @@ struct FindsThings: ViewModifier {
     let model: OneIdeaModel
     /// Ask Pantopus with these words in its box, not sent.
     let onAsk: (String?) -> Void
+    /// Ask Pantopus at once, with this above its empty box: there was nothing to suggest.
+    let onAskAtOnce: (IdeaAnswerDTO.Message?) -> Void
     /// The answer's page, while it is open. It opens once the question over Today has gone.
     @State private var page: OpenedPage?
     /// Over Today: the question, or "Looking nearby…" before the first answer.
     @State private var asksHere = false
+
+    /// Ask Pantopus, once "Looking nearby…" has gone, where that was showing.
+    private func askAtOnce(_ message: IdeaAnswerDTO.Message?) {
+        let waits = asksHere
+        Task {
+            if waits { try? await Task.sleep(for: .milliseconds(600)) }
+            onAskAtOnce(message)
+        }
+    }
 
     private var wantsPanel: Bool {
         page == nil && !model.hasPage && (model.question != nil || model.isSlow)
@@ -65,7 +76,11 @@ struct FindsThings: ViewModifier {
             // Back, or anything else that took the page away: the answer closes and the place goes with it.
             .onChange(of: page) { _, page in if page == nil { model.close() } }
             .onChange(of: FindingThingsFlags.shared.isOn) { _, on in if !on { model.close() } }
-            .onAppear { model.onAsk = onAsk }
+            .onAppear {
+                model.onAsk = onAsk
+                model.onAskAtOnce = askAtOnce
+            }
+            .environment(\.workingChoice, model.working)
     }
 
     private func open() {
@@ -76,6 +91,11 @@ struct FindsThings: ViewModifier {
         try? await Task.sleep(for: .milliseconds(350))
         open()
     }
+}
+
+extension EnvironmentValues {
+    /// Of the four choices, the one that was tapped and is being asked about.
+    @Entry var workingChoice: String?
 }
 
 /// The one page there is to open: always equal to itself.
@@ -89,6 +109,7 @@ struct IdeaPage: View {
     /// One order to look at, asked for from this answer. It is a question of its own: closing it leaves the answer as it was.
     @State private var orders = OneIdeaModel()
     @State private var isOrdering = false
+    @State private var pages = PagesOver()
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
@@ -112,6 +133,7 @@ struct IdeaPage: View {
             }
             .readableColumn()
             .toolbar(.hidden, for: .navigationBar)
+            .opens(pages)
     }
 
     /// Nil once suggesting an order went off for this person.
@@ -133,7 +155,7 @@ struct IdeaPage: View {
         case .useLocation, .typePlace:
             model.askWhere()
             if action.known == .typePlace { model.typesTown() }
-        default: IdeaOpener(tabs: tabs, openURL: openURL) { model.onAsk?($0) }.run(action)
+        default: IdeaOpener(tabs: tabs, openURL: openURL, pages: pages) { model.onAsk?($0) }.run(action)
         }
     }
 }
@@ -143,15 +165,20 @@ struct IdeaPage: View {
 struct IdeaOpener {
     let tabs: RootTabModel?
     let openURL: OpenURLAction
+    /// Where a plan opens over the page the idea is on; nil in a conversation, which has its own way back.
+    var pages: PagesOver?
     var onAsk: (String?) -> Void = { _ in }
 
     func run(_ action: IdeaActionDTO) {
         switch action.known {
         case .directions:
             IdeaDirections.open(action)
-        case .open, .checkout, .choose:
-            guard let link = action.link else { return }
-            if let tabs { tabs.openLink(link) } else { DeepLinkRouter.shared.handle(path: link) }
+        case .checkout, .choose:
+            // Over what it was tapped in, which stays as it is.
+            guard let link = action.link, !SuggestedShop.open(link, tabs: tabs) else { return }
+            PagesOver.open(link, over: pages, tabs: tabs)
+        case .open:
+            if let link = action.link { PagesOver.open(link, over: pages, tabs: tabs) }
         case .web:
             if let url = action.url.flatMap(URL.init(string:)), url.scheme == "https" { openURL(url) }
         case .ask:

@@ -153,7 +153,7 @@ extension YourWeekModel {
     /// The page's words where nothing is left to do.
     var end: WeekDTO.Words? {
         if let end = week?.end { return end }
-        // Not while a job can still be added: "Nothing else needs you" wouldn't be true.
+        // Not while a job can still be added: "That's all for this week" wouldn't be true.
         let hadSomething = added != nil || !rows.isEmpty
         return question == nil && openRows.isEmpty && hadSomething ? YourWeekSentences.set : nil
     }

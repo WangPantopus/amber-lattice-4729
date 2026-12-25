@@ -17,10 +17,11 @@ struct TakenCareThingView: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            TakenCareTopBar(title: row?.title ?? "", onBack: onBack)
+            bar
             ScrollView {
                 if let row {
                     VStack(alignment: .leading, spacing: Spacing.s4) {
+                        bar.scrolling
                         sentence(row.detail.sentence)
                         if row.detail.next != nil || row.detail.note != nil { next(row.detail) }
                         if !row.buttons.isEmpty { TakenCareButtons(viewModel: viewModel, controls: row.buttons) }
@@ -35,16 +36,16 @@ struct TakenCareThingView: View {
         .background(Theme.Color.appBg)
         // Over the list, the questions are asked here; beside it the list asks them.
         .modifier(AsksOverList(viewModel: viewModel, asks: !isBeside))
-        .onChange(of: row == nil) { _, gone in
-            // Deleted, here or on another device.
-            if gone { onBack() }
-        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("takenCare.thing")
     }
 
     private var row: AITakenCareRowDTO? {
         viewModel.row(id)
+    }
+
+    private var bar: TakenCareTopBar {
+        TakenCareTopBar(title: row?.title ?? "", onBack: onBack, titleScrolls: true)
     }
 
     private func sentence(_ words: String) -> some View {
@@ -123,6 +124,7 @@ struct TakenCareButtons: View {
     let controls: [AITakenCareRowDTO.Control]
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
+    @Environment(PagesOver.self) private var pages: PagesOver?
 
     var body: some View {
         if controls.count == 2, !typeSize.isAccessibilitySize {
@@ -155,7 +157,7 @@ struct TakenCareButtons: View {
                 identifier: "takenCare.control.\(control.kind)"
             ) {
                 if control.known == .open, let link = control.link {
-                    if let tabs { tabs.openLink(link) } else { DeepLinkRouter.shared.handle(path: link) }
+                    PagesOver.open(link, over: pages, tabs: tabs)
                 } else {
                     viewModel.tap(control)
                 }
@@ -215,6 +217,7 @@ struct TakenCareTimeRow: View {
     let line: String
     let link: String?
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
+    @Environment(PagesOver.self) private var pages: PagesOver?
 
     var body: some View {
         let opens = link.map { DeepLinkRouter.shared.canResolve(path: $0) } ?? false
@@ -239,7 +242,7 @@ struct TakenCareTimeRow: View {
         .frame(minHeight: 48)
         if opens, let link {
             Button {
-                if let tabs { tabs.openLink(link) } else { DeepLinkRouter.shared.handle(path: link) }
+                PagesOver.open(link, over: pages, tabs: tabs)
             } label: {
                 words
                     .contentShape(Rectangle())
@@ -257,6 +260,7 @@ struct TakenCareTimeRow: View {
 struct TakenCareReceiptRow: View {
     let receipt: AITakenCareReceiptDTO
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
+    @Environment(PagesOver.self) private var pages: PagesOver?
 
     var body: some View {
         let opens = receipt.link.map { DeepLinkRouter.shared.canResolve(path: $0) } ?? false
@@ -268,7 +272,7 @@ struct TakenCareReceiptRow: View {
             identifier: "takenCare.receipt"
         ) {
             guard let link = receipt.link else { return }
-            if let tabs { tabs.openLink(link) } else { DeepLinkRouter.shared.handle(path: link) }
+            PagesOver.open(link, over: pages, tabs: tabs)
         }
     }
 }
@@ -297,11 +301,16 @@ struct TakenCareEarlierView: View {
         }
     }
 
+    private var bar: TakenCareTopBar {
+        TakenCareTopBar(title: TakenCareSentences.earlier, onBack: onBack, titleScrolls: true)
+    }
+
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            TakenCareTopBar(title: TakenCareSentences.earlier, onBack: onBack)
+            bar
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Spacing.s0) {
+                    bar.scrolling
                     ForEach(days) { day in
                         TakenCareHeading(title: day.title)
                         PlaceGroupSurface(horizontalPadding: Spacing.s4) {

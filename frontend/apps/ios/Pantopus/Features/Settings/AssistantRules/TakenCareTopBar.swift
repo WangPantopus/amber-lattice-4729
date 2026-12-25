@@ -15,6 +15,8 @@ struct TakenCareTopBar: View {
     /// Beside its list a page has no Back.
     let onBack: @MainActor () -> Void
     var button: Button?
+    /// At the accessibility text sizes only Back stays up here: the page puts `scrolling` first in what it scrolls.
+    var titleScrolls = false
 
     struct Button {
         let title: String
@@ -32,8 +34,7 @@ struct TakenCareTopBar: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if typeSize.isAccessibilitySize {
                 if !isBeside { back }
-                words.padding(.horizontal, Spacing.s4)
-                if let button { pill(button, fills: true).padding(.horizontal, Spacing.s4) }
+                if !titleScrolls { largeWords.padding(.horizontal, Spacing.s4) }
             } else {
                 ViewThatFits(in: .horizontal) {
                     line(withButton: true)
@@ -44,10 +45,27 @@ struct TakenCareTopBar: View {
                 }
             }
         }
-        .padding(.vertical, Spacing.s2)
-        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+        .padding(.vertical, isEmpty ? Spacing.s0 : Spacing.s2)
+        .frame(maxWidth: .infinity, minHeight: isEmpty ? 0 : 60, alignment: .leading)
         .background(Theme.Color.appBg)
         .topBarSpansWindow()
+    }
+
+    /// Beside its list, with its title in the page: nothing is left up here.
+    private var isEmpty: Bool {
+        typeSize.isAccessibilitySize && titleScrolls && isBeside
+    }
+
+    /// The title and the button as the page's first lines, at the accessibility text sizes; nothing at the others.
+    var scrolling: some View {
+        TakenCareScrollingTitle(bar: self)
+    }
+
+    fileprivate var largeWords: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            words
+            if let button { pill(button, fills: true) }
+        }
     }
 
     private func line(withButton: Bool) -> some View {
@@ -120,5 +138,18 @@ struct TakenCareTopBar: View {
         .disabled(button.isBusy || !button.isEnabled)
         .opacity(button.isEnabled ? 1 : 0.45)
         .accessibilityIdentifier(button.identifier)
+    }
+}
+
+private struct TakenCareScrollingTitle: View {
+    let bar: TakenCareTopBar
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            bar.largeWords
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, Spacing.s2)
+        }
     }
 }

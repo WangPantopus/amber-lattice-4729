@@ -29,6 +29,8 @@ struct TakenCareOfView: View {
     /// What opens beside the list, or over it on a phone.
     enum Page: Hashable {
         case thing(String)
+        /// A table's own page, by its request.
+        case table(String)
         case earlier
     }
 
@@ -42,6 +44,9 @@ struct TakenCareOfView: View {
     @State private var over: Page?
     @State private var memory: OpenedPage?
     @State private var askTopic: AIAskTopic?
+    /// A plan or a table opened from here, over this page.
+    @State private var pages = PagesOver()
+    @Environment(RootTabModel.self) private var tabs: RootTabModel?
     private let opens: String?
     private let onBack: @MainActor () -> Void
     @Environment(\.scenePhase) private var scenePhase
@@ -87,6 +92,7 @@ struct TakenCareOfView: View {
             screen(page) { over = nil }
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
+                .opensPagesOver { Task { await viewModel.load() } }
         }
         .navigationDestination(item: $memory) { _ in
             AssistantMemoryView { memory = nil }
@@ -94,6 +100,17 @@ struct TakenCareOfView: View {
                 .toolbar(.hidden, for: .navigationBar)
         }
         .askPantopus($askTopic)
+        .opens(pages) { Task { await viewModel.load() } }
+        .onChange(of: gonePage) { _, gone in
+            guard let gone else { return }
+            // Deleted, here or on another device: back to the list, which says so where it wasn't done here.
+            if over != nil { over = nil } else { open(nil) }
+            viewModel.closedGone(gone)
+        }
+        .onChange(of: over) { before, after in
+            // A table may have been answered on its page.
+            if case .table? = before, after == nil { Task { await viewModel.load() } }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("takenCare.screen")
     }
@@ -104,6 +121,16 @@ struct TakenCareOfView: View {
     private var openPage: Page? {
         if case let .thing(id)? = beside, viewModel.row(id) == nil { return nil }
         return beside
+    }
+
+    /// The thing whose page is open and that the list doesn't have any more. One that opened by itself makes way unseen.
+    private var gonePage: String? {
+        guard viewModel.page != nil, case let .thing(id)? = over ?? (openedItself ? nil : beside), viewModel.row(id) == nil else { return nil }
+        return id
+    }
+
+    private func page(of row: AITakenCareRowDTO) -> Page {
+        row.tableId.map(Page.table) ?? .thing(row.id)
     }
 
     private func open(_ page: Page?) {
@@ -120,14 +147,20 @@ struct TakenCareOfView: View {
     private func screen(_ page: Page, onBack: @escaping @MainActor () -> Void) -> some View {
         switch page {
         case let .thing(id): TakenCareThingView(viewModel: viewModel, id: id, onBack: onBack)
+        case let .table(id): TablePage(id: id, onBack: onBack).id(id)
         case .earlier: TakenCareEarlierView(viewModel: viewModel, onBack: onBack)
         }
     }
 
     // MARK: The list
 
-    private var bar: some View {
-        TakenCareTopBar(title: TakenCareSentences.title, onBack: onBack, button: viewModel.canTurn ? turnButton : nil)
+    private var bar: TakenCareTopBar {
+        TakenCareTopBar(
+            title: TakenCareSentences.title,
+            onBack: onBack,
+            button: viewModel.canTurn ? turnButton : nil,
+            titleScrolls: true
+        )
     }
 
     private var turnButton: TakenCareTopBar.Button {
@@ -148,6 +181,7 @@ struct TakenCareOfView: View {
     private func content(isBeside: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s0) {
+                bar.scrolling
                 if let page = viewModel.page {
                     if page.empty { empty } else { sections(page, isBeside: isBeside) }
                     if let row = page.awayRow { away(row) }
@@ -179,9 +213,9 @@ struct TakenCareOfView: View {
         if !isBeside {
             if openedItself { open(nil) }
         } else if openPage == nil, let asked = opens.flatMap(viewModel.row) {
-            open(.thing(asked.id))
+            open(self.page(of: asked))
         } else if openPage == nil, let first = page.comingUp.first ?? page.off.first {
-            beside = .thing(first.id)
+            beside = self.page(of: first)
             openedItself = true
         }
     }
@@ -228,7 +262,7 @@ struct TakenCareOfView: View {
     private func away(_ row: AITakenCareOfResponse.AwayRow) -> some View {
         PlaceGroupSurface(horizontalPadding: Spacing.s4) {
             TakenCareRow(look: .of("away_ready"), title: row.title, line: row.line, identifier: "takenCare.away") {
-                if !viewModel.hasJustClosed { DeepLinkRouter.shared.handle(path: row.link) }
+                if !viewModel.hasJustClosed { PagesOver.open(row.link, over: pages, tabs: tabs) }
             }
         }
         .padding(.top, Spacing.s5)
@@ -240,21 +274,30 @@ struct TakenCareOfView: View {
                 if row.id != rows.first?.id { TakenCareDivider() }
                 let onRow = isOff ? row.buttons.first { $0.onRow == true } : nil
                 TakenCareRow(
-                    look: isOff ? .off : .of(row.kind),
+                    look: isOff ? .off : .of(row),
                     title: row.title,
                     line: row.line,
-                    isOpen: isBeside && openPage == .thing(row.id),
+                    isOpen: isBeside && openPage == page(of: row),
                     button: onRow.map { control in
                         TakenCareRow.RowButton(
                             title: control.label,
                             isBusy: viewModel.isBusy(control),
                             isEnabled: NetworkMonitor.shared.isOnline
-                        ) { viewModel.tap(control) }
+                        ) { press(control) }
                     },
                     isMuted: row.state == "paused",
                     identifier: "takenCare.row.\(row.kind)"
-                ) { show(.thing(row.id), isBeside: isBeside) }
+                ) { show(page(of: row), isBeside: isBeside) }
             }
+        }
+    }
+
+    /// A row's own button: one that only opens something ("Open notification settings") opens it.
+    private func press(_ control: AITakenCareRowDTO.Control) {
+        if control.known == .open, let link = control.link {
+            PagesOver.open(link, over: pages, tabs: tabs)
+        } else {
+            viewModel.tap(control)
         }
     }
 
@@ -299,7 +342,17 @@ struct TakenCareQuestions: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .bottom) {
-                if showsToast, let toast = viewModel.toast {
+                if showsToast, viewModel.unsure != nil {
+                    ToastView(
+                        message: ToastMessage(text: TakenCareSentences.unsure, kind: .neutral),
+                        action: ToastAction(title: TakenCareSentences.checkAgain, accessibilityIdentifier: "takenCare.checkAgain") {
+                            Task { await viewModel.checkAgain() }
+                        }
+                    )
+                    .padding(.bottom, Spacing.s6)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .accessibilityIdentifier("takenCare.unsure")
+                } else if showsToast, let toast = viewModel.toast {
                     ToastView(message: toast)
                         .padding(.bottom, Spacing.s6)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -308,6 +361,7 @@ struct TakenCareQuestions: ViewModifier {
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: viewModel.toast)
+            .animation(.easeInOut(duration: 0.2), value: viewModel.unsure)
             .alert(TakenCareSentences.pauseTitle, isPresented: $viewModel.asksToPause) {
                 Button(TakenCareSentences.pauseAll) { Task { await viewModel.turn(paused: true) } }
                 Button(TakenCareSentences.notNow, role: .cancel) {}

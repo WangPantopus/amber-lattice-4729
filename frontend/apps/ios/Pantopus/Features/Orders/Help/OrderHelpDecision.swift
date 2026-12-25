@@ -30,8 +30,8 @@ extension OrderHelpModel {
             return Decision(
                 id: "orderHelp.why",
                 look: .of("bill"),
-                title: OrderHelpWords.open,
-                subtitle: "\(order.business.name), order \(order.orderNumber)",
+                title: Self.thing(order),
+                subtitle: Self.when(order),
                 question: OrderHelpWords.question,
                 answers: help.reasons.map { Decision.Answer(id: $0.key, title: $0.label) },
                 acts: [Decision.Act(id: "close", title: "Close", style: .quiet)]
@@ -40,6 +40,23 @@ extension OrderHelpModel {
             guard let help = help(of: order), help.isChoosing, let reason = help.reasons.first(where: { $0.key == key }) else { return nil }
             return wordsDecision(order, help: help, reason: reason)
         }
+    }
+
+    /// "Oat cortado", or "Ginger bowl and 2 more".
+    private static func thing(_ order: StorefrontOrderDTO) -> String {
+        guard let first = order.items.first?.name else { return "Order \(order.orderNumber)" }
+        let more = order.items.count - 1
+        return more > 0 ? "\(first) and \(more) more" : first
+    }
+
+    /// "Picked up at 7:42 AM \u{00B7} $6.25", with the day once it isn't today.
+    private static func when(_ order: StorefrontOrderDTO) -> String {
+        guard order.status == .completed, let at = StorefrontTime.date(order.completedAt) else {
+            return "\(order.business.name) \u{00B7} \(order.totalText)"
+        }
+        let isToday = Calendar.current.isDateInToday(at)
+        let day = isToday ? "" : "\(at.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())), "
+        return "Picked up \(isToday ? "at " : "")\(day)\(StorefrontTime.clock(at)) \u{00B7} \(order.totalText)"
     }
 
     private func wordsDecision(_ order: StorefrontOrderDTO, help: OrderHelpDTO, reason: OrderHelpDTO.Reason) -> Decision {

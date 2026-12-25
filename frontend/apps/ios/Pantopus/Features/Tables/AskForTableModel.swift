@@ -87,6 +87,10 @@ final class AskForTableModel {
 
     /// What it is opened with from a plan's own page: that plan, its time and its people.
     @ObservationIgnored private let given: WantedTable.Wanted?
+    /// From a plan's own row, which says it all already: what the café would see comes first, not the form.
+    private(set) var isOpening = false
+    @ObservationIgnored private var hasOpened = false
+
     /// "Another day or time" was picked.
     @ObservationIgnored private var leftPlan = false
 
@@ -94,6 +98,7 @@ final class AskForTableModel {
         self.target = target
         self.given = given
         self.api = api
+        isOpening = given != nil
         placeId = target.places.first?.id ?? ""
         at = Self.nextEvening(in: target.places.first?.timeZone)
     }
@@ -150,6 +155,11 @@ final class AskForTableModel {
             at = wanted.at
             people = wanted.people
         }
+        if given != nil, !hasOpened {
+            hasOpened = true
+            await look()
+        }
+        isOpening = false
         let answer: MyPlansResponse? = PlansFlags.shared.plans ? try? await api.request(PlansEndpoints.mine()) : nil
         let latest = Date().addingTimeInterval(TimeInterval(Self.daysAhead) * 86400)
         let mine = (answer?.hosting ?? []).filter { plan in
@@ -250,7 +260,12 @@ final class AskForTableModel {
                     isBusy: isBusy,
                     isEnabled: isOnline
                 ),
-                Decision.Act(id: "back", title: "Change the time", style: .quiet, isEnabled: !isBusy && !isUnsure)
+                Decision.Act(
+                    id: "back",
+                    title: given == nil ? "Change the time" : "Change the time or the number",
+                    style: .quiet,
+                    isEnabled: !isBusy && !isUnsure
+                )
             ],
             ifNothing: isUnsure || isBusy ? nil : step.page.nothingLine
         )

@@ -40,6 +40,8 @@ struct TodayNowExtras {
     /// The home Today shows, whose pickup days it can show.
     let homeId: String?
     let tabs: RootTabModel
+    /// Where a plan, a table or an order opens over this page.
+    let pages: PagesOver
     /// The pickup days are on Today itself: a page over it makes way.
     let onShowToday: () -> Void
 
@@ -48,18 +50,21 @@ struct TodayNowExtras {
         page: Binding<TodayNowPage?>,
         homeId: String?,
         tabs: RootTabModel,
+        pages: PagesOver,
         onShowToday: @escaping () -> Void = {}
     ) {
         self.model = model
         _page = page
         self.homeId = homeId
         self.tabs = tabs
+        self.pages = pages
         self.onShowToday = onShowToday
     }
 
     /// A task opens over Today; everything else through its link, and Back comes back here.
     func open(_ thing: NeedsYouThing) {
         guard !model.hasJustChanged else { return }
+        thing.wantItsBooking()
         if let task = thing.task {
             page = .task(task)
         } else if let link = thing.link, !link.isEmpty {
@@ -81,6 +86,7 @@ struct TodayNowExtras {
         guard !model.hasJustChanged else { return }
         switch act.kind {
         case let .open(link):
+            thing.wantItsBooking()
             if let task = thing.task, link == thing.link { page = .task(task) } else { openLink(link) }
         case let .markDone(task):
             model.markDone(thing, task)
@@ -125,7 +131,7 @@ struct TodayNowExtras {
     }
 
     private func openLink(_ link: String) {
-        if let own = TodayNowPage(link: link) { page = own } else { tabs.openLink(link) }
+        if let own = TodayNowPage(link: link) { page = own } else { PagesOver.open(link, over: pages, tabs: tabs) }
     }
 }
 
@@ -154,6 +160,9 @@ struct TodayNowSection: View {
                         now.model.toast = toast
                         care.toast = nil
                     }
+                    .onChange(of: care.unsure) { _, unsure in
+                        if unsure != nil { now.model.toast = ToastMessage(text: TakenCareSentences.unsure, kind: .neutral) }
+                    }
                     // The line, the menu's number and the rows say the same.
                     .onChange(of: care.isPaused) { _, _ in Task { await now.model.load(.changed) } }
                 } else {
@@ -170,6 +179,7 @@ struct TodayNowSection: View {
 struct TodayNowUpdates: ViewModifier {
     let model: NeedsYouNowModel
     @Binding var page: TodayNowPage?
+    let pages: PagesOver
     let account: String?
     let homeId: String?
     /// Today knows which place it shows.
@@ -229,9 +239,13 @@ struct TodayNowUpdates: ViewModifier {
             .onChange(of: isOn) { _, on in
                 if !on { page = nil }
             }
-            .needsYouToasts(model, isOnTop: page == nil)
+            .needsYouToasts(model, isOnTop: page == nil && !pages.isOpen)
             .navigationDestination(item: $page) { page in
                 TodayNowDestination(page: page, model: model, homeId: homeId) { self.page = nil }
+            }
+            .opens(pages) {
+                model.settle()
+                if isOn { Task { await model.load(.shown) } }
             }
     }
 }
@@ -294,12 +308,13 @@ private struct TodayNowDestination: View {
     @Environment(RootTabModel.self) private var tabs
     /// A page opened from "Needs you" lies over it, so Back goes back to the list.
     @State private var over: TodayNowPage?
+    @State private var pages = PagesOver()
 
     var body: some View {
         switch page {
         case .needsYou:
-            let now = TodayNowExtras(model: model, page: $over, homeId: homeId, tabs: tabs, onShowToday: onBack)
-            NeedsYouPage(model: model, isOnTop: over == nil, onBack: onBack, onOpen: now.open, onAct: now.act)
+            let now = TodayNowExtras(model: model, page: $over, homeId: homeId, tabs: tabs, pages: pages, onShowToday: onBack)
+            NeedsYouPage(model: model, isOnTop: over == nil && !pages.isOpen, onBack: onBack, onOpen: now.open, onAct: now.act)
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(item: $over) { page in
@@ -313,6 +328,10 @@ private struct TodayNowDestination: View {
                     if before != nil, after == nil { Task { await model.load(.shown) } }
                 }
                 .onDisappear { model.settle() }
+                .opens(pages) {
+                    model.settle()
+                    Task { await model.load(.shown) }
+                }
         case let .takenCareOf(row):
             TakenCareOfView(opens: row, onBack: onBack)
                 .readableColumn()

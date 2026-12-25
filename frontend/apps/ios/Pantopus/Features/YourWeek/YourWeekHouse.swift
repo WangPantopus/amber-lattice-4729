@@ -29,6 +29,7 @@ struct YourWeekHouse: View {
                 }
                 if !model.openRows.isEmpty {
                     YourWeekAdd(model: model)
+                        .belowCrease()
                         .padding(.top, Spacing.s1)
                         .padding(.bottom, Spacing.s4)
                 }

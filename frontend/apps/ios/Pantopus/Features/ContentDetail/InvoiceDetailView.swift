@@ -211,7 +211,7 @@ private struct DeclineQuestion: ViewModifier {
     }
 }
 
-private struct ShareTextItem: Identifiable {
+struct ShareTextItem: Identifiable {
     let id = UUID()
     let text: String
 }

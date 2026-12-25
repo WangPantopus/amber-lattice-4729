@@ -195,10 +195,13 @@ public struct IdeaAnswerDTO: Decodable, Sendable, Hashable {
     public let places: [Town]?
     public let actions: [IdeaActionDTO]?
     public let asked: IdeaOrderAskDTO?
+    /// With `ask`: no page, Ask Pantopus opens at once with `message` above its empty box.
+    public let atOnce: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case want, state, heading, near, idea, another, message, nearest, places, actions, asked
         case asOf = "as_of"
+        case atOnce = "at_once"
     }
 
     /// The app's own question, and an answer with nothing more to offer.
@@ -224,5 +227,6 @@ public struct IdeaAnswerDTO: Decodable, Sendable, Hashable {
         another = false
         nearest = nil
         places = nil
+        atOnce = nil
     }
 }

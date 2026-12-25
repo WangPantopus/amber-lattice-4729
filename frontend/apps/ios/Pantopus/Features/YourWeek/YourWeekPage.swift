@@ -12,6 +12,8 @@ struct YourWeekPage: View {
     let onBack: () -> Void
     @State private var model: YourWeekModel
     @State private var care: OpenedPage?
+    /// One of the week's plans, over it.
+    @State private var pages = PagesOver()
     @Environment(RootTabModel.self) private var tabs
 
     init(homeId: String?, onBack: @escaping () -> Void) {
@@ -20,7 +22,12 @@ struct YourWeekPage: View {
     }
 
     var body: some View {
-        YourWeekView(model: model, onBack: onBack, onTakenCareOf: { care = OpenedPage() }, onOpen: { tabs.openLink($0) })
+        YourWeekView(
+            model: model,
+            onBack: onBack,
+            onTakenCareOf: { care = OpenedPage() },
+            onOpen: { PagesOver.open($0, over: pages, tabs: tabs) }
+        )
             .readableColumn()
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(item: $care) { _ in
@@ -31,5 +38,6 @@ struct YourWeekPage: View {
             // Something may have been taken back there, or everything resumed.
             .onChange(of: care) { _, page in if page == nil { Task { await model.cameBack() } } }
             .onChange(of: YourWeekFlags.shared.isOn) { _, on in if !on { onBack() } }
+            .opens(pages) { Task { await model.cameBack() } }
     }
 }

@@ -22,6 +22,26 @@ extension NeedsYouNowModel {
         }
     }
 
+    /// The buttons under `thing`'s row, one row at a time; `unfolded` is the one that shows them.
+    func unfolding(
+        _ thing: NeedsYouThing,
+        in unfolded: Binding<String?>,
+        onAct: @escaping (NeedsYouThing, NeedsYouAct) -> Void
+    ) -> NeedsYouRow.Unfolding {
+        NeedsYouRow.Unfolding(
+            isOpen: unfolded.wrappedValue == thing.id,
+            busyAct: busyAct(of: thing),
+            canSend: NetworkMonitor.shared.isOnline,
+            onToggle: { [weak self] in
+                guard self?.hasJustChanged == false else { return }
+                withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .snappy(duration: 0.24)) {
+                    unfolded.wrappedValue = unfolded.wrappedValue == thing.id ? nil : thing.id
+                }
+            },
+            onAct: { onAct(thing, $0) }
+        )
+    }
+
     /// There is more to show than that nothing needs them.
     var hasSomething: Bool {
         lead != nil || problem != nil || elsewhere != nil || answer?.takingCare != nil

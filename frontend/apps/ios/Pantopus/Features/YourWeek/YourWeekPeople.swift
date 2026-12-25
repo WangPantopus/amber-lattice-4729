@@ -200,7 +200,7 @@ private struct YourWeekQuestionCard: View {
                 if let message = question.message { words(message) }
                 if let refusal = model.refused(.question) { YourWeekRefusal(words: refusal) }
                 // In place of its buttons: nothing is sent until it is known whether the last one went out.
-                if model.unsure?.about?.id == question.id { YourWeekUnsure(model: model) } else { NeedsYouActs(acts: acts) }
+                if model.unsure?.about?.id == question.id { YourWeekUnsure(model: model) } else { NeedsYouActs(acts: acts).belowCrease() }
             }
             .padding(.vertical, Spacing.s4)
         }

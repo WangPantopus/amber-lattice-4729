@@ -15,6 +15,8 @@ struct HomeAwayView: View {
     private let onDates: (() -> Void)?
     private let onBack: () -> Void
     @State private var task: NeedsYouThing.TaskRef?
+    /// One of their own plans in those days, over this page.
+    @State private var pages = PagesOver()
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
     @Environment(\.scenePhase) private var scenePhase
 
@@ -26,9 +28,10 @@ struct HomeAwayView: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            TakenCareTopBar(title: model.page?.title ?? HomeAwaySentences.atHome, subtitle: model.page?.line, onBack: onBack)
+            bar
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s0) {
+                    bar.scrolling
                     if let words = ageLine { TodayAgeLine(words: words, isUpdating: model.isSlow) }
                     content
                 }
@@ -59,8 +62,18 @@ struct HomeAwayView: View {
         .navigationDestination(item: $task) { TodayTaskPage(homeId: $0.homeId, taskId: $0.taskId) }
         .onChange(of: task) { _, task in if task == nil { Task { await model.load() } } }
         .toolbar(.hidden, for: .navigationBar)
+        .opens(pages) { Task { await model.load() } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("away.screen")
+    }
+
+    private var bar: TakenCareTopBar {
+        TakenCareTopBar(
+            title: model.page?.title ?? HomeAwaySentences.atHome,
+            subtitle: model.page?.line,
+            onBack: onBack,
+            titleScrolls: true
+        )
     }
 
     private var ageLine: String? {
@@ -273,10 +286,8 @@ struct HomeAwayView: View {
             onDates()
         } else if link == "pantopus://chat", let tabs {
             tabs.openMessages()
-        } else if let tabs {
-            tabs.openLink(link)
         } else {
-            DeepLinkRouter.shared.handle(path: link)
+            PagesOver.open(link, over: pages, tabs: tabs)
         }
     }
 }

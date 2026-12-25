@@ -36,9 +36,12 @@ final class TablePageModel {
     @ObservationIgnored private var reads = 0
     @ObservationIgnored private let api: APIClient
 
-    init(id: String, api: APIClient = .shared) {
+    /// `known`: what the server just said of it.
+    init(id: String, known: TableRequestDTO? = nil, api: APIClient = .shared) {
         self.id = id
         self.api = api
+        request = known
+        readAt = known == nil ? nil : Date()
     }
 
     /// Its end has passed, and nobody has said yet what came of it.
@@ -178,18 +181,22 @@ struct TablePage: View {
     @State private var model: TablePageModel
     private let onBack: () -> Void
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
+    @Environment(PagesOver.self) private var pages: PagesOver?
     @Environment(\.scenePhase) private var scenePhase
+    /// Beside "Taken care of": its row says how the table stands.
+    @Environment(\.besideList) private var besideList
 
-    init(id: String, onBack: @escaping () -> Void) {
-        _model = State(initialValue: TablePageModel(id: id))
+    init(id: String, known: TableRequestDTO? = nil, onBack: @escaping () -> Void) {
+        _model = State(initialValue: TablePageModel(id: id, known: known))
         self.onBack = onBack
     }
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            TakenCareTopBar(title: title, subtitle: place, onBack: onBack)
+            bar
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
+                    bar.scrolling
                     if let age { TodayAgeLine(words: age, isUpdating: false) }
                     content
                 }
@@ -212,7 +219,12 @@ struct TablePage: View {
             model.confirmed($0)
         })
         .toolbar(.hidden, for: .navigationBar)
+        .onChange(of: model.request?.state) { before, _ in if before != nil { besideList?.itemChanged() } }
         .accessibilityIdentifier("table.screen")
+    }
+
+    private var bar: TakenCareTopBar {
+        TakenCareTopBar(title: title, subtitle: place, onBack: onBack, titleScrolls: true)
     }
 
     private var title: String {
@@ -294,7 +306,7 @@ struct TablePage: View {
     }
 
     private func open(_ link: String) {
-        if let tabs { tabs.openLink(link) } else { DeepLinkRouter.shared.handle(path: link) }
+        PagesOver.open(link, over: pages, tabs: tabs)
     }
 
     private func decision(_ request: TableRequestDTO) -> Decision {

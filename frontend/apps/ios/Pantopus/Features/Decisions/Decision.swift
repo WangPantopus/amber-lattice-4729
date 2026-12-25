@@ -47,6 +47,8 @@ struct Decision: Identifiable, Equatable {
         let label: String
         /// The most letters it takes.
         let most: Int
+        /// The person asked to write: the cursor is in it, and the keyboard up, as soon as it shows.
+        var startsWriting = false
     }
 
     /// One of a few to pick from: the drink, for example, with its price.
@@ -96,6 +98,8 @@ struct Decision: Identifiable, Equatable {
     }
 
     let id: String
+    /// Above everything else: what the person did about it already ("You told them at 10:38 PM").
+    var already: String?
     var look: NeedsYouLook?
     let title: String
     var subtitle: String?
@@ -106,6 +110,8 @@ struct Decision: Identifiable, Equatable {
     var field: Field?
     var card: Card?
     var facts: [Fact] = []
+    /// Under the facts, in small letters.
+    var small: String?
     var note: Note?
     var offer: Offer?
     var question: String?

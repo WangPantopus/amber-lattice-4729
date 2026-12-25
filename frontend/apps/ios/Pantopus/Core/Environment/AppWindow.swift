@@ -23,6 +23,11 @@ enum AppWindow {
         AppScenes.currentWindow?.rootViewController.map(topMost)
     }
 
+    /// A sheet or a cover lies over the tabs.
+    @MainActor static var isCovered: Bool {
+        AppScenes.currentWindow?.rootViewController?.presentedViewController != nil
+    }
+
     /// What is on top of `controller` (a sheet over a cover over a tab): to present over, in that controller's window.
     @MainActor static func topMost(of controller: UIViewController) -> UIViewController {
         if let presented = controller.presentedViewController { return topMost(of: presented) }

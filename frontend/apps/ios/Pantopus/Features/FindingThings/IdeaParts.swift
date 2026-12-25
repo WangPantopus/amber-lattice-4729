@@ -25,6 +25,8 @@ enum IdeaSentences {
     static let noLocation = "We can\u{2019}t see where you are. Type a town or ZIP code instead."
     static let noLocationForFriends = "We can\u{2019}t see where you are, so we can\u{2019}t look for plans near you."
     static let tryAgain = "Try again"
+    static let openSettings = "Open Settings"
+    static let startPlan = "Start a plan"
     static let anotherOrder = "Show me something else"
     static let offlineOrder = "You\u{2019}re offline, so you can\u{2019}t order right now."
     static let lookAgain = "Look again"
