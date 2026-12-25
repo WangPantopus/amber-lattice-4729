@@ -5,7 +5,7 @@
 // when its time has passed or its task was marked done, and runs the buttons.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ai, plans } from '@pantopus/api';
 import { DISPATCH_LOOK, NEED_LOOK, OTHER_LOOK } from '@/components/hub/TodayHouse';
@@ -21,7 +21,7 @@ import { TABLES_PATH, useFindingThings } from '@/lib/takenCareOf';
 import { planChangePath } from '@/components/planMessages/planChange';
 import { tellAbout, type Tell } from '@/components/planMessages/TellGroup';
 import { ELSEWHERE, remember } from '@/components/tableRequests/elsewhere';
-import { mayMove, moveTable } from '@/components/tableRequests/moves';
+import { keepTable, mayMove, moveTable } from '@/components/tableRequests/moves';
 import type { Need, NeedButton } from './NeedsYouCard';
 import { useDoneTask } from './doneTask';
 import { NEEDS_YOU_KEY } from './keys';
@@ -48,9 +48,10 @@ const lookOf = (item: ai.NeedItem): Look => {
   return NEED_LOOK[SAME_LOOK[item.type] ?? item.type] ?? (item.type.startsWith('dispatch') ? DISPATCH_LOOK : OTHER_LOOK);
 };
 
-/** The page a link of this item opens. A booking's new time: the list, with that booking first. */
-function pageFor(item: ai.NeedItem, link: string | null | undefined): string | null {
+/** The page a link of this item opens. A booking's new time: the list, with that booking first. A chat: with the way back to `here`. */
+function pageFor(item: ai.NeedItem, link: string | null | undefined, here: string | null): string | null {
   const page = webPathForAppLink(link);
+  if (page && here && /^\/app\/chat\/[^/?]+$/.test(page)) return `${page}?returnTo=${encodeURIComponent(here)}`;
   return page && item.type === 'booking_new_time' && item.subject?.id && page.includes('tab=bookings') ? `${page}&booking=${encodeURIComponent(item.subject.id)}` : page;
 }
 
@@ -101,6 +102,7 @@ export interface NeedsYou {
 /** `homeId`: the home Today shows. `onPickupDays`: shows the pickup days; without it, Today opens on them. */
 export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: { enabled: boolean; homeId: string | null; onPickupDays?: () => void; /** Whose Today this is: "Not today" is kept for them. Without one, no idea is shown. */ account?: string | null }): NeedsYou {
   const router = useRouter();
+  const here = usePathname();
   const client = useQueryClient();
   /** The first item on the screen, for the line under it when a new answer would lead with another. */
   const firstShown = useRef<string | null>(null);
@@ -266,6 +268,16 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
     }
     setBusy(null);
   };
+  // The plan has changed, and the table stays as it is.
+  const keep = async (item: ai.NeedItem, action: ai.NeedAction, i: number) => {
+    if (busy) return;
+    setBusy(`${item.id}:${i}`);
+    const { problem: words } = await keepTable(client, action.request_id as string, action.change as string);
+    if (words) toast.error(words);
+    act();
+    await refetch();
+    setBusy(null);
+  };
   // A business's new time for a booking: a yes counts only for the time that was here to read.
   const newTime = async (item: ai.NeedItem, action: ai.NeedAction, i: number) => {
     if (busy) return;
@@ -280,7 +292,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
     const button = { key: `${action.kind}-${i}`, label: action.label, filled: action.style === 'filled', busy: busy === `${item.id}:${i}`, waits: busy !== null, moves: action.kind !== 'open' };
     switch (action.kind) {
       case 'open': {
-        const href = pageFor(item, action.link);
+        const href = pageFor(item, action.link, here);
         return href ? [{ ...button, href }] : [];
       }
       case 'task_done':
@@ -292,6 +304,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
       case 'table_take':
       // "Take it" never without the line that says which table, and when.
       case 'table_let_go': return action.request_id && (action.kind !== 'table_take' || item.subtitle) ? [{ ...button, waits: button.waits || !online, onPress: () => { void table(item, action, i); } }] : [];
+      case 'table_keep': return action.request_id && action.change ? [{ ...button, waits: button.waits || !online, onPress: () => { void keep(item, action, i); } }] : [];
       // On its own page, where what becomes of the old table is said before the tap.
       case 'table_ask_again': return action.request_id ? [{ ...button, href: `${TABLES_PATH}/${action.request_id}` }] : [];
       case 'table_elsewhere': return [{ ...button, moves: false, href: ELSEWHERE, onPress: () => remember(action) }];
@@ -304,7 +317,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
   };
   const needOf = (item: ai.NeedItem): Need => {
     const buttons = item.actions.flatMap((action, i) => buttonOf(item, action, i)).slice(0, 2);
-    const href = pageFor(item, item.link);
+    const href = pageFor(item, item.link, here);
     const only = href ? undefined : buttons.find((button) => button.onPress && !button.filled)?.onPress;
     return { id: item.id, type: item.type, group: item.group, look: lookOf(item), title: item.title, subtitle: item.subtitle, line: item.line, buttons, href, onOpen: only };
   };

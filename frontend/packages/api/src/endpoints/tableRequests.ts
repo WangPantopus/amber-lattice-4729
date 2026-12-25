@@ -27,6 +27,8 @@ export interface TableAction {
   /** With "table_elsewhere": what to ask another café for. */
   at?: string;
   people?: number;
+  /** With "table_keep": which change of the plan they keep it in spite of. */
+  change?: string;
 }
 
 /** One request, as the person who asked reads it. */
@@ -99,6 +101,11 @@ export interface TableConfirm { title: string; line: string | null; yes: string;
 /** The same café at the plan's new time, and the old table goes back, in one step: answers with the new request. The same `requestId` twice asks once. 409 CANT_ASK_NOW: nothing changed. */
 export async function askTableAgain(id: string, at: string, requestId: string): Promise<TableRequest> {
   return (await post<{ request: TableRequest }>(`${one(id)}/ask-again`, { at, client_request_id: requestId }, { ...QUIET, params: deviceZone() })).request;
+}
+
+/** The plan has changed, and they keep the table all the same: nobody asks about this change again. Twice is once. */
+export async function keepTable(id: string, change: string): Promise<TableRequest> {
+  return (await post<{ request: TableRequest }>(`${one(id)}/keep`, { change }, { ...QUIET, params: deviceZone() })).request;
 }
 
 /** The one quiet row on the plan's own page, for its host. */

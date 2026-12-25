@@ -79,6 +79,17 @@ export async function moveTable(client: QueryClient, kind: string, id: string): 
   }
 }
 
+/** "Keep it", after the plan has changed: for this change nobody asks again. Twice is once, so a lost answer is simply sent once more. */
+export async function keepTable(client: QueryClient, id: string, change: string): Promise<Moved> {
+  const read = (request: tableRequests.TableRequest | null) => {
+    if (request) client.setQueryData(tableKey(request.id), request);
+    needsYouChanged(client);
+  };
+  const keep = async () => { const request = await tableRequests.keepTable(id, change); read(request); return { request, problem: null }; };
+  const refused = (error: unknown) => { const now = movedOn<tableRequests.TableRequest>(error); read(now); return { request: now, problem: whyNot(error, MAYBE_SENT) }; };
+  return keep().catch((error) => (isRefusal(error) ? refused(error) : keep().catch(refused)));
+}
+
 /** One id for each table and new time, until its answer is known: asked twice, it is one request. */
 const askedAgain = new Map<string, string>();
 
@@ -144,7 +155,12 @@ async function askAboutOne(client: QueryClient, question: plans.TableQuestion): 
   const go = question.actions.find((action) => isTableMove(action.kind));
   if (!go) return null;
   const keep = question.actions.find((action) => action.kind === 'keep');
-  if (!(await askFirst({ title: question.title, description: question.line, confirmLabel: go.label, cancelLabel: keep?.label ?? 'Keep it', givesUp: true }))) return null;
+  // Only their own tap on it keeps the table for good. Closed without an answer, it comes back in Needs you.
+  let kept = false;
+  if (!(await askFirst({ title: question.title, description: question.line, confirmLabel: go.label, cancelLabel: keep?.label ?? 'Keep it', givesUp: true, onNo: () => { kept = true; } }))) {
+    if (kept && keep?.change) await keepTable(client, keep.request_id, keep.change);
+    return null;
+  }
   const { request, problem } = await moveTable(client, go.kind, go.request_id);
   // Exchanged meanwhile, on another screen: nothing was let go.
   if (!problem && request && request.id !== go.request_id) return `You had already asked for another time. ${request.title}.`;

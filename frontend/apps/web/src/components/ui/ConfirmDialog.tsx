@@ -106,9 +106,10 @@ export default function ConfirmDialog() {
 
   // The second click of the double-click that opened the dialog lands on whatever is now under the pointer: Cancel,
   // Confirm or the backdrop. Only a fresh click (detail 1) or a keyboard press (detail 0) answers the dialog.
-  const answer = (value: boolean) => (event: MouseEvent) => {
+  const answer = (value: boolean, said?: () => void) => (event: MouseEvent) => {
     if (event.detail > 1) return;
     if (givesUp && event.detail === 0 && performance.now() - openedAt.current < READ_MS) return;
+    said?.();
     confirmStore.close(value);
   };
 
@@ -165,7 +166,7 @@ export default function ConfirmDialog() {
           <button
             ref={cancelBtnRef}
             type="button"
-            onClick={answer(false)}
+            onClick={answer(false, state.options.onNo)}
             className="px-4 py-2 text-sm font-medium rounded-lg
               text-app-text-strong
               border border-app-border

@@ -22,7 +22,7 @@ import { useSocketEvent } from '@/hooks/useSocket';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { TABLES_PATH } from '@/lib/takenCareOf';
 import { ELSEWHERE, remember } from './elsewhere';
-import { askAgain, isTableMove, LOOK_AGAIN_MS, MAYBE_SENT, mayMove, moveTable, statusOf, tableKey, type Moved } from './moves';
+import { askAgain, isTableMove, keepTable, LOOK_AGAIN_MS, MAYBE_SENT, mayMove, moveTable, statusOf, tableKey, type Moved } from './moves';
 
 const OVER: Look = { icon: Clock, tile: 'bg-app-surface-sunken text-app-text-secondary' };
 const LOOK: Record<string, Look> = {
@@ -81,7 +81,7 @@ export default function TablePage({ id }: { id: string }) {
     <PageFrame title={request ? `Table at ${request.business.name}` : 'Your table'} note={request?.location && request.location.name !== request.business.name ? request.location.name : null} back="/app/today" testId="table.screen">
       <AgeLine readAt={read.dataUpdatedAt} updating={read.isFetching && !!request} />
       {gone ? <p className="px-1 text-[15px] leading-6 text-app-text" data-testid="table.gone">This request isn’t here any more.</p>
-        : request ? <Stands request={request} onMove={async (kind) => follow(await moveTable(client, kind, id))} onAskAgain={async (at) => follow(await askAgain(client, id, at))} />
+        : request ? <Stands request={request} onMove={async (kind) => follow(await moveTable(client, kind, id))} onAskAgain={async (at) => follow(await askAgain(client, id, at))} onKeep={(change) => keepTable(client, id, change)} />
           : read.isError ? <CouldNotLoad title="Couldn’t load your table" body="It may be your connection, or it may be us. Nothing has changed." trying={read.isFetching} onRetry={again} testId="table.error" />
             : <RowsWaiting rows={2} label="Loading your table" />}
     </PageFrame>
@@ -89,7 +89,7 @@ export default function TablePage({ id }: { id: string }) {
 }
 
 /** Where it stands. */
-export function Stands({ request, onMove, onAskAgain }: { request: tableRequests.TableRequest; onMove: (kind: string) => Promise<Moved>; onAskAgain?: (at: string) => Promise<Moved> }) {
+export function Stands({ request, onMove, onAskAgain, onKeep }: { request: tableRequests.TableRequest; onMove: (kind: string) => Promise<Moved>; onAskAgain?: (at: string) => Promise<Moved>; onKeep?: (change: string) => Promise<Moved> }) {
   const { isOnline } = useOnlineStatus();
   const [busy, setBusy] = useState<string | null>(null);
   // Past its end, a hold isn't shown as one, whatever this page last read.
@@ -120,13 +120,13 @@ export function Stands({ request, onMove, onAskAgain }: { request: tableRequests
     mine.current = false;
   }, [said]);
 
-  const press = async (kind: string) => {
+  const press = async (kind: string, act: () => Promise<Moved> = () => onMove(kind)) => {
     if (busy || !(await mayMove(kind, request.state === 'other_time'))) return;
     acted.current = true;
     mine.current = true;
     setBusy(kind);
     setProblem(null);
-    const { problem: words, request: now } = await onMove(kind);
+    const { problem: words, request: now } = await act();
     if (now && now.id !== request.id) return;
     setBusy(null);
     setProblem(words);
@@ -150,7 +150,9 @@ export function Stands({ request, onMove, onAskAgain }: { request: tableRequests
   const buttonOf = (action: tableRequests.TableAction): (DecisionButton & { filled: boolean }) | null => {
     const base = { label: action.label, filled: action.style === 'filled', disabled: busy !== null && busy !== action.kind };
     if (isTableMove(action.kind)) return { ...base, disabled: base.disabled || !isOnline, working: busy === action.kind ? 'Saving…' : undefined, onPress: () => { void press(action.kind); } };
-    const { plan_id: planId, at } = action;
+    const { plan_id: planId, at, change } = action;
+    // The plan has changed, and the table stays as it is: said once, and nobody asks again.
+    if (action.kind === 'table_keep') return change && onKeep ? { ...base, disabled: base.disabled || !isOnline, working: busy === action.kind ? 'Saving…' : undefined, onPress: () => { void press(action.kind, () => onKeep(change)); } } : null;
     if (action.kind === 'table_ask_again') return at && onAskAgain ? { ...base, disabled: base.disabled || !isOnline, working: busy === action.kind ? 'Asking…' : undefined, onPress: () => { void again(at); } } : null;
     if (action.kind === 'plan_tell_open' && planId) return { ...base, onPress: () => setTelling({ planId, about: tellAbout(action.about), requestId: action.request_id }) };
     if (action.kind === 'plan_change' && planId) return { ...base, href: planChangePath(action) };
@@ -170,7 +172,8 @@ export function Stands({ request, onMove, onAskAgain }: { request: tableRequests
     facts: [
       ...request.facts.map((title, i) => ({ icon: waits && i === 0 ? Clock : Info, title })),
     ],
-    warning: !isOnline ? 'You can look, but not answer.' : problem ?? undefined,
+    // A refusal that says what the page is called now says nothing new.
+    warning: !isOnline ? 'You can look, but not answer.' : problem && problem.replace(/\.$/, '') !== request.title ? problem : undefined,
     yes: yes ? { ...yes, plain: !yes.filled, note: asksAgain ? moved?.note ?? undefined : undefined } : undefined,
     others: buttons.filter((button) => button !== yes),
   };
