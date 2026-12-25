@@ -23,6 +23,11 @@ function deviceZone(): { device_time_zone?: string } {
 export interface JobItem {
   key: string;
   label: string;
+  /** One or two words for a list ("Rake and bags"); a `core` row is the job itself, left out while there is another. */
+  short?: string;
+  core?: boolean;
+  /** Inside a sentence: "No haul-away". */
+  noun?: string;
   /** "supply" (someone brings it), "work" or "fee". */
   kind: string;
   /** For a supply: the row when the poster has it. */
@@ -126,6 +131,8 @@ export interface Compare {
   bids: ComparedBid[];
   recommendation: { bid_id: string; title: string; line: string } | null;
   no_pick: string | null;
+  /** The poster's own instruction for this task: "on", "paused" or "over". null: there is none. */
+  deal?: { id: string; state: string; revision: number } | null;
   review_line: string | null;
   review_by: string | null;
   profiles_label: string | null;
@@ -160,6 +167,8 @@ export interface PosterTerms {
   limit_cents: number | null;
   /** null: everything the task asks for. */
   must: string[] | null;
+  /** Everything the task asks for, also what is added to it later. */
+  must_all?: boolean;
   until: string | null;
   priority: Priority;
 }
@@ -177,6 +186,8 @@ export interface HelperTerms {
 }
 type Known<T> = T & { zone?: string; gig_id?: string };
 
+/** `code` "ADULT_CONFIRM_NEEDED": ask "Are you 18 or older?" once, then preview again. */
+export interface DealProblem { field: string | null; line: string; code?: string }
 interface PreviewOf<T> {
   /** null while something isn't right (`problems`). */
   card_id: string | null;
@@ -191,7 +202,7 @@ interface PreviewOf<T> {
   never: string[];
   others_see: string;
   ends_line: string;
-  problems: { field: string | null; line: string }[];
+  problems: DealProblem[];
 }
 export type PosterPreview = PreviewOf<PosterTerms>;
 export type HelperPreview = PreviewOf<HelperTerms>;
@@ -240,7 +251,7 @@ export interface Deal {
   promise: string;
   matches: DealMatch[];
   matches_line: string | null;
-  none: { title: string; line: string; actions: string[] } | null;
+  none: { title: string; line: string; actions: string[]; code?: string | null } | null;
   terms: Known<HelperTerms> & Known<PosterTerms> & { role: string };
   summary: { label: string; value: string }[];
   controls: DealControl[];

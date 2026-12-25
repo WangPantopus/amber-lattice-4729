@@ -1,0 +1,168 @@
+'use client';
+
+// A deal's own buttons (contract, section 11), the same on Taken care of and on the deal's page: open, pause, review and
+// start again, change, stop. A change is said only after the server confirmed it, and starting again always shows the
+// current terms first.
+
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
+import { ai, deals, gigs } from '@pantopus/api';
+import DecisionSheet from '@/components/decision/DecisionSheet';
+import { useOnlineStatus } from '@/components/map/OfflineIndicator';
+import { needsYouChanged } from '@/components/takenCareOf/keys';
+import Link from '@/components/takenCareOf/OnlineLink';
+import { DANGER_BUTTON, FILLED_BUTTON, QUIET_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
+import { askFirst } from '@/components/takenCareOf/useSettling';
+import { toast } from '@/components/ui/toast-store';
+import { webPathForAppLink } from '@/lib/appLinks';
+import { previewAsking } from './adult';
+import { TaskInstructions } from './Instructions';
+import type { Asked } from './JobIncludes';
+import { COMPARE_KEY, DEAL_KEY } from './keys';
+import { Caption, InfoCard, Lines, Note } from './parts';
+import { dealPath } from './paths';
+import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf, statusOf } from './words';
+
+const DEAL_CONTROLS = new Set(['deal_open', 'deal_edit', 'deal_pause', 'deal_resume', 'deal_end']);
+export const isDealControl = (kind: string): boolean => DEAL_CONTROLS.has(kind);
+
+/** Everything that shows deals is read again. */
+export function useDealsChanged() {
+  const client = useQueryClient();
+  return () => {
+    void client.invalidateQueries({ queryKey: DEAL_KEY });
+    void client.invalidateQueries({ queryKey: COMPARE_KEY });
+    needsYouChanged(client);
+  };
+}
+
+/** "Review and start again": the current terms as the server reads them now, then the yes. */
+function ResumeBody({ id, dealId, onStarted, onClose, onEdit }: { id: string; dealId: string; onStarted: () => void; onClose: () => void; onEdit: () => void }) {
+  const offline = !useOnlineStatus().isOnline;
+  const [preview, setPreview] = useState<deals.DealPreview | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [working, setWorking] = useState(false);
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    let current = true;
+    setPreview(null); setError(null);
+    (async () => {
+      const now = await deals.getDeal(dealId);
+      const rule = { id: now.id, revision: now.revision };
+      const read = () => (now.role === 'helper' ? deals.previewSearch(now.terms, rule) : deals.previewForTask(String(now.terms.gig_id), now.terms, rule)) as Promise<deals.DealPreview>;
+      const next = await previewAsking(read);
+      if (current) setPreview(next);
+    })().catch((failed) => { if (current) setError(failed); });
+    return () => { current = false; };
+  }, [dealId, round]);
+  const start = async () => {
+    if (!preview?.card_id || working) return;
+    setWorking(true); setFailure(null);
+    try {
+      await deals.startDeal(preview.card_id);
+      toast.success('It’s on again.');
+      onStarted();
+      onClose();
+    } catch (failed) {
+      setFailure(reasonOf(failed));
+      onStarted();
+      if (['DEAL_CHANGED', 'CARD_EXPIRED', 'TERMS_CHANGED'].includes(codeOf(failed) ?? '')) setRound((n) => n + 1);
+    } finally {
+      setWorking(false);
+    }
+  };
+  return (
+    <div className="space-y-3.5" data-testid="resume">
+      <h2 id={id} tabIndex={-1} className="break-words pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">{preview ? `Start “${preview.title}” again?` : 'Review and start again'}</h2>
+      {error ? <InfoCard tone="warn" title={isRefusal(error) ? reasonOf(error) : NOT_LOADED} status>{isRefusal(error) ? null : <button type="button" onClick={() => setRound((n) => n + 1)} className={TEXT_BUTTON}>Try again</button>}</InfoCard>
+        : !preview ? <p role="status" className="text-[15px] text-app-text-secondary">Loading…</p> : (
+          <>
+            <Lines rows={preview.summary} testId="resume.summary" />
+            <Caption>What I may do</Caption>
+            <Note>{preview.allowed.join(' · ')}</Note>
+            <Caption>What I never do</Caption>
+            <Note>{preview.never.join(' · ')}</Note>
+            <Note>{preview.others_see} {preview.ends_line}</Note>
+            {preview.problems.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status testId="resume.problem" />)}
+          </>
+        )}
+      {failure ? <InfoCard tone="warn" title={failure} status testId="resume.failure" /> : null}
+      {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
+      <div className="space-y-1">
+        {preview ? <button type="button" onClick={() => { void start(); }} disabled={!preview.card_id || working || offline} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="resume.start">{working ? 'Saving…' : 'Start again'}</button> : null}
+        <div className="flex flex-wrap justify-center gap-x-3">
+          <button type="button" onClick={() => { onClose(); onEdit(); }} disabled={working} className={TEXT_BUTTON} data-testid="resume.edit">Change it first</button>
+          <button type="button" onClick={onClose} disabled={working} className={TEXT_BUTTON}>Not now</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The buttons of one deal. `onRow`: on a row of the list, beside its name. `skipOpen`: on its own page. `onGone`: it was
+ * deleted elsewhere.
+ */
+export default function DealControls({ controls, dealId, revision, about, helper, onRow = false, skipOpen = false, busy = false, onGone }: {
+  controls: deals.DealControl[]; dealId: string; revision: number; about: string; helper: boolean; onRow?: boolean; skipOpen?: boolean; /** Something else is being saved. */ busy?: boolean; onGone?: () => void;
+}) {
+  const router = useRouter();
+  const changed = useDealsChanged();
+  const offline = !useOnlineStatus().isOnline;
+  const [working, setWorking] = useState<string | null>(null);
+  const [resuming, setResuming] = useState(false);
+  const [editing, setEditing] = useState<{ gigId: string; asked: Asked[] } | null>(null);
+  const edit = async () => {
+    if (helper) { router.push(`${dealPath(dealId)}/edit`); return; }
+    setWorking('deal_edit');
+    try {
+      const now = await deals.getDeal(dealId);
+      const gigId = String(now.terms.gig_id);
+      const gig = await gigs.getGigById(gigId) as unknown as { requirements?: deals.RequirementRow[] };
+      setEditing({ gigId, asked: (gig.requirements ?? []).filter((row) => row.by !== 'poster').map(({ key, label }) => ({ key, label })) });
+    } catch (error) {
+      toast.error(isRefusal(error) ? reasonOf(error) : NOT_LOADED);
+    } finally { setWorking(null); }
+  };
+  const run = async (control: deals.DealControl) => {
+    if (working || busy) return;
+    if (control.kind === 'deal_resume') { setResuming(true); return; }
+    if (control.kind === 'deal_edit') { await edit(); return; }
+    if (control.confirm && !(await askFirst({ title: control.confirm.title, description: control.confirm.body, confirmLabel: control.confirm.yes, cancelLabel: control.confirm.no, variant: 'destructive' }))) return;
+    setWorking(control.kind);
+    const pausing = control.kind === 'deal_pause';
+    const said = pausing ? 'Paused.' : 'Stopped.';
+    try {
+      await (pausing ? ai.changeRule(dealId, { enabled: false }) : deals.endDeal(dealId));
+      toast.success(said);
+    } catch (error) {
+      if (statusOf(error) === 404) { toast.info('That isn’t here any more.'); onGone?.(); } else if (isRefusal(error)) toast.error(reasonOf(error));
+      else {
+        // The answer was lost, not always the change: what it says now decides.
+        const now = await deals.getDeal(dealId).catch(() => null);
+        if (now && now.state !== 'on' && (pausing || now.state === 'over')) toast.success(said); else toast.error(NOT_CONFIRMED);
+      }
+    } finally {
+      changed();
+      setWorking(null);
+    }
+  };
+  const shown = controls.filter((control) => isDealControl(control.kind) && !(skipOpen && control.kind === 'deal_open') && (!onRow || control.on_row));
+  return (
+    <>
+      {shown.map((control) => {
+        const look = onRow ? TEXT_BUTTON : `flex-1 basis-40 text-center ${control.style === 'destructive' ? DANGER_BUTTON : control.style === 'filled' ? FILLED_BUTTON : QUIET_BUTTON}`;
+        const inside = <>{working === control.kind ? 'Saving…' : control.label}<span className="sr-only">: {about}</span></>;
+        if (control.kind === 'deal_open') {
+          const href = webPathForAppLink(control.link);
+          return href ? <Link key={control.kind} href={href} className={look} data-testid="deal.control.deal_open">{inside}</Link> : null;
+        }
+        return <button key={control.kind} type="button" onClick={() => { void run(control); }} disabled={working !== null || busy || offline} className={look} data-testid={`deal.control.${control.kind}`}>{inside}</button>;
+      })}
+      <DecisionSheet onClose={() => setResuming(false)} opened={resuming ? { kind: 'other', name: 'resume', body: (id) => <ResumeBody id={id} dealId={dealId} onStarted={changed} onClose={() => setResuming(false)} onEdit={() => { void edit(); }} /> } : null} />
+      {helper ? null : <TaskInstructions gigId={editing?.gigId ?? ''} asked={editing?.asked ?? []} open={!!editing} rule={{ id: dealId, revision }} onClose={() => setEditing(null)} onSaved={changed} />}
+    </>
+  );
+}

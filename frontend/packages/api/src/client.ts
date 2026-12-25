@@ -321,6 +321,9 @@ function redactSensitive(value: any): any {
     'accessToken',
     'refreshToken',
     'authorization',
+    // A deal's own terms: a limit, a minimum and travel numbers are their owner's alone.
+    'terms',
+    'trip',
   ]);
 
   const result: Record<string, any> = {};

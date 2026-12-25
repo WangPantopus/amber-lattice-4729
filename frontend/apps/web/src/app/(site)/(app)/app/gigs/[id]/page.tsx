@@ -34,6 +34,11 @@ import NewPrice from '@/components/gigs/NewPrice';
 import CompletionFlow, { type CompletionFlowHandle } from '@/components/gig-detail/CompletionFlow';
 import GigStopRecoveryEntry from '@/components/gig-detail/GigStopRecoveryEntry';
 import GigHeader from '@/components/gig-detail/GigHeader';
+import { useGigScope } from '@/lib/takenCareOf';
+import JobRows from '@/components/deals/JobRows';
+import PosterCard from '@/components/deals/PosterCard';
+import ScopedBid from '@/components/deals/ScopedBid';
+import { bidGigOf } from '@/components/deals/bid';
 import PaymentSection from '@/components/gig-detail/PaymentSection';
 import { launchFeatures } from '@/lib/featureFlags';
 import { formatTimeAgo as timeAgo } from '@pantopus/ui-utils';
@@ -269,6 +274,9 @@ export default function GigDetailsPage() {
   const budget = gig?.price || gig?.budget_min || 0;
   const setPrice = gig?.price_style === 'set_price';
   const newPriceHere = setPrice || gig?.price_style === 'need_now';
+  // What the job includes, a bid's answers and Compare bids (`gig_scope`). A task from before has no list and works as it did.
+  const scope = useGigScope().on;
+  const scoped = scope && Array.isArray(gig?.requirements) && gig?.price_style !== 'need_now';
   const budgetMax = gig?.budget_max;
   const paymentStatusFromGig = String(gig?.payment_status || 'none');
 
@@ -572,6 +580,7 @@ export default function GigDetailsPage() {
             <div className="bg-app-surface rounded-xl p-6 border border-app-border">
               <h2 className="text-xl font-semibold text-app-text mb-4">Description</h2>
               <p className="text-app-text-strong whitespace-pre-wrap leading-relaxed">{gig.description}</p>
+              {scope ? <JobRows rows={gig.requirements} className="mt-5 border-t border-app-border-subtle pt-5" /> : null}
             </div>
 
             {/* ─── Media Gallery ─── */}
@@ -875,6 +884,9 @@ export default function GigDetailsPage() {
               <NewPrice gigId={gigId} price={budget} assigned={gigStatus === 'assigned'} isPoster={isMyGig} isWorker={iAmWorker}
                 currentUserId={currentUserId} onChanged={handleRefresh} refreshKey={offersRefreshKey} />
             </ErrorBoundary>}
+            {scope && isMyGig && gig?.price_style !== 'need_now' && <ErrorBoundary>
+              <PosterCard gigId={gigId} rows={gig.requirements} open={gigStatus === 'open'} />
+            </ErrorBoundary>}
             {launchFeatures.openGigs && setPrice && isMyGig && <ErrorBoundary>
               <OfferPicks gigId={gigId} gigStatus={gigStatus} refreshKey={offersRefreshKey} />
             </ErrorBoundary>}
@@ -897,6 +909,8 @@ export default function GigDetailsPage() {
             {launchFeatures.openGigs && <ErrorBoundary>
               {gig?.engagement_mode === 'instant_accept' && gigStatus === 'open' && !isMyGig && currentUserId ? (
                 <InstantAcceptButton gigId={gigId} price={budget} onAccepted={handleRefresh} />
+              ) : scoped && !isMyGig ? (
+                <ScopedBid gig={bidGigOf(gig)} currentUserId={currentUserId} onChanged={handleRefresh} onOpenChat={handleOpenGigChat} refreshKey={offersRefreshKey} />
               ) : setPrice ? (!isMyGig && (
                 <SetPriceOffer gigId={gigId} gigStatus={gigStatus} price={budget} currentUserId={currentUserId}
                   onChanged={handleRefresh} onOpenChat={handleOpenGigChat} refreshKey={offersRefreshKey} />

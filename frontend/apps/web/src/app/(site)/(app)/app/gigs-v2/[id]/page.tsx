@@ -34,6 +34,11 @@ import SetPriceOffer from '@/components/gigs/SetPriceOffer';
 import OfferPicks from '@/components/gigs/OfferPicks';
 import NewPrice from '@/components/gigs/NewPrice';
 import DetailRow from '@/components/gig-detail/DetailRow';
+import { useGigScope } from '@/lib/takenCareOf';
+import JobRows from '@/components/deals/JobRows';
+import PosterCard from '@/components/deals/PosterCard';
+import ScopedBid from '@/components/deals/ScopedBid';
+import { bidGigOf } from '@/components/deals/bid';
 
 // V2 components (extracted from inline)
 import OffersPanelV2Comp from '@/components/gig-detail-v2/OffersPanelV2';
@@ -471,6 +476,9 @@ function GigDetailV2Content() {
   const engagementMode = gig?.engagement_mode || 'curated_offers';
   const setPrice = gig?.price_style === 'set_price';
   const newPriceHere = setPrice || gig?.price_style === 'need_now';
+  // What the job includes, a bid's answers and Compare bids (`gig_scope`). A task from before has no list and works as it did.
+  const scope = useGigScope().on;
+  const scoped = scope && Array.isArray(gig?.requirements) && gig?.price_style !== 'need_now';
   const paymentStatus = (() => {
     const v = gigPayment?.payment_status ?? gigPayment?.status ?? gig?.payment_status;
     return typeof v === 'string' ? v : null;
@@ -660,6 +668,7 @@ function GigDetailV2Content() {
             {gig.description && (
               <p className="text-gray-600 leading-relaxed whitespace-pre-line">{gig.description}</p>
             )}
+            {scope ? <JobRows rows={gig.requirements} /> : null}
             <div className="flex flex-wrap gap-2">
               {gig.category && (
                 <span className="px-3 py-1 rounded-full text-sm font-medium border border-primary-500 text-primary-600">
@@ -739,7 +748,7 @@ function GigDetailV2Content() {
           )}
 
           {/* A set price: the helper's one-tap yes, in the same place. */}
-          {launchFeatures.openGigs && setPrice && !isMyGig && (
+          {launchFeatures.openGigs && setPrice && !scoped && !isMyGig && (
             <SetPriceOffer gigId={gigId!} gigStatus={gigStatus} price={Number(gig.price || 0)} currentUserId={currentUserId}
               onChanged={handleStatusChange} onOpenChat={handleOpenChat} refreshKey={gigReads} />
           )}
@@ -810,6 +819,12 @@ function GigDetailV2Content() {
               isWorker={iAmWorker} currentUserId={currentUserId} onChanged={handleStatusChange} refreshKey={gigReads} />
           )}
 
+          {scope && isMyGig && gig.price_style !== 'need_now' && <PosterCard gigId={gigId!} rows={gig.requirements} open={gigStatus === 'open'} />}
+
+          {scoped && !isMyGig && (
+            <ScopedBid gig={bidGigOf(gig)} currentUserId={currentUserId} onChanged={handleStatusChange} onOpenChat={handleOpenChat} refreshKey={gigReads} />
+          )}
+
           {launchFeatures.openGigs && setPrice && isMyGig && <OfferPicks gigId={gigId!} gigStatus={gigStatus} refreshKey={gigReads} />}
 
           {launchFeatures.openGigs && !setPrice && (engagementMode === 'curated_offers' || engagementMode === 'quotes') && isMyGig && (
@@ -824,7 +839,7 @@ function GigDetailV2Content() {
             </div>
           )}
 
-          {launchFeatures.openGigs && !setPrice && (engagementMode === 'curated_offers' || engagementMode === 'quotes') && !isMyGig && (
+          {launchFeatures.openGigs && !setPrice && (engagementMode === 'curated_offers' || engagementMode === 'quotes') && !scoped && !isMyGig && (
             <BidPanel
               gigId={gigId!}
               gigStatus={gigStatus}

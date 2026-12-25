@@ -1,0 +1,122 @@
+'use client';
+
+// One deal, whole (screens 15, 16 and the right side of page 29; contract, section 10): what it does now, the jobs that fit
+// and why, its private terms, what it did, and its buttons. The same on its own page and beside the list on Taken care of.
+
+import { useEffect } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ai, deals, getAuthToken } from '@pantopus/api';
+import { CouldNotLoad, DANGER_BUTTON, FOCUS, Row, RowList, RowsWaiting, Section } from '@/components/takenCareOf/parts';
+import AgeLine from '@/components/takenCareOf/AgeLine';
+import Link from '@/components/takenCareOf/OnlineLink';
+import { askFirst } from '@/components/takenCareOf/useSettling';
+import { useBeside } from '@/components/takenCareOf/useTwoColumns';
+import { toast } from '@/components/ui/toast-store';
+import { webPathForAppLink } from '@/lib/appLinks';
+import DealControls, { useDealsChanged } from './DealControls';
+import { DEAL_KEY } from './keys';
+import { Caption, InfoCard, Lines, Note } from './parts';
+import { NOT_LOADED, codeOf, reasonOf, statusOf } from './words';
+
+export function useDeal(id: string | null, enabled = true) {
+  return useQuery({
+    queryKey: [...DEAL_KEY, id], queryFn: () => deals.getDeal(String(id)), enabled: enabled && !!id && typeof window !== 'undefined' && !!getAuthToken(), staleTime: 0, refetchOnWindowFocus: true,
+    retry: (count, error) => count < 1 && (statusOf(error) ?? 500) >= 500,
+  });
+}
+
+function Match({ match }: { match: deals.DealMatch }) {
+  const href = webPathForAppLink(match.link);
+  const inside = (
+    <>
+      <span className="block break-words text-[16px] font-bold leading-6 text-app-text">{match.title}{href ? <span aria-hidden> ›</span> : null}</span>
+      <span className="block text-[14px] leading-5 text-app-text-secondary">{match.when_line} · {match.place_line}</span>
+      {match.fit === 'ask' ? <span className="block text-[14px] leading-5 text-app-text-secondary">{match.why}</span> : (
+        <span className="block text-[14px] leading-5 text-app-text-secondary">{match.price_line}{match.pay_line ? <>. <span className="font-semibold text-app-success">{match.pay_line}</span></> : null}</span>
+      )}
+    </>
+  );
+  const look = 'block rounded-xl border border-app-border bg-app-surface px-3.5 py-3';
+  return <li>{href ? <Link href={href} className={`${look} transition hover:bg-app-hover ${FOCUS}`} data-testid={`deal.match.${match.fit}`}>{inside}</Link> : <div className={look}>{inside}</div>}</li>;
+}
+
+/** `titled`: its name is on the page already. */
+export default function DealView({ id, titled = false, busy = false, onGone }: { id: string; titled?: boolean; busy?: boolean; /** It was deleted, here or elsewhere. */ onGone: () => void }) {
+  const client = useQueryClient();
+  const changed = useDealsChanged();
+  // With room for both, what it may do and its buttons stand first, and the jobs under them; on a phone the jobs lead.
+  const wide = useBeside();
+  const read = useDeal(id);
+  const deal = read.data;
+  const off = codeOf(read.error) === 'DEALS_OFF';
+  useEffect(() => { if (off) void client.invalidateQueries({ queryKey: ['featureFlag', 'deal_agent'] }); }, [off, client]);
+  if (!deal) {
+    if (!read.isError && read.fetchStatus !== 'paused') return <RowsWaiting rows={3} label="Loading" />;
+    if (statusOf(read.error) === 404) return <InfoCard tone="plain" title="This isn’t here any more." line="It was deleted, or it belongs to someone else." testId="deal.gone" />;
+    return <CouldNotLoad title={NOT_LOADED} body="It may be your connection, or it may be us." trying={read.isFetching} onRetry={() => { void read.refetch(); }} testId="deal.error" />;
+  }
+  const helper = deal.role === 'helper';
+  const fits = deal.matches.filter((match) => match.fit !== 'ask');
+  const ask = deal.matches.filter((match) => match.fit === 'ask');
+  const remove = deal.controls.find((control) => control.kind === 'delete_rule');
+  const forget = async () => {
+    if (!remove?.confirm || !(await askFirst({ title: remove.confirm.title, description: remove.confirm.body, confirmLabel: remove.confirm.yes, cancelLabel: remove.confirm.no, variant: 'destructive' }))) return;
+    try {
+      await ai.deleteRule(deal.id).catch((error) => { if (statusOf(error) !== 404) throw error; });
+      toast.success('Deleted');
+      onGone();
+    } catch (error) {
+      toast.error(reasonOf(error));
+    }
+    changed();
+  };
+  const found = (
+    <>
+      {fits.length ? (
+        <section aria-labelledby="deal-fits" className="space-y-2.5">
+          <h3 id="deal-fits" className="px-1 text-[19px] font-bold leading-7 text-app-text">{deal.matches_line}</h3>
+          <ul className="space-y-2.5">{fits.map((match) => <Match key={match.gig_id} match={match} />)}</ul>
+        </section>
+      ) : null}
+      {deal.none ? <InfoCard title={deal.none.title} line={<>{deal.none.line} You get at most one notification a day, and only when something new fits.</>} testId="deal.none" /> : null}
+      {ask.length ? (
+        <section aria-label="Ask first" className="space-y-2.5">
+          <Caption>Ask first</Caption>
+          <ul className="space-y-2.5">{ask.map((match) => <Match key={match.gig_id} match={match} />)}</ul>
+        </section>
+      ) : null}
+    </>
+  );
+  const terms = (
+    <>
+      {deal.none && deal.summary.length ? (
+        <>
+          <Caption>Your search</Caption>
+          <Lines rows={deal.summary} testId="deal.terms" />
+          <Note>I never widen the distance or lower your minimum by myself.</Note>
+        </>
+      ) : <Lines rows={deal.rows} testId="deal.terms" />}
+      <Note testId="deal.promise">{deal.promise}</Note>
+      <div className="flex flex-wrap gap-2.5">
+        <DealControls controls={deal.controls} dealId={deal.id} revision={deal.revision} about={deal.title} helper={helper} skipOpen={helper} busy={busy} onGone={onGone} />
+        {remove ? <button type="button" onClick={() => { void forget(); }} disabled={busy} className={`flex-1 basis-40 ${DANGER_BUTTON}`} data-testid="deal.delete">{remove.label}</button> : null}
+      </div>
+    </>
+  );
+  return (
+    <div className="space-y-4" data-testid="deal">
+      <AgeLine readAt={read.dataUpdatedAt} updating={read.isFetching} />
+      <div>
+        <p className="text-[13px] font-bold uppercase tracking-wide text-app-text-secondary" data-testid="deal.status">{deal.status_line}</p>
+        {titled ? null : <h2 className="break-words text-[22px] font-bold leading-8 text-app-text">{deal.title}</h2>}
+        <p className="mt-0.5 break-words text-[16px] leading-6 text-app-text">{deal.sentence}</p>
+        {deal.state !== 'on' || !helper ? <p className="mt-0.5 text-[15px] leading-6 text-app-text-secondary" data-testid="deal.line">{deal.line}</p> : null}
+      </div>
+      {wide ? <>{terms}{found}</> : <>{found}{terms}</>}
+      {deal.history.length ? (
+        <Section title="Lately"><RowList>{deal.history.map((run) => <Row key={run.at} title={run.day} line={run.line} />)}</RowList></Section>
+      ) : null}
+    </div>
+  );
+}
+

@@ -9,6 +9,7 @@ import { deals } from '@pantopus/api';
 import DecisionSheet from '@/components/decision/DecisionSheet';
 import { needsYouChanged } from '@/components/takenCareOf/keys';
 import { FILLED_BUTTON, QUIET_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
+import { previewAsking } from './adult';
 import { Caption, InfoCard, Lines, Note } from './parts';
 import { isRefusal, reasonOf } from './words';
 
@@ -85,7 +86,7 @@ export function useStartAfterPosting() {
   const start = useCallback(async (gigId: string, terms: deals.PosterTerms): Promise<boolean> => {
     setNow({ gigId, terms, state: 'working', why: null });
     try {
-      const preview = await deals.previewForTask(gigId, terms);
+      const preview = await previewAsking(() => deals.previewForTask(gigId, terms));
       if (!preview.card_id) { setNow({ gigId, terms, state: 'failed', why: preview.problems[0]?.line ?? null }); return false; }
       await deals.startDeal(preview.card_id);
       setNow({ gigId, terms, state: 'on', why: preview.ends_line });

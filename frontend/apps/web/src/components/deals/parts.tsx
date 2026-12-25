@@ -79,7 +79,7 @@ export const FIELD = `min-h-[44px] rounded-lg border border-app-border-strong bg
 export const FIELDS = 'divide-y divide-app-border-subtle rounded-xl border border-app-border bg-app-surface';
 
 const TONES = {
-  info: { box: 'border-primary-200 bg-primary-50', title: 'text-primary-700' },
+  info: { box: 'border-primary-200 bg-primary-50 dark:border-primary-800', title: 'text-primary-700' },
   plain: { box: 'border-app-border bg-app-surface', title: 'text-app-text' },
   warn: { box: 'border-amber-300 bg-amber-50', title: 'text-app-warning' },
   good: { box: 'border-green-200 bg-app-success-bg', title: 'text-app-success' },

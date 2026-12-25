@@ -1,0 +1,47 @@
+'use client';
+
+// On a poster's own task: the way to Compare bids, and to "Let Pantopus handle it" or to what it is doing. The list below
+// it stays as it was.
+
+import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import type { deals } from '@pantopus/api';
+import Link from '@/components/takenCareOf/OnlineLink';
+import { FILLED_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
+import { useDealAgent } from '@/lib/takenCareOf';
+import { HandleItCard, TaskInstructions } from './Instructions';
+import { InfoCard, Note } from './parts';
+import { bidsPath, dealPath } from './paths';
+import { useCompare } from './useCompare';
+import { NOT_LOADED, codeOf } from './words';
+
+/** What the instruction for this task does now, as a card. */
+export function DealStatusCard({ deal, askAgain }: { deal: { id: string; state: string }; askAgain: () => void }) {
+  if (deal.state === 'over') return <HandleItCard onPress={askAgain} line="It ended. Set a limit and start it again." />;
+  return <InfoCard title={deal.state === 'on' ? 'Pantopus is comparing the bids' : 'Comparing is paused'} line={deal.state === 'on' ? 'See or change your instructions. You pick and pay.' : 'Review it to start again.'} href={dealPath(deal.id)} testId="dealStatus" />;
+}
+
+export default function PosterCard({ gigId, rows, open }: { gigId: string; rows: unknown; /** The task still takes bids. */ open: boolean }) {
+  const client = useQueryClient();
+  const dealsOn = useDealAgent().on;
+  const compare = useCompare(gigId, open, false);
+  const [sheet, setSheet] = useState(false);
+  const page = compare.data;
+  if (!open) return null;
+  if (codeOf(compare.error) === 'GIG_SCOPE_OFF') { void client.invalidateQueries({ queryKey: ['featureFlag', 'gig_scope'] }); return null; }
+  const asked = (Array.isArray(rows) ? rows as deals.RequirementRow[] : []).filter((row) => row.by !== 'poster');
+  return (
+    <section className="space-y-3 rounded-xl border border-app-border bg-app-surface p-5" aria-label="Compare bids" data-testid="posterCard">
+      <h3 className="text-lg font-semibold text-app-text">{page?.bids.length ? page.title : page?.empty?.title ?? 'Compare bids'}</h3>
+      {page ? (
+        <>
+          {page.recommendation ? <Note>{page.recommendation.title}. {page.recommendation.line}</Note> : page.empty ? <Note>{page.empty.line}</Note> : page.review_line ? <Note>{page.review_line}</Note> : null}
+          {page.bids.length ? <Link href={bidsPath(gigId)} className={`w-full ${FILLED_BUTTON}`} data-testid="posterCard.compare">Compare bids</Link> : null}
+          {!dealsOn ? null : page.deal ? <DealStatusCard deal={page.deal} askAgain={() => setSheet(true)} /> : <HandleItCard onPress={() => setSheet(true)} />}
+        </>
+      ) : compare.isError ? <Note>{NOT_LOADED} <button type="button" onClick={() => { void compare.refetch(); }} className={TEXT_BUTTON}>Try again</button></Note>
+        : <p role="status" className="text-[15px] text-app-text-secondary">Loading the bids…</p>}
+      {dealsOn ? <TaskInstructions gigId={gigId} asked={asked} open={sheet} onClose={() => setSheet(false)} /> : null}
+    </section>
+  );
+}

@@ -13,6 +13,8 @@ import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { needsYouChanged } from '@/components/takenCareOf/keys';
 import { FILLED_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { toast } from '@/components/ui/toast-store';
+import { previewAsking } from './adult';
+import type { Asked } from './JobIncludes';
 import { COMPARE_KEY, DEAL_KEY } from './keys';
 import { Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, Segments, centsOf, numberWord } from './parts';
 import { fromField, momentText, toField } from './times';
@@ -26,20 +28,23 @@ export const PRIORITIES: { value: deals.Priority; label: string }[] = [
 export interface DraftTerms { limit: string; mustNot: string[]; until: string | null; priority: deals.Priority }
 export const NO_TERMS: DraftTerms = { limit: '', mustNot: [], until: null, priority: 'best_value' };
 
-type Asked = { key: string; label: string }[];
 /** As they go to the server, with the time that was on the screen. */
-export const termsFor = (draft: DraftTerms, asked: Asked, until: Date): deals.PosterTerms => ({
+export const termsFor = (draft: DraftTerms, asked: Asked[], until: Date): deals.PosterTerms => ({
   level: 'assist', limit_cents: draft.limit.trim() ? centsOf(draft.limit) : null, must: asked.map((item) => item.key).filter((key) => !draft.mustNot.includes(key)),
+  must_all: !asked.some((item) => draft.mustNot.includes(item.key)),
   until: (fromField(draft.until ?? '') ?? until).toISOString(), priority: draft.priority,
 });
-/** "Rake and bags + haul-away" is the server's to say; before it has, how many. */
-const mustText = (draft: DraftTerms, asked: Asked) => {
+/** "Rake and bags + haul-away", as the server says it: the job itself is left out while there is more, and more than three are counted. */
+function mustText(draft: DraftTerms, asked: Asked[]): string {
   const kept = asked.filter((item) => !draft.mustNot.includes(item.key));
-  if (!asked.length || !kept.length) return 'Nothing in particular';
-  return kept.length === 1 ? kept[0].label : kept.length === asked.length ? `All ${numberWord(kept.length).toLowerCase()} things` : `${kept.length} of ${asked.length} things`;
-};
+  if (!kept.length) return 'Nothing in particular';
+  const said = kept.some((item) => !item.core) ? kept.filter((item) => !item.core) : kept;
+  if (said.length > 3) return `${numberWord(kept.length)} things`;
+  const text = said.map((item) => (item.short ?? item.label).toLowerCase()).join(' + ');
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+}
 /** The same rows on "Review task". */
-export const draftLines = (draft: DraftTerms, asked: Asked, until: Date) => [
+export const draftLines = (draft: DraftTerms, asked: Asked[], until: Date) => [
   { label: 'Total limit, with fees', value: draft.limit.trim() ? `$${draft.limit.replace(/[$\s]/g, '')}` : 'None' },
   ...(asked.length ? [{ label: 'Must include', value: mustText(draft, asked) }] : []),
   { label: 'Compare until', value: momentText(fromField(draft.until ?? '') ?? until) },
@@ -47,12 +52,12 @@ export const draftLines = (draft: DraftTerms, asked: Asked, until: Date) => [
 ];
 
 interface FormProps {
-  id: string; value: DraftTerms; onChange: (next: DraftTerms) => void; asked: Asked; until: Date;
+  id: string; value: DraftTerms; onChange: (next: DraftTerms) => void; asked: Asked[]; until: Date;
   /** The latest moment there still is something to compare: the start, or the deadline. */
   latest: Date | null;
   start: string; yes: string; no: string; working: boolean; onYes: () => void; onNo: () => void;
   /** Lines from the server, by the field they are about. */
-  problems: { field: string | null; line: string }[]; failure: string | null; offline?: boolean;
+  problems: deals.DealProblem[]; failure: string | null; offline?: boolean;
 }
 
 function Form({ id, value, onChange, asked, until, latest, start, yes, no, working, onYes, onNo, problems, failure, offline = false }: FormProps) {
@@ -110,7 +115,7 @@ function Form({ id, value, onChange, asked, until, latest, start, yes, no, worki
 
 /** In a composer: the choices stay with the draft, and nothing starts. */
 export function DraftInstructions({ open, onClose, value, onUse, onManual, asked, until, latest }: {
-  open: boolean; onClose: () => void; value: DraftTerms | null; onUse: (next: DraftTerms) => void; onManual: () => void; asked: Asked; until: Date; latest: Date | null;
+  open: boolean; onClose: () => void; value: DraftTerms | null; onUse: (next: DraftTerms) => void; onManual: () => void; asked: Asked[]; until: Date; latest: Date | null;
 }) {
   const [now, setNow] = useState<DraftTerms>(value ?? NO_TERMS);
   useEffect(() => { if (open) setNow(value ?? NO_TERMS); }, [open, value]);
@@ -125,12 +130,12 @@ export function DraftInstructions({ open, onClose, value, onUse, onManual, asked
 }
 
 /** For a task that is posted: read back by the server, then turned on or changed as it was shown. `rule`: the one being changed. */
-export function TaskInstructions({ gigId, asked, open, onClose, onSaved, rule = null }: { gigId: string; asked: Asked; open: boolean; onClose: () => void; onSaved?: () => void; rule?: { id: string; revision: number } | null }) {
+export function TaskInstructions({ gigId, asked, open, onClose, onSaved, rule = null }: { gigId: string; asked: Asked[]; open: boolean; onClose: () => void; onSaved?: () => void; rule?: { id: string; revision: number } | null }) {
   const client = useQueryClient();
   const offline = !useOnlineStatus().isOnline;
   const [read, setRead] = useState<{ until: Date; rule: { id: string; revision: number } | null } | null>(null);
   const [value, setValue] = useState<DraftTerms>(NO_TERMS);
-  const [problems, setProblems] = useState<{ field: string | null; line: string }[]>([]);
+  const [problems, setProblems] = useState<deals.DealProblem[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
   const [lost, setLost] = useState(false);
   const [working, setWorking] = useState(false);
@@ -150,8 +155,8 @@ export function TaskInstructions({ gigId, asked, open, onClose, onSaved, rule = 
       const terms = now?.terms ?? first?.terms;
       if (!current || !terms) return;
       const keys = latestAsked.current.map((item) => item.key);
-      setValue({ limit: terms.limit_cents ? String(terms.limit_cents / 100) : '', mustNot: terms.must ? keys.filter((key) => !terms.must?.includes(key)) : [], until: now ? toField(terms.until) : null, priority: terms.priority });
-      setProblems(first?.problems ?? []);
+      setValue({ limit: terms.limit_cents ? String(terms.limit_cents / 100) : '', mustNot: terms.must && !terms.must_all ? keys.filter((key) => !terms.must?.includes(key)) : [], until: now ? toField(terms.until) : null, priority: terms.priority });
+      setProblems((first?.problems ?? []).filter((problem) => problem.code !== 'ADULT_CONFIRM_NEEDED'));
       setRead({ until: new Date(terms.until ?? Date.now()), rule: now ? { id: now.id, revision: now.revision } : null });
     })().catch((error) => {
       if (!current) return;
@@ -165,7 +170,7 @@ export function TaskInstructions({ gigId, asked, open, onClose, onSaved, rule = 
     if (!read || working) return;
     setWorking(true); setFailure(null); setProblems([]);
     try {
-      const preview = await deals.previewForTask(gigId, termsFor(value, asked, read.until), read.rule);
+      const preview = await previewAsking(() => deals.previewForTask(gigId, termsFor(value, asked, read.until), read.rule));
       if (!preview.card_id) { setProblems(preview.problems); return; }
       await deals.startDeal(preview.card_id);
       toast.success(preview.ends_line ? `On. ${preview.ends_line}` : 'On.');

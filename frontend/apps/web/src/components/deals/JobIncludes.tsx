@@ -19,6 +19,9 @@ export const tapsOf = (rows: deals.RequirementRow[]): JobTaps => ({
   ticked: Object.fromEntries(rows.map((row) => [row.key, true])), mine: Object.fromEntries(rows.filter((row) => row.by === 'poster').map((row) => [row.key, true])), skipped: rows.length === 0,
 });
 
+/** One row the helper is asked for. */
+export interface Asked { key: string; label: string; short?: string; core?: boolean }
+
 export interface JobIncludesState {
   /** There is a list for this kind of job. */
   shown: boolean;
@@ -35,7 +38,7 @@ export interface JobIncludesState {
   /** For the task: in the list's order. undefined while there is no list, so the task says nothing about it. */
   requirements: deals.Requirement[] | undefined;
   /** What the helper is asked for, in full. */
-  asked: { key: string; label: string }[];
+  asked: Asked[];
   /** Every row as everyone reads it. */
   rows: string[];
 }
@@ -76,7 +79,7 @@ export function useJobIncludes({ on, category, text, taps, onTaps, own = false }
   const isMine = useCallback((item: deals.JobItem) => item.kind === 'supply' && !!taps.mine[item.key], [taps]);
   const chosen = useMemo(() => (mine && !taps.skipped ? mine.items.filter(isOn) : []), [mine, taps.skipped, isOn]);
   const requirements = useMemo(() => (mine?.items.length ? chosen.map((item): deals.Requirement => ({ key: item.key, by: isMine(item) ? 'poster' : 'helper' })) : undefined), [mine, chosen, isMine]);
-  const asked = useMemo(() => chosen.filter((item) => !isMine(item)).map(({ key, label }) => ({ key, label })), [chosen, isMine]);
+  const asked = useMemo(() => chosen.filter((item) => !isMine(item)).map(({ key, label, short, core }): Asked => ({ key, label, short, core })), [chosen, isMine]);
   const rows = useMemo(() => chosen.map((item) => (isMine(item) ? item.poster_label ?? item.label : item.label)), [chosen, isMine]);
   return {
     shown: !!wanted && (mine ? mine.items.length > 0 : failed),
