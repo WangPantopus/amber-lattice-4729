@@ -52,7 +52,7 @@ function offerView(row, invite, view, now) {
   const price = words.dollars(total);
   const until = words.at(waiting ? invite.expires_at : view.pay_by || invite.expires_at, zoneOf(row));
   return {
-    id: invite.id, audience: 'private', status: waiting ? 'pending' : 'accepted', buyer: null, who_line: `A verified neighbor${view.from.distance_text ? ` · ${view.from.distance_text}` : ''}`, message: null, counter_cents: null, updated_at: view.made_at,
+    id: invite.id, audience: 'private', status: waiting ? 'pending' : 'accepted', buyer: null, who_line: `A verified neighbor${view.from.distance_text ? ` · ${view.from.distance_text}` : ''}`, message: null, counter_cents: null, accepted_until: null, held_line: null, updated_at: view.made_at,
     title: offers.sellerTitle(terms, now), total_cents: total, terms, facts_version: null,
     rows: [{ label: 'Payment total', value: free ? 'Free' : price, strong: true }, { label: 'Pickup', value: offers.whenText(terms, now) }, ...(waiting ? [{ label: 'Offer expires', value: `${words.nearDay(until, now)} · ${words.hour(until)}` }] : [])],
     outdated: null, lead: null, line: at ? `Pickup ${offers.dayIn(at[0], now)} ${words.fromTo(at[0], at[1])}.` : null,
@@ -63,7 +63,7 @@ function offerView(row, invite, view, now) {
       ...(waiting ? [{ kind: 'offer_accept', label: free ? 'Give it to them' : `Accept ${price} offer`, style: 'filled', enabled: view.can.approve, why: view.can.approve ? null : 'You already said yes to another one.', send: write('POST', `${base(row)}/${invite.id}/approve`, { terms_digest: view.terms_digest }) }] : []),
       ...(view.can.decline ? [{ kind: 'offer_decline', label: waiting ? 'Pass' : 'Take back your yes', style: waiting ? 'plain' : 'destructive', enabled: true, why: null, send: write('POST', `${base(row)}/${invite.id}/decline`) }] : []),
     ],
-    talk: null, note_line: null,
+    talk: null, propose: null, note_line: null,
   };
 }
 /** The one whose pickup is booked: now each knows the other's name. The rest of it is on the thing's own page. */
@@ -74,10 +74,10 @@ function bookedView(row, invite, dispatch, now) {
   const terms = { total_cents: total, item_cents: total, delivery_cents: 0, handoff: 'pickup', window: window?.start_at ? { start: window.start_at, end: window.end_at, zone: zoneOf(row) } : null, loading: null };
   const paid = (dispatch.payments || []).find((one) => one.role === 'price');
   return {
-    id: invite.id, audience: 'private', status: goodsViews.CLOSED.includes(row.status) ? 'completed' : 'accepted', buyer: null, who_line: dispatch.other_party?.name || 'A verified neighbor', message: null, counter_cents: null, updated_at: dispatch.updated_at,
+    id: invite.id, audience: 'private', status: goodsViews.CLOSED.includes(row.status) ? 'completed' : 'accepted', buyer: null, who_line: dispatch.other_party?.name || 'A verified neighbor', message: null, counter_cents: null, accepted_until: null, held_line: null, updated_at: dispatch.updated_at,
     title: offers.sellerTitle(terms, now), total_cents: total, terms, facts_version: null, rows: [{ label: 'Payment total', value: free ? 'Free' : words.dollars(total), strong: true }, { label: 'Pickup', value: offers.whenText(terms, now) }],
     outdated: null, lead: null, line: `${dispatch.status_text}${/[.!?]$/.test(dispatch.status_text) ? '' : '.'}`, money: null, why: null, payment: free ? null : { state: paid?.state || 'none', confirmed: ['authorized', 'captured'].includes(paid?.state), line: PAYMENT[paid?.state] || PAYMENT.none },
-    note: null, controls: [], talk: null, note_line: null,
+    note: null, controls: [], talk: null, propose: null, note_line: null,
   };
 }
 
