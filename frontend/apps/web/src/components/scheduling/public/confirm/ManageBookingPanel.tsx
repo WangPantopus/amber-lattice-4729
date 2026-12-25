@@ -15,7 +15,7 @@
 
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   CalendarClock,
@@ -281,6 +281,20 @@ export default function ManageBookingPanel({ token }: { token: string }) {
   // Once a new time is answered, what is below moves up into its place: the second click of a double click doesn't reach it.
   const settling = useSettling(view?.booking.new_time?.start_at ?? "", answered);
 
+  // The newest read or answer wins: a read that was on its way when a new time was answered would bring the old one back.
+  const newest = useRef(0);
+  const read = useCallback(async (show: (now: BookingManageView) => void) => {
+    const mine = ++newest.current;
+    const put = (now: BookingManageView) => { if (mine === newest.current) show(now); };
+    const res = await publicBooking.getBookingByToken(token);
+    // The business to write to is only for who booked. A sign-in over an hour old was read as nobody's: renew it and look again.
+    const renews = getAuthToken() !== null && res.page?.owner_type === "business" && !res.business;
+    return { res, put, again: async () => {
+      const renewed = renews && await renewSignIn().catch(() => false);
+      return renewed ? publicBooking.getBookingByToken(token).catch(() => null) : null;
+    } };
+  }, [token]);
+
   useEffect(() => {
     let active = true;
     (async () => {
@@ -288,18 +302,12 @@ export default function ManageBookingPanel({ token }: { token: string }) {
       setInvalid(false);
       setLoadFailed(false);
       try {
-        const res = await publicBooking.getBookingByToken(token);
-        if (active) {
-          setView(res);
-          setLoading(false);
-        }
-        // The business to write to is only for who booked. A sign-in over an hour old was read as nobody's: renew it and look again.
-        if (getAuthToken() !== null && res.page?.owner_type === "business" && !res.business) {
-          const renewed = await renewSignIn().catch(() => false);
-          const again = renewed ? await publicBooking.getBookingByToken(token).catch(() => null) : null;
-          // The signed-in answer has more than the business: their own address, and what is theirs to pay.
-          if (active && again) setView(again);
-        }
+        const { res, put, again } = await read((now) => { if (active) setView(now); });
+        put(res);
+        if (active) setLoading(false);
+        // The signed-in answer has more than the business: their own address, and what is theirs to pay.
+        const signedInView = await again();
+        if (signedInView) put(signedInView);
       } catch (err) {
         const decoded = decodeError(err);
         if (active) {
@@ -314,7 +322,7 @@ export default function ManageBookingPanel({ token }: { token: string }) {
     return () => {
       active = false;
     };
-  }, [token, attempt]);
+  }, [read, attempt]);
 
   if (loading) return <ManageSkeleton />;
   if (loadFailed)
@@ -330,17 +338,23 @@ export default function ManageBookingPanel({ token }: { token: string }) {
   const { booking, eventType, page, actions } = view;
   const sendNewTime = async (startAt: string, accept: boolean) => {
     answered.current = true;
-    const { booking: now } = await publicBooking.answerNewTimeByToken(token, startAt, accept);
-    // How it stands now, also when the page can't be read again.
-    setView((shown) => shown && { ...shown, booking: { ...shown.booking, ...now } });
+    newest.current += 1;
+    // How it stands now, also when the page can't be read again; a refusal says it too.
+    const show = (now?: Partial<BookingManageView["booking"]>) => now && setView((shown) => shown && { ...shown, booking: { ...shown.booking, ...now } });
+    try {
+      show((await publicBooking.answerNewTimeByToken(token, startAt, accept)).booking);
+    } catch (error) {
+      show((error as { data?: { booking?: Partial<BookingManageView["booking"]> } } | null)?.data?.booking);
+      throw error;
+    }
   };
   const afterNewTime = async () => {
-    const now = await publicBooking.getBookingByToken(token).catch(() => null);
-    if (now) setView(now);
+    const seen = await read(setView).then(async ({ res, put, again }) => { put((await again()) ?? res); return true; }, () => false);
     // The card goes with its answer: the keyboard goes on from the top of the page, unless it is somewhere already.
     setTimeout(() => {
       if (!document.activeElement || document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
     }, 60);
+    return seen;
   };
   // The public manage payload carries no owner fields on the booking — the
   // page view is the only pillar source (personal fallback when hidden).
@@ -373,7 +387,7 @@ export default function ManageBookingPanel({ token }: { token: string }) {
   };
 
   return (
-    <div className="mx-auto w-full max-w-md" {...settling}>
+    <div className="mx-auto w-full max-w-md" {...(booking.new_time === undefined ? {} : settling)}>
       <div className="flex h-12 items-center border-b border-app-border bg-app-surface px-2">
         {signedIn ? (
           <Link
