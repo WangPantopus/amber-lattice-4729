@@ -34,6 +34,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.businesses.BusinessTeamRepository
+import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.files.FilesRepository
 import app.pantopus.android.data.gigs.GigOwnerActionsRepository
 import app.pantopus.android.data.gigs.GigStopValidation
@@ -42,10 +43,10 @@ import app.pantopus.android.data.gigs.GigsRepository
 import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.offers.OffersRepository
 import app.pantopus.android.data.payments.PaymentsRepository
+import app.pantopus.android.data.realtime.GigRooms
 import app.pantopus.android.data.realtime.SocketManager
 import app.pantopus.android.data.reviews.ReviewsRepository
 import app.pantopus.android.ui.screens.gigs.GigsCategory
-import app.pantopus.android.ui.screens.gigs.OPEN_TO_OFFERS_LABEL
 import app.pantopus.android.ui.screens.gigs.authorization.GigAssignedAuthorizationCoordinator
 import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutCoordinator
 import app.pantopus.android.ui.screens.gigs.checkout.GigCheckoutIdentity
@@ -54,6 +55,7 @@ import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.screens.gigs.isOpenToOffers
 import app.pantopus.android.ui.screens.gigs.offerCount
 import app.pantopus.android.ui.screens.gigs.offerWord
+import app.pantopus.android.ui.screens.gigs.openToLabel
 import app.pantopus.android.ui.screens.gigs.refunds.GigRefundCoordinator
 import app.pantopus.android.ui.screens.gigs.refunds.GigRefundFactory
 import app.pantopus.android.ui.screens.marketplace.ListingGradient
@@ -153,6 +155,8 @@ class GigDetailViewModel
         private val tipStore: app.pantopus.android.data.payments.PendingGigTipStore,
         // Launch cut #4 (Open Gigs): `GET /api/businesses/:id/me` for a business's own task.
         private val businessTeamRepo: BusinessTeamRepository,
+        // Compare bids follows the same task: its room is left with the last page. Hilt always gives it.
+        private val rooms: GigRooms? = null,
     ) : ViewModel() {
         companion object {
             const val GIG_ID_KEY = "gigId"
@@ -561,7 +565,11 @@ class GigDetailViewModel
                 checkoutIdentities::permitsAnonymousRead,
                 onAccepted = { _, _ -> silentRefetch() },
                 onCanceled = { silentRefetch() },
-                offerWord = { offerWord(rawGig?.priceStyle) },
+                onRefused = { words ->
+                    viewModelScope.launch { _lifecycleEvents.emit(GigLifecycleEvent.Toast(words, isError = true)) }
+                    silentRefetch()
+                },
+                offerWord = { offerWord(rawGig?.priceStyle, category = rawGig?.category) },
             )
 
         private var pendingCheckout: PendingCheckout? = null
@@ -933,7 +941,8 @@ class GigDetailViewModel
                         if (showLoading) {
                             _state.value = ContentDetailUiState.Error(result.error.displayMessage("Couldn't load detail."))
                         } else if (viewerIsOwner) {
-                            _bidsReadError.value = result.error.displayMessage("Couldn't refresh ${offerWord(rawGig?.priceStyle, 2)}.")
+                            val offers = offerWord(rawGig?.priceStyle, 2, rawGig?.category)
+                            _bidsReadError.value = result.error.displayMessage("Couldn't refresh $offers.")
                         }
                     }
                 }
@@ -992,7 +1001,7 @@ class GigDetailViewModel
                     bidsResult.data.bids
                 }
                 is NetworkResult.Failure -> {
-                    _bidsReadError.value = bidsResult.error.displayMessage("Couldn't load ${offerWord(gig.priceStyle, 2)}.")
+                    _bidsReadError.value = bidsResult.error.displayMessage("Couldn't load ${offerWord(gig.priceStyle, 2, gig.category)}.")
                     _bids.value
                 }
             }
@@ -1125,7 +1134,19 @@ class GigDetailViewModel
             if (!resolved || needsCounterFields) {
                 val mine = offersRepo.myBids(limit = MY_BIDS_LOOKUP_LIMIT)
                 if (mine is NetworkResult.Success) {
-                    mine.data.bids.firstOrNull { it.gigId == gigId }?.let { bid = it }
+                    val first = bid
+                    mine.data.bids.firstOrNull { it.gigId == gigId }?.let { row ->
+                        // That list doesn't say what the bid includes, nor what the counter also asks for.
+                        bid =
+                            row.copy(
+                                startsAt = first?.startsAt ?: row.startsAt,
+                                endsAt = first?.endsAt ?: row.endsAt,
+                                scope = first?.scope ?: row.scope,
+                                scopeOutdated = first?.scopeOutdated ?: row.scopeOutdated,
+                                counterInclude = first?.counterInclude ?: row.counterInclude,
+                                counterMessage = first?.counterMessage ?: row.counterMessage,
+                            )
+                    }
                 }
             }
             _viewerBid.value = bid
@@ -1318,7 +1339,7 @@ class GigDetailViewModel
         }
 
         /** "Bid", or "Quote" on a task that asks for quotes. */
-        fun viewerOfferWord(): String = offerWord(rawGig?.priceStyle).replaceFirstChar { it.uppercase() }
+        fun viewerOfferWord(): String = offerWord(rawGig?.priceStyle, category = rawGig?.category).replaceFirstChar { it.uppercase() }
 
         /**
          * Accept the poster's counter-offer —
@@ -1327,7 +1348,9 @@ class GigDetailViewModel
          */
         fun acceptViewerCounter() =
             respondToViewerCounter(success = "Counter-offer accepted.") { bidId ->
-                repo.acceptCounterOffer(gigId, bidId)
+                // A yes counts for everything it asks for, exactly as it is on the screen.
+                val include = _viewerBid.value?.counterInclude?.map { it.key }?.takeIf { DealSwitches.isScopeOn && it.isNotEmpty() }
+                repo.acceptCounterOffer(gigId, bidId, include)
             }
 
         /**
@@ -2553,6 +2576,7 @@ class GigDetailViewModel
          */
         fun joinRealtime() {
             if (realtimeJob != null) return
+            rooms?.enter(gigId)
             realtimeJob =
                 viewModelScope.launch {
                     launch {
@@ -2577,9 +2601,14 @@ class GigDetailViewModel
         fun leaveRealtime() {
             startAttempt = null
             retireDeliveryProof()
+            val followed = realtimeJob != null
             realtimeJob?.cancel()
             realtimeJob = null
-            socket.emit("gig:leave", JSONObject().put("gigId", gigId))
+            if (rooms == null) {
+                socket.emit("gig:leave", JSONObject().put("gigId", gigId))
+            } else if (followed) {
+                rooms.leave(gigId)
+            }
         }
 
         // MARK: - Tip (Block 3D)
@@ -2677,7 +2706,7 @@ class GigDetailViewModel
                 val current = currentGigDetail(content, gig, viewerUserId, canMarkDelivered, canTip)
                 // Launch cut #4 (Open Gigs): no bids to call unavailable.
                 return if (ownerBidsUnavailable && gig.status?.lowercase() == "open" && LaunchFeatures.openGigs) {
-                    val answers = offerWord(gig.priceStyle, 2).replaceFirstChar { it.uppercase() }
+                    val answers = offerWord(gig.priceStyle, 2, gig.category).replaceFirstChar { it.uppercase() }
                     current.copy(statusPill = current.statusPill?.copy(label = "Open · $answers unavailable"))
                 } else {
                     current
@@ -2743,7 +2772,11 @@ class GigDetailViewModel
             private fun updateBidDock(gig: GigDto) =
                 ContentDetailDock(
                     secondary = ContentDetailDockButton(label = "Message", icon = PantopusIcon.Send),
-                    primary = ContentDetailDockButton(label = "Update ${offerWord(gig.priceStyle)}", icon = PantopusIcon.Pencil),
+                    primary =
+                        ContentDetailDockButton(
+                            label = "Update ${offerWord(gig.priceStyle, category = gig.category)}",
+                            icon = PantopusIcon.Pencil,
+                        ),
                 )
 
             @Suppress("CyclomaticComplexMethod", "LongParameterList")
@@ -2767,7 +2800,12 @@ class GigDetailViewModel
                         relativeAge(gig.createdAt)?.let { if (it == "now") "Just posted" else "posted $it ago" },
                     )
                 val openToOffers = isOpenToOffers(gig.payType, gig.acceptedBy)
-                val priceLine = if (openToOffers) OPEN_TO_OFFERS_LABEL else gig.price?.let { priceLabel(it, gig.payType) }
+                val priceLine =
+                    if (openToOffers) {
+                        openToLabel(gig.priceStyle, gig.category)
+                    } else {
+                        gig.price?.let { priceLabel(it, gig.payType) }
+                    }
                 val hero =
                     ContentDetailHero(
                         title = gig.title,
@@ -2793,6 +2831,7 @@ class GigDetailViewModel
                                 ),
                             )
                         }
+                        includedModule(gig)?.let { add(it) }
                         addAll(locationModules(gig))
                         locationMapModule(gig)?.let { add(it) }
                         gig.scheduledStart?.takeIf { it.isNotEmpty() }?.let { iso ->
@@ -2801,7 +2840,7 @@ class GigDetailViewModel
                                     id = "when",
                                     title = "When",
                                     icon = PantopusIcon.Calendar,
-                                    label = formatScheduledStart(iso),
+                                    label = gig.whenLine(formatScheduledStart(iso)),
                                 ),
                             )
                         } ?: gig.deadline?.takeIf { it.isNotEmpty() }?.let { iso ->
@@ -2822,7 +2861,7 @@ class GigDetailViewModel
                             add(
                                 ContentDetailModule.Bids(
                                     id = "bids",
-                                    title = offerCount(gig.priceStyle, bidCount),
+                                    title = offerCount(gig.priceStyle, bidCount, gig.category),
                                     sub = bidRangeSub(bids),
                                     bids = bids.map { projectBid(it) },
                                 ),
@@ -2850,9 +2889,9 @@ class GigDetailViewModel
                     }
                 val statusLabel =
                     when {
-                        bidCount > 0 -> "Open · ${offerCount(gig.priceStyle, bidCount)}"
+                        bidCount > 0 -> "Open · ${offerCount(gig.priceStyle, bidCount, gig.category)}"
                         gig.priceStyle == GigPriceStyle.NEED_NOW -> "Open · Need now"
-                        else -> "Open · No ${offerWord(gig.priceStyle, 2)} yet"
+                        else -> "Open · No ${offerWord(gig.priceStyle, 2, gig.category)} yet"
                     }
                 // The assigned worker viewing an in-progress task gets the
                 // completion affordance (→ Delivery Proof sheet) instead of
@@ -3018,7 +3057,12 @@ class GigDetailViewModel
                         gig.scheduledStart?.takeIf { it.isNotEmpty() }?.let { formatScheduledStart(it) },
                     )
                 val openToOffers = isOpenToOffers(gig.payType, gig.acceptedBy)
-                val priceLine = if (openToOffers) OPEN_TO_OFFERS_LABEL else gig.price?.let { priceLabel(it, gig.payType) }
+                val priceLine =
+                    if (openToOffers) {
+                        openToLabel(gig.priceStyle, gig.category)
+                    } else {
+                        gig.price?.let { priceLabel(it, gig.payType) }
+                    }
                 val hero =
                     ContentDetailHero(
                         title = gig.title,
@@ -3049,12 +3093,13 @@ class GigDetailViewModel
                         gig.description?.takeIf { it.isNotEmpty() }?.let {
                             add(ContentDetailModule.Description(id = "desc", title = "Description", icon = null, body = it))
                         }
+                        includedModule(gig)?.let { add(it) }
                         locationMapModule(gig)?.let { add(it) }
                         if (bids.isNotEmpty() && !suppressBidsModule) {
                             add(
                                 ContentDetailModule.Bids(
                                     id = "bids",
-                                    title = offerCount(gig.priceStyle, bidCount),
+                                    title = offerCount(gig.priceStyle, bidCount, gig.category),
                                     sub = if (awarded) "closed" else null,
                                     bids = bids.map { projectBid(it, if (awarded) gig.acceptedBy else null) },
                                 ),
@@ -3251,6 +3296,6 @@ private fun gigV1PriceCaption(
 ): String? =
     when {
         priceLine == null -> null
-        awarded && !gig.hasPostedPrice -> "winning ${offerWord(gig.priceStyle)}"
+        awarded && !gig.hasPostedPrice -> "winning ${offerWord(gig.priceStyle, category = gig.category)}"
         else -> GigPriceCopy.priceCaption(gig)
     }

@@ -16,6 +16,8 @@ import app.pantopus.android.data.api.models.gigs.GigPriceStyle
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.GeoApi
+import app.pantopus.android.data.deals.DealSwitches
+import app.pantopus.android.data.deals.DealsRepository
 import app.pantopus.android.data.files.FilesRepository
 import app.pantopus.android.data.gigs.GigsRepository
 import app.pantopus.android.ui.screens.compose.gig.GigComposeCategory
@@ -23,6 +25,9 @@ import app.pantopus.android.ui.screens.compose.gig.GigEngagementMode
 import app.pantopus.android.ui.screens.compose.gig.GigHoldCard
 import app.pantopus.android.ui.screens.compose.gig.GigTaskLength
 import app.pantopus.android.ui.screens.compose.gig.GigTypicalPrice
+import app.pantopus.android.ui.screens.compose.gig.Includes
+import app.pantopus.android.ui.screens.compose.gig.IncludesUi
+import app.pantopus.android.ui.screens.compose.gig.toPicks
 import app.pantopus.android.ui.screens.compose.gig.typicalPrice
 import app.pantopus.android.ui.screens.gigs.GigsCategory
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -131,6 +136,8 @@ data class PostGigV1Form(
     val length: GigTaskLength? = null,
     /** New task: the card a Need now task is held on. */
     val holdCard: GigHoldCard? = null,
+    /** What the job must include (`gig_scope`); null: not asked, or a task from before that keeps its own. */
+    val includes: Includes? = null,
     /** Edit only: how the task's price works, as the server says it. A task keeps the way it was posted. */
     val priceStyle: String? = null,
     val scheduledAt: LocalDateTime = LocalDateTime.now().plusDays(1),
@@ -208,6 +215,8 @@ sealed interface PostGigV1UiState {
         val addressSearchError: String? = null,
         /** New task: the typical range for its kind and length; null when there is none to show. */
         val typicalPrice: GigTypicalPrice? = null,
+        /** What a job of this kind can include; null while the switch is off. */
+        val includes: IncludesUi? = null,
     ) : PostGigV1UiState {
         /** P0.2 — true while any photo upload is still in flight. */
         val hasUploadsInFlight: Boolean = form.photos.any { it.status == PostGigV1PhotoStatus.Uploading }
@@ -234,6 +243,7 @@ class PostGigV1ViewModel
         private val filesRepo: FilesRepository,
         private val geoApi: GeoApi,
         savedStateHandle: SavedStateHandle,
+        private val deals: DealsRepository? = null,
     ) : ViewModel() {
         /**
          * A13.8 P4 — edit mode. Set via the `gigs/quick-post?editGigId=…`
@@ -308,6 +318,40 @@ class PostGigV1ViewModel
         fun updateCategory(category: GigsCategory) {
             updateForm { it.copy(category = category) }
             fetchTypicalPrice()
+            loadIncludes()
+        }
+
+        // MARK: - What the job includes (docs/product/deal-agent, section 3)
+
+        private var includesJob: Job? = null
+        private var choseIncludes = false
+
+        /** The kind's own list. A new task starts with what its words name; an edited one with what it asks for now. */
+        fun loadIncludes() {
+            val source = deals ?: return
+            val form = (_state.value as? PostGigV1UiState.Content)?.form ?: return
+            val category = form.categoryForBody()
+            if (!DealSwitches.isScopeOn || category == null) return
+            includesJob?.cancel()
+            updateContent { it.copy(includes = IncludesUi()) }
+            includesJob =
+                viewModelScope.launch {
+                    val reply = (source.requirements(category, "${form.title}. ${form.description}") as? NetworkResult.Success)?.data
+                    updateContent { content ->
+                        if (reply == null) return@updateContent content.copy(includes = IncludesUi(failed = true))
+                        val list = IncludesUi(reply.items, reply.max)
+                        val known = reply.items.map { it.key }.toSet()
+                        val now = content.form.includes
+                        // An edited task from before the list isn't given one unless its owner chooses it.
+                        val picks = if (choseIncludes || isEditMode) now?.filterKeys { it in known } else list.named
+                        content.copy(includes = list, form = content.form.copy(includes = picks))
+                    }
+                }
+        }
+
+        fun updateIncludes(picks: Includes) {
+            choseIncludes = true
+            updateForm { it.copy(includes = picks) }
         }
 
         // MARK: - The price step of a new task
@@ -341,6 +385,11 @@ class PostGigV1ViewModel
 
         fun updateTitle(title: String) {
             updateForm { it.copy(title = title) }
+        }
+
+        /** The words are written: rows they name are ticked, unless somebody has chosen themself. */
+        fun wordsWritten() {
+            if (!choseIncludes && !isEditMode) loadIncludes()
         }
 
         fun updateDescription(description: String) {
@@ -610,6 +659,7 @@ class PostGigV1ViewModel
                                 null
                             }
                         _state.value = PostGigV1UiState.Content(form = form.copy(place = loadedPlace))
+                        loadIncludes()
                     }
                     is NetworkResult.Failure ->
                         _state.value = PostGigV1UiState.FatalError(result.error.message)
@@ -633,6 +683,7 @@ class PostGigV1ViewModel
                 price = if (priceType == PostGigV1PriceType.Free) "" else formatPrice(gig.price),
                 priceType = priceType,
                 priceStyle = gig.priceStyle,
+                includes = gig.requirements?.associate { it.key to it.by },
                 scheduledAt = parseScheduledStart(gig.scheduledStart) ?: PostGigV1Form().scheduledAt,
                 location = gig.exactAddress ?: gig.pickupAddress ?: "",
                 photos =
@@ -774,6 +825,7 @@ class PostGigV1ViewModel
                 estimatedDuration =
                     if (forEdit) form.estimatedDuration.trim().toDoubleOrNull()?.takeIf { it > 0.0 } else form.length?.hours,
                 items = if (forEdit) items else items.ifEmpty { null },
+                requirements = form.includes.toPicks(),
                 location =
                     form.place?.takeUnless { forEdit && it == loadedPlace }?.let { place ->
                         CreateGigLocation(

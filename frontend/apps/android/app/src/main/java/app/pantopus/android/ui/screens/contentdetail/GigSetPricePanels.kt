@@ -36,6 +36,7 @@ import app.pantopus.android.data.api.models.gigs.GigBidDto
 import app.pantopus.android.data.api.models.gigs.GigPriceStyle
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.deals.bid.BidPurpose
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.screens.gigs.pickByLabel
@@ -228,7 +229,12 @@ private fun VerifiedHome() {
 
 /** What the helper said on a set price and how long the poster has to pick, with a way back. */
 @Composable
-internal fun GigMyOfferPanel(viewModel: GigDetailViewModel) {
+@Suppress("CyclomaticComplexMethod")
+internal fun GigMyOfferPanel(
+    viewModel: GigDetailViewModel,
+    /** The bid form with what the task asks for; null while `gig_scope` is off. */
+    deals: GigDealRoutes? = null,
+) {
     val offer by viewModel.viewerBid.collectAsStateWithLifecycle()
     val busy by viewModel.viewerBidActionInFlight.collectAsStateWithLifecycle()
     val gig = viewModel.gigSnapshot() ?: return
@@ -260,7 +266,10 @@ internal fun GigMyOfferPanel(viewModel: GigDetailViewModel) {
                         prominent = true,
                         enabled = !busy,
                         modifier = Modifier.fillMaxWidth().testTag("gigDetail.yourOffer.postedPrice"),
-                        onClick = viewModel::sayYesToPrice,
+                        // With things to answer, the form keeps the answers beside the new price.
+                        onClick = {
+                            if (deals != null && (gig.askedOfHelpers ?: 0) > 0) deals.onBid(BidPurpose.Yes) else viewModel.sayYesToPrice()
+                        },
                     )
                 }
                 BidActionButton(
