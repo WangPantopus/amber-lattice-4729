@@ -71,12 +71,13 @@ async function consider(row, now = Date.now()) {
   return null;
 }
 
-/** A receipt in the instruction's own history, and a notice to its owner: whom, how much, and what comes next. */
+/** A notice to the instruction's owner, whom, how much and what comes next, and then a receipt in its own history. */
 async function tell(row, listing, one) {
   const buyerName = await require('../talk/tell').firstOf(one.offer.buyer_id);
   const price = words.dollars(one.said.total_cents);
-  await standing.recordRun({ ...row, kind: 'deal_accepted' }, { ok: true, name: 'deal_accepted', summary: `Accepted ${buyerName}’s ${price} offer`, outcome: { listing_id: listing.id, offer_id: one.offer.id, about: listing.title, name: buyerName, price, from_cents: row.config.auto?.from_cents ?? null } });
   await standing.notify(row.user_id, { title: `I accepted ${buyerName}’s ${price} offer`, body: `${listing.title}, as you set it up. They still have to pay. Wait for confirmation before handoff.`, link: `pantopus://listings/${listing.id}/offers`, key: `deal:${row.id}:accepted:${one.offer.id}`, ruleId: row.id, kind: 'deal_accepted', expiresAt: Date.now() + dealStore.KEEP_MS });
+  // Last: without it both are told again (tellLeft), and each notice only counts once.
+  await standing.recordRun({ ...row, kind: 'deal_accepted' }, { ok: true, name: 'deal_accepted', summary: `Accepted ${buyerName}’s ${price} offer`, outcome: { listing_id: listing.id, offer_id: one.offer.id, about: listing.title, name: buyerName, price, from_cents: row.config.auto?.from_cents ?? null } });
 }
 
 /** The switch went off, or the item changed: the permission goes with it and has to be given anew, so that nothing that came meanwhile is taken. */
@@ -88,7 +89,7 @@ async function withdraw(row, { changed = null } = {}) {
 
 const withPermission = () => supabaseAdmin.from('AgentRule').select(dealStore.FIELDS).eq('kind', dealStore.KIND).eq('enabled', true).eq('config->>role', 'seller').not('config->>auto', 'is', null).gt('ends_at', new Date().toISOString());
 const PAGE = 100;
-const RUN_MS = 60 * 1000;
+const RUN_MS = 30 * 1000;
 // Where a run that ran out of time stopped: the next one goes on from there, so that no permission waits behind others for good.
 let from = null;
 /** Every 2 minutes, with the negotiations (services/deals/talk/run.js): every permission there is, page by page by id. */
@@ -132,8 +133,9 @@ async function tellLeft(now = Date.now()) {
           const { data: offer } = await supabaseAdmin.from('ListingOffer').select('*').eq('id', row.config.accepted_offer).maybeSingle();
           const listing = offer && await require('./listing').read(offer.listing_id);
           if (!listing) continue;
-          await tell(row, listing, { offer, said: offers.termsOf(offer) });
+          // The buyers first: the seller's receipt is what says that everybody was told.
           await require('../../marketplace/listingOfferService').tellAcceptedIfUntold(offer, listing.title);
+          await tell(row, listing, { offer, said: offers.termsOf(offer) });
         } catch (err) {
           logger.warn('deals.auto_yes_not_told', { ruleId: row.id, error: err.message });
         }

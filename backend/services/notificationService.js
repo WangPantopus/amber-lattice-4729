@@ -703,7 +703,7 @@ async function notifyTaskCompleted({ creatorUserId, homeId, taskId, completedAt,
 /**
  * Notify the gig owner that they received a bid.
  */
-async function notifyBidReceived({ gigOwnerId, bidderName, gigTitle, gigId, isFirstBid }) {
+async function notifyBidReceived({ gigOwnerId, bidderName, gigTitle, gigId, isFirstBid, idempotencyKey = null }) {
   const title = isFirstBid
     ? 'Your first response! 🎉'
     : `New bid on "${gigTitle}"`;
@@ -719,6 +719,7 @@ async function notifyBidReceived({ gigOwnerId, bidderName, gigTitle, gigId, isFi
     icon: isFirstBid ? '🎉' : '💰',
     link: `/gigs/${gigId}`,
     metadata: { gig_id: gigId, bidder_name: bidderName, is_first_bid: !!isFirstBid },
+    ...(idempotencyKey ? { idempotencyKey } : {}),
   });
 }
 
