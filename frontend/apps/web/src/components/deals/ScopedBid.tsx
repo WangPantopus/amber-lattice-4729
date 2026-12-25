@@ -22,7 +22,7 @@ import { bidProblem, draftOf, emptyBid, extrasOf, oneDay, outgoing, timesOf, typ
 import { dropDraft, readDraft, saveDraft } from './drafts';
 import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Lines, Note, centsOf, dollarsOf, numberWord } from './parts';
 import { ReviewBody, TripBody, useBidPreview } from './ReviewBid';
-import { dayText, endOf, fromField, rangeText, timeField, whenText } from './times';
+import { dayText, fromField, otherClock, rangeText, timeField, whenText } from './times';
 import { NOT_CONFIRMED, OFFLINE_NOT_SENT, codeOf, isRefusal, statusOf } from './words';
 
 const WAITING = ['pending', 'countered', 'pending_payment'];
@@ -55,12 +55,12 @@ function AnswerRow({ label, answer, onPress, testId }: { label: string; answer?:
   );
 }
 
-function AnswerBody({ id, row, noun, answer, total, extras, onExtras, onSave, onClear }: {
-  id: string; row: deals.RequirementRow; noun?: string; answer?: deals.ScopeAnswer; total: string | null; extras: { label: string; value: string }[]; onExtras: () => void; onSave: (answer: deals.ScopeAnswer) => void; onClear: () => void;
+function AnswerBody({ id, row, excluded, answer, total, extras, onExtras, onSave, onClear }: {
+  id: string; row: deals.RequirementRow; /** What the poster reads then, in the server's words. */ excluded?: string; answer?: deals.ScopeAnswer; total: string | null; extras: { label: string; value: string }[]; onExtras: () => void; onSave: (answer: deals.ScopeAnswer) => void; onClear: () => void;
 }) {
   const [now, setNow] = useState<deals.ScopeAnswer | undefined>(answer);
   const lines: Record<deals.ScopeAnswer, string> = {
-    included: `It’s part of your ${total ?? 'total'}.`, excluded: noun ? `The poster sees “No ${noun}”.` : 'The poster sees that it’s not included.', unsure: 'The poster sees that you haven’t said yet.',
+    included: `It’s part of your ${total ?? 'total'}.`, excluded: excluded ?? 'The poster sees that it’s not included.', unsure: 'The poster sees that you haven’t said yet.',
   };
   return (
     <div className="space-y-3" data-testid="answer">
@@ -152,16 +152,17 @@ function BidForm({ gig, bid, suggesting, onCancel, onSent, onTaskChanged, user }
   const change = (part: Partial<BidDraft>) => { setProblem(null); setDraft((now) => ({ ...now, ...part })); };
   // The hours: the end follows the start by the task's own length, until it is changed.
   const setFrom = (from: string) => {
-    const at = draft.day && from ? fromField(`${draft.day}T${from}`) : null;
-    change({ from, ...(at && gig.hours && !draft.to ? { to: timeField(new Date(at.getTime() + gig.hours * 3600000)) } : {}) });
+    const at = draft.day && from ? fromField(`${draft.day}T${from}`, gig.zone) : null;
+    change({ from, ...(at && gig.hours && !draft.to ? { to: timeField(new Date(at.getTime() + gig.hours * 3600000), gig.zone) } : {}) });
   };
   const oneDayOnly = oneDay(gig);
-  const times = timesOf(draft);
+  const times = timesOf(gig, draft);
   const outside = !!times && ((!!gig.opens && times.from < new Date(gig.opens)) || (!!gig.closes && times.to > new Date(gig.closes)));
-  const theirTime = whenText(gig.opens ? new Date(gig.opens) : null, gig.closes ? new Date(gig.closes) : null);
+  const theirTime = whenText(gig.opens ? new Date(gig.opens) : null, gig.closes ? new Date(gig.closes) : null, gig.zone);
+  const clock = otherClock(gig.zone, times?.from ?? new Date(gig.opens ?? Date.now()));
   const extras = extrasOf(draft);
   const extraLine = (extra: deals.JobExtra) => { const has = extras.find((item) => item.key === extra.key); return { label: extra.label, value: has ? `${has.quantity > 1 ? `${has.quantity} × ` : ''}${dollarsOf(has.amount_cents)}` : 'None' }; };
-  const day = times ? dayText(times.from) : gig.opens ? dayText(new Date(gig.opens)) : null;
+  const day = times ? dayText(times.from, gig.zone) : gig.opens ? dayText(new Date(gig.opens), gig.zone) : null;
 
   const reviewing = sheet?.kind === 'review' || sheet?.kind === 'trip';
   const terms = reviewing ? outgoing(gig, draft) : null;
@@ -219,6 +220,7 @@ function BidForm({ gig, bid, suggesting, onCancel, onSent, onTaskChanged, user }
             </span>
           </div>
           {theirTime ? <p className={`pt-1 text-[14px] leading-5 ${outside ? 'font-semibold text-app-warning' : 'text-app-text-secondary'}`}>{outside ? 'That’s outside the time the poster chose: ' : 'The poster chose '}{theirTime}.</p> : null}
+          {clock ? <p className="pt-1 text-[14px] leading-5 text-app-text-secondary" data-testid="bid.clock">Times are at the task: {clock}.</p> : null}
         </div>
         {fixed ? <Lines rows={[{ label: 'Total bid', value: money(gig.price) }]} /> : (
           <FieldRow label="Total bid">
@@ -250,7 +252,7 @@ function BidForm({ gig, bid, suggesting, onCancel, onSent, onTaskChanged, user }
       <DecisionSheet onClose={() => { if (!sending) setSheet(null); }} opened={!sheet || (sheet.kind === 'answer' && !row) ? null : {
         kind: 'other', name: sheet.kind === 'answer' ? `answer:${sheet.key}` : sheet.kind, body: (id) => (
           sheet.kind === 'answer' && row ? (
-            <AnswerBody id={id} row={row} noun={list?.items.find((item) => item.key === row.key)?.noun} answer={draft.answers[row.key]} total={total ? dollarsOf(total) : null} extras={(list?.extras ?? []).slice(0, 1).map(extraLine)} onExtras={() => setSheet({ kind: 'extras' })}
+            <AnswerBody id={id} row={row} excluded={list?.items.find((item) => item.key === row.key)?.excluded_line} answer={draft.answers[row.key]} total={total ? dollarsOf(total) : null} extras={(list?.extras ?? []).slice(0, 1).map(extraLine)} onExtras={() => setSheet({ kind: 'extras' })}
               onSave={(answer) => { change({ answers: { ...draft.answers, [row.key]: answer } }); setSheet(null); }}
               onClear={() => { const { [row.key]: _gone, ...rest } = draft.answers; change({ answers: rest }); setSheet(null); }} />
           ) : sheet.kind === 'extras' ? <ExtrasBody id={id} list={list?.extras ?? []} value={draft.extras} total={total} onSave={(next) => { change({ extras: next }); setSheet(null); }} onBack={() => setSheet(null)} />
@@ -268,7 +270,7 @@ function Sent({ gig, bid }: { gig: BidGig; bid: deals.ScopedBid }) {
   const rows = gig.requirements.filter((row) => row.by !== 'poster');
   return (
     <>
-      {bid.starts_at && bid.ends_at ? <p className="text-[15px] text-app-text-secondary">{dayText(new Date(bid.starts_at))} · {rangeText(new Date(bid.starts_at), new Date(bid.ends_at))}</p> : null}
+      {bid.starts_at && bid.ends_at ? <p className="text-[15px] text-app-text-secondary">{dayText(new Date(bid.starts_at), gig.zone)} · {rangeText(new Date(bid.starts_at), new Date(bid.ends_at), gig.zone)}{otherClock(gig.zone, new Date(bid.starts_at)) ? `, ${otherClock(gig.zone, new Date(bid.starts_at))}` : ''}</p> : null}
       {rows.length ? <Lines rows={rows.map((row) => ({ label: row.label, value: ANSWER_WORDS[answers[row.key] ?? 'unsure'] }))} testId="bid.sentRows" /> : null}
     </>
   );

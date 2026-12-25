@@ -13,16 +13,18 @@ export interface BidGig {
   scopeVersion: number;
   opens: string | null; closes: string | null;
   hours: number | null;
+  /** The clock at the task ("America/Los_Angeles"): every time in a bid is meant there. */
+  zone: string | null;
 }
 export const bidGigOf = (gig: Record<string, unknown>): BidGig => ({
   id: String(gig.id), title: String(gig.title ?? ''), status: String(gig.status ?? ''), category: (gig.category as string) ?? null, price: Number(gig.price) || 0, style: String(gig.price_style ?? 'open_bids'),
   requirements: (Array.isArray(gig.requirements) ? gig.requirements : []) as deals.RequirementRow[], scopeVersion: Number(gig.scope_version) || 1,
-  opens: (gig.time_window_start ?? gig.scheduled_start ?? null) as string | null, closes: (gig.time_window_end ?? null) as string | null, hours: Number(gig.estimated_duration) || null,
+  opens: (gig.time_window_start ?? gig.scheduled_start ?? null) as string | null, closes: (gig.time_window_end ?? null) as string | null, hours: Number(gig.estimated_duration) || null, zone: (gig.time_zone as string) || null,
 });
 
 export interface BidDraft {
   amount: string;
-  /** "2027-01-09", "10:00", "11:00", in this device's time. */
+  /** "2027-01-09", "10:00", "11:00", on the clock at the task. */
   day: string; from: string; to: string;
   answers: Record<string, deals.ScopeAnswer>;
   extras: Record<string, { quantity: string; amount: string }>;
@@ -31,9 +33,9 @@ export interface BidDraft {
   trip: deals.Trip | null;
 }
 /** The task happens on one day: only the hours are asked. */
-export const oneDay = (gig: BidGig): boolean => !!gig.opens && (!gig.closes || toField(gig.opens).slice(0, 10) === toField(new Date(Date.parse(gig.closes) - 1)).slice(0, 10));
+export const oneDay = (gig: BidGig): boolean => !!gig.opens && (!gig.closes || toField(gig.opens, gig.zone).slice(0, 10) === toField(new Date(Date.parse(gig.closes) - 1), gig.zone).slice(0, 10));
 export const emptyBid = (gig: BidGig): BidDraft => ({
-  amount: gig.style === 'set_price' ? String(gig.price) : '', day: gig.opens ? toField(gig.opens).slice(0, 10) : '', from: '', to: '', answers: {}, extras: {}, note: '', trip: null,
+  amount: gig.style === 'set_price' ? String(gig.price) : '', day: gig.opens ? toField(gig.opens, gig.zone).slice(0, 10) : '', from: '', to: '', answers: {}, extras: {}, note: '', trip: null,
 });
 /** An earlier bid, to change: what the task still asks for keeps its answer. */
 export function draftOf(gig: BidGig, bid: deals.ScopedBid): BidDraft {
@@ -41,15 +43,15 @@ export function draftOf(gig: BidGig, bid: deals.ScopedBid): BidDraft {
   const asked = new Set(gig.requirements.filter((row) => row.by !== 'poster').map((row) => row.key));
   return {
     ...base, amount: String(Number(bid.bid_amount)), note: bid.message ?? '',
-    ...(bid.starts_at ? { day: toField(bid.starts_at).slice(0, 10), from: timeField(bid.starts_at), to: timeField(bid.ends_at) } : {}),
+    ...(bid.starts_at ? { day: toField(bid.starts_at, gig.zone).slice(0, 10), from: timeField(bid.starts_at, gig.zone), to: timeField(bid.ends_at, gig.zone) } : {}),
     answers: Object.fromEntries((bid.scope?.answers ?? []).filter((item) => asked.has(item.key)).map((item) => [item.key, item.answer])),
     extras: Object.fromEntries((bid.scope?.extras ?? []).map((item) => [item.key, { quantity: String(item.quantity), amount: String(item.amount_cents / 100) }])),
   };
 }
 
-export function timesOf(draft: BidDraft): { from: Date; to: Date } | null {
-  const from = draft.day && draft.from ? fromField(`${draft.day}T${draft.from}`) : null;
-  const to = endOf(from, draft.to);
+export function timesOf(gig: BidGig, draft: BidDraft): { from: Date; to: Date } | null {
+  const from = draft.day && draft.from ? fromField(`${draft.day}T${draft.from}`, gig.zone) : null;
+  const to = endOf(from, draft.to, gig.zone);
   return from && to ? { from, to } : null;
 }
 export const extrasOf = (draft: BidDraft): deals.BidExtra[] => Object.entries(draft.extras).flatMap(([key, item]) => {
@@ -60,7 +62,7 @@ export const extrasOf = (draft: BidDraft): deals.BidExtra[] => Object.entries(dr
 
 /** What goes to the server: the full total, extras included, and an answer for each thing asked (none counts as unsure). */
 export function outgoing(gig: BidGig, draft: BidDraft): deals.BidTerms {
-  const times = timesOf(draft);
+  const times = timesOf(gig, draft);
   return {
     bid_amount: (centsOf(draft.amount) ?? 0) / 100, ...(times ? { starts_at: times.from.toISOString(), ends_at: times.to.toISOString() } : {}),
     scope: { version: gig.scopeVersion, answers: gig.requirements.filter((row) => row.by !== 'poster').map((row) => ({ key: row.key, answer: draft.answers[row.key] ?? 'unsure' })), extras: extrasOf(draft) },
@@ -73,7 +75,7 @@ export function bidProblem(gig: BidGig, draft: BidDraft, suggesting: boolean): s
   if (!cents) return 'Name your total first.';
   if (suggesting && cents <= Math.round(gig.price * 100)) return `Enter more than $${gig.price}.`;
   if (suggesting && draft.note.trim().length < 5) return 'Say why, in a few words.';
-  if ((draft.from || draft.to) && !timesOf(draft)) return 'Choose when you start and when you finish.';
+  if ((draft.from || draft.to) && !timesOf(gig, draft)) return 'Choose when you start and when you finish.';
   if (extrasOf(draft).reduce((sum, item) => sum + item.amount_cents, 0) >= cents && extrasOf(draft).length) return 'The extras are part of your total, so they have to be less than it.';
   return null;
 }

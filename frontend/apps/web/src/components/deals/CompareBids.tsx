@@ -82,8 +82,6 @@ function BidDetail({ gigId, bid, onAsk }: { gigId: string; bid: deals.ComparedBi
   const offline = !useOnlineStatus().isOnline;
   const [busy, setBusy] = useState(false);
   const profile = profileOf(bid);
-  // A change they asked for waits: it can be taken back here. The page itself doesn't say which reason it is.
-  const own = useQuery({ queryKey: [...COMPARE_KEY, gigId, 'own', bid.id, bid.updated_at], queryFn: async () => (await gigs.getGigBids(gigId)).bids.find((one) => one.id === bid.id)?.status ?? null, enabled: !bid.review.enabled });
   const takeBack = async () => {
     if (busy || !(await askFirst({ title: 'Take your change back?', description: `${bid.person.name}’s bid stands again as they sent it.`, confirmLabel: 'Take it back', cancelLabel: 'Leave it' }))) return;
     setBusy(true);
@@ -127,7 +125,7 @@ function BidDetail({ gigId, bid, onAsk }: { gigId: string; bid: deals.ComparedBi
           {bid.counter ? <button type="button" onClick={onAsk} className={TEXT_BUTTON} data-testid="compare.ask">{bid.counter.label}</button> : null}
         </div>
         {bid.review.why ? <p id="compare-why" role="status" className="text-[15px] font-semibold leading-6 text-app-warning" data-testid="compare.why">{bid.review.why}</p> : null}
-        {own.data === 'countered' ? <button type="button" onClick={() => { void takeBack(); }} disabled={busy || offline} className={QUIET_BUTTON} data-testid="compare.takeBack">{busy ? 'Saving…' : 'Take it back'}</button> : null}
+        {bid.take_back ? <button type="button" onClick={() => { void takeBack(); }} disabled={busy || offline} className={QUIET_BUTTON} data-testid="compare.takeBack">{busy ? 'Saving…' : bid.take_back.label}</button> : null}
         {offline ? <Note>{OFFLINE_NOT_SENT}</Note> : null}
       </div>
     </article>

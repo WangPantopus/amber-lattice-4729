@@ -39,6 +39,7 @@ import JobRows from '@/components/deals/JobRows';
 import PosterCard from '@/components/deals/PosterCard';
 import ScopedBid from '@/components/deals/ScopedBid';
 import { bidGigOf } from '@/components/deals/bid';
+import { bidsPath } from '@/components/deals/paths';
 
 // V2 components (extracted from inline)
 import OffersPanelV2Comp from '@/components/gig-detail-v2/OffersPanelV2';
@@ -738,7 +739,7 @@ function GigDetailV2Content() {
             isMyGig={isMyGig}
             asBusiness={asBusiness}
             iAmWorker={iAmWorker}
-            onAction={handleStatusChange}
+            onAction={(action) => { if (scope && action === 'compare_bids') router.push(bidsPath(gigId!)); else handleStatusChange(); }}
           />
 
           {/* Instant accept for non-owner helpers */}

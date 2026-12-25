@@ -78,6 +78,7 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
           <ul className="space-y-2.5">{fits.map((match) => <Match key={match.gig_id} match={match} />)}</ul>
         </section>
       ) : null}
+      {fits.length && deal.matches_note ? <Note testId="deal.matchesNote">{deal.matches_note}</Note> : null}
       {deal.none ? <InfoCard title={deal.none.title} line={<>{deal.none.line} You get at most one notification a day, and only when something new fits.</>} testId="deal.none" /> : null}
       {ask.length ? (
         <section aria-label="Ask first" className="space-y-2.5">
@@ -96,7 +97,7 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
           <Note>I never widen the distance or lower your minimum by myself.</Note>
         </>
       ) : <Lines rows={deal.rows} testId="deal.terms" />}
-      <Note testId="deal.promise">{deal.promise}</Note>
+      {fits.length && deal.matches_note && !wide ? null : <Note testId="deal.promise">{deal.promise}</Note>}
       <div className="flex flex-wrap gap-2.5">
         <DealControls controls={deal.controls} dealId={deal.id} revision={deal.revision} about={deal.title} helper={helper} skipOpen={helper} busy={busy} onGone={onGone} />
         {remove ? <button type="button" onClick={() => { void forget(); }} disabled={busy} className={`flex-1 basis-40 ${DANGER_BUTTON}`} data-testid="deal.delete">{remove.label}</button> : null}

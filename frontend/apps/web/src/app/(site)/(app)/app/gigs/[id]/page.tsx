@@ -39,6 +39,7 @@ import JobRows from '@/components/deals/JobRows';
 import PosterCard from '@/components/deals/PosterCard';
 import ScopedBid from '@/components/deals/ScopedBid';
 import { bidGigOf } from '@/components/deals/bid';
+import { bidsPath } from '@/components/deals/paths';
 import PaymentSection from '@/components/gig-detail/PaymentSection';
 import { launchFeatures } from '@/lib/featureFlags';
 import { formatTimeAgo as timeAgo } from '@pantopus/ui-utils';
@@ -519,6 +520,7 @@ export default function GigDetailsPage() {
                     case 'confirm_complete': completionRef.current?.confirmCompletion(); break;
                     case 'cancel': completionRef.current?.openCancelModal(); break;
                     case 'message': handleOpenGigChat(); break;
+                    case 'compare_bids': if (scope) router.push(bidsPath(gigId)); break;
                     case 'leave_review': router.push(`/app/gigs/${gigId}/review`); break;
                   }
                 }}

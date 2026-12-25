@@ -28,6 +28,8 @@ export interface JobItem {
   core?: boolean;
   /** Inside a sentence: "No haul-away". */
   noun?: string;
+  /** What the poster reads when it is left out: "The poster sees “No haul-away”." */
+  excluded_line?: string;
   /** "supply" (someone brings it), "work" or "fee". */
   kind: string;
   /** For a supply: the row when the poster has it. */
@@ -38,9 +40,9 @@ export interface JobItem {
 export interface JobExtra { key: string; label: string; unit: string | null; max_quantity: number }
 export interface JobList { category: string; max: number; items: JobItem[]; extras: JobExtra[] }
 
-/** What a job of this kind can include. `items` can be empty: the step is left out. */
+/** What a job of this kind can include. `items` can be empty: the step is left out. The task's words are sent in a body, never in an address. */
 export async function getJobList(category: string, text = ''): Promise<JobList> {
-  return get<JobList>('/api/gigs/requirements', { category, ...(text.trim() ? { text: text.trim().slice(0, 1500) } : {}) }, QUIET);
+  return text.trim() ? post<JobList>('/api/gigs/requirements', { category, text: text.trim().slice(0, 5000) }, QUIET) : get<JobList>('/api/gigs/requirements', { category }, QUIET);
 }
 
 /** What goes out with a task. */
@@ -120,6 +122,9 @@ export interface ComparedBid {
   message: string | null;
   review: { label: string; enabled: boolean; why: string | null };
   counter: { label: string } | null;
+  status?: string;
+  /** While a change they asked for waits: the way to take it back. */
+  take_back?: { label: string } | null;
 }
 export interface Compare {
   gig_id: string;
@@ -251,6 +256,8 @@ export interface Deal {
   promise: string;
   matches: DealMatch[];
   matches_line: string | null;
+  /** Under the list, while the search runs. */
+  matches_note?: string | null;
   none: { title: string; line: string; actions: string[]; code?: string | null } | null;
   terms: Known<HelperTerms> & Known<PosterTerms> & { role: string };
   summary: { label: string; value: string }[];

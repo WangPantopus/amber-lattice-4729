@@ -17,7 +17,7 @@ import { webPathForAppLink } from '@/lib/appLinks';
 import { launchFeatures } from '@/lib/featureFlags';
 import { sayNotToday, saidNotToday } from '@/lib/findingThings';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
-import { TABLES_PATH, dealAgentOn, gigScopeOn, useFindingThings } from '@/lib/takenCareOf';
+import { TABLES_PATH, useDealAgent, useFindingThings, useGigScope } from '@/lib/takenCareOf';
 import { planChangePath } from '@/components/planMessages/planChange';
 import { tellAbout, type Tell } from '@/components/planMessages/TellGroup';
 import { ELSEWHERE, remember } from '@/components/tableRequests/elsewhere';
@@ -38,8 +38,6 @@ const COULD_NOT_CHECK = {
 /** What this website opens (contract 3.4). It has no page for one of the assistant's suggestions. */
 const OPENS = ['plan', 'plan_requests', 'task', 'home_members', 'notifications', 'connections', 'post', 'dispatch', 'business_dispatch',
   'business_orders', 'order', 'invoice', 'activity', 'week', 'plan_tell', 'table', 'business_tables', 'away', 'chat', ...(launchFeatures.mailbox ? ['mailbox'] : [])];
-/** With the deal agent's switches on: Compare bids, a task, and a deal's own page. */
-const opens = () => [...OPENS, ...(gigScopeOn() ? ['bids', 'gig'] : []), ...(dealAgentOn() ? ['deal'] : [])];
 
 const SAME_LOOK: Record<string, string> = {
   task: 'task_assigned', bill: 'commerce_bill', money_request: 'commerce_bill', order_ready: 'commerce_order', appointment: 'commerce_booking',
@@ -108,9 +106,13 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
   const client = useQueryClient();
   /** The first item on the screen, for the line under it when a new answer would lead with another. */
   const firstShown = useRef<string | null>(null);
+  // With the deal agent's switches on also Compare bids, a task, and a deal's own page.
+  const scope = useGigScope(enabled).on;
+  const dealsOn = useDealAgent(enabled).on;
+  const alsoOpens = [...(scope ? ['bids', 'gig'] : []), ...(dealsOn ? ['deal'] : [])];
   const query = useQuery({
-    queryKey: [...NEEDS_YOU_KEY, homeId],
-    queryFn: () => ai.getNeedsYouToday(homeId, homeId ? [...opens(), 'pickup_days'] : opens(), firstShown.current),
+    queryKey: [...NEEDS_YOU_KEY, homeId, ...alsoOpens],
+    queryFn: () => ai.getNeedsYouToday(homeId, [...OPENS, ...alsoOpens, ...(homeId ? ['pickup_days'] : [])], firstShown.current),
     enabled,
     staleTime: 0,
     refetchOnWindowFocus: true,
