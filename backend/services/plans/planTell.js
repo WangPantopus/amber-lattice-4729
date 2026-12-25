@@ -269,18 +269,20 @@ async function watched(userId, now = Date.now()) {
 }
 
 /**
- * What the page says of one of them: { title, line, says, weather, tell, sentence, at }. `now`: the person's clock. `says`: what the
+ * What the page says of one of them: { title, line, says, weather, tell, untold, sentence, at }. `now`: the person's clock. `says`: what the
  * forecast says now and whether they told the group of it, in sentences, or null while it says nothing. `line`: the shorter one of it,
- * for the row.
+ * for the row. `untold`: nobody was told of this forecast, as far as we looked; not said when it couldn't be read, nor once it looks dry
+ * (they may have been told while it didn't).
  */
 async function watchedWords(plan, now, { read = true } = {}) {
   const { state, line: forecast, strength, weather: look } = read ? await forecastFor(plan, now.toMillis()) : { state: null, line: null, weather: null };
   // Unread, the row says nothing of it and keeps its button; the same message still can't go out twice.
-  const told = strength ? await toldOf(plan, atLeast(strength)).then(({ at }) => at, (err) => { logger.warn('plan_tell.told_unread', { planId: plan.post_id, error: err.message }); return null; }) : null;
+  let unread = false;
+  const told = strength ? await toldOf(plan, atLeast(strength)).then(({ at }) => at, (err) => { logger.warn('plan_tell.told_unread', { planId: plan.post_id, error: err.message }); unread = true; return null; }) : null;
   const line = told ? toldLine(told, now) : forecast;
   const says = ['dry', 'likely'].includes(state) ? `${forecast}.${told ? ` ${line}.` : ''}` : null;
   return {
-    title: nameOf(plan), line, says, weather: look, at: plan.post.event_date, tell: state === 'likely' && !told,
+    title: nameOf(plan), line, says, weather: look, at: plan.post.event_date, tell: state === 'likely' && !told, untold: !told && !unread && state !== 'dry',
     sentence: `${says ? `${says} ` : ''}Pantopus watches the forecast during the last two days before your plan. If rain, wind or heat looks likely, it suggests what you could do.`,
   };
 }

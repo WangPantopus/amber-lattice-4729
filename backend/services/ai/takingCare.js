@@ -335,7 +335,8 @@ function forecastRow({ plan, words }, { now, state }) {
   const at = inZone(plan.post.event_date, now.zoneName);
   return row({
     id: `plan_weather:${plan.post_id}`, kind: 'plan_weather', title: words.title, at: words.at, line: words.line, sentence: words.sentence, next: `The plan starts ${dayAndTime(at, now)}`,
-    note: 'Only you see these suggestions. Nobody else is told anything.', weather: words.weather,
+    // Right under "You told them at 2:06 AM" the second sentence wouldn't be so.
+    note: `Only you see these suggestions.${words.untold ? ' Nobody else is told anything.' : ''}`, weather: words.weather,
     controls: [control('open', 'Open the plan', { link: linkFor('plan', plan.post_id) }), ...(words.tell && state === 'on' ? [tellControl(plan.post_id)] : [])],
   }, { state });
 }
