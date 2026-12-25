@@ -70,7 +70,7 @@ extension View {
 
 /// The item of a form that is about its screen's own Home and nothing else. Pages open by an item: one that opens by a
 /// flag can hang a busy device for seconds.
-struct HomeFormOpening: Identifiable, Sendable {
+struct HomeFormOpening: Identifiable {
     let id = UUID()
 }
 
