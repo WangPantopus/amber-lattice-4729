@@ -15,7 +15,7 @@ struct GroupPage: ViewModifier {
 
     func body(content: Content) -> some View {
         content.panelBesideOrSheet(isPresented: $viewModel.isShowingGroup, idealWidth: 360) { inPanel in
-            if let room = viewModel.group, let rights = room.group, let details = viewModel.groupDetails {
+            if let room = viewModel.group, let rights = room.group, rights.role != nil, let details = viewModel.groupDetails {
                 GroupDetailsView(
                     viewModel: details,
                     room: room,
@@ -33,6 +33,13 @@ struct GroupPage: ViewModifier {
                 )
                 .modifier(GroupPageSizing(inPanel: inPanel))
             }
+        }
+        // Someone removed while it is open is not told who is in the group now.
+        .onChange(of: viewModel.group?.group?.role == nil) { _, isOut in
+            if isOut { viewModel.isShowingGroup = false }
+        }
+        .onChange(of: viewModel.isShowingGroup) { _, isShown in
+            if !isShown { viewModel.groupDetails?.closed() }
         }
     }
 }

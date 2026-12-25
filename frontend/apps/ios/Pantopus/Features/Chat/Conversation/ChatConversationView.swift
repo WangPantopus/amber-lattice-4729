@@ -731,9 +731,11 @@ public struct ChatConversationView: View {
         if viewModel.isShowingDetails, !viewModel.isBlocking {
             return ChatEscape(title: "Close") { viewModel.isShowingDetails = false }
         }
-        // The group's page as a sheet closes itself; beside the chat, Esc closes it from here unless something is typed in it.
-        if viewModel.isShowingGroup, viewModel.groupDetails?.holdsWork != true {
-            return ChatEscape(title: "Close") { viewModel.isShowingGroup = false }
+        // The group's page as a sheet hears Esc itself; beside the chat it hears it from here.
+        if viewModel.isShowingGroup, let details = viewModel.groupDetails {
+            return ChatEscape(title: "Close", whileTyping: details.typedName != nil) {
+                if !details.stepsBack() { viewModel.isShowingGroup = false }
+            }
         }
         if viewModel.aiTopic != nil { return ChatEscape(title: "Close", perform: onBack) }
         return nil

@@ -191,7 +191,10 @@ struct NewGroupRow: View {
 struct GroupTopBar: View {
     let title: String
     let action: String
+    /// It took the place of another page, so VoiceOver goes to its title.
+    var takesFocus = false
     let onAction: @MainActor () -> Void
+    @AccessibilityFocusState private var isTitleFocused: Bool
 
     var body: some View {
         ZStack {
@@ -199,6 +202,8 @@ struct GroupTopBar: View {
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityFocused($isTitleFocused)
+                .onAppear { isTitleFocused = takesFocus }
             HStack {
                 Button(action: onAction) {
                     Text(action)

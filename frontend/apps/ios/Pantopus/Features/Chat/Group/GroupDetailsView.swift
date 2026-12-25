@@ -6,166 +6,7 @@
 //  this person may do about either, as the server's `room.group` says.
 //
 
-import Observation
 import SwiftUI
-
-/// Someone in the group, as its page lists them.
-struct GroupMember: Identifiable, Hashable {
-    let id: String
-    let name: String
-    let handle: String?
-    let avatarURL: String?
-    let isOwner: Bool
-}
-
-extension ChatRoomDetailResponse.Room {
-    /// Who is in the group now: you first, then the owner, then everyone by name.
-    func members(currentUserId: String) -> [GroupMember] {
-        (participants ?? []).compactMap { person -> GroupMember? in
-            guard person.isActive != false, let id = person.userId else { return nil }
-            let name = person.user?.displayName.flatMap { $0.isEmpty ? nil : $0 } ?? "Pantopus member"
-            return GroupMember(
-                id: id,
-                name: name,
-                handle: GroupWords.handle(person.user?.handle),
-                avatarURL: person.user?.avatarUrl,
-                isOwner: person.role == "owner"
-            )
-        }
-        .sorted { one, other in
-            if (one.id == currentUserId) != (other.id == currentUserId) { return one.id == currentUserId }
-            if one.isOwner != other.isOwner { return one.isOwner }
-            return one.name.localizedCaseInsensitiveCompare(other.name) == .orderedAscending
-        }
-    }
-
-    /// The line under a group's name in its conversation: how many are in it, or why that is over.
-    var groupLine: String {
-        if isActive == false { return "Closed" }
-        guard let group, group.role != nil else { return "You're no longer in it" }
-        return GroupWords.people(group.memberCount)
-    }
-}
-
-@Observable
-@MainActor
-final class GroupDetailsViewModel {
-    let roomId: String
-    /// What is being done now, in words ("Removing Priya…"); nil while nothing is.
-    private(set) var doing: String?
-    private(set) var problem: String?
-    /// The name being typed; nil while it isn't.
-    var typedName: String?
-    var search = ""
-
-    /// Adding people: who can be added, and who is chosen.
-    var isAdding = false
-    private(set) var people: GroupPeople = .loading
-    var chosen: [GroupPersonDTO] = []
-    var peopleSearch = ""
-
-    @ObservationIgnored private let api: APIClient
-    /// Reads the group again: its page changed it.
-    @ObservationIgnored private let onChanged: @MainActor () async -> Void
-
-    init(roomId: String, api: APIClient = .shared, onChanged: @escaping @MainActor () async -> Void) {
-        self.roomId = roomId
-        self.api = api
-        self.onChanged = onChanged
-    }
-
-    var isBusy: Bool {
-        doing != nil
-    }
-
-    /// A name typed or people chosen, which closing the page would lose.
-    var holdsWork: Bool {
-        typedName != nil || (isAdding && !chosen.isEmpty)
-    }
-
-    func openAdding() async {
-        chosen = []
-        peopleSearch = ""
-        problem = nil
-        people = .loading
-        isAdding = true
-        people = await GroupPeople.read(api, roomId: roomId)
-    }
-
-    func closeAdding() {
-        isAdding = false
-        problem = nil
-    }
-
-    func saveName(current: String) async {
-        let name = (typedName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, name != current else {
-            typedName = nil
-            return
-        }
-        let rename = GroupChatEndpoints.rename(roomId: roomId, name: String(name.prefix(NewGroupViewModel.nameLimit)))
-        if await change(rename, doing: "Saving…", failed: "The name wasn't saved.") {
-            typedName = nil
-            say("The group is now called \(name)")
-        }
-    }
-
-    func add() async {
-        let added = chosen
-        guard !added.isEmpty else { return }
-        let add = GroupChatEndpoints.add(roomId: roomId, memberIds: added.map(\.id))
-        if await change(add, doing: "Adding…", failed: "Nobody was added.") {
-            isAdding = false
-            say("\(GroupWords.named(added)) added")
-        }
-    }
-
-    func remove(_ member: GroupMember) async {
-        let remove = GroupChatEndpoints.remove(roomId: roomId, userId: member.id)
-        if await change(remove, doing: "Removing \(member.name)…", failed: "\(member.name) wasn't removed.") {
-            say("\(member.name) was removed")
-        }
-    }
-
-    func leave(userId: String) async -> Bool {
-        let leave = GroupChatEndpoints.remove(roomId: roomId, userId: userId)
-        return await change(leave, doing: "Leaving…", failed: "Leaving didn't work.", readsAgain: false)
-    }
-
-    func close() async {
-        let close = GroupChatEndpoints.close(roomId: roomId)
-        if await change(close, doing: "Closing the group…", failed: "The group wasn't closed.") {
-            say("The group is closed")
-        }
-    }
-
-    func startRenaming(_ name: String) {
-        problem = nil
-        typedName = name
-    }
-
-    /// Makes a change; `doing` stands under the group's name meanwhile, and `failed` begins what is said if it fails.
-    private func change(_ endpoint: Endpoint, doing words: String, failed: String, readsAgain: Bool = true) async -> Bool {
-        guard !isBusy else { return false }
-        doing = words
-        problem = nil
-        defer { doing = nil }
-        do {
-            _ = try await api.request(endpoint, as: EmptyResponse.self)
-        } catch {
-            problem = "\(failed) \(GroupWords.problem(error))"
-            say(problem ?? "")
-            return false
-        }
-        if readsAgain { await onChanged() }
-        return true
-    }
-
-    /// The button that did it is often gone, so VoiceOver hears what happened.
-    private func say(_ words: String) {
-        AccessibilityNotification.Announcement(words).post()
-    }
-}
 
 struct GroupDetailsView: View {
     @Bindable var viewModel: GroupDetailsViewModel
@@ -227,7 +68,7 @@ struct GroupDetailsView: View {
             Text(explanation(asked))
         }
         .keepsTypedWords(viewModel.holdsWork, isBusy: viewModel.isBusy)
-        .closesOnEscape(enabled: !isInPanel && !viewModel.holdsWork && !viewModel.isBusy, perform: onClose)
+        .closesOnEscape(enabled: !isInPanel) { if !viewModel.stepsBack() { onClose() } }
         .accessibilityIdentifier("groupDetails")
     }
 
@@ -235,7 +76,7 @@ struct GroupDetailsView: View {
 
     private var adding: some View {
         VStack(spacing: Spacing.s0) {
-            GroupTopBar(title: "Add people", action: "Back") { viewModel.closeAdding() }
+            GroupTopBar(title: "Add people", action: "Back", takesFocus: true) { viewModel.closeAdding() }
             GroupPeoplePicker(
                 people: viewModel.people,
                 chosen: $viewModel.chosen,
@@ -302,17 +143,15 @@ struct GroupDetailsView: View {
                 .submitLabel(.done)
                 .onSubmit { Task { await viewModel.saveName(current: title) } }
                 .disabled(viewModel.isBusy)
-                HStack(spacing: Spacing.s4) {
-                    Button("Save") { Task { await viewModel.saveName(current: title) } }
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Theme.Color.primaryInk)
-                        .accessibilityIdentifier("groupRenameSave")
-                    Button("Cancel") { viewModel.typedName = nil }
-                        .font(.system(size: 15))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
+                HStack(spacing: Spacing.s2) {
+                    GroupWordsButton("Save", size: 15, weight: .bold, identifier: "groupRenameSave") {
+                        Task { await viewModel.saveName(current: title) }
+                    }
+                    GroupWordsButton(
+                        "Cancel", size: 15, weight: .regular, color: Theme.Color.appTextSecondary, identifier: "groupRenameCancel"
+                    ) { viewModel.stopRenaming() }
                 }
-                .buttonStyle(.plain)
-                .frame(minHeight: 44)
+                .padding(.horizontal, -Spacing.s2)
                 .disabled(viewModel.isBusy)
                 if viewModel.isBusy || viewModel.problem != nil { headingLine.padding(.bottom, Spacing.s3) }
             }
@@ -328,17 +167,13 @@ struct GroupDetailsView: View {
                         .foregroundStyle(Theme.Color.appText)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
+                        .titlesPanel()
                     headingLine
                 }
                 Spacer(minLength: Spacing.s2)
                 if rights.canRename {
-                    Button("Rename") { viewModel.startRenaming(title) }
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.Color.primaryInk)
-                        .buttonStyle(.plain)
-                        .frame(minHeight: 44)
+                    GroupWordsButton("Rename", identifier: "groupRename") { viewModel.startRenaming(title) }
                         .disabled(viewModel.isBusy)
-                        .accessibilityIdentifier("groupRename")
                 }
                 Button(action: onClose) {
                     Icon(.x, size: 16, strokeWidth: 2.5, color: Theme.Color.appTextSecondary)
@@ -347,7 +182,7 @@ struct GroupDetailsView: View {
                 }
                 .buttonStyle(.plain)
                 .pointerHighlight(cornerRadius: Radii.pill)
-                .accessibilityLabel("Close")
+                .accessibilityLabel("Close this page")
                 .accessibilityIdentifier("groupDetailsClose")
             }
             .padding(.leading, Spacing.s4)
@@ -403,15 +238,12 @@ struct GroupDetailsView: View {
                     .accessibilityHint("Opens their profile")
             }
             if rights.canRemove, !isYou {
-                Button("Remove") { question = .remove(member) }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, Spacing.s4)
-                    .frame(minHeight: 44)
+                GroupWordsButton(
+                    "Remove", size: 13, color: Theme.Color.appTextSecondary, identifier: "groupRemove_\(member.id)"
+                ) { question = .remove(member) }
+                    .padding(.trailing, Spacing.s2)
                     .disabled(viewModel.isBusy)
                     .accessibilityLabel("Remove \(member.name)")
-                    .accessibilityIdentifier("groupRemove_\(member.id)")
             }
         }
     }

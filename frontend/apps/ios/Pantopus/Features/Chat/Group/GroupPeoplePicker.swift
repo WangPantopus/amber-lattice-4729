@@ -96,11 +96,7 @@ struct GroupPeoplePicker: View {
         case let .failed(message):
             VStack(spacing: Spacing.s3) {
                 GroupNote(text: "The people you can add didn't load. \(message)")
-                Button("Try again", action: onRetry)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.Color.primaryInk)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("groupPeopleRetry")
+                GroupWordsButton("Try again", size: 15, identifier: "groupPeopleRetry", action: onRetry)
             }
             .centeredClearOfFold()
         case let .loaded(limit, all):
@@ -263,6 +259,8 @@ struct GroupSearchField: View {
         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
         .padding(.horizontal, Spacing.s4)
         .onChange(of: isFocused) { _, focused in onFocus(focused) }
+        // Leaving the screen says nothing of the focus it had.
+        .onDisappear { onFocus(false) }
     }
 }
 
@@ -304,6 +302,46 @@ struct GroupPersonRow<Trailing: View>: View {
         .padding(.horizontal, Spacing.s4)
         .frame(minHeight: 60)
         .contentShape(Rectangle())
+    }
+}
+
+/// A button of a word or two whose whole 44 pt takes the tap.
+struct GroupWordsButton: View {
+    private let words: String
+    private let size: CGFloat
+    private let weight: Font.Weight
+    private let color: Color
+    private let identifier: String
+    private let action: @MainActor () -> Void
+
+    init(
+        _ words: String,
+        size: CGFloat = 14,
+        weight: Font.Weight = .semibold,
+        color: Color = Theme.Color.primaryInk,
+        identifier: String,
+        action: @escaping @MainActor () -> Void
+    ) {
+        self.words = words
+        self.size = size
+        self.weight = weight
+        self.color = color
+        self.identifier = identifier
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Text(words)
+                .font(.system(size: size, weight: weight))
+                .foregroundStyle(color)
+                .padding(.horizontal, Spacing.s2)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointerHighlightsWords()
+        .accessibilityIdentifier(identifier)
     }
 }
 
