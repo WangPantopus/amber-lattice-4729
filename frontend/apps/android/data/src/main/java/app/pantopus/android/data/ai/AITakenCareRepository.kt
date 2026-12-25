@@ -39,9 +39,11 @@ class AITakenCareRepository
             homeId: String?,
             opens: String,
             force: Boolean = false,
+            /** What the screen shows first; it changes one line of the answer, so it isn't part of the copy's name. */
+            kept: String? = null,
         ): Stored<AINeedsTodayResponse> =
             store.read(StoreKeys.needsToday(homeId, opens), force) { etag ->
-                conditionalApiCall { api.needsToday(homeId, opens, zone, etag) }
+                conditionalApiCall { api.needsToday(homeId, opens, kept, zone, etag) }
             }.also { stored -> stored.data?.takingCare?.let { pausedAsk.everythingPaused = it.paused } }
 
         fun needsTodayCopy(

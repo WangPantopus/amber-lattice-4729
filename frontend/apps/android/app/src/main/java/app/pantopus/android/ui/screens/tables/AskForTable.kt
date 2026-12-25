@@ -17,7 +17,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -26,9 +25,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.api.models.plans.PlanDto
+import app.pantopus.android.data.api.models.tables.PlanTableRowDto
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
+import app.pantopus.android.ui.components.CareCard
+import app.pantopus.android.ui.components.CareRow
 import app.pantopus.android.ui.components.CareTone
 import app.pantopus.android.ui.components.FutureDateTimePickerDialogs
 import app.pantopus.android.ui.screens.autopilot.DecisionButton
@@ -80,6 +83,51 @@ fun AskForTable(
         kind = CareButtonKind.Outlined,
         icon = PantopusIcon.Utensils,
     )
+    AskSheet(ui, name, online, viewModel)
+}
+
+/**
+ * The host's own plan page: how a table at the café it meets at stands, in one quiet row (contract 15, section 6.7). It
+ * opens the table's page, or the sheet with everything filled in; nothing goes to the café before the last tap.
+ */
+@Composable
+fun PlanTableRow(
+    row: PlanTableRowDto?,
+    onOpenTable: (requestId: String) -> Unit,
+) {
+    val ask = row?.ask
+    val request = (row?.link?.let(DeepLinkRouter::resolveString) as? DeepLinkRouter.Destination.Table)?.requestId
+    if (row == null || (request == null && ask == null)) return
+    val viewModel: AskForTableViewModel = hiltViewModel(key = "table.plan.${ask?.planId}.${ask?.businessId}")
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val online by viewModel.online.collectAsStateWithLifecycle()
+    LaunchedEffect(ui.askedId) {
+        ui.askedId?.let {
+            viewModel.askedOpened()
+            onOpenTable(it)
+        }
+    }
+    CareCard {
+        CareRow(
+            PantopusIcon.Utensils,
+            CareTone.Muted,
+            row.title,
+            row.line,
+            { if (request != null) onOpenTable(request) else ask?.let(viewModel::openFor) },
+            Modifier.testTag("plan.table.${row.state}"),
+            plainIcon = true,
+        )
+    }
+    if (ask != null) AskSheet(ui, ask.businessName, online, viewModel)
+}
+
+@Composable
+private fun AskSheet(
+    ui: AskForTableUi,
+    name: String,
+    online: Boolean,
+    viewModel: AskForTableViewModel,
+) {
     if (!ui.open) return
     val step = ui.step
     DecisionSheet(
@@ -133,7 +181,7 @@ private fun stepUi(
     warning =
         when {
             !online -> DecisionFact(PantopusIcon.WifiOff, OFFLINE)
-            ui.maybe && !ui.busy -> DecisionFact(PantopusIcon.AlertCircle, MAYBE_ASKED)
+            ui.maybe && !ui.busy -> DecisionFact(PantopusIcon.AlertCircle, ui.problem ?: MAYBE_ASKED)
             else -> null
         },
     primary = DecisionButton(if (ui.busy) "Asking…" else "Ask $name", ASK, busy = ui.busy, enabled = online),
@@ -236,8 +284,9 @@ private fun People(
     CareButton(
         "−",
         { onCount(count - 1) },
-        Modifier.semantics { contentDescription = "One fewer" }.testTag("askTable.fewer"),
+        Modifier.testTag("askTable.fewer"),
         kind = CareButtonKind.Quiet,
+        saidAs = "One fewer",
         enabled = count > AskForTableUi.FEWEST,
     )
     Text(
@@ -251,8 +300,9 @@ private fun People(
     CareButton(
         "+",
         { onCount(count + 1) },
-        Modifier.semantics { contentDescription = "One more" }.testTag("askTable.more"),
+        Modifier.testTag("askTable.more"),
         kind = CareButtonKind.Quiet,
+        saidAs = "One more",
         enabled = count < AskForTableUi.MOST,
     )
 }

@@ -42,10 +42,4 @@ function picture(...urls) {
   return urls.find((url) => typeof url === 'string' && allowed.test(url)) || null;
 }
 
-/** A PostgREST `ilike` pattern for what someone typed; null for nothing typed. */
-function pattern(text) {
-  const typed = String(text || '').replace(/[%_\\,()*]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
-  return typed ? `%${typed}%` : null;
-}
-
-module.exports = { UUID, rowsBy, line, join, dollars, cents, picture, pattern };
+module.exports = { UUID, rowsBy, line, join, dollars, cents, picture };

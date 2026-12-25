@@ -134,6 +134,8 @@ class NeedsYouActions internal constructor(
     private val onAskLetGo: (TableQuestion) -> Unit,
     private val onAskCantCome: (AINeedsTodayItemDto, AINeedsActionDto) -> Unit,
 ) {
+    fun openLink(link: String) = onOpenLink(link)
+
     /** The buttons this build knows; one it doesn't is left out. */
     fun buttons(
         item: AINeedsTodayItemDto,
@@ -164,6 +166,7 @@ class NeedsYouActions internal constructor(
             PLAN_TELL, PLAN_CHANGE -> action.planId != null
             TABLE_TAKE, TABLE_LET_GO -> action.requestId != null
             TABLE_ELSEWHERE -> true
+            TABLE_ASK_AGAIN -> action.requestId != null
             else -> false
         }
 
@@ -184,6 +187,8 @@ class NeedsYouActions internal constructor(
             TABLE_TAKE -> needs.moveTable(item, action)
             // It can't be taken back, so it asks once, as the table's own page does.
             TABLE_LET_GO -> onAskLetGo(letGoQuestion(offered = action.label != "Let it go") { needs.moveTable(item, action) })
+            // It gives the old table back, which its own page says first: from here nothing is asked.
+            TABLE_ASK_AGAIN -> action.requestId?.let { onOpenLink("pantopus://tables/$it") }
             TABLE_ELSEWHERE -> {
                 needs.wantTable(action)
                 plan.onElsewhere()
@@ -207,6 +212,7 @@ class NeedsYouActions internal constructor(
         const val TABLE_TAKE = "table_take"
         const val TABLE_LET_GO = "table_let_go"
         const val TABLE_ELSEWHERE = "table_elsewhere"
+        const val TABLE_ASK_AGAIN = "table_ask_again"
         val SENDS = setOf(TASK_DONE, STILL_COMING, WEEK_NOT_NOW, NEW_TIME_YES, NEW_TIME_NO, TABLE_TAKE, TABLE_LET_GO)
     }
 }
@@ -403,6 +409,8 @@ internal fun needsNowIcon(type: String): PantopusIcon =
         "pickup_tomorrow", "home_ask_back" -> PantopusIcon.Trash2
         "your_week" -> PantopusIcon.CalendarDays
         "table_answer", "table_no", "table_lost" -> PantopusIcon.Utensils
+        "chat_ask" -> PantopusIcon.MessageCircle
+        "plan_invite" -> PantopusIcon.CalendarDays
         "table_request" -> PantopusIcon.Store
         "away_ready", "away_back" -> PantopusIcon.Home
         "suggestion", "check_back", "plan_weather" -> PantopusIcon.Sparkles

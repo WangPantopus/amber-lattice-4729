@@ -422,6 +422,9 @@ export interface BuyerOrder extends OrderCore {
 
 export type QueueAction = 'accept' | 'decline' | 'preparing' | 'ready' | 'completed' | 'no_show' | 'cancel' | 'refund';
 
+/** With 409 REFUND_STATE_CHANGED: what was refunded since the sheet opened ("Ben refunded $2.00 a moment ago."). `by`: null where it isn't known. */
+export interface RefundedSince { cents: number; text: string; by: string | null; line: string }
+
 /** The same order as the business's team sees it: a first name, never more of who it is for. */
 export interface QueueOrder extends OrderCore {
   customer: {

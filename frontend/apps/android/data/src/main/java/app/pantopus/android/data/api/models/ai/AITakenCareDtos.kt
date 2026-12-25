@@ -2,6 +2,7 @@
 
 package app.pantopus.android.data.api.models.ai
 
+import app.pantopus.android.data.api.models.away.AwayRowLinkDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -21,6 +22,8 @@ data class AITakenCareResponse(
     @Json(name = "done_problem") val doneProblem: String? = null,
     @Json(name = "has_earlier") val hasEarlier: Boolean = false,
     val off: List<AICareRowDto> = emptyList(),
+    /** "Going away?" (`home_while_away`): the last row, also on an empty page; missing while that is off. */
+    @Json(name = "away_row") val awayRow: AwayRowLinkDto? = null,
 )
 
 @JsonClass(generateAdapter = true)

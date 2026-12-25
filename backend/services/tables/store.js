@@ -6,9 +6,11 @@
  * person and their request number, so pressing twice asks once.
  *
  *   outcome: { state, location_id, zone, at, people, plan_id, answer_by, hold_until, offered, was_at, answered_at, answered_by, reminded_at,
- *     ran_out, instead: { id, at, held }, replaced_by }
+ *     ran_out, instead: { id, at, held }, replaced_by, plan_was, kept_for }
  *
  * `ran_out`: the hold ended without an answer. `instead`: the table this one was asked for in place of, whose own row says `replaced_by`.
+ * `plan_was`: how the plan stood when this was asked, and `kept_for`: the change of it for which they said "Keep it"; both only as a
+ * fingerprint, never the plan's time or place itself.
  *
  * `status` is `waiting` until nothing more can happen (`due_at` is the next moment something ends), then `done`. How it stands is
  * always read with the clock: a yes that comes a second too late is too late, whether or not the job has run.

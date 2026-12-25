@@ -199,8 +199,8 @@ export function OneRequest({ request, several = false, onAnswer }: { request: Re
     extra: <div className="space-y-5"><div><label htmlFor={`${id}-time`} className="mb-1.5 block text-[16px] font-semibold text-app-text">What time, the same day?</label>
       <input id={`${id}-time`} type="time" step={900} value={time} onChange={(event) => { setTime(event.target.value); setProblem(null); }} className={FIELD} /></div>{hold}</div>,
     yes: { label: offered && timeFits ? `Offer ${clock(offered, zone)}` : 'Offer this time', disabled: !isOnline || !timeFits || !endFits, working: busy === 'table_other_time' ? 'Saving…' : undefined, onPress: () => { if (offered && end) void send('table_other_time', { answer: 'other_time', at: offered, until: end }); } },
+    // What happens if they do nothing belongs to "Please answer by …", on the card before.
     others: [{ label: 'Back', disabled: busy !== null, onPress: () => goTo('answer') }],
-    nothing: request.nothing_line ?? undefined,
   } : {
     ...base, title: request.title, line: request.line,
     facts: [{ icon: Users, title: request.from }, ...(several && request.place ? [{ icon: MapPin, title: request.place }] : []), ...(request.note ? [{ icon: Info, title: request.note }] : []), ...(request.state === 'asked' && request.answer_line ? [{ icon: Clock, title: request.answer_line }] : [])],

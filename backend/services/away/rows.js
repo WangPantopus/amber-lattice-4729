@@ -197,11 +197,14 @@ async function binRows({ pickups, asks, tasks, trip, me, names, people, there, c
     const question = free.length ? await homeAsks.questionFor({ homeId: trip.home.id, userId: me, now: trip.now, date, kinds, before, people: free, plans }) : null;
     // Who hasn't been asked yet; without a button, the row says when one comes, or that none does.
     const left = free.filter((one) => !before.some((ask) => ask.user_id === me && ask.asked === one.user_id && ask.state !== 'cancelled'));
-    row.ask_line = question || !left.length ? null : askLine({ now: trip.now, firstAsk, lastAsk, name: left.length === 1 ? left[0].name : 'someone at home' });
+    // They were asked, and nobody at home is left to ask. (Somebody who lives alone reads the same once, under the page.)
+    const outside = canAsk && Boolean(last) && !question && !left.length;
+    row.ask_line = outside ? 'You could ask a neighbor in a chat.' : question || !left.length ? null : askLine({ now: trip.now, firstAsk, lastAsk, name: left.length === 1 ? left[0].name : 'someone at home' });
     return out(ended, 'open', [
       ...(question ? [button('away_ask', `Ask ${question.people[0].name}`, {
         style: 'filled', people: question.people.map((one) => ({ ...one, says: `${question.what} ${question.terms}`, line: `It's a message from you, in your chat with ${one.name}.` })),
       })] : []),
+      ...(outside ? [button('open', 'Open Messages', { link: 'pantopus://chat', note: null })] : []),
       button('away_hide', 'It can wait'),
     ], { loose: 'nobody' });
   }));
@@ -212,12 +215,13 @@ async function binRows({ pickups, asks, tasks, trip, me, names, people, there, c
 /**
  * @param {boolean} o.canAsk  Whether the bins may be asked for from here at all (index.js).
  * @param {object[]} o.plans   The person's own plans, as cards.
+ * @param {Set<string>} o.said   Rows (`keyOf`) that are said beside the counts already: they aren't in them, and `open.said` is true.
  * @returns {Promise<{ rows: object[], open: { nobody: number, mine: number, undone: DateTime[] }, asked: string[], alone: boolean, unseen: 'tasks'|'bins'|'both'|null }>}
  *   `open`: how many of the open rows nobody has yet, how many are the person's own, and the last day without a tick of each that has one;
  *   `asked`: who has been asked about these bins;
  *   `unseen`: what this person may not look at, so nothing can be said of it. Throws when any of it can't be read: "everything has someone" must never rest on half of it.
  */
-async function rowsFor({ userId, trip, record, canAsk, plans }) {
+async function rowsFor({ userId, trip, record, canAsk, plans, said = new Set() }) {
   const me = String(userId);
   const [list, people, known] = await Promise.all([
     homeRecordService.listCollection({ homeId: trip.home.id, actorId: me, kind: 'task' }).catch(none403), homeAsks.peopleAtHome(trip.home.id, me), pickupsIn(trip, me),
@@ -238,12 +242,13 @@ async function rowsFor({ userId, trip, record, canAsk, plans }) {
   const shown = ({ row }) => (row.state === 'open' && hidden.has(store.fingerprint(trip.id, keyOf(row.id)))
     ? { ...row, who: 'You said it can wait', state: 'hidden', ticked: false, actions: [button('away_show', 'Undo')] } : row);
   const rows = found.map(shown);
-  const open = found.filter((_, i) => rows[i].state === 'open');
+  const loose = found.filter((_, i) => rows[i].state === 'open');
+  const open = loose.filter(({ row }) => !said.has(keyOf(row.id)));
   return {
     rows: [...rows.filter((row) => row.state !== 'hidden'), ...rows.filter((row) => row.state === 'hidden')],
     open: {
       nobody: open.filter(({ loose }) => loose === 'nobody').length, mine: open.filter(({ loose }) => loose === 'mine').length,
-      undone: open.filter(({ undone }) => undone.length).map(({ undone }) => undone[undone.length - 1]),
+      undone: open.filter(({ undone }) => undone.length).map(({ undone }) => undone[undone.length - 1]), said: open.length < loose.length,
     },
     asked: [...new Set(asks.filter((ask) => ask.user_id === me && ask.state !== 'cancelled').map((ask) => names.get(ask.asked)).filter(Boolean))],
     // By who lives there, not by whom this person's role lets them look up.

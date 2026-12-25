@@ -10,7 +10,7 @@ import { toast } from '@/components/ui/toast-store';
 import StripeProvider from '@/components/payments/StripeProvider';
 import TipPicker, { type TipChoice } from '@/components/money/TipPicker';
 import QuoteLines from '@/components/money/QuoteLines';
-import { apiError, refundState } from '@/components/money/money';
+import { apiError, isPartly, refundedOf, refundState } from '@/components/money/money';
 import RefundNote, { REFUND_CAME_BACK } from '@/components/money/RefundNote';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { confirmStore } from '@/components/ui/confirm-store';
@@ -209,7 +209,7 @@ function InvoiceContent() {
             <p className="text-xs text-app-text-muted">{canPay ? 'Amount Due' : 'Invoice Amount'}</p>
             <p className="text-3xl font-extrabold text-app-text">{formatCents(invoice.total_cents)}</p>
           </div>
-          <span className={`text-xs font-semibold px-3 py-1 rounded-full ${invoice.refund_note ? 'bg-app-surface-sunken text-app-text-secondary' : `${sc.bg} ${sc.color}`}`}>{(invoice.refund_note && invoice.label) || sc.label}</span>
+          <span className={`text-xs font-semibold px-3 py-1 rounded-full ${invoice.refund_note ? 'bg-app-surface-sunken text-app-text-secondary' : `${sc.bg} ${sc.color}`}`}>{(invoice.refund_note && invoice.label) || sc.label}{refund && isPartly(invoice.refunded_cents, invoice.total_cents) ? ` · ${refundedOf(invoice.refunded_cents, invoice.total_cents)}` : ''}</span>
         </div>
 
         {canPay && invoice.due_date && (

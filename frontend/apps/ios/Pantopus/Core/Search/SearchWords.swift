@@ -42,7 +42,7 @@ struct SearchWords: Equatable {
     }
 
     /// The keyboard types ’ where a name was saved with ', and the other way round.
-    private static func withOneApostrophe(_ text: String) -> String {
+    static func withOneApostrophe(_ text: String) -> String {
         String(text.map { "\u{2019}\u{2018}\u{02BC}\u{0060}\u{00B4}".contains($0) ? "'" : $0 })
     }
 }

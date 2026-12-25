@@ -254,7 +254,7 @@ private fun WordsSheet(
             CareTone.Amber,
             ask?.title ?: reason.label,
             ask?.line ?: help.line,
-            message = reason.words,
+            message = reason.reads(ui.own),
             facts =
                 listOfNotNull(
                     DecisionFact(PantopusIcon.Store, ask?.seenBy ?: "Only ${order.businessName} sees this", ask?.after),
@@ -278,17 +278,20 @@ private fun WordsSheet(
         },
         onClose = viewModel::close,
         // "Something else": what the shop reads is what is typed here.
-        picture = if (reason.words == null) ({ OwnWords(ui, viewModel::type) }) else null,
-        takesKeyboard = reason.words == null,
+        picture = if (reason.hasField) ({ OwnWords(reason.question ?: "What was wrong?", ui, viewModel::type) }) else null,
+        takesKeyboard = reason.hasField,
     )
 }
 
+private val OrderHelpReasonDto.hasField: Boolean get() = words == null || question != null
+
 @Composable
 private fun OwnWords(
+    label: String,
     ui: OrderHelpUi,
     onChange: (String) -> Unit,
 ) = MessageField(
-    "What was wrong?",
+    label,
     ui.own,
     onChange,
     enabled = ui.busy == null,

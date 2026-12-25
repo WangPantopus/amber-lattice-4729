@@ -46,7 +46,8 @@ const TAKEN_CARE_OF: Record<string, string> = {
 function pageFor(path: string, query: URLSearchParams): string | null {
   // Its item in Needs you is there only while `your_week` is on; the page itself checks both switches.
   if (path === 'week') return takenCareOfOn() ? WEEK_PATH : null;
-  if (path === 'away') return takenCareOfOn() ? AWAY_PATH : null;
+  // One of two trips, by its id: that says nothing to whoever reads the address.
+  if (path === 'away') return takenCareOfOn() ? `${AWAY_PATH}${new RegExp(`^${UUID}$`, 'i').test(query.get('id') ?? '') ? `?id=${query.get('id')}` : ''}` : null;
   if (TAKEN_CARE_OF[path]) return takenCareOfOn() ? TAKEN_CARE_OF[path] : null;
   // Who asked to connect, or to join a home: the list's own tab.
   const requests = query.get('tab') === 'requests' ? '?tab=requests' : '';

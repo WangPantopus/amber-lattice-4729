@@ -15,8 +15,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -274,21 +272,25 @@ private fun HomeRow(
                                     else -> viewModel.press(row, action)
                                 }
                             },
-                            // Two rows can have the same button: TalkBack says which one this is.
-                            Modifier
-                                .semantics { contentDescription = "${action.label}: ${row.title}, ${row.day}" }
-                                .testTag("away.action.${action.kind}"),
+                            Modifier.testTag("away.action.${action.kind}"),
                             kind = if (action.style == "filled") CareButtonKind.Outlined else CareButtonKind.Quiet,
                             enabled = ready || opens || busy,
                             busy = busy,
+                            // Two rows can have the same button: this says which one it is.
+                            saidAs = "${action.label}: ${row.title}, ${row.day}",
                         )
                     }
                 }
             }
         }
     CareRow(
-        if (row.kind == "bins") PantopusIcon.Trash2 else PantopusIcon.ListChecks,
-        if (row.state == "open") CareTone.Amber else CareTone.Home,
+        if (row.ticked) PantopusIcon.Check else row.icon(),
+        // Green is a promise: only for a yes, or for what is done. Whether Sam does what is on Sam's list, nobody knows.
+        when {
+            row.ticked -> CareTone.Home
+            row.state == "open" -> CareTone.Amber
+            else -> CareTone.Muted
+        },
         row.title,
         listOfNotNull(row.day, row.who, row.askLine).filter { it.isNotBlank() }.joinToString("\n"),
         null,
@@ -332,8 +334,9 @@ private fun RuleRow(
                 CareTextAction(
                     if (busy) "Saving…" else it.label.ifBlank { if (pauses != null) "Pause" else "Turn on" },
                     { if (pauses != null) onPause() else it.id?.let(viewModel::turnOn) },
-                    Modifier.semantics { contentDescription = "${it.label}: ${row.title}" }.testTag("away.rule.${it.kind}"),
+                    Modifier.testTag("away.rule.${it.kind}"),
                     enabled = ready || busy,
+                    saidAs = "${it.label}: ${row.title}",
                 )
             }
         }
@@ -419,10 +422,13 @@ private fun asksUi(
         "$label?",
         "${row.title} · ${row.day}",
         message = says,
+        messageFrom = "$name gets:".takeIf { action.kind == AwayViewModel.GIVE },
         facts =
             listOfNotNull(
                 person?.line?.let { DecisionFact(PantopusIcon.Users, it) },
-                DecisionFact(PantopusIcon.EyeOff, "$name isn't told that you're away, or why you ask"),
+                // Giving a task, the server's own line ends with it.
+                DecisionFact(PantopusIcon.EyeOff, "$name isn't told that you're away")
+                    .takeUnless { person?.line.orEmpty().contains("isn't told that you're away") },
             ),
         warning =
             when {

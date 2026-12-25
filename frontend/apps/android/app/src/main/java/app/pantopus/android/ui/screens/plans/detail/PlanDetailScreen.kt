@@ -107,6 +107,8 @@ fun PlanDetailScreen(
     onOpenCheck: (String) -> Unit = {},
     /** Business track B5: the business's guest list with money (C3). */
     onOpenChecks: (String) -> Unit = {},
+    /** A table asked for at a café for this plan (`table_requests`). */
+    onOpenTable: (String) -> Unit = {},
     viewModel: PlanDetailViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -180,6 +182,7 @@ fun PlanDetailScreen(
                     onOpenBring = { onOpenBring(state.plan.id) },
                     onOpenCheck = { onOpenCheck(state.plan.id) },
                     onOpenChecks = { onOpenChecks(state.plan.id) },
+                    onOpenTable = onOpenTable,
                     onChange = { onChange(state.plan.id) },
                     onHost = onHost,
                     onOpenChat = { room -> onOpenChat(room, PlanFormat.shortTitle(state.plan), state.plan.id) },
@@ -208,6 +211,7 @@ private fun PlanReady(
     onOpenBring: () -> Unit,
     onOpenCheck: () -> Unit,
     onOpenChecks: () -> Unit,
+    onOpenTable: (String) -> Unit,
     onChange: () -> Unit,
     onHost: (String?, String?) -> Unit,
     onOpenChat: (String) -> Unit,
@@ -320,6 +324,7 @@ private fun PlanReady(
                             onStop = viewModel::stopRepeating,
                             busy = ui.busy || (ui.state as? PlanDetailUiState.Ready)?.fresh != true,
                         ),
+                    onOpenTable = onOpenTable,
                     guests = ui.guests,
                     onOpenGuests = onOpenGuests,
                     onOpenBring = onOpenBring,

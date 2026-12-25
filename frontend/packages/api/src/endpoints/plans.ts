@@ -169,7 +169,7 @@ export interface Card {
 export interface TableQuestion {
   title: string;
   line: string;
-  actions: { kind: string; label: string; style: string; request_id: string }[];
+  actions: { kind: string; label: string; style: string; request_id: string; /** With "keep": sent along, so nobody asks about this change again. */ change?: string }[];
   /** Another café has a table for it too: asked once this one is answered. */
   next?: TableQuestion | null;
 }

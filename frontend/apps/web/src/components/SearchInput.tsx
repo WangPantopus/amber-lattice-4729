@@ -12,6 +12,7 @@ export default function SearchInput({
   onEnter,
   placeholder = 'Search…',
   className = '',
+  autoFocus,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -19,6 +20,8 @@ export default function SearchInput({
   onEnter?: () => void;
   placeholder?: string;
   className?: string;
+  /** The box only appears once it is asked for, so the words can be typed at once. */
+  autoFocus?: boolean;
 }) {
   return (
     <div className={`relative ${className}`}>
@@ -39,6 +42,8 @@ export default function SearchInput({
 
       <input
         type="text"
+        autoCorrect="off"
+        autoFocus={autoFocus}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={onEnter ? (e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); onEnter(); } } : undefined}

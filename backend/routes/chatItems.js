@@ -24,7 +24,7 @@ const { cardsForChat } = require('../services/chatCards');
 const { mayReadFrom } = require('../services/chatReadState');
 const { say } = require('../services/chatItems/send');
 const { canReplyAsBusiness, actingBusinessInRoom } = require('../services/chatBusinessAccess');
-const { pattern } = require('../services/chatItems/shape');
+const { typedWords } = require('../utils/typedWords');
 
 const router = express.Router();
 router.use(verifyToken);
@@ -92,7 +92,10 @@ router.get('/menu', answer(async (req) => {
 router.get('/mine', byPerson(60), answer(async (req) => {
   const { room, identity } = req.query.room_id ? await roomFor(req, req.query.room_id) : {};
   const kinds = String(req.query.kind || '').split(',').map((kind) => kind.trim()).filter(Boolean);
-  const cards = await chatItems.mine({ actorUserId: req.user.id, senderUserId: identity || req.user.id, room, kinds, like: pattern(req.query.q), toInvite: req.query.for === 'invite' });
+  const words = typedWords(req.query.q);
+  // Only marks were typed ("?"): nothing is called that.
+  if (!words.length && String(req.query.q || '').trim()) return { cards: [] };
+  const cards = await chatItems.mine({ actorUserId: req.user.id, senderUserId: identity || req.user.id, room, kinds, words, toInvite: req.query.for === 'invite' });
   return { cards };
 }));
 

@@ -1,4 +1,5 @@
 import type { BuyerOrder, OrderStatus } from '@pantopus/api/endpoints/storefrontOrders';
+import { refundedOf } from '@/components/money/money';
 import { clockTime } from './storeWords';
 
 type Known = OrderStatus | (string & {});
@@ -34,7 +35,8 @@ export function headline(order: BuyerOrder): string {
 }
 
 /** How it was, or will be, paid. */
-export function paidLine(order: Pick<BuyerOrder, 'payment_mode' | 'payment_state_text'>): string {
+export function paidLine(order: Pick<BuyerOrder, 'payment_mode' | 'payment_state_text'> & Partial<Pick<BuyerOrder, 'payment_state' | 'refunded_cents' | 'total_cents'>>): string {
+  if (order.payment_state === 'partially_refunded' && order.refunded_cents && order.total_cents) return `${order.payment_state_text || 'Partly refunded'} · ${refundedOf(order.refunded_cents, order.total_cents)}`;
   return order.payment_state_text || (order.payment_mode === 'prepaid' ? 'By card' : 'Pay at pickup');
 }
 

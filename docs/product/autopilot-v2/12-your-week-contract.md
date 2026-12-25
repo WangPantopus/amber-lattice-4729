@@ -9,6 +9,10 @@
 
 Anything that changes after this page is agreed is listed here with its date and reason. Fields are added, not renamed.
 
+- **December 25, after the second round of the phones' check:**
+  - **`asked`** (section 5): the page still says that Sam was asked, also when it is opened again, until Sam has answered. It said only "Your week is set", although the bins were still hers.
+  - **The chat says exactly the button's words** (section 7): "Not this time." and "I can't after all." Before, a "Sorry" stood there that nobody had tapped.
+  - **"I can't after all" asks once:** the card's action has `confirm` (section 7).
 - **December 24, after the fresh check of the phones:** the end says **"That's all for this week."** It said "Nothing else needs you." while an order was ready to pick up. An app that holds this sentence itself changes it too.
 - **December 24, while building it:**
   - **Counted again with the real rules** (section 1). The first count gave every home jobs that are only an owner's, or only a house's.
@@ -158,6 +162,7 @@ Someone who never adds anything sees it on ten Sundays at most, then it rests (5
 | `questions` | Question[] | Up to three, in the order to ask them. Show one at a time. |
 | `questions_line` | string or `null` | "These send a message, so we ask you one at a time.", or "This sends a message, so we ask you first." |
 | `problem` | `{ title, line }` or `null` | "We couldn't check everything" · "Try again in a while." Something is missing from a page that is otherwise right. |
+| `asked` | `{ id, title, line, link }[]` | Who was asked in this week and hasn't answered yet: "Sam has been asked" · "The bins are still yours on Wednesday, unless Sam says yes by Tuesday at 6:00 PM." `link` opens Taken care of, where it can be taken back. Empty when nobody waits. Show it in every state that has a week, also beside `end`, in place of the app's own sentence. |
 | `end` | `{ title, line }` or `null` | With `state` `thin`, `early`, `over`, `paused` or `set`: the page's words. |
 
 | `state` | Words |
@@ -292,14 +297,15 @@ The bins are due at 8 PM on the evening before pickup. The answer is due at 6 PM
 |---|---|---|
 | **Asked** | On Taken care of: "The bins, Wednesday" · "Waiting for Sam. Still yours unless Sam says yes by Tuesday at 6:00 PM." With "Take it back". | The question, "I'll do it", "Not this time" |
 | **Yes** | Sam's message, "I'll do it." On Taken care of: "Sam has them". Nothing tells her to put them out that evening. On the morning of the pickup the usual "Bins out this morning if they aren't yet" still comes, unless the task is ticked off. | A task of his own, due Wednesday at 8 PM. Made by his tap, so no second notification. |
-| **No** | Sam's message. Needs you, for a day: "Sam can't take the bins" · "They're yours on Wednesday". Her reminders go on as before. | "You can't this time" |
+| **No** | Sam's message, "Not this time." Needs you, for a day: "Sam can't take the bins" · "They're yours on Wednesday". Her reminders go on as before. | "You can't this time" |
 | **No answer in time** | Needs you, for a day: "Sam didn't answer about the bins" · "They're yours on Wednesday". She can ask somebody else. On the evening itself one notification, unless somebody has them by then: "The bins are yours tonight" · "Nobody answered in time. Pickup is tomorrow." In Needs you, "Pickup is tomorrow" says "Sam didn't answer". | "This request has closed. It's back with Maya." The buttons are gone. |
 | **Maya takes it back** | "Taken back" | "Taken back" |
-| **Sam: "I can't after all"** | Sam's message, and the same as for a no. | His task is removed. |
+| **Sam: "I can't after all"** | Sam's message, "I can't after all.", and the same as for a no. | First one question, from the action's `confirm`: `{ "title": "Tell Maya you can't after all?", "body": null, "yes": "Tell Maya", "no": "Not now" }`. Then his task is removed. |
 | **Sam deletes his task** | One notification, unless the evening is over: "The bins are yours again". | The card says "You can't after all". |
 | **Sam gives his task to somebody else** | "Dana has them". Given to Maya, they are hers, and she gets the usual notice about a task. | The button "I can't after all" is gone, and nothing reminds him any more. |
 | **Done** | On Taken care of, under Done: "The bins are out". | His task is ticked. |
 
+- **`confirm`** on a card's action means: ask with these words first, and send the action only after the yes. An app that doesn't know it sends at once, as before.
 - **The yes and the task are one step.** If the task can't be made, the yes isn't recorded and Sam can press again.
 - **Two answers at once:** the first counts. A yes at 6:00:01 is told that the request has closed.
 - **An older app** shows the sentence without buttons. An answer in words doesn't count, so the job goes back to Maya. That is the safe side.
@@ -317,7 +323,7 @@ For apps that draw [the first part](./10-first-part-contract.md). An app that do
 | Needs you, `type` | `your_week` | Section 5.5. |
 | Needs you, action | `week_not_now`, with `week_id` | `POST /api/ai/week/not-now` with `{ week_id }`, then read the list again. |
 | Needs you, `opens` | `week` | `pantopus://week`; on the web `/app/today/week`. |
-| Needs you, `type` | `home_ask_back` | "Sam can't take the bins". No link; its button is `pickup_days`. |
+| Needs you, `type` | `home_ask_back` | "Sam can't take the bins". No link; its button is `pickup_days`. For somebody who is away that evening it leads to the page about that instead ([contract 16](./16-home-while-away-contract.md), section 7). |
 | Taken care of, `kind` | `home_ask` | A row in "Coming up", also while everything is paused, and in "Done today". |
 | Taken care of, control | `take_back_ask`, whose `id` is the message | `POST /api/chat/items/act` with `{ "message_id": id, "action": "cancel" }`, then read the page again. |
 | Notification, `type` | `home_ask` | Opens the chat. |

@@ -3,7 +3,7 @@
 /**
  * Home while you're away (docs/product/autopilot-v2/16-home-while-away-contract.md), for people with the switch `home_while_away`.
  *
- *   GET  /api/ai/away        the page; it changes nothing
+ *   GET  /api/ai/away        the page; it changes nothing. `?id=`: about this trip, for somebody who gave dates for two homes
  *   POST /api/ai/away/ask    { id, row_id, user_id }   sends the message that was on the screen
  *   POST /api/ai/away/hide   { id, row_id }            "It can wait"
  *   POST /api/ai/away/show   { id, row_id }            its undo
@@ -44,7 +44,7 @@ function route(schema, handler) {
   };
 }
 
-router.get('/', byPerson(60), route(null, (user) => away.page(user)));
+router.get('/', byPerson(60), route(null, (user, _body, req) => away.page(user, { id: String(req.query.id || '').toLowerCase() || null })));
 
 const taps = byPerson(30);
 router.post('/ask', taps, route(Joi.object({ id: uuid, row_id: row, user_id: uuid }), (user, body, req) => away.ask(user, body, { io: req.app.get('io') })));

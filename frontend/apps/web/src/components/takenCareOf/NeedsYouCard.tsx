@@ -108,7 +108,7 @@ export function NeedsYouCard({ lead, others, rows, moreHref, moreLine, incomplet
           </div>
           <NeedButtons buttons={lead.buttons} title={lead.title} className="mt-4" business={business} />
         </div>
-        {listed.length ? <div className="border-t border-app-border-subtle [&>ul]:rounded-none [&>ul]:border-0"><RowList>{listed.map((need) => <Row key={need.id} look={need.look} title={need.title} line={need.line ?? need.subtitle} href={need.href} onOpen={need.onOpen} testId={`needsYou.row.${need.type}`} />)}</RowList></div> : null}
+        {listed.length ? <div className="border-t border-app-border-subtle [&>ul]:rounded-none [&>ul]:border-0"><RowList>{listed.map((need) => <Row key={need.id} look={need.look} title={need.title} line={need.subtitle && need.line ? <><span className="block">{need.subtitle}</span><span className="block">{need.line}</span></> : need.line ?? need.subtitle} href={need.href} onOpen={need.onOpen} testId={`needsYou.row.${need.type}`} />)}</RowList></div> : null}
         {moreLine && listed.length === 0 ? (
           <Link href={moreHref} data-testid="needsYou.more" className="flex min-h-[48px] items-center justify-between gap-3 border-t border-app-border-subtle px-4 py-3 text-[15px] font-semibold text-app-text transition hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500">
             <span className="min-w-0 break-words">{moreLine}</span>

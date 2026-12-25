@@ -146,6 +146,8 @@ data class PlansExternalRoutes(
     val openBusiness: ((businessUserId: String) -> Unit)? = null,
     /** The shipped conversation with a person or a business (business track B5: "Something's wrong with this payment"). */
     val openMessage: ((userId: String, name: String) -> Unit)? = null,
+    /** A table asked for at a café, by its request (`table_requests`). */
+    val openTable: (requestId: String) -> Unit = {},
 )
 
 /** Opens a person's profile from the Plans pages; null leaves people plain. */
@@ -243,6 +245,7 @@ fun NavGraphBuilder.plansRoutes(
                 onOpenBring = { id -> nav.navigate(PlansRoutes.bring(id)) },
                 onOpenCheck = { id -> nav.navigate(PlansRoutes.check(id)) },
                 onOpenChecks = { id -> nav.navigate(PlansRoutes.checks(id)) },
+                onOpenTable = external.openTable,
                 onChange = { id -> nav.navigate(PlansRoutes.change(id)) },
                 onHost = { kind, again -> nav.navigate(PlansRoutes.host(kind = kind, again = again)) },
                 onOpenChat = external.openChat,

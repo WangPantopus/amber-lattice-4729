@@ -81,7 +81,7 @@ async function refusedHelp(res, err, view) {
   if (!known) logger.error('Order help error', { error: err?.message });
   const order = await view().catch(() => null);
   return res.status(known ? err.statusCode : 503).json({ error: known ? err.message : "That didn't send. Try again.",
-    code: known ? err.code : 'HELP_UNAVAILABLE', ...(err?.confirm ? { confirm: err.confirm } : {}), ...(order ? { order } : {}) });
+    code: known ? err.code : 'HELP_UNAVAILABLE', ...(err?.confirm ? { confirm: err.confirm } : {}), ...(err?.refundedSince ? { refunded_since: err.refundedSince } : {}), ...(order ? { order } : {}) });
 }
 
 /** A sign-in that couldn't be checked is never taken for "signed out": the buyer would be treated as a guest. */
@@ -286,6 +286,8 @@ businessRouter.post('/:businessId/orders/:orderId/refund', privateAnswer, verify
       // The request it started from is gone, or was answered, or more was refunded since: the order as it stands goes along.
       const asked = req.body?.ask_id && ['ASK_GONE', 'ALREADY_ANSWERED', 'REFUND_IN_PROGRESS', 'CANT_REFUND'].includes(err.code);
       if (!asked && err.code !== 'REFUND_STATE_CHANGED') throw err;
+      // Who refunded meanwhile, and how much. Not when this very refund has gone out in part: its sentence says that.
+      if (err.code === 'REFUND_STATE_CHANGED' && !err.partly) err.refundedSince = await orders.refundedSince(order, { expected: Number(req.body.expected_refunded_cents), readerId: req.user.id });
       return await refusedHelp(res, err, async () => orders.viewForBusiness(order, await permsOf(req), await giftView(req)));
     }
     res.json({ order: await orders.viewForBusiness(done.order, await permsOf(req), await giftView(req)), refund: done.refund });

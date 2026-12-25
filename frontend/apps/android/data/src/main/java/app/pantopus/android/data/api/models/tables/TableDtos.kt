@@ -39,6 +39,8 @@ data class TableRequestDto(
     val facts: List<String> = emptyList(),
     /** When what is waited for, or held, ends. */
     @Json(name = "ends_at") val endsAt: String? = null,
+    /** The plan goes on there at another time than this table's: said before everything else. */
+    val moved: TableMovedDto? = null,
     val actions: List<TableActionDto> = emptyList(),
 ) {
     /** Somebody still has to answer, by [endsAt]. */
@@ -48,6 +50,54 @@ data class TableRequestDto(
         private val WAITS = setOf("asked", "held", "other_time")
     }
 }
+
+@JsonClass(generateAdapter = true)
+data class TableMovedDto(
+    /** "Your plan on Saturday is at noon now. This table is for 10:00 AM." */
+    val line: String = "",
+    /** What becomes of the old table when they ask again, or why the café can't be asked. */
+    val note: String? = null,
+)
+
+/** With `409 REQUEST_MOVED_ON`: somebody was faster, and what was wanted is asked once more. */
+@JsonClass(generateAdapter = true)
+data class TableConfirmDto(
+    val title: String = "",
+    val line: String? = null,
+    val yes: String = "",
+    val no: String = "",
+)
+
+/** `POST /api/table-requests/{id}/ask-again`. */
+@JsonClass(generateAdapter = true)
+data class AskTableAgainRequest(
+    val at: String,
+    @Json(name = "client_request_id") val clientRequestId: String,
+)
+
+/** The one quiet row on the host's own plan page about a table at the café it meets at (contract 15, section 6.7). */
+@JsonClass(generateAdapter = true)
+data class PlanTableRowDto(
+    /** `can_ask`, `asked`, `held`, `other_time`, `taken` or `fell_through`. */
+    val state: String = "",
+    val title: String = "",
+    val line: String? = null,
+    /** The table's own page; null with `can_ask`. */
+    val link: String? = null,
+    val ask: PlanTableAskDto? = null,
+)
+
+/** What the sheet opens with. */
+@JsonClass(generateAdapter = true)
+data class PlanTableAskDto(
+    @Json(name = "business_id") val businessId: String,
+    @Json(name = "business_name") val businessName: String = "",
+    @Json(name = "location_id") val locationId: String,
+    @Json(name = "time_zone") val timeZone: String = "",
+    @Json(name = "plan_id") val planId: String? = null,
+    val at: String,
+    val people: Int = 2,
+)
 
 @JsonClass(generateAdapter = true)
 data class TableNameDto(

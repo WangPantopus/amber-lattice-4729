@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.settings.rules
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -141,6 +142,7 @@ fun TakenCareScreen(
                         ),
                     )
             }
+            data?.awayRow?.let { GoingAwayRow(it, routes.onOpenLink) }
         }
     }
     if (asksPause) {
@@ -348,6 +350,8 @@ private fun CareCouldntLoad(
 )
 
 /** A question before something stops or goes, in the words the server or the contract gives. */
+private const val QUESTION_REST_MS = 500L
+
 @Composable
 fun CareQuestion(
     words: AICareConfirmDto,
@@ -355,6 +359,8 @@ fun CareQuestion(
     onNo: () -> Unit,
     destructive: Boolean = false,
 ) {
+    // The tap that opened it, or answered the question before it, isn't an answer to this one.
+    val askedAt = remember(words.title, words.body) { SystemClock.uptimeMillis() }
     val answered: (() -> Unit) -> Unit = { answer ->
         AfterAQuestion.closed()
         answer()
@@ -365,7 +371,10 @@ fun CareQuestion(
         title = { Text(words.title) },
         text = words.body?.let { { Text(it) } },
         confirmButton = {
-            TextButton(onClick = { answered(onYes) }, modifier = Modifier.testTag("care.question.yes")) {
+            TextButton(
+                onClick = { if (SystemClock.uptimeMillis() - askedAt >= QUESTION_REST_MS) answered(onYes) },
+                modifier = Modifier.testTag("care.question.yes"),
+            ) {
                 Text(
                     words.yes,
                     color = if (destructive) PantopusColors.error else PantopusColors.primary600,

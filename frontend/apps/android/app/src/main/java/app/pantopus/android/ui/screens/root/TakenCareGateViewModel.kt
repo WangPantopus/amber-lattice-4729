@@ -82,6 +82,11 @@ class TakenCareGateViewModel
                 _lettingGo.value = false
                 // Over already, by the café or by its time: there is nothing left to let go.
                 val over = moved.request?.let { !it.waits && it.state != "taken" } == true
+                if (moved.asks) {
+                    // The café said yes meanwhile: its own question has taken this one's place.
+                    _tableProblem.value = null
+                    return@launch
+                }
                 if (moved.problem == null || over) nextTable() else _tableProblem.value = moved.problem
             }
         }
