@@ -45,7 +45,6 @@ struct PlanChangeScreen: View {
     @State private var times = PlanTimesEdit()
     /// The gift exchange as the plan has it and as changed here (08-extras section 4).
     @State private var gift = PlanGiftEdit()
-    /// "Let the table go too?", once the change is saved.
     @State private var tableQuestion: TableQuestionDTO?
     /// Everything as it was read, to tell whether something isn't saved.
     @State private var opened: Fields?
@@ -347,7 +346,7 @@ struct PlanChangeScreen: View {
                 PlansStoreReads.changed(planId: planId)
                 isSaving = false
                 opened = fields
-                if saved.tableQuestion?.letsGo == nil { onBack() } else { tableQuestion = saved.tableQuestion }
+                leave(asking: saved.tableQuestion)
             } catch {
                 isSaving = false
                 self.error = PlanErrors.sentence(for: error)
@@ -357,6 +356,10 @@ struct PlanChangeScreen: View {
 }
 
 private extension PlanChangeScreen {
+    func leave(asking question: TableQuestionDTO?) {
+        if question?.letsGo == nil { onBack() } else { tableQuestion = question }
+    }
+
     /// Where the warning and the push show the moment the time moves: under the times, or, where a month stands over
     /// them, beside it, under what else the plan has.
     func warningColumn(_ card: PlanCardDTO) -> PlaceColumn {
@@ -457,7 +460,6 @@ extension PlanChangeScreen {
         if !times.isPicking, let better = ask.start {
             end = better.addingTimeInterval(end.timeIntervalSince(start))
             start = better
-            // A weekly plan's day goes along, as when the day is picked by hand.
             repeating?.follow(start: better)
         }
         guard ask.atPlaces, !card.isOnline, card.placeKind != .home else { return }

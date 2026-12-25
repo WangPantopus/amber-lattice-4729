@@ -128,7 +128,7 @@ private struct CafeTableAnswers: View {
                 title: "Offer another time",
                 subtitle: "\(request.from). They asked for \(request.line).",
                 note: note,
-                acts: [act("offer", "Offer \(PlanFormat.time(table, calendar: hold.calendar))", .otherTime, fits: timeFits && endFits), back],
+                acts: [offer, back],
                 ifNothing: request.nothingLine,
                 side: .business
             )
@@ -174,6 +174,10 @@ private struct CafeTableAnswers: View {
             isBusy: isBusy,
             isEnabled: model.busy == nil && isOnline && fits
         )
+    }
+
+    private var offer: Decision.Act {
+        act("offer", "Offer \(PlanFormat.time(table, calendar: hold.calendar))", .otherTime, fits: timeFits && endFits)
     }
 
     private var back: Decision.Act {
@@ -293,7 +297,9 @@ private struct CafeTableAnswers: View {
         switch question {
         case .no: nil
         case .takeBack: "You can\u{2019}t hold it again after this."
-        case .stop: "Requests that wait are answered with \u{201C}We can\u{2019}t\u{201D}. You can turn them on again in your storefront settings."
+        case .stop:
+            "Requests that wait are answered with \u{201C}We can\u{2019}t\u{201D}. "
+                + "You can turn them on again in your storefront settings."
         }
     }
 

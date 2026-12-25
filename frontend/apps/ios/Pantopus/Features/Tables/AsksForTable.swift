@@ -55,3 +55,9 @@ struct AsksForTable: ViewModifier {
         DeepLinkRouter.shared.handle(path: "/tables/\(asked)")
     }
 }
+
+extension BusinessProfileViewModel {
+    var loadedName: String? {
+        if case let .loaded(payload) = state { payload.header.displayName } else { nil }
+    }
+}
