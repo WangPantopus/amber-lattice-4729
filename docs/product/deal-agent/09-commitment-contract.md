@@ -167,6 +167,8 @@ Being second is no failure: show the sentence in the page's own place, not as an
 
 ## 8. Screens to draw
 
+Drawn in [15-promise-screens.html](./15-promise-screens.html): 1 is 52, 2 is 53, 3 is 54, 4 is 54 to 56, 5 is 57, 6 is 58, 7 is 63, and around 8 are 59 to 62. Where each lives on the website and what a wide window shows is on 64.
+
 1. The sheet with "Handle everything" on: how many jobs, and the two lists before the button.
 2. The search's page with yeses that wait, one that is booked, and the matches under them.
 3. "Pantopus, for Alex" on a bid in the list and in Compare bids.
