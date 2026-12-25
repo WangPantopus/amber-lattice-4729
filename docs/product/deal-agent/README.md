@@ -11,6 +11,7 @@ Pantopus AI as each person's own agent for hiring, finding work, buying and sell
 | [03-seven-screens.html](./03-seven-screens.html) | The pilot's screens the design describes but doesn't draw |
 | [04-storage-proposal.md](./04-storage-proposal.md) | What phase 3 has to store, the smallest way, and what was seen when it ran |
 | [05-negotiation-contract.md](./05-negotiation-contract.md) | Phase 3: offers for discussion and "Negotiate for me", the server's fields and the apps' words |
+| [06-six-screens.html](./06-six-screens.html) | Phase 3's screens the design describes but doesn't draw |
 
 ## How it is built
 
@@ -49,6 +50,13 @@ Where the design left something open, or the app already does it another way.
 | 23 | A task that asks for something else stops the poster's negotiation until it is read again | The permission was for the task as it was (12) |
 | 24 | Questions are typed, about what an offer leaves open, once for each side | "Approved kinds of questions" (2), and no words cross the line (10) |
 | 25 | A yes holds the task and the hours for a day, or as long as the settled bid waits. What a person books by hand goes first | 12, and nobody is stopped by something that isn't binding |
+| 26 | A discussion's page is named after the task, and shows the newest offer large, last and whole. Three or more earlier steps fold into one row | "Show who proposed each revision, … a plain-language difference" (19), and the answer belongs beside what it answers |
+| 27 | Its buttons come after the whole offer. They are never pinned over it | "Never present a price-only acceptance for a richer agreement" (19) |
+| 28 | With "Negotiate for me" the sheet's button comes after "What I may do" and "What I never do", not pinned as in 01B | The two lists are the permission (2), so they are read before it is given |
+| 29 | What only the reader sees stands under the words "Only you see this", also the reason under an offer Pantopus made | Both see the same offers (7), so what is private has to say that it is |
+| 30 | An offer has a second look before it is sent; a question, an answer and a settled bid don't | A changed price or time is easy to get wrong, and an offer uses a turn. The others only say what was tapped |
+| 31 | A poster's discussion opens beside the bids on a wide window. A helper's is a page of its own | The helper has no list to put beside it (30) |
+| 32 | The typical price is a line to read under "Aim for". It fills nothing | It is for the work alone, and an aim has to be the person's own (11.5) |
 
 ## Kept for later phases
 
