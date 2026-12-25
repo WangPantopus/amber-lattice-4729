@@ -17,7 +17,7 @@ const scope = require('./scope');
 const places = require('./places');
 const { DealError } = require('./switches');
 
-const GIG_FIELDS = `${gigBidList.GIG_FIELDS}, title, price, pay_type, engagement_mode, deadline, schedule_type, scheduled_start, time_window_start, time_window_end, estimated_duration, ${gigEligibility.LICENCE_COLUMNS}`
+const GIG_FIELDS = `${gigBidList.GIG_FIELDS}, title, price, pay_type, engagement_mode, deadline, schedule_type, scheduled_start, time_window_start, time_window_end, estimated_duration, ${places.POINT_FIELDS}, ${gigEligibility.LICENCE_COLUMNS}`
   .split(',').map((field) => field.trim()).filter((field, i, all) => all.indexOf(field) === i).join(', ');
 const LIVE = ['pending', 'countered'];
 const PRIORITIES = ['best_value', 'lowest_cost', 'soonest'];

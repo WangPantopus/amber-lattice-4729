@@ -49,7 +49,9 @@ async function understood(user, { role, subject, given }, now) {
   return { ...terms.forHelper(home, given, now), home };
 }
 
-const sameSearch = (a, b) => ['categories', 'windows', 'radius_miles'].every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key]));
+// The database keeps an object's fields in its own order, so a window is compared by what it says.
+const searchKey = (one) => JSON.stringify([[...one.categories].sort(), one.radius_miles, one.windows.map(({ days, from, to }) => `${days.join('')} ${from} ${to}`).sort()]);
+const sameSearch = (a, b) => searchKey(a) === searchKey(b);
 
 /** POST /api/ai/deals/preview */
 async function preview(user, { role, subject = null, terms: raw = {}, rule_id: ruleId = null, revision = null }, now = new Date()) {

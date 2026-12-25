@@ -6,6 +6,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const { haversineMiles } = require('../../utils/geo');
 const parsePostGISPoint = require('../../utils/parsePostGISPoint');
 const { coordinates, timezoneFromCoordinates } = require('../../utils/timezone');
+const { resolveGigPrecision, applyLocationPrecision } = require('../../utils/locationPrivacy');
 
 /** The person's home as the poster's bid list measures it: { id, latitude, longitude, zone }, or null. Throws when unread. */
 async function homeOf(userId) {
@@ -19,10 +20,18 @@ async function homeOf(userId) {
   return null;
 }
 
-/** The point everyone may see. */
-const shownPoint = (gig) => parsePostGISPoint(gig.approx_location);
+// What `shownPoint` reads of a task.
+const POINT_FIELDS = 'exact_location, approx_location, location_precision, reveal_policy';
+/** The point the task list shows a stranger (utils/locationPrivacy.js), or null for a task that hides its place. */
+function shownPoint(gig) {
+  const exact = parsePostGISPoint(gig.exact_location);
+  if (!exact) return null;
+  const { precision } = resolveGigPrecision({ ...gig, user_id: null, accepted_by: null }, null);
+  const { latitude, longitude } = applyLocationPrecision({ latitude: exact.latitude, longitude: exact.longitude }, precision, false, { stripAddress: false, setUnlockedFlag: false });
+  return latitude == null || longitude == null ? null : { latitude, longitude };
+}
 const gigZone = (gig, fallback = null) => {
-  const point = shownPoint(gig) || parsePostGISPoint(gig.exact_location);
+  const point = parsePostGISPoint(gig.exact_location) || parsePostGISPoint(gig.approx_location);
   return timezoneFromCoordinates(point?.latitude, point?.longitude, fallback || 'America/Los_Angeles');
 };
 const milesBetween = (a, b) => (a && b ? haversineMiles(a.latitude, a.longitude, b.latitude, b.longitude) : null);
@@ -50,4 +59,4 @@ async function bookedOf(userId, { except = null } = {}) {
   }).filter((item) => item && item.to > Date.now()).sort((a, b) => a.from - b.from);
 }
 
-module.exports = { homeOf, shownPoint, gigZone, milesBetween, wholeMiles, interval, bookedOf, HOUR_MS };
+module.exports = { POINT_FIELDS, homeOf, shownPoint, gigZone, milesBetween, wholeMiles, interval, bookedOf, HOUR_MS };

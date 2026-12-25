@@ -53,7 +53,7 @@ function offLine(row, over, { gig, name, now }) {
   if (over === 'fulfilled') return name ? `You hired ${name}.` : 'You hired someone.';
   if (over === 'closed') return 'The task is closed.';
   const at = words.at(Date.parse(row.ends_at) <= now.toMillis() ? row.ends_at : row.updated_at, now.zoneName);
-  if (row.config.role === 'helper') return row.config.found ? `Search ended ${words.shortDay(at, now)}.` : 'Search ended. No matches.';
+  if (row.config.role === 'helper') return row.config.found || row.run_count ? `Search ended ${words.shortWhen(at, now)}.` : 'Search ended. No matches.';
   return gig ? `Ended ${words.shortWhen(at, now)}.` : 'The task is gone.';
 }
 

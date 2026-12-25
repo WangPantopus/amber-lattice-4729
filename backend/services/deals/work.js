@@ -20,7 +20,7 @@ const { DateTime } = require('luxon');
 const SHOWN = 20;
 const PER_CATEGORY = 100;
 const METERS = 1609.344;
-const GIG_FIELDS = `id, user_id, title, status, price, pay_type, engagement_mode, deadline, schedule_type, scheduled_start, time_window_start, time_window_end, estimated_duration, approx_location, requirements, scope_version, created_at, ${gigEligibility.LICENCE_COLUMNS}`;
+const GIG_FIELDS = `id, user_id, title, status, price, pay_type, engagement_mode, deadline, schedule_type, scheduled_start, time_window_start, time_window_end, estimated_duration, ${places.POINT_FIELDS}, requirements, scope_version, created_at, ${gigEligibility.LICENCE_COLUMNS}`;
 const ACTIVE_BIDS = ['pending', 'countered', 'pending_payment', 'accepted'];
 
 /** The hours this person offers on one local day, as [from, to) in ms. */
