@@ -1810,7 +1810,8 @@ router.get('/my-bids', verifyToken, async (req, res) => {
         scope,
         scope_version,
         counter_include,
-        sent_by_rule
+        sent_by_rule,
+        by_hand_at
       `
       )
       .eq('user_id', userId)
@@ -4212,8 +4213,8 @@ function bidScopeFields(gig, body, totalCents) {
 }
 
 /** A bid as its helper's or the poster's app reads it, the same from every route: on a task that asks for nothing, as before. */
-function ownBid(gig, { starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include, sent_by_rule: _rule, ...bid }) {
-  return { ...bid, ...(_rule ? { by_pantopus: true } : {}), ...jobScope.bidScope(gig, { ...bid, starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include }) };
+function ownBid(gig, { starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include, sent_by_rule: _rule, by_hand_at: _byHand, ...bid }) {
+  return { ...bid, ...(_rule && !_byHand ? { by_pantopus: true } : {}), ...jobScope.bidScope(gig, { ...bid, starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include }) };
 }
 
 /** Whether the bid, held for checkout now, still says what it said when it was read. Only a task with a list has answers to compare. */
@@ -4428,6 +4429,8 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
     if (moved) return sendDealError(res, moved);
     // Somebody else is reserved: that is let go first.
     await dealReserve.assertFree(req.user, gig, bid);
+    // Said yes to by the helper's instruction, and their hours went to something else since: nobody is booked for them.
+    await require('../services/deals/accept').assertStands(bid.id);
 
     // Recheck old bids and membership changes before payment or worker assignment.
     if (await onBusinessSide(gig.user_id, bid.user_id)) {
@@ -7587,7 +7590,7 @@ router.get('/:id/my-bid', verifyToken, async (req, res) => {
     const { data, error } = await supabaseAdmin
       .from('GigBid')
       .select(
-        'id, gig_id, user_id, bid_amount, posted_price, message, proposed_time, status, created_at, updated_at, expires_at, starts_at, ends_at, scope, scope_version, counter_include, counter_amount, counter_message, counter_status, sent_by_rule'
+        'id, gig_id, user_id, bid_amount, posted_price, message, proposed_time, status, created_at, updated_at, expires_at, starts_at, ends_at, scope, scope_version, counter_include, counter_amount, counter_message, counter_status, sent_by_rule, by_hand_at'
       )
       .eq('gig_id', gigId)
       .eq('user_id', userId)

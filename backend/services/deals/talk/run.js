@@ -402,7 +402,6 @@ async function spokenFor(threads, now) {
 /** Every 2 minutes (jobs/index.js): ends what ran out, answers what waits, the longest waiting first. Nothing here is due while the switch is off. */
 async function runTalks({ now = Date.now() } = {}) {
   const done = { ended: 0, looked: 0, stepped: 0, left: 0 };
-  const startedAt = Date.now();
   done.ended = (await store.expire()).length;
   // Reservations that ran out just now, or ended by something else: both are told.
   await require('../reserve').sweepEnded().catch((err) => logger.warn('deals.reservations_not_told', { error: err.message }));
@@ -412,6 +411,8 @@ async function runTalks({ now = Date.now() } = {}) {
   // And what a helper allowed to be said yes to (accept.js).
   await require('../accept').runAll(now).catch((err) => logger.warn('deals.auto_work_failed', { error: err.message }));
   await sweep(now).catch((err) => logger.warn('deals.talk_sweep_failed', { error: err.message }));
+  // From here, so that a busy run of the passes above leaves the answers their own time.
+  const startedAt = Date.now();
   const owners = new Map();
   /** { owner, spent } while they may be spoken for, else null. Read once a run. */
   const ownerOf = (rule) => {

@@ -54,7 +54,7 @@ class PantopusApplication :
         Thread {
             File(cacheDir, LEGACY_HTTP_CACHE_DIR).deleteRecursively()
             // And the bids that were put aside more than a month ago.
-            BidDraftStore.forgetOld(this)
+            runCatching { BidDraftStore.forgetOld(this) }.onFailure { Timber.w(it, "The old unsent bids could not be removed") }
         }.start()
 
         // Workstream 1.4 — persist pre-auth deep links across process death.
