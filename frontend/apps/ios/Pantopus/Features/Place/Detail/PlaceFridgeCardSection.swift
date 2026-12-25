@@ -47,16 +47,19 @@ final class PlaceFridgeCardViewModel {
         }
     }
 
-    func load() async {
+    /// `keepsShown`: a re-read that fails leaves the cards on screen; after a change they would be the old ones.
+    func load(keepsShown: Bool = true) async {
         do {
             let response: FridgeCardsResponse = try await api.request(
                 FridgeCardsEndpoints.list(homeId: homeId)
             )
             state = .loaded(response.cards)
-        } catch let error as APIError {
-            state = .error(message: error.errorDescription ?? "Couldn't load the cards.")
         } catch {
-            state = .error(message: "Couldn't load the cards.")
+            // Left before the answer: the next showing asks again.
+            if Task.isCancelled { return }
+            if case .loaded = state, keepsShown {} else {
+                state = .error(message: (error as? APIError)?.errorDescription ?? "Couldn't load the cards.")
+            }
         }
         await seedUtilities()
     }
@@ -124,7 +127,7 @@ final class PlaceFridgeCardViewModel {
             pendingIssue = nil
             SensitivePasteboard.copy(response.card.cardUrl)
             toast = ("Card issued — link copied. Open it to print for the fridge.", false)
-            await load()
+            await load(keepsShown: false)
         } catch let error as APIError {
             toast = (error.errorDescription ?? "Couldn't issue the card.", true)
         } catch {
@@ -144,7 +147,7 @@ final class PlaceFridgeCardViewModel {
                 FridgeCardsEndpoints.revoke(homeId: homeId, cardId: cardId)
             ) as FridgeCardResponse
             toast = ("Card revoked — its page now shows none of its content.", false)
-            await load()
+            await load(keepsShown: false)
         } catch let error as APIError {
             // A swallowed revoke is the worst possible silence on this
             // surface: the resident taps Revoke on a leaked card holding
@@ -185,18 +188,7 @@ struct PlaceFridgeCardSection: View {
             composer
             cardsList
             if let toast = vm.toast {
-                Text(toast.message)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(toast.isError ? Theme.Color.error : Theme.Color.success)
-                    .task(id: "\(toast.isError):\(toast.message)") {
-                        guard !toast.isError else { return }
-                        do {
-                            try await Task.sleep(for: .seconds(3))
-                        } catch {
-                            return
-                        }
-                        vm.clearToast()
-                    }
+                PlaceInlineNotice(message: toast.message, isError: toast.isError, clear: vm.clearToast)
             }
         }
     }
@@ -247,7 +239,7 @@ struct PlaceFridgeCardSection: View {
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(Theme.Color.appTextMuted)
                 Spacer(minLength: 0)
-                Button("Add") { vm.addItem(key) }
+                Button { vm.addItem(key) } label: { Text("Add").hitArea(horizontal: 10, vertical: 15) }
                     .font(.system(size: 12.5, weight: .semibold))
                     .disabled(items.count >= 12)
             }
@@ -283,7 +275,7 @@ struct PlaceFridgeCardSection: View {
                 Icon(.x, size: 13, strokeWidth: 2.25, color: Theme.Color.appTextMuted)
                     // The glyph stays 13 pt; the tappable area grows from the glyph's own 11 pt.
                     .frame(width: 28, height: 28)
-                    .contentShape(Rectangle())
+                    .hitArea(horizontal: 6, vertical: 8)
                     .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
@@ -299,9 +291,12 @@ struct PlaceFridgeCardSection: View {
             EmptyView()
         case let .error(message):
             PlaceDetailCard {
-                Text(message)
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(Theme.Color.appTextMuted)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(message)
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(Theme.Color.appTextMuted)
+                    PlaceRetryLink { Task { await vm.load() } }
+                }
             }
         case let .loaded(cards):
             ForEach(cards) { card in

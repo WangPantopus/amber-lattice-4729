@@ -55,6 +55,8 @@ final class PlacePrivacyMirrorViewModel {
             let mirror: HomeMirrorDTO = try await client.request(IdentityCenterEndpoints.homeMirror(homeId: homeId))
             state = .loaded(mirror)
         } catch {
+            // Left before the answer: the next showing asks again.
+            if Task.isCancelled { return }
             if case .loaded = state { return }
             // Only a refusal is about membership; anything else (offline, a server error) can be retried.
             state = if case .forbidden = error as? APIError {
@@ -122,6 +124,7 @@ struct PlacePrivacyMirrorView: View {
         .task { await viewModel.load() }
         .refreshable { await viewModel.refresh() }
         .placeColumnsWiden(hasColumns)
+        .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("place.privacyMirror.screen")
     }
 

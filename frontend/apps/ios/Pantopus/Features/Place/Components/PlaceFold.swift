@@ -107,7 +107,8 @@ struct PlaceFoldRow<Leading: View, Content: View>: View {
     /// The guidance pointer that rings this row's + (the first "Your home at a glance" row).
     var guidanceAnchor: GuidanceCardID?
     @ViewBuilder var leading: Leading
-    @ViewBuilder var content: Content
+    /// Put together only while the row is open.
+    @ViewBuilder var content: () -> Content
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -150,7 +151,7 @@ struct PlaceFoldRow<Leading: View, Content: View>: View {
             .accessibilityIdentifier(identifier)
             // A header whose content shows below its surface (EmptyView here) adds no space.
             if isOpen, Content.self != EmptyView.self {
-                content
+                content()
                     .padding(.bottom, 14)
                     .transition(.opacity)
             }
@@ -164,7 +165,7 @@ extension PlaceFoldRow where Leading == EmptyView {
         summary: String? = nil,
         isOpen: Binding<Bool>,
         identifier: String,
-        @ViewBuilder content: () -> Content
+        @ViewBuilder content: @escaping () -> Content
     ) {
         self.init(title: title, summary: summary, isOpen: isOpen, identifier: identifier, leading: { EmptyView() }, content: content)
     }

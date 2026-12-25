@@ -17,7 +17,7 @@ public struct OwnersListView: View {
     @State private var viewModel: OwnersListViewModel
     @State private var invitingOwner = false
     /// The invitation as a page, its fields beside what it says (`HomeSheetWay.fillsWindow`).
-    @State private var invitesOnPage = false
+    @State private var invitePage: HomeFormOpening?
     @State private var removeConfirm: RemoveTarget?
     /// The row whose profile is open beside the list, or over it once the window was narrowed.
     @State private var openedOwner: String?
@@ -79,7 +79,7 @@ public struct OwnersListView: View {
                     // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
                     .presentationSizingPageOnIPad()
             }
-            .homeFormPage(isPresented: $invitesOnPage) { inviteForm }
+            .homeFormPage(item: $invitePage) { _ in inviteForm }
             .alert(
                 "Remove owner?",
                 isPresented: Binding(
@@ -186,7 +186,7 @@ public struct OwnersListView: View {
             currentUserEmail: currentUserEmail
         ) {
             invitingOwner = false
-            invitesOnPage = false
+            invitePage = nil
             viewModel.handleInviteCompleted()
         }
     }
@@ -195,7 +195,7 @@ public struct OwnersListView: View {
         guard let event else { return }
         switch event {
         case .openInvite:
-            if HomeSheetWay.fillsWindow { invitesOnPage = true } else { invitingOwner = true }
+            if HomeSheetWay.fillsWindow { invitePage = HomeFormOpening() } else { invitingOwner = true }
         case let .confirmRemove(ownerId, displayName):
             removeConfirm = RemoveTarget(ownerId: ownerId, displayName: displayName)
         case .openClaimReview:

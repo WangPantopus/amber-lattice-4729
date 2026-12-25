@@ -49,6 +49,8 @@ public struct StorefrontOrderBody: Encodable, Sendable, Hashable {
     public var appliesReward: Bool?
     /// A gift card on the person's account; it pays after tax and tip.
     public var giftCardId: String?
+    /// Asking for a price only: what a suggested bag was shown with, so the server says when that changed.
+    public var seenTotalCents: Int?
 
     // Placing the order only.
     public var clientRequestId: String?
@@ -96,6 +98,7 @@ public struct StorefrontOrderBody: Encodable, Sendable, Hashable {
         case pickupWindowEndAt = "pickup_window_end_at"
         case appliesReward = "apply_loyalty_reward"
         case giftCardId = "gift_card_id"
+        case seenTotalCents = "seen_total_cents"
         case clientRequestId = "client_request_id"
         case expectedTotalCents = "expected_total_cents"
         case expectedDueCents = "expected_amount_due_cents"
@@ -116,6 +119,7 @@ public struct StorefrontOrderBody: Encodable, Sendable, Hashable {
         try c.encodeIfPresent(pickupWindowEndAt, forKey: .pickupWindowEndAt)
         try c.encodeIfPresent(appliesReward, forKey: .appliesReward)
         try c.encodeIfPresent(giftCardId, forKey: .giftCardId)
+        try c.encodeIfPresent(seenTotalCents, forKey: .seenTotalCents)
         try c.encodeIfPresent(clientRequestId, forKey: .clientRequestId)
         try c.encodeIfPresent(expectedTotalCents, forKey: .expectedTotalCents)
         try c.encodeIfPresent(expectedDueCents, forKey: .expectedDueCents)
@@ -156,6 +160,14 @@ public struct StorefrontPreviewDTO: Decodable, Sendable, Hashable {
     public let amountDueText: String?
     /// Nothing is left to pay by card: no card is asked for.
     public let needsCard: Bool
+    /// For a bag Pantopus suggested: "Your ginger bowl is $13.90 now", and until when it can be canceled.
+    public let changed: Changed?
+    public let cancelLine: String?
+
+    public struct Changed: Decodable, Sendable, Hashable {
+        public let title: String
+        public let line: String?
+    }
 
     public struct Modes: Decodable, Sendable, Hashable {
         public let prepaid: Bool
@@ -275,6 +287,8 @@ public struct StorefrontPreviewDTO: Decodable, Sendable, Hashable {
         case amountDueCents = "amount_due_cents"
         case amountDueText = "amount_due_text"
         case needsCard = "payment_required"
+        case changed
+        case cancelLine = "cancel_line"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -304,6 +318,8 @@ public struct StorefrontPreviewDTO: Decodable, Sendable, Hashable {
         amountDueCents = c.lenient(Int.self, forKey: .amountDueCents)
         amountDueText = c.lenient(String.self, forKey: .amountDueText)
         needsCard = c.lenient(Bool.self, forKey: .needsCard) ?? true
+        changed = c.lenient(Changed.self, forKey: .changed)
+        cancelLine = c.lenient(String.self, forKey: .cancelLine)
     }
 
     /// Why the bag can't be ordered as it is, as `POST …/orders` would refuse it (contract §2's codes).

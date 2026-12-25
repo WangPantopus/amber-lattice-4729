@@ -17,6 +17,8 @@ struct BusinessOrderTicket: View {
         let onMove: @MainActor (BusinessOrderStatusBody.Status) -> Void
         let onMissed: @MainActor () -> Void
         let onRefund: @MainActor () -> Void
+        /// "We can't refund this", to a customer who asked.
+        let onDeclineRefund: @MainActor () -> Void
         /// "Not picked up?", asked at the ticket's own button on a big screen; phones ask from the screen.
         let missedQuestion: @MainActor (DialogPlace) -> OrderMissedQuestion
     }
@@ -52,6 +54,7 @@ struct BusinessOrderTicket: View {
                     .scaledFont(13)
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
+            if let ask = order.refundAsk { BusinessRefundAsk(ask: ask, isBusy: isBusy, actions: actions) }
             if let sync = order.externalSync, sync.error != nil {
                 Text("It didn't reach \(sync.provider == "shopify" ? "Shopify" : "Square"). Enter it there by hand.")
                     .scaledFont(12.5)
@@ -259,7 +262,8 @@ struct BusinessOrderTicket: View {
             plain("Cancel order") { actions.onDecline() }
                 .accessibilityIdentifier("businessOrders.cancel")
         }
-        if order.canRefund, order.allows(.refund) {
+        // While the customer asks for it, the refund's own button is in what they ask.
+        if order.canRefund, order.allows(.refund), order.refundAsk?.isOpen != true {
             plain("Refund") { actions.onRefund() }
                 .accessibilityIdentifier("businessOrders.refund")
         }
@@ -356,6 +360,63 @@ private extension BusinessOrderTicket {
         case .noShow: "Not picked up"
         default: "Cancelled"
         }
+    }
+}
+
+/// What the customer asks for, in their words, and the shop's two answers (contract 14, section 8). Paying back is the
+/// refund sheet there is; "We can't" is a word to the customer, never money.
+private struct BusinessRefundAsk: View {
+    let ask: OrderRefundAskDTO
+    let isBusy: Bool
+    let actions: BusinessOrderTicket.Actions
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            if let title = ask.title {
+                Text(title)
+                    .scaledFont(15, weight: .bold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            if let words = ask.words, !words.isEmpty {
+                Text("\u{201C}\(words)\u{201D}")
+                    .scaledFont(15)
+                    .foregroundStyle(Theme.Color.appText)
+            }
+            if let line = ask.line {
+                Text(line)
+                    .scaledFont(14)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            if ask.isOpen { NeedsYouActs(acts: acts, fill: Theme.Color.businessSolid).padding(.top, Spacing.s1) }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(Spacing.s3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Color.warningBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("businessOrders.refundAsk")
+    }
+
+    private var acts: [NeedsYouActLabel] {
+        var acts: [NeedsYouActLabel] = []
+        if let refund = ask.refund {
+            acts.append(NeedsYouActLabel(
+                title: refund.label,
+                isMain: true,
+                rests: isBusy,
+                identifier: "businessOrders.refundAsk.yes"
+            ) { actions.onRefund() })
+        }
+        if let decline = ask.decline {
+            acts.append(NeedsYouActLabel(
+                title: decline.label,
+                isMain: false,
+                rests: isBusy,
+                identifier: "businessOrders.refundAsk.no"
+            ) { actions.onDeclineRefund() })
+        }
+        return acts
     }
 }
 

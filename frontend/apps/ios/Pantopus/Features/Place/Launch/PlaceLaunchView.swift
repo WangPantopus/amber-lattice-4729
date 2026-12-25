@@ -150,6 +150,8 @@ struct PlaceLaunchView: View {
                     onOpenRecord: viewModel.lookedUpAddress.map { address in { record = HomeRecordLookup(address: address) } },
                     readingAddress: viewModel.lookedUpAddress
                 )
+                // The first step has a line of its own for it.
+                .refreshFailureToast($viewModel.errorMessage)
             case let .region(message):
                 // Embedded there is nothing to go back to: the button looks up another address.
                 PlaceComingRegionBody(
@@ -400,10 +402,6 @@ struct PlaceLaunchView: View {
         ExampleReading(icon: .trash2, label: "Next pickup", value: "Tue · garbage + recycling", tone: Theme.Color.appTextMuted)
     ]
 
-    private var brandLockup: some View {
-        PantopusLockup(size: 22)
-    }
-
     /// Demoted to the top bar so the address field is the first control.
     private var regionPill: some View {
         HStack(spacing: 4) {
@@ -430,6 +428,7 @@ struct PlaceLaunchView: View {
                     }
                     .padding(.vertical, 11)
                     .padding(.horizontal, 14)
+                    .contentShape(Rectangle())
                     .pointerRowHover()
                 }
                 .buttonStyle(.plain)
@@ -456,6 +455,10 @@ struct PlaceLaunchView: View {
 }
 
 private extension PlaceLaunchView {
+    var brandLockup: some View {
+        PantopusLockup(size: 22)
+    }
+
     var addressField: some View {
         HStack(spacing: 10) {
             Icon(.mapPin, size: 18, strokeWidth: 2, color: addressFocused ? Theme.Color.primary600 : Theme.Color.appTextMuted)

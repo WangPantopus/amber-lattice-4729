@@ -40,7 +40,7 @@ struct PlaceMoneyDetailContent: View {
                 PlaceNeededProofCard(icon: .trendingDown, title: "Rate watch", proof: proof)
             } else if intel.tier == .t4 {
                 RateWatchSection(vm: rateWatch)
-                    .task { await rateWatch.load() }
+                    .task(id: vm.refreshes) { await rateWatch.load() }
             } else {
                 PlaceLockedCard(
                     icon: .trendingDown,
@@ -56,6 +56,7 @@ struct PlaceMoneyDetailContent: View {
                 title: "Deed & lien alerts",
                 subtitle: "Know within days if anyone records against your home"
             )
+            .padding(.top, Spacing.s3)
         }
     }
 
@@ -157,7 +158,7 @@ struct PlaceMoneyDetailContent: View {
                 VStack(alignment: .leading, spacing: 0) {
                     PlaceDetailSectionLabel(text: "Real rent on your block")
                     PlaceRealRentSection(env: realRentSection, detail: vm, vm: realRent)
-                        .task {
+                        .task(id: vm.refreshes) {
                             if realRentSection.access != .locked { await realRent.load() }
                         }
                     PlaceSourceNote(
