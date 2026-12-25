@@ -195,3 +195,35 @@ Run on December 25, 2026 against a real local database (Postgres 17) and the loc
 Two fresh reviews read the whole of it afterwards. They found three serious faults (a later change hid a correction; the buyer's page kept proposing the full price beside settled terms; a seller could find a buyer's home by trying distances) and some thirty smaller ones, among them that a held card could be charged after a correction. They are repaired, and the ones that could go wrong for a person were played again. Two stay as they are: the seller sees on the offer that the buyer's card is held but gets no notice of it, and after going back to an older server a question about a fact would stand among the open ones, without who asked or what was answered.
 
 **Not part of it:** real Stripe, a hosted database, phone notifications, many people at once, and the apps.
+
+## 8. Phase 6: what learning, repeating and the weekend plan store
+
+No new table and no new column. One step (`20261226230000_deal_learning.sql`) widens two lists of allowed values and adds the switch `deal_learning`, off.
+
+| Where | What | Until when |
+|---|---|---|
+| `AgentMemoryItem`, kind `preference` | One remembered preference: which one, in our own words after what ("two furniture purchases"), which sources, whether it is put aside. No item, person, price or place | Until its owner forgets it, or the account goes |
+| `AgentRequest`, kind `deal_learning`, one for each person | Which sources are on and since when; "No thanks", "Just this time" and "forgotten" for a preference | With the account |
+| `AgentRequest`, kind `deal_again` | An answer to "Would you choose this again?": yes or no, and reasons from a list | A year |
+| `AgentRule`, kind `deal_repeat` | The clock, the end, the caps and the terms of something that repeats. What it starts are rows of kind `deal` | Until it is deleted; a month in Off after its end |
+| `AgentRule`, kind `deal`, `config` | `learned` (which fields came from which preference), `prefer`, `prefer_time`, `plan`, `repeat_id`, `period`, `quiet` | With the deal |
+
+Suggestions, schedules, counts and the week behind are worked out when somebody looks and stored nowhere.
+
+| Case | Expected | Seen |
+|---|---|---|
+| Page 22: two purchases with delivery | A suggestion; nothing used before Remember | As expected |
+| Pickup only is asked for next | Pickup; the preference stays | As expected |
+| A lower price that misses the day | Out, and said why | "The $90 table can’t be there in time." |
+| Forgotten on another device, a search running and a preview open | The search goes on without it, the preview is over, and the same search gives the list it gave at first | The same list, item for item |
+| Turned on and forgotten in the same moment, twelve times | Never an instruction that rests on it | None |
+| Two taps on Remember | One preference | One `201`, one `200` |
+| $230 of $400 spent, then the terms are changed | $170 left | $170 |
+| Paused while the job starts the next one, ten times | Nothing runs on | Nothing |
+| The end is reached | It stops, and stays stopped | Stopped, also weeks later |
+| The switch goes off in the middle, and on again | Nothing starts, nothing is made up for | As expected |
+| Page 28, to the dollar | $315 possible, $205 booked, $110 to approve, $95 to go | The same |
+| 2,000 made-up weekends | No overlap, no job outside the hours | None among 3,011 jobs |
+| The switch off | Today's answers | 19 pages compared before and after: the same |
+
+**Not part of it:** a hosted database, real payments, phone notifications, many people at once, and the apps.
