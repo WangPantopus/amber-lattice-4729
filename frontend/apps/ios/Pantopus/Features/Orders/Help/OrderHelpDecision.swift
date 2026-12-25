@@ -73,8 +73,9 @@ extension OrderHelpModel {
             look: .of("bill"),
             title: ask?.title ?? reason.label,
             subtitle: ask?.line ?? help.line,
-            words: reason.words,
-            field: reason.words == nil ? Decision.Field(label: OrderHelpWords.ownWords, most: Self.mostWords) : nil,
+            words: shown(reason),
+            field: (reason.words == nil ? OrderHelpWords.ownWords : reason.question)
+                .map { Decision.Field(label: $0, most: Self.mostWords) },
             facts: facts,
             note: note(isOnline: isOnline),
             acts: acts,

@@ -34,6 +34,11 @@ final class OrderHelpModel {
         didSet { if own != oldValue { problem = nil } }
     }
 
+    /// The answer to a reason's own question, "What should it have been?".
+    var detail = "" {
+        didSet { if detail != oldValue { problem = nil } }
+    }
+
     var letter = "" {
         didSet { if letter != oldValue { problem = nil } }
     }
@@ -151,9 +156,24 @@ extension OrderHelpModel {
         }
     }
 
-    /// The words a reason sends: the server's, or the person's own.
+    /// The words a reason sends: the server's, the answer to its question, or the person's own.
     func words(for reason: OrderHelpDTO.Reason) -> String {
-        (reason.words ?? own).trimmingCharacters(in: .whitespacesAndNewlines)
+        let said = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+        if reason.question != nil, !said.isEmpty { return said }
+        return (reason.words ?? own).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The reason chosen asks something of its own, "What should it have been?".
+    func asksForDetail(on order: StorefrontOrderDTO?) -> Bool {
+        guard case let .words(key) = step, let order else { return false }
+        return help(of: order)?.reasons.first { $0.key == key }?.question != nil
+    }
+
+    /// Exactly what the shop reads.
+    func shown(_ reason: OrderHelpDTO.Reason) -> String? {
+        let said = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard reason.question != nil, !said.isEmpty else { return reason.words }
+        return [reason.words, reason.answerStarts, said].compactMap(\.self).joined(separator: " ")
     }
 
     private func send(_ order: StorefrontOrderDTO, ask: Bool) {
@@ -171,6 +191,7 @@ extension OrderHelpModel {
             case .went where ask:
                 // The page itself says how it stands now.
                 own = ""
+                detail = ""
                 go(to: nil)
             case let .went(now):
                 go(to: .done(title: now.help?.toldLine ?? "\(order.business.name) has your note", line: "Nothing else was asked."))
