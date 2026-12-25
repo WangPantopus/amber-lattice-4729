@@ -516,9 +516,9 @@ export async function counterOffer(
   return post(`/api/listings/${listingId}/offers/${offerId}/counter`, params);
 }
 
-/** `overLimit`: a buyer's second yes to a price over what they told Pantopus they'd pay (409 OVER_LIMIT asks for it). */
-export async function acceptOffer(listingId: string, offerId: string, { overLimit = false }: { overLimit?: boolean } = {}): Promise<{ offer: ListingOffer }> {
-  return post(`/api/listings/${listingId}/offers/${offerId}/accept`, overLimit ? { over_limit: true } : undefined);
+/** `termsKey`: the offer that was read (`view.terms_key`); another one by now answers 409 OFFER_CHANGED, and nothing is sold. `overLimit`: a buyer's second yes to a price over what they told Pantopus they'd pay (409 OVER_LIMIT asks for it). */
+export async function acceptOffer(listingId: string, offerId: string, { overLimit = false, termsKey = null }: { overLimit?: boolean; termsKey?: string | null } = {}): Promise<{ offer: ListingOffer }> {
+  return post(`/api/listings/${listingId}/offers/${offerId}/accept`, overLimit || termsKey ? { ...(overLimit ? { over_limit: true } : {}), ...(termsKey ? { terms_key: termsKey } : {}) } : undefined);
 }
 
 export async function declineOffer(listingId: string, offerId: string): Promise<{ offer: ListingOffer }> {

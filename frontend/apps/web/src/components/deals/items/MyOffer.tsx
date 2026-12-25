@@ -95,10 +95,11 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
   };
   /** Over what they told Pantopus they'd pay: it is their own limit, so it is asked once and goes through. */
   const yesTo = async () => {
-    try { await listings.acceptOffer(listingId, offer.id); } catch (error) {
+    const termsKey = view?.terms_key;
+    try { await listings.acceptOffer(listingId, offer.id, { termsKey }); } catch (error) {
       if (codeOf(error) !== 'OVER_LIMIT') throw error;
       if (!(await askFirst({ title: `Agree to ${counter}?`, description: `${reasonOf(error)} Your search keeps its limit.`, confirmLabel: `Agree to ${counter}`, cancelLabel: 'Not now' }))) throw new NotNow();
-      await listings.acceptOffer(listingId, offer.id, { overLimit: true });
+      await listings.acceptOffer(listingId, offer.id, { termsKey, overLimit: true });
     }
   };
   const agree = () => act('agree', yesTo, `You agreed on ${counter}.`, { close: false, went: (now) => now?.status === 'accepted' });
