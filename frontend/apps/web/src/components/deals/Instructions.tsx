@@ -116,8 +116,8 @@ function Form({ id, value, onChange, asked, until, latest, start, yes, no, worki
         </FieldRow>
         {negotiating ? (
           <>
-            <FieldRow label="Aim for" note={`My first offer.${typical ? ` ${typical}` : ''}`} hint={ownSaid('target_cents') ?? said('target_cents')}>
-              {() => <Dollars id={`${id}-aim`} value={value.target} wrong={!!ownSaid('target_cents')} placeholder="" onChange={(target) => onChange({ ...value, target })} testId="instructions.target" />}
+            <FieldRow id={`${id}-aim`} label="Aim for" note={`My first offer.${typical ? ` ${typical}` : ''}`} hint={ownSaid('target_cents') ?? said('target_cents')}>
+              {(field) => <Dollars id={field} value={value.target} wrong={!!ownSaid('target_cents')} placeholder="" onChange={(target) => onChange({ ...value, target })} testId="instructions.target" />}
             </FieldRow>
             <FieldRow label="Last offer" note="My second and last one. It can stay empty." hint={ownSaid('last_cents') ?? said('last_cents')}>
               {(field) => <Dollars id={field} value={value.last} wrong={!!ownSaid('last_cents')} onChange={(last) => onChange({ ...value, last })} testId="instructions.last" />}
@@ -160,11 +160,11 @@ function Form({ id, value, onChange, asked, until, latest, start, yes, no, worki
       <InfoCard title="You’ll pick and pay." line={start} />
       <Note>{PROMISE}</Note>
       {general.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status />)}
-      {failure ? <InfoCard tone="warn" title={failure} status testId="instructions.failure" /> : null}
-      {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
-      {tried && own.length ? <InfoCard tone="warn" title={own[0].line} status testId="instructions.problem" /> : null}
       {/* The permission is read before it is given: its button comes after it. */}
       <SheetButtons after={negotiating}>
+        {failure ? <InfoCard tone="warn" title={failure} status testId="instructions.failure" /> : null}
+        {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
+        {tried && own.length ? <InfoCard tone="warn" title={own[0].line} status testId="instructions.problem" /> : null}
         <button type="button" onClick={yesPressed} disabled={working || offline || limitWrong || !!untilWrong || (negotiating && !own.length && (reading || !permission))} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="instructions.use">{working ? 'Saving…' : yes}</button>
         <button type="button" onClick={onNo} disabled={working} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="instructions.manual">{no}</button>
       </SheetButtons>
@@ -270,7 +270,7 @@ export function TaskInstructions({ gigId, category = null, asked: rows, open, on
   return (
     <DecisionSheet onClose={onClose} opened={open ? {
       kind: 'other', name: read ? 'instructions' : 'loading', body: (id) => (read
-        ? <Form id={id} value={draft} onChange={setValue} asked={asked} until={read.until} latest={null} start={read.rule ? 'I’ll use the new instructions from now on.' : 'I’ll start now.'} yes="Use these instructions" no={read.rule ? 'Leave it as it is' : 'Keep it manual'}
+        ? <Form id={id} value={draft} onChange={setValue} asked={asked} until={read.until} latest={null} start={`${read.rule ? 'I’ll use the new instructions from now on.' : 'I’ll start now.'}${negotiating && back.read ? ` ${back.read.ends_line}` : ''}`} yes="Use these instructions" no={read.rule ? 'Leave it as it is' : 'Keep it manual'}
             working={working} onYes={() => { void save(); }} onNo={onClose} problems={problems} failure={failure} offline={offline}
             levels={negotiation ? read.levels : null} permission={back.read} reading={negotiating && !back.settled} typical={back.read?.typical?.line}
             unread={back.error ? { words: isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED, again: back.again } : null} />

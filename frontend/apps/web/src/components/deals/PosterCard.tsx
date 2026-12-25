@@ -16,9 +16,10 @@ import { useCompare } from './useCompare';
 import { NOT_LOADED, codeOf } from './words';
 
 /** What the instruction for this task does now, as a card. */
-export function DealStatusCard({ deal, bids, askAgain }: { deal: { id: string; state: string }; bids: number; askAgain: () => void }) {
+export function DealStatusCard({ deal, bids, askAgain }: { deal: { id: string; state: string; level?: string }; bids: number; askAgain: () => void }) {
   if (deal.state === 'over') return <HandleItCard onPress={askAgain} line="It ended. Set a limit and start it again." />;
-  return <InfoCard title={deal.state === 'on' ? (bids ? 'Pantopus is comparing them for you' : 'Pantopus will compare them as they come in') : 'Comparing is paused'} line={deal.state === 'on' ? 'See or change your instructions. You pick and pay.' : 'Review it to start again.'} href={dealPath(deal.id)} testId="dealStatus" />;
+  const both = deal.level === 'negotiate';
+  return <InfoCard title={deal.state === 'on' ? (bids ? `Pantopus is comparing ${both ? 'and negotiating' : 'them'} for you` : `Pantopus will compare${both ? ' and negotiate' : ' them'} as they come in`) : both ? 'Negotiating is paused' : 'Comparing is paused'} line={deal.state === 'on' ? 'See or change your instructions. You pick and pay.' : 'Review it to start again.'} href={dealPath(deal.id)} testId="dealStatus" />;
 }
 
 export default function PosterCard({ gigId, setPrice = false, category, rows, open }: { gigId: string; /** People make offers here, not bids. */ setPrice?: boolean; category?: string | null; rows: unknown; /** The task still takes bids. */ open: boolean }) {

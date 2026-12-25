@@ -1,5 +1,5 @@
 import type { deals } from '@pantopus/api';
-import { Caption, InfoCard, Lines, Note, toneOf } from './parts';
+import { Caption, InfoCard, Lines, toneOf } from './parts';
 
 /** What an offer comes to for whoever reads it: their own numbers, which the other person never gets. */
 export default function TalkMoney({ money }: { money: deals.TalkMoney | null }) {
@@ -11,7 +11,7 @@ export default function TalkMoney({ money }: { money: deals.TalkMoney | null }) 
     <section className="space-y-2.5" aria-label="Only you see this" data-testid="talk.money">
       <Caption>Only you see this</Caption>
       <Lines rows={money.rows} />
-      {title ? (line || toneOf(money.tone) === 'warn' ? <InfoCard tone={toneOf(money.tone)} title={title} line={line} testId="talk.moneyLine" /> : <Note testId="talk.moneyLine">{title}</Note>) : null}
+      {title ? <InfoCard tone={toneOf(money.tone)} title={title} line={line} testId="talk.moneyLine" /> : null}
       {money.warnings.map((warning) => <InfoCard key={warning.line} tone="warn" title={warning.line} testId={`talk.warning.${warning.kind}`} />)}
     </section>
   );

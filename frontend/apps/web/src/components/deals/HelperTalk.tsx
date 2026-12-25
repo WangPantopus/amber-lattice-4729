@@ -19,7 +19,7 @@ export const isLiveTalk = (talk: deals.TalkItem | null | undefined): boolean => 
 
 /** The discussion there is: "$85 on the table. Waiting for Maya." */
 export function MyTalk({ talk }: { talk: deals.TalkItem }) {
-  return <TalkCard href={talkPath(talk.gig_id, talk.id)} line={isLiveTalk(talk) ? <><span className="font-semibold text-app-text">{talk.line}</span> · {talk.status_line}</> : talk.status_line} testId="bid.talk" />;
+  return <TalkCard href={talkPath(talk.gig_id, talk.id)} line={isLiveTalk(talk) ? <><span className="font-semibold text-app-text">{talk.line}</span> · {talk.status_line}</> : talk.status_line} state={talk.state} testId="bid.talk" />;
 }
 
 /** The second button, under "Send a bid". */
