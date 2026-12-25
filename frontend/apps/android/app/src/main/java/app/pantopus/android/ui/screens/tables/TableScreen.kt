@@ -108,11 +108,27 @@ class TableViewModel
 
         private fun show(request: TableRequestDto) {
             val before = _ui.value.request
-            val same = before == null || Triple(before.id, before.state, before.title) == Triple(request.id, request.state, request.title)
-            if (!same) {
+            // Also when only the plan moved: "Ask for noon instead" takes the place of "Take it".
+            if (before != null && before.looks != request.looks) {
                 changedAt = android.os.SystemClock.uptimeMillis()
             }
-            _ui.update { it.copy(request = request, now = System.currentTimeMillis()) }
+            _ui.update {
+                // Once it is known what came of it, "We don't know yet" isn't true any more.
+                val problem = it.problem.takeIf { _ -> before == null || before.looks == request.looks }
+                it.copy(request = request, problem = problem, now = System.currentTimeMillis())
+            }
+        }
+
+        private val TableRequestDto.looks get() = listOf(id, state, title, moved, actions)
+
+        /** Another request on this same page: "See it", on one that was replaced. */
+        fun turnTo(other: String) {
+            if (other == id || _ui.value.busy != null) return
+            reading?.cancel()
+            id = other
+            saved[TABLE_ID_KEY] = other
+            _ui.value = TableUi()
+            read()
         }
 
         fun press(kind: String) {
@@ -183,7 +199,11 @@ private fun TableRoutes.follow(
             viewModel.remember(action)
             onElsewhere()
         }
-        OPEN -> action.link?.let(onOpenLink)
+        OPEN ->
+            action.link?.let { link ->
+                val table = (DeepLinkRouter.resolveString(link) as? DeepLinkRouter.Destination.Table)?.requestId
+                if (table != null) viewModel.turnTo(table) else onOpenLink(link)
+            }
         ASK_AGAIN -> viewModel.askAgain(action)
         else -> viewModel.press(action.kind)
     }

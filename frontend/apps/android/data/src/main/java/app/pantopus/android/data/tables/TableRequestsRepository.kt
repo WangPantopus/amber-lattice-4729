@@ -99,11 +99,16 @@ class TableRequestsRepository
         suspend fun move(
             id: String,
             kind: String,
+        ): TableMoved<TableRequestDto> = send(id, kind).also { moved -> moved.request?.let(_changed::tryEmit) }
+
+        private suspend fun send(
+            id: String,
+            kind: String,
         ): TableMoved<TableRequestDto> =
             withContext(NonCancellable) {
                 val move = MOVES[kind] ?: return@withContext TableMoved(null, NOT_SENT)
                 when (val result = safeApiCall { api.move(id, move).request }) {
-                    is NetworkResult.Success -> TableMoved(result.data).also { moved -> moved.request?.let(_changed::tryEmit) }
+                    is NetworkResult.Success -> TableMoved(result.data)
                     is NetworkResult.Failure -> {
                         val error = result.error
                         if (error.isRefusal) {

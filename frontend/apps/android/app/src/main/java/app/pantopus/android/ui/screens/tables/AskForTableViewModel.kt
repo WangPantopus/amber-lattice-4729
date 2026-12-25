@@ -115,8 +115,13 @@ class AskForTableViewModel
 
         /** From the plan's own page: everything is known, so the last sheet opens at once. */
         fun openFor(ask: PlanTableAskDto) {
-            // One that may have arrived is opened again as it was: only that one can go.
-            if (_ui.value.maybe) return _ui.update { it.copy(open = true) }
+            val now = _ui.value
+            if (now.busy) return
+            val wanted = TableAsk(ask.businessId, ask.locationId, ask.at, ask.people, ask.planId)
+            // One that may have arrived is opened again as it was, while the plan still wants the same table.
+            if (now.maybe && now.step?.ask?.let { it.at == wanted.at && it.locationId == wanted.locationId } == true) {
+                return _ui.update { it.copy(open = true) }
+            }
             businessId = ask.businessId
             touched = true
             _ui.update {
@@ -128,7 +133,7 @@ class AskForTableViewModel
                 )
             }
             readPlans(ask.planId)
-            preview(TableAsk(ask.businessId, ask.locationId, ask.at, ask.people, ask.planId))
+            preview(wanted)
         }
 
         fun askedOpened() = _ui.update { it.copy(askedId = null) }
