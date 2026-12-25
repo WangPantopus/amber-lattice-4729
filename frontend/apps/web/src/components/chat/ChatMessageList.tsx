@@ -233,13 +233,15 @@ export default function ChatMessageList({
     const el = scrollRef.current;
     const content = contentRef.current;
     if (!el || !content || typeof ResizeObserver === 'undefined') return;
-    // Photos and videos grow the list as they load: stay at the newest
-    // message if the reader was there.
+    // Photos and videos grow the list as they load, and its window shrinks when
+    // a phone's address bar comes back or the message box grows: stay at the
+    // newest message if the reader was there.
     const observer = new ResizeObserver(() => {
       if (followingRef.current) el.scrollTop = el.scrollHeight;
       laidOutRef.current.height = el.scrollHeight;
     });
     observer.observe(content);
+    observer.observe(el);
     return () => observer.disconnect();
   }, []);
 
