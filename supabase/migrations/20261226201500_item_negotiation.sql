@@ -310,7 +310,7 @@ END $$;
 
 REVOKE ALL ON FUNCTION public.deal_item_moved(public."Listing", integer), public.deal_item_refusal(public."Listing", uuid, integer), public.deal_item_rule_may_act(uuid, integer, uuid), public.deal_item_rule_is_current(uuid, public."Listing"),
  public.deal_offer_is_as_agreed(jsonb, public."ListingOffer"), public.propose_item_deal(uuid, uuid, uuid, integer, uuid, jsonb, text, integer, timestamptz, uuid, integer, jsonb),
- public.answer_item_deal(uuid, integer, uuid, uuid, text, integer, uuid, integer), public.note_listing_for_deals(), public.settle_item_deals(integer) FROM PUBLIC, anon, authenticated, service_role;
+ public.answer_item_deal(uuid, integer, uuid, uuid, text, integer, uuid, integer), public.note_listing_for_deals(), public.note_listing_offer_for_deals(), public.settle_item_deals(integer) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.propose_item_deal(uuid, uuid, uuid, integer, uuid, jsonb, text, integer, timestamptz, uuid, integer, jsonb),
  public.answer_item_deal(uuid, integer, uuid, uuid, text, integer, uuid, integer), public.settle_item_deals(integer) TO service_role;
 COMMIT;
