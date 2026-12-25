@@ -45,6 +45,16 @@ Anything that changes after this page is agreed is listed here with its date and
 - **December 24, decided by the lead: the bins can be asked for under the same rule from both places** (section 5). Whatever the person asked can notice is the same: the days, the pickups, a reminder at home, and that nobody is asked who is out with the asker that evening.
   - **`ask_line`**, new on every row about the bins, a sentence or `null`: "You can ask Sam from Sunday at 5:00 PM", or "These can't be asked for here any more. You can write to Sam in a chat." **Show it where the button would be.** `who` no longer says from when.
   - **"Nobody has the bins"** is the notice for somebody who is away when a yes falls through, instead of "The bins are yours again"
+- **December 24, after the fresh check.** Agreed, and being built on the server. **New for the apps:** `away_row` on Taken care of (section 4), and Today without "You're all set." while something at home is open (section 7). The rest is other words from the server:
+  - **A tick never promises for somebody else.** "Sam has this" becomes "On Sam's list". Once Sam has said yes to a request: "Sam said yes". Two people who are away at the same time each read the other's name, and that must not sound like more than it is.
+  - **A task of a day that went by and isn't ticked off** is `open`: "On Sam's list, not ticked off yet". Today counts it: "1 thing from Wednesday isn't ticked off".
+  - **"… have nobody yet"** counts only what nobody has. The person's own are "yours": "1 thing on the list has nobody yet, and 2 are yours".
+  - **Your week moves on** to the next pickup of that week with a plan on its evening, once the first has been asked about. So two requests in one week can come from both places.
+  - **A pickup reminder at home counts for every kind of pickup,** as the reminder itself does.
+  - **The bins are named** where the kind is known, the same from both places: "Garbage" or "Recycling" as the row's `title`, and "Can you put the recycling out on Thursday by 8:00 PM? Just this once."
+  - **Giving a task:** `line` ends with "Sam isn't told that you're away". The app writes "Sam gets:" above `says`.
+  - **A failed read** of the dates or the standing reminders makes Today `partial`, as every other failed read does.
+  - **"Your week is ready"** doesn't lead Today while the person is away.
 
 ---
 
@@ -71,7 +81,7 @@ Read from the code in `dev` on December 24, 2026. How many people give their tra
 | "Denver", "Fly at 2:10 PM · $284", "Dinner with the team" | No trip and no flight anywhere, and we read no bookings | "Away March 9 to 12" |
 | "Biscuit: Sam is feeding and walking" | Nobody can be given a pet | "Feed Biscuit, Tuesday to Friday: Sam", when those tasks exist |
 | "Packages: Priya next door is picking up" | A neighbor isn't in the household, so can't be given a task or asked here | Not in this part. The person can ask in a chat, in their own words. |
-| "Home is covered" | We know the household's list, not the house | "Everything on the list has someone" (section 7) |
+| "Home is covered" | We know the household's list, not the house | "Nothing on the list is open" (section 7) |
 | "Weekday coffee: off until Monday the 15th" | No regular orders, and Pause has no end date | What Pantopus goes on doing, with "Pause" (section 6) |
 | "Union Station, Denver", "You're free until 9:45", "a 12-minute walk" | We don't follow where someone is, know their calendar, or know walking times | Nothing |
 
@@ -86,7 +96,7 @@ Read from the code in `dev` on December 24, 2026. How many people give their tra
 5. **It never leaves the app's own screens.** No notification, no widget, no Lock Screen card, no answer from Siri, no email. Items here carry `private: true`, and go only to apps that say they know `away`.
 6. **The assistant doesn't get it.** The dates and this page go into no conversation and to no language model.
 7. **Nothing is sent before a tap,** with the exact words shown, one person at a time.
-8. **"Sam has them" only after Sam's yes,** or when a task is Sam's.
+8. **"Sam said yes" only after Sam's yes.** A task that is Sam's is "on Sam's list": whether Sam does it, or is there, nobody knows.
 9. **Pantopus promises nothing about the house.** It says what is on the household's list, and that it knows no more than that.
 10. **Nothing stops by itself.** The person pauses what they want paused.
 
@@ -106,7 +116,9 @@ Read from the code in `dev` on December 24, 2026. How many people give their tra
 
 `GET /api/ai/away`, signed in. It never changes anything. It is about the one home the travel dates name, also for someone with two.
 
-It is opened from the travel dates ("See what's happening at home while you're away"), from the item in Needs you, and from the line on Today.
+It is opened from the travel dates ("See what's happening at home while you're away"), from the item in Needs you, from the line on Today, and from Taken care of.
+
+**On Taken care of,** `GET /api/ai/taken-care-of` carries `away_row` while the switch is on for the person: `{ "title": "Going away?", "line": "See what falls in those days at home.", "link": "pantopus://away" }`. It is the last row of the page, below everything else, and also there when the page is otherwise empty. **The words are always the same,** with or without travel dates, so whoever looks over the person's shoulder learns nothing. The key is missing with the switch off.
 
 | Field | Type | What it is |
 |---|---|---|
@@ -133,8 +145,8 @@ With `none`, only `title` ("Going away?"), `line` ("Give the days, and see what 
 | `id`, `kind` | `bins` or `task` |
 | `title` | "The bins" · "Water the plants" |
 | `day` | "Wednesday, March 10" · "Every day" |
-| `who` | "Sam has them" · "Yours" · "Nobody's yet" · "Waiting for Sam" |
-| `state` | `covered`, `waiting`, `open` or `hidden`. "Yours" is `open`: they won't be there. |
+| `who` | "On Sam's list" · "Sam said yes" · "On Sam's list, not ticked off yet" · "Yours" · "Nobody's yet" · "Waiting for Sam" |
+| `state` | `covered`, `waiting`, `open` or `hidden`. "Yours" is `open`: they won't be there. So is a task of a past day that isn't ticked off, whoever has it. |
 | `actions` | Below |
 
 **What is in `rows`:**
@@ -175,7 +187,8 @@ So both get the same changes. The code of Your week and contract 12 change toget
 - **`POST /api/ai/away/ask`** with `{ "id", "row_id", "user_id" }`. It looks at everything again before it sends, as `POST /api/ai/week/ask` does.
 - **No answer:** the row is `open` again, "Sam didn't answer", and she can ask someone else. In Your week, the notice "The bins are yours tonight" goes out on the evening itself, as today, and not when the time to answer ends. So the server's row stays `waiting` until that evening, and sends nothing if somebody else has said yes by then. Someone who is away gets none.
 - **"I can't after all"** and a deleted task open the row again, and Needs you says so, also while she is away.
-- **Two pickups in one trip** are two rows and two requests.
+- **Two pickups in one trip** are two rows and two requests. Your week asks about the second too once the first is asked, when there is a plan on that evening as well.
+- **What Sam could still work out:** Your week asks only for an evening with a plan, this page also without one. Somebody who knows that, and knows that the asker has no plan that evening, could wonder. Sam can't see whether the asker has a plan of their own, so the request proves nothing. The lead decided on December 24 that it stays so.
 - **Requests are found by the day of the job,** not by when they were sent. Today the server looks at those of the last ten days.
 - A household that asked in Your week for the same pickup sees that answer here, and the other way round. **It needs the switch `your_week` too:** without it every such request would come from this page, and so tell whoever gets it that the asker is away.
 
@@ -202,10 +215,12 @@ An end date for a pause would replace this. It needs one new column, and is ques
 | When | Line |
 |---|---|
 | A part couldn't be read | `away` is `null`. Nothing is said. |
-| A row is `open` | "2 things on the list have nobody yet" |
+| A row is `open` | "2 things on the list have nobody yet" · "2 things on the list are yours" · of a day that went by: "1 thing from Wednesday isn't ticked off" |
 | A row is `waiting` | "Waiting for Sam's answer about the bins" |
-| Every row is `covered`, or the person said it can wait | "Everything on the list has someone" · with some that can wait: "Everything has someone, or can wait" |
+| Every row is `covered`, or the person said it can wait | "Nothing on the list is open" |
 | No rows | "Nothing is on the list until Friday" |
+
+**While a row is `open`, "You're all set." isn't said.** `away` then has `"open": true`, and `quiet` is `null` although `state` is `quiet`: the line about home stands in its place.
 
 **`home_clock`,** whenever the phone's time zone tells another time than home's, with or without travel dates: `{ "time_zone": "America/Los_Angeles", "label": "at home", "times_line": "Times here are the time at home." }`. The clock runs in the app: "7:02 AM at home". The server writes its times for home, so `times_line` belongs beside Needs you when the zones differ. Today nothing says so.
 
@@ -269,7 +284,7 @@ Everything else comes from the server.
 - **Nothing anyone else can read tells of the dates.** Every answer of the server is compared before and after they are given, for someone at home, a connection, a business and a stranger: tasks, home, chat, notifications, plans, mail, activity. Whatever differs is repaired before this part comes on for anyone.
 - A request from here and one from Your week are the same, field by field, in the message, its data, the closed card and the notices.
 - Nothing of this page shows on a widget, the Lock Screen, in Siri's answer, or in what the assistant is given.
-- "Everything on the list has someone" never shows when a part couldn't be read, when a yes was taken back a second ago, or when a day of a task that comes back is nobody's.
+- "Nothing on the list is open" never shows when a part couldn't be read, when a yes was taken back a second ago, or when a day of a task that comes back is nobody's.
 - A task that comes back still comes back after everything this page can do.
 - Travel dates that are changed, shortened, canceled after something was paused, or run into a second trip within three days.
 - The switch turned off while something is paused, or while Sam hasn't answered.
@@ -285,7 +300,7 @@ Everything else comes from the server.
   "state": "ahead", "id": "3e8b…", "title": "Away March 9 to 12", "line": "Only you can see this page.",
   "home": { "id": "5d0c…", "name": "Alder Lane" },
   "rows": [
-    { "id": "task:7d5f…", "kind": "task", "title": "Water the plants", "day": "Tuesday, March 9", "who": "Sam has them", "state": "covered", "actions": [] },
+    { "id": "task:7d5f…", "kind": "task", "title": "Water the plants", "day": "Tuesday, March 9", "who": "On Sam's list", "state": "covered", "actions": [] },
     { "id": "bins:2027-03-11", "kind": "bins", "title": "The bins", "day": "Wednesday, March 10", "who": "Nobody's yet", "state": "open",
       "actions": [
         { "kind": "away_ask", "label": "Ask Sam", "style": "filled", "people": [{ "user_id": "b1c2…", "name": "Sam", "picture_url": null }] },
