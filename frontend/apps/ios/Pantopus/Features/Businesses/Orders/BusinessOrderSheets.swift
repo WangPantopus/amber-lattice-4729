@@ -145,7 +145,7 @@ struct BusinessOrderDeclineSheet: View {
 /// All of it back, or a part.
 @MainActor
 struct BusinessOrderRefundSheet: View {
-    let order: BusinessOrderDTO
+    let opened: BusinessOrderDTO
     let viewModel: BusinessOrdersViewModel
     @State private var isPart = false
     @State private var amount = ""
@@ -156,6 +156,13 @@ struct BusinessOrderRefundSheet: View {
     @State private var waiting: BusinessRefundAttempt?
     /// "Maya took this back. Refund anyway?"
     @State private var confirming: StorefrontFailure.Confirm?
+    /// What "Refund anyway" would send.
+    @State private var refused: BusinessRefundAttempt?
+    /// The amounts here are those of the order as it is now, not as it was when the sheet opened.
+    private var order: BusinessOrderDTO {
+        viewModel.shown(opened)
+    }
+
     /// The second of two quick taps on the ticket's button was meant for that, not for the one in here.
     @State private var openedAt = Date()
     @Environment(\.dismiss) private var dismiss
@@ -169,7 +176,8 @@ struct BusinessOrderRefundSheet: View {
     }
 
     private var canSend: Bool {
-        waiting != nil || !isPart || cents.map { $0 > 0 && $0 <= left } ?? false
+        if let waiting { return !isSomebodyElses(waiting) }
+        return !isPart || cents.map { $0 > 0 && $0 <= left } ?? false
     }
 
     /// The iPad card's height for this form at the default text size.
@@ -208,7 +216,7 @@ struct BusinessOrderRefundSheet: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 DestructiveButton(title: title, isLoading: isSending, isEnabled: canSend) {
                     guard Date().timeIntervalSince(openedAt) > 0.5 else { return }
-                    await send(waiting ?? attempt(answers: true))
+                    await send(waiting ?? attempt)
                 }
                 .padding(Spacing.s4)
                 .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))
@@ -222,7 +230,7 @@ struct BusinessOrderRefundSheet: View {
             presenting: confirming
         ) { confirm in
             // The shop's own refund now, and a new one.
-            Button(confirm.yes, role: .destructive) { Task { await send(attempt(answers: false)) } }
+            Button(confirm.yes, role: .destructive) { Task { if let refused { await send(refused.anyway) } } }
             Button(confirm.no, role: .cancel) { dismiss() }
         } message: { confirm in
             if let line = confirm.line { Text(line) }
@@ -235,14 +243,16 @@ struct BusinessOrderRefundSheet: View {
         .presentationDetentsFittingContentOnIPad([.large])
     }
 
-    /// What goes out: with the customer's request, while it answers one.
-    private func attempt(answers: Bool) -> BusinessRefundAttempt {
+    /// What goes out. It names the request that was on the ticket when its button was pressed: gone since, the shop is asked first.
+    private var attempt: BusinessRefundAttempt {
         let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
         return BusinessRefundAttempt(
             cents: isPart ? cents : nil,
             note: words.isEmpty ? nil : words,
-            askId: answers ? order.refundAsk?.refund?.askId : nil,
-            amount: BusinessMoneyFormat.money(isPart ? cents ?? 0 : left)
+            askId: opened.refundAsk?.refund?.askId,
+            amount: BusinessMoneyFormat.money(isPart ? cents ?? 0 : left),
+            refundedBefore: order.refundedCents,
+            by: PlansStoreReads.viewerId
         )
     }
 
@@ -256,17 +266,28 @@ struct BusinessOrderRefundSheet: View {
         switch outcome {
         case .done: dismiss()
         case let .refused(words): error = words
-        case let .gone(confirm): confirming = confirm
+        case let .gone(confirm):
+            refused = attempt
+            confirming = confirm
         case .unsure: UIAccessibility.post(notification: .announcement, argument: Self.unknown(attempt.amount))
         }
     }
 
     private static func unknown(_ amount: String) -> String {
-        "We don\u{2019}t know yet if your refund of \(amount) went through. Finish it first: it can\u{2019}t be paid twice."
+        "We don\u{2019}t know yet if your refund of \(amount) went through. Finish this one before you refund anything else."
+    }
+
+    /// The server takes the same refund again only from the person who made it.
+    private func isSomebodyElses(_ attempt: BusinessRefundAttempt) -> Bool {
+        attempt.by != nil && attempt.by != PlansStoreReads.viewerId
     }
 
     private func unfinished(_ waiting: BusinessRefundAttempt) -> some View {
-        StorefrontNotice(icon: .alertCircle, text: Self.unknown(waiting.amount), tone: .warning)
+        let words = isSomebodyElses(waiting)
+            ? "Someone else on this phone started a refund of \(waiting.amount), and it isn\u{2019}t known yet if it went through. "
+            + "They have to finish it."
+            : Self.unknown(waiting.amount)
+        return StorefrontNotice(icon: .alertCircle, text: words, tone: .warning)
             .accessibilityIdentifier("businessOrders.refund.unfinished")
     }
 
@@ -291,7 +312,7 @@ struct BusinessOrderRefundSheet: View {
             placeholder: "One item was missing",
             identifier: "businessOrders.refund.note"
         )
-        if !isPart, let ends = order.refundAsk?.refundNote {
+        if !isPart, let ends = opened.refundAsk?.refundNote {
             Text(ends)
                 .scaledFont(14, weight: .semibold)
                 .foregroundStyle(Theme.Color.appText)

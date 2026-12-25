@@ -99,7 +99,7 @@ struct BusinessOrdersView: View {
         case let .decline(order):
             BusinessOrderDeclineSheet(order: order, viewModel: viewModel)
         case let .refund(order):
-            BusinessOrderRefundSheet(order: order, viewModel: viewModel)
+            BusinessOrderRefundSheet(opened: order, viewModel: viewModel)
         case let .declineRefund(order):
             BusinessRefundDeclineSheet(order: order, viewModel: viewModel)
         case .stock:

@@ -24,12 +24,19 @@ private struct TellsGroup: ViewModifier {
     func body(content: Content) -> some View {
         content
             .decision(
-                Binding(get: { ask == nil ? nil : model.map(PlanTellDecision.of) }, set: { if $0 == nil { ask = nil } }),
+                Binding(
+                    get: { ask == nil ? nil : model.map(PlanTellDecision.of) },
+                    // Not while it sends: nobody would see that it failed.
+                    set: { if $0 == nil, model?.isSending != true { ask = nil } }
+                ),
                 text: Binding(get: { model?.words ?? "" }, set: { model?.words = $0 }),
                 onTap: { _, tap in tapped(tap) }
             )
             .onChange(of: ask, initial: true) { _, ask in
-                guard let ask else { return }
+                guard let ask else {
+                    model?.closed()
+                    return
+                }
                 let model = PlanTells.model(for: ask)
                 self.model = model
                 Task { await model.open() }
@@ -46,7 +53,8 @@ private struct TellsGroup: ViewModifier {
         case "change":
             guard let change = model.page?.change else { return }
             ask = nil
-            let link = PlanChangeAsk(startsAt: change.startsAt, atPlaces: change.place == true).link(planId: change.planId ?? model.ask.planId)
+            let link = PlanChangeAsk(startsAt: change.startsAt, atPlaces: change.place == true)
+                .link(planId: change.planId ?? model.ask.planId)
             if let tabs { tabs.openLink(link) } else { DeepLinkRouter.shared.handle(path: link) }
         default: ask = nil
         }
@@ -77,7 +85,7 @@ enum PlanTellDecision {
                 id: "tell.failed",
                 look: people,
                 title: "Couldn\u{2019}t load the message",
-                subtitle: "It may be your connection, or it may be us. No one has been told.",
+                subtitle: model.isUnsure ? PlanTellWords.unreadUnsure : "It may be your connection, or it may be us. No one has been told.",
                 acts: [Decision.Act(id: "again", title: "Try again"), Decision.Act(id: "close", title: "Not now", style: .quiet)]
             )
         }
@@ -153,7 +161,10 @@ enum PlanTellDecision {
     }
 
     private static func note(_ model: PlanTellModel, isOnline: Bool) -> Decision.Note? {
-        if !isOnline { return Decision.Note(words: PlanTellWords.offline, tone: .warning, icon: .wifiOff) }
+        if !isOnline {
+            let words = model.isUnsure ? PlanTellWords.offlineUnsure : PlanTellWords.offline
+            return Decision.Note(words: words, tone: .warning, icon: .wifiOff)
+        }
         return model.problem.map { Decision.Note(words: $0, tone: .warning, icon: .alertCircle) }
     }
 }

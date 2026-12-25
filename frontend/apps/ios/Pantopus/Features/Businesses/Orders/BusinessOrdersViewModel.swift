@@ -279,6 +279,11 @@ final class BusinessOrdersViewModel {
         busy.remove(orderId)
     }
 
+    /// The order as it stands now, for a sheet that was opened about it.
+    func shown(_ order: BusinessOrderDTO) -> BusinessOrderDTO {
+        open.first { $0.id == order.id } ?? finished.first { $0.id == order.id } ?? order
+    }
+
     func put(_ order: BusinessOrderDTO) {
         open.removeAll { $0.id == order.id }
         let wasFinished = finished.firstIndex { $0.id == order.id }
