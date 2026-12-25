@@ -4,7 +4,7 @@
 // what was offered before, the offer on the table whole, what it comes to for them, then the buttons. The buttons come after
 // all of it and are never pinned over it: a yes is never to a price alone. Nothing is booked here.
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { ChevronRight } from 'lucide-react';
@@ -25,16 +25,12 @@ import { Caption, InfoCard, Note } from './parts';
 import { dealPath } from './paths';
 import { AnswerSheet, AskSheet } from './QuestionSheets';
 import TalkMoney from './TalkMoney';
+import { useHeld } from './useHeld';
 import { useTalkChanged, useTalkStep, type Went } from './useTalk';
 import { NOT_CONFIRMED, NOT_SENT, OFFLINE_NOT_SENT, isRefusal } from './words';
 
 /** From this many earlier steps on, they fold into one row. */
 const FOLD_FROM = 3;
-/**
- * After a step the next button takes the last one's place. For this long none of them answers: a second press on "I like these
- * terms" is never the tap that sends a bid.
- */
-const HOLD_MS = 1500;
 const KNOWN = new Set(['talk_agree', 'talk_edit', 'talk_ask', 'talk_answer', 'talk_send_bid', 'talk_book', 'talk_take_over', 'talk_pass']);
 
 export function Face({ person, size = 44 }: { person: Pick<deals.TalkPerson, 'photo_url' | 'initials'>; size?: number }) {
@@ -74,8 +70,8 @@ export default function TalkView({ talk, back }: { talk: deals.Talk; back: { hre
   const [busy, setBusy] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const top = useRef<HTMLDivElement>(null);
-  const [held, setHeld] = useState(false);
-  const drawn = useRef(talk.revision);
+  // A second press on "I like these terms" is never the tap that sends a bid.
+  const held = useHeld(talk.revision);
   /** Their own step went through: the keyboard goes to where it stands now, since the button it was on may be gone. */
   const stepped = useRef(false);
   const whyId = useId();
@@ -83,13 +79,6 @@ export default function TalkView({ talk, back }: { talk: deals.Talk; back: { hre
   const name = firstOf(talk.with.name);
   const helper = talk.you === 'helper';
 
-  useLayoutEffect(() => {
-    if (drawn.current === revision) return undefined;
-    drawn.current = revision;
-    setHeld(true);
-    const timer = setTimeout(() => setHeld(false), HOLD_MS);
-    return () => clearTimeout(timer);
-  }, [revision]);
   const said = `${revision}:${talk.state}:${talk.status.line}`;
   useEffect(() => {
     if (!stepped.current || busy !== null) return undefined;

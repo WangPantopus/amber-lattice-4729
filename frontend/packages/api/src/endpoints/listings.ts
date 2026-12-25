@@ -526,8 +526,9 @@ export async function withdrawOffer(listingId: string, offerId: string): Promise
   return post(`/api/listings/${listingId}/offers/${offerId}/withdraw`);
 }
 
-export async function completeTransaction(listingId: string, offerId: string): Promise<{ offer: ListingOffer }> {
-  return post(`/api/listings/${listingId}/offers/${offerId}/complete`);
+/** Handed over. `paidAnotherWay`: only the seller's word, while no card payment has gone through. */
+export async function completeTransaction(listingId: string, offerId: string, paidAnotherWay = false): Promise<{ offer: ListingOffer; payment?: { state: string; amount_cents: number } | null }> {
+  return post(`/api/listings/${listingId}/offers/${offerId}/complete`, paidAnotherWay ? { paid_another_way: true } : undefined);
 }
 
 // ============ LISTING TRADES ============

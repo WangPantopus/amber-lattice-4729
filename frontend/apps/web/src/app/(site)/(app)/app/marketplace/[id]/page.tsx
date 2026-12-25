@@ -20,6 +20,10 @@ import TradeModal from './_components/TradeModal';
 import ReviewModal from './_components/ReviewModal';
 import { FactsCard, HandoffCard } from '@/components/deals/items/ItemParts';
 import { itemOf } from '@/components/deals/items/draft';
+import ItemOffer from '@/components/deals/items/ItemOffer';
+import MyOffer, { LookAgainCard } from '@/components/deals/items/MyOffer';
+import { offersPath } from '@/components/deals/items/paths';
+import { toast } from '@/components/ui/toast-store';
 
 export default function ListingDetailPage() {
   const {
@@ -52,6 +56,7 @@ export default function ListingDetailPage() {
     existingOffer,
     openOfferCount,
     handleOfferSent,
+    refreshOffer,
 
     handleSave,
     handleSendMessage,
@@ -127,6 +132,8 @@ export default function ListingDetailPage() {
           Back to Marketplace
         </button>
 
+        {item && existingOffer ? <LookAgainCard offer={existingOffer} onPress={() => setShowOfferModal(true)} /> : null}
+
         <ListingGallery images={images} title={listing.title} />
 
         <ListingInfo listing={listing} />
@@ -158,6 +165,8 @@ export default function ListingDetailPage() {
           onReport={() => setShowReportModal(true)}
           onMakeOffer={() => setShowOfferModal(true)}
           activeOfferCount={isOwner ? openOfferCount : 0}
+          offersHref={item ? offersPath(listingId) : undefined}
+          canOffer={item?.can_offer}
           listingIsFree={listing.is_free}
           hasExistingOffer={!!existingOffer}
         />
@@ -222,7 +231,28 @@ export default function ListingDetailPage() {
       )}
 
       {/* Offer Modal */}
-      {showOfferModal && (
+      {item && existingOffer ? (
+        <MyOffer
+          key={existingOffer.id}
+          listingId={listingId}
+          title={listing.title}
+          offer={existingOffer}
+          zone={item.handoff?.zone ?? existingOffer.view?.terms?.window?.zone ?? null}
+          sellerId={listing.user_id || listing.creator?.id || null}
+          open={showOfferModal}
+          onClose={() => setShowOfferModal(false)}
+          onChanged={refreshOffer}
+        />
+      ) : item ? (
+        <ItemOffer
+          listingId={listingId}
+          item={item}
+          open={showOfferModal}
+          onClose={() => setShowOfferModal(false)}
+          onSent={() => { void refreshOffer(); }}
+          onGone={(words) => { toast.error(words); void refreshOffer(); }}
+        />
+      ) : showOfferModal && (
         <OfferModal
           listing={listing}
           existingOffer={existingOffer}
