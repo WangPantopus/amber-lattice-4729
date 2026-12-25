@@ -37,6 +37,29 @@ extension GigDetailViewModel {
         helperTalk?.isLive == true
     }
 
+    /// It goes on and there is no bid yet: the way to it is the main button, never the one that would end it.
+    var discussesBeforeBid: Bool {
+        isDiscussing && !viewerCanEditBid && rawGig?.status?.lowercased() == "open"
+    }
+
+    /// The bar while terms are discussed, or can be. Nil keeps it as it is.
+    func talkDock(_ dock: ContentDetailDock) -> ContentDetailDock? {
+        if discussesBeforeBid, let talk = helperTalk {
+            return ContentDetailDock(
+                secondary: dock.secondary,
+                primary: ContentDetailDockButton(label: talk.state == "agreed" ? "See the settled terms" : "See the discussion"),
+                quiet: ContentDetailDockButton(label: "Send a bid without it")
+            )
+        }
+        guard let talkStart, dock.primary.enabled else { return nil }
+        return ContentDetailDock(
+            secondary: dock.secondary,
+            primary: dock.primary,
+            quiet: ContentDetailDockButton(label: talkStart.label),
+            quietNote: talkStart.line
+        )
+    }
+
     /// This task's bids answer what it includes. One from before the list works as it did.
     var usesScope: Bool {
         GigScopeFlags.shared.isOn && rawGig?.requirements != nil

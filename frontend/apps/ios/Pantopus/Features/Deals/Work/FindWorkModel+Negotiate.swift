@@ -50,11 +50,13 @@ extension FindWorkModel {
     /// A moment after the last change.
     func readBack() async {
         guard let key = readBackKey, key != readTerms, !isSaving else { return }
+        if permission == nil { refusal = nil }
         if permission != nil { try? await Task.sleep(for: .milliseconds(700)) }
         guard !Task.isCancelled else { return }
         do {
             let seen = try await preview(key)
-            guard !Task.isCancelled else { return }
+            // Changed meanwhile: what was read is about other terms, and these are read next.
+            guard !Task.isCancelled, key == readBackKey else { return }
             choices(in: seen)
             permission = level == .negotiate ? DealPermission(seen) : nil
             found = seen.problems ?? []

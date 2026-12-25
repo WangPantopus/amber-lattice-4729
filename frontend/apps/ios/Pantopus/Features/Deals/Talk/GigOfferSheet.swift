@@ -150,7 +150,8 @@ private struct GigOfferForm: View {
                 Task { if let words = await model.look() { onStale(words) } }
             },
             quiet: DealAct(title: "Not now", identifier: "offer.notNow", run: onClose),
-            why: NetworkMonitor.shared.isOnline ? nil : DealWords.offline
+            why: !NetworkMonitor.shared.isOnline ? DealWords.offline : model.totalCents == nil ? "Enter your total first." : nil,
+            isNextStep: NetworkMonitor.shared.isOnline
         )
     }
 }
@@ -171,7 +172,6 @@ private struct GigOfferPreview: View {
                         GigTalkOfferCard(by: "You, for discussion", offer: seen.offer, identifier: "offer.card")
                         if let words = DealTimes.note(zone: model.form.timeZone) { DealNote(text: words) }
                         if let money = seen.money { GigTalkMoneyRows(money: money) }
-                        if let line = seen.turnsLine { DealNote(text: line).accessibilityIdentifier("offer.turns") }
                         if let note = seen.note { DealNote(text: note) }
                         if let refusal = model.refusal { GigOfferRefusal(words: refusal, needsPayouts: model.needsPayouts) }
                     }
@@ -189,7 +189,9 @@ private struct GigOfferPreview: View {
                     identifier: "offer.send"
                 ) { Task { await model.send(onSend) } },
                 quiet: DealAct(title: "Edit offer", identifier: "offer.edit") { model.path = [] },
-                why: NetworkMonitor.shared.isOnline ? nil : DealWords.offline
+                // How many are left is read before it is sent, never found below the button.
+                why: NetworkMonitor.shared.isOnline ? model.preview?.turnsLine : DealWords.offline,
+                isNextStep: NetworkMonitor.shared.isOnline
             )
         }
         .background(Theme.Color.appBg)
@@ -247,6 +249,8 @@ struct DealTimeRows: View {
     /// Nil where a length alone is no answer.
     var lengthLabel: String?
     var asksTime = true
+    /// Without a time there is still something to send.
+    var mayLeaveOut = true
     let identifier: String
 
     var body: some View {
@@ -287,7 +291,7 @@ struct DealTimeRows: View {
             .padding(.vertical, Spacing.s2)
             .accessibilityIdentifier("\(identifier).from")
         PlaceRowDivider()
-        DatePicker("To", selection: Binding(get: { ends }, set: { time.ends = $0 }), displayedComponents: .hourAndMinute)
+        DatePicker("To", selection: Binding(get: { ends }, set: { time.end(at: $0) }), displayedComponents: .hourAndMinute)
             .padding(.vertical, Spacing.s2)
             .accessibilityIdentifier("\(identifier).to")
         if let problem = time.problem {
@@ -297,7 +301,13 @@ struct DealTimeRows: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, Spacing.s2)
         }
-        PlaceRowDivider()
+        if mayLeaveOut {
+            PlaceRowDivider()
+            leaveOut
+        }
+    }
+
+    private var leaveOut: some View {
         Button { withAnimation(.easeInOut(duration: 0.2)) { time.clear() } } label: {
             Text("Leave the time out")
                 .scaledFont(14, weight: .semibold)

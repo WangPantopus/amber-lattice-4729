@@ -152,6 +152,7 @@ extension LetPantopusModel {
     /// A moment after the last change.
     func readBack() async {
         guard let key = readBackKey, key != readTerms else { return }
+        if permission == nil { refusal = nil }
         // Someone may still be typing; the first time there is nothing to wait for.
         if permission != nil { try? await Task.sleep(for: .milliseconds(700)) }
         guard !Task.isCancelled else { return }

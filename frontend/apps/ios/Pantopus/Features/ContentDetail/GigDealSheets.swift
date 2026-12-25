@@ -19,8 +19,14 @@ struct GigDealPages {
     /// A helper's first offer, before a bid, and the discussion that is open.
     var beginning: GigTalkBeginning?
     var talking: GigTalking?
-    /// "Send a bid" while the terms are being discussed: a bid by hand ends that.
+    /// "Send a bid without it", or a change to the bid, while the terms are being discussed: a bid by hand ends that.
     var asksToBid = false
+
+    /// This bid is in a discussion, or a change to it begins one.
+    func discusses(_ bidId: String) -> Bool {
+        guard let bid = compared?.bids.first(where: { $0.id == bidId }) else { return false }
+        return bid.talk?.isLive == true || bid.propose?.form != nil
+    }
 }
 
 /// A discussion over the task's page.
@@ -81,12 +87,14 @@ struct GigDealSheets: ViewModifier {
                 .toolbar(.hidden, for: .navigationBar)
                 .pushedPage([viewModel.gigId, page.bidId])
             }
-            .modifier(BeginsGigTalk(beginning: $pages.beginning, onBegan: { talkId, words in
-                pages.talking = GigTalking(talkId: talkId, toast: words.text)
-            }, onStale: { words in
-                toast = ToastMessage(text: words, kind: .error)
-                Task { await viewModel.refreshSilently() }
-            }))
+            .modifier(BeginsGigTalk(
+                beginning: $pages.beginning,
+                onBegan: { talkId, words in pages.talking = GigTalking(talkId: talkId, toast: words.text) },
+                onStale: { words in
+                    toast = ToastMessage(text: words, kind: .error)
+                    Task { await viewModel.refreshSilently() }
+                }
+            ))
             .navigationDestination(item: $pages.talking) { page in
                 GigTalkPageView(
                     model: GigTalkModel(
@@ -108,11 +116,17 @@ struct GigDealSheets: ViewModifier {
                 .toolbar(.hidden, for: .navigationBar)
                 .pushedPage(page)
             }
-            .alert("Send a bid without it?", isPresented: $pages.asksToBid) {
-                Button("Send a bid") { pages.form = BidFormTarget(gigId: viewModel.gigId) }
+            .alert(
+                viewModel.viewerCanEditBid ? "Change your bid by hand?" : "Send a bid without the discussion?",
+                isPresented: $pages.asksToBid
+            ) {
+                Button("See the discussion") { pages.talking = viewModel.helperTalk.map { GigTalking(talkId: $0.id) } }
+                Button(viewModel.viewerCanEditBid ? "Change my bid" : "Send a bid", role: .destructive) {
+                    pages.form = BidFormTarget(gigId: viewModel.gigId)
+                }
                 Button("Not now", role: .cancel) {}
             } message: {
-                Text("A bid you send by hand ends the discussion.")
+                Text(endsDiscussion)
             }
             .onChange(of: pages.talking) { before, after in
                 if before != nil, after == nil { Task { await viewModel.refreshSilently() } }
@@ -121,6 +135,13 @@ struct GigDealSheets: ViewModifier {
                 // Someone may have been hired there, or asked for a change.
                 if before != nil, after == nil { Task { await viewModel.refreshSilently() } }
             }
+    }
+
+    private var endsDiscussion: String {
+        let name = viewModel.helperTalk?.with.first ?? "the poster"
+        let settled = viewModel.helperTalk?.state == "agreed" && !viewModel.viewerCanEditBid
+        return (settled ? "You both like the terms you settled on, and that bid is sent from the discussion. " : "")
+            + "A bid you send or change by hand ends the discussion with \(name)."
     }
 
     private func openProfile(_ id: String) {

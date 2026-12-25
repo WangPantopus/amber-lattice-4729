@@ -282,7 +282,14 @@ final class FindWorkModel: Identifiable {
             return saved.rule.id
         } catch {
             refusal = DealWords.words(for: error)
-            if ["CARD_EXPIRED", "TERMS_CHANGED"].contains(DealWords.code(of: error)) { forgetReading() }
+            // Too old, or changed since: it is read back once more, and the reason stays.
+            if ["CARD_EXPIRED", "TERMS_CHANGED"].contains(DealWords.code(of: error)) {
+                let words = refusal
+                forgetReading()
+                isSaving = false
+                await readBack()
+                refusal = words
+            }
             if case let APIError.clientError(_, body) = error, DealWords.code(of: error) == "DEAL_EXISTS" {
                 existing = Self.ruleId(in: body)
             }

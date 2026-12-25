@@ -273,12 +273,7 @@ public final class GigDetailViewModel {
         if let waitingButton {
             return .loaded(content.replacing(dock: ContentDetailDock(secondary: content.dock.secondary, primary: waitingButton)))
         }
-        if let talkStart, content.dock.primary.enabled {
-            let quiet = ContentDetailDockButton(label: talkStart.label)
-            return .loaded(content.replacing(dock: ContentDetailDock(
-                secondary: content.dock.secondary, primary: content.dock.primary, quiet: quiet
-            )))
-        }
+        if let dock = talkDock(content.dock) { return .loaded(content.replacing(dock: dock)) }
         guard hasTipOriginal, content.dock.primary == Self.tipDock.primary else { return state }
         return .loaded(content.replacing(dock: ContentDetailDock(
             secondary: content.dock.secondary,

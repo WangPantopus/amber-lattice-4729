@@ -70,8 +70,14 @@ final class GigOfferModel: Identifiable {
     }
 
     init(
-        gigId: String, about: About, form: GigTalkForm, heading: String, line: String? = nil, table: DealRowDTO? = nil,
-        isPoster: Bool, api: APIClient = .shared
+        gigId: String,
+        about: About,
+        form: GigTalkForm,
+        heading: String,
+        line: String? = nil,
+        table: DealRowDTO? = nil,
+        isPoster: Bool,
+        api: APIClient = .shared
     ) {
         self.gigId = gigId
         self.about = about
@@ -188,10 +194,11 @@ struct DealTimeDraft: Equatable {
     let opens: Date?
     let closes: Date?
     let zone: TimeZone
-    /// How long the work takes, for the first time to offer.
-    private let length: TimeInterval
+    /// How long the work takes: what was said last, also where a start near the end of the task's time leaves less.
+    private var length: TimeInterval
 
-    init(_ terms: GigTalkTerms? = nil, window: GigTalkForm.Window?, zone: String?) {
+    /// `takes`: how long an offer says it takes, in minutes, where only its time is asked for.
+    init(_ terms: GigTalkTerms? = nil, takes: Int? = nil, window: GigTalkForm.Window?, zone: String?) {
         let (from, to) = (DealTimes.date(terms?.startsAt), DealTimes.date(terms?.endsAt))
         starts = from
         ends = to
@@ -200,7 +207,7 @@ struct DealTimeDraft: Equatable {
         closes = DealTimes.date(window?.closesAt)
         self.zone = zone.flatMap(TimeZone.init(identifier:)) ?? .current
         let said = from.flatMap { from in to.map { $0.timeIntervalSince(from) } }
-        length = said ?? TimeInterval((terms?.durationMinutes ?? 60) * 60)
+        length = said ?? TimeInterval((terms?.durationMinutes ?? takes ?? 60) * 60)
     }
 
     /// The days and hours to choose from; what stands there is always among them.
@@ -233,15 +240,20 @@ struct DealTimeDraft: Equatable {
 
     mutating func propose() {
         guard !isSaid else { return }
+        if let minutes { length = TimeInterval(minutes * 60) }
         let time = DealTimes.proposed(opens: opens, closes: closes, length: length)
         (starts, ends) = (time.starts, time.ends)
     }
 
     /// Another start, or another day, keeps how long it takes.
     mutating func start(at date: Date) {
-        let length = starts.flatMap { from in ends.map { $0.timeIntervalSince(from) } } ?? length
         starts = date
         ends = min(date.addingTimeInterval(max(length, 300)), closes ?? .distantFuture)
+    }
+
+    mutating func end(at date: Date) {
+        ends = date
+        if let starts, date > starts { length = date.timeIntervalSince(starts) }
     }
 
     mutating func clear() {

@@ -59,7 +59,10 @@ struct GigTalkPageView: View {
         .task { await model.follow() }
         .task(id: model.page?.answerBy) { await model.readWhenDue() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.read() } } }
-        .onChange(of: model.page?.revision) { before, _ in if before != nil { places.onChanged() } }
+        // Also when only its buttons changed: a settled bid that was sent moves no revision.
+        .onChange(of: model.page.map { [String($0.revision), $0.state] + $0.controls.map(\.kind) }) { before, _ in
+            if before != nil { places.onChanged() }
+        }
         .onChange(of: model.stepped) { places.onChanged() }
         .modifier(GigTalkSheets(model: model))
         .accessibilityElement(children: .contain)
@@ -139,7 +142,8 @@ struct GigTalkPageView: View {
                 when: table.whenLine,
                 title: table.kind == "answer" ? table.title : nil,
                 offer: offer,
-                why: why(page, at: table.revision)
+                why: why(page, at: table.revision),
+                isOpen: page.isLive
             )
         }
         ForEach(later, id: \.revision) { GigTalkStepRow(step: $0, why: why(page, at: $0.revision)) }
@@ -155,7 +159,8 @@ struct GigTalkPageView: View {
         if let money = page.money { GigTalkMoneyRows(money: money) }
         let shown = Set(page.steps.map(\.revision))
         let loose = (page.agent?.why ?? []).filter { $0.revision.map(shown.contains) != true }.map(\.line)
-        let lines = loose + [page.agent?.line].compactMap(\.self)
+        // While Pantopus acts here, that stands at the top.
+        let lines = loose + [page.agent?.on == true ? nil : page.agent?.line].compactMap(\.self)
         if !lines.isEmpty {
             if page.money == nil { DealOverline(text: "Only you see this") }
             DealNote(text: lines.joined(separator: " ")).accessibilityIdentifier("talk.agent")
@@ -219,6 +224,10 @@ private struct GigTalkHead: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("talk.status")
+            // "Your answer." alone would read as if nobody else gave it.
+            if let agent = page.agent, agent.on, let line = agent.line {
+                GigTalkWhy(lines: [line])
+            }
         }
     }
 
@@ -378,12 +387,13 @@ private struct GigTalkSheets: ViewModifier {
                         onSend: { about in await said(.ask, .ask, GigTalkStepBody(about: about)) },
                         onClose: { model.sheet = nil }
                     )
-                case let .answer(question):
+                case let .answer(question, window):
                     GigAnswerSheet(
                         question: question,
                         title: model.page?.title ?? "",
                         price: price,
-                        window: model.page?.form?.window,
+                        takes: model.page?.form?.terms.durationMinutes,
+                        window: window,
                         zone: model.page?.timeZone,
                         onSend: { reply in await said(.answer, .answer, GigTalkStepBody(answer: reply)) },
                         onClose: { model.sheet = nil }

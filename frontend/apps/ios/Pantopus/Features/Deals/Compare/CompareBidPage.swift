@@ -29,6 +29,8 @@ struct CompareBidPage: View {
                         .padding(.horizontal, Spacing.s4)
                         .padding(.top, isBeside ? Spacing.s5 : Spacing.s1)
                         .padding(.bottom, Spacing.s8)
+                } else if model.hired == nil {
+                    DealSkeleton().padding(.horizontal, Spacing.s4)
                 }
             }
             .refreshable { await model.read() }

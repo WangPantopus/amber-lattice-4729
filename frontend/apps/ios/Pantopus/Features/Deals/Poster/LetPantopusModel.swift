@@ -107,8 +107,13 @@ final class LetPantopusModel: Identifiable {
 
     /// For a draft: `starts` and `closes` are the task's own times, where it has them.
     init(
-        draft terms: PosterTerms?, requirements: [Requirement], starts: Date?, closes: Date?, isOffers: Bool = false,
-        task: DealTaskDraft? = nil, now: Date = Date()
+        draft terms: PosterTerms?,
+        requirements: [Requirement],
+        starts: Date?,
+        closes: Date?,
+        isOffers: Bool = false,
+        task: DealTaskDraft? = nil,
+        now: Date = Date()
     ) {
         self.task = task
         speaksOfOffers = isOffers

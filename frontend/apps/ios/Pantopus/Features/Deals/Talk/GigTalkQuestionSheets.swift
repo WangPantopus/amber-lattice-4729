@@ -122,15 +122,21 @@ struct GigAnswerSheet: View {
     @State private var isSending = false
 
     init(
-        question: GigTalkPage.Question, title: String, price: String, window: GigTalkForm.Window?, zone: String?,
-        onSend: @escaping (GigTalkReply) async -> GigTalkSteps.Went, onClose: @escaping () -> Void
+        question: GigTalkPage.Question,
+        title: String,
+        price: String,
+        takes: Int?,
+        window: GigTalkForm.Window?,
+        zone: String?,
+        onSend: @escaping (GigTalkReply) async -> GigTalkSteps.Went,
+        onClose: @escaping () -> Void
     ) {
         self.question = question
         self.title = title
         self.price = price
         self.onSend = onSend
         self.onClose = onClose
-        _time = State(initialValue: DealTimeDraft(window: window, zone: zone))
+        _time = State(initialValue: DealTimeDraft(takes: takes, window: window, zone: zone))
     }
 
     private var isTouched: Bool {
@@ -170,6 +176,7 @@ struct GigAnswerSheet: View {
                     time: $time,
                     lengthLabel: question.asksLength ? question.asksTime ? "Or how long" : "It takes" : nil,
                     asksTime: question.asksTime,
+                    mayLeaveOut: !question.rows.isEmpty || question.asksLength,
                     identifier: "answer"
                 )
             }

@@ -153,15 +153,19 @@ struct GigTalkScreen: View {
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
 
     init(
-        gigId: String, talkId: String, onBack: @escaping @MainActor () -> Void,
-        onOpenProfile: @escaping @MainActor (String) -> Void, onOpenTask: (@MainActor () -> Void)? = nil
+        gigId: String,
+        talkId: String,
+        toast: ToastMessage? = nil,
+        onBack: @escaping @MainActor () -> Void,
+        onOpenProfile: @escaping @MainActor (String) -> Void,
+        onOpenTask: (@MainActor () -> Void)? = nil
     ) {
         self.gigId = gigId
         self.talkId = talkId
         self.onBack = onBack
         self.onOpenProfile = onOpenProfile
         self.onOpenTask = onOpenTask
-        _model = State(initialValue: GigTalkModel(gigId: gigId, talkId: talkId))
+        _model = State(initialValue: GigTalkModel(gigId: gigId, talkId: talkId, toast: toast))
     }
 
     var body: some View {

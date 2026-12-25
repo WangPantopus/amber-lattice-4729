@@ -56,7 +56,7 @@ private struct GigTalkBy: View {
 }
 
 /// Why Pantopus did it: only its owner has these lines.
-private struct GigTalkWhy: View {
+struct GigTalkWhy: View {
     let lines: [String]
 
     var body: some View {
@@ -80,6 +80,8 @@ struct GigTalkOfferCard: View {
     var title: String?
     let offer: GigTalkOffer
     var why: [String] = []
+    /// It can still be answered; else it is only what was said.
+    var isOpen = true
     var identifier = "talk.table"
 
     var body: some View {
@@ -131,7 +133,7 @@ struct GigTalkOfferCard: View {
         .padding(Spacing.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Color.appSurface, in: shape)
-        .overlay(shape.strokeBorder(Theme.Color.primary600, lineWidth: 2))
+        .overlay(shape.strokeBorder(isOpen ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: isOpen ? 2 : 1))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(identifier)
     }
@@ -277,17 +279,20 @@ struct GigTalkItemRow: View {
     var body: some View {
         Button(action: onOpen) {
             HStack(alignment: .center, spacing: Spacing.s3) {
-                if !typeSize.isAccessibilitySize { BidderFace(person: item.with, size: 40) }
+                // Beside a discussion the list is short, as the bids over it are.
+                if !typeSize.isAccessibilitySize, !isBeside { BidderFace(person: item.with, size: 40) }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .scaledFont(16, weight: .semibold)
-                        .foregroundStyle(Theme.Color.appText)
+                    HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+                        Text(title)
+                            .scaledFont(16, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if isBeside { price }
+                    }
                     if !namesTask, let rating = isBeside ? item.with.ratingShort ?? item.with.ratingLine : item.with.ratingLine {
                         quiet(rating)
                     }
-                    Text(item.line)
-                        .scaledFont(15, weight: .semibold)
-                        .foregroundStyle(Theme.Color.primaryInkStrong)
+                    if !isBeside { price }
                     quiet(item.statusLine)
                 }
                 .multilineTextAlignment(.leading)
@@ -306,6 +311,12 @@ struct GigTalkItemRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isOpen ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("talk.item.\(item.id)")
+    }
+
+    private var price: some View {
+        Text(item.line)
+            .scaledFont(15, weight: .semibold)
+            .foregroundStyle(Theme.Color.primaryInkStrong)
     }
 
     private var title: String {

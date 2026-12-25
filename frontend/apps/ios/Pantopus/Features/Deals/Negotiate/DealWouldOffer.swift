@@ -51,24 +51,32 @@ struct DealWouldOffer: View {
     }
 
     private func look(_ item: DealPageResponse.WouldOffer) {
-        if let form = item.form {
-            onLook(GigTalkBeginning(gigId: gigId, bidId: item.bidId, name: item.name, what: .offer(GigOfferModel(
-                gigId: gigId, about: .bid(item.bidId), form: form, heading: "Suggest a change to \(item.name)", isPoster: true
-            ))))
-            return
-        }
-        guard let about = item.about, !about.isEmpty else { return }
         opening = item.id
         Task {
-            // The names of what is asked are the task's own.
+            // The bid it answers, and the task's own names for what is asked.
             let page: GigCompareResponse? = try? await APIClient.shared.request(GigScopeEndpoints.compare(gigId: gigId))
             opening = nil
             let bid = page?.bids.first { $0.id == item.bidId }
+            if let form = item.form {
+                onLook(GigTalkBeginning(gigId: gigId, bidId: item.bidId, name: item.name, what: .offer(GigOfferModel(
+                    gigId: gigId,
+                    about: .bid(item.bidId),
+                    form: form,
+                    heading: "Suggest a change to \(item.name)",
+                    table: bid.map { DealRowDTO(label: "\(item.name)\u{2019}s bid", value: DealMoney.text(cents: $0.amountCents)) },
+                    isPoster: true
+                ))))
+                return
+            }
+            guard let about = item.about, !about.isEmpty else { return }
             let points = about.map { id in
                 bid?.propose?.canAsk?.first { $0.id == id } ?? GigTalkPoint(id: id, label: Self.name(of: id, in: bid))
             }
             onLook(GigTalkBeginning(
-                gigId: gigId, bidId: item.bidId, name: item.name, what: .ask(points),
+                gigId: gigId,
+                bidId: item.bidId,
+                name: item.name,
+                what: .ask(points),
                 price: bid.map { DealMoney.text(cents: $0.amountCents) }
             ))
         }

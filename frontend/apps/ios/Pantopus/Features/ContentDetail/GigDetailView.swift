@@ -90,7 +90,9 @@ public struct GigDetailView: View {
                 topBarAccessory: topBarAccessories,
                 onBack: onBack,
                 onPrimaryAction: {
-                    if viewModel.answersBelow {
+                    if viewModel.discussesBeforeBid {
+                        openTalk()
+                    } else if viewModel.answersBelow {
                         withAnimation { proxy.scrollTo("yourBid", anchor: .center) }
                     } else {
                         presentPrimaryAction()
@@ -98,7 +100,9 @@ public struct GigDetailView: View {
                 },
                 onSecondaryAction: { openChat() },
                 onQuietAction: {
-                    if let start = viewModel.talkStart {
+                    if viewModel.discussesBeforeBid {
+                        deals.asksToBid = true
+                    } else if let start = viewModel.talkStart {
                         deals.beginning = .first(start, gigId: viewModel.gigId)
                     } else if viewModel.usesScope {
                         deals.form = BidFormTarget(gigId: viewModel.gigId, kind: .suggest)
@@ -377,7 +381,10 @@ public struct GigDetailView: View {
                         }
                     },
                     onCounter: { bid in
-                        if viewModel.usesScope { deals.asking = bid } else { counterTarget = GigCounterSheetTarget(id: bid.id, bid: bid) }
+                        if deals.discusses(bid.id) {
+                            // Its terms are discussed on Compare bids: a change by message would end that.
+                            deals.comparing = GigComparing(bidId: bid.id)
+                        } else if viewModel.usesScope { deals.asking = bid } else { counterTarget = GigCounterSheetTarget(id: bid.id, bid: bid) }
                     },
                     onReject: { bid in rejectCandidate = bid },
                     onWithdrawCounter: { bid in withdrawCounterCandidate = bid },
@@ -408,7 +415,7 @@ public struct GigDetailView: View {
                 }
             }
             if let talk = viewModel.helperTalk, LaunchFeatures.openGigs {
-                GigHelperTalk(talk: talk, hasBid: viewModel.viewerCanEditBid) { deals.talking = GigTalking(talkId: talk.id) }
+                GigHelperTalk(talk: talk, hasBid: viewModel.viewerCanEditBid) { openTalk() }
             }
             // Bidder side — on a set price, where the viewer's offer stands;
             // elsewhere "Your bid" with Update / Withdraw and, while a
@@ -1076,9 +1083,13 @@ public struct GigDetailView: View {
         }
     }
 
+    /// The helper's own discussion of the terms.
+    private func openTalk() {
+        deals.talking = viewModel.helperTalk.map { GigTalking(talkId: $0.id) }
+    }
+
     private func presentBidSheet() {
         guard let gig = viewModel.rawGig else { return }
-        if viewModel.isDiscussing { return deals.asksToBid = true }
         if viewModel.usesScope { return deals.form = BidFormTarget(gigId: gig.id) }
         bidSheetTarget = EditBidSheetTarget(
             id: "new-bid-\(gig.id)",
@@ -1093,6 +1104,7 @@ public struct GigDetailView: View {
     /// `bidId != nil` flips the submit path to `PUT .../bids/:bidId`.
     private func presentUpdateBidSheet() {
         guard let gig = viewModel.rawGig, let bid = viewModel.viewerBid else { return }
+        if viewModel.isDiscussing { return deals.asksToBid = true }
         if viewModel.usesScope { return deals.form = BidFormTarget(gigId: gig.id) }
         bidSheetTarget = EditBidSheetTarget(
             id: "edit-bid-\(bid.id)",

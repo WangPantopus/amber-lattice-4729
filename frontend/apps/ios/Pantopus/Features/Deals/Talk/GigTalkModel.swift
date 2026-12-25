@@ -28,7 +28,7 @@ final class GigTalkModel {
     enum Sheet: Identifiable {
         case offer(GigOfferModel)
         case ask([GigTalkPoint])
-        case answer(GigTalkPage.Question)
+        case answer(GigTalkPage.Question, GigTalkForm.Window?)
 
         var id: String {
             switch self {
@@ -161,9 +161,22 @@ final class GigTalkModel {
         case .sendBid: Task { await sendBid() }
         case .edit: if let form = page.form { sheet = .offer(offer(form, on: page)) }
         case .ask: if let points = page.canAsk, !points.isEmpty { sheet = .ask(points) }
-        case .answer: if let question = page.question { sheet = .answer(question) }
+        case .answer: if let question = page.question { Task { await answer(question, on: page) } }
         case .book, nil: break
         }
+    }
+
+    /// Once both offers are made the page has no form, and with it no word of the task's own time: the task says it.
+    private func answer(_ question: GigTalkPage.Question, on page: GigTalkPage) async {
+        var window = page.form?.window
+        if window == nil, question.asksTime {
+            busy = .answer
+            let detail: GigDetailResponse? = try? await api.request(GigsEndpoints.detail(id: gigId))
+            busy = nil
+            window = detail.map { GigTalkForm.Window(opensAt: $0.gig.timeWindowStart ?? $0.gig.scheduledStart, closesAt: $0.gig.timeWindowEnd) }
+        }
+        guard self.page?.revision == page.revision else { return }
+        sheet = .answer(question, window)
     }
 
     private func offer(_ form: GigTalkForm, on page: GigTalkPage) -> GigOfferModel {
@@ -218,9 +231,11 @@ final class GigTalkModel {
         if went.isStale { stale(words) }
     }
 
+    /// The page has moved on: what it says now is read, under the reason.
     func stale(_ words: String) {
         sheet = nil
         notice = Notice(words: words)
+        Task { await read() }
     }
 
     private func settle(_ step: GigTalkEndpoints.Step, as kind: Control.Kind) async {
@@ -230,6 +245,7 @@ final class GigTalkModel {
 
     /// "I'll do this one by hand": Pantopus sends nothing more here.
     private func takeOver() async {
+        guard busy == nil else { return }
         busy = .takeOver
         defer { busy = nil }
         number += 1
@@ -249,7 +265,7 @@ final class GigTalkModel {
 
     /// "Send $85 bid": the settled terms, exactly as the server wrote them, on today's route for bids. Then the page is read again.
     private func sendBid() async {
-        guard let send = page?.send, let endpoint = GigTalkEndpoints.bid(gigId: gigId, send) else { return }
+        guard busy == nil, let send = page?.send, let endpoint = GigTalkEndpoints.bid(gigId: gigId, send) else { return }
         busy = .sendBid
         defer { busy = nil }
         number += 1

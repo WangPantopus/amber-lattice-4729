@@ -43,6 +43,12 @@ struct FindWorkNegotiate: View {
                 DealPermissionLists(words: words, others: "What posters see")
                     .opacity(model.isReadBack ? 1 : 0.45)
                 if let line = words.endsLine { DealNote(text: line).accessibilityIdentifier("findWork.permission.ends") }
+            } else if model.refusal == nil {
+                DealSkeleton(rows: 3)
+            } else {
+                DealQuietButton(act: DealAct(title: DealWords.tryAgain, identifier: "findWork.readAgain") {
+                    Task { await model.readBack() }
+                })
             }
         }
     }

@@ -150,14 +150,18 @@ struct CompareBidsView: View {
                 .modifier(CompareBidsFollower(model: model))
                 .pushedPage(page)
         }
-        .modifier(BeginsGigTalk(beginning: $beginning, onBegan: { talkId, words in
-            begun = GigTalkBegun(talkId: talkId, words: words)
-            open(.talk(talkId))
-            Task { await model.read() }
-        }, onStale: { words in
-            model.toast = ToastMessage(text: words, kind: .error)
-            Task { await model.read() }
-        }))
+        .modifier(BeginsGigTalk(
+            beginning: $beginning,
+            onBegan: { talkId, words in
+                begun = GigTalkBegun(talkId: talkId, words: words)
+                open(.talk(talkId))
+                Task { await model.read() }
+            },
+            onStale: { words in
+                model.toast = ToastMessage(text: words, kind: .error)
+                Task { await model.read() }
+            }
+        ))
         .sheet(item: $asking) { bid in
             AskForChangeSheet(gigId: model.gigId, bid: bid) { words in
                 asking = nil
@@ -178,6 +182,12 @@ struct CompareBidsView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("compareBids")
+    }
+
+    /// Its own page stands beside the list, or its discussion.
+    private func isOpen(_ bid: GigCompareBid) -> Bool {
+        guard let opened else { return false }
+        return opened == .bid(bid.id) || bid.talk.map { opened == .talk($0.id) } == true
     }
 
     /// A bid that was withdrawn meanwhile isn't; what became of a discussion its own page says.
@@ -206,7 +216,7 @@ struct CompareBidsView: View {
                     onBack: onClose,
                     onOpenProfile: onOpenProfile,
                     onOpenTask: onOpenTask,
-                    onOpenBids: { bidId in if let bidId { open(.bid(bidId)) } else { onClose() } },
+                    onOpenBids: { bidId in if let bidId { openBid(bidId) } else { onClose() } },
                     onChanged: { Task { await model.read() } }
                 )
             )
@@ -300,7 +310,7 @@ struct CompareBidsView: View {
                 CompareBidCard(
                     bid: bid,
                     isBeside: isBeside,
-                    isOpen: isBeside && (opened == .bid(bid.id) || opened == bid.talk.map { .talk($0.id) }),
+                    isOpen: isBeside && isOpen(bid),
                     isPicked: page.recommendation?.bidId == bid.id,
                     tellsWhy: !bids.contains(where: \.isBeingPaid)
                 ) { open(.bid(bid.id)) }
@@ -341,6 +351,15 @@ struct CompareBidsView: View {
     private func open(_ page: Opened) {
         highlighted = nil
         if WideLayout.mayBeBigScreen { opened = page } else { pushed = page }
+    }
+
+    /// From its discussion: a bid that was just sent may not be in the list yet.
+    private func openBid(_ id: String) {
+        guard model.bid(id) == nil else { return open(.bid(id)) }
+        Task {
+            await model.read()
+            open(.bid(id))
+        }
     }
 
     /// The bid a link named, once, when it is still here; a discussion says itself what became of it.

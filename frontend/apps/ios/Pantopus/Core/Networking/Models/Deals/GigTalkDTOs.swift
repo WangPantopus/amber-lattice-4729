@@ -107,6 +107,11 @@ public struct GigTalkForm: Decodable, Sendable, Hashable {
         public let opensAt: String?
         public let closesAt: String?
 
+        public init(opensAt: String?, closesAt: String?) {
+            self.opensAt = opensAt
+            self.closesAt = closesAt
+        }
+
         private enum CodingKeys: String, CodingKey {
             case opensAt = "opens_at"
             case closesAt = "closes_at"
@@ -375,8 +380,13 @@ public struct GigTalkStepBody: Encodable, Sendable {
     public var answer: GigTalkReply?
 
     public init(
-        requestId: String? = nil, revision: Int? = nil, talkId: String? = nil, bidId: String? = nil,
-        terms: GigTalkTerms? = nil, about: [String]? = nil, answer: GigTalkReply? = nil
+        requestId: String? = nil,
+        revision: Int? = nil,
+        talkId: String? = nil,
+        bidId: String? = nil,
+        terms: GigTalkTerms? = nil,
+        about: [String]? = nil,
+        answer: GigTalkReply? = nil
     ) {
         self.requestId = requestId
         self.revision = revision

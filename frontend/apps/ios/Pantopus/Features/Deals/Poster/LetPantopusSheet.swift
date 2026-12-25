@@ -112,6 +112,10 @@ struct LetPantopusSheet: View {
             DealNote(text: DealWords.promise)
         } else if model.refusal == nil {
             DealSkeleton(rows: 3)
+        } else {
+            DealQuietButton(act: DealAct(title: DealWords.tryAgain, identifier: "letPantopus.readAgain") {
+                Task { await model.readBack() }
+            })
         }
     }
 

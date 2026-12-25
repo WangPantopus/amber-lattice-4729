@@ -73,13 +73,17 @@ struct DealPageView: View {
             onDone: { changed() },
             onChange: { edit() }
         ))
-        .modifier(BeginsGigTalk(beginning: $beginning, onBegan: { talkId, words in
-            begun = GigTalkBegun(talkId: talkId, words: words)
-            if let gigId = model.page?.gigId { over = .talk(gigId: gigId, id: talkId) }
-        }, onStale: { words in
-            model.toast = ToastMessage(text: words, kind: .error)
-            Task { await model.read() }
-        }))
+        .modifier(BeginsGigTalk(
+            beginning: $beginning,
+            onBegan: { talkId, words in
+                begun = GigTalkBegun(talkId: talkId, words: words)
+                if let gigId = model.page?.gigId { over = .talk(gigId: gigId, id: talkId) }
+            },
+            onStale: { words in
+                model.toast = ToastMessage(text: words, kind: .error)
+                Task { await model.read() }
+            }
+        ))
         .alert(
             model.asking?.confirm?.title ?? "",
             isPresented: Binding(get: { model.asking != nil }, set: { if !$0 { model.asking = nil } }),
@@ -117,16 +121,13 @@ struct DealPageView: View {
         case let .profile(id):
             PublicProfileView(userId: id) { over = nil }
         case let .talk(gigId, id):
-            GigTalkPageView(
-                model: GigTalkModel(gigId: gigId, talkId: id, toast: begun?.words(for: id)),
-                places: GigTalkPlaces(
-                    onBack: { over = nil },
-                    onOpenProfile: { open("pantopus://user/\($0)") },
-                    onOpenTask: { over = .gig(gigId) },
-                    onOpenBids: { bidId in
-                        if let bidId { open("pantopus://gigs/\(gigId)/bids/\(bidId)") } else { over = .bids(gigId) }
-                    }
-                )
+            GigTalkScreen(
+                gigId: gigId,
+                talkId: id,
+                toast: begun?.words(for: id),
+                onBack: { over = nil },
+                onOpenProfile: { open("pantopus://user/\($0)") },
+                onOpenTask: { over = .gig(gigId) }
             )
         }
     }
@@ -253,6 +254,7 @@ struct DealPageView: View {
     private func mainKinds(_ page: DealPageResponse) -> [AITakenCareRowDTO.Control.Kind] {
         if !page.isKnown { return [.dealPause] }
         if page.none != nil { return [.dealEdit, .dealEnd] }
+        if model.control(.dealPause) != nil, page.level == .negotiate { return [.dealPause, .dealEdit] }
         if model.control(.dealPause) != nil { return page.isHelpers ? [.dealPause, .dealEdit] : [.dealOpen, .dealPause] }
         if model.control(.dealResume) != nil { return [.dealResume, .dealEdit] }
         return []
