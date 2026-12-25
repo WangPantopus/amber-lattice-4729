@@ -57,8 +57,11 @@ export function useMyTalks(gigId: string, enabled: boolean) {
   return useQuery({ queryKey: [...TALKS_KEY, gigId], queryFn: () => deals.getTalks(gigId), enabled: on, staleTime: 0, refetchOnWindowFocus: true, retry: again });
 }
 
+/** What a step needs to know of the page it is on: a task's discussion, or an item's. */
+export interface TalkLike { id: string; revision: number; steps: { mine: boolean; automatic: boolean; revision: number }[] }
 /** What became of a step. `words`: why it didn't go. `stale`: the page has moved on, so what was being written is about an older one. */
-export interface Went { talk: deals.Talk | null; words: string | null; stale: boolean; /** Another discussion with this person, to open instead. */ other?: string; error?: unknown }
+export interface WentOf<T> { talk: T | null; words: string | null; stale: boolean; /** Another discussion with this person, to open instead. */ other?: string; error?: unknown }
+export type Went = WentOf<deals.Talk>;
 
 /** Every page that shows any of it is read again. */
 export function useTalkChanged(gigId: string) {
@@ -80,10 +83,12 @@ export function useTalkChanged(gigId: string) {
  * Sends one step. `lookUp` finds the discussion when the answer got lost: the one that is open, or, for a first offer, the one
  * it may have begun.
  */
-export function useTalkStep(gigId: string) {
-  const changed = useTalkChanged(gigId);
+export const useTalkStep = (gigId: string) => useStepOf<deals.Talk>(useTalkChanged(gigId));
+
+/** `changed`: takes the newest page, and has everything else that shows it read again. */
+export function useStepOf<T extends TalkLike>(changed: (talk: T | null) => Promise<void>) {
   const kept = useRef<{ what: string; id: string } | null>(null);
-  return useCallback(async ({ what, revision = 0, send, lookUp }: { what: unknown; revision?: number; send: (requestId: string) => Promise<deals.Talk>; lookUp: () => Promise<deals.Talk | null> }): Promise<Went> => {
+  return useCallback(async ({ what, revision = 0, send, lookUp }: { what: unknown; revision?: number; send: (requestId: string) => Promise<T>; lookUp: () => Promise<T | null> }): Promise<WentOf<T>> => {
     const said = JSON.stringify([what, revision]);
     const id = kept.current?.what === said ? kept.current.id : crypto.randomUUID();
     kept.current = { what: said, id };
@@ -95,13 +100,13 @@ export function useTalkStep(gigId: string) {
     } catch (error) {
       if (isRefusal(error)) {
         kept.current = null;
-        const data = (error as { data?: { talk?: deals.Talk | null; talk_id?: string } }).data;
+        const data = (error as { data?: { talk?: T | null; talk_id?: string } }).data;
         await changed(data?.talk ?? null);
         return { talk: data?.talk ?? null, words: reasonOf(error), stale: statusOf(error) === 409, other: data?.talk_id, error };
       }
       if (codeOf(error) === 'TALK_UNAVAILABLE') return { talk: null, words: (error as Error).message, stale: false, error };
       // Only the answer was lost, or all of it: what the page says now decides. The same tap keeps its id either way.
-      let now: deals.Talk | null;
+      let now: T | null;
       try { now = await lookUp(); } catch { return { talk: null, words: NOT_CONFIRMED, stale: false, error }; }
       if (!now) return { talk: null, words: NOT_SENT, stale: false, error };
       await changed(now);

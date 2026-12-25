@@ -217,6 +217,12 @@ Every rule, screen and sentence of [the design, Revision 2](./design-revision-2.
 | # | What it must do | Ph | On |
 |---|---|---|---|
 | 25.1 | 07A "Reserve one standing desk" and 07B "Allow a hold automatically?" with every row, note and button; manual is the default; the owner is verified before activation | 5 | S all |
+| 25.2 | [13](./13-spending-rules.md) 2 and 3: every limit of the trial in one step under one lock; hours a person can narrow; nothing held outside them | 5 | S all |
+| 25.3 | 13.4 and 13.5: the card's brand and kind read before the sheet and before the hold; the hold's real end checked; the words agreed to kept with their number | 5 | S all |
+| 25.4 | 13.6 and 13.7: cancelling until the handover; one winner between two taps; "Checking payment" | 5 | S all |
+| 25.5 | 13.8: "Have you received and looked at the desk?" with what to look at; the code as a fallback; "Don't hand it over until you see Confirmed" | 5 | S all |
+| 25.6 | 13.9 and 13.10: "Something is wrong", a person within 24 hours, never charged because the hold ends; it stops for everyone after one hold nobody allowed | 5 | S all |
+| 25.7 | 13.12: "Join existing search" and "Keep mine separate"; a private search is never hinted at | 5 | S all |
 | 26.1 | 08A "Pause automatic work?": "Two searches will pause", "One agreement needs attention", "$230 desk hold stays active", "Briefings stay on. Review deal permissions before restarting.", "Pause all now", "Keep running" | 1, 5 | S all |
 | 26.2 | 08B "Delivery for large items": "Why I used this", "Used in one search", "If you forget this", "This won't change an existing deal.", "Forget preference", "Edit preference" | 6 | S all |
 | 26.3 | Success only after the server confirms the pause; else "I couldn't confirm the pause. Check your active deals."; refreshed on return; no acceptance retried offline | 1 | all |
@@ -248,6 +254,17 @@ Built and tried against a real local database on December 25, 2026; the results 
   - 12.1: the goal's claim is there and tried; only a purchase (phase 4A) needs it for more than one task.
   - 19.4: rules alone, and "Assist me" as the read-only step. No model selector: nothing yet shows that it would help.
 
+## Phase 5, the server: what is done
+
+Parts 5A and 5B only, built and tried against a real local database on December 25, 2026; the results are in section 8 of [the storage page](./04-storage-proposal.md), the fields in [the contract](./09-commitment-contract.md). The apps' halves of these lines are open.
+
+- **Done:** 02.14, 12.2 as far as payment, 12.5, 12.6, 13.6, 21.1 for 5A and 5B, and 26.1.
+- **Partly:**
+  - 02.4: a helper's search can agree by itself, and a seller's one yes (phase 4A). A buyer or a poster reserves by hand.
+  - 08.6 and 21.3: both read the same end, and the owner has a receipt. Without a hold there is no free half hour after one.
+  - 21.4: two devices, two instructions, a yes and a "let go" at the very end, a missed notice, a new month and a restart are played. A cap over a month isn't, as there is none.
+- **Not built, on purpose:** 13.1 to 13.5, 21.2's 5C and 5D, and 07B of 25.1. They wait for the founder's spending design.
+
 ## Phase 4A, the server: what is done
 
 Built and tried against a real local database on December 25, 2026; the results are in section 7 of [the storage page](./04-storage-proposal.md), the fields in [the contract](./07-items-contract.md). The apps' halves of these lines are open.
@@ -255,4 +272,19 @@ Built and tried against a real local database on December 25, 2026; the results 
 - **Done:** 02.6, 02.7, 05.1 to 05.9, 06.1 to 06.5, 07.1 to 07.5, 12.1, 12.4, 14.4, 16.1 to 16.4 for public listings, 20.1 to 20.5, and 23.1 for negotiation and the automatic yes.
 - **Partly:**
   - 07.4: both see the state of the payment on the offer, as today. One shared commit comes with phase 5.
-  - 06.2: every listing is public; choosing an audience comes with private matching (4B).
+  - 06.2: every listing is public; choosing an audience comes with private matching (4B, below).
+
+## Phase 4B, the server: what is done
+
+Built and tried against a real local database on December 25, 2026; the results are in section 9 of [the storage page](./04-storage-proposal.md), the fields in [the contract](./08-private-matches-contract.md). The apps' halves of these lines are open.
+
+- **Done:** 06.2 and 06.6, 16.1 and 16.2 for both audiences, 16.3 for private sales (left out), 20.6 and 20.7.
+- **Partly:**
+  - 20.6, the runner: what exists is shown, as a favor without pay. A paid one waits for the founder (the README, "Kept for later phases").
+
+## A search of the whole home, the server: what is done
+
+Asked for by the founder on December 25, 2026 ([13-spending-rules.md](./13-spending-rules.md), section 12). The design has no line for it, so it has no number here. Built and tried against a real local database that day; the results are in section 10 of [the storage page](./04-storage-proposal.md), the fields in [the contract](./11-household-search-contract.md).
+
+- **Done, on the server:** "Just mine" and "Our home's", the question for whoever starts the same thing, the page for whoever joined, "Reserved", and every way it ends.
+- **Open:** the screens (the contract, section 9) and the apps.

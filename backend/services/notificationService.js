@@ -212,7 +212,7 @@ const GIG_TYPES = new Set([
   // Bidding
   'bid_received', 'bid_accepted', 'bid_rejected', 'bid_withdrawn',
   'bid_on_standby', 'bid_reopened',
-  'bid_countered', 'counter_accepted', 'counter_declined', 'counter_withdrawn',
+  'bid_countered', 'counter_accepted', 'counter_declined', 'counter_withdrawn', 'bid_reserved',
   'gig_offer',
   // Gig lifecycle
   'gig_started', 'gig_completed', 'gig_confirmed',
@@ -703,7 +703,7 @@ async function notifyTaskCompleted({ creatorUserId, homeId, taskId, completedAt,
 /**
  * Notify the gig owner that they received a bid.
  */
-async function notifyBidReceived({ gigOwnerId, bidderName, gigTitle, gigId, isFirstBid }) {
+async function notifyBidReceived({ gigOwnerId, bidderName, gigTitle, gigId, isFirstBid, idempotencyKey = null }) {
   const title = isFirstBid
     ? 'Your first response! 🎉'
     : `New bid on "${gigTitle}"`;
@@ -719,6 +719,7 @@ async function notifyBidReceived({ gigOwnerId, bidderName, gigTitle, gigId, isFi
     icon: isFirstBid ? '🎉' : '💰',
     link: `/gigs/${gigId}`,
     metadata: { gig_id: gigId, bidder_name: bidderName, is_first_bid: !!isFirstBid },
+    ...(idempotencyKey ? { idempotencyKey } : {}),
   });
 }
 

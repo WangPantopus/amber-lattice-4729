@@ -4,6 +4,12 @@
 **The design:** [Revision 2](./design-revision-2.html), pages 5, 6, 7, 11, 16, 20, 23 and 31. **The list to tick:** [01-checklist.md](./01-checklist.md), 02.6, 02.7, 05 to 07, 11, 12, 14.4, 16, 20 and 23. **What came before:** [02-pilot-contract.md](./02-pilot-contract.md), whose rules (section 2) hold here too, and [05-negotiation-contract.md](./05-negotiation-contract.md).
 **Server code:** `backend/config/itemFacts.js`, `backend/services/deals/items/`, `backend/routes/listingItems.js`, `backend/services/marketplace/listingOfferService.js`. **What is stored:** [04-storage-proposal.md](./04-storage-proposal.md), section 7.
 
+## Changes
+
+- **December 25, 2026:** a card sale is charged only when the buyer confirms it (section 5.1). `checkout.confirm` is new, `complete` takes `total_cents`, the codes `BUYER_CONFIRMS` and `CONFIRM_TOTAL` are new, `BUYER_CARD_HELD` has `confirmed` and another sentence, the seller's `payment` line for a held card changed, and there is one more notification, `listing_offer_confirm`. **Live, without a switch of its own:** it holds as soon as the Marketplace is on.
+- **December 25, 2026, a seller's way into a discussion:** each offer in the inbox has `propose`: `{ label: "Suggest a change", form }`, `form` as in a discussion (`terms` from the offer, `ways`, `loading`, `time_zone`), or `null` where it can't be discussed: it only names a price, doesn't wait any more, was corrected since, there was a discussion with that buyer already, or a switch is off on either side. Send `{ request_id, offer_id, terms }` to `POST /api/listings/{id}/talks`; keep "Ask for another price" where it is `null`. And a buyer's answers no longer hold `final_fee_cents`: what a sale cost the seller is the seller's alone.
+- **December 25, 2026, three points from the website. Fields are added:** something whose price alone is over the buyer's total is never under "would fit", also when its seller hasn't said any hours; an accepted offer in the inbox has `accepted_until` and `held_line` ("It’s held for them until Friday, January 1 at 11 AM."), `null` otherwise; `GET /api/listings/{id}/ask` has `facts_version`, to send back with an answer.
+
 ## 1. In short
 
 - A seller confirms **facts** about an item, says when it can be picked up or delivered, and gets each missing question **once**, for everyone who wants to know.
@@ -103,10 +109,28 @@ Every change of a fact, the handoff, the price or the condition raises `facts_ve
 - **Every field is listed here, and any other is refused** (`400 TERMS_UNKNOWN`). A message stays today's `message` on the offer.
 - `POST /api/listings/{id}/offer-preview` with `{ terms }` answers the review (05A). It can be asked as often as somebody tries prices: it never uses up the offer. It has `title` ("$365 with pickup today"), `rows`, `warnings` ("You’ll need help loading." with its line), `note` ("If accepted, you agree to pick up as shown. Payment is a separate step."), `button` ("Send $365 offer").
 - `POST /api/listings/{id}/offers` with `{ terms, message? }` sends it: `201`. `amount` in the answer is the whole price. Without `terms` the route is today's.
-- `GET /api/listings/{id}/offers` and the inbox give each offer a `view`: `title`, `rows`, `outdated`, `controls`; for the seller also `lead`, `line`, `money` ("Buyer offers", "Pantopus fee, if paid by card", "You receive"), `note`, `why` and, once it is accepted, `payment` (`{ state, confirmed, line }`, or `null` for a sale without a card: "Not paid yet. Wait for confirmation before handoff.", "The card is held. It’s charged when you mark it done."). The seller's `controls` are `offer_accept` and `offer_decline`, today's `accept` and `decline`. **`money` and `why` are the seller's own** and never leave their device.
+- `GET /api/listings/{id}/offers` and the inbox give each offer a `view`: `title`, `rows`, `outdated`, `controls`; for the seller also `lead`, `line`, `money` ("Buyer offers", "Pantopus fee, if paid by card", "You receive"), `note`, `why` and, once it is accepted, `payment` (`{ state, confirmed, line }`, or `null` for a sale without a card: "Not paid yet. Wait for confirmation before handoff.", "The card is held. It’s charged when they confirm they have it. Ask them before you hand it over."). The seller's `controls` are `offer_accept` and `offer_decline`, today's `accept` and `decline`. **`money` and `why` are the seller's own** and never leave their device.
 - **A counter-offer** is a whole price, as today: the delivery in it stays what it was. It ends with the hour it is for, when that comes before two days are over. Another time or another way is a discussion (section 9).
 - **The checkout** charges `amount`; `POST /api/payments/intent` answers with `breakdown: { item_cents, delivery_cents, total_cents }` beside it for an offer with terms.
 - An accepted offer holds the item until `accepted_until`, a week. A day before, both are asked whether it is settled.
+
+### 5.1 The buyer confirms, and pays
+
+Until December 25, 2026 the seller alone could start the charge of a held card. Now only its owner can, for this offer and this total.
+
+- While the buyer's card is held, their own offer in `GET /api/listings/{id}/offers` has `checkout: { state: "authorized", confirm: { total_cents: 23000, terms_key: "9f2c…", title: "Do you have it?", body: "Look it over first. Your card is charged $230 when you confirm.", yes: "I have it. Pay $230", no: "Not yet" } }`. **No app had this button. Without it a card sale can't be finished, so it has to be in every app before the Marketplace goes on**: on the buyer's listing page, and where the notice below leads.
+- The yes is `POST /api/listings/{id}/offers/{o}/complete` with `{ "total_cents": 23000, "terms_key": "9f2c…" }`, both from `confirm`. The yes counts for this offer, this total and these terms only: any change of them needs another one. It charges the card, marks it sold and answers `{ offer, payment: { state, amount_cents } }`. After it the screen says "Paid", never before.
+- The seller's own `complete`, and marking the listing sold with `paid_another_way: false`, ask the buyer (one notice a day) and answer `409 BUYER_CONFIRMS`. That isn't a failure: show its sentence, and leave the listing as it is. `BUYER_CARD_HELD` has `confirmed`: `true` only while a charge the buyer said yes to has begun and isn't finished; then the seller may finish it. A yes whose charge didn't go through isn't kept: the buyer is asked again.
+- `paid_another_way: true` lets the hold go and charges nobody, as today. A sale without a card is marked done by either, as today.
+- Nothing is charged because time passed. A day before the bank lets the hold go, both get a notice (`listing_offer_confirm`): the buyer "Do you have …?", the seller "You haven’t been paid for …".
+
+| Status | `code` | `error`, shown as it is |
+|---|---|---|
+| 409 | `BUYER_CONFIRMS` | We asked Jamie to confirm they have it. Their card is charged $230 then, and this is marked sold. |
+| 409 | `CONFIRM_TOTAL` | Your card is held for $230. Look at the total again before you confirm. With `total_cents`: ask again with that one |
+| 409 | `PAYMENT_NOT_READY` | The buyer's card payment hasn't gone through, so this sale isn't complete yet. |
+
+### 5.2 Refusals
 
 | Status | `code` | `error`, shown as it is |
 |---|---|---|
@@ -181,7 +205,7 @@ Contract 05 with a seller for the poster and a buyer for the helper, and these d
 |---|---|
 | Routes | `/api/listings/{id}/talks`, `…/preview`, `…/{t}`, `…/{t}/offer`, `/agree`, `/pass`, `/take-over`. There is no `ask` and no `answer`: questions are section 6 |
 | `terms` | Section 5's, without `expires_at` |
-| To begin | A buyer from `start` in `GET …/talks` ("Suggest terms first"); a seller by answering a waiting offer that has terms: `{ request_id, offer_id, terms }`. `409 ONLY_A_PRICE` for one that only names a price: counter it |
+| To begin | A buyer from `start` in `GET …/talks` ("Suggest terms first"); a seller by answering a waiting offer that has terms, from its `propose` in the inbox: `{ request_id, offer_id, terms }`. `409 ONLY_A_PRICE` for one that only names a price: counter it |
 | The page | `you` is `buyer` or `seller`; `steps[].offer` has `price_line`, `rows` and `changes` ("$40 less", "You load it"); `form` has `terms`, and `ways`, `loading` and `time_zone` as in section 5. `with` has no stars or badges, and there is no `question` and no `can_ask`. To a seller who suggests a delivery nobody says whether it reaches the buyer; the buyer reads it (`OUT_OF_REACH`, `HOME_NEEDED`) when they say yes |
 | `send` | For the buyer once terms are settled: `{ method, path, body, review }`. Show `review` first, then send `body` as it is |
 | Controls | `talk_agree`, `talk_edit`, `talk_send_offer` ("Send $385 offer"), `talk_accept` for the seller (today's accept, with `offer_id`), `talk_take_over`, `talk_pass` |
@@ -206,7 +230,7 @@ Behind `deal_auto_accept`. In the seller's terms: `auto: { from_cents }`. **Off,
 - **Needs you:** `listing_ask` ("Can the sofa legs come off?", "Two people want to know"), `deal_offers` ("Two offers: Three-seat sofa"), `offer_outdated`, `listing_talk`, `deal_items` ("Two fit: one standing desk"). Each is one item with one button; send `opens` with the new names once a build can open them: `listing_ask`, `listing_offers`, `listing_talk`, `listing`.
 - **Links:** `pantopus://listings/{id}`, `…/offers`, `…/ask` (several questions at once), `…/ask/{key}`, `…/talks/{t}`, `pantopus://deals/{id}`, `pantopus://deals/new?role=buyer`. Notifications have them as paths (`/listings/{id}/talks/{t}`; the older `/listing/{id}` too). Today's phone apps open the listing for all of them; today's website has none of these pages, so they have to be there before the switch.
 - **The assistant** can offer "Find it for me" (`pantopus://deals/new?role=buyer`) to a person with the switches, in an app that lists `item_deals` in `cards`.
-- **Notifications:** `listing_question` (one for a question, whoever asks), `listing_question_answered`, `listing_offer_review`, `listing_talk`, and today's for offers. No notice about a discussion names a price. None names a limit, a minimum, an address or another buyer.
+- **Notifications:** `listing_question` (one for a question, whoever asks), `listing_question_answered`, `listing_offer_review`, `listing_offer_confirm`, `listing_talk`, and today's for offers. No notice about a discussion names a price. None names a limit, a minimum, an address or another buyer.
 
 ## 12. Screens to draw beside 03A to 05B
 
@@ -220,9 +244,10 @@ The design draws 03A, 03B, 04A, 04B, 05A and 05B. Not drawn yet, in the order th
 6. The page of a buyer's goal with several that fit, some that need an answer, and none.
 7. A discussion about an item, from contract 05's page.
 8. "Say yes for me" on the seller's sheet, and its receipt.
+9. "I have it. Pay $230" on the buyer's listing page, and the seller's "Ask them to confirm" (section 5.1).
 
 ## 13. What can be built now
 
-Everything in sections 3 to 9 and 11 is on the server, off. Section 10 is too, on its own switch. Not on the server: private matching (4B), a card hold or an automatic purchase for a buyer (phase 5), and learning from what people choose (phase 6). A seller alone can still start the charge of a card sale, as today; that is phase 5's to change.
+Everything in sections 3 to 9 and 11 is on the server, off. Section 10 is too, on its own switch. Not on the server: private matching (4B), a card hold or an automatic purchase for a buyer (phase 5), and learning from what people choose (phase 6). Section 5.1 is live code: it comes before the Marketplace is switched on.
 
 Nothing about a goal, an offer, a discussion or a question may reach a public page, structured data or a sitemap. What the Marketplace needs for search when it goes on is in [the README](./README.md), "Kept for later phases".

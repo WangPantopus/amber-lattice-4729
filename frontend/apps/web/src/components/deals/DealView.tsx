@@ -6,7 +6,7 @@
 
 import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ai, deals, getAuthToken } from '@pantopus/api';
+import { ai, deals, getAuthToken, type dealItems } from '@pantopus/api';
 import { CouldNotLoad, DANGER_BUTTON, FILLED_BUTTON, FOCUS, Row, RowList, RowsWaiting, Section, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import AgeLine from '@/components/takenCareOf/AgeLine';
 import Link from '@/components/takenCareOf/OnlineLink';
@@ -17,6 +17,7 @@ import { webPathForAppLink } from '@/lib/appLinks';
 import { TAKEN_CARE_OF_PATH } from '@/lib/takenCareOf';
 import ClockNote from './ClockNote';
 import DealControls, { useDealsChanged } from './DealControls';
+import ItemDealView from './items/ItemDealView';
 import DealTalks from './DealTalks';
 import WouldOffer from './WouldOffer';
 import { DEAL_KEY } from './keys';
@@ -66,8 +67,8 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
   // Paused with everything else: it has no way of its own to go on, the page that lists it has.
   const withAll = deal.state === 'paused' && !deal.controls.some((control) => control.kind === 'deal_resume');
   const over = deal.state === 'over';
-  const fits = deal.matches.filter((match) => match.fit !== 'ask');
-  const ask = deal.matches.filter((match) => match.fit === 'ask');
+  const fits = (deal.matches ?? []).filter((match) => match.fit !== 'ask');
+  const ask = (deal.matches ?? []).filter((match) => match.fit === 'ask');
   const remove = deal.controls.find((control) => control.kind === 'delete_rule');
   const forget = async () => {
     if (!remove?.confirm || !(await askFirst({ title: remove.confirm.title, description: remove.confirm.body, confirmLabel: remove.confirm.yes, cancelLabel: remove.confirm.no, variant: 'destructive' }))) return;
@@ -80,6 +81,9 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
     }
     changed();
   };
+  // Something bought or sold: the same address, another page.
+  const other = deal as unknown as dealItems.ItemDeal;
+  if (other.role === 'buyer' || other.role === 'seller') return <ItemDealView deal={other} titled={titled} busy={busy} readAt={read.dataUpdatedAt} updating={read.isFetching} onGone={onGone} onForget={remove ? () => { void forget(); } : null} forgetting={remove ?? null} />;
   const gigId = deal.terms.gig_id;
   const talking = (
     <>
@@ -121,7 +125,7 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
       ) : <Lines rows={over || helper || !deal.summary.length ? deal.rows : deal.summary} testId="deal.terms" />}
       {!deal.promise || (fits.length && deal.matches_note && !wide) ? null : <Note testId="deal.promise">{deal.promise}</Note>}
       <div className="flex flex-wrap gap-2.5">
-        <DealControls controls={deal.controls} dealId={deal.id} revision={deal.revision} about={deal.title} helper={helper} skipOpen={helper} first={deal.none ? 'deal_edit' : null} busy={busy} onGone={onGone} />
+        <DealControls controls={deal.controls} dealId={deal.id} revision={deal.revision} about={deal.title} role={deal.role} skipOpen={helper} first={deal.none ? 'deal_edit' : null} busy={busy} onGone={onGone} />
         {over && helper ? <Link href={FIND_WORK_PATH} className={`flex-1 basis-40 text-center ${FILLED_BUTTON}`} data-testid="deal.again">Find work for me</Link> : null}
         {remove ? <button type="button" onClick={() => { void forget(); }} disabled={busy} className={`flex-1 basis-40 ${DANGER_BUTTON}`} data-testid="deal.delete">{remove.label}</button> : null}
       </div>

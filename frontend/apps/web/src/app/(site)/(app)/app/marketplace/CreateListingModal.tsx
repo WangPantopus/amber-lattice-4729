@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import * as api from '@pantopus/api';
 import { Wallet, Gift, Search, Home, Car, Wrench, MapPin, Globe, Navigation, AlertTriangle } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -12,6 +12,21 @@ import { toast } from '@/components/ui/toast-store';
 import { InlineDraftHelper } from '@/components/ai-assistant';
 import { useListingDraft } from '@/hooks/useListingDraft';
 import { getErrorMessage } from '@pantopus/utils';
+import { EMPTY_ITEM, factsOf, handoffOf, itemProblem, type ItemDraft } from '@/components/deals/items/draft';
+import FactFields from '@/components/deals/items/FactFields';
+import HandoffFields from '@/components/deals/items/HandoffFields';
+import { useFactList } from '@/components/deals/items/useItems';
+import SellDraftSheet, { type Selling } from '@/components/deals/items/SellDraftSheet';
+import { handSelling, startSelling } from '@/components/deals/items/sell';
+import { listingLines } from '@/components/deals/items/draft';
+import { listingPath } from '@/components/deals/items/paths';
+import { dropDraft, readDraft, saveDraft as keepDraft } from '@/components/deals/drafts';
+import { InfoCard } from '@/components/deals/parts';
+import { useCoversFab } from '@/components/fabCover';
+import { isRefusal } from '@/components/deals/words';
+import { useMe } from '@/lib/me';
+import { useDealItems, useItemDeals } from '@/lib/takenCareOf';
+import { useRouter } from 'next/navigation';
 import type { SnapSellListingBootstrap } from './snapSellTypes';
 
 export type { SnapSellListingBootstrap };
@@ -27,6 +42,8 @@ interface CreateListingModalProps {
 
 // ── Location sharing options ────────────────────────────────
 type LocationMode = 'meetup' | 'neighborhood' | 'none' | 'exact';
+/** What "Save draft" keeps. */
+interface KeptListing { type: ListingTypeKey; title: string; description: string; price: string; category: string; condition: string; meetup: string; negotiable: boolean; location: LocationMode; item: ItemDraft }
 
 const LOCATION_MODE_DEFAULTS: Record<string, LocationMode> = {
   sell_item: 'meetup',
@@ -95,6 +112,17 @@ export default function CreateListingModal({
   const [bestByDate, setBestByDate] = useState('');
   const [priceSuggestion, setPriceSuggestion] = useState<{ low: number; high: number; basis?: string } | null>(null);
 
+  // What the seller confirms about it, and how it changes hands (while `deal_items` is on): only for things offered.
+  const itemsOn = useDealItems().on;
+  useCoversFab(itemsOn);
+  const [item, setItem] = useState<ItemDraft>(EMPTY_ITEM);
+  const changeItem = (part: Partial<ItemDraft>) => setItem((now) => ({ ...now, ...part }));
+  // "Sell with Pantopus", over this form: what it is told stays there, never in the draft that is kept.
+  const router = useRouter();
+  const sellsOn = useItemDeals().on;
+  const [selling, setSelling] = useState(false);
+  const [fromPhotos, setFromPhotos] = useState(false);
+
   // Draft auto-save
   const { saveDraft, clearDraft, draft: existingDraft, hasDraft } = useListingDraft();
 
@@ -104,6 +132,28 @@ export default function CreateListingModal({
   // Asked of whoever offers food, not of someone looking for it
   const needsFoodDetails = isFood && selectedType !== 'wanted_request';
   const foodDetailsMissing = needsFoodDetails && (ingredientList.length === 0 || !bestByDate);
+  const isFree = selectedType === 'free_item';
+  const offersItem = itemsOn && template?.layer === 'goods' && selectedType !== 'wanted_request';
+  const factList = useFactList({ category, kind: item.kind, text: `${title}\n${description}`, enabled: offersItem });
+  const facts = offersItem && !factList.isError ? factList.data ?? null : null;
+  const itemWrong = offersItem ? itemProblem(item, facts, isFree) : null;
+
+  // "Save draft" on "Sell with Pantopus": the whole form but its photos, for this account on this device. It opens with it
+  // once, and it goes when the listing is posted and on signing out.
+  const account = useMe({ enabled: itemsOn }).data?.id ?? null;
+  const [fromDraft, setFromDraft] = useState(false);
+  const draftRead = useRef(false);
+  const nothingTyped = !title && !description && !snapSellBootstrap;
+  useEffect(() => {
+    if (!account || draftRead.current) return;
+    draftRead.current = true;
+    const kept = nothingTyped ? readDraft<KeptListing>('listing', String(account))?.data : null;
+    if (!kept) return;
+    setSelectedType(kept.type); setTitle(kept.title); setDescription(kept.description); setPrice(kept.price); setCategory(kept.category); setCondition(kept.condition);
+    setMeetupPreference(kept.meetup); setIsNegotiable(kept.negotiable); setLocationMode(kept.location); setItem({ ...EMPTY_ITEM, ...kept.item }); setFromDraft(true); setStep('form');
+  }, [account, nothingTyped]);
+  const keepListing = (): boolean => !!account && !!selectedType && keepDraft('listing', String(account), { type: selectedType, title, description, price, category, condition, meetup: meetupPreference, negotiable: isNegotiable, location: locationMode, item } satisfies KeptListing);
+  const startOver = () => { dropDraft('listing'); setFromDraft(false); setTitle(''); setDescription(''); setPrice(''); setCategory('other'); setItem(EMPTY_ITEM); setStep('type'); };
 
   // Auto-save draft on field changes
   useEffect(() => {
@@ -169,6 +219,7 @@ export default function CreateListingModal({
     if (!snapSellBootstrap) return;
     const b = snapSellBootstrap;
     setFiles(b.files);
+    setFromPhotos(b.files.length > 0 && !!b.title);
     if (b.title) setTitle(b.title);
     if (b.description) setDescription(b.description);
     if (b.category) setCategory(b.category);
@@ -208,8 +259,8 @@ export default function CreateListingModal({
     setStep('form');
   };
 
-  const handleCreate = async () => {
-    if (!title.trim() || !selectedType || foodDetailsMissing) return;
+  const handleCreate = async (sell: Selling | null = null) => {
+    if (!title.trim() || !selectedType || foodDetailsMissing || itemWrong) return;
     setCreating(true);
     try {
       const locOption = LOCATION_OPTIONS.find(o => o.key === locationMode);
@@ -244,10 +295,19 @@ export default function CreateListingModal({
         openToTrades,
         isNegotiable,
         ...(needsFoodDetails ? { ingredients: ingredientList, bestByDate } : {}),
+        ...(offersItem ? { item: factsOf(item, facts) ?? undefined, handoff: handoffOf(item, { big: !!facts?.needs_loading, free: isFree }) ?? undefined, deliveryAvailable: item.delivery } : {}),
       } as any;
 
-      const result = await api.listings.createListing(data);
-      const newListing = result?.listing;
+      const sentAt = Date.now();
+      const newListing = await api.listings.createListing(data).then((result) => result?.listing, async (error) => {
+        // Only the answer may have got lost: a listing of theirs that has just come in says so, and nothing is posted twice.
+        if (!itemsOn || isRefusal(error)) throw error;
+        const mine = await api.listings.getMyListings({ limit: 10 }).catch(() => null);
+        if (!mine) throw new Error('I couldn’t confirm that. Look at Your listings before you try again.');
+        const there = mine.listings.find((one) => one.title === data.title && Date.parse(one.created_at) > sentAt - 5000);
+        if (!there) throw error;
+        return there;
+      });
 
       let photosUploadFailed = false;
       if (newListing?.id && files.length > 0) {
@@ -259,13 +319,18 @@ export default function CreateListingModal({
       }
 
       clearDraft();
+      dropDraft('listing');
+      // With the same tap, and only if the server reads the very same permission for the listing as it is posted.
+      const sells = sell && newListing?.id ? await startSelling(newListing.id, sell.terms, sell.shown) : null;
+      if (sells === false && sell && newListing?.id) handSelling(newListing.id, sell.draft);
       if (photosUploadFailed) {
         toast.warning('Listing created, but some photos failed to upload. You can add photos by editing the listing.');
       } else {
-        toast.success('Your listing is live.');
+        toast.success(sells ? 'Your listing is live. I compare its offers, and you accept.' : sells === false ? 'Your listing is live. Look at your instructions once more.' : 'Your listing is live.');
       }
       onCreated();
       onClose();
+      if (sells !== null && newListing?.id) router.push(listingPath(newListing.id));
     } catch (err: unknown) {
       toast.error(getErrorMessage(err));
     } finally {
@@ -321,6 +386,7 @@ export default function CreateListingModal({
         {step === 'form' && (
           <>
             <div className="p-6 space-y-5">
+              {fromDraft ? <p className="text-sm text-app-text-secondary" data-testid="listing.fromDraft">From your draft. Add your photos again. <button type="button" onClick={startOver} className="font-semibold text-primary-600 hover:underline">Start over</button></p> : null}
               {/* Title */}
               <div>
                 <label className="block text-sm font-medium text-app-text-strong mb-1">Title *</label>
@@ -473,6 +539,8 @@ export default function CreateListingModal({
                 </div>
               )}
 
+              {offersItem ? <div id="facts"><FactFields list={facts} draft={item} onChange={changeItem} failed={factList.isError} onRetry={() => { void factList.refetch(); }} /></div> : null}
+
               {/* Meetup preference */}
               {template?.layer === 'goods' && (
                 <div>
@@ -490,7 +558,7 @@ export default function CreateListingModal({
 
               {/* Delivery toggle. "Open to trades / swaps" is hidden until trades have a
                   full flow: buyers can't propose one yet and sellers can't answer one. */}
-              {template?.layer === 'goods' && (
+              {offersItem ? <HandoffFields draft={item} onChange={changeItem} big={!!facts?.needs_loading} free={isFree} shown={locationMode === 'exact'} /> : template?.layer === 'goods' && (
                 <div className="space-y-2">
                   <label className="flex items-center gap-2">
                     <input type="checkbox" checked={deliveryAvailable} onChange={(e) => setDeliveryAvailable(e.target.checked)} className="rounded text-primary-600" />
@@ -498,6 +566,8 @@ export default function CreateListingModal({
                   </label>
                 </div>
               )}
+
+              {offersItem && sellsOn && template?.requiresPrice ? <InfoCard title="Sell with Pantopus" line="Set a private minimum and let me compare offers. You accept." onPress={() => setSelling(true)} testId="listing.sell" /> : null}
 
               {/* Address attachment toggle */}
               {userHomeId && (
@@ -601,8 +671,27 @@ export default function CreateListingModal({
               </div>
             </div>
 
+            {offersItem && sellsOn ? (
+              <SellDraftSheet
+                open={selling}
+                listing={{ title: title.trim(), category, kind: facts?.kind ?? null, price: price ? parseFloat(price) : null, handoff: itemWrong ? null : handoffOf(item, { big: !!facts?.needs_loading, free: isFree }), location: userLocation }}
+                photos={fromPhotos ? `${CONDITION_LABELS[condition] ?? condition} condition` : null}
+                lines={listingLines({ price, condition: CONDITION_LABELS[condition] ?? condition, category: CATEGORIES.find((one) => one.key === category)?.label ?? category, draft: item, facts, photos: files.length })}
+                description={description}
+                posting={creating}
+                blocked={title.trim().length < 3 ? 'The listing needs a title first.' : !price ? 'Name a price on the listing first.' : foodDetailsMissing ? 'Say what’s in it and by when it’s best.' : itemWrong}
+                onClose={(saved) => {
+                  setSelling(false);
+                  if (!saved) return;
+                  if (keepListing()) { toast.success('Draft saved on this device. Photos and your minimum aren’t kept with it.'); onClose(); } else toast.error('This browser doesn’t keep drafts. Nothing was saved.');
+                }}
+                onPost={(sell) => { void handleCreate(sell); }}
+              />
+            ) : null}
+
             {/* Footer */}
-            <div className="sticky bottom-0 bg-app-surface border-t border-app-border px-6 py-4 flex gap-3 rounded-b-2xl">
+            <div className="sticky bottom-0 bg-app-surface border-t border-app-border px-6 py-4 flex flex-wrap gap-3 rounded-b-2xl">
+              {itemWrong ? <p role="status" className="basis-full text-[14px] font-semibold leading-5 text-app-warning" data-testid="listing.itemProblem">{itemWrong}</p> : null}
               <button
                 onClick={onClose}
                 className="flex-1 px-4 py-2.5 border border-app-border text-app-text-strong rounded-lg hover:bg-app-hover font-medium text-sm"
@@ -610,8 +699,8 @@ export default function CreateListingModal({
                 Cancel
               </button>
               <button
-                onClick={handleCreate}
-                disabled={!title.trim() || foodDetailsMissing || creating}
+                onClick={() => { void handleCreate(); }}
+                disabled={!title.trim() || foodDetailsMissing || !!itemWrong || creating}
                 className="flex-1 px-4 py-2.5 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {creating ? 'Creating...' : 'Create Listing'}

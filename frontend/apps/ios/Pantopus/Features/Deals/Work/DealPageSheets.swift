@@ -68,7 +68,7 @@ struct DealReviewSheet: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            DealSheetBar(title: "Review and start again", isBusy: model.isStarting, onClose: onClose)
+            DealSheetBar(title: title, isBusy: model.isStarting, onClose: onClose)
             ScrollView {
                 Group {
                     switch model.stage {
@@ -81,21 +81,7 @@ struct DealReviewSheet: View {
                 .padding(.top, Spacing.s2)
                 .padding(.bottom, Spacing.s6)
             }
-            if model.stage == .ready {
-                DealBottomBar(
-                    primary: DealAct(
-                        title: "Start again",
-                        isEnabled: model.canStart && NetworkMonitor.shared.isOnline,
-                        isBusy: model.isStarting,
-                        identifier: "dealReview.start"
-                    ) { Task { if await model.start() { onStarted() } } },
-                    quiet: DealAct(
-                        title: model.page?.isHelpers == true ? "Change search" : "Change instructions",
-                        identifier: "dealReview.change",
-                        run: onChange
-                    )
-                )
-            }
+            if model.stage == .ready { buttons }
         }
         .background(Theme.Color.appBg)
         .task { await model.read() }
@@ -105,6 +91,36 @@ struct DealReviewSheet: View {
         .presentationDetentsFittingContentOnIPad([.large])
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("dealReview")
+    }
+
+    private var title: String {
+        guard model.onlyLooks else { return "Review and start again" }
+        return model.page?.isHelpers == true ? "Your search" : "Your instructions"
+    }
+
+    private var buttons: some View {
+        DealBottomBar(primary: model.onlyLooks ? nil : start, quiet: model.page?.isEditable == true ? change : close)
+    }
+
+    private var start: DealAct {
+        DealAct(
+            title: "Start again",
+            isEnabled: model.canStart && NetworkMonitor.shared.isOnline,
+            isBusy: model.isStarting,
+            identifier: "dealReview.start"
+        ) { Task { if await model.start() { onStarted() } } }
+    }
+
+    private var change: DealAct {
+        DealAct(
+            title: model.page?.isHelpers == true ? "Change search" : "Change instructions",
+            identifier: "dealReview.change",
+            run: onChange
+        )
+    }
+
+    private var close: DealAct {
+        DealAct(title: "Close", identifier: "dealReview.close", run: onClose)
     }
 
     private var terms: some View {
@@ -129,6 +145,7 @@ struct DealReviewSheet: View {
             }
             if let words = model.othersSee { DealNote(text: words) }
             if let words = model.endsLine { DealNote(text: words) }
+            if model.page?.isEditable == false { DealNote(text: DealWords.elsewhere).accessibilityIdentifier("dealReview.elsewhere") }
         }
     }
 

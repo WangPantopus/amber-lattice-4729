@@ -42,6 +42,10 @@ file of its own, so that the sessions for the web, iOS and Android don't edit th
 | A bid's trip isn't kept with a saved draft | Travel numbers are private and belong to the moment |
 | A saved task or bid is on this device alone. It goes when it is posted or sent, on signing out, when someone else signs in, and after 30 days. A session the server ended keeps it for the same person | What the privacy page says, and the website's rule |
 | A task someone was writing without saving it goes with its person too, on signing out or when someone else signs in | It holds their private limit |
+| Saved tasks and bids lie in files of their own that no backup holds. The limit of a task someone is still writing lies there too, not with its window | A private limit doesn't belong in an iCloud backup |
+| Instructions with more in them than this version has rows for ("Negotiate for me", set up on the website) open as the server says them, with what is allowed and what never happens. They aren't changed here | The short sheet would hide what was allowed |
+| A deal of a kind this version doesn't know is shown, paused and stopped, nothing else | Its owner may have set it up in a later version |
+| "Compare until" of a task that isn't posted comes from the server, on the clock at the task | The phone's own clock may be another one |
 | Compare bids of a task that is over says so and leads to the task | It offered "Let Pantopus handle it" for a task nobody can be hired for any more |
 | The buttons and titles that stay on the screen stop growing two steps before the largest text | They would cover half of the page they belong to |
 | A refusal begins with "Your bid wasn't sent.", scrolls into sight and is read out. Work that needs a license can't be sent a second time | On a small screen it stood below the numbers, and "Send $120 bid" seemed to do nothing |

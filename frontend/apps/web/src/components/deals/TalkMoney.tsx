@@ -2,7 +2,7 @@ import type { deals } from '@pantopus/api';
 import { Caption, InfoCard, Lines, toneOf } from './parts';
 
 /** What an offer comes to for whoever reads it: their own numbers, which the other person never gets. */
-export default function TalkMoney({ money }: { money: deals.TalkMoney | null }) {
+export default function TalkMoney({ money }: { money: (Omit<deals.TalkMoney, 'warnings'> & { warnings: { kind: string; title?: string; line: string }[] }) | null }) {
   if (!money) return null;
   // "Estimated $44 per hour. $66 for 90 minutes…": the first sentence is its title.
   const at = money.line?.indexOf('. ') ?? -1;
@@ -12,7 +12,7 @@ export default function TalkMoney({ money }: { money: deals.TalkMoney | null }) 
       <Caption>Only you see this</Caption>
       <Lines rows={money.rows} />
       {title ? <InfoCard tone={toneOf(money.tone)} title={title} line={line} testId="talk.moneyLine" /> : null}
-      {money.warnings.map((warning) => <InfoCard key={warning.line} tone="warn" title={warning.line} testId={`talk.warning.${warning.kind}`} />)}
+      {money.warnings.map((warning) => <InfoCard key={warning.line} tone="warn" title={warning.title ?? warning.line} line={warning.title ? warning.line : undefined} testId={`talk.warning.${warning.kind}`} />)}
     </section>
   );
 }

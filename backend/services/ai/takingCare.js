@@ -548,9 +548,11 @@ async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
   const zone = await zoneFor(user.id, deviceZone);
   const now = clockIn(zone, at);
   const midnight = now.startOf('day').toUTC().toISO();
-  const [{ found, comingUp, off }, away, done] = await Promise.all([
+  const [{ found, comingUp, off }, away, learning, done] = await Promise.all([
     rowsNow(user, now),
     require('../away').isOn(user).catch(() => false),
+    // A question about something finished and a preference to remember, for people with that switch (services/deals/learn).
+    require('../deals/learn').forTakenCareOf(user, now).catch((err) => { logger.warn('taking_care.learning_unread', { userId: user.id, error: err.message }); return null; }),
     Promise.all([receipts(user.id, { from: midnight, limit: PAGE.max, now }), receipts(user.id, { to: midnight, limit: 1, now })])
       .catch((err) => {
         logger.warn('taking_care.done_unread', { userId: user.id, error: err.message });
@@ -573,6 +575,7 @@ async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
     ...(away ? { away_row: AWAY_ROW } : {}),
     // Only for people with the deal switches: the app then asks for the question before Pause all (pausePreview).
     ...(found.deals.on ? { deals: true } : {}),
+    ...(learning ? { learning } : {}),
   };
 }
 

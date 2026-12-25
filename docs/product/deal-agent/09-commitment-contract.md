@@ -1,0 +1,117 @@
+# Promising by itself: what the server gives, and what the apps say
+
+**For:** the web, iPhone (with iPad and the open Duo) and Android builds of phase 5, as far as it goes without money: parts 5A and 5B of the design's page 21. Build from this page.
+**The design:** [Revision 2](./design-revision-2.html), pages 12, 13, 21, 25 and 26. **Why something is as it is:** [README.md](./README.md), decisions 58 and 72 to 80.
+**Server code:** `backend/services/deals/accept.js`, `reserve.js`, `stays.js` and `items/reserve.js`; `supabase/migrations/20261226231500_helper_accepts_work.sql` and `20261226233000_reserve_by_hand.sql`, `20261226234000_reserve_and_yes_repairs.sql`.
+
+## Changes
+
+Anything that changes after December 25, 2026 is listed here with its date and reason. Fields are added, not renamed.
+
+## 1. In short
+
+- **A helper may let Pantopus say yes to jobs.** They name how many. Each yes is an ordinary bid that waits: the poster still picks and pays. Nobody is charged by it.
+- **A poster may reserve one offer for two hours before paying.** Nobody else can be booked meanwhile, the helper knows not to set off, and both see the same end.
+- **A buyer may let go of an item that is held for them,** for free, until something was charged. Until now only the seller could end it.
+- **Nothing here touches a card.** A hold or a charge without the owner's tap (the design's 5C and 5D) isn't built and has no switch.
+- Rules decide, never a model. What is in doubt stays a match for the helper to answer.
+- **Never shown to the other side:** the minimum, the travel numbers, how many jobs were allowed, and that a job was passed over.
+
+## 2. The switches
+
+| Switch | Opens | Needs |
+|---|---|---|
+| `deal_auto_work` | "Handle everything" on a helper's search | `gig_scope`, `deal_agent`, `taken_care_of`; sending settled bids also needs `deal_negotiation` |
+
+| `deal_reserve` | Reserving an offer on a task; `reservation` and "Cancel for free" on an item that is held | `gig_scope`; for items `deal_items` and the Marketplace |
+
+`deal_auto_work` off: `automatic.offered` is `false` (don't draw the row), and a permission that was given is taken back and its owner told. On again: it has to be given again; nothing that came meanwhile is answered.
+`deal_reserve` off: every field and address below is gone, booking is today's, and what was reserved simply runs out. Both are still told.
+
+## 3. "Handle everything" for a helper's search
+
+The sheet of "Find work for me" (contract 02, section 9, and with "Negotiate for me" contract 05, section 7) has one more choice, from the preview's `automatic`:
+
+```json
+"automatic": { "title": "Handle everything", "line": "Say yes to jobs that fit, as many as you choose. The poster still picks and pays.", "offered": true, "why": null, "most": 5 }
+```
+
+- It is a switch, off each time the sheet opens for a new permission (decision 56). On, it asks **"How many jobs, at most?"**, 1 to `most`. The term is `auto: { "most_jobs": 2 }`, or `null`. It counts for this one search only: "Repeat this" (contract 10) starts the next one without it, and a weekend plan (`plan`) never has it: `offered` is `false`, with why.
+- It works with "Find jobs for me" (yes to posted prices) and with "Negotiate for me" (settled bids too).
+- It needs a minimum for an hour, what they do and bring (`covers`, drawn from `covers_options` as in contract 05), a trip that isn't nothing, and payouts set up. What is missing is a problem with its `field` and its line; `code: "payout_onboarding_required"` opens the Wallet.
+- **Before the button, the whole of `allowed`, `never`, `others_see` and `ends_line`.** They are the permission. The summary has "Say yes for me · Up to two jobs".
+
+**What it says yes to.** A job at a posted price that leaves the minimum after fee and travel, in the helper's hours, with the time between jobs kept on both sides, asking only for what they said they do, with a day and a length, posted at least five minutes ago, by an adult with a verified home. With "Negotiate for me", also the bid two people settled, five minutes after they did.
+**What it never says yes to:** Need now, licensed work, work by the hour or open to offers, a job that repeats, looking after a child, anything asked for in words alone (as tools, a deposit, insurance or special instructions, or in a description that asks for something or is longer than 240 characters), something that starts within three hours, a poster it has said yes to before, and for a week a poster who asked for less than the minimum.
+
+**What the helper sees of it**
+
+- The deal's page has `yeses[]`, newest first: `{ gig_id, bid_id, title, line: "$60 · Saturday, January 2, 9–10 AM", state, state_line, link }`. `state` is `waiting` ("They pick by Sat at 11 AM. Nothing is booked yet."), `asked` ("They asked for a change. Answer them yourself.") or `booked`. It stands above the matches, under **"I said yes to"**, also while the search is paused or over. A row opens the task, where today's "Withdraw" takes the yes back, free, until the poster picks.
+- Its `line`: "I said yes to one job. The poster picks." Its `promise`: "I say yes only inside what you allowed. The poster picks and pays."
+- A notice for each: "I said yes to a $60 job" · "Rake leaves, Saturday, January 2, 9–10 AM. Maya still picks and pays. You can take it back until then."; for a settled bid "I sent your $75 bid". A receipt on Taken care of: "Said yes for you: Rake leaves".
+- **Rewritten by the helper** (price, time, answers or message), the bid is theirs: `by_pantopus` and `by_line` are gone, nothing takes it back for them, and it still counts among the jobs they allowed.
+- When its hours are taken by another booking, a yes that still waits is taken back, also in the moment its poster reserves or picks it (`409 BID_CHANGED`: "They can’t make that time any more. Choose someone else."), and both hear it: "I took back my yes: Rake leaves" · "That time is taken now, so I can’t keep it." (`deal_took_back`). A yes on a task that went to somebody else is no longer in `yeses`.
+- When a booked one is called off by either side, or the switch goes off, it stops: "I won’t say yes by myself", with why. `terms.auto` is `null` again.
+
+**What the poster sees.** The same offer as from anyone, and who wrote it: `by_pantopus: true` on the bid in `GET /api/gigs/{id}/bids` and Compare bids, there also `by_line: "Pantopus, for Alex"`. Draw it under the name. Everything else about picking and paying is today's.
+
+## 4. Reserving an offer on a task
+
+For the poster, on Compare bids (`GET /api/gigs/{id}/compare`):
+
+- Each bid has `reserve`: `{ label: "Reserve", line: "Keep Alex until 2:30 PM and pay later. Nothing is held on your card, and you can cancel for free.", amount_cents, until }`, or `null`. It is the quiet button beside "Review $85 booking", and its line is read before it is tapped.
+- `POST /api/gigs/{g}/bids/{b}/reserve` with `{ amount_cents, cap_cents?, request_id? }` answers `201 { reservation }`; the same tap again `200` with the same end. `amount_cents` is what the poster saw. `cap_cents` is the most they pay, when a screen asks for it; the limit of their own instruction counts in any case. For a business only the limit of whoever taps counts, and it is shown to nobody else.
+- **It ends after two hours,** or with the offer, the task's closing or its start, whichever is first. Less than fifteen minutes is no reservation. A second tap never moves the end, and one offer is reserved once.
+- `reservation` on the page is 06B without a hold: `title` "Alex · $85 reserved", `lead` "Cancel free until 2:30 PM", `line` "Nothing is held on your card.", `rows`, `what_happens` (`title` "What happens at 2:30 PM", `line` "Alex is free again, and nothing is charged. Their bid stays open until Sunday at 11 AM, and you can still book it."), `pay` ("Pay $85 and book"), `cancel` ("Cancel for free") and `others_see` ("What Alex sees"). It stands above the list; there is no recommendation while it is there, and every other bid's `review` is disabled with why.
+- **"Pay $85 and book" is today's checkout** (`accept`, the payment sheet, `finalize-accept`). While it is open, `state` is `paying` and `cancel` is `null`. Left without paying, it is reserved as before until the same end.
+- "Cancel for free": `POST …/reserve/cancel`.
+- **Its receipt,** also once it is over: `GET …/bids/{b}/reservation` answers `receipt: { state: "reserved" | "paying" | "booked" | "ended", rows: [{ label, value }] }`: total, when, until when, and what became of the money ("$85 held on your card", "charged", "given back", or "On your card · Nothing"). For the poster alone.
+
+For the helper: `GET /api/gigs/{g}/my-bid` has `reservation: { state, until, title: "Reserved for you until 2:30 PM", line: "Maya still has to pay. Wait for confirmation before preparing or leaving." }`, or `null`. **Nothing on their screen may say or look like "booked".** Withdrawing their offer ends it.
+
+It also ends when the offer or the task changes: whoever counted on it is told, and looks again.
+
+| Status | `code` | `error`, shown as it is |
+|---|---|---|
+| 409 | `RESERVED` | You reserved Alex until 2:30 PM. Let that go first. (Also when booking somebody else) |
+| 409 | `OVER_LIMIT` | That’s over your $80 limit. Change your limit first. With `limit_cents` |
+| 409 | `RESERVED_BEFORE`, `TOO_LATE_TO_RESERVE`, `CHECKOUT_OPEN`, `NOTHING_TO_PAY` | As written |
+| 409 | `BID_CHANGED`, `GIG_BID_CLOSED`, `BIDDER_NOT_ELIGIBLE` | As written: read the page again |
+| 404 | `RESERVE_OFF`, `RESERVATION_NOT_FOUND` | As written |
+
+## 5. An item that is held for a buyer
+
+An accepted offer already keeps an item for a week (contract 07). With the switch, both sides' offers in `GET /api/listings/{id}/offers` have `reservation`, or `null`:
+
+- **The buyer:** `title` "Standing desk · $230 reserved", `lead` "Cancel free until Friday, January 1 at 11 AM", `line` "Nothing is held on your card.", `what_happens`, `cancel`, `others_see`. With their card held: "$230 is held on your card. You haven’t been charged.", and what happens next is their own "I have it. Pay $230" (contract 07, section 5.1).
+- **The seller:** `title` "Reserved for Jamie until Friday, January 1 at 11 AM", `line` "Not paid yet. Wait for confirmation before preparing or leaving." or "Buyer’s card held. Ask them to confirm before you hand it over."
+- **"Cancel for free":** `POST /api/listings/{l}/offers/{o}/let-go`, the buyer's alone. The item is on sale again, a hold on their card goes, and the seller hears it. `409 ALREADY_CHARGED` once their card was charged, or is being charged.
+- **A buyer's yes to a counter-offer over their own limit** for such a thing answers `409 OVER_LIMIT` with `limit_cents` and `total_cents`: "That’s $240, over the $230 you said you’d pay." Ask once more; the second yes sends `over_limit: true`.
+
+## 6. "Pause all"
+
+`GET /api/ai/taken-care-of/pause-preview` has one more card for each thing that stays: "Alex stays reserved until 2:30 PM" · "One agreement needs attention" · "Your sofa is promised to a buyer. Pausing won’t cancel that agreement." · "Standing desk stays reserved for you until …" · "One yes stays". Each has a `link` to where it can be ended by hand, or `null`. `tone: "warn"` marks what somebody else is counting on. **Pausing stops new steps and never lets go of any of these.**
+
+## 7. Rows, notices, links
+
+- **Taken care of:** no new kind of row. The search's row has the line above and the same controls.
+- **Notifications:** `deal_said_yes` and `deal_auto_off`, as every standing task's. The poster's are today's (`bid_received`, `first_bid_received`).
+- **`bid_reserved`:** "Maya reserved you until 2:30 PM", "You reserved Alex until 2:30 PM", and when it ends "You’re free again" or "Your time for Alex ran out". A notice can be missed: the page always has the end.
+- **Needs you:** `bid_reserved`, at the top: "Pay to book Alex: Leaf cleanup", "Reserved until 2:30 PM".
+- **Links:** `pantopus://gigs/{id}` for a yes and for a helper who is reserved, `pantopus://gigs/{id}/bids` for the poster, `pantopus://deals/{id}` for the search.
+
+## 8. Screens to draw
+
+1. The sheet with "Handle everything" on: how many jobs, and the two lists before the button.
+2. The search's page with yeses that wait, one that is booked, and the matches under them.
+3. "Pantopus, for Alex" on a bid in the list and in Compare bids.
+4. Compare bids with "Reserve", and the same page while one is reserved, with its end and what happens then.
+5. The helper's own offer while they are reserved: until when, and "Wait for confirmation".
+6. The buyer's listing page while the item is held for them: 06B's place, with "Cancel for free" and "I have it. Pay $230".
+7. "Pause automatic work?" with what stays.
+
+**07A as far as this goes:** its first card is the sheet of "Find it for me" with a total, what it must have, the way and the end, as contract 07 has it. "Reserve one match for me" and "Review payment choice" aren't built: they lead to a hold without a tap, which waits for the founder's spending design. Don't draw them as working.
+
+## 9. What can be built now
+
+Sections 3 to 7, each behind its switch. Not on the server, and without a switch or an address: a hold on a card without its owner's tap, for a buyer (5C) or for hiring (5D), and any monthly cap.

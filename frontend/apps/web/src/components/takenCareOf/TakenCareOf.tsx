@@ -12,11 +12,11 @@ import { toast } from '@/components/ui/toast-store';
 import { ASSISTANT_PATH, webPathForAppLink } from '@/lib/appLinks';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { isOnline } from '@/lib/connectivity';
-import { MEMORY_PATH, TABLES_PATH, TAKEN_CARE_OF_PATH, useDealAgent, usePlanMessages } from '@/lib/takenCareOf';
-import DealControls, { isDealControl } from '@/components/deals/DealControls';
+import { MEMORY_PATH, TABLES_PATH, TAKEN_CARE_OF_PATH, useAnyDeal, useDealAgent, useItemDeals, usePlanMessages } from '@/lib/takenCareOf';
+import DealControls, { isDealControl, roleOf } from '@/components/deals/DealControls';
 import DealView from '@/components/deals/DealView';
 import PauseQuestion, { NOT_PAUSED } from '@/components/deals/PauseQuestion';
-import { FIND_WORK_PATH } from '@/components/deals/paths';
+import { FIND_ITEM_PATH, FIND_WORK_PATH } from '@/components/deals/paths';
 import { isTableMove, mayMove, moveTable } from '@/components/tableRequests/moves';
 import { LOOKS } from '@/components/dayHelp/looks';
 import TellGroup, { tellAbout, type Tell } from '@/components/planMessages/TellGroup';
@@ -239,7 +239,14 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
   repeats?: Record<string, string>; hrefOf?: (id: string) => string; alsoLast?: ReactNode; onReceipt?: (id: string) => void;
 }) {
   const awayHref = webPathForAppLink(page.away_row?.link);
-  const findWork = <Row look={LOOKS.help} title="Find work for me" line="Say which jobs fit. You choose which bids to send." href={FIND_WORK_PATH} testId="takenCareOf.findWork" />;
+  const [gigDeals, itemDeals] = [useDealAgent().on, useItemDeals().on];
+  // What can be started from here: work, an item, or both.
+  const findWork = (
+    <>
+      {gigDeals ? <Row look={LOOKS.help} title="Find work for me" line="Say which jobs fit. You choose which bids to send." href={FIND_WORK_PATH} testId="takenCareOf.findWork" /> : null}
+      {itemDeals ? <Row look={kindLook('deal_buy')} title="Find it for me" line="Say what you’re looking for. You approve before anything is bought." href={FIND_ITEM_PATH} testId="takenCareOf.findItem" /> : null}
+    </>
+  );
   const away = page.away_row && awayHref ? <Row look={LOOKS.home} title={page.away_row.title} line={page.away_row.line} href={awayHref} testId="takenCareOf.away" /> : null;
   if (page.empty) {
     return (
@@ -267,7 +274,7 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
           <RowList>
             {page.coming_up.map((row) => <Row key={row.id} look={row.state === 'paused' ? restingLook(row) : rowLook(row)} title={row.title} line={row.line} href={tablePage(row) ?? hrefOf(row.id)} current={row.id === openId} testId={`takenCareOf.row.${row.kind}`}
               // The one thing to do about it now, such as reading the terms that are settled.
-              under={row.deal_id && row.controls.some((control) => control.on_row && isDealControl(control.kind)) ? <DealControls controls={row.controls} dealId={row.deal_id} revision={row.revision ?? 1} about={row.title} helper={row.kind === 'deal_work'} onRow busy={controls.busy !== null} /> : undefined}
+              under={row.deal_id && row.controls.some((control) => control.on_row && isDealControl(control.kind)) ? <DealControls controls={row.controls} dealId={row.deal_id} revision={row.revision ?? 1} about={row.title} role={roleOf(row.kind)} onRow busy={controls.busy !== null} /> : undefined}
               tag={repeats[row.id] ? <><Repeat aria-hidden className="h-3.5 w-3.5" />{repeats[row.id]}</> : null} />)}
           </RowList>
         </Section>
@@ -287,7 +294,7 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
                 // A button that opens a page has a long name: under the words, where a phone has room for it.
                 trailing={quick(row).map((control) => <ControlButton key={control.kind} control={control} about={row.title} controls={controls} onRow />)}
                 under={row.deal_id && row.controls.some((control) => control.on_row && isDealControl(control.kind))
-                  ? <DealControls controls={row.controls} dealId={row.deal_id} revision={row.revision ?? 1} about={row.title} helper={row.kind === 'deal_work'} onRow busy={controls.busy !== null} />
+                  ? <DealControls controls={row.controls} dealId={row.deal_id} revision={row.revision ?? 1} about={row.title} role={roleOf(row.kind)} onRow busy={controls.busy !== null} />
                   : leads(row).map((control) => <ControlButton key={control.kind} control={control} about={row.title} controls={controls} onRow />)} />
             ))}
           </RowList>
@@ -305,9 +312,11 @@ function Overview({ page }: { page: ai.TakenCareOf }) {
   const count = (kind: string) => page.coming_up.filter((row) => row.kind === kind).length;
   // "Negotiate for me" says so; the rest of a poster's only compare.
   const negotiating = page.coming_up.filter((row) => row.kind === 'deal_bids' && row.level === 'negotiate').length;
+  const items = count('deal_buy') + count('deal_sell');
   const lines = [
     [count('deal_work'), 'search for work', 'searches for work'], [count('deal_bids') - negotiating, 'comparison', 'comparisons'], [negotiating, 'negotiation', 'negotiations'],
-    [page.coming_up.length - count('deal_work') - count('deal_bids'), 'other thing coming up', 'other things coming up'], [page.done_today.length, 'thing done today', 'things done today'], [page.off.length, 'thing off', 'things off'],
+    [count('deal_buy'), 'search for an item', 'searches for items'], [count('deal_sell'), 'thing for sale', 'things for sale'],
+    [page.coming_up.length - count('deal_work') - count('deal_bids') - items, 'other thing coming up', 'other things coming up'], [page.done_today.length, 'thing done today', 'things done today'], [page.off.length, 'thing off', 'things off'],
   ] as const;
   return (
     <div className="px-6 py-16 text-center" data-testid="takenCareOf.overview">
@@ -421,7 +430,7 @@ export default function TakenCareOf() {
   useEffect(() => { if (table) router.replace(table); }, [table, router]);
   const unsure = controls.unsure
     ? <Unsure trying={read.isFetching} onCheck={() => { void read.refetch(); }} /> : null;
-  const dealsOn = useDealAgent(allowed).on;
+  const dealsOn = useAnyDeal(allowed).on;
   const overview = !!page?.deals && dealsOn && !named && !page.empty;
   const beside = named === EARLIER || !!open || (!!named && !page) || overview;
   // On a narrow window the opened thing takes the list's place: a screen reader starts at its name.

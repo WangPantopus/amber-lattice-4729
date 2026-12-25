@@ -17,10 +17,14 @@ const logger = require('../../utils/logger');
 const { isUuid } = require('../ai/assistantKit');
 
 const KIND = 'deal';
+// "Repeat this" (services/deals/learn/repeats.js): it starts deals and is paused with them.
+const REPEAT = 'deal_repeat';
 const LIMIT = 5;
 const OVER = ['ended', 'fulfilled', 'closed'];
 // What is over stays in Off this long.
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+// Paused because a preference that had filled something in was forgotten (services/deals/learn).
+const FORGOT_LINE = 'You forgot what this was filled in from. Review it to start again.';
 const FIELDS = 'id, user_id, home_id, kind, summary, config, enabled, paused_reason, revision, ends_at, next_run_at, last_run_at, run_count, created_at, updated_at';
 
 // Past its end it is over, whether or not the job has said so.
@@ -59,6 +63,14 @@ async function forListing(userId, listingId) {
   return data;
 }
 
+/** The owner's deal for one private thing (items/private/goal.js), or null. */
+async function forPrivate(userId, id) {
+  if (!isUuid(id)) return null;
+  const { data, error } = await supabaseAdmin.from('AgentRule').select(FIELDS).eq('user_id', userId).eq('kind', KIND).eq('config->>role', 'seller').eq('config->>private_id', id).maybeSingle();
+  if (error) throw new Error(`Deal read failed: ${error.message}`);
+  return data;
+}
+
 /** The helper's own numbers: from their newest search, on or paused, else null. */
 async function helperPrefs(userId) {
   const row = (await mine(userId)).find((one) => one.config?.role === 'helper' && !isOver(one)) || null;
@@ -91,7 +103,7 @@ async function suspendAll(userId, roles = null) {
   let count = 0;
   // One by one, each a new revision; one that changes meanwhile is read again.
   for (let round = 0; round < 5; round += 1) {
-    let running = supabaseAdmin.from('AgentRule').select(FIELDS).eq('user_id', userId).eq('kind', KIND).eq('enabled', true);
+    let running = supabaseAdmin.from('AgentRule').select(FIELDS).eq('user_id', userId).in('kind', [KIND, REPEAT]).eq('enabled', true);
     if (roles) running = running.in('config->>role', roles);
     const { data, error } = await running.limit(60);
     if (error) throw new Error(`Deals not paused: ${error.message}`);
@@ -104,4 +116,4 @@ async function suspendAll(userId, roles = null) {
   throw new Error('Deals not paused: they kept changing');
 }
 
-module.exports = { KIND, LIMIT, OVER, KEEP_MS, FIELDS, isOver, stateOf, mine, find, forGig, forListing, helperPrefs, change, finish, suspendAll };
+module.exports = { KIND, LIMIT, OVER, KEEP_MS, FIELDS, FORGOT_LINE, isOver, stateOf, mine, find, forGig, forListing, forPrivate, helperPrefs, change, finish, suspendAll };
