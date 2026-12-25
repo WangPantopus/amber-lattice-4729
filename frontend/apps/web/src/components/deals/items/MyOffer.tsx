@@ -19,7 +19,7 @@ import { NOT_CONFIRMED, OFFLINE_NOT_SENT, isRefusal, reasonOf } from '../words';
 
 const RED = 'border-red-300 text-red-600';
 /** Paid, or on its way: there is nothing to pay any more. */
-const PAID: Record<string, string> = { authorized: 'Your card is held. It’s charged when the sale is marked done.', paid: 'Paid.', processing: 'Your payment is going through.', refund_pending: 'Your payment is being given back.', refunded: 'Your payment was given back.' };
+const PAID: Record<string, string> = { authorized: 'Your card is held. It’s charged only when you confirm that you have it.', paid: 'Paid.', processing: 'Your payment is going through.', refund_pending: 'Your payment is being given back.', refunded: 'Your payment was given back.' };
 export const wholeCents = (amount: number | null | undefined) => Math.round(Number(amount ?? 0) * 100);
 
 /** Over the listing: it changed under their offer, and only they can say what now; or the seller said yes. */
@@ -67,10 +67,10 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
     await act('back', () => (accepted ? dealItems.reviewItemOffer(listingId, offer.id, { facts_version: Number(outdated?.facts_version), keep: false }) : listings.withdrawOffer(listingId, offer.id)), 'Taken back.', { went: (now) => !!now && !['pending', 'countered', 'accepted'].includes(now.status) });
   };
   const agree = () => act('agree', () => listings.acceptOffer(listingId, offer.id), `You agreed on ${counter}.`, { close: false, went: (now) => now?.status === 'accepted' });
+  const confirm = offer.checkout?.confirm ?? null;
   const finish = async () => {
-    const card = offer.checkout?.state === 'authorized';
-    if (!(await askFirst({ title: 'Do you have it?', description: card ? `This ends the sale. Your card is charged ${price} now.` : 'This ends the sale.', confirmLabel: card ? `Yes, charge ${price}` : 'I have it', cancelLabel: 'Not yet' }))) return;
-    await act('finish', () => listings.completeTransaction(listingId, offer.id), 'Done. It’s yours.', { went: (now) => now?.status === 'completed' });
+    if (!(await askFirst(confirm ? { title: confirm.title, description: confirm.body, confirmLabel: confirm.yes, cancelLabel: confirm.no } : { title: 'Do you have it?', description: 'This ends the sale.', confirmLabel: 'I have it', cancelLabel: 'Not yet' }))) return;
+    await act('finish', () => listings.completeTransaction(listingId, offer.id, confirm ? { totalCents: confirm.total_cents } : {}), confirm ? `Paid ${dollarsOf(confirm.total_cents)}. It’s yours.` : 'Done. It’s yours.', { went: (now) => now?.status === 'completed' });
   };
   const heading = outdated ? 'Look at your offer again' : accepted ? (price ? `You agreed on ${price}` : 'It’s yours if you want it') : countered ? `They ask for ${counter}` : 'Waiting for the seller';
   const off = busy !== null || offline || held;
@@ -110,8 +110,9 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
               : countered ? <button type="button" onClick={() => { void agree(); }} disabled={off} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="myOffer.agree">{busy === 'agree' ? 'Saving…' : `Agree to ${counter}`}</button>
                 : accepted ? (
                   <>
-                    {chat ? <Link href={chat} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="myOffer.chat">Message the seller</Link> : null}
-                    <button type="button" onClick={() => { void finish(); }} disabled={off} className={`w-full ${QUIET_BUTTON}`} data-testid="myOffer.have">{busy === 'finish' ? 'Saving…' : 'I have it'}</button>
+                    {confirm ? <button type="button" onClick={() => { void finish(); }} disabled={off} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="myOffer.have">{busy === 'finish' ? 'Saving…' : confirm.yes}</button> : null}
+                    {chat ? <Link href={chat} className={confirm ? `w-full ${QUIET_BUTTON}` : `min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="myOffer.chat">Message the seller</Link> : null}
+                    {confirm ? null : <button type="button" onClick={() => { void finish(); }} disabled={off} className={`w-full ${QUIET_BUTTON}`} data-testid="myOffer.have">{busy === 'finish' ? 'Saving…' : 'I have it'}</button>}
                   </>
                 ) : null}
             {outdated || !accepted ? <button type="button" onClick={() => { void back(); }} disabled={off} className={`w-full ${QUIET_BUTTON} ${RED}`} data-testid="myOffer.back">{busy === 'back' ? 'Saving…' : countered && !outdated ? `Say no to ${counter}` : 'Take it back'}</button> : null}
