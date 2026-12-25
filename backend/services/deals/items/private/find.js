@@ -131,7 +131,7 @@ async function matchesFor(row, { now, home, mustsOf, strict = true, others = fal
   const of = (fit) => judged.filter((one) => one.fit === fit);
   // The nearest first, and no more than a private search shows.
   const fits = of('yes').slice(0, SHOWN);
-  return { ...none, fits, ask: of('ask').slice(0, SHOWN - fits.length), outside: of('no') };
+  return { ...none, compared: judged.map((one) => one.listing.id), fits, ask: of('ask').slice(0, SHOWN - fits.length), outside: of('no') };
 }
 
 /**

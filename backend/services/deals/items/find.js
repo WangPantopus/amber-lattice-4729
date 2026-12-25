@@ -186,7 +186,7 @@ async function matchesFor(row, { now = Date.now(), plain = false, strict = true,
     logger.warn('deals.private_matches_unread', { ruleId: row.id, error: err.message });
     return { unread: true, fits: [], ask: [], outside: [], mine: [], line: 'Private matches couldn’t be checked right now.' };
   });
-  if (!home) return { fits: [], ask: [], outside: [], mine: [], noHome: true, home: null, private: beside };
+  if (!home) return { compared: [], fits: [], ask: [], outside: [], mine: [], noHome: true, home: null, private: beside };
   const near = await nearby(row.user_id, home, terms, now);
   const ids = near.map(({ listing }) => listing.id);
   const [heard, own] = await Promise.all([others ? new Map() : questions.mineFor(row.user_id, ids), offersOf(row, terms)]);
@@ -203,7 +203,7 @@ async function matchesFor(row, { now = Date.now(), plain = false, strict = true,
   const [first = null] = prefer ? inOrder(null, weigh) : [];
   // And without what something is worth to them (worthLine).
   const [cheapest = null] = weigh ? inOrder(prefer, false) : [];
-  return { first, weigh, cheapest, weighed: plain && !others && weighs(terms) ? inOrder(null, true) : null, fits: fits.slice(0, SHOWN), ask: of('ask').sort((a, b) => (a.total ?? Infinity) - (b.total ?? Infinity) || cameFirst(a, b)).slice(0, SHOWN), outside: of('no'), mine: own, home, tie: prefer, private: beside };
+  return { compared: all.map((one) => one.listing.id), first, weigh, cheapest, weighed: plain && !others && weighs(terms) ? inOrder(null, true) : null, fits: fits.slice(0, SHOWN), ask: of('ask').sort((a, b) => (a.total ?? Infinity) - (b.total ?? Infinity) || cameFirst(a, b)).slice(0, SHOWN), outside: of('no'), mine: own, home, tie: prefer, private: beside };
 }
 /** Whether this goal has what it looked for: an offer the seller said yes to, or one that is theirs already, public or private. */
 const AGREED = ['accepted', 'completed'];

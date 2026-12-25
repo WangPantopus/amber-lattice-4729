@@ -26,7 +26,7 @@
   - An offer with delivery under the seller's minimum reads "Under your $300 minimum for the item, the delivery aside."
   - After a sale the seller's `money` says what it came to: "Buyer paid", "Pantopus fee" ("None, it wasn’t paid by card", or what it was) and what they received.
   - Something free reads "Price · Free" and "There’s nothing to pay."
-  - The seller's goal has the asking price as it is now, and `status_line` "OFFER ACCEPTED" while one is.
+  - The seller's goal has the asking price as it is now, and `status_line` "WAITING FOR THE SALE" while one is.
 - **December 25, 2026, from reading the server against the design ([14-checked-server.md](./14-checked-server.md)):**
   - **`proposal.needs_title`** of a suggestion can be "Not all you asked for", and `needs_line` begins with what differs ("It’s over your total."). Never write "Matches your requirements" yourself.
   - **While an offer of theirs waits,** `proposal` is `null` and `matches_note` reads "You’ve made an offer. I’ll suggest the next one if it isn’t accepted." Everything that fits stays in `matches`. When one is accepted and another still waits, the buyer gets a notice, "You have another offer out", that opens the other listing.

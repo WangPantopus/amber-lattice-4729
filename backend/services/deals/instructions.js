@@ -450,7 +450,7 @@ async function remove(row) {
 
 /** What it did, newest first: [{ at, day, line }]. */
 async function historyOf(row, now) {
-  const { data, error } = await supabaseAdmin.from('AgentRequest').select('id, summary, closed_at').eq('rule_id', row.id).eq('user_id', row.user_id)
+  const { data, error } = await supabaseAdmin.from('AgentRequest').select('id, summary, closed_at').eq('rule_id', row.id).eq('user_id', row.user_id).neq('kind', require('./progress').CHECKED)
     .order('closed_at', { ascending: false }).limit(RUNS_SHOWN);
   if (error) throw new Error(`Deal history read failed: ${error.message}`);
   const { pastDay } = require('../ai/plainTimes');
@@ -503,7 +503,7 @@ async function page(user, id, at = new Date(), { all = false } = {}) {
     ...(helper ? { yeses } : {}),
     id: row.id, role: config.role, level: config.level, talks: discussed.talks, would_offer: discussed.would, state: over ? 'over' : view.state === 'paused' ? 'paused' : store.stateOf(row), revision: row.revision,
     title: view.title, status_line: over ? 'ENDED' : store.stateOf(row) === 'on' ? (negotiating ? 'NEGOTIATING FOR YOU' : config.plan ? 'PLANNING YOUR WEEKEND' : helper ? 'SEARCH IN PROGRESS' : 'COMPARING BIDS') : 'PAUSED',
-    line: view.line, sentence: said ? said.sentence : view.detail.sentence,
+    line: view.line, progress: view.progress, sentence: said ? said.sentence : view.detail.sentence,
     rows: [
       ...(said ? said.summary.filter((item) => (config.plan ? ['Target after costs', 'Saturday', 'Sunday', 'Distance', 'Minimum net rate', 'Between jobs', 'Maximum jobs'].includes(item.label) : helper ? ['Minimum net rate', 'Say yes for me', 'Aim for', 'Last offer', 'What you do and bring', 'New discussions a day'].includes(item.label) : ['Total limit, with fees', 'Must include', 'Aim for', 'Last offer'].includes(item.label))) : []),
       { label: over ? (helper ? 'Search ended' : 'Compared until') : helper ? 'Search ends' : 'Compare until', value: helper ? until.toFormat('ccc, LLL d') : `${words.shortDay(until, now)} · ${words.hour(until)}` },
