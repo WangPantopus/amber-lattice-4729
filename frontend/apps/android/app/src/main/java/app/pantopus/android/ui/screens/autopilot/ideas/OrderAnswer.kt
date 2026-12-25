@@ -96,6 +96,7 @@ private fun orderUi(
                 ).takeIf { state.canAnother },
                 DecisionButton(IdeaWords.ELSEWHERE, ELSEWHERE, enabled = online && !state.busy).takeIf { answer.near != null },
             ),
+        stacksQuiet = true,
         ifNothing = order.nothingLine,
     )
 }
