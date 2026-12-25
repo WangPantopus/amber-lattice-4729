@@ -292,7 +292,7 @@ const FILLER = new Set(['a', 'an', 'the', 'and', 'or', 'of', 'in', 'on', 'at', '
   'connecticut', 'delaware', 'florida', 'georgia', 'hawaii', 'idaho', 'illinois', 'indiana', 'iowa', 'kansas', 'kentucky',
   'louisiana', 'maine', 'maryland', 'massachusetts', 'michigan', 'minnesota', 'mississippi', 'missouri', 'montana',
   'nebraska', 'nevada', 'ohio', 'oklahoma', 'oregon', 'pennsylvania', 'tennessee', 'texas', 'utah', 'vermont', 'virginia',
-  'washington', 'wisconsin', 'wyoming']);
+  'washington', 'wisconsin', 'wyoming', 'pr', 'vi', 'gu', 'guam']);
 
 const apart = (text) => text.replace(/([a-z])(\d)/g, '$1 $2').replace(/(\d)([a-z])/g, '$1 $2');
 
@@ -414,7 +414,7 @@ function withoutFiller(raw) {
   return kept.length && kept.length < words.length ? kept.join(' ') : null;
 }
 
-const STREET_WORD = /\b(?:st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|ct|court|way|pkwy|parkway|cir|circle|pl|place|hwy|highway)\b/;
+const STREET_WORD = /\b(?:calle|avenida|carretera|st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|ct|court|way|pkwy|parkway|cir|circle|pl|place|hwy|highway)\b/;
 
 /** Does the typed text read as a street address ("316 NE Dallas St", "1700 main")? A name that begins with a number ("7 eleven") doesn't. */
 function readsAsAddress(raw) {

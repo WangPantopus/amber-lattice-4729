@@ -45,6 +45,7 @@
 const fs = require('node:fs');
 const { insideOther, namesAgree, normalizeStreet } = require('../../../backend/utils/businessTieRule.js');
 const { nameWords } = require('../../../backend/utils/businessNameMatch.js');
+const { houseNumber } = require('./houseNumber.cjs');
 const { lines } = require('./lines.cjs');
 
 const NEAR_M = 1000;
@@ -96,10 +97,10 @@ const zip5 = (row) => (String(row.postcode || '').match(/\d{5}/) || [])[0] || nu
  * give one number less than once in a billion pairs.
  */
 function addressNumber(row) {
-  const house = String(row.street || '').match(/^\s*(\d+)/);
   const zip = zip5(row);
-  if (!house || !zip) return 0;
-  const key = `${house[1]}|${zip}`;
+  const house = zip && houseNumber(row.street, zip);
+  if (!house) return 0;
+  const key = `${house}|${zip}`;
   let hash = 0x811c9dc5;
   for (let i = 0; i < key.length; i += 1) hash = Math.imul(hash ^ key.charCodeAt(i), 0x01000193) >>> 0;
   return hash || 1;

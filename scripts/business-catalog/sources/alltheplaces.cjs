@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { duck, literal, rowsOf } = require('../lib/duck.cjs');
-const { STATES } = require('../lib/states.cjs');
+const { STATES, TERRITORIES } = require('../lib/states.cjs');
 const { parseOpeningHours } = require('../lib/hours.cjs');
 const { lines } = require('../lib/lines.cjs');
 
@@ -76,14 +76,16 @@ function download(url, file, log) {
   });
 }
 
+const HERE = new RegExp(`"addr:country": ?"(?:US|${Object.keys(TERRITORIES).join('|')})`);
+
 /** One feature line as the row the catalog keeps, or null when it isn't a United States place in `states`. */
 function rowOf(feature, spider, lineage, states) {
   const p = feature.properties || {};
   const country = String(p['addr:country'] || '').toUpperCase();
-  if (country && country !== 'US' && country !== 'USA') return null;
+  if (country && country !== 'US' && country !== 'USA' && !TERRITORIES[country]) return null;
   if (!country && !spider.endsWith('_us')) return null;
   if (OSM.test(String(p['@source_uri'] || '')) || OSM.test(spider)) return 'osm';
-  const state = stateCode(p['addr:state']);
+  const state = TERRITORIES[country] ? country : stateCode(p['addr:state']);
   if (states && !states.has(state)) return null;
   const point = feature.geometry && feature.geometry.type === 'Point' ? feature.geometry.coordinates : null;
   const street = p['addr:street_address']
@@ -164,7 +166,7 @@ async function fetchPlaces({ run, zip, states, rawDir, workDir, log }) {
     if (NOT_BUSINESSES.has(lineage)) continue;
     // Cheap test before parsing: most of the world's features say another country. Since December 19 a file may hold
     // both spellings of JSON, with and without a space after the colon.
-    if (!line.includes('"addr:country": "US') && !line.includes('"addr:country":"US') && !spider.endsWith('_us')) continue;
+    if (!HERE.test(line) && !spider.endsWith('_us')) continue;
     let text = line.trimEnd();
     if (text.endsWith(',')) text = text.slice(0, -1);
     else if (text.endsWith(']}')) text = text.slice(0, -2);

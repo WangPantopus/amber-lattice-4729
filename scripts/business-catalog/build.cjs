@@ -38,7 +38,8 @@ const crypto = require('node:crypto');
 const { pipeline } = require('node:stream/promises');
 
 const { duck, rowsOf, literal } = require('./lib/duck.cjs');
-const { parseStates } = require('./lib/states.cjs');
+const { parseStates, placeStateSql, stateCodeSql, stateOfZipSql, zip5Sql } = require('./lib/states.cjs');
+const { houseNumberSql } = require('./lib/houseNumber.cjs');
 const { foldSql } = require('./lib/fold.cjs');
 const {
   RULES, NOT_BUSINESS_FEEDS, fakeBrandsSql, homeLikeSql, notBusinessSql, notCommercialKindSql, isPractitionerSql, streetKeySql, categoryLabelSql,
@@ -395,7 +396,7 @@ async function main() {
       names."primary" AS name, brand.names."primary" AS brand, brand.wikidata AS brand_wikidata,
       taxonomy."primary" AS category, basic_category, taxonomy.hierarchy[1] AS category_root,
       list_distinct(list_filter(list_concat([taxonomy."primary"], coalesce(taxonomy.alternates, [])), c -> c IS NOT NULL)) AS categories,
-      addresses[1].freeform AS street, addresses[1].locality AS city, addresses[1].region AS region,
+      addresses[1].freeform AS street, addresses[1].locality AS city, ${placeStateSql('addresses[1].country', 'addresses[1].region')} AS region,
       addresses[1].postcode AS postcode, bbox.ymin AS lat, bbox.xmin AS lng,
       phones[1] AS phone, websites[1] AS website, coalesce(socials, []) AS socials, coalesce(emails, []) AS emails,
       NULL::VARCHAR AS hours_json, NULL::VARCHAR AS store_url,
@@ -425,7 +426,7 @@ async function main() {
       name, NULL::VARCHAR AS brand, NULL::VARCHAR AS brand_wikidata,
       lower(replace(fsq_category_labels[1], ' ', '_')) AS category, NULL::VARCHAR AS basic_category,
       NULL::VARCHAR AS category_root, coalesce(fsq_category_labels, []::VARCHAR[]) AS categories,
-      address AS street, locality AS city, region, postcode, latitude AS lat, longitude AS lng,
+      address AS street, locality AS city, ${placeStateSql('country', 'region')} AS region, postcode, latitude AS lat, longitude AS lng,
       tel AS phone, website,
       list_filter([CASE WHEN facebook_id IS NOT NULL THEN 'https://www.facebook.com/' || facebook_id::VARCHAR END,
         CASE WHEN instagram IS NOT NULL THEN 'https://www.instagram.com/' || instagram END,
@@ -463,7 +464,6 @@ async function main() {
       coalesce(numbers, []::VARCHAR[]) AS numbers
     FROM read_parquet(${literal(reg.file)}) WHERE name IS NOT NULL`);
   }
-  const { stateCodeSql } = require('./lib/states.cjs');
   const inScope = opts.states ? `WHERE state IN (${opts.states.map((s) => literal(s)).join(', ')})` : '';
   const domain = "nullif(regexp_extract(lower(trim(website)), '^(?:[a-z]+://)?(?:www\\.)?([^/:?#\\s]+)', 1), '')";
   await run(`
@@ -489,16 +489,15 @@ async function main() {
     UPDATE src SET name = CASE WHEN b.town OR b.place_only THEN src.brand ELSE src.brand || ' – ' || src.name END
       FROM branches b WHERE b.rid = src.rid AND (b.town OR (b.finder AND NOT b.own_name AND b.brand IN (SELECT brand FROM branch_finders)));
     DROP TABLE branches; DROP TABLE branch_finders;
-    CREATE VIEW src2 AS SELECT * EXCLUDE (region), ${stateCodeSql('region')} AS state,
-      nullif(regexp_extract(postcode, '^\\s*(\\d{5})', 1), '') AS zip5,
-      regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g') AS phone_digits
-      FROM src;
+    CREATE VIEW src2 AS SELECT *, ${zip5Sql('state', 'postcode')} AS zip5
+      FROM (SELECT * EXCLUDE (region), ${stateCodeSql('region')} AS state,
+        regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g') AS phone_digits FROM src);
     -- A row naming no state takes the one most rows with its ZIP's first three digits name.
     CREATE TABLE zip3_state AS SELECT zip3, first(state ORDER BY n DESC, state) AS state FROM (
         SELECT substr(zip5, 1, 3) AS zip3, state, count(*) AS n FROM src2
         WHERE state IS NOT NULL AND zip5 IS NOT NULL GROUP BY 1, 2) GROUP BY zip3;
     CREATE VIEW all_rows AS SELECT s.* EXCLUDE (state, phone_digits),
-      coalesce(s.state, z.state) AS state,
+      coalesce(s.state, ${stateOfZipSql('s.zip5', 'z.state')}) AS state,
       -- backend/utils/businessTieRule.js normalizePhone, in SQL.
       CASE WHEN regexp_full_match(CASE WHEN length(phone_digits) = 11 AND phone_digits[1] = '1' THEN phone_digits[2:] ELSE phone_digits END,
                                   '[2-9][0-9]{2}[2-9][0-9]{6}')
@@ -559,11 +558,10 @@ async function main() {
     CREATE VIEW keyed AS SELECT r.rid, r.name, r.street, r.city, r.postcode, r.zip5, r.state, r.brand_wikidata, r.lat, r.lng,
       r.phone_e164, r.source, r.source_id, r.atp_link, r.tie_npi, r.tie_usdot, r.tie_ein, r.tie_ubi,
       ${flagsSql('r', 't.source_id IS NOT NULL')} AS f,
-      CASE WHEN r.zip5 IS NOT NULL AND regexp_matches(coalesce(r.street, ''), '^\\s*\\d')
-           THEN regexp_extract(r.street, '^\\s*(\\d+)', 1) || '|' || r.zip5 END AS house_zip,
-      CASE WHEN r.is_place AND r.lat IS NOT NULL AND r.lng IS NOT NULL AND regexp_matches(coalesce(r.street, ''), '^\\s*\\d')
-           THEN regexp_extract(r.street, '^\\s*(\\d+)', 1) || '|' || round(r.lat, 2) || '|' || round(r.lng, 2) END AS house_here
-      FROM rows r LEFT JOIN (SELECT source_id FROM rows WHERE source = 'alltheplaces') t ON t.source_id = r.atp_link;
+      r.house_num || '|' || r.zip5 AS house_zip,
+      CASE WHEN r.is_place AND r.lat IS NOT NULL AND r.lng IS NOT NULL
+           THEN r.house_num || '|' || round(r.lat, 2) || '|' || round(r.lng, 2) END AS house_here
+      FROM (SELECT *, ${houseNumberSql('street', 'state')} AS house_num FROM rows) r LEFT JOIN (SELECT source_id FROM rows WHERE source = 'alltheplaces') t ON t.source_id = r.atp_link;
     -- Every file is in one order, so a rebuild from the same rows folds them the same way.
     COPY (SELECT house_zip AS block, ${blockColumns} FROM keyed WHERE house_zip IN (
         SELECT house_zip FROM keyed WHERE house_zip IS NOT NULL GROUP BY 1 HAVING count(*) > 1)
@@ -631,8 +629,7 @@ async function main() {
     FALSE
   )`;
   const realStreetExpr = `coalesce(
-    r.street IS NOT NULL
-    AND regexp_matches(r.street, '^\\s*\\d')
+    ${houseNumberSql('r.street', 'r.state')} IS NOT NULL
     AND NOT regexp_matches(lower(r.street), '\\b(p\\.?\\s*o\\.?\\s*box|post office box)\\b'),
     FALSE
   )`;
@@ -642,7 +639,7 @@ async function main() {
   const storeHouseExpr = `CASE WHEN (r.source = 'alltheplaces' OR r.ovt_dataset IS NOT DISTINCT FROM 'AllThePlaces') AND r.brand_wikidata IS NOT NULL
       AND NOT r.home_like_kind AND NOT r.is_practitioner AND coalesce(r.category, '') NOT LIKE 'office=%'
       AND coalesce(r.nad_use, '') <> 'residential' AND ${realStreetExpr} AND r.zip5 IS NOT NULL
-    THEN regexp_extract(r.street, '^\\s*0*(\\d+)', 1) || '|' || r.zip5 END`;
+    THEN ltrim(${houseNumberSql('r.street', 'r.state')}, '0') || '|' || r.zip5 END`;
   const untold = (when, columns) => columns.map((c) => `CASE WHEN NOT base.${when} THEN base.${c} END AS ${c}`).join(', ');
   foldStarted = Date.now();
   await run(`
@@ -827,19 +824,20 @@ async function main() {
       (is_individual
         OR o.listing IS NOT NULL
         OR addr.street IS NULL
-        OR NOT regexp_matches(addr.street, '^\\s*\\d')
+        OR ${houseNumberSql('addr.street', 'addr.state')} IS NULL
         OR regexp_matches(lower(addr.street), '\\b(p\\.?\\s*o\\.?\\s*box|post office box)\\b')) AS no_street_to_show,
       -- The chain's own list has a store at this very address. Only a contractor's or a person's licence there hides it.
       (home_like_kind AND NOT home_like_licence AND coalesce(list_contains(store_houses,
-        regexp_extract(addr.street, '^\\s*0*(\\d+)', 1) || '|' || addr.zip5), FALSE)) AS on_store_list,
+        ltrim(${houseNumberSql('addr.street', 'addr.state')}, '0') || '|' || addr.zip5), FALSE)) AS on_store_list,
       (no_street_to_show OR (home_like_kind AND NOT on_store_list)) AS home_like,
       -- Hidden only by such a guess. A permit for a storefront at the address can still show it (step 5.5).
       (has_place_listing AND NOT no_street_to_show AND home_like_kind AND NOT home_like_sure AND NOT on_store_list) AS home_like_guessed
       FROM grouped g LEFT JOIN only_people o ON o.listing = g.g;
     CREATE TABLE zip_middle AS SELECT zipcode, median(lat_raw) AS lat, median(lng_raw) AS lng
       FROM shaped WHERE has_place_listing AND zipcode IS NOT NULL AND lat_raw IS NOT NULL AND NOT home_like GROUP BY 1;
-    CREATE TABLE zip3_middle AS SELECT substr(zipcode, 1, 3) AS zip3, median(lat_raw) AS lat, median(lng_raw) AS lng
-      FROM shaped WHERE has_place_listing AND zipcode IS NOT NULL AND lat_raw IS NOT NULL AND NOT home_like GROUP BY 1;
+    -- Within the state: 967 is Hawaii's and American Samoa's.
+    CREATE TABLE zip3_middle AS SELECT state, substr(zipcode, 1, 3) AS zip3, median(lat_raw) AS lat, median(lng_raw) AS lng
+      FROM shaped WHERE has_place_listing AND zipcode IS NOT NULL AND lat_raw IS NOT NULL AND NOT home_like GROUP BY 1, 2;
     CREATE TABLE shown AS SELECT s.*,
       CASE WHEN s.home_like OR s.is_individual THEN NULL ELSE s.street_raw END AS street,
       CASE WHEN NOT s.has_place_listing OR s.home_like OR s.is_individual THEN NULL ELSE s.address_status_raw END AS address_status,
@@ -849,7 +847,7 @@ async function main() {
       CASE WHEN NOT s.has_place_listing OR s.is_individual THEN NULL
            WHEN s.home_like THEN coalesce(z.lng, z3.lng)
            ELSE s.lng_raw END AS lng
-      FROM shaped s LEFT JOIN zip_middle z USING (zipcode) LEFT JOIN zip3_middle z3 ON z3.zip3 = substr(s.zipcode, 1, 3);
+      FROM shaped s LEFT JOIN zip_middle z USING (zipcode) LEFT JOIN zip3_middle z3 ON z3.zip3 = substr(s.zipcode, 1, 3) AND z3.state = s.state;
     DROP VIEW shaped; DROP TABLE grouped; DROP TABLE only_people;
   `);
 

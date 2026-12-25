@@ -23,6 +23,7 @@ const { VERIFICATION_RANK, PANTOPUS_VERIFIED_STATUSES, INTENT_TO_TYPE, HIDDEN_AD
 const { sameBusinessName } = require('../utils/businessNameMatch');
 const parsePostGISPoint = require('../utils/parsePostGISPoint');
 const { resolveUsState } = require('../utils/usState');
+const addressKey = require('./propertyRecords/addressKey');
 const {
   CMRA_BUSINESS_NAMES,
   CMRA_KEYWORDS,
@@ -241,8 +242,29 @@ function foldUnit(part) {
 // A house number as people write it: "123", "123A", Queens' "37-12", Hawaii's "92-1001", Wisconsin's "N5678" and "W123N456".
 const HOUSE_NUMBER = /^\s*([a-z]{0,2}\d[a-z0-9]*(?:-\d[a-z0-9]*)?)(?=[\s,.]|$)/i;
 
-/** The street part of a premises, folded: the street line and the unit. "37-12 75th St" and "3712 75th St" are one. */
-function streetKey(line1, line2) {
+/**
+ * Puerto Rico writes one address two ways, "Calle Luna 123" and "123 Calle Luna", and a road's by its kilometer
+ * ("Carr. 2 Km 14.7"): there a line is read into its parts. Null anywhere else, and for a line that can't be read.
+ */
+function puertoRicanStreet(line1, { state, zip } = {}) {
+  if (stateOf(state) !== 'PR' && !/^00[679]/.test(zip5Of(zip))) return null;
+  const read = addressKey.parse(line1, '', { state: 'PR', zip: zip5Of(zip) });
+  return read && (read.form === 'street' || read.form === 'kilometer') ? read : null;
+}
+
+/** One street and number are in several urbanizaciones of a ZIP: two that are both named have to be the same one. */
+function sameUrbanization(a, b) {
+  const [x, y] = [a, b].map((place) => puertoRicanStreet(place.line1, place)?.urbanization);
+  return !x || !y || x === y;
+}
+
+/**
+ * The street part of a premises, folded: the street line and the unit. "37-12 75th St" and "3712 75th St" are one.
+ * `where`: its { state, zip }.
+ */
+function streetKey(line1, line2, where) {
+  const read = puertoRicanStreet(line1, where);
+  if (read) return `${[read.number, read.pre, read.name, read.suffix, read.post].join(' ')}|${foldUnit(line2) || foldUnit(read.unit)}`;
   const joined = String(line1 == null ? '' : line1).replace(HOUSE_NUMBER, (number) => number.replace(/-/g, ''));
   return `${foldAddressPart(joined)}|${foldUnit(line2)}`;
 }
@@ -250,6 +272,7 @@ function streetKey(line1, line2) {
 /** A state as its two letters, however it was typed ("Washington", "wa", "Wash." stays as typed). */
 function stateOf(state) {
   const typed = String(state || '').trim().toUpperCase();
+  if (typed === 'PUERTO RICO') return 'PR';
   return typed.length === 2 ? typed : (typed && resolveUsState(typed)) || typed;
 }
 
@@ -282,7 +305,8 @@ function sameLocality(a, b) {
  * @returns {Promise<{ rows: object[] } | { error: string }>}
  */
 async function rowsAtHouseNumber(table, columns, normalized, { activeOnly = false, limit = 1000 } = {}) {
-  const houseNumber = (String(normalized.line1 || '').match(HOUSE_NUMBER) || [])[1];
+  const read = puertoRicanStreet(normalized.line1, normalized);
+  const houseNumber = read ? read.number.replace(/^KM/, '') : (String(normalized.line1 || '').match(HOUSE_NUMBER) || [])[1];
   if (!houseNumber) return { rows: [] };
   const zip5 = zip5Of(normalized.zip);
   // The city's first word as a prefix, so "Camas." and "camas" both find "Camas"; sameLocality compares it in full.
@@ -295,7 +319,7 @@ async function rowsAtHouseNumber(table, columns, normalized, { activeOnly = fals
   const spellings = [...new Set([houseNumber, houseNumber.replace(/-/g, '')])];
   if (/^\d{4,5}$/.test(houseNumber)) spellings.push(`${houseNumber.slice(0, -2)}-${houseNumber.slice(-2)}`);
   for (const [column, pattern, number] of lookups.flatMap((lookup) => spellings.map((number) => [...lookup, number]))) {
-    let query = supabaseAdmin.from(table).select(columns).ilike('address', `${number} %`).ilike(column, pattern);
+    let query = supabaseAdmin.from(table).select(columns).ilike('address', read ? `%${number}%` : `${number} %`).ilike(column, pattern);
     if (activeOnly) query = query.eq('is_active', true);
     const { data, error } = await query.limit(limit);
     if (error) return { error: error.message };
@@ -337,15 +361,17 @@ async function findHouseholdAtAddress(hash, normalized) {
       return { unknown: true };
     }
 
-    const wanted = streetKey(normalized.line1, normalized.line2);
+    const wanted = streetKey(normalized.line1, normalized.line2, normalized);
     // A suite doesn't make a house a different place: a home recorded with no
     // unit matches its street address with any unit, so typing "Suite 1" at
     // someone's house can't walk past this probe. A home in another unit of
     // the same building is still a different premises.
-    const wantedWithoutUnit = streetKey(normalized.line1, '');
+    const wantedWithoutUnit = streetKey(normalized.line1, '', normalized);
     const fieldMatches = near.rows.filter((h) => {
       if (!sameLocality(normalized, { city: h.city, state: h.state, zip: h.zipcode })) return false;
-      const homeKey = streetKey(h.address, h.address2);
+      const at = { line1: h.address, state: h.state, zip: h.zipcode };
+      if (!sameUrbanization(normalized, at)) return false;
+      const homeKey = streetKey(h.address, h.address2, at);
       return homeKey === wanted || (foldUnit(h.address2) === '' && homeKey === wantedWithoutUnit);
     });
     candidateIds = [...new Set([...candidateIds, ...fieldMatches.map((h) => h.id)])];
@@ -399,9 +425,10 @@ async function otherBusinessLocationsAt(normalized, hash, businessUserId) {
   const near = await rowsAtHouseNumber('BusinessLocation', 'id, business_user_id, address, address2, city, state, zipcode',
     normalized, { activeOnly: true });
   if (near.error) return { error: near.error };
-  const wanted = streetKey(normalized.line1, normalized.line2);
+  const wanted = streetKey(normalized.line1, normalized.line2, normalized);
   near.rows
-    .filter((loc) => streetKey(loc.address, loc.address2) === wanted
+    .filter((loc) => streetKey(loc.address, loc.address2, { state: loc.state, zip: loc.zipcode }) === wanted
+      && sameUrbanization(normalized, { line1: loc.address, state: loc.state, zip: loc.zipcode })
       && sameLocality(normalized, { city: loc.city, state: loc.state, zip: loc.zipcode }))
     .forEach(keep);
 

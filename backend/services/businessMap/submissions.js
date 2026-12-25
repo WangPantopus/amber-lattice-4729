@@ -208,7 +208,10 @@ async function isPantopusHome({ street, city, state, zipcode }, record = null) {
   if (zip && await isPantopusHomeAddress(computeAddressHash(street, '', city, state, zip, 'US'))) return true;
   const asked = addressKey.parse(street, '', { state, zip });
   if (!asked) return false;
-  const homes = getSupabaseAdmin().from('Home').select('address, address2').ilike('address', `${escapeIlike(asked.number)} %`);
+  // Puerto Rico also writes the number last ("Calle Luna 123"), and a road's kilometer ("Carr. 2 Km 14.7").
+  const inPuertoRico = state === 'PR' || /^00[679]/.test(zip || '');
+  const number = escapeIlike(asked.number.replace(/^KM/, ''));
+  const homes = getSupabaseAdmin().from('Home').select('address, address2').ilike('address', inPuertoRico ? `%${number}%` : `${number} %`);
   const { data, error } = await (zip ? homes.like('zipcode', `${zip}%`) : homes.ilike('city', escapeIlike(city))).limit(500);
   if (error) throw error;
   const written = [asked, record?.address].filter(Boolean);

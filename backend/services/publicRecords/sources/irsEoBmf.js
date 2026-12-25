@@ -18,6 +18,7 @@ const SOURCE = 'irs_eo_bmf';
 
 const US_STATES = new Set(('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM '
   + 'NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR VI GU MP AS').split(' '));
+const REGION_4 = new Set(['VI', 'GU', 'MP', 'AS']);
 const template = config.SOURCES[SOURCE].files.by_state.url;
 
 // The IRS's exempt-organization status codes (EO-BMF information sheet).
@@ -35,7 +36,10 @@ module.exports = {
     if (scope.states === 'ALL') {
       return [1, 2, 3, 4].map((region) => ({ role: `region${region}`, name: `eo${region}.csv`, url: template.replace('eo_{state}', `eo${region}`) }));
     }
-    return scope.states.map((st) => ({ role: st, name: `eo_${st.toLowerCase()}.csv`, url: template.replace('{state}', st.toLowerCase()) }));
+    // Puerto Rico has a file of its own; the other territories are in the fourth region's.
+    return scope.states.map((st) => ({
+      role: st, name: `eo_${st.toLowerCase()}.csv`, url: REGION_4.has(st) ? template.replace('eo_{state}', 'eo4') : template.replace('{state}', st.toLowerCase()),
+    }));
   },
 
   async stage(ctx) {
