@@ -148,6 +148,8 @@ public enum YouRoute: Hashable {
     case businessMapAt(BusinessMapOpening)
     /// Public business profile reached from My businesses.
     case businessProfile(businessId: String)
+    /// The same page, at one product or service it sells (Saved).
+    case businessItem(businessId: String, itemId: String)
     /// P4.2 — A13.10 Edit Business Page (owner-only). Pushed from the
     /// `BusinessProfileView` overflow when the viewer owns the business
     /// and from the `pantopus://businesses/:id/page-editor` deep link.
@@ -737,7 +739,7 @@ public struct YouTabRoot: View {
         case .homeRecord, .savePlace, .maintenanceDetail, .billDetail, .pollDetail, .calendarEventDetail, .emergencyItem,
              .documentDetail, .packageDetail, .helpCenter, .publicProfile, .pulsePost,
              .legalContent, .privacySettings, .knownBusinesses, .dataExport, .legal, .settings, .paymentsSettings,
-             .mailItemDetail, .gigDetail, .listingDetail, .businessProfile, .editBusinessPage,
+             .mailItemDetail, .gigDetail, .listingDetail, .businessProfile, .businessItem, .editBusinessPage,
              .gigsFeed, .marketplace, .searchItems, .audienceProfile, .supportTrainDetail, .manageTrain,
              .chatConversation, .explore, .ceremonialMailOpen, .mailboxMap, .vacationHold,
              .stamps, .mailTask, .mailTaskList, .mailTranslation, .packageGig, .earn,
@@ -889,6 +891,8 @@ public struct YouTabRoot: View {
         case "post": path.append(.pulsePost(postId: item.itemId))
         case "task": path.append(.gigDetail(gigId: item.itemId))
         case "item": path.append(.listingDetail(listingId: item.itemId))
+        case "product":
+            if let business = item.businessId { path.append(.businessItem(businessId: business, itemId: item.itemId)) }
         case "business": path.append(.businessProfile(businessId: item.itemId))
         case "plan": DeepLinkRouter.shared.handle(path: "/plans/\(item.itemId)")
         case "offer":
@@ -925,6 +929,23 @@ public struct YouTabRoot: View {
         }
     }
 
+    /// A business's page; `item` is the product or service it opens at.
+    private func businessPage(_ businessId: String, at item: String? = nil) -> some View {
+        BusinessProfileView(
+            businessId: businessId,
+            onBack: { Task { @MainActor in pop() } },
+            onOpenMessages: { destination in
+                Task { @MainActor in path.append(.chatConversation(destination)) }
+            },
+            onShare: { text in systemSheet = .share(items: [text]) },
+            onOpenWebsite: { url in openURL(url) },
+            onEdit: { id in
+                Task { @MainActor in path.append(.editBusinessPage(businessId: id)) }
+            },
+            markedItemId: item
+        )
+    }
+
     /// A closed business has no screens left: back to My businesses (which
     /// re-reads on `.businessClosed`), or onto it when the editor was opened another way.
     @MainActor
@@ -937,7 +958,7 @@ public struct YouTabRoot: View {
         }
         path.removeAll { route in
             switch route {
-            case let .editBusinessPage(id), let .businessOwner(id), let .businessProfile(id):
+            case let .editBusinessPage(id), let .businessOwner(id), let .businessProfile(id), let .businessItem(id, _):
                 id == businessId
             default:
                 false
@@ -2895,19 +2916,8 @@ public struct YouTabRoot: View {
             )
         case let .businessMapAt(opening):
             businessMap(opening: opening)
-        case let .businessProfile(businessId):
-            BusinessProfileView(
-                businessId: businessId,
-                onBack: { Task { @MainActor in pop() } },
-                onOpenMessages: { destination in
-                    Task { @MainActor in path.append(.chatConversation(destination)) }
-                },
-                onShare: { text in systemSheet = .share(items: [text]) },
-                onOpenWebsite: { url in openURL(url) },
-                onEdit: { id in
-                    Task { @MainActor in path.append(.editBusinessPage(businessId: id)) }
-                }
-            )
+        case let .businessProfile(businessId): businessPage(businessId)
+        case let .businessItem(businessId, itemId): businessPage(businessId, at: itemId)
         case let .editBusinessPage(businessId):
             EditBusinessPageView(
                 businessId: businessId,
@@ -2918,7 +2928,7 @@ public struct YouTabRoot: View {
                         // The button opens the page: in the editor's place,
                         // unless it was under the editor.
                         switch path.last {
-                        case .businessProfile?: break
+                        case .businessProfile?, .businessItem?: break
                         default:
                             path.append(.businessProfile(businessId: businessId))
                         }

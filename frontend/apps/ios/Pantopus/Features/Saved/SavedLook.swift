@@ -15,6 +15,7 @@ enum SavedLook {
         case "plans": .calendarDays
         case "tasks": .clipboardList
         case "items": .shoppingBag
+        case "products": .package
         case "businesses": .store
         case "offers": .tag
         case "places": .mapPin
@@ -29,7 +30,7 @@ enum SavedLook {
         switch category {
         case "posts", "plans": .me
         case "tasks", "items", "guide": .home
-        case "businesses", "offers": .work
+        case "products", "businesses", "offers": .work
         default: .plain
         }
     }
@@ -85,7 +86,8 @@ enum SavedWords {
     }
 }
 
-/// A post, task or item was saved or taken off Saved: the list and the thing's own page, which stand side by side on a big
+/// A post, task, item, business or product was saved or taken off Saved: the list and the thing's own page, which stand side by side on a
+/// big
 /// screen, each show what the other did.
 struct SavedChange {
     let kind: String

@@ -37,7 +37,7 @@ public struct BusinessProfileView: View {
     /// Where a time is being picked: one service's times, or the business's booking page (the dock's "Book").
     @State private var bookingStart: ServiceBookingStart?
     /// An item's choices, and the bag (Wave D).
-    @State private var shopping = StorefrontPresenter()
+    @State private var shopping: StorefrontPresenter
     private let onBack: @MainActor () -> Void
     /// Host pushes the chat conversation after Contact resolves a room.
     private let onOpenMessages: @MainActor (InboxConversationDestination) -> Void
@@ -59,8 +59,10 @@ public struct BusinessProfileView: View {
         onOpenWebsite: @escaping @MainActor (URL) -> Void = { _ in },
         onBook: @escaping @MainActor () -> Void = {},
         onEdit: @escaping @MainActor (String) -> Void = { _ in },
-        source: BusinessPageSource? = nil
+        source: BusinessPageSource? = nil,
+        markedItemId: String? = nil
     ) {
+        _shopping = State(initialValue: StorefrontPresenter(marking: markedItemId))
         _viewModel = State(
             initialValue: BusinessProfileViewModel(businessId: businessId, pageSlug: pageSlug, source: source)
         )
@@ -124,6 +126,8 @@ public struct BusinessProfileView: View {
         .sheet(isPresented: $showsReportSheet) { reportSheet }
         .modifier(BusinessReviewSheets(presenter: reviewing, viewModel: viewModel))
         .modifier(StorefrontSheets(presenter: shopping, viewModel: viewModel) { bookingStart = .service($0) })
+        // Over an item's own sheet, the sheet says what its bookmark did.
+        .modifier(SavesProducts(businessId: shownBusinessId, isQuiet: shopping.item != nil))
         .fullScreenCover(item: $bookingStart) { start in
             ServiceBookingFlow(start: start) { bookingStart = nil }
         }
@@ -138,21 +142,6 @@ public struct BusinessProfileView: View {
                     try await savedStore.commitSave(label: label, choice: choice)
                 },
                 onClose: { savedStore.pendingSave = nil }
-            )
-        }
-    }
-
-    @ViewBuilder private var reportSheet: some View {
-        if case let .loaded(payload) = viewModel.state {
-            ReportUserSheet(
-                userId: payload.businessId,
-                handle: payload.header.handle,
-                displayName: payload.header.displayName,
-                onClose: { showsReportSheet = false },
-                onSubmitted: {
-                    showsReportSheet = false
-                    viewModel.toastMessage = "Report received"
-                }
             )
         }
     }
@@ -363,6 +352,23 @@ public struct BusinessProfileView: View {
         let digits = phone.filter { $0.isNumber || $0 == "+" }
         if let url = URL(string: "tel:\(digits)") {
             onOpenWebsite(url)
+        }
+    }
+}
+
+private extension BusinessProfileView {
+    @ViewBuilder var reportSheet: some View {
+        if case let .loaded(payload) = viewModel.state {
+            ReportUserSheet(
+                userId: payload.businessId,
+                handle: payload.header.handle,
+                displayName: payload.header.displayName,
+                onClose: { showsReportSheet = false },
+                onSubmitted: {
+                    showsReportSheet = false
+                    viewModel.toastMessage = "Report received"
+                }
+            )
         }
     }
 }
@@ -601,6 +607,7 @@ private struct BusinessProfileSections: View {
     let shop: StorefrontActions
     /// Every service shows, past the first few.
     @State private var showsAllServices = false
+    @Environment(\.scrollToMenuItem) private var scrollToMenuItem
 
     /// Over the first section.
     private static let topGap: CGFloat = 14
@@ -736,13 +743,14 @@ private struct BusinessProfileSections: View {
     }
 
     @ViewBuilder private var servicesList: some View {
-        let total = content.services.count
+        let services = (content.services + shop.further.map(\.service)).showing(shop.marked, within: ServicesList.shownFirst)
+        let total = services.count
         let hidesSome = total > ServicesList.shownFirst
         BizSectionHeader(
             title: "Services",
             seeAll: hidesSome ? (showsAllServices ? "Show fewer" : "See all \(total)") : nil
         ) { withAnimation(.easeInOut(duration: 0.2)) { showsAllServices.toggle() } }
-        if content.services.isEmpty {
+        if services.isEmpty {
             EmptyBlock(
                 icon: .tag,
                 title: "No services yet",
@@ -751,10 +759,14 @@ private struct BusinessProfileSections: View {
         } else {
             ServicesList(
                 services: hidesSome && !showsAllServices
-                    ? Array(content.services.prefix(ServicesList.shownFirst)) : content.services,
+                    ? Array(services.prefix(ServicesList.shownFirst)) : services,
                 onAskQuote: { onAskQuote($0) },
-                onBook: onBookService
+                onBook: onBookService,
+                marked: shop.marked
             )
+            .onChange(of: shop.marked, initial: true) { _, marked in
+                if let marked { scrollToMenuItem?(marked) }
+            }
         }
     }
 
