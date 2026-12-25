@@ -37,13 +37,15 @@ const TURN_ON_LOOK: Look = { icon: Trash2, tile: 'bg-app-surface-sunken text-app
 const statusOf = (failure: unknown) => (failure as { statusCode?: number } | null)?.statusCode;
 const whyNot = (failure: unknown) => (isRefusal(failure) && (failure as { message?: string } | null)?.message) || DID_NOT_SAVE;
 
-export default function AwayPage() {
+/** `trip`: which one, for somebody with dates for two homes. */
+export default function AwayPage({ trip = null }: { trip?: string | null }) {
   const router = useRouter();
   const client = useQueryClient();
   const allowed = useSwitchedPage(AWAY_PATH, '/app/today');
+  const key = [...AWAY_KEY, trip ?? 'now'];
   // The server says whether there is such a page: after its switch goes off, what was paused from here can still be turned on.
   const read = useQuery({
-    queryKey: AWAY_KEY, queryFn: () => homeAway.getAway(), enabled: allowed, staleTime: 0, refetchOnWindowFocus: true, refetchInterval: LOOK_AGAIN_MS,
+    queryKey: key, queryFn: () => homeAway.getAway(trip), enabled: allowed, staleTime: 0, refetchOnWindowFocus: true, refetchInterval: LOOK_AGAIN_MS,
     // Not kept once the page is left: nothing about being away stays behind in this tab.
     gcTime: 0,
     retry: (tries, error) => tries < 1 && statusOf(error) !== 404,
@@ -56,8 +58,8 @@ export default function AwayPage() {
   const page = off ? undefined : read.data;
   const { isOnline } = useOnlineStatus();
   // Which home it is about, by its address.
-  const { homes } = useMyHomesForDates(allowed);
-  const about = page?.home ? homeLine(homes.find((home) => home.id === page.home?.id)) ?? page.home.name : null;
+  const { homes } = useMyHomesForDates(!!page?.home && !page.home.line);
+  const about = page?.home ? page.home.line ?? homeLine(homes.find((home) => home.id === page.home?.id)) ?? page.home.name : null;
   const box = useRef<HTMLDivElement>(null);
   useKeyboardKept(box, TITLE);
   // Once they have left, an answer still on its way isn't kept.
@@ -72,8 +74,8 @@ export default function AwayPage() {
         {page ? (
           <Home page={page} onPage={async (next) => {
             // A read that began before the tap would put the page from before it back.
-            await client.cancelQueries({ queryKey: AWAY_KEY });
-            if (here.current) client.setQueryData(AWAY_KEY, next);
+            await client.cancelQueries({ queryKey: key });
+            if (here.current) client.setQueryData(key, next);
           }} onAgain={async () => { const { data, isError } = await refetch(); return isError ? undefined : data; }} onChanged={() => needsYouChanged(client)} />
         ) : read.isError && !off ? <CouldNotLoad title="We couldn’t check what’s happening at home" body="It may be your connection, or it may be us." trying={read.isFetching} onRetry={() => { void refetch(); }} testId="away.error" />
           : <RowsWaiting rows={4} label="Checking what falls in those days" />}
@@ -278,6 +280,7 @@ export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.Away
           </Section>
           {page.plans?.length ? <Section title="Your plans" testId="away.plans"><RowList>{page.plans.map((plan) => <Row key={`${plan.title}${plan.link}`} look={LOOKS.people} title={plan.title} line={plan.line} href={webPathForAppLink(plan.link)} />)}</RowList></Section> : null}
           {page.goes_on?.length ? <Section title="Pantopus goes on with" testId="away.goesOnList"><RowList>{page.goes_on.map(goesOn)}</RowList></Section> : null}
+          {page.others?.length ? <Section title="Your other home" testId="away.others"><RowList>{page.others.map((other) => <Row key={other.id} look={LOOKS.home} title={other.title} line={other.line} href={webPathForAppLink(other.link)} testId="away.other" />)}</RowList></Section> : null}
           {links.length ? <div className="flex flex-wrap gap-2.5">{links.map((link) => <Link key={link.href} href={link.href} className={`flex-1 basis-40 text-center ${QUIET_BUTTON}`}>{link.label}</Link>)}</div> : null}
         </>
       )}

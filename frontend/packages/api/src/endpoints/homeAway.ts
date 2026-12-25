@@ -50,7 +50,10 @@ export interface AwayPage {
   id?: string | null;
   title: string;
   line: string | null;
-  home?: { id: string; name: string } | null;
+  /** `line`: "14 Alder Lane, Camas". */
+  home?: { id: string; name: string; line?: string | null } | null;
+  /** Dates for another home too; `link` opens the page of that trip. */
+  others?: { id: string; title: string; line: string | null; link: string | null }[];
   rows?: AwayRow[];
   asked_line?: string | null;
   mail_line?: string | null;
@@ -75,8 +78,9 @@ function deviceZone(): { device_time_zone?: string } {
   }
 }
 
-export async function getAway(): Promise<AwayPage> {
-  return get<AwayPage>(AWAY, deviceZone(), QUIET);
+/** `id`: which trip, for somebody with dates for two homes. */
+export async function getAway(id?: string | null): Promise<AwayPage> {
+  return get<AwayPage>(AWAY, { ...(id ? { id } : {}), ...deviceZone() }, QUIET);
 }
 const act = (what: string, body: Record<string, string>) => post<AwayPage>(`${AWAY}/${what}`, body, { ...QUIET, params: deviceZone() });
 /** Each answers with the whole page again. */
