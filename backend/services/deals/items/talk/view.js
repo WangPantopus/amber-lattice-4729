@@ -104,7 +104,7 @@ function controls(listing, thread, steps, { role, name, now, sent, agent, on = t
   if (settled) {
     const price = words.dollars(steps.find((step) => step.revision === thread.agreed_revision).terms.total_cents);
     if (role === 'buyer' && !sent && sends) out.push(control('talk_send_offer', `Send ${price} offer`, { style: 'filled', enabled: current, why: current ? null : 'The listing changed after this. Make a new offer instead.' }));
-    if (role === 'seller' && sent) out.push(control('talk_accept', `Accept ${price} offer`, { style: 'filled', offer_id: sent.id }));
+    if (role === 'seller' && sent) out.push(control('talk_accept', `Accept ${price} offer`, { style: 'filled', offer_id: sent.id, terms_key: require('../../../marketplace/listingOfferService').termsKey(sent) }));
     return [...out, pass];
   }
   // With the switch off nothing new can be said here; ending it always can.
