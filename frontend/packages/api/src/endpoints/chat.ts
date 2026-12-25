@@ -114,10 +114,26 @@ export async function createDirectChat(
   return inflight;
 }
 
+/** Someone this person may put in a group chat: a connection, or someone in their home. */
+export interface GroupPerson {
+  id: string;
+  name: string;
+  username: string | null;
+  avatar_url: string | null;
+  /** In the group asked about already. */
+  in_group: boolean;
+}
+
+/** The people this person may put in a group, by name; with a group of theirs, who is in it already. */
+export async function getGroupPeople(roomId?: string): Promise<{ limit: number; people: GroupPerson[] }> {
+  return get<{ limit: number; people: GroupPerson[] }>('/api/chat/group/people', roomId ? { roomId } : undefined);
+}
+
 /**
- * Create a group chat
+ * Create a group chat. `id` is a UUID made once per new group: sending the same again finds the group already made.
  */
 export async function createGroupChat(data: {
+  id?: string;
   roomName: string;
   roomDescription?: string;
   participantIds: string[];
@@ -355,8 +371,18 @@ export async function addParticipant(roomId: string, userId: string): Promise<{
   });
 }
 
+/** Add several people to a group chat. Whoever is in it already is left out of `added`. */
+export async function addParticipants(roomId: string, userIds: string[]): Promise<{ added: string[]; memberCount: number }> {
+  return post<{ added: string[]; memberCount: number }>(`/api/chat/rooms/${roomId}/participants`, { userIds });
+}
+
+/** Close a group chat for everyone: it stays readable, and nobody writes in it any more. */
+export async function closeGroupChat(roomId: string): Promise<ApiResponse> {
+  return del<ApiResponse>(`/api/chat/rooms/${roomId}`);
+}
+
 /**
- * Remove participant from group chat
+ * Remove participant from group chat, or leave it (your own id)
  */
 export async function removeParticipant(
   roomId: string, 

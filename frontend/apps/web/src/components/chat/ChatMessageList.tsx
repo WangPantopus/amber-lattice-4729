@@ -362,7 +362,7 @@ export default function ChatMessageList({
                       transform: `translateY(${row.start - scrollMargin}px)` }}>
                     {startsDate && <ChatDateSeparator label={formatDateLabel(dateKey)} />}
                     {renderTopicDivider?.(msg, previous)}
-                    <ChatMessageBubble msg={msg} isMine={isMine} showSender={!isMine && (startsDate || senderId !== previousSenderId)} reply={reply}
+                    <ChatMessageBubble msg={msg} isMine={isMine} showSender={!isMine && (startsDate || senderId !== previousSenderId || (previous?.message_type || previous?.type) === 'system')} reply={reply}
                       currentUserId={currentUserId} onEdit={!canChangeMessage || canChangeMessage(msg) ? onEdit : undefined} onDelete={!canChangeMessage || canChangeMessage(msg) ? onDelete : undefined} onReact={onReact} onRetry={onRetry} onRemovePending={onRemovePending}
                       onReply={onReply ? handleReply : undefined} />
                   </div>
