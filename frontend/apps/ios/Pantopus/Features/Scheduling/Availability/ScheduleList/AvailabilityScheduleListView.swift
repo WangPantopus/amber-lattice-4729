@@ -306,7 +306,8 @@ private struct ScheduleCard<MenuDialog: ViewModifier>: View {
             Button(action: onMenu) {
                 Icon(.ellipsisVertical, size: 18, color: Theme.Color.appTextMuted)
                     .frame(width: 30, height: 30)
-                    .clickTakesAll()
+                    // Without it a tap on the dots falls through to the card, which opens.
+                    .contentShape(Rectangle())
                     .pointerHighlight()
                     .hitAreaOnBigScreens(horizontal: 7, vertical: 7)
             }
