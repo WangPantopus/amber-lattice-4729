@@ -96,16 +96,19 @@ struct BidAnswerPage: View {
 
 /// What part of the total is for something beside the work.
 struct BidExtrasPage: View {
-    @Bindable var model: BidFormModel
+    let options: [GigExtraOption]
+    @Binding var extras: [String: BidExtraDraft]
+    var note = "An extra is part of your total, so the poster always sees one price."
+    let onBack: () -> Void
     let onClose: () -> Void
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            DealSheetBar(title: "Other paid extras", onBack: back, onClose: onClose)
+            DealSheetBar(title: "Other paid extras", onBack: onBack, onClose: onClose)
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
-                    DealNote(text: "An extra is part of your total, so the poster always sees one price.")
-                    ForEach(model.extraOptions) { option in card(option) }
+                    DealNote(text: note)
+                    ForEach(options) { option in card(option) }
                 }
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s2)
@@ -114,7 +117,7 @@ struct BidExtrasPage: View {
             .scrollDismissesKeyboard(.interactively)
             DealBottomBar(primary: DealAct(title: "Done", identifier: "bidExtras.done") {
                 Keyboard.close()
-                back()
+                onBack()
             })
         }
         .background(Theme.Color.appBg)
@@ -124,12 +127,12 @@ struct BidExtrasPage: View {
 
     private func card(_ option: GigExtraOption) -> some View {
         let quantity = Binding<Int>(
-            get: { model.extras[option.key]?.quantity ?? 0 },
+            get: { extras[option.key]?.quantity ?? 0 },
             set: { count in
                 if count == 0 {
-                    model.extras[option.key] = nil
+                    extras[option.key] = nil
                 } else {
-                    model.extras[option.key, default: BidExtraDraft(quantity: 0, amount: "")].quantity = count
+                    extras[option.key, default: BidExtraDraft(quantity: 0, amount: "")].quantity = count
                 }
             }
         )
@@ -156,17 +159,13 @@ struct BidExtrasPage: View {
                         label: "For all of them",
                         placeholder: "$0",
                         text: Binding(
-                            get: { model.extras[option.key]?.amount ?? "" },
-                            set: { model.extras[option.key]?.amount = $0 }
+                            get: { extras[option.key]?.amount ?? "" },
+                            set: { extras[option.key]?.amount = $0 }
                         ),
                         identifier: "bidExtras.\(option.key).amount"
                     )
                 }
             }
         }
-    }
-
-    private func back() {
-        if !model.path.isEmpty { model.path.removeLast() }
     }
 }

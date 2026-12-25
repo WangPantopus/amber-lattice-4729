@@ -268,6 +268,9 @@ final class DeepLinkRouter {
         case businessDispatch(businessId: String, dispatchId: String)
         /// `/gigs/:id/bids` and `/gigs/:id/bids/:bidId` (`pantopus://gigs/:id/bids`): the poster's Compare bids, or one bid.
         case gigBids(gigId: String, bidId: String?)
+        /// `/gigs/:id/talks/:talkId` (`pantopus://gigs/:id/talks/:talkId`): the terms of a task two people discuss. It opens for
+        /// them whatever its switch says.
+        case gigTalk(gigId: String, talkId: String)
         /// `/deals/:id` (`pantopus://deals/:id`): what Pantopus does for the person about one task or search.
         case deal(id: String)
         /// `pantopus://deals/new?role=helper` (web `/app/deals/find-work`): "Find work for me".
@@ -817,6 +820,9 @@ final class DeepLinkRouter {
         case "gig", "gigs":
             if LaunchFeatures.openGigs, segments.count >= 3, segments[2] == "bids" {
                 return .gigBids(gigId: segments[1], bidId: segments.count > 3 ? segments[3] : nil)
+            }
+            if LaunchFeatures.openGigs, segments.count > 3, segments[2] == "talks", UUID(uuidString: segments[3]) != nil {
+                return .gigTalk(gigId: segments[1], talkId: segments[3].lowercased())
             }
             if let id = segments.dropFirst().first { return .gig(id: id) }
             return .unknown(url)
@@ -1488,7 +1494,7 @@ extension DeepLinkRouter.Destination {
         // task's own detail stays (the lifecycle of a task you are part of).
         case let .gig(id):
             id != "new" || LaunchFeatures.openGigs
-        case .gigBids, .deal, .findWork:
+        case .gigBids, .gigTalk, .deal, .findWork:
             LaunchFeatures.openGigs
         // Launch cut #5 (Public scheduling).
         case .bookingDetail, .myBookings, .bookPage, .bookService, .bookOnce, .manageBooking:
