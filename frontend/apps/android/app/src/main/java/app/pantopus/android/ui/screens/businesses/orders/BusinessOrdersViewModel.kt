@@ -35,6 +35,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -196,6 +198,18 @@ data class BusinessOrdersUi(
 
     fun order(id: String): BusinessOrderDto? = (active + asking + closed).firstOrNull { it.id == id }
 
+    /** Somebody else refunded while this one was still deciding: what happened, in words; null while the sheet is as it was. */
+    val refundedMeanwhile: String?
+        get() {
+            val deciding = (sheet as? OrdersSheet.Refund)?.orderId?.takeIf { refund == null && it !in working } ?: return null
+            val since = (order(deciding)?.refundedCents ?: 0) - refundSeen
+            return when {
+                since == 0 -> null
+                since > 0 -> "${MoneyText.money(since)} was refunded a moment ago"
+                else -> "This order changed a moment ago"
+            }
+        }
+
     fun prepFor(order: BusinessOrderDto): Int = prep[order.id] ?: order.prepMinutes ?: settings?.defaultPrepMinutes ?: DEFAULT_PREP
 
     companion object {
@@ -235,6 +249,13 @@ class BusinessOrdersViewModel
         init {
             viewModelScope.launch {
                 orders.queueEvents().collect { event -> event.order?.let { arrived(it, event.pendingOrdersCount) } }
+            }
+            // Heard live or read again: the refund sheet's amounts go as soon as they aren't so any more.
+            viewModelScope.launch {
+                _ui.map { it.refundedMeanwhile }.distinctUntilChanged().collect { words ->
+                    if (words == null) return@collect
+                    _ui.update { if (it.refundedMeanwhile == null) it else it.copy(refund = RefundStep.Moved(words), sheetError = null) }
+                }
             }
         }
 
@@ -432,21 +453,10 @@ class BusinessOrdersViewModel
                 val next = ui.copy(active = active, closed = closed, asking = asking)
                 // Only a server that counts orders for later has a tab for them.
                 val scheduled = ui.counts.scheduled?.let { next.orders(OrdersQueueTab.Scheduled).size }
-                next
-                    .copy(counts = countsOf(active).copy(scheduled = scheduled, refundAsks = refundAsksAfter(ui, order)))
-                    .refundMovedBy(order)
+                next.copy(counts = countsOf(active).copy(scheduled = scheduled, refundAsks = refundAsksAfter(ui, order)))
             }
             // Before the first read this phone knows only the one order.
             if (!_ui.value.loading) orders.noteNewOrders(businessId, _ui.value.counts.placed)
-        }
-
-        /** Somebody else refunded while this one was still deciding: the sheet says so, and its amounts go. */
-        private fun BusinessOrdersUi.refundMovedBy(order: BusinessOrderDto): BusinessOrdersUi {
-            val deciding = (sheet as? OrdersSheet.Refund)?.orderId == order.id && refund == null && order.id !in working
-            val since = (order.refundedCents ?: 0) - refundSeen
-            if (!deciding || since == 0) return this
-            val words = if (since > 0) "${MoneyText.money(since)} was just refunded on this order." else "This order just changed."
-            return copy(refund = RefundStep.Moved(words), sheetError = null)
         }
 
         /** How many still wait, once [order] is as it is now; the next read counts again. */
@@ -657,7 +667,7 @@ class BusinessOrdersViewModel
 
         // ---- pausing, and the store's settings ----
 
-        /** "Look again", after something was refunded meanwhile: the form with what is so now, and nothing chosen. */
+        /** "Start again", after something was refunded meanwhile: the form with what is so now, and nothing chosen. */
         fun refundAnew(order: BusinessOrderDto) {
             val askId = (_ui.value.sheet as? OrdersSheet.Refund)?.askId
             open(OrdersSheet.Refund(order.id, askId.takeIf { order.refundAsk?.state == ASKED }))

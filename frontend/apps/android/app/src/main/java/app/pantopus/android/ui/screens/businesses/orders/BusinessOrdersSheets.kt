@@ -436,11 +436,7 @@ private fun RefundMovedSheet(
             ) {
                 Text(step.words, color = commercePalette.text, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    if (left > 0) {
-                        "${MoneyText.money(left)} of ${MoneyText.money(order.totalCents)} hasn't been refunded."
-                    } else {
-                        "Nothing is left to refund."
-                    },
+                    if (left > 0) "${MoneyText.money(left)} is left" else "Nothing is left to refund",
                     color = commercePalette.textSecondary,
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
@@ -448,7 +444,7 @@ private fun RefundMovedSheet(
             }
             if (left > 0) {
                 CommerceButton(
-                    title = "Look again",
+                    title = "Start again",
                     onClick = { viewModel.refundAnew(order) },
                     modifier = Modifier.fillMaxWidth().testTag("businessOrders.refundMoved.again"),
                 )
