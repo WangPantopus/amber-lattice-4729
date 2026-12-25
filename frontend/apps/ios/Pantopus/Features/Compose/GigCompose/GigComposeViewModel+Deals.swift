@@ -157,7 +157,7 @@ extension GigComposeViewModel {
 
     /// When comparing would end, on the clock at the task, for "Only you see this".
     func readInstructionTime() async {
-        guard canHandle, let terms = form.instructions, let task = taskDraft,
+        guard canHandle, let terms = instructions, let task = taskDraft,
               let seen = try? await LetPantopusModel.preview(terms, of: task, api: api) else { return }
         instructionTime = InstructionTime(
             until: DealTimes.date(seen.terms.until),
@@ -165,15 +165,38 @@ extension GigComposeViewModel {
         )
     }
 
-    func openInstructions() {
+    /// What helpers are asked for, as the instructions name it.
+    private var asked: [LetPantopusModel.Requirement] {
         let items = includes.items
-        let asked: [LetPantopusModel.Requirement] = requirements.filter { $0.by == .helper }.compactMap { choice in
+        return requirements.filter { $0.by == .helper }.compactMap { choice in
             items.first { $0.key == choice.key }.map {
-                LetPantopusModel.Requirement(id: $0.key, label: $0.label, short: $0.short, isCore: $0.core == true)
+                LetPantopusModel.Requirement(
+                    id: $0.key, label: $0.label, short: $0.short, isCore: $0.core == true, isSupply: $0.isSupply
+                )
             }
         }
+    }
+
+    /// "Negotiate for me" was chosen. On a price the poster set there is nothing to negotiate.
+    var letsNegotiate: Bool {
+        form.instructions?.level == DealLevel.negotiate.rawValue && !priceStyle.hasPostersPrice
+    }
+
+    /// The instructions for the price step as it is now.
+    private var instructions: PosterTerms? {
+        guard var terms = form.instructions else { return nil }
+        if !letsNegotiate { NegotiateDraft().fill(&terms, asked: [], must: []) }
+        return terms
+    }
+
+    /// "Assist me. Compare bids and draft replies."
+    var instructionsLine: String {
+        letsNegotiate ? "Negotiate for me." : "Assist me. \(DealWords.assist(isOffers: priceStyle == .setPrice))"
+    }
+
+    func openInstructions() {
         instructing = LetPantopusModel(
-            draft: form.instructions, requirements: asked, starts: starts, closes: nil, isOffers: priceStyle == .setPrice, task: taskDraft
+            draft: instructions, requirements: asked, starts: starts, closes: nil, isOffers: priceStyle == .setPrice, task: taskDraft
         )
     }
 
@@ -184,12 +207,10 @@ extension GigComposeViewModel {
 
     /// The rows of "Only you see this".
     var instructionRows: [DealRowDTO] {
-        guard let terms = form.instructions else { return [] }
-        let asked = requirements.filter { $0.by == .helper }
-        let must = asked.filter { terms.must?.contains($0.key) ?? true }.compactMap { choice in
-            includes.items.first { $0.key == choice.key }.map {
-                GigRequirementWords.Item(label: $0.label, short: $0.short, isCore: $0.core == true)
-            }
+        guard let terms = instructions else { return [] }
+        let asked = asked
+        let must = asked.filter { terms.must?.contains($0.id) ?? true }.map {
+            GigRequirementWords.Item(label: $0.label, short: $0.short, isCore: $0.isCore)
         }
         let zone = instructionTime?.zone ?? .current
         let until = DealTimes.date(terms.until) ?? instructionTime?.until
@@ -200,12 +221,12 @@ extension GigComposeViewModel {
             rows.append(DealRowDTO(label: "Must include", value: GigRequirementWords.line(chosen: must, of: asked.count)))
         }
         rows.append(DealRowDTO(label: "Compare until", value: moment))
-        return rows
+        return rows + NegotiateDraft.rows(terms, asked: asked)
     }
 
     /// The task is up: the instructions are read back and turned on. Never before.
     func startInstructions() async {
-        guard canHandle, let terms = form.instructions, let gigId = createdGigId else { return }
+        guard canHandle, let terms = instructions, let gigId = createdGigId else { return }
         await instructionSaver.save(terms, gigId: gigId)
     }
 }

@@ -11,10 +11,18 @@ import Foundation
 enum DealWords {
     static let unread = "We couldn\u{2019}t load this."
     static let tryAgain = "Try again"
+    /// Under "Pantopus can handle 5 at a time. Stop one first."
+    static let seeRunning = "See what\u{2019}s running"
     static let gone = "This isn\u{2019}t here any more."
     static let offline = "You\u{2019}re offline. Nothing was sent."
     /// A save that may have happened.
     static let unsure = "I couldn\u{2019}t confirm that. Check before you try again."
+    /// It surely didn't go.
+    static let notSent = "We couldn\u{2019}t send this. Try again."
+    /// The other person answered while something was being written.
+    static let newerAnswer = "There\u{2019}s a newer answer. Look at it first."
+    /// It ended while something was being written.
+    static let nothingSent = "Nothing was sent."
     static let promise = "I\u{2019}ll look for the best fit within your rules. You can see what I did and stop new actions at any time."
 
     /// On a deal of a kind this version has no screens for.
@@ -31,6 +39,11 @@ enum DealWords {
     static func number(_ count: Int) -> String {
         let words = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
         return words.indices.contains(count) ? words[count] : "\(count)"
+    }
+
+    /// "\u{2605} 4.9 (28 reviews) · 2 mi", as it is read out.
+    static func spoken(rating: String) -> String {
+        rating.replacingOccurrences(of: "\u{2605} ", with: "Rated ")
     }
 
     static func capital(_ text: String) -> String {
@@ -80,6 +93,11 @@ enum DealWords {
         case .forbidden: .person
         default: nil
         }
+    }
+
+    /// As much runs as may run at a time: another try can't help, stopping something does.
+    static func isFull(_ error: any Error) -> Bool {
+        code(of: error) == "DEAL_LIMIT"
     }
 
     /// The server's machine word for a refusal, where it gave one.
@@ -191,6 +209,16 @@ enum DealTimes {
         guard let zone = id.flatMap(TimeZone.init(identifier:)), zone.secondsFromGMT() != TimeZone.current.secondsFromGMT(),
               let name = zone.localizedName(for: .generic, locale: Locale(identifier: "en_US")) else { return nil }
         return "Times are at \(place): \(name)."
+    }
+
+    /// The first time to offer when nobody named one: the start of the task's own time, for as long as the work takes. One that
+    /// is open already starts with the next quarter hour that leaves time to send this.
+    static func proposed(opens: Date?, closes: Date?, length: TimeInterval) -> (starts: Date, ends: Date) {
+        let quarters = (Date().timeIntervalSinceReferenceDate / 900 + 1).rounded(.up)
+        let soon = Date(timeIntervalSinceReferenceDate: quarters * 900)
+        let nextHour = Calendar.current.nextDate(after: Date(), matching: DateComponents(minute: 0), matchingPolicy: .nextTime) ?? soon
+        let from = opens.map { $0 > Date() ? $0 : soon } ?? nextHour
+        return (from, min(from.addingTimeInterval(length), closes ?? .distantFuture))
     }
 
     static func calendar(_ zone: TimeZone) -> Calendar {
