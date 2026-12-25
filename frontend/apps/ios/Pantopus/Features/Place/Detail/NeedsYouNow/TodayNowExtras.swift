@@ -186,11 +186,67 @@ struct TodayNowUpdates: ViewModifier {
         "\(tabs.selected == .today)|\(isOn)|\(YourWeekFlags.shared.isOn)|\(account ?? "")|\(isKnown)|\(homeId ?? "")"
     }
 
+    func body(content: Content) -> some View {
+        content
+            .task(id: showing) {
+                model.signedIn(account: account)
+                model.homeId = homeId
+                guard isOn, isKnown, tabs.selected == .today else { return }
+                await model.load(.shown)
+            }
+            // A notice, a change on another screen or device: an order, a bill, a booking, a letter, a task, a plan.
+            .refreshesOnStoreChange {
+                guard isOn, tabs.selected == .today else { return }
+                await model.load(.changed)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .moneyCardsChanged)) { _ in
+                guard isOn, tabs.selected == .today else { return }
+                Task { await model.load(.changed) }
+            }
+            // Back from a page over Today, where anything may have been done.
+            .onChange(of: page) { before, after in
+                model.settle()
+                guard isOn, before != nil, after == nil else { return }
+                // Jobs may have been added to the house, or taken off again.
+                if before == .week { model.homeChanged() }
+                Task { await model.load(.shown) }
+            }
+            .modifier(OpensTodayPages(page: $page, account: account, isKnown: isKnown))
+            .onChange(of: tabs.selected) { _, tab in
+                if tab != .today { model.settle() }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { model.lookAtClock() }
+                switch phase {
+                case .background: model.settle()
+                // Coming back; not the app's first moment, when the list is being read already.
+                case .active where isOn && isKnown && tabs.selected == .today && !model.isRecent:
+                    Task { await model.load(.shown) }
+                default: break
+                }
+            }
+            .onDisappear { model.settle() }
+            .onChange(of: isOn) { _, on in
+                if !on { page = nil }
+            }
+            .needsYouToasts(model, isOnTop: page == nil)
+            .navigationDestination(item: $page) { page in
+                TodayNowDestination(page: page, model: model, homeId: homeId) { self.page = nil }
+            }
+    }
+}
+
+/// A link to one of the pages over Today, also one that came before Today knew its home or the switch.
+private struct OpensTodayPages: ViewModifier {
+    @Binding var page: TodayNowPage?
+    let account: String?
+    let isKnown: Bool
+    @Environment(RootTabModel.self) private var tabs
+
     private var opensWeek: Bool {
         tabs.todayOpensWeek && isKnown && tabs.selected == .today
     }
 
-    /// A link to "Your week", also one that came before Today knew its home or the switch.
     private func openWeek() async {
         guard opensWeek else { return }
         let isSure = await YourWeekFlags.shared.isSureOn(for: account)
@@ -217,59 +273,15 @@ struct TodayNowUpdates: ViewModifier {
         guard opensAway else { return }
         await TakenCareOfFlags.shared.askedOnce()
         guard !Task.isCancelled else { return }
-        if isOn { await open(.away) }
+        if TakenCareOfFlags.shared.isOn { await open(.away) }
         tabs.todayOpensAway = false
     }
 
     func body(content: Content) -> some View {
         content
-            .task(id: showing) {
-                model.signedIn(account: account)
-                model.homeId = homeId
-                guard isOn, isKnown, tabs.selected == .today else { return }
-                await model.load(.shown)
-            }
-            // A notice, a change on another screen or device: an order, a bill, a booking, a letter, a task, a plan.
-            .refreshesOnStoreChange {
-                guard isOn, tabs.selected == .today else { return }
-                await model.load(.changed)
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .moneyCardsChanged)) { _ in
-                guard isOn, tabs.selected == .today else { return }
-                Task { await model.load(.changed) }
-            }
-            // Back from a page over Today, where anything may have been done.
-            .onChange(of: page) { before, after in
-                model.settle()
-                guard isOn, before != nil, after == nil else { return }
-                // Jobs may have been added to the house, or taken off again.
-                if before == .week { model.homeChanged() }
-                Task { await model.load(.shown) }
-            }
             // Not `task(id:)`: covered by another page of its own, Today starts none.
             .onChange(of: opensWeek, initial: true) { _, opens in if opens { Task { await openWeek() } } }
             .onChange(of: opensAway, initial: true) { _, opens in if opens { Task { await openAway() } } }
-            .onChange(of: tabs.selected) { _, tab in
-                if tab != .today { model.settle() }
-            }
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .active { model.lookAtClock() }
-                switch phase {
-                case .background: model.settle()
-                // Coming back; not the app's first moment, when the list is being read already.
-                case .active where isOn && isKnown && tabs.selected == .today && !model.isRecent:
-                    Task { await model.load(.shown) }
-                default: break
-                }
-            }
-            .onDisappear { model.settle() }
-            .onChange(of: isOn) { _, on in
-                if !on { page = nil }
-            }
-            .needsYouToasts(model, isOnTop: page == nil)
-            .navigationDestination(item: $page) { page in
-                TodayNowDestination(page: page, model: model, homeId: homeId) { self.page = nil }
-            }
     }
 }
 
