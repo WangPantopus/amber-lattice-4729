@@ -161,7 +161,7 @@ export default function ListingDetailPage() {
         {existingOffer && !isOwner && !existingOffer.view?.outdated && !handover ? <HaveIt listingId={listingId} offer={existingOffer} onChanged={refreshOffer} /> : null}
         {item && existingOffer && (existingOffer.view?.outdated || !handover) ? <LookAgainCard offer={existingOffer} onPress={() => setShowOfferModal(true)} /> : null}
         {item && !isOwner && !existingOffer && !handover && lastOffer ? <EndedOffer offer={lastOffer} forSale={item.can_offer} sellerId={listing.user_id || listing.creator?.id || null} /> : null}
-        {item && isOwner && listing.status === 'sold' ? <div className="mb-6"><InfoCard tone="plain" title="Sold" line="See the offer you accepted." href={offersPath(listingId)} testId="item.soldTo" /></div> : null}
+        {item && isOwner && listing.status === 'sold' && !handover ? <div className="mb-6"><InfoCard tone="plain" title="Sold" line="See the offer you accepted." href={offersPath(listingId)} testId="item.soldTo" /></div> : null}
 
         <ListingGallery images={images} title={listing.title} />
 
