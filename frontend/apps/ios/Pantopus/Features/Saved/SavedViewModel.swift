@@ -42,6 +42,7 @@ final class SavedViewModel: ListOfRowsDataSource {
     private var words = ""
     @ObservationIgnored private var typing: Task<Void, Never>?
     @ObservationIgnored private var asking: Task<Void, Never>?
+    @ObservationIgnored private var joining: Task<Void, Never>?
     private var hasRead = false
     private var isReadingMore = false
     /// Goes up with every first page, so an older page's answer is dropped.
@@ -302,14 +303,36 @@ final class SavedViewModel: ListOfRowsDataSource {
         SavedChange.tell(item.kind, item.itemId, saved: saved)
     }
 
-    /// Its own page saved it or took it off: the row says so in its place.
+    /// Its own page saved it or took it off: the row says so in its place. One the list doesn't have yet joins it.
     func heard(_ change: SavedChange) {
         // One not followed any more can still be here as a saved place.
         if change.kind == "business" { askAboutBusinesses() }
-        guard change.saved || change.kind != "business",
-              let item = items.first(where: { $0.kind == change.kind && $0.itemId == change.id }),
-              change.saved == (taken[item.key] != nil) else { return }
+        guard let item = items.first(where: { $0.kind == change.kind && $0.itemId == change.id }) else { return askForNew() }
+        guard change.saved || change.kind != "business", change.saved == (taken[item.key] != nil) else { return }
         mark(item, saved: change.saved)
+        draw()
+    }
+
+    /// A business's page beside the list saves more than the row that opened it. What is new goes on top, as the newest;
+    /// the rows already here stay as they are, one taken off with its Undo too.
+    private func askForNew() {
+        guard hasRead else { return }
+        joining?.cancel()
+        joining = Task { [weak self, api, category, trimmed, reads] in
+            let endpoint = SavedEndpoints.list(category: category, words: trimmed)
+            guard let page = try? await api.request(endpoint, as: SavedPageDTO.self), !Task.isCancelled else { return }
+            self?.join(page, ifStill: reads)
+        }
+    }
+
+    private func join(_ page: SavedPageDTO, ifStill read: Int) {
+        guard read == reads else { return }
+        let known = Set(items.map(\.key))
+        items = page.items.prefix { !known.contains($0.key) } + items
+        total = page.total
+        // One that comes to nothing stays while its row does.
+        let empty = categories.filter { old in !page.categories.contains { $0.key == old.key } }
+        categories = page.categories + empty.map { SavedCategoryDTO(key: $0.key, label: $0.label, count: 0) }
         draw()
     }
 
