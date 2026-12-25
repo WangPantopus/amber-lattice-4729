@@ -174,13 +174,20 @@ async function repostInput(latest, start, end, user) {
 }
 
 /**
+ * The host, for the server's own posts: it can read every kind of plan it posts, whatever app they use, as for a repeating plan
+ * (planSeries.js). Whether they may post a newer kind is still their switch's to say.
+ */
+const asHost = (user) => ({ id: user.id, role: user.role || null, plansMore: true });
+
+/**
  * The Plans checks for a repost, as the host with no location fix (previewPlan runs createPlan's own
  * checks). The limits on upcoming plans are left to each post: the plan being repeated still counts now.
  */
 async function checkRepost(user, plan, config) {
   const start = occurrenceAfter(config, Date.now() + HOUR_MS);
   try {
-    await planActions.previewPlan(user, await repostInput(plan, start, start.plus({ minutes: config.duration_minutes }), user));
+    const host = asHost(user);
+    await planActions.previewPlan(host, await repostInput(plan, start, start.plus({ minutes: config.duration_minutes }), host));
     return {};
   } catch (err) {
     if (!(err instanceof planActions.PlanError)) throw err;
@@ -378,8 +385,8 @@ async function draftPlanRule(args, ctx) {
   // A weekly repost is posted for people nearby, so it never copies a plan that was only for the people invited.
   if (planRules.isPrivate(plan)) return { error: "That plan is private (only the people they invited see it), and Pantopus can't repeat a private plan yet. Say so in a sentence; no rule card." };
   if (plan.repeat) return { error: 'That plan already repeats: they set it in the plan itself (Repeats). Say so in a sentence; no rule card. They change or stop it from the plan.' };
-  // A weekly repost is posted the way the assistant's own plan card is, for any app: never online, never a newer kind.
-  if (planRules.needsMore(plan)) return { error: "Pantopus can't post that plan each week (it is online, or a newer kind of plan). They can set it to repeat in the plan itself (Repeats). Say so in a sentence; no rule card." };
+  // Never one that is online: its own Repeats keep the link.
+  if (planRules.isOnline(plan)) return { error: "Pantopus can't post that plan each week, because it is online. They can set it to repeat in the plan itself (Repeats). Say so in a sentence; no rule card." };
   if (plan.status === 'cancelled') return { error: 'That plan was cancelled. Say so: they can host it again, then ask for it every week.' };
   if (Date.parse(plan.post.event_end_date) < Date.now() - RECENT_MS) {
     return { error: 'That plan ended more than a week ago. Say so: they can host it again, then ask for it every week.' };
@@ -462,6 +469,8 @@ async function whyItCantRun(row, user) {
   if (row.kind === 'plan_repeat') {
     const plan = validSlot(row.config) ? await planService.loadPlanRow(row.config.latest_plan_id) : null;
     if (!plan || String(plan.host_user_id) !== String(row.user_id)) return "The plan it copies isn't available anymore. Ask Pantopus again from a plan you host.";
+    // As the run says it (runPlanRepeat).
+    if (planRules.isOnline(plan)) return 'This plan is online now. Set it to repeat in the plan itself (Repeats).';
     return (await checkRepost(user, plan, row.config)).reason || null;
   }
   const standing = await householdStanding(row.user_id, row.home_id, row.config?.member_user_id);
@@ -842,7 +851,7 @@ async function runPlanRepeat(rule, now) {
   }
   // The plan repeats by itself now (planSeries.js): one of the two posts it, not both. A plan moved online is
   // reposted only by its own Repeats, which keeps its link (repostInput copies a place).
-  if (latest.repeat || planRules.needsMore(latest)) {
+  if (latest.repeat || planRules.isOnline(latest)) {
     return pause(rule, 'cannot_post', {
       title: `Paused: your weekly ${noun}`,
       body: latest.repeat
@@ -873,7 +882,8 @@ async function runPlanRepeat(rule, now) {
   let posted = await postedAt(rule.user_id, latest.kind, start);
   if (!posted) {
     try {
-      posted = await planActions.createPlan({ id: rule.user_id, role: null }, await repostInput(latest, start, end, { id: rule.user_id }));
+      const host = asHost({ id: rule.user_id });
+      posted = await planActions.createPlan(host, await repostInput(latest, start, end, host));
     } catch (err) {
       if (!(err instanceof planActions.PlanError)) throw err;
       await recordRun(rule, { ok: false, name: 'plan_create', summary: `Couldn't post ${day}`, error: err.code });

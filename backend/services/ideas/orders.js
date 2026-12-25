@@ -278,6 +278,10 @@ async function priced(one, { user, now, by, mostCents }) {
 
 // ─── The words ─────────────────────────────────────────────────────────────
 
+const orderOf = (username) => `/b/${encodeURIComponent(username)}?order=1`;
+/** A shop's order page, with nothing chosen yet. */
+const pageOf = (username, placeId) => `${orderOf(username)}&location=${placeId}&source=${WAY_IN}`;
+
 function ideaOf({ item, shop, place, choice, mode, answer, slot, answerBy }, { where, now, by, avoided }) {
   const card = mode === 'prepaid';
   const { settings } = shop;
@@ -294,7 +298,7 @@ function ideaOf({ item, shop, place, choice, mode, answer, slot, answerBy }, { w
   // Until when the checkout still takes that pickup time.
   const slotGoes = slot && slotTimes[0].minus({ minutes: Math.max(settings.min_schedule_lead_minutes, settings.accept_timeout_minutes + answer.estimated_prep_minutes) });
   const at = `location=${place.id}`;
-  const page = `/b/${encodeURIComponent(shop.username)}?order=1`;
+  const page = orderOf(shop.username);
   const pickup = slot ? `&pickup_at=${encodeURIComponent(slot.start_at)}` : '';
   const prefill = choice.asks ? null : encodePrefill([{ itemId: item.id, quantity: 1, optionIds: answer.items[0].selected_modifiers.map((option) => option.option_id) }]);
   const action = choice.asks
@@ -341,10 +345,11 @@ function timeToday(by, now) {
 /**
  * One order that could be placed right now.
  * @param {{ words?: string|null, by?: string|null, most_cents?: number|null, avoid?: string[]|null }} ask  as the route checked it
+ * @param {object[]|null} shops  only at these (`shopsTakingOrders`)
  * @returns {Promise<{ ideas: object[], more: boolean, seen: boolean, late: boolean }>}  `more`: others are left to look at;
  *   `seen`: there were some, all shown already; `late`: the time they said has passed
  */
-async function toOrder({ user, where, now, until, shown = [], order: asked }) {
+async function toOrder({ user, where, now, until, shown = [], order: asked, shops = null }) {
   const none = { ideas: [], more: false, seen: false, late: false };
   const by = timeToday(asked.by, now);
   if (by && by <= now) return { ...none, late: true };
@@ -360,7 +365,7 @@ async function toOrder({ user, where, now, until, shown = [], order: asked }) {
     const found = placeFor({ ...one, choice }, { now, by });
     return found ? [{ ...one, ...found, choice }] : [];
   };
-  const offers = await offersOf(await shopsTakingOrders({ user, where, now }), asked.words, now, until - ROUND_MS);
+  const offers = await offersOf(shops || await shopsTakingOrders({ user, where, now }), asked.words, now, until - ROUND_MS);
   let seen = false;
   let unread = null;
   for (let some = await offers.next(); some; some = await offers.next()) { // eslint-disable-line no-await-in-loop -- farther shops only when these have nothing
@@ -383,7 +388,14 @@ async function toOrder({ user, where, now, until, shown = [], order: asked }) {
   return { ...none, seen };
 }
 
-/** Whether this person would really be suggested something: the way in from "Something to eat" (contract, 4.4). */
-const canOrderNear = async (ask) => (await toOrder({ ...ask, shown: [], order: {} })).ideas.length > 0;
+/**
+ * The order page of the first of these shops (or of `only` that one) where this person would really be suggested something, else null: the
+ * ways in from "Something to eat" (contract, 4.4; 11-finding-things-contract.md, 4.3).
+ */
+async function orderPage(ask, shops, only = null) {
+  const found = await shops;
+  const [idea] = (await toOrder({ ...ask, shown: [], order: {}, shops: only ? found.filter((shop) => shop.id === only) : found })).ideas;
+  return idea ? pageOf(idea.order.business.username, idea.order.location.id) : null;
+}
 
-module.exports = { ordersOn, toOrder, canOrderNear, SWITCH, WAY_IN };
+module.exports = { ordersOn, toOrder, orderPage, shopsTakingOrders, SWITCH, WAY_IN };

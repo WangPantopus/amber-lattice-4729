@@ -462,6 +462,13 @@ async function stop(businessId, row, actor, now) {
   return store.byId(row.id);
 }
 
+/** What the café reads after its own no, beside a card that is gone: { note }, else {}. Never fails the answer that was given. */
+async function noteAfterNo(row) {
+  if (row?.outcome.state !== 'said_no') return {};
+  const who = await shared.personNames([row.user_id]).catch(() => new Map());
+  return { note: words.afterNo(who.get(String(row.user_id))?.first || 'The customer') };
+}
+
 // ─── Telling ───────────────────────────────────────────────────────────────
 
 const teamOf = (businessId) => require('../../utils/businessPermissions').getTeamMembersWithPermissions(businessId, PERMISSIONS);
@@ -894,7 +901,7 @@ async function runTables({ now = Date.now() } = {}) {
 }
 
 module.exports = {
-  KIND, PERMISSIONS, isOn, places, preview, ask, askAgain, act, keep, answer, ofPerson, viewForPerson, viewsForCafe, listForCafe, waitingAt, countWords, mine, lostFor, heldLine, keptLine, toldSince, rowForPlan, beforeChange, questionAfter, runTables, stateAt, clockOf: words.clockOf,
+  KIND, PERMISSIONS, isOn, places, preview, ask, askAgain, act, keep, answer, noteAfterNo, ofPerson, viewForPerson, viewsForCafe, listForCafe, waitingAt, countWords, mine, lostFor, heldLine, keptLine, toldSince, rowForPlan, beforeChange, questionAfter, runTables, stateAt, clockOf: words.clockOf,
   // For the checks of this module alone.
   _internals: { answerBy, holdUntil, openTimes },
 };
