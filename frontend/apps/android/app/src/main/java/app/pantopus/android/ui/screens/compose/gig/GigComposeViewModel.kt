@@ -1437,6 +1437,9 @@ open class GigComposeViewModel
                     -> ARCHETYPE_PRO_SERVICE
                 }
 
+            /** Work that needs a licence: its tasks ask for quotes. */
+            fun isLicensed(category: GigComposeCategory?): Boolean = category?.let(::archetypeForCategory) == ARCHETYPE_PRO_SERVICE
+
             /** A12.8 — wire `schedule_type` for the magic-post draft. */
             internal fun scheduleWireValue(form: GigComposeFormState): String =
                 when {
