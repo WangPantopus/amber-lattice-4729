@@ -22,7 +22,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.FactRowDto
 import app.pantopus.android.data.api.models.deals.HouseholdDto
 import app.pantopus.android.data.api.models.listings.ListingCategory
@@ -78,6 +77,8 @@ class FindItemRoutes(
     val onTakenCareOf: () -> Unit,
     /** A search somebody at home shared. */
     val onHomeSearch: (id: String) -> Unit = {},
+    /** The search's page, and over it what "Handle everything" has to be allowed. */
+    val onHold: (dealId: String) -> Unit = onDeal,
 )
 
 private const val MOST_WORDS = 100
@@ -89,7 +90,7 @@ fun FindItemScreen(
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
-    LaunchedEffect(ui.openDeal) { ui.openDeal?.let(routes.onDeal) }
+    LaunchedEffect(ui.openDeal) { ui.openDeal?.let(if (ui.openHold) routes.onHold else routes.onDeal) }
     LaunchedEffect(ui.openHome) { ui.openHome?.let(routes.onHomeSearch) }
     val there = ui.somebodyLooks?.takeIf { !ui.typing }
     CarePage(
@@ -170,7 +171,8 @@ private fun FindFields(
     routes: FindItemRoutes,
 ) {
     val (draft, read) = (ui.draft to ui.read)
-    val asksFirst = rememberAsksFirst(ui.reading.settled, draft.negotiates, read?.suggested?.get(AIM))
+    // Without a first offer of their own it can't agree on anything: then it stands with the rules, not under the closed row.
+    val asksFirst = rememberAsksFirst(ui.reading.settled, draft.negotiates, read?.suggested?.get(AIM)) || draft.handles
     if (ui.noHome) {
         DealCard(
             "Add your home to search near it.",
@@ -186,10 +188,12 @@ private fun FindFields(
     FindGoal(ui, viewModel)
     LevelChoices(
         ui.understood?.levels.orEmpty(),
-        if (draft.negotiates) DealLevelDto.NEGOTIATE else DealLevelDto.ASSIST,
-        { viewModel.change(draft.copy(negotiates = it == DealLevelDto.NEGOTIATE)) },
+        draft.level,
+        { viewModel.change(draft.at(it)) },
         "findItem.level",
     )
+    // What the sheet alone doesn't give is said before it is begun.
+    ui.then?.let { DealNote(it.line, Modifier.testTag("findItem.then")) }
     FindRules(ui, asksFirst, viewModel)
     household?.let { home ->
         val choice = draft.shareHome?.let { if (it) HouseholdDto.HOME else HouseholdDto.ME } ?: home.choice

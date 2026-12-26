@@ -246,6 +246,7 @@ fun NavGraphBuilder.dealPages(nav: NavHostController) {
     itemPages(nav)
     talkPage(nav)
     handoverPage(nav)
+    holdPages(nav)
     composable(
         route = DealPages.BID_FORM,
         arguments =
