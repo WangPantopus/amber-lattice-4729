@@ -35,6 +35,8 @@ class CeremonialMailViewModelTest {
     private val dispatcher = StandardTestDispatcher()
 
     @Before fun setUp() {
+        // Every writer is asked for as the page opens (`needsHome`).
+        coEvery { repository.sender() } returns NetworkResult.Success(MailComposeSenderResponse(canSend = true))
         Dispatchers.setMain(dispatcher)
     }
 
@@ -55,7 +57,6 @@ class CeremonialMailViewModelTest {
         )
 
     private fun stubRecipients() {
-        coEvery { repository.sender() } returns NetworkResult.Success(MailComposeSenderResponse(canSend = true))
         coEvery { repository.recipients(any(), any()) } returns
             NetworkResult.Success(MailComposeRecipientsResponse(recipients = listOf(fakeRecipient())))
     }
