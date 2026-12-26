@@ -385,7 +385,7 @@ final class HandoverModel {
 // MARK: - Blocking
 
 extension HandoverModel {
-    /// Their hold goes as with a cancellation. The reason they chose goes along first, for Pantopus alone. The words are why it didn't work.
+    /// Their hold goes as with a cancellation. The reason they chose goes along first, for Pantopus alone. Answers why it didn't work.
     func block(_ person: String, because reason: String) async -> String? {
         guard busy == nil, let id = offer?.id else { return DealWords.unsure }
         guard NetworkMonitor.shared.isOnline else { return DealWords.offline }
