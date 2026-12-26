@@ -93,7 +93,7 @@ async function buyerCheckoutSummary({ offer, listing, buyerId }) {
   if (offer.seller_id !== listing.user_id || !['active', 'pending_pickup'].includes(listing.status)) return unavailable;
   const metadata = { type: 'listing_offer_checkout', listing_id: offer.listing_id, offer_id: offer.id };
   const { data, error } = await supabaseAdmin.from('Payment')
-    .select('payment_type, gig_id, payer_id, payee_id, amount_total, currency, payment_status, stripe_payment_intent_id, stripe_customer_id, metadata')
+    .select('id, payment_type, gig_id, payer_id, payee_id, amount_total, currency, payment_status, stripe_payment_intent_id, stripe_customer_id, metadata')
     .eq('payment_type', 'gig_payment').is('gig_id', null).contains('metadata', metadata)
     .order('created_at', { ascending: false }).limit(10);
   if (error) {
@@ -127,7 +127,12 @@ async function buyerCheckoutSummary({ offer, listing, buyerId }) {
       if (['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(intent.status)) {
         return summary('pending', true);
       }
-      if (intent.status === 'requires_capture') return { ...summary('authorized'), confirm: await confirmFor(amount, offer) };
+      if (intent.status === 'requires_capture') {
+        // Stripe holds it, and its notice isn't here yet: written now, so that the page has the checks, the code and the way to cancel from the first moment.
+        // Whoever writes it first, the other one finds it done.
+        await stripeService.syncPaymentAuthorizationStatus(payment.id).catch(() => logger.info('A held card waits for its notice', { offerId: offer.id }));
+        return { ...summary('authorized'), confirm: await confirmFor(amount, offer) };
+      }
       // A provider result cannot establish recorded settlement. Wait for the
       // existing webhook before projecting a durable paid state.
       if (['processing', 'succeeded'].includes(intent.status)) return summary('processing');
@@ -910,8 +915,8 @@ async function askSeller({ offer, title: item, again = false }) {
   if (again) return;
   const title = item || 'your item';
   const { by, why, at } = offer.handover.cancel;
-  const reason = by === 'buyer' ? require('./handover').reasonLine(why) : null;
-  await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '❓', key: `listing-still-have:${offer.id}:${at}`, title: `Do you still have ${title}?`, body: `${reason ? `${await getUserName(offer.buyer_id)} canceled. “${reason}”` : 'This was canceled.'} Tell us, so that we can release the hold on their card. Don’t hand it over.` });
+  const left = by === 'buyer' ? require('./handover').leftLine(await getUserName(offer.buyer_id), why) : null;
+  await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '❓', key: `listing-still-have:${offer.id}:${at}`, title: `Do you still have ${title}?`, body: `${left ? `${left.did}. “${left.said}”` : 'This was canceled.'} Tell us, so that we can release the hold on their card. Don’t hand it over.` });
 }
 
 /** "This was canceled.", for one of the two: after a block, without a reason and after a private one alike, to the letter, so that none can be told from another. */
@@ -924,9 +929,8 @@ async function tellOver({ offer, title: item, back = false, held = false }, side
 /** The other side of a cancellation hears it, with the reason that was given for them and never that it was late. */
 async function tellCanceled(done, { by }) {
   const { offer, title: item } = done;
-  const why = require('./handover').reasonLine(offer.ending_note?.why);
-  const heading = why && `${await getUserName(by === 'buyer' ? offer.buyer_id : offer.seller_id)} canceled: ${item || 'your item'}`;
-  await tellOver(done, by === 'buyer' ? 'seller' : 'buyer', { heading, why });
+  const left = require('./handover').leftLine(await getUserName(by === 'buyer' ? offer.buyer_id : offer.seller_id), offer.ending_note?.why);
+  await tellOver(done, by === 'buyer' ? 'seller' : 'buyer', left ? { heading: `${left.did}: ${item || 'your item'}`, why: left.said } : {});
 }
 
 /** The seller still has it: what the buyer asked for is done now, and they hear it. A block's other side reads only that it was canceled. */
