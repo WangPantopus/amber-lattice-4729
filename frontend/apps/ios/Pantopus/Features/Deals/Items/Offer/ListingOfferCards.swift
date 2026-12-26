@@ -22,7 +22,7 @@ struct ListingOfferCards: View {
 
     var body: some View {
         if let handover, let now = handover.reservation?.now {
-            place(HandoverCard(now: now, isSeller: false) { onHandover(handover) })
+            place(HandoverCard(now: now, badge: handover.badge, isSeller: false) { onHandover(handover) })
         }
         // What the seller corrected is looked at first; else the handover says where it stands.
         if let offer, handover?.id != offer.id || offer.view?.outdated != nil, let card = card(offer) {

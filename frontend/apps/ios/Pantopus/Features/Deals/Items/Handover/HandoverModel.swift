@@ -166,8 +166,18 @@ final class HandoverModel {
         if !isFirst, before != Self.key(now) { settle() }
         // Other terms are looked at anew.
         if tickedFor != confirm?.termsKey { (ticked, tickedFor) = ([], confirm?.termsKey) }
-        if sheet == .cancel, now?.cancel?.reasons == nil || sheet == .problem && now?.problem == nil { sheet = nil }
+        if !hasPlace(sheet) { sheet = nil }
         keepCode()
+    }
+
+    /// What an open sheet speaks of is still there: a code that was used, or a problem somebody else ended, closes it.
+    private func hasPlace(_ sheet: Sheet?) -> Bool {
+        switch sheet {
+        case .cancel: now?.cancel?.reasons != nil
+        case .problem: now?.problem != nil
+        case .code: now?.code != nil
+        case nil: true
+        }
     }
 
     private func settle() {

@@ -274,6 +274,8 @@ struct HandoverRow: View {
     var why: String?
     var isDestructive = false
     var isBusy = false
+    /// It opens in place: whether it is open now.
+    var isOpen: Bool?
     let rests: Bool
     let identifier: String
     let action: @MainActor () -> Void
@@ -297,7 +299,7 @@ struct HandoverRow: View {
                 if isBusy {
                     ProgressView().controlSize(.small)
                 } else if !isDestructive, !rests {
-                    Icon(.chevronRight, size: 16, strokeWidth: 2.25, color: Theme.Color.appTextMuted).accessibilityHidden(true)
+                    Icon(chevron, size: 16, strokeWidth: 2.25, color: Theme.Color.appTextMuted).accessibilityHidden(true)
                 }
             }
             .padding(.vertical, Spacing.s2)
@@ -309,6 +311,10 @@ struct HandoverRow: View {
         .disabled(rests || isBusy)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(identifier)
+    }
+
+    private var chevron: PantopusIcon {
+        isOpen.map { $0 ? .chevronUp : .chevronDown } ?? .chevronRight
     }
 
     private var ink: Color {

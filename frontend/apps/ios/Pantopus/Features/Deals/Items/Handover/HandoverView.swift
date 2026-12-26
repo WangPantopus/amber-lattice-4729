@@ -98,7 +98,7 @@ struct HandoverView: View {
 
     private func top(_ offer: ListingOfferDTO, _ now: HandoverNow) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            HandoverStanding(now: now, isSeller: model.isSeller).id(HandoverStanding.place)
+            HandoverStanding(now: now, badge: offer.badge, isSeller: model.isSeller).id(HandoverStanding.place)
             if let warning = now.warning { DealCard(title: warning, tone: .warning, identifier: "handover.warning") }
             // A wrong code is said at its field.
             if let said = model.said, !(said.step == .code && now.code?.enabled == true) { HandoverSaid(words: said.words) }
@@ -119,6 +119,7 @@ struct HandoverStanding: View {
     static let place = "handover.standing"
 
     let now: HandoverNow
+    let badge: DealBadge?
     let isSeller: Bool
 
     /// Green only for what is paid. Somebody who is asked something has to answer.
@@ -137,6 +138,7 @@ struct HandoverStanding: View {
             Text(now.title)
                 .scaledFont(21, weight: .bold)
                 .accessibilityAddTraits(.isHeader)
+            DealBadgeLabel(badge: badge)
             Text(now.line).scaledFont(16)
             if let note = now.note {
                 Text(note)
@@ -166,6 +168,8 @@ struct HandoverSaid: View {
 /// The way to the page: on the listing, on the buyer's own offer and on the seller's.
 struct HandoverCard: View {
     let now: HandoverNow
+    /// Nil where it stands on the page already.
+    var badge: DealBadge?
     let isSeller: Bool
     let onOpen: () -> Void
 
@@ -174,6 +178,7 @@ struct HandoverCard: View {
             title: now.title,
             line: now.line,
             tone: HandoverStanding.tone(now, isSeller: isSeller),
+            badge: badge,
             opens: true,
             identifier: "handover.card",
             action: onOpen

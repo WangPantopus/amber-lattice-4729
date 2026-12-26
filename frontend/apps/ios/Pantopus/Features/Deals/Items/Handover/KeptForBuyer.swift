@@ -60,7 +60,7 @@ struct KeptForBuyerRows: View {
                     HandoverRow(title: "Message the seller", rests: false, identifier: "myOffer.message") { onMessage() }
                     if let other = kept.pay?.other {
                         PlaceRowDivider()
-                        DealRow(label: other.label, value: "", opens: true, isOpen: showsOther, identifier: "myOffer.other") {
+                        HandoverRow(title: other.label, isOpen: showsOther, rests: false, identifier: "myOffer.other") {
                             withAnimation(.easeInOut(duration: 0.2)) { showsOther.toggle() }
                         }
                         if showsOther {
