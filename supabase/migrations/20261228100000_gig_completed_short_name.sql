@@ -46,17 +46,17 @@ BEGIN
   completion_checklist=p_proof->'completion_checklist' WHERE id=g.id RETURNING * INTO g;
  -- One set of words for the poster and, for a business, its team: the name the worker wrote for themself, or the first
  -- name and the last initial (backend/utils/shownNames.js).
- SELECT coalesce(CASE WHEN u.account_type IS DISTINCT FROM 'business' AND n.shown<>''
-   AND lower(n.shown) NOT IN (lower(btrim(coalesce(lp.handle,''))),lower(btrim(coalesce(u.username,''))),lower(n.account),lower(n.first_last))
-   AND n.shown!~'^user_([0-9a-f]{12}|[0-9a-f]{20})$' THEN n.shown END,
-  CASE WHEN u.account_type IS DISTINCT FROM 'business' AND n.plain~' '
-   THEN btrim(split_part(n.plain,' ',1)||' '||coalesce(upper(left(nullif(regexp_replace(regexp_replace(n.plain,'^.* ',''),'[^[:alnum:]]','','g'),''),1))||'.','')) END,
-  nullif(n.account,''),nullif(u.username,''),'The worker')
+ SELECT coalesce(CASE WHEN u.account_type IS DISTINCT FROM 'business' AND says.shown<>''
+   AND lower(says.shown) NOT IN (lower(btrim(coalesce(lp.handle,''))),lower(btrim(coalesce(u.username,''))),lower(says.account),lower(says.first_last))
+   AND says.shown!~'^user_([0-9a-f]{12}|[0-9a-f]{20})$' THEN says.shown END,
+  CASE WHEN u.account_type IS DISTINCT FROM 'business' AND says.plain~' '
+   THEN btrim(split_part(says.plain,' ',1)||' '||coalesce(upper(left(nullif(regexp_replace(regexp_replace(says.plain,'^.* ',''),'[^[:alnum:]]','','g'),''),1))||'.','')) END,
+  nullif(says.account,''),nullif(u.username,''),'The worker')
  INTO worker_name FROM public."User" u LEFT JOIN public."LocalProfile" lp ON lp.user_id=u.id
  CROSS JOIN LATERAL (SELECT regexp_replace(btrim(coalesce(lp.display_name,'')),'\s+',' ','g') AS shown,a.account,a.first_last,
    regexp_replace(a.account,' (jr|sr|ii|iii|iv)[.]?$','','i') AS plain
   FROM (SELECT regexp_replace(btrim(coalesce(nullif(btrim(u.name),''),concat_ws(' ',u.first_name,u.last_name))),'\s+',' ','g') AS account,
-   regexp_replace(btrim(concat_ws(' ',u.first_name,u.last_name)),'\s+',' ','g') AS first_last) a) n
+   regexp_replace(btrim(concat_ws(' ',u.first_name,u.last_name)),'\s+',' ','g') AS first_last) a) says
  WHERE u.id=p_actor_id;
  FOR recipient IN
   SELECT owner_id FROM (
