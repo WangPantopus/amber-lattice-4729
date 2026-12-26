@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.deals.items
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -95,11 +96,14 @@ internal fun PrivateThingParts(
     own: Boolean,
     /** Nothing is booked yet: once it is, what was confirmed stays as it is. */
     changeable: Boolean,
+    /** Something about it changed while an offer was written: what was confirmed is read again with it. */
+    changed: Any?,
     viewModel: PrivateThingViewModel = hiltViewModel(),
 ) {
     val on by viewModel.on.collectAsStateWithLifecycle()
     val block by viewModel.block.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }
+    LaunchedEffect(changed) { if (changed != null) viewModel.load() }
     val item = block
     if (!on || routes == null || item == null) return
     Column(Modifier.testTag("private.parts"), verticalArrangement = Arrangement.spacedBy(18.dp)) {

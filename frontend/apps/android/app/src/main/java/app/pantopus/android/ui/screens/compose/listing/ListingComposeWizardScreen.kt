@@ -96,7 +96,9 @@ import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealNote
+import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.items.FactFields
 import app.pantopus.android.ui.screens.deals.items.HandoffFields
 import app.pantopus.android.ui.screens.deals.items.PRIVATE_SEES
@@ -273,6 +275,9 @@ private fun ListingComposeWizardBody(
     if (state.isLoadingExisting) {
         EditPrefillLoadingBlock()
     } else {
+        state.privately.alsoUp?.let {
+            DealCard("“$it” is up", "It’s a private match.", Modifier.testTag("listing.private.alsoUp"), tone = DealTone.Info, live = true)
+        }
         ListingComposeStepContent(
             state = state,
             viewModel = viewModel,

@@ -15,6 +15,7 @@ import app.pantopus.android.data.deals.BidDraftStore
 import app.pantopus.android.data.deals.ItemsRepository
 import app.pantopus.android.data.deals.isNo
 import app.pantopus.android.data.dispatch.DispatchRepository
+import app.pantopus.android.data.dispatch.isOff
 import app.pantopus.android.data.files.FilesRepository
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.ReadBack
@@ -29,6 +30,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -57,6 +60,8 @@ data class ListingPrivate(
     /** A press nobody could confirm is looked up, or couldn't be: until its end is known nothing else goes up. */
     val checking: Boolean = false,
     val unsure: Boolean = false,
+    /** Another thing than the one on this form, whose press nobody had confirmed: it is up, and this form stays open. */
+    val alsoUp: String? = null,
 ) {
     /** Chosen, and not possible: why, and what helps. */
     val blocked: AudienceBlockedDto? get() = audiences?.privateOne?.takeIf { chosen && !it.offered }?.blocked
@@ -85,6 +90,10 @@ data class ListingPrivate(
 /** Only something sold or given away can be a private match. */
 internal val ListingComposeCategory.canBePrivate: Boolean
     get() = this == ListingComposeCategory.Goods || this == ListingComposeCategory.Free
+
+/** Nothing is on it yet, or the thing that was called [title]. */
+private fun ListingComposeFormState.isStillAbout(title: String): Boolean =
+    this == ListingComposeFormState.EMPTY || title.isBlank() || this.title.trim() == title
 
 /** A free thing without a kind is filed under "Free Stuff" for everybody; for a private match that is no kind of thing. */
 private fun ListingComposeFormState.privateCategory(category: ListingComposeCategory): String =
@@ -129,6 +138,10 @@ internal class ListingComposePrivate(
 
     /** The steps that were read are used up: the same request would only answer with the thing that is gone. */
     private var usedUp = false
+
+    /** One look at a time at what was begun; what it found up is opened, and this form sends nothing after it. */
+    private val oneLook = Mutex()
+    private var opened = false
 
     /**
      * A press of the button until its end is known: what it began is looked up before a new one. It is kept for the account, not
@@ -183,7 +196,15 @@ internal class ListingComposePrivate(
 
     private fun change(edit: (ListingPrivate) -> ListingPrivate) = state.update { it.copy(privately = edit(it.privately)) }
 
-    /** [restored]: from a draft that was put aside, with the way it is handed over. */
+    /** "Start over": the next thing has nothing of this one, neither its least nor who may collect it. */
+    fun startOver() {
+        FORM.forEach { saved.remove<Any>(it) }
+        val fresh = ListingPrivate()
+        change { it.copy(chosen = fresh.chosen, least = fresh.least, access = fresh.access, runner = fresh.runner) }
+        follow()
+    }
+
+    /** [access]: from a draft that was put aside, the way it is handed over. */
     fun choose(
         isPrivate: Boolean,
         access: String? = null,
@@ -225,7 +246,7 @@ internal class ListingComposePrivate(
         adding =
             scope.launch {
                 looking?.join()
-                if (!known()) return@launch
+                if (known() != Before.CLEAR) return@launch
                 val photos = state.value.form.photos.take(MOST_PHOTOS)
                 change { it.copy(adding = photos.any { photo -> photo.id !in added }, unadded = 0) }
                 photos.filter { it.id !in added }.forEach { photo ->
@@ -241,31 +262,53 @@ internal class ListingComposePrivate(
             }
     }
 
-    /** Whether nothing that was begun is open any more. What turns out to be up is opened, and nothing else is sent. */
-    private suspend fun known(): Boolean {
-        val before = begun ?: return true
+    /**
+     * Before the same form goes up for everybody: false while an earlier press may still have put it up as a private match, or did.
+     * It is never both. Where the server has no such thing to show, nobody can see one, and nothing stands in the way.
+     */
+    suspend fun leavesRoom(): Boolean {
+        looking?.join()
+        return known() in setOf(Before.CLEAR, Before.NOT_THERE)
+    }
+
+    /** How what was begun ended. What turns out to be up is opened, and nothing else is sent. */
+    private suspend fun known(): Before = oneLook.withLock { if (opened) Before.UP else look() }
+
+    private suspend fun look(): Before {
+        val before = begun ?: return Before.CLEAR
         change { it.copy(checking = true, unsure = false) }
         val end = items.endOf(before.first, before.id)
         val up = (end as? NetworkResult.Success)?.data
+        // Something else is on the form by now: it stays as it is, and what went up is only said. What was pressed here is this
+        // thing, whatever it is called by now.
+        val another = up != null && saved.get<Boolean>(PRESSED) != true && !state.value.form.isStillAbout(before.title)
         when {
-            up != null -> forget()
+            another -> begun = null
+            up != null -> {
+                opened = true
+                forget()
+            }
             end is NetworkResult.Success -> {
                 begun = null
                 usedUp = true
             }
         }
-        change { it.copy(checking = false, unsure = end is NetworkResult.Failure) }
+        change { it.copy(checking = false, unsure = end is NetworkResult.Failure, alsoUp = before.title.takeIf { another } ?: it.alsoUp) }
         // It is known now: what was said while nobody knew goes with it. A refusal's own words stay.
         if (end is NetworkResult.Success) {
             state.update { it.copy(errorMessage = it.errorMessage.takeUnless { said -> said == DealWords.UNHEARD }) }
         }
-        up?.let(onUp)
-        return end is NetworkResult.Success && up == null
+        if (!another) up?.let(onUp)
+        return when {
+            end is NetworkResult.Failure -> if (end.error.isOff) Before.NOT_THERE else Before.UNSURE
+            up == null || another -> Before.CLEAR
+            else -> Before.UP
+        }
     }
 
     private fun forget() {
         begun = null
-        listOf(CHOSEN, LEAST, ACCESS, RUNNER).forEach { saved.remove<Any>(it) }
+        FORM.forEach { saved.remove<Any>(it) }
     }
 
     /** The form as it stands is read, also while they type: the sums under an amount are the server's. */
@@ -301,8 +344,10 @@ internal class ListingComposePrivate(
         val steps = state.value.privately.takeIf { it.isReady }?.reading?.read?.steps ?: return DealWords.NOT_CHECKED
         val first = steps.first()
         begun = Begun(first)
+        saved[PRESSED] = true
         return when (val answer = items.putUp(steps) { id -> begun = Begun(first, id) }) {
             is NetworkResult.Success -> {
+                opened = true
                 forget()
                 onUp(answer.data)
                 null
@@ -321,11 +366,18 @@ internal class ListingComposePrivate(
         }
     }
 
+    /** How a press before this one ended. [NOT_THERE]: the server has nothing of it to show, which may change again. */
+    private enum class Before { CLEAR, UP, UNSURE, NOT_THERE }
+
     /** What the button began: its first step as it was sent, and the id of the thing once it is known. The least isn't in it. */
     private data class Begun(
         val first: ControlSendDto,
         val id: String? = null,
     ) {
+        /** What it was about, as it was sent. */
+        val title: String
+            get() = runCatching { JSONObject(first.body?.json.orEmpty()).getJSONObject("item_specs").getString("title") }.getOrDefault("")
+
         fun toJson(): String =
             JSONObject()
                 .put("id", id ?: JSONObject.NULL)
@@ -355,5 +407,7 @@ internal class ListingComposePrivate(
         private const val LEAST = "listingCompose.privateLeast"
         private const val ACCESS = "listingCompose.privateAccess"
         private const val RUNNER = "listingCompose.privateRunner"
+        private const val PRESSED = "listingCompose.privatePressed"
+        private val FORM = listOf(CHOSEN, LEAST, ACCESS, RUNNER, PRESSED)
     }
 }

@@ -115,7 +115,10 @@ class ItemGoalViewModel
             _ui.update { it.copy(working = HOME, said = null, loading = false) }
             viewModelScope.launch {
                 withContext(NonCancellable) {
-                    val error = (items.shareHome(dealId, shared) as? NetworkResult.Failure)?.error
+                    val answer = items.shareHome(dealId, shared)
+                    val error = (answer as? NetworkResult.Failure)?.error
+                    // How it stands now, also when the page can't be read again.
+                    if (answer is NetworkResult.Success) _ui.update { it.copy(goal = it.goal?.copy(household = answer.data)) }
                     val before = _ui.value.goal
                     read()
                     val now = _ui.value.goal

@@ -127,7 +127,10 @@ fun ItemScreen(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
     val context = LocalContext.current
-    val inPlace = privates != null && privateThingsOn()
+    val item = ui.item
+    // Things rented out or lent stay on their own pages as they are.
+    val forMatch = privates?.takeIf { item?.canBePrivate == true }
+    val inPlace = forMatch != null && privateThingsOn()
     SideEffect { viewModel.saysRefusalsInPlace = inPlace }
     val paymentSheet = rememberPaymentSheet { result -> viewModel.onCheckoutOutcome(StripePaymentSheets.checkoutOutcome(result)) }
     LifecycleResumeEffect(Unit) {
@@ -152,7 +155,6 @@ fun ItemScreen(
             }
         }
     }
-    val item = ui.item
     Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag("item")) {
         Column(modifier = Modifier.fillMaxSize()) {
             ContentDetailTopBar(title = if (item?.scope?.side == ItemViewModel.SIDE_WANT) "Looking for" else "Item", onBack = onBack)
@@ -181,9 +183,9 @@ fun ItemScreen(
                             } else {
                                 val own = item.viewerRole == ROLE_OWNER
                                 val changeable = item.status in CHANGEABLE
-                                if (own && changeable) PrivateThingNotice(privates)
+                                if (own && changeable) PrivateThingNotice(forMatch)
                                 ItemHeader(item)
-                                PrivateThingParts(privates, own, changeable)
+                                PrivateThingParts(forMatch, own, changeable, changed = ui.offerProblem)
                                 when (item.viewerRole) {
                                     ROLE_OWNER -> OwnerBody(item, ui, viewModel)
                                     ROLE_PROSPECT -> ProspectBody(item, ui, viewModel)
@@ -202,12 +204,16 @@ fun ItemScreen(
     ui.sheet?.let { sheet -> StepSheet(sheet, ui, viewModel) }
 }
 
+/** Only something sold or given away can be a private match. */
+private val ItemDispatchDto.canBePrivate: Boolean
+    get() = routeMode == GoodsRepository.MODE_SALE || routeMode == GoodsRepository.MODE_FREE
+
 /** Photos, what it is, the terms in the server's words, where (the area only), the owner's words and facts. */
 @Composable
 private fun ItemHeader(item: ItemDispatchDto) {
     val specs = item.scope?.itemSpecs
     DispatchServerPhotos(specs?.photos.orEmpty())
-    PrivateThingLabel()
+    if (item.canBePrivate) PrivateThingLabel()
     Text(
         specs?.title.orEmpty(),
         fontSize = 22.sp,

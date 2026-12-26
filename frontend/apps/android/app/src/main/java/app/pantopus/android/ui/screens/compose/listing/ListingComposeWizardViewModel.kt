@@ -221,6 +221,9 @@ open class ListingComposeWizardViewModel
             transitionTo(ListingComposeStep.Photos)
         }
 
+        /** A listing that was sent and never confirmed: its title, and when. */
+        private var maybePosted: Pair<String, Instant>? = null
+
         /** One-shot navigation events the screen reacts to. */
         val pendingEvent = MutableStateFlow<ListingComposeOutboundEvent?>(null)
 
@@ -252,7 +255,7 @@ open class ListingComposeWizardViewModel
         fun startOver() {
             drafts.remove(ListingComposeDraft.KEY)
             _state.update { it.copy(form = ListingComposeFormState.EMPTY, fromDraft = false) }
-            privately.choose(false)
+            privately.startOver()
             persist()
         }
 
@@ -604,7 +607,7 @@ open class ListingComposeWizardViewModel
 
         private fun transitionTo(step: ListingComposeStep) {
             _state.update {
-                it.copy(form = it.form.copy(step = step.ordinal0), errorMessage = null)
+                it.copy(form = it.form.copy(step = step.ordinal0), errorMessage = null, privately = it.privately.copy(alsoUp = null))
             }
             persist()
             if (step == ListingComposeStep.Review) {
@@ -644,6 +647,7 @@ open class ListingComposeWizardViewModel
             val asksItem = _state.value.asksItem
             when (val m = mode) {
                 is ListingComposeMode.Create -> {
+                    if (!isStillToPost() || !hasRoom()) return
                     val request = form.createRequest(category, asksItem, item.facts(), item.handoff())
                     create(request.copy(audience = _state.value.sentAudience), asksItem)
                 }
@@ -662,7 +666,23 @@ open class ListingComposeWizardViewModel
         private suspend fun putUpPrivately() {
             if (!networkMonitor.isOnline.value) return applyFailure(OFFLINE)
             _state.update { it.copy(isSubmitting = true, errorMessage = null) }
-            privately.putUp()?.let(::applyFailure)
+            if (isStillToPost()) privately.putUp()?.let(::applyFailure)
+        }
+
+        /** The same thing is never up twice: a private match nobody could confirm is looked up before its listing is posted. */
+        private suspend fun hasRoom(): Boolean {
+            if (privately.leavesRoom()) return true
+            _state.update { it.copy(isSubmitting = false, errorMessage = if (it.privately.unsure) MAYBE_PRIVATE else null) }
+            return false
+        }
+
+        /** The other way round: a listing nobody could confirm is looked for before anything else goes up. */
+        private suspend fun isStillToPost(): Boolean {
+            val (title, sentAt) = maybePosted ?: return true
+            lookForPosted(title, sentAt)
+            if (maybePosted != null || _state.value.createdListingId != null) return false
+            _state.update { it.copy(isSubmitting = true, errorMessage = null) }
+            return true
         }
 
         private suspend fun create(
@@ -700,8 +720,12 @@ open class ListingComposeWizardViewModel
             sentAt: Instant,
         ) {
             when (val mine = repository.myListings(limit = JUST_NOW)) {
-                is NetworkResult.Failure -> applyFailure("I couldn’t confirm that. Look at Your listings before you try again.")
+                is NetworkResult.Failure -> {
+                    maybePosted = title to sentAt
+                    applyFailure("I couldn’t confirm that. Look at Your listings before you try again.")
+                }
                 is NetworkResult.Success -> {
+                    maybePosted = null
                     val since = sentAt.minusSeconds(CLOCK_SLACK_SECONDS)
                     val there = mine.data.listings.firstOrNull { it.title == title && gigInstant(it.createdAt)?.isAfter(since) == true }
                     if (there == null) applyFailure(COULDNT_LIST) else finishSubmit(there.id)
@@ -948,6 +972,7 @@ open class ListingComposeWizardViewModel
             private const val OFFLINE = "You're offline. Try again when you're back online."
             private const val SNAP_PROGRESS_TOTAL = 3
             private const val JUST_NOW = 10
+            private const val MAYBE_PRIVATE = "I couldn’t confirm whether your private match went up. Until I know, nothing else is sent."
             private const val COULDNT_LIST = "Couldn't list your item. Please try again."
 
             /** The server's clock and the phone's needn't agree to the second. */

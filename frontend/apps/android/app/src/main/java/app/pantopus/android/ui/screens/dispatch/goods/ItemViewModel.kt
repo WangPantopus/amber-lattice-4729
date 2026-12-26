@@ -224,15 +224,18 @@ class ItemViewModel
             return true
         }
 
-        /** Only the answer to an offer was lost: whether the owner has it is looked up. [before]: the one there was until then. */
+        /**
+         * Only the answer to an offer was lost: whether the owner has it is looked up. [before]: the one there was until then; one
+         * that is made again keeps its id.
+         */
         private suspend fun isThereAfterAll(
             error: NetworkError,
-            before: String?,
+            before: OfferDto?,
         ): Boolean {
             if (!saysRefusalsInPlace || !error.isUnheard) return false
             read()
-            val mine = _ui.value.item?.myOffer?.id
-            return mine != null && mine != before
+            val mine = _ui.value.item?.myOffer?.takeIf { it.state in STANDING } ?: return false
+            return mine.id != before?.id || mine.state != before?.state || mine.madeAt != before?.madeAt
         }
 
         /** The owner's hours as they are now; one that was chosen and is gone has to be chosen again. */
@@ -296,7 +299,7 @@ class ItemViewModel
                     }
                     is NetworkResult.Failure ->
                         when {
-                            isThereAfterAll(result.error, item.myOffer?.id) -> {
+                            isThereAfterAll(result.error, item.myOffer) -> {
                                 offerRequest = UUID.randomUUID().toString()
                                 notice("Offer sent. You'll hear if it's approved.")
                             }
@@ -558,6 +561,7 @@ class ItemViewModel
             const val SIDE_WANT = "want"
             const val OUTCOME_SORTED = "sorted"
             const val OUTCOME_GIVE_BACK = "give_back"
+            private val STANDING = setOf("waiting", "approved_pay_now", "yours")
             private const val PAYING = "item.paying"
             private const val PAY_DIGEST = "item.payDigest"
             private const val PHOTO_NEEDED = "Add at least one photo of how it looks."

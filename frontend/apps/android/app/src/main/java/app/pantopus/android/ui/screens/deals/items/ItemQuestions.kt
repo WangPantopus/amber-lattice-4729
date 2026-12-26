@@ -219,7 +219,10 @@ fun ItemQuestionsScreen(
                         kind = CareButtonKind.Outlined,
                     )
                 }
-            ui.hidden -> DealCard("This isn’t here.", "It may be someone else’s, or it’s gone.")
+            ui.hidden -> {
+                val whose = if (viewModel.thing.isPrivate) "someone else’s" else "someone else’s listing"
+                DealCard("This isn’t here.", "It may be $whose, or it’s gone.")
+            }
             ui.failed -> DealCouldntLoad(viewModel::load, busy = ui.loading)
             else -> CareRowsPlaceholder(rows = 4)
         }
@@ -296,7 +299,7 @@ private fun PublishChoice(
     val seen = question.publish.whatTheySee?.get(said)
     if (publish && seen != null) DealCard("What they’ll see", seen, Modifier.testTag("question.theySee"), tone = DealTone.Info)
     question.publish.ends?.get(said)?.takeIf { publish }?.let { DealSaid(it, Modifier.testTag("question.ends")) }
-    DealNote(if (publish) "Answer once instead to share only with whoever asked." else question.once.line)
+    DealNote(if (publish) "Answer once instead to share only with the people who asked." else question.once.line)
 }
 
 @Composable
