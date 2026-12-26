@@ -210,7 +210,8 @@ private fun BestBid(
                 why = page.recommendation?.line,
             ),
         badge = bid.badge,
-        lines = listOfNotNull(bid.feesLine, bid.counterLine, bid.review.why?.takeUnless { bid.review.enabled }),
+        fees = bid.feesLine,
+        lines = listOfNotNull(bid.counterLine, bid.review.why?.takeUnless { bid.review.enabled }),
         modifier = Modifier.testTag("compare.best"),
         who = {
             BidPerson(bid.person, onClick = bid.userId?.let { id -> { routes.onProfile(id) } }, large = true)

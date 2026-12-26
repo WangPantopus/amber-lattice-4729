@@ -12,7 +12,12 @@ import app.pantopus.android.data.api.models.deals.ItemGoalTermsDto
  */
 object AskedInChat {
     /** Terms for a task or for work; [said] are the names of those that came from their words. */
-    class Work(val terms: DealTermsDto, val said: List<String>)
+    class Work(
+        val terms: DealTermsDto,
+        val said: List<String>,
+        /** The time in [terms] was picked by hand: it stays, though nobody said it in the chat. */
+        val keepsUntil: Boolean = false,
+    )
 
     class Item(val terms: ItemGoalTermsDto, val said: List<String>)
 

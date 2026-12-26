@@ -500,6 +500,8 @@ private fun MustChoices(
             kind = ChoiceKind.Toggle,
         )
     }
+    // "From your task.", until something is taken away.
+    ui.reading.read?.suggested?.get("must")?.line?.takeIf { ui.terms.must == null }?.let { DealNote(it) }
 }
 
 /** "Rake and bags + haul-away", as the server says it; without its short words, how many of them. */

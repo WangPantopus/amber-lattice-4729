@@ -96,7 +96,7 @@ class HandleItViewModel
             // "Adjust preferences" on a card of the assistant's: everything it had is kept, and what nobody said stays the server's.
             AskedInChat.work(AskedInChat.handleIt(gigId))?.let { asked ->
                 val terms = HandleItTerms.from(asked.terms)
-                saved[TYPED] = (if (HandleItTerms.UNTIL in asked.said) terms else terms.copy(until = null)).toWords()
+                saved[TYPED] = (if (asked.keepsUntil || HandleItTerms.UNTIL in asked.said) terms else terms.copy(until = null)).toWords()
                 saved[SAID] = ArrayList(asked.said)
             }
         }

@@ -293,7 +293,7 @@ internal fun GigMyOfferPanel(
                     )
                 }
                 BidActionButton(
-                    label = if (reserved || mine.byLine != null) "Withdraw offer" else "Take it back",
+                    label = "Withdraw offer",
                     prominent = false,
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth().testTag("gigDetail.yourOffer.takeBack"),

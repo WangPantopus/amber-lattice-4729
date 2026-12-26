@@ -157,6 +157,8 @@ fun ResultCard(
     who: (@Composable () -> Unit)? = null,
     /** What the seller is left with, right under the price. */
     leaves: String? = null,
+    /** "Fees included", under the price as well. */
+    fees: String? = null,
     /** What else has to be read before the button. */
     lines: List<String> = emptyList(),
     action: DealAction? = null,
@@ -185,6 +187,7 @@ fun ResultCard(
             DealBadge(badge, Modifier.align(Alignment.CenterVertically))
         }
         Leaves(leaves)
+        fees?.let { Text(it, fontSize = 15.sp, lineHeight = 21.sp, color = PantopusColors.appTextSecondary) }
         BelowAsking(card.difference)
         card.whenLine?.takeIf { it.isNotBlank() }?.let {
             Text(it, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)

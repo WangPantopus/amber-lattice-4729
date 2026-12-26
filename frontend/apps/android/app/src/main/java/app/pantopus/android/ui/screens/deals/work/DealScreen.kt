@@ -294,12 +294,12 @@ private fun SaidYes(
     onOpen: (String) -> Unit,
 ) {
     // The poster still picks; what they picked was accepted.
-    val (accepted, waiting) = yeses.partition { it.badge?.key in ACCEPTED }
+    val (accepted, waiting) = yeses.partition { it.state == BOOKED }
     Yeses("Offers I’ve accepted for you", accepted, onOpen)
     Yeses("I said yes. The poster picks.", waiting, onOpen)
 }
 
-private val ACCEPTED = setOf("booked", "paid", "completed")
+private const val BOOKED = "booked"
 
 @Composable
 private fun Yeses(

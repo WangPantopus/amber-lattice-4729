@@ -39,6 +39,7 @@ import app.pantopus.android.ui.screens.deals.SumLine
 import app.pantopus.android.ui.screens.deals.ThingPhoto
 import app.pantopus.android.ui.screens.deals.WhatYouAllow
 import app.pantopus.android.ui.screens.deals.WhatYouGet
+import app.pantopus.android.ui.screens.deals.from
 import app.pantopus.android.ui.screens.deals.learning.SuggestionHere
 import app.pantopus.android.ui.screens.deals.learning.UsedHere
 import app.pantopus.android.ui.screens.deals.learning.answeredWords
@@ -57,6 +58,8 @@ data class SellForm(
     val reading: ReadingOf<ItemPreviewResponse> = ReadingOf(),
     /** They tried to go on: now also what is missing is said. */
     val tries: Int = 0,
+    /** The fields that still have what they said in the chat. */
+    val said: List<String> = emptyList(),
 ) {
     val tried: Boolean get() = tries > 0
     val read: ItemPreviewResponse? get() = reading.read
@@ -93,6 +96,8 @@ data class SellForm(
 
     companion object {
         const val AIM = "target_cents"
+        const val MIN = "min_net_cents"
+        const val BY = "by"
         const val AUTO = "auto"
         const val LAST = "last_cents"
         const val UNTIL = "until"
@@ -230,7 +235,15 @@ private fun SellRules(
                 }
                 if (asksFirst) add { SellFirst(form, onChange) }
                 add {
-                    DayAndHourRow("Collect by", draft.by, form.zone, "No day", "sell.by", form.problem("by")) {
+                    DayAndHourRow(
+                        "Collect by",
+                        draft.by,
+                        form.zone,
+                        "No day",
+                        "sell.by",
+                        form.problem(SellForm.BY),
+                        from = form.said.from(SellForm.BY),
+                    ) {
                         onChange(draft.copy(by = it))
                     }
                 }
@@ -268,9 +281,13 @@ private fun LeastRow(
     onChange: (SellDraft) -> Unit,
 ) = Column {
     val draft = form.draft
-    DollarsRow("Minimum after fees", draft.min, draft.minProblem ?: form.problem("min_net_cents"), "sell.min") {
-        onChange(draft.copy(min = it))
-    }
+    DollarsRow(
+        "Minimum after fees",
+        draft.min,
+        draft.minProblem ?: form.problem(SellForm.MIN),
+        "sell.min",
+        from = form.said.from(SellForm.MIN),
+    ) { onChange(draft.copy(min = it)) }
     SumUnder(form, "least", draft.min, "sell.gross")
 }
 

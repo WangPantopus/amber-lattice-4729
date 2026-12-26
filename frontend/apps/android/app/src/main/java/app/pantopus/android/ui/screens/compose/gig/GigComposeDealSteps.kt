@@ -13,6 +13,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.SuggestionActionDto
 import app.pantopus.android.ui.components.CareTextAction
@@ -432,6 +434,7 @@ internal fun PostedInstructionsNote(
     state: GigComposeUiState,
     vm: GigComposeViewModel,
 ) {
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.checkPostedInstructions() }
     when (state.instructions) {
         PostedInstructions.None -> Unit
         PostedInstructions.Saving -> DealCard("Saving your instructions…", null, Modifier.testTag("gigCompose.instructions.saving"))

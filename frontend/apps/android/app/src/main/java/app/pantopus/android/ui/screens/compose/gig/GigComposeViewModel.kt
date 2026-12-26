@@ -9,6 +9,7 @@ import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
 import app.pantopus.android.data.api.models.deals.DealLevelDto
+import app.pantopus.android.data.api.models.deals.DealPageResponse
 import app.pantopus.android.data.api.models.deals.DealPlaceDto
 import app.pantopus.android.data.api.models.deals.DealPreviewResponse
 import app.pantopus.android.data.api.models.deals.DealSubjectDto
@@ -555,9 +556,27 @@ open class GigComposeViewModel
             val terms = state.form.handleIt ?: return
             AskedInChat.give(
                 AskedInChat.handleIt(gigId),
-                AskedInChat.Work(state.toDto(terms), listOfNotNull(terms.until?.let { HandleItTerms.UNTIL })),
+                AskedInChat.Work(state.toDto(terms), state.said, keepsUntil = terms.until != null),
             )
             DeepLinkRouter.handleOver("pantopus://deals/new?role=poster&about=$gigId")
+        }
+
+        /** Back from that sheet: whether they were turned on there, and which. */
+        fun checkPostedInstructions() {
+            val state = _state.value
+            val gigId = state.createdGigId ?: return
+            val repo = deals?.takeIf { state.instructions == PostedInstructions.Changed } ?: return
+            viewModelScope.launch {
+                val opening = (repo.preview(DealRole.Poster, DealTermsDto(), gigId, asksAge = false) as? NetworkResult.Success)?.data
+                val ruleId = opening?.ruleId ?: return@launch
+                val page = (repo.page(ruleId) as? NetworkResult.Success)?.data?.takeIf { it.state == DealPageResponse.ON } ?: return@launch
+                if (_state.value.createdGigId != gigId) return@launch
+                // An undo of the post takes them along.
+                postedDeal = ruleId
+                _state.update {
+                    it.copy(form = it.form.copy(handleIt = HandleItTerms.from(page.terms)), instructions = PostedInstructions.Saved)
+                }
+            }
         }
 
         private fun String?.local() = this?.let { runCatching { Instant.parse(it).atZone(ZoneId.systemDefault()) }.getOrNull() }

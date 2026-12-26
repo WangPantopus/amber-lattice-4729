@@ -94,7 +94,7 @@ class DealStartViewModel
                             if (role == ItemGoalDto.BUYER) {
                                 AskedInChat.give(AskedInChat.FIND_ITEM, AskedInChat.Item(answer.data.terms, answer.data.said))
                             } else if (about != null) {
-                                SellHandOver.give(about, SellDraft.from(answer.data.terms, saved = false))
+                                SellHandOver.give(about, SellDraft.from(answer.data.terms, saved = false), answer.data.said)
                             }
                             onOpen(addressOf(role, about))
                             null
