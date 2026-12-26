@@ -128,7 +128,9 @@ class ItemsRepository
         suspend fun previewFind(
             terms: RawJson,
             rule: ItemRule?,
-        ): NetworkResult<ItemPreviewResponse> = preview(ItemGoalDto.BUYER, null, terms, rule)
+            /** What a card of the assistant's filled in from their words, by name. */
+            said: List<String>? = null,
+        ): NetworkResult<ItemPreviewResponse> = preview(ItemGoalDto.BUYER, null, terms, rule, said)
 
         /** A seller's instructions for an item that is posted. */
         suspend fun previewSell(
@@ -149,6 +151,7 @@ class ItemsRepository
             subject: JSONObject?,
             terms: RawJson,
             rule: ItemRule?,
+            said: List<String>? = null,
         ): NetworkResult<ItemPreviewResponse> =
             safeApiCall {
                 api.previewGoal(
@@ -159,6 +162,7 @@ class ItemsRepository
                         ruleId = rule?.id,
                         revision = rule?.revision,
                         deviceTimeZone = ZoneId.systemDefault().id,
+                        said = said?.ifEmpty { null },
                     ),
                 )
             }

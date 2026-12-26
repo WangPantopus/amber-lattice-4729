@@ -180,7 +180,11 @@ class AIActionRunner
             ) : Outcome
 
             /** The server's message, or why the request couldn't reach it. */
-            data class Failed(val message: String) : Outcome
+            data class Failed(
+                val message: String,
+                /** What the card was about isn't there any more, or isn't as it was: trying the same again changes nothing. */
+                val isOver: Boolean = false,
+            ) : Outcome
 
             /** Off the allowlist: nothing was sent. */
             data object NotAllowed : Outcome
@@ -268,7 +272,7 @@ class AIActionRunner
                     ?: json?.optJSONObject("error")?.text("message")
                     ?: errorText
                     ?: "That didn't work. Try again."
-            return Outcome.Failed(message)
+            return Outcome.Failed(message, isOver = code == HTTP_NOT_FOUND || code == HTTP_GONE || json?.text("code") in OVER)
         }
 
         private fun JSONObject.text(name: String): String? = (opt(name) as? String)?.trim()?.ifEmpty { null }
@@ -276,6 +280,9 @@ class AIActionRunner
         private companion object {
             val JSON = "application/json".toMediaType()
             const val SESSION_SCOPE_CHANGED = "SESSION_SCOPE_CHANGED"
+            val OVER = setOf("CARD_EXPIRED", "TERMS_CHANGED", "DEAL_CHANGED")
+            const val HTTP_NOT_FOUND = 404
+            const val HTTP_GONE = 410
             const val REPEAT_NOT_SET = "The repeat wasn't set."
         }
     }

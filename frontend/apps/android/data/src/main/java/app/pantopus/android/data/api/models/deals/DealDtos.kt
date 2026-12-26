@@ -136,6 +136,8 @@ data class DealPreviewBody(
     @Json(name = "device_time_zone") val deviceTimeZone: String? = null,
     @Json(name = "rule_id") val ruleId: String? = null,
     val revision: Int? = null,
+    /** The names of the terms that a card of the assistant's filled in from what they said. */
+    val said: List<String>? = null,
 ) {
     override fun toString(): String = "DealPreview($role)"
 }
