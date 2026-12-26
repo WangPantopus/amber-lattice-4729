@@ -1767,14 +1767,15 @@ async function heldByOffer(listing) {
   if (error) logger.warn('marketplace.status.held_read_error', { error: error.message, listingId: listing.id });
   return Boolean(data?.length);
 }
-/** takeListingBack, answered as the update beside it is: { data: listing or null when it changed meanwhile, error }. */
+/**
+ * takeListingBack, answered as the update beside it is: { data: listing or null when it changed meanwhile, error }. An `error` with a `status` is a
+ * refusal for the seller (a buyer's card is being charged for it): that is said, and nothing else happens.
+ */
 async function takeBack(existing, status) {
   try {
     const done = await listingOfferService.takeListingBack({ listingId: existing.id, sellerId: existing.user_id, from: existing.status, to: status });
     return { data: done?.listing || null, error: null };
   } catch (error) {
-    // A buyer's card is being charged for it: that is said, and nothing else happens.
-    if (error.status) throw error;
     return { data: null, error };
   }
 }
@@ -1862,6 +1863,10 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
       .select('id, status, sold_at, archived_at')
       .maybeSingle();
 
+    if (error?.status) {
+      if (reclaimsSlot) await releaseListingSlot(existing, 'status_refused');
+      throw error;
+    }
     if (!error && !listing) {
       if (reclaimsSlot) await releaseListingSlot(existing, 'status_changed_meanwhile');
       return res.status(409).json({ error: 'This listing changed a moment ago. Reload it and try again.', code: 'LISTING_CHANGED' });
@@ -1907,6 +1912,10 @@ router.delete('/:id', verifyToken, async (req, res) => {
     // what its buyer had begun to pay: it is put away in that step, so that nothing new begins meanwhile.
     await listingOfferService.keepSales(id);
     const closed = existing.status === 'sold' || await listingOfferService.takeListingBack({ listingId: id, sellerId: userId, from: existing.status, to: 'gone' });
+    // It is put away now, whatever comes of the delete below: an active one gives its Home's inventory slot back here, as a second try finds it archived.
+    if (closed && existing.status === 'active' && isAddressAttachedListing(existing)) {
+      await releaseListingSlot(existing, 'delete');
+    }
     const { data: deleted, error } = closed ? await supabaseAdmin.from('Listing').delete().eq('id', id).eq('status', existing.status === 'sold' ? 'sold' : 'archived').select('id') : { data: [], error: null };
     if (error) {
       logger.error('Error deleting listing', { error: error.message, listingId: id });
@@ -1914,10 +1923,6 @@ router.delete('/:id', verifyToken, async (req, res) => {
     }
     if (!deleted?.length) {
       return res.status(409).json({ error: 'This listing changed a moment ago. Reload it and try again.', code: 'LISTING_CHANGED' });
-    }
-    // A deleted active listing gives its Home's inventory slot back.
-    if (existing.status === 'active' && isAddressAttachedListing(existing)) {
-      await releaseListingSlot(existing, 'delete');
     }
 
     res.json({ message: 'Listing deleted successfully' });

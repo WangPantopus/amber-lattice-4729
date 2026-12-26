@@ -6,6 +6,9 @@
 
 ## Changes
 
+- **December 25, 2026, too small for a card.** A sale whose fee would leave its seller nothing ($2.63 or less when a person sells) isn't paid by card. `checkout.state` is `not_payable`, `reservation.pay` is `null`, and `reservation.line` says it to each side: "It’s too small to pay by card. Agree with the seller on cash or another way." `POST /api/payments/intent` answers `409 TOO_SMALL_FOR_CARD`. The buyer isn't told why. Nothing new to draw.
+- **December 25, 2026, after a hold has ended** (`now.state` is `hold_ended`) the buyer has `reservation.pay`, to hold it on their card again, and `reservation.cancel`, "Release reservation". Draw both, as before the first hold. The seller has what they have without a card held: "Mark it done" and "Withdraw acceptance".
+- **December 25, 2026, with the Marketplace off** no accepted offer is given an end, asked about or ended. A card that was held before it went off is still let go in time.
 - **December 25, 2026, from a second look at the website:**
   - `reservation.state` has a third value, `checking`: the bank hasn't answered yet, or nobody can say. `pay`, `cancel` and `what_happens` are `null` then, and the lines say neither "held" nor "not paid". `held` means that the card is held, and nothing else.
   - A seller reads "Not paid yet. Their card is held, … Don’t hand it over until this page says Paid." in `view.payment.line` and in `reservation.line`.

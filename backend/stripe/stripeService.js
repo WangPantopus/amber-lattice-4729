@@ -820,6 +820,13 @@ class StripeService {
     return { fee_cents: fee, you_receive_cents: amountCents - fee };
   }
 
+  /** Whether a thing sold at this price can be paid by card: not when the fee would take all of it and leave its seller nothing. Throws when nobody can say. */
+  async cardPays(sellerId, amountCents) {
+    const left = (rate) => this.itemFee(amountCents, rate).you_receive_cents > 0;
+    // Nobody pays more than a person does: whose thing it is matters only for the smallest amounts.
+    return left(PERSON_ITEM_RATE) || left(await this.itemRate(sellerId));
+  }
+
   /**
    * What the card company is expected to charge for a card payment of this amount: 2.9% rounded to the cent, plus 30
    * cents. The fee it really took is read from the charge once captured (cardFeeOfCharge); this is shown before then.

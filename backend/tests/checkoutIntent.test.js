@@ -19,6 +19,7 @@ jest.mock('../stripe/stripeService', () => ({
   getOrCreateCustomer: jest.fn(),
   createEphemeralKey: jest.fn(),
   itemRate: jest.fn().mockResolvedValue({ pct: 5, fixed_cents: 250 }),
+  itemFee: jest.requireActual('../stripe/stripeService').itemFee,
 }));
 const stripeService = require('../stripe/stripeService');
 

@@ -117,8 +117,10 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
   // With a card held it changes hands on a page of its own; without one it is kept for them, and can be let go for free.
   const kept = accepted && !outdated ? offer.reservation ?? null : null;
   const handover = kept?.now ?? null;
+  /** The bank's time for the hold ran out, and it is still kept for them: held again from here (contract 09, section 5.1). */
+  const holdEnded = handover?.state === 'hold_ended' ? handover : null;
   /** The one step that is missing (drawing 83A). */
-  const pay = handover ? null : kept?.pay ?? null;
+  const pay = handover && !holdEnded ? null : kept?.pay ?? null;
   const [holding, setHolding] = useState(false);
   const letGo = async () => {
     if (!(await askFirst({ title: 'Release this reservation?', description: 'It’s on sale again, and the seller is told. Nothing was charged.', confirmLabel: kept?.cancel?.label ?? 'Release reservation', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
@@ -147,6 +149,7 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
           {countered ? <InfoCard title={`The seller asks for ${counter}, all in.`} line={[offer.counter_message ? `“${offer.counter_message}”` : null, view?.terms?.delivery_cents ? `The delivery in it stays ${dollarsOf(view.terms.delivery_cents)}.` : null].filter(Boolean).join(' ') || undefined} testId="myOffer.counter" /> : null}
           {pay ? (
             <div className="space-y-2.5" data-testid="myOffer.payStep">
+              {holdEnded ? <InfoCard tone="warn" title={holdEnded.title} line={holdEnded.line} testId="myOffer.holdEnded" /> : null}
               <p className="px-1 text-[16px] leading-6 text-app-text">{offer.badge ? null : <><strong className="font-bold">{pay.title}</strong><br /></>}{pay.line}</p>
               {kept?.before_hold ? <Note testId="myOffer.beforeHold">{kept.before_hold}</Note> : null}
               {offer.checkout?.can_continue === false ? <InfoCard tone="plain" title={PAID[offer.checkout.state] ?? 'We can’t open the card form right now. Try again in a moment.'} status testId="myOffer.pay" />
