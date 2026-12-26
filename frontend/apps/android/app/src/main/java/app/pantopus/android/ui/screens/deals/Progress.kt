@@ -16,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -29,6 +30,7 @@ import app.pantopus.android.ui.theme.PantopusColors
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -39,16 +41,23 @@ import java.util.Locale
 
 private val HOUR = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 private val DAY = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
+private val WEEKDAY = DateTimeFormatter.ofPattern("EEE", Locale.US)
+private val DATE = DateTimeFormatter.ofPattern("MMM d", Locale.US)
+private const val A_WEEK = 7
+
+private fun phoneTime(at: String?): ZonedDateTime? =
+    at?.let { runCatching { Instant.parse(it) }.getOrNull() }?.atZone(ZoneId.systemDefault())
 
 /** Null when it isn't from today, by the phone's own clock. */
-private fun hourToday(at: String?): String? {
-    val then = at?.let { runCatching { Instant.parse(it) }.getOrNull() }?.atZone(ZoneId.systemDefault())
-    return then?.takeIf { it.toLocalDate() == LocalDate.now() }?.format(HOUR)
-}
+private fun hourToday(at: String?): String? = phoneTime(at)?.takeIf { it.toLocalDate() == LocalDate.now() }?.format(HOUR)
 
-private fun asOf(at: String?): String? {
-    val then = at?.let { runCatching { Instant.parse(it) }.getOrNull() }?.atZone(ZoneId.systemDefault())
-    return then?.let { "As of ${hourToday(at) ?: it.format(DAY)}" }
+private fun asOf(at: String?): String? = phoneTime(at)?.let { "As of ${hourToday(at) ?: it.format(DAY)}" }
+
+/** "2:10 PM", "Wed" or "Dec 10": beside the line there is only room for one word. The server's own day is said aloud. */
+private fun AICareRunDto.shortTime(): String {
+    val then = phoneTime(at)
+    val isNear = then != null && then.toLocalDate() > LocalDate.now().minusDays(A_WEEK.toLong())
+    return hourToday(at) ?: then?.format(if (isNear) WEEKDAY else DATE) ?: day
 }
 
 /** "12 listings checked · 3 matches · Negotiating with 2 sellers", with when it was looked at last. */
@@ -84,7 +93,7 @@ fun DealTrail(
             modifier,
             (if (all) runs else runs.take(SHOWN)).map {
                     run ->
-                { TrailRow(hourToday(run.at) ?: run.day, run.line.orEmpty()) }
+                { TrailRow(run.shortTime(), hourToday(run.at) ?: run.day, run.line.orEmpty()) }
             },
         )
         if (!all && runs.size > SHOWN) CareTextAction("Show earlier", { all = true }, Modifier.testTag("deal.trail.more"))
@@ -96,14 +105,16 @@ private const val SHOWN = 5
 @Composable
 private fun TrailRow(
     time: String,
+    /** The same time in full, for a screen reader. */
+    said: String,
     line: String,
 ) {
     val place = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp).semantics(mergeDescendants = true) {}
-    val said: @Composable (Modifier) -> Unit = { Text(line, it, fontSize = 15.sp, lineHeight = 21.sp, color = PantopusColors.appText) }
+    val words: @Composable (Modifier) -> Unit = { Text(line, it, fontSize = 15.sp, lineHeight = 21.sp, color = PantopusColors.appText) }
     val at: @Composable (Modifier) -> Unit = {
         Text(
             time,
-            it,
+            it.semantics { contentDescription = said.ifEmpty { time } },
             fontSize = 14.sp,
             lineHeight = 21.sp,
             fontWeight = FontWeight.SemiBold,
@@ -113,12 +124,12 @@ private fun TrailRow(
     if (largestText) {
         Column(modifier = place, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             at(Modifier)
-            said(Modifier)
+            words(Modifier)
         }
     } else {
         Row(modifier = place, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             at(Modifier.width(74.dp))
-            said(Modifier.weight(1f))
+            words(Modifier.weight(1f))
         }
     }
 }
