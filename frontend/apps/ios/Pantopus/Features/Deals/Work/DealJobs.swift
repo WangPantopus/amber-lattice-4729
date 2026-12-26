@@ -8,6 +8,54 @@
 
 import SwiftUI
 
+/// "Offers I've accepted for you" (`docs/product/deal-agent/15-promise-screens.html`, 53): each an ordinary bid that waits for its poster.
+struct DealYeses: View {
+    let yeses: [DealPageResponse.Yes]
+    let onOpen: (String) -> Void
+
+    var body: some View {
+        DealHeading(text: "Offers I\u{2019}ve accepted for you")
+        ForEach(yeses) { yes in
+            Button { onOpen(yes.gigId) } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+                        Text(yes.title)
+                            .scaledFont(16, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Icon(.chevronRight, size: 16, strokeWidth: 2.25, color: Theme.Color.appTextMuted).accessibilityHidden(true)
+                    }
+                    Text(yes.line)
+                        .scaledFont(14)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                    DealBadgeLabel(badge: yes.badge).padding(.vertical, 2)
+                    Text(yes.stateLine)
+                        .scaledFont(14, weight: .semibold)
+                        .foregroundStyle(ink(yes))
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .dealBox()
+                .contentShape(Rectangle())
+                .pointerCardHover(cornerRadius: Radii.xl)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("deal.yes.\(yes.bidId)")
+        }
+    }
+
+    /// Green only for what is booked.
+    private func ink(_ yes: DealPageResponse.Yes) -> Color {
+        switch yes.state {
+        case "booked": Theme.Color.success
+        case "asked": Theme.Color.warning
+        default: Theme.Color.primaryInk
+        }
+    }
+}
+
 struct DealJobs: View {
     let page: DealPageResponse
     let onOpen: (String) -> Void
@@ -15,14 +63,20 @@ struct DealJobs: View {
     var body: some View {
         let fits = page.matches.filter { !$0.asksFirst }
         let asks = page.matches.filter(\.asksFirst)
-        if let title = page.matchesLine { DealHeading(text: title).accessibilityIdentifier("deal.matches") }
+        // A plan says in its own line what fits, beside what is booked.
+        let isPlan = page.schedule != nil
+        if isPlan, !page.matches.isEmpty {
+            DealHeading(text: "Everything that fits").accessibilityIdentifier("deal.matches")
+        } else if !isPlan, let title = page.matchesLine {
+            DealHeading(text: title).accessibilityIdentifier("deal.matches")
+        }
         ForEach(fits) { match in card(match) }
-        if let nothing = page.none {
+        if let nothing = page.none, !isPlan {
             DealHeading(text: nothing.title)
             if let line = nothing.line {
                 DealCard(
                     title: line,
-                    line: "You get at most one notification a day, and only when something new fits.",
+                    line: "You hear of new jobs at most once a day, and only when something new fits.",
                     tone: .info,
                     identifier: "deal.nothing"
                 )

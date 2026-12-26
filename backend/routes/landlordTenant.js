@@ -27,6 +27,7 @@ const landlordAuthorityService = require('../services/addressValidation/landlord
 const { assertCallerOwnsLease, resolveVerifiedAuthorityForActor, PROPERTY_AUTHORITY_ROLES } = require('../utils/authorityResolution');
 const { getRequestSessionScope, requireExpectedSessionScope } = require('../utils/requestSessionScope');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
+const { onlyHousehold } = require('../utils/homeMailAccess');
 
 // ============================================================
 // VALIDATION SCHEMAS
@@ -234,7 +235,7 @@ router.get(
       // Direct user authorities
       const { data: userAuths, error: userAuthsError } = await supabaseAdmin
         .from('HomeAuthority')
-        .select('*, home:home_id(id, name, address_id, home_type)')
+        .select('*, home:home_id(id, name, address, address2, city, state, address_id, home_type)')
         .eq('subject_type', 'user')
         .eq('subject_id', userId)
         .neq('status', 'revoked');
@@ -254,7 +255,7 @@ router.get(
         const bizIds = memberships.map((m) => m.business_user_id);
         const { data, error: businessAuthsError } = await supabaseAdmin
           .from('HomeAuthority')
-          .select('*, home:home_id(id, name, address_id, home_type)')
+          .select('*, home:home_id(id, name, address, address2, city, state, address_id, home_type)')
           .eq('subject_type', 'business')
           .in('subject_id', bizIds)
           .neq('status', 'revoked');
@@ -262,7 +263,8 @@ router.get(
         businessAuths = data || [];
       }
 
-      // A home's own name is shown once the authority is verified; a request still waiting lists the home without it.
+      // A home's own name is shown once the authority is verified; a request still waiting
+      // lists the home by the address the person gave.
       const properties = [...(userAuths || []), ...businessAuths]
         .map((row) => (row.status === 'verified' || !row.home ? row : { ...row, home: { ...row.home, name: null } }));
 
@@ -350,11 +352,10 @@ router.get(
       );
 
       // Match the lease summary's scope, without exposing unmanaged units.
-      const { data: occupants, error: occupantsErr } = await supabaseAdmin
+      const { data: occupants, error: occupantsErr } = await onlyHousehold(supabaseAdmin
         .from('HomeOccupancy')
         .select('id, user_id, role, role_base, verification_status, is_active, start_at')
-        .in('home_id', [homeId, ...managedUnitIds])
-        .eq('is_active', true);
+        .in('home_id', [homeId, ...managedUnitIds]));
       if (occupantsErr) throw occupantsErr;
 
       res.json({
@@ -809,12 +810,11 @@ router.post(
       const { dispute_type, description, target_type, target_id } = req.body;
 
       // Verify user has some relationship to the home (occupancy, authority, or ownership)
-      const { data: occupancy } = await supabaseAdmin
+      const { data: occupancy } = await onlyHousehold(supabaseAdmin
         .from('HomeOccupancy')
         .select('id')
         .eq('home_id', homeId)
-        .eq('user_id', userId)
-        .eq('is_active', true)
+        .eq('user_id', userId))
         .maybeSingle();
 
       const { data: authority } = await supabaseAdmin

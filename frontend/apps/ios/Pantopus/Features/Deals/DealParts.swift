@@ -191,6 +191,8 @@ struct DealCard: View {
 
     let title: String
     var line: String?
+    /// Where it leads, said as a button: "See the sale".
+    var leads: String?
     var tone = Tone.plain
     /// Where it stands, under the title.
     var badge: DealBadge?
@@ -235,12 +237,13 @@ struct DealCard: View {
                 Text(title)
                     .scaledFont(16, weight: .semibold)
                     .foregroundStyle(ink)
-                DealBadgeLabel(badge: badge).padding(.vertical, 2)
+                DealBadgeLabel(badge: badge, on: tone).padding(.vertical, 2)
                 if let line, !line.isEmpty {
                     Text(line)
                         .scaledFont(14)
                         .foregroundStyle(tone == .plain ? Theme.Color.appTextSecondary : Theme.Color.appTextStrong)
                 }
+                if let leads { Text(leads).scaledFont(15, weight: .semibold).foregroundStyle(Theme.Color.primaryInk).padding(.top, 2) }
             }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)

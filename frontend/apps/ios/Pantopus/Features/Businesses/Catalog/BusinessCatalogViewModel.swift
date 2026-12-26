@@ -33,6 +33,8 @@ public final class BusinessCatalogViewModel {
     /// The trades' starter lists (Wave D): the server imports catalogs and takes orders, so the import card and the
     /// ordering switches show. Nil from a server that does neither, and the screen is as it was.
     private(set) var importTemplates: CatalogTemplatesResponse?
+    /// People can order from the business now; false for someone who may not see its settings.
+    private(set) var takesOrders = false
     /// Items whose stock is being changed.
     private(set) var changingStock: Set<String> = []
     /// One client key per intended create, reused while the same item or
@@ -68,7 +70,11 @@ public final class BusinessCatalogViewModel {
             CatalogImportEndpoints.templates(businessId: businessId), api: client
         )
         async let locations: BusinessLocationsResponse? = try? client.request(BusinessesEndpoints.locations(businessId: businessId))
+        async let commerce: CommerceSettingsResponse? = try? StorefrontAPI.send(
+            StorefrontEndpoints.settings(businessId: businessId), api: client
+        )
         await fetch()
+        takesOrders = await commerce?.settings.orderingEnabled == true
         importTemplates = await templates ?? importTemplates
         if let read = await locations?.locations.filter({ $0.locationType != "mailing_only" }) {
             places = (read.filter { $0.isPrimary == true } + read.filter { $0.isPrimary != true }).map(Storefront.Place.init)

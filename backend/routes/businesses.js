@@ -115,6 +115,7 @@ const { businessCardExtras } = require('../services/businessMap/live');
 const { schedulingOn } = require('../services/scheduling/schedulingShared');
 const businessInsights = require('../services/businessInsights');
 const { clientIpKey } = require('../utils/clientIpKey');
+const { readerKeyOf } = require('../utils/readerKey');
 const { publicServiceArea } = require('../utils/publicServiceArea');
 const insightSources = require('../services/businessInsights/sources');
 
@@ -1495,8 +1496,8 @@ router.get('/:businessId', verifyToken, async (req, res) => {
 
     // A business made with its owner's own email shows that email, not its internal account address.
     if (isInternalBusinessEmail(bizUser.email)) bizUser.email = businessContactEmail(bizUser.email, profile?.public_email);
-    // What stands for a proven phone number on the server never leaves it.
-    delete bizUser.phone_e164_hash;
+    // What stands for a proven phone number, the payment company's number for the account and how it is secured never leave the server.
+    for (const field of ['phone_e164_hash', 'stripe_customer_id', 'security_prefs', 'sessions_valid_after', 'date_of_birth']) delete bizUser[field];
 
     // A check that fails answers false: the number stays out then too.
     const mayChangeSettings = access.isOwner || await hasPermission(businessId, userId, 'catalog.manage');
@@ -2366,6 +2367,11 @@ router.patch('/:businessId/locations/:locationId', verifyToken, validate(updateL
 
     if (location?.location) {
       location.location = parsePostGISPoint(location.location);
+    }
+
+    // Customers with a booking there hear the new address; the answer doesn't wait for it.
+    if (['address', 'address2', 'city', 'state', 'zipcode'].some((field) => field in body)) {
+      void require('../services/scheduling/bookingPlace').tellOfNewAddress(businessId, existingLoc, location);
     }
 
     // Which fields changed, never what they say.
@@ -4198,11 +4204,11 @@ router.post('/:businessId/pages/:pageId/revisions/:rev/restore', verifyToken, as
 
 /**
  * One page view from an app's open (never who viewed: F-INV-2), unless the reader is on the business's team or opened
- * the same page from the same place a few seconds ago (counted once; `readerKey` is held in memory only).
+ * the same page from the same place a little while ago (one visit; `readerKey` is held in memory only).
  */
 async function logPublicView(businessId, viewerId, source, readerKey) {
   try {
-    if (require('../services/businessInsights/funnel').seenRecently(`view|${readerKey}|${businessId}|${source}`)) return;
+    if (require('../services/businessInsights/funnel').sameVisit(readerKey, businessId, source)) return;
     if (viewerId && await require('../services/businessMoney/shared').isBusinessInsider(businessId, viewerId)) return;
     const { error } = await supabaseAdmin.from('BusinessProfileView').insert({ business_user_id: businessId, viewer_user_id: null, source });
     if (error) throw error;
@@ -4253,8 +4259,7 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
     // An app opening the page says where from (?source=, allowlisted): that open is a page view (Wave F). Without a
     // source nothing is counted, as before; the business's own team never is.
     if (insightSources.VIEW_SOURCES.includes(String(req.query.source || ''))) {
-      void logPublicView(bizUser.id, req.user?.id || null, req.query.source,
-        req.user?.id ? `u:${req.user.id}` : `a:${clientIpKey(req)}:${req.get('user-agent') || ''}`);
+      void logPublicView(bizUser.id, req.user?.id || null, req.query.source, readerKeyOf(req));
     }
 
     // Get active locations, as anyone outside the business may see them
@@ -4798,8 +4803,7 @@ router.post('/:businessId/views', optionalAuth, profileViewLimiter, async (req, 
     if (!(await funnel.isCountableBusiness(businessId).catch(() => false))) {
       return res.json({ logged: false });
     }
-    const readerKey = userId || clientIpKey(req);
-    if (funnel.seenRecently(`view|${readerKey}|${businessId}|${source}`)) {
+    if (funnel.sameVisit(readerKeyOf(req), businessId, source)) {
       return res.json({ logged: false });
     }
 
@@ -5149,7 +5153,7 @@ router.post('/:businessId/public-events', optionalAuth, publicEventLimiter, vali
   try {
     if (!(await businessInsights.v2On(businessId))) return;
     // Who tapped, only to tell a repeated tap apart, and only in this process's memory.
-    const viewerKey = req.user?.id ? `u:${req.user.id}` : `a:${clientIpKey(req)}:${req.get('user-agent') || ''}`;
+    const viewerKey = readerKeyOf(req);
     await require('../services/businessInsights/funnel').recordPublicEvent({
       businessId, event: req.body.event, source: req.body.source, viewerId: req.user?.id || null, viewerKey,
     });

@@ -57,6 +57,13 @@ status transitions to `assigned`. At that point `resolveGigPrecision()` returns
 also posted to the gig chat, and the bid-accepted notification includes the
 address.
 
+**Distances:** how far a task is, which tasks a radius holds, which is nearest
+and which saved searches it alerts all use one point: each coordinate rounded to
+two decimals (as Support Trains), the place itself only for `exact_place` with
+`reveal_policy = public`, and no point for `none`. The database works it out in
+`gig_shown_point`, the server in `gigShownPoint` (`utils/locationPrivacy.js`). A
+new query that measures to a task uses one of them, never `exact_location`.
+
 ### Listings (Marketplace)
 
 | Viewer Relationship            | Coordinates Returned                       | `locationUnlocked` |

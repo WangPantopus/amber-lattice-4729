@@ -248,6 +248,7 @@ class SendMoneyViewModel
                     recipientUserId = if (_tab.value == SendTab.Named) _recipient.value?.id else null,
                     lineItems = items,
                     taxCents = taxCents,
+                    payLink = _tab.value != SendTab.Named,
                 )
             val forBusiness = businessId
             _quote.value = _quote.value.copy(loading = true, error = null)

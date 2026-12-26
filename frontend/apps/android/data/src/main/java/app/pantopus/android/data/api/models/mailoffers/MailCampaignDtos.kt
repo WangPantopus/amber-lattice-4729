@@ -158,6 +158,10 @@ data class ReachPantopusDto(
     /** What the audience costs if every home reads the piece. */
     @Json(name = "max_budget_cents") val maxBudgetCents: Int = 0,
     @Json(name = "max_budget_text") val maxBudgetText: String = "",
+    /** The least a campaign to this area can be funded with; null from a server from before the area's own budgets. */
+    @Json(name = "min_budget_cents") val minBudgetCents: Int? = null,
+    /** The budgets to offer for this area, smallest first. */
+    @Json(name = "budget_choices_cents") val budgetChoicesCents: List<Int> = emptyList(),
     @Json(name = "budget_cents") val budgetCents: Int = 0,
     @Json(name = "budget_reads") val budgetReads: Int = 0,
     @Json(name = "savings_pct") val savingsPct: Int = 0,
@@ -268,6 +272,11 @@ data class CampaignBudgetDto(
     @Json(name = "remaining_text") val remainingText: String = "",
     @Json(name = "refundable_cents") val refundableCents: Int = 0,
     @Json(name = "refunded_cents") val refundedCents: Int = 0,
+    @Json(name = "refund_pending_cents") val refundPendingCents: Int = 0,
+    /** Kept from a campaign ended unused within the hour. */
+    @Json(name = "cancellation_fee_cents") val cancellationFeeCents: Int = 0,
+    /** Said in place of the line about the refund when the bank sent it back. */
+    @Json(name = "refund_note") val refundNote: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -294,7 +303,10 @@ data class CampaignSalesDto(
     @Json(name = "attributed_text") val attributedText: String? = null,
     val roas: Double? = null,
     @Json(name = "cost_per_customer_cents") val costPerCustomerCents: Int? = null,
+    /** True for mail with no coupon (a postcard, a note): it has no sales to show. */
     val suppressed: Boolean = false,
+    /** Uses with no amount, money booked and not collected, refunds: ready to show; null when there is nothing to add. */
+    val note: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -315,6 +327,8 @@ data class CampaignMetricsDto(
     val sales: CampaignSalesDto = CampaignSalesDto(),
     val budget: CampaignBudgetDto? = null,
     @Json(name = "paper_comparison") val paperComparison: CampaignPaperDto = CampaignPaperDto(),
+    /** The line under the numbers; null from an older server. */
+    @Json(name = "privacy_note") val privacyNote: String? = null,
 )
 
 // ---- the staff scanner ----

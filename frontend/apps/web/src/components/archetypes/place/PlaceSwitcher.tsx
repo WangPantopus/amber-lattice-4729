@@ -15,9 +15,9 @@
 
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { House, Plus, ShieldCheck, Home as HomeIcon, X } from 'lucide-react';
+import { House, Plus, ShieldCheck, Home as HomeIcon, Star, X } from 'lucide-react';
 import { useDialogFocusTrap } from '@/lib/useDialogFocusTrap';
 import Chip from '../primitives/Chip';
 import { HIT_AREA } from './hitArea';
@@ -44,6 +44,10 @@ export interface PlaceSwitcherProps {
   onPick: (id: string) => void;
   /** Claim or verify another address. */
   onAddPlace: () => void;
+  /** The home Place opens on and Today follows. */
+  defaultId?: string | null;
+  /** Make the shown place the default; rejects when it couldn't be saved. */
+  onMakeDefault?: (id: string) => Promise<void>;
 }
 
 // ── A status marker — Verified (green) or Claimed (amber) ────
@@ -97,7 +101,9 @@ function PlaceRow({
   );
 }
 
-export default function PlaceSwitcher({ open, onClose, homes, activeId, onPick, onAddPlace }: PlaceSwitcherProps) {
+export default function PlaceSwitcher({ open, onClose, homes, activeId, onPick, onAddPlace, defaultId, onMakeDefault }: PlaceSwitcherProps) {
+  const [making, setMaking] = useState<'busy' | 'failed' | null>(null);
+  useEffect(() => { if (!open) setMaking(null); }, [open]);
   // Lock body scroll while open (the shared sheet behavior).
   useEffect(() => {
     if (!open) return;
@@ -158,6 +164,28 @@ export default function PlaceSwitcher({ open, onClose, homes, activeId, onPick, 
           </div>
 
           <div className="h-px bg-app-border-subtle mx-3.5 my-2" />
+
+          {onMakeDefault && activeId && defaultId && activeId !== defaultId && homes.some((h) => h.id === activeId) ? (
+            <button
+              type="button"
+              disabled={making === 'busy'}
+              onClick={() => {
+                setMaking('busy');
+                onMakeDefault(activeId).then(onClose, () => setMaking('failed'));
+              }}
+              className="flex items-center gap-3 w-full text-left p-3.5 rounded-2xl hover:bg-app-hover transition-colors disabled:opacity-60"
+            >
+              <span className="inline-flex items-center justify-center shrink-0 w-10 h-10 rounded-xl bg-app-surface-sunken text-app-text-secondary">
+                <Star size={20} strokeWidth={2} />
+              </span>
+              <div className="flex-1 min-w-0">
+                <div className="text-[15.5px] font-semibold text-app-text -tracking-[0.01em]">Make this your default home</div>
+                <div role={making === 'failed' ? 'alert' : undefined} className="text-[13px] text-app-text-muted font-medium mt-0.5">
+                  {making === 'failed' ? 'Couldn’t save it. Try again.' : 'Place opens on it, and Today follows it'}
+                </div>
+              </div>
+            </button>
+          ) : null}
 
           <button
             type="button"

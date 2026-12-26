@@ -26,7 +26,12 @@ export type HomeAuthority = {
   updated_at: string;
   home?: {
     id: string;
-    name: string;
+    /** Null until the authority is verified: the address names the home meanwhile. */
+    name: string | null;
+    address?: string | null;
+    address2?: string | null;
+    city?: string | null;
+    state?: string | null;
     address_id: string | null;
     home_type: string;
   } | null;

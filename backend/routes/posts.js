@@ -777,7 +777,8 @@ async function serializeCommentsForViewer(comments, post, viewerUserId, prepared
     return serializeCommentForViewer(comment,
       authors ? authors.get(comment.user_id) || { id: '', displayName: 'Fan', href: null } : null,
       viewerUserId, people?.get(String(comment.user_id)));
-  });
+  // Who marked a reply helpful and what a moderator noted are not for its readers.
+  }).map(({ helpful_by: _by, moderation_rule: _rule, moderation_note: _note, ...shown }) => shown);
 }
 
 function serializeLikeForViewer(like) {
@@ -1645,6 +1646,8 @@ router.post('/', verifyToken, passOfHeadsUp, validate(createPostSchema), async (
       if (!original || original.archived_at || !(await canViewPost(original, userId).catch(() => false))) {
         return res.status(404).json({ error: "This post isn't available anymore.", code: 'QUOTED_POST_UNAVAILABLE' });
       }
+      const refused = await penName.gate.repostRefusal(userId, original, quotedPostId);
+      if (refused) return res.status(refused.status).json({ error: refused.message, code: refused.code });
       quotedPost = original;
     }
 
@@ -2553,7 +2556,12 @@ router.get('/saved', verifyToken, async (req, res) => {
     // The viewer's like/save/repost state, as every feed lane returns it (the cards draw it).
     // Enrichment also applies location privacy, once, so pins match the post page.
     const serializedPosts = await enrichFeedPosts(
-      validSaves.map(s => ({ ...s.post, savedAt: s.created_at })),
+      // The fields every list sends, never the stored row; the address only on the viewer's own.
+      validSaves.map(s => ({
+        ...normalizeFeedPostRow(s.post, new Set(), new Set()),
+        ...(s.post.user_id === userId && s.post.location_address ? { location_address: s.post.location_address } : {}),
+        savedAt: s.created_at,
+      })),
       userId
     );
 
@@ -4543,6 +4551,8 @@ router.post('/:id/share', verifyToken, validate(sharePostSchema), async (req, re
     }
 
     if (shareType === 'repost' && typeof req.body.reposted === 'boolean') {
+      const refused = req.body.reposted ? await penName.gate.repostRefusal(userId, post, postId) : null;
+      if (refused) return res.status(refused.status).json({ error: refused.message, code: refused.code });
       // The repost state the client wants: a repeated request changes nothing and notifies no one.
       const { data, error } = await supabaseAdmin.rpc('set_post_repost', {
         p_post_id: postId, p_user_id: userId, p_reposted: req.body.reposted,
@@ -4580,6 +4590,8 @@ router.post('/:id/share', verifyToken, validate(sharePostSchema), async (req, re
           return res.status(500).json({ error: 'Failed to remove repost' });
         }
       } else {
+        const refused = await penName.gate.repostRefusal(userId, post, postId);
+        if (refused) return res.status(refused.status).json({ error: refused.message, code: refused.code });
         const { error: insertErr } = await supabaseAdmin
           .from('PostShare')
           .insert({ post_id: postId, user_id: userId, share_type: 'repost' });

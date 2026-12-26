@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { takeAuthEmail } from '@/lib/auth-email';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
@@ -92,7 +93,9 @@ function LoginContent({ searchParams }: SearchParamsProps) {
   // Arriving from the confirmation link or from a password reset: sign-in starts from that address.
   useEffect(() => {
     const handoff = takeSignInHandoff();
-    if (!handoff) return;
+    // From "This email already has an account" on sign-up.
+    const carried = takeAuthEmail();
+    if (!handoff) { if (carried) setEmail(carried); return; }
     setEmail(handoff.email);
     setInfo(handoff.reason === 'password-updated'
       ? 'Your password was updated. Sign in with your new password.'

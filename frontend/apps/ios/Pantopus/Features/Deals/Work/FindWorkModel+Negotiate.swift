@@ -13,9 +13,18 @@ extension FindWorkModel {
         get { Self.level(of: terms) }
         set {
             terms.level = newValue.rawValue
+            // It counts for this one search, and starts with one.
+            terms.auto = newValue == .handle ? terms.auto ?? HelperTerms.Automatic(mostJobs: 1) : nil
             problems = [:]
+            needsPayouts = false
             (readTerms, cardId) = (nil, nil)
         }
+    }
+
+    /// "Repeat this" and "Handle everything" are never both: such a yes is for one search.
+    func leaveHandling() {
+        levels.removeAll { $0.id == .handle }
+        if level == .handle { level = terms.targetCentsPerHour == nil ? .assist : .negotiate }
     }
 
     static func level(of terms: HelperTerms) -> DealLevel {
@@ -34,8 +43,13 @@ extension FindWorkModel {
 
     func choices(in seen: Seen) {
         // One that is chosen and isn't there now says why, in gray, beside the one there is.
-        levels = DealLevelChoice.from(seen.levels).filter { $0.isOffered || $0.id == level }
+        levels = DealLevelChoice.from(seen.levels, handles: true).filter { choice in
+            (choice.isOffered || choice.id == level) && !(repeating.isOn && choice.id == .handle)
+        }
+        if let most = seen.automatic?.most { mostJobs = max(1, most) }
         coversOptions = seen.coversOptions ?? []
+        uses = seen.uses ?? []
+        suggestion = seen.suggestion
     }
 
     /// What is ticked, of what can be.
@@ -53,8 +67,8 @@ extension FindWorkModel {
     }
 
     /// What is on the screen, to be read back: with other terms Pantopus may do other things.
-    var readBackKey: HelperTerms? {
-        stage == .ready ? chosen : nil
+    var readBackKey: Asked? {
+        stage == .ready ? Asked(terms: chosen, repeats: repeating.terms()) : nil
     }
 
     var isReadBack: Bool {
@@ -68,7 +82,7 @@ extension FindWorkModel {
         if permission != nil { try? await Task.sleep(for: .milliseconds(700)) }
         guard !Task.isCancelled else { return }
         do {
-            let seen = try await preview(key)
+            let seen = try await preview(key.terms)
             // Changed meanwhile: what was read is about other terms, and these are read next.
             guard !Task.isCancelled, key == readBackKey else { return }
             choices(in: seen)
@@ -79,6 +93,7 @@ extension FindWorkModel {
             readTerms = readBackKey
             // What isn't said yet is asked for once they try.
             let typed = ["last_cents_per_hour"] + (target.isEmpty ? [] : ["target_cents_per_hour"])
+            needsPayouts = false
             show(found.filter { $0.field.map(typed.contains) == true })
         } catch {
             guard !Task.isCancelled else { return }
@@ -100,6 +115,18 @@ extension FindWorkModel {
         await read()
         changedElsewhere = words
         stoppedAt = .changed(words, after: stoppedAt)
+    }
+
+    /// It was answered: it isn't shown again before the terms are read.
+    func suggestionGone(_ answered: LearningSuggestion) {
+        if suggestion?.id == answered.id { suggestion = nil }
+        readAnew()
+    }
+
+    /// The terms are as they were, and what is said about them isn't.
+    func readAnew() {
+        readTerms = nil
+        Task { await readBack() }
     }
 
     /// What was read is about other terms, or too old.

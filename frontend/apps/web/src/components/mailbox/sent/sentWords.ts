@@ -43,8 +43,8 @@ export function sentStatusLine(piece: SentPiece): string {
   if (piece.email_send_at) return `Email goes ${emailGoesAt(piece.email_send_at)}`;
   if (piece.by_link) {
     if (piece.status === 'claimed') return `${sentFirst(piece)} opened your link and has your card`;
-    if (piece.status === 'expired') return 'Nobody opened your link in 90 days';
-    return 'Waiting for someone to open your link';
+    if (piece.status === 'expired') return 'Nobody saved it to a mailbox in 90 days';
+    return 'Waiting for someone to save it to a mailbox';
   }
   const day = shortDay(piece.arrives_on ?? piece.arrives_at);
   switch (piece.status) {
@@ -56,11 +56,11 @@ export function sentStatusLine(piece: SentPiece): string {
     case 'delivered':
       return piece.sealed ? 'In their mailbox, sealed until Christmas' : `In their mailbox since ${day}`;
     case 'email_waiting':
-      return piece.kind === 'letter' ? 'Waiting for them to claim it' : 'Waiting for them to open the email';
+      return piece.kind === 'letter' ? 'Waiting for them to claim it' : 'Waiting for them to save it to a mailbox';
     case 'claimed':
       return piece.kind === 'letter' ? 'They claimed your letter' : 'They joined Pantopus and have it';
     case 'expired':
-      return piece.kind === 'letter' ? 'The claim link expired' : 'They didn’t open the email in 90 days';
+      return piece.kind === 'letter' ? 'The claim link expired' : 'They didn’t save it to a mailbox in 90 days';
     case 'not_delivered':
       // Never why, nor when (memories contract section 8).
       return 'Couldn’t be delivered';
@@ -137,8 +137,8 @@ export function trailLabel(step: SentTrailStep, piece: SentPiece): string {
     const linkWords: Partial<Record<SentTrailStep['step'], string>> = {
       sealed: 'Sealed by you',
       emailed: 'Your link was ready',
-      joined: step.done ? `${first} opened your link and has your card` : 'Someone opens your link',
-      returned: 'Nobody opened your link in 90 days',
+      joined: step.done ? `${first} opened your link and has your card` : 'Someone saves it to a mailbox',
+      returned: 'Nobody saved it to a mailbox in 90 days',
     };
     return step.done ? (linkWords[step.step] ?? '') : `${linkWords[step.step] ?? ''} · not yet`;
   }
@@ -161,7 +161,7 @@ export function trailLabel(step: SentTrailStep, piece: SentPiece): string {
       break;
     case 'opens': label = 'Opens on Christmas morning'; break;
     case 'joined': label = piece.kind === 'letter' ? (step.done ? 'They claimed your letter' : 'They claim your letter') : (step.done ? 'They joined Pantopus and have it' : 'They join Pantopus and have it'); break;
-    case 'returned': label = piece.kind === 'letter' ? 'The claim link expired' : 'They didn’t open the email in 90 days'; break;
+    case 'returned': label = piece.kind === 'letter' ? 'The claim link expired' : 'They didn’t save it to a mailbox in 90 days'; break;
     default: label = '';
   }
   return step.done ? label : `${label} · not yet`;

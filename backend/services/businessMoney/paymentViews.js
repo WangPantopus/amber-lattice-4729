@@ -12,7 +12,7 @@
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
-const { businessCardFee, disputeHolds } = require('../businessStatement');
+const { businessCardFee, disputeHolds, markInWallet } = require('../businessStatement');
 const shared = require('./shared');
 const refunds = require('./refunds');
 
@@ -30,7 +30,7 @@ function kindOf(payment) {
 function payoutState(p) {
   if (p.payment_status === 'refunded_full') return 'refunded';
   if (disputeHolds(p)) return 'disputed';
-  if (p.payment_status === 'transferred' || p.transfer_completed_at) return 'paid_out';
+  if ((p.payment_status === 'transferred' || p.transfer_completed_at) && !p.in_wallet) return 'paid_out';
   return 'on_its_way';
 }
 
@@ -42,6 +42,8 @@ function payoutText(p, timeZone = 'UTC') {
     const on = shared.dayText(p.transfer_completed_at, timeZone);
     return on ? `Paid out on ${on}.` : 'Paid out.';
   }
+  // Released, and still in its wallet (businessStatement.markInWallet).
+  if (p.in_wallet) return 'On its way to your payout account.';
   // Held for a job whose visit was unscheduled (quotes.holdPayouts): until a new one is booked.
   if (String(p.payout_after) === 'infinity') return 'Held until a new visit is booked.';
   const times = [p.cooling_off_ends_at, p.payout_after].filter(Boolean).map((t) => Date.parse(t)).filter(Number.isFinite);
@@ -120,7 +122,8 @@ async function detail(payment) {
     const { data: fresh } = await supabaseAdmin.from('Payment').select('*').eq('id', payment.id).maybeSingle();
     if (fresh) payment = fresh;
   }
-  const [names, houses] = await Promise.all([payerNames([payment.payer_id]), crewDayRows([payment])]);
+  const [names, houses] = await Promise.all([payerNames([payment.payer_id]), crewDayRows([payment]),
+    markInWallet(refunds.businessOf(payment), [payment])]);
   const credit = await refunds.packageCreditOf(payment);
   return {
     ...summary(payment, names, houses),
@@ -164,7 +167,7 @@ async function list(businessId, { kind = null, before = null, limit = 30 } = {})
   if (kind) rows = rows.filter((p) => kindOf(p) === kind);
   const more = rows.length > page;
   rows = rows.slice(0, page);
-  const [names, houses] = await Promise.all([payerNames(rows.map((p) => p.payer_id)), crewDayRows(rows)]);
+  const [names, houses] = await Promise.all([payerNames(rows.map((p) => p.payer_id)), crewDayRows(rows), markInWallet(businessId, rows)]);
   return { payments: rows.map((p) => summary(p, names, houses)), next_before: more ? rows[rows.length - 1].captured_at : null };
 }
 

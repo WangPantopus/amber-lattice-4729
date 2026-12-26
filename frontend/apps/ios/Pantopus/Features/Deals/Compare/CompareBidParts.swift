@@ -17,7 +17,7 @@ struct CompareBidsFollower: ViewModifier {
     func body(content: Content) -> some View {
         content
             .task { await model.follow() }
-            .task(id: model.page?.reviewBy) { await model.readWhenDue() }
+            .task(id: model.nextDue) { await model.readWhenDue() }
             .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.read() } } }
     }
 }
@@ -29,13 +29,20 @@ struct LetPantopusCard: View {
     let identifier: String
     let onOpen: () -> Void
 
+    private var level: String {
+        switch DealLevel(rawValue: page.liveDeal?.chosenLevel ?? page.liveDeal?.level ?? "") {
+        case .handle: "Handle everything. \(DealLevelChoice.reserve.line)"
+        case .negotiate: "Negotiate for me."
+        default: "Assist me. \(DealWords.assist(isOffers: isOffers))"
+        }
+    }
+
     var body: some View {
         switch page.liveDeal?.state {
         case "on":
             DealCard(
                 title: "Your instructions",
-                line: page.liveDeal?.level == DealLevel.negotiate.rawValue ? "Negotiate for me."
-                    : "Assist me. \(DealWords.assist(isOffers: isOffers))",
+                line: level,
                 opens: true,
                 identifier: identifier,
                 action: onOpen
@@ -87,6 +94,7 @@ struct CompareBidPicked: View {
                         Text(bid.person.name)
                             .scaledFont(18, weight: .semibold)
                             .foregroundStyle(Theme.Color.appText)
+                        WrittenByPantopus(line: bid.byLine)
                         if let rating = bid.person.ratingLine {
                             Text(rating.dotsStay)
                                 .scaledFont(14)
@@ -178,6 +186,7 @@ struct CompareBidCard: View {
                     Text(bid.person.name)
                         .scaledFont(17, weight: .semibold)
                         .foregroundStyle(Theme.Color.appText)
+                    WrittenByPantopus(line: bid.byLine)
                     if let rating = bid.person.ratingLine {
                         Text(rating).scaledFont(14).foregroundStyle(Theme.Color.appTextSecondary)
                     }
@@ -211,6 +220,7 @@ struct CompareBidCard: View {
                     .scaledFont(15, weight: .semibold)
                     .foregroundStyle(Theme.Color.primaryInkStrong)
             }
+            WrittenByPantopus(line: bid.byLine)
             if let rating = bid.person.ratingShort ?? bid.person.ratingLine {
                 // The bid's own page says that the home is verified.
                 Text(([rating] + (bid.person.badges ?? []).filter { $0 == "Hired before" }).joined(separator: " · "))
@@ -256,7 +266,7 @@ struct CompareBidCard: View {
     /// One sentence for each part. A star is said as a rating.
     private var spoken: String {
         [
-            bid.person.name, bid.person.ratingLine.map(DealWords.spoken(rating:)),
+            bid.person.name, bid.byLine, bid.person.ratingLine.map(DealWords.spoken(rating:)),
             bid.person.badges?.joined(separator: ", "), bid.totalLine, bid.badge?.label,
             isBeside ? bid.scopeShort : bid.scopeLine, bid.counterLine, why,
             isPicked ? "Pantopus would pick this one" : nil, isBeside ? bid.talk?.line : nil

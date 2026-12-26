@@ -222,6 +222,8 @@ struct GigOwnerBidsPanel: View {
             statusPill(
                 label: isSetPrice ? "Passed" : "Rejected", icon: .x, fg: Theme.Color.appTextSecondary, bg: Theme.Color.appSurfaceSunken
             )
+        } else if status == "withdrawn" {
+            statusPill(label: "Withdrawn", icon: .undo2, fg: Theme.Color.appTextSecondary, bg: Theme.Color.appSurfaceSunken)
         } else if status == "pending" {
             waitsNote(bid)
             actionRow(bid, inFlight: inFlight)
@@ -236,22 +238,25 @@ struct GigOwnerBidsPanel: View {
                 style: .primary,
                 identifier: "gigDetail.bid_\(bid.id).accept"
             ) { onAccept(bid) }
-            // No counter-offer on a set price: the poster picks the offer or passes.
-            if !isSetPrice {
+            // One that is reserved is paid for or released on Compare bids: a counter-offer or a no would end that on the way.
+            if compared?.reservation?.bidId != bid.id {
+                // No counter-offer on a set price: the poster picks the offer or passes.
+                if !isSetPrice {
+                    panelButton(
+                        "Counter",
+                        icon: .arrowsRepeat,
+                        style: .outline,
+                        identifier: "gigDetail.bid_\(bid.id).counter"
+                    ) { onCounter(bid) }
+                }
                 panelButton(
-                    "Counter",
-                    icon: .arrowsRepeat,
-                    style: .outline,
-                    identifier: "gigDetail.bid_\(bid.id).counter"
-                ) { onCounter(bid) }
+                    isSetPrice ? "Pass" : "Reject",
+                    icon: .x,
+                    style: isSetPrice ? .outline : .destructive,
+                    identifier: "gigDetail.bid_\(bid.id).reject"
+                ) { onReject(bid) }
+                    .background { bidDialogs?(bid) }
             }
-            panelButton(
-                isSetPrice ? "Pass" : "Reject",
-                icon: .x,
-                style: isSetPrice ? .outline : .destructive,
-                identifier: "gigDetail.bid_\(bid.id).reject"
-            ) { onReject(bid) }
-                .background { bidDialogs?(bid) }
         }
         .disabled(inFlight)
         .opacity(inFlight ? 0.6 : 1)
@@ -363,9 +368,17 @@ private extension GigOwnerBidsPanel {
     }
 
     /// Why this one can't be taken as it stands: "The task changed after this bid. Jamie has to confirm it first."
+    /// Of the one that is reserved: "I reserved Sam until 2:30 PM".
+    private func why(_ bid: GigBidDTO) -> String? {
+        guard comparesBids else { return nil }
+        if let reserved = compared?.reservation, reserved.bidId == bid.id { return reserved.title }
+        guard let known = compared?.bids.first(where: { $0.id == bid.id }), !known.review.enabled else { return nil }
+        return known.review.why
+    }
+
     @ViewBuilder
     func waitsNote(_ bid: GigBidDTO) -> some View {
-        if comparesBids, let known = compared?.bids.first(where: { $0.id == bid.id }), !known.review.enabled, let why = known.review.why {
+        if let why = why(bid) {
             Text(why)
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(Theme.Color.warning)

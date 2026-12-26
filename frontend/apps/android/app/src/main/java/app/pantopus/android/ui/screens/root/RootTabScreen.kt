@@ -24,6 +24,7 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -82,6 +83,7 @@ import app.pantopus.android.data.mailbox.HolidayCardsRepository
 import app.pantopus.android.data.mailbox.MailboxRepository
 import app.pantopus.android.data.pulse.MADE_FROM_KEY
 import app.pantopus.android.data.pulse.MADE_FROM_PULSE
+import app.pantopus.android.data.pulse.MADE_ON_WORDS
 import app.pantopus.android.sharein.ShareInCardPhoto
 import app.pantopus.android.sharein.ShareInDestination
 import app.pantopus.android.sharein.ShareInLanding
@@ -529,6 +531,7 @@ import app.pantopus.android.ui.screens.persona_dm.PersonaDmThreadScreen
 import app.pantopus.android.ui.screens.place.HomeLanding
 import app.pantopus.android.ui.screens.place.HomeTabHostViewModel
 import app.pantopus.android.ui.screens.place.HubVerificationTarget
+import app.pantopus.android.ui.screens.place.LocalSetPickupDay
 import app.pantopus.android.ui.screens.place.PLACE_DASHBOARD_HOME_ID_KEY
 import app.pantopus.android.ui.screens.place.PlaceDashboardScreen
 import app.pantopus.android.ui.screens.place.PlaceDashboardSkeleton
@@ -2013,6 +2016,9 @@ private object ChildRoutes {
     /** The composer opened from the new Pulse's +: Pulse then shows the new post first, and says where it went. */
     fun composePostFromPulse(): String = "${composePost(PulseIntent.All.key)}&$MADE_FROM_KEY=$MADE_FROM_PULSE"
 
+    /** "Post" in Create or ask, a search or My posts: on the words while the new Pulse is on ([newPulse]), else the older steps. */
+    fun newPost(newPulse: Boolean): String = composePost(PulseIntent.All.key) + if (newPulse) "&$MADE_FROM_KEY=$MADE_ON_WORDS" else ""
+
     /** The composer opened by "Repost with your words", with [postId] quoted under the text box. */
     fun quotePost(postId: String): String = "${composePost(PulseIntent.All.key)}&$COMPOSE_QUOTE_KEY=${Uri.encode(postId)}"
 
@@ -3477,6 +3483,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     // Child screens keep the tab they were opened from lit (they used to fall
     // back to Place, which also swallowed taps on Place from those screens).
     val backStackEntry by navController.currentBackStackEntryAsState()
+    // The request ends with the page it opened, also when that Today never loaded: it doesn't open the editor another day.
+    LaunchedEffect(backStackEntry) {
+        backStackEntry?.destination?.route?.let { if (it != ChildRoutes.PLACE_DETAIL) pickupEditorHomeId = null }
+    }
     val currentRoute =
         remember(backStackEntry) {
             PantopusRoute.barTabFor(
@@ -4777,7 +4787,14 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             opens = { place -> routeForGoTo(place) != null || linkForGoTo(place)?.let(DeepLinkRouter::opensInApp) == true },
             onOpen = { place ->
                 val route = routeForGoTo(place)
-                if (route != null) navController.navigate(route) else linkForGoTo(place)?.let(DeepLinkRouter::handle)
+                val homeId = place.homeId
+                when {
+                    place.key == "new_post" -> navController.navigate(ChildRoutes.newPost(pulseReinvented))
+                    // Today at that home, on its pickup editor: the days are set and read there.
+                    place.key == "pickup_days" && homeId != null -> openPickupEditor(homeId)
+                    route != null -> navController.navigate(route)
+                    else -> linkForGoTo(place)?.let(DeepLinkRouter::handle)
+                }
             },
             onAsk = { navController.navigate(askInOwnWordsRoute()) },
         )
@@ -4791,7 +4808,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
         CreateAskSheet(
             options =
                 CreateAskOptions(
-                    onPostPulse = { navController.navigate(ChildRoutes.composePost(PulseIntent.All.key)) },
+                    onPostPulse = { navController.navigate(ChildRoutes.newPost(pulseReinvented)) },
                     onPostMoment = ({ navController.navigate(MomentsRoutes.compose()) }).takeIf { momentsOn || pulseReinvented },
                     onStartPlan = startPlan.takeIf { plansFlags.plans },
                     onSendCard = sendCard.takeIf { cardsForAnyDay },
@@ -5699,6 +5716,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         scrollToBallot = ballotHomeId == homeId,
                         onBallotOpened = { ballotHomeId = null },
                         onOpenTodayRadon = { openTodayRadon(homeId) },
+                        onSetPickupDay = { openPickupEditor(homeId) },
                         onOpenMenu = openMenu,
                         onSwitchHome = { id ->
                             currentPlaceHost?.switchHome(id)
@@ -8843,7 +8861,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         prefillAttachment = skyShareFile(appContext, entry.arguments?.getString(ChildRoutes.COMPOSE_ATTACHMENT_KEY)),
                         quotedPostId = entry.arguments?.getString(ChildRoutes.COMPOSE_QUOTE_KEY)?.takeIf { it.isNotBlank() },
                         newNames = pulseReinvented,
-                        opensOnWords = entry.arguments?.getString(MADE_FROM_KEY) == MADE_FROM_PULSE,
+                        opensOnWords = entry.arguments?.getString(MADE_FROM_KEY) in listOf(MADE_FROM_PULSE, MADE_ON_WORDS),
                     )
                 }
                 composable(
@@ -9125,7 +9143,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     MyPostsScreen(
                         onBack = { navController.popBackStack() },
                         onOpenPost = { dto -> navController.navigate(ChildRoutes.pulsePost(dto.id)) },
-                        onCompose = { navController.navigate(ChildRoutes.composePost("")) },
+                        onCompose = { navController.navigate(ChildRoutes.newPost(pulseReinvented)) },
                         onEditPost = { dto -> navController.navigate(ChildRoutes.editPost(dto.id)) },
                         initialTab = entry.arguments?.getString(ChildRoutes.MY_POSTS_TAB_KEY),
                         onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
@@ -11280,6 +11298,7 @@ private fun PlaceTabRoot(
                         openVerify = verifyHomeId == current.homeId,
                         onVerifyOpened = onVerifyOpened,
                         onOpenTodayRadon = { onOpenTodayRadon(current.homeId) },
+                        onSetPickupDay = { onSetPickupDay(current.homeId) },
                         // A new default changes where Place lands next time, not the Home on screen now.
                         onDefaultHomeChange = { host.switchHome(current.homeId) },
                     )
@@ -11410,55 +11429,59 @@ private fun PlaceDashboardDestination(
     scrollToBallot: Boolean = false,
     onBallotOpened: () -> Unit = {},
     onOpenTodayRadon: (() -> Unit)? = null,
+    /** The row and the step that say "Set your pickup day" (this Home's Today, its pickup editor open); null: none here. */
+    onSetPickupDay: (() -> Unit)? = null,
     openVerify: Boolean = false,
     onVerifyOpened: () -> Unit = {},
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val inviteShare: InviteShareViewModel = hiltViewModel()
-    PlaceDashboardScreen(
-        homeId = homeId,
-        onOpenSection = { hid, slug -> navController.navigate(ChildRoutes.placeDetail(hid, slug)) },
-        // "Worth a look": an overdue or due task opens its own page.
-        onOpenTask = { taskId -> navController.navigate(ChildRoutes.householdTaskDetail(homeId, taskId)) },
-        onSwitchHome = onSwitchHome,
-        onAddPlace = { navController.navigate(ChildRoutes.ADD_HOME) },
-        // Wedge v2 D3: each door is a real flow, never a status mock-up.
-        onStartVerify = { method, address -> navController.openPlaceVerify(method, homeId, address) },
-        // A residency document already in review: its status, not a second upload.
-        onOpenVerificationStatus = { navController.navigate(ChildRoutes.waitingRoom(homeId)) },
-        onLeaveHome = { navController.navigate(ChildRoutes.leaveHome(homeId)) },
-        onOpenPulse = { navController.navigate(ChildRoutes.placePulse(homeId)) },
-        onComposeMessage = { address -> navController.navigate(ChildRoutes.neighborCompose(homeId, address)) },
-        onOpenInbox = { navController.navigate(ChildRoutes.NEIGHBOR_INBOX) },
-        onOpenVerifiedHomes = { navController.navigate(ChildRoutes.VERIFIED_HOMES_NEARBY) },
-        onInviteNeighbors = { inviteShare.share(context, NEIGHBORHOOD_INVITE_MESSAGE, "Invite homes near you") },
-        // The just-moved card's mail step: a mailbox page, so it opens on the Mail tab.
-        onOpenMailDay = { navController.openTabRoot(PantopusRoute.Mail, ChildRoutes.mailDay()) },
-        onOpenPrivacyMirror = { navController.navigate(ChildRoutes.placePrivacyMirror(homeId)) },
-        onOpenHomeTools = { navController.navigate(ChildRoutes.homeDashboard(homeId)) },
-        onOpenHomeShortcut = { shortcut ->
-            navController.navigate(
-                when (shortcut) {
-                    PlaceHomeShortcut.TASKS -> ChildRoutes.homeTasks(homeId)
-                    PlaceHomeShortcut.MEMBERS -> ChildRoutes.homeMembers(homeId)
-                    PlaceHomeShortcut.DOCUMENTS -> ChildRoutes.homeDocs(homeId)
-                    PlaceHomeShortcut.EMERGENCY -> ChildRoutes.homeEmergency(homeId)
-                },
-            )
-        },
-        onOpenMenu = onOpenMenu,
-        onOpenNotifications = { navController.navigate(ChildRoutes.NOTIFICATIONS) },
-        onPlaceUnavailable = onPlaceUnavailable,
-        onManageHomes = { navController.navigate(ChildRoutes.MY_HOMES) },
-        onDefaultHomeChange = onDefaultHomeChange,
-        scrollToTop = scrollToTop,
-        scrollToBallot = scrollToBallot,
-        onBallotOpened = onBallotOpened,
-        onAsk = { context -> navController.navigate(ChildRoutes.askPantopus(context)) },
-        onOpenTodayRadon = onOpenTodayRadon,
-        openVerify = openVerify,
-        onVerifyOpened = onVerifyOpened,
-    )
+    CompositionLocalProvider(LocalSetPickupDay provides onSetPickupDay) {
+        PlaceDashboardScreen(
+            homeId = homeId,
+            onOpenSection = { hid, slug -> navController.navigate(ChildRoutes.placeDetail(hid, slug)) },
+            // "Worth a look": an overdue or due task opens its own page.
+            onOpenTask = { taskId -> navController.navigate(ChildRoutes.householdTaskDetail(homeId, taskId)) },
+            onSwitchHome = onSwitchHome,
+            onAddPlace = { navController.navigate(ChildRoutes.ADD_HOME) },
+            // Wedge v2 D3: each door is a real flow, never a status mock-up.
+            onStartVerify = { method, address -> navController.openPlaceVerify(method, homeId, address) },
+            // A residency document already in review: its status, not a second upload.
+            onOpenVerificationStatus = { navController.navigate(ChildRoutes.waitingRoom(homeId)) },
+            onLeaveHome = { navController.navigate(ChildRoutes.leaveHome(homeId)) },
+            onOpenPulse = { navController.navigate(ChildRoutes.placePulse(homeId)) },
+            onComposeMessage = { address -> navController.navigate(ChildRoutes.neighborCompose(homeId, address)) },
+            onOpenInbox = { navController.navigate(ChildRoutes.NEIGHBOR_INBOX) },
+            onOpenVerifiedHomes = { navController.navigate(ChildRoutes.VERIFIED_HOMES_NEARBY) },
+            onInviteNeighbors = { inviteShare.share(context, NEIGHBORHOOD_INVITE_MESSAGE, "Invite homes near you") },
+            // The just-moved card's mail step: a mailbox page, so it opens on the Mail tab.
+            onOpenMailDay = { navController.openTabRoot(PantopusRoute.Mail, ChildRoutes.mailDay()) },
+            onOpenPrivacyMirror = { navController.navigate(ChildRoutes.placePrivacyMirror(homeId)) },
+            onOpenHomeTools = { navController.navigate(ChildRoutes.homeDashboard(homeId)) },
+            onOpenHomeShortcut = { shortcut ->
+                navController.navigate(
+                    when (shortcut) {
+                        PlaceHomeShortcut.TASKS -> ChildRoutes.homeTasks(homeId)
+                        PlaceHomeShortcut.MEMBERS -> ChildRoutes.homeMembers(homeId)
+                        PlaceHomeShortcut.DOCUMENTS -> ChildRoutes.homeDocs(homeId)
+                        PlaceHomeShortcut.EMERGENCY -> ChildRoutes.homeEmergency(homeId)
+                    },
+                )
+            },
+            onOpenMenu = onOpenMenu,
+            onOpenNotifications = { navController.navigate(ChildRoutes.NOTIFICATIONS) },
+            onPlaceUnavailable = onPlaceUnavailable,
+            onManageHomes = { navController.navigate(ChildRoutes.MY_HOMES) },
+            onDefaultHomeChange = onDefaultHomeChange,
+            scrollToTop = scrollToTop,
+            scrollToBallot = scrollToBallot,
+            onBallotOpened = onBallotOpened,
+            onAsk = { context -> navController.navigate(ChildRoutes.askPantopus(context)) },
+            onOpenTodayRadon = onOpenTodayRadon,
+            openVerify = openVerify,
+            onVerifyOpened = onVerifyOpened,
+        )
+    }
 }
 
 /**

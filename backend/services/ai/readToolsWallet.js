@@ -641,7 +641,7 @@ function totalsOf(rows, userId, direction, returned) {
     ...(direction !== 'received' ? {
       paid: {
         payments: paid.payments, ...cash('spent', paid.spent), ...cash('refunded', paid.refunded), ...cash('net', paid.net),
-        note: 'Charged payments only, not card holds or canceled ones (the Payments screen\'s total spent).',
+        note: 'Charged payments only, not card holds or canceled ones; net is the Payments screen\'s total spent.',
       },
     } : {}),
     ...(direction !== 'paid' ? {

@@ -253,7 +253,15 @@ interface SchedulingApi {
 
     /** `GET /api/scheduling/availability`. */
     @GET("api/scheduling/availability")
-    suspend fun getAvailability(): GetAvailabilityResponse
+    suspend fun getAvailability(
+        @Query("tz") timezone: String? = null,
+    ): GetAvailabilityResponse
+
+    /** `POST /api/scheduling/availability/:id/zone-seen`: they have read that their hours moved to their home's time zone. */
+    @POST("api/scheduling/availability/{id}/zone-seen")
+    suspend fun markScheduleZoneSeen(
+        @Path("id") scheduleId: String,
+    ): SchedulingOkResponse
 
     /** `POST /api/scheduling/availability`. */
     @POST("api/scheduling/availability")

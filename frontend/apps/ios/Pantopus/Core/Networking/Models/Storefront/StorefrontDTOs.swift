@@ -219,6 +219,16 @@ public struct CommerceSettingsDTO: Decodable, Sendable, Hashable {
     public let scheduledPickup: ScheduledPickupSettings?
     /// "Stop getting requests like this", for tables; nil until somebody at the business has used it.
     public let tableRequestsOff: Bool?
+    /// How many items on its page people can order; nil from a server that doesn't say.
+    public let orderableItems: Int?
+    /// Items with one price that could be, as soon as the owner says so.
+    public let itemsToTurnOn: Int?
+    /// Items whose sizes or colors have to be added first.
+    public let itemsNeedingChoices: Int?
+    /// Customers don't see the street (a business that works from a home). Nil from an older server.
+    public let addressPrivate: Bool?
+    /// What somebody must have confirmed to pay at pickup: `home` or `phone_or_home`. Nil from an older server.
+    public let payAtPickupNeeds: String?
 
     private enum CodingKeys: String, CodingKey {
         case orderingEnabled = "ordering_enabled"
@@ -239,6 +249,11 @@ public struct CommerceSettingsDTO: Decodable, Sendable, Hashable {
         case canEditMoney = "can_edit_money"
         case canPause = "can_pause"
         case tableRequestsOff = "table_requests_off"
+        case orderableItems = "orderable_items"
+        case itemsToTurnOn = "items_to_turn_on"
+        case itemsNeedingChoices = "items_needing_choices"
+        case addressPrivate = "address_private"
+        case payAtPickupNeeds = "pay_at_pickup_needs"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -262,11 +277,27 @@ public struct CommerceSettingsDTO: Decodable, Sendable, Hashable {
         canPause = c.lenient(Bool.self, forKey: .canPause) ?? false
         scheduledPickup = try ScheduledPickupSettings(decoder.container(keyedBy: ScheduledPickupSettings.CodingKeys.self))
         tableRequestsOff = c.lenient(Bool.self, forKey: .tableRequestsOff)
+        orderableItems = c.lenient(Int.self, forKey: .orderableItems)
+        itemsToTurnOn = c.lenient(Int.self, forKey: .itemsToTurnOn)
+        itemsNeedingChoices = c.lenient(Int.self, forKey: .itemsNeedingChoices)
+        addressPrivate = c.lenient(Bool.self, forKey: .addressPrivate)
+        payAtPickupNeeds = c.lenient(String.self, forKey: .payAtPickupNeeds)
     }
 
     /// Orders are paused right now: when they come back, or nil when they aren't paused.
     public func pausedUntil(now: Date = Date()) -> Date? {
         StorefrontTime.date(pauseOrdersUntil).flatMap { $0 > now ? $0 : nil }
+    }
+}
+
+/// `{ updated, commerce_settings }` from `POST …/catalog/items/orderable`.
+public struct ItemsMadeOrderableResponse: Decodable, Sendable, Hashable {
+    public let updated: Int
+    public let settings: CommerceSettingsDTO
+
+    private enum CodingKeys: String, CodingKey {
+        case updated
+        case settings = "commerce_settings"
     }
 }
 

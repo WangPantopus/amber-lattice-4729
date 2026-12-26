@@ -144,7 +144,9 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
   // Plain plan notices open the member view. Invitation tokens and payment links
   // keep their existing public handlers. The host's request list is in the plan.
   const plan = path.match(/^\/plans\/([^/?#]+)(\/requests)?\/?$/i);
-  if (plan && uuid.test(plan[1])) return `/app/plans/${plan[1]}${plan[2] ? '#requests' : ''}`;
+  // Somebody who asks through the shared link waits there too (the phones open Who's coming by the same link).
+  const asks = plan?.[2] || notification?.type === 'plan_guest_waiting';
+  if (plan && uuid.test(plan[1])) return `/app/plans/${plan[1]}${asks ? '#requests' : ''}`;
 
   // Older Home notices linked to pages the web never had: /homes/:id/ownership
   // (the Owners page) and /homes/:id/occupants (the Members page).

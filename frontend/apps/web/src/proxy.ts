@@ -30,6 +30,7 @@ const PUBLIC_ALIASES: Array<[RegExp, (id: string) => string]> = [
   [/^\/app\/moments\/([0-9a-fA-F-]{36})$/, (id) => `/posts/${id}`],
   // An order placed without an account opens on its public page, in the tab that placed it.
   [/^\/app\/orders\/([0-9a-fA-F-]{36})$/, (id) => `/order/${id}`],
+  [/^\/app\/b\/([^/]+(?:\/[^/]+)?)\/?$/, (id) => `/b/${id}`],
 ];
 
 // Launch cuts #3/#4: the public listing and task pages are hidden. The task
@@ -58,6 +59,8 @@ const APP_ALIASES: Array<[RegExp, (id: string) => string]> = [
   [/^\/order\/([0-9a-fA-F-]{36})$/, (id) => `/app/orders/${id}`],
   // The guest's cancel page (support-trains/cancel-signup) is the same for everyone.
   [/^\/support-trains\/(?!cancel-signup$)([^/]+)$/, (id) => `/app/support-trains/${id}`],
+  // A business's page, and a page of its own: with the app's menu and a way back.
+  [/^\/b\/([^/]+(?:\/[^/]+)?)\/?$/, (id) => `/app/b/${id}`],
 ];
 
 function appAliasFor(pathname: string): string | null {
@@ -141,9 +144,9 @@ function mailboxRedirect(pathname: string, query: URLSearchParams): string | nul
       const id = query.get('id');
       return id && MAIL_UUID.test(id) ? `/app/mailbox/personal/${id}` : '/app/mailbox/personal';
     }
-    // Legacy Earn wallet: the wallet is in Settings → Payments.
+    // Legacy Earn wallet: what Mail earned is on Pay & Wallet.
     case '/app/mailbox/earn/wallet':
-      return '/app/settings/payments';
+      return '/app/wallet';
     default:
       return null;
   }

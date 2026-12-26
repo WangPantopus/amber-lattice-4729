@@ -31,6 +31,11 @@ class PulsePostsRefreshNotifier
         /** A post as its own page just read it: the new Pulse's lists bring its card up to that without reading again. */
         val seen: SharedFlow<SeenPost> = _seen.asSharedFlow()
 
+        private val _takenOut = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
+
+        /** A post was hidden from its card or shown again (false), or its author muted (true): the new Pulse follows. */
+        val takenOut: SharedFlow<Boolean> = _takenOut.asSharedFlow()
+
         /** The latest ended-or-restored change per post, in the order they happened. */
         private val postEvents = LinkedHashMap<String, PostEvent>()
         private var lastSequence = 0L
@@ -43,6 +48,11 @@ class PulsePostsRefreshNotifier
         fun notifyPostCreated(post: CreatedPost) {
             _created.tryEmit(post)
             _ticks.tryEmit(Unit)
+        }
+
+        /** [author]: the person muted a post's author, so what they made leaves everywhere; else one post was hidden or came back. */
+        fun notifyTakenOut(author: Boolean) {
+            _takenOut.tryEmit(author)
         }
 
         /** The post's own page just read it: how many answers it has, and whether it was solved. */

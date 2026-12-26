@@ -8,15 +8,17 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
-const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
+const { isLaunchFeatureEnabled, aroundYouEnabled } = require('../../utils/featureFlags');
 const { isFeatureEnabled } = require('../featureFlagService');
 const homeAccess = require('../../utils/homePermissions');
+const { homeNameFor } = require('../../utils/homeMailAccess');
 const businessAccess = require('../../utils/businessPermissions');
 const { getAllSeatsForUser } = require('../../utils/seatPermissions');
 const { resolveLocation } = require('../context/locationResolver');
 const propertyRecords = require('../../config/propertyRecords');
 const similarHomes = require('../propertyRecords/similarHomes');
 const homeRecords = require('../propertyRecords/homeRecord');
+const mailStamps = require('../mailStamps');
 const { DESTINATIONS } = require('./destinations');
 const { matcher } = require('./match');
 
@@ -36,12 +38,12 @@ function once(read) {
 /** The homes a person lives in, their default first, each with what they may open there. */
 async function homesOf(userId) {
   const [{ data, error }, location] = await Promise.all([
-    supabaseAdmin.from('HomeOccupancy').select('home_id, home:home_id(id, name, address)')
+    supabaseAdmin.from('HomeOccupancy').select('home_id, verification_status, verification_source, home:home_id(id, name, address, created_by_user_id)')
       .eq('user_id', userId).eq('is_active', true).limit(10),
     resolveLocation(userId).catch(() => null),
   ]);
   if (error) throw new Error(`Homes read failed: ${error.message}`);
-  const homes = [...new Map((data || []).filter((row) => row.home?.id).map((row) => [row.home.id, row.home])).values()];
+  const homes = [...new Map((data || []).filter((row) => row.home?.id).map((row) => [row.home.id, { ...row.home, name: homeNameFor(userId, row.home, row) }])).values()];
   const first = homes.some((home) => home.id === location?.homeId) ? location.homeId : homes[0]?.id;
   homes.sort((a, b) => Number(b.id === first) - Number(a.id === first));
   return Promise.all(homes.slice(0, PLACES).map(async (home) => {
@@ -95,6 +97,8 @@ async function isOn(row, user, reads, business) {
   for (const need of row.when || []) {
     if (need.launch && !isLaunchFeatureEnabled(need.launch)) return false;
     if (need.flag && !await isFeatureEnabled(need.flag, { id: user.id, role: user.role || null })) return false;
+    if (need.around && !aroundYouEnabled()) return false;
+    if (need.stamps && !mailStamps.enabled()) return false;
     if (need.tax && !await hasTaxComparison(reads)) return false;
     if (need.moneyHub && !(business && await moneyHubOn(business.id))) return false;
     if (need.hasBusiness && !(await reads.businesses()).length) return false;
@@ -104,6 +108,7 @@ async function isOn(row, user, reads, business) {
 
 const OPENS_HOME = {
   lives: () => true,
+  proven: (home) => home.proven,
   owner: (home) => home.isOwner,
   payer: (home) => home.isOwner || home.rents,
   unproven: (home) => !home.proven,

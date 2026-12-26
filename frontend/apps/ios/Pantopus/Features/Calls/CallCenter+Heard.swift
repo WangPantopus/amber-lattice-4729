@@ -90,6 +90,7 @@ extension CallCenter {
         switch next.state {
         case .ringing: break
         case .ended:
+            if waitsForMicrophone { return endUnasked() }
             let reason: CXCallEndedReason = switch next.outcome {
             case "missed", "cancelled": .unanswered
             case "declined" where next.isIncoming: .declinedElsewhere

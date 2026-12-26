@@ -360,7 +360,7 @@ object MailSentWords {
             "delivered" -> if (card.sealed) "In their mailbox, sealed until Christmas" else "In their mailbox since $day"
             "email_waiting" -> emailWaitingLine(card, zone)
             "claimed" -> if (card.kind == "letter") "They claimed your letter" else "They joined Pantopus and have it"
-            "expired" -> if (card.kind == "letter") "The claim link expired" else "They didn’t open the email in 90 days"
+            "expired" -> if (card.kind == "letter") "The claim link expired" else "They didn’t save it to a mailbox in 90 days"
             // A block withdrew it before it came (memories contract section 8): never why or when.
             "not_delivered" -> "Couldn’t be delivered"
             else -> ""
@@ -401,16 +401,16 @@ object MailSentWords {
                 when {
                     card.emailSendAt != null -> "Email goes ${HolidayCardTimes.emailGoesAt(card.emailSendAt, zone)}"
                     card.kind == "letter" -> "Waiting for them to claim it"
-                    else -> "Waiting for them to open the email"
+                    else -> "Waiting for them to save it to a mailbox"
                 }
         }
 
     /** A card by link, in a line; null for a state the words below already say. */
     private fun linkLine(card: SentCard): String? =
         when (card.status) {
-            "email_waiting" -> "Waiting for someone to open your link"
+            "email_waiting" -> "Waiting for someone to save it to a mailbox"
             "claimed" -> "${card.toName?.takeIf { it.isNotBlank() } ?: "Someone"} opened your link and has your card"
-            "expired" -> "Nobody opened your link in 90 days"
+            "expired" -> "Nobody saved it to a mailbox in 90 days"
             else -> null
         }
 
