@@ -21,7 +21,7 @@ const logger = require('./logger');
 const { chosenUsernameOrNull } = require('./personalUsername');
 
 const WHOLE_ANYWAY = Object.freeze({
-  // Whoever decides about somebody who asks to join, rent or manage a home reads who it is.
+  // Whoever decides about somebody who asks to join, rent or manage a home, or has a place in it, reads who it is.
   askingForAHome: true,
   // A card or a letter keeps the name its sender signs with.
   signedMail: true,

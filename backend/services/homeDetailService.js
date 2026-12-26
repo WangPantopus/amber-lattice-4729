@@ -168,11 +168,13 @@ async function shownMembers(homeId, members, { history = false, contexts = null 
 // (utils/personalUsername.js); a person with no name reads "Household member". Their handle and photo are the ones
 // they show neighbors too (localRef). Used only once the consistency recheck passes, and only for display_name, the
 // handle and the photo: the rest of each row keeps its shape.
-async function withDisplayNames(occupants) {
+// Whoever manages the members reads each one's whole name, a guest's too: they decide who has access.
+const decides = access => (access.permissions.includes('members.manage') ? { because: 'askingForAHome' } : {});
+async function withDisplayNames(occupants, access) {
   if (occupants.length === 0) return occupants;
   // Names, handles and photos come from one read of their accounts and Local Profiles.
   let read;
-  try { read = await loadChatPeopleAndNames(occupants.map(member => member.user_id)); } catch (_) { throw failure(); }
+  try { read = await loadChatPeopleAndNames(occupants.map(member => member.user_id), decides(access)); } catch (_) { throw failure(); }
   return named(occupants, read);
 }
 function named(occupants, { names, people }) {
@@ -185,11 +187,11 @@ function named(occupants, { names, people }) {
 // The members' names (withDisplayNames) and the primary owner's handle and photo (localRef), from one read of their
 // accounts and Local Profiles. Members aren't shown without their names; when that read fails and no member is shown,
 // the owner goes by their account.
-async function shownPeople(occupants, ownerId) {
+async function shownPeople(occupants, ownerId, access) {
   const none = { names: new Map(), people: new Map() };
   const ids = [...occupants.map(member => member.user_id), ...(ownerId ? [ownerId] : [])];
   if (ids.length === 0) return none;
-  try { return await loadChatPeopleAndNames(ids); } catch (error) {
+  try { return await loadChatPeopleAndNames(ids, decides(access)); } catch (error) {
     if (occupants.length) throw failure();
     logger.warn('chat.people_lookup_error', { error: error.message });
     return none;
@@ -262,7 +264,7 @@ async function detail(homeId, actorId) {
     const [ownerRead, rowsAgain, peopleRead] = await Promise.allSettled([
       primary && !memberAccount ? checked(db.from('User').select(SAFE_CREATOR_SELECT).eq('id', primary.subject_id).maybeSingle()) : null,
       homeWithRows(homeId, actorId, access, ['id']).then(again => embeddedRows(homeId, access, again, contextsAgain)),
-      shownPeople(occupants, primary?.subject_id),
+      shownPeople(occupants, primary?.subject_id, access),
     ]);
     // An owner whose account was deleted has none to show; the Home still opens for everyone else.
     const ownerRow = settledValue(ownerRead);
@@ -508,7 +510,7 @@ async function members(homeId, actorId, { history = false } = {}) {
     const [membersAgain, invitesAgain, namedOccupants] = await Promise.allSettled([
       readMembers(homeId, { history }),
       manage ? invitations.list(actorId, homeId) : null,
-      withDisplayNames(occupants),
+      withDisplayNames(occupants, access),
     ]);
     if (JSON.stringify(settledValue(membersAgain)) !== JSON.stringify(occupants)) throw failure();
     if (manage && JSON.stringify(settledValue(invitesAgain)) !== JSON.stringify(invites)) throw failure();
