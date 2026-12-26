@@ -26,7 +26,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.gigs.GigStopPreview
+import app.pantopus.android.data.api.models.gigs.GigStopReason
 import app.pantopus.android.data.gigs.GigStopValidation
+import app.pantopus.android.ui.screens.deals.DealChoice
+import app.pantopus.android.ui.screens.deals.DealGroup
+import app.pantopus.android.ui.screens.deals.DealLabel
+import app.pantopus.android.ui.screens.deals.handover.SafetyWays
 import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Spacing
@@ -95,12 +101,15 @@ private fun GigStopContent(
 @Composable
 private fun GigStopPreviewForm(
     state: GigStopState,
-    preview: app.pantopus.android.data.api.models.gigs.GigStopPreview,
+    preview: GigStopPreview,
     coordinator: GigStopCoordinator,
     onReschedule: (() -> Unit)?,
     bidding: Boolean,
 ) {
-    var reason by remember(preview.action, preview.terms) { mutableStateOf(state.suggestedReason) }
+    var chosen by remember(preview.action, preview.terms) { mutableStateOf(state.suggestedReason) }
+    val reason = chosen.takeUnless { it == NOT_SAID }
+    // An older server has one list, and no word about who reads what.
+    val listed = preview.reasons != null && preview.privateReasons != null
     if (!preview.eligible) {
         Text(
             GigStopPresentation.startedFreeTaskMessage(preview)
@@ -117,18 +126,10 @@ private fun GigStopPreviewForm(
                 else -> "The verified preview requires no payment operation. Confirm to finish this task action."
             },
         )
-        Text("Reason (optional)")
-        val leaving = preview.action == "worker_release"
-        GigStopValidation.reasons.filter { leaving || it != GigStopValidation.BIGGER_THAN_DESCRIBED }.forEach { option ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(
-                    selected = reason == option,
-                    onClick = { reason = option },
-                    enabled = state.maySubmit,
-                    modifier = Modifier.testTag("gigStop.reason_$option"),
-                )
-                Text(option.replace('_', ' ').replaceFirstChar { it.uppercase() })
-            }
+        if (listed) {
+            StopReasons(preview, chosen, state.maySubmit) { chosen = it }
+        } else {
+            OlderReasons(preview.action, chosen, state.maySubmit) { chosen = it }
         }
         if (reason == GigStopValidation.BIGGER_THAN_DESCRIBED) {
             Text(
@@ -138,7 +139,7 @@ private fun GigStopPreviewForm(
         }
         TextButton(
             onClick = { coordinator.submit(reason) },
-            enabled = state.maySubmit,
+            enabled = state.maySubmit && (!listed || chosen != null),
             modifier = Modifier.testTag("gigStop.confirm"),
         ) { Text("Confirm ${GigStopPresentation.label(preview.action, bidding).lowercase()}") }
     }
@@ -147,5 +148,79 @@ private fun GigStopPreviewForm(
             coordinator.close()
             onReschedule()
         }) { Text("Reschedule instead") }
+    }
+}
+
+/** "I’d rather not say": chosen here, and sent as no reason at all. */
+private const val NOT_SAID = "not_said"
+
+/**
+ * Why, in two lists (docs/product/deal-agent/17-founder-review.md, 2.4): what the other one reads, and what only Pantopus does.
+ * Nothing is chosen at first.
+ */
+@Composable
+private fun StopReasons(
+    preview: GigStopPreview,
+    chosen: String?,
+    enabled: Boolean,
+    onChoose: (String) -> Unit,
+) {
+    val isOwner = preview.actorId == preview.terms.ownerId
+    val them = if (isOwner) "helper" else "poster"
+    // Leaving a job that turned out bigger says so to the poster, and leaves no mark.
+    val bigger =
+        GigStopReason(GigStopValidation.BIGGER_THAN_DESCRIBED, "It’s bigger than described")
+            .takeIf { one -> preview.action == "worker_release" && preview.reasons.orEmpty().none { it.key == one.key } }
+    val hidden = preview.privateReasons ?: return
+    DealGroup(Modifier.testTag("gigStop.reasons")) {
+        // Before somebody has the task there is nobody to read it.
+        DealLabel(if (preview.terms.workerId == null) "Why?" else "The $them reads this")
+        (preview.reasons.orEmpty() + listOfNotNull(bigger)).forEach {
+            StopReason(it.key, it.label, chosen, enabled, onChoose)
+        }
+        DealLabel(hidden.line.removeSuffix("."), Modifier.padding(top = Spacing.s1))
+        hidden.choices.forEach { StopReason(it.key ?: NOT_SAID, it.label, chosen, enabled, onChoose) }
+        hidden.choices.firstOrNull { it.key != null && it.key == chosen }?.safety?.let {
+            SafetyWays(it, if (isOwner) preview.terms.workerId else preview.terms.ownerId, "this $them", releases = false)
+        }
+    }
+}
+
+@Composable
+private fun StopReason(
+    key: String,
+    label: String,
+    chosen: String?,
+    enabled: Boolean,
+    onChoose: (String) -> Unit,
+) = DealChoice(
+    label,
+    null,
+    key == chosen,
+    { onChoose(key) },
+    Modifier.testTag("gigStop.reason_$key"),
+    enabled = enabled,
+    radio = true,
+)
+
+@Composable
+private fun OlderReasons(
+    action: String,
+    chosen: String?,
+    enabled: Boolean,
+    onChoose: (String) -> Unit,
+) {
+    Text("Reason (optional)")
+    val leaving = action == "worker_release"
+    GigStopValidation.reasons.filter { leaving || it != GigStopValidation.BIGGER_THAN_DESCRIBED }.forEach { option ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(
+                selected = chosen == option,
+                onClick = { onChoose(option) },
+                enabled = enabled,
+                modifier = Modifier.testTag("gigStop.reason_$option"),
+            )
+            Text(option.replace('_', ' ').replaceFirstChar { it.uppercase() })
+        }
     }
 }

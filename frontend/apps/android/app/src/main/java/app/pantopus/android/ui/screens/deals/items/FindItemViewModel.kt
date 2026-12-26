@@ -36,6 +36,7 @@ import app.pantopus.android.ui.screens.deals.learning.RepeatDraft
 import app.pantopus.android.ui.screens.deals.learning.RepeatHandOver
 import app.pantopus.android.ui.screens.deals.learning.RepeatRole
 import app.pantopus.android.ui.screens.deals.permission
+import app.pantopus.android.ui.screens.deals.without
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,10 +58,12 @@ data class FindItemUi(
     val changes: Boolean = false,
     /** It starts again by itself: what is changed is the one that repeats. */
     val repeats: Boolean = false,
+    /** The fields that still have what they said in the chat. */
+    val said: List<String> = emptyList(),
     /** What a thing of the kind the server understood can have. */
     val list: FactListDto? = null,
     val reading: ReadingOf<ItemPreviewResponse> = ReadingOf(),
-    val tried: Boolean = false,
+    val tries: Int = 0,
     val working: Boolean = false,
     /** "Save search only" is on its way. */
     val saving: Boolean = false,
@@ -84,6 +87,7 @@ data class FindItemUi(
     /** They joined: the page of that search. */
     val openHome: String? = null,
 ) {
+    val tried: Boolean get() = tries > 0
     val read: ItemPreviewResponse? get() = reading.read
 
     /** Somebody at home shared a search for the same thing: asked once, when the words are said, and only for a new one. */
@@ -204,7 +208,7 @@ class FindItemViewModel
             }
         }
 
-        private val said: List<String>? = saved.get<ArrayList<String>>(SAID)
+        private var said: List<String> = saved.get<ArrayList<String>>(SAID).orEmpty()
 
         private var rule: ItemRule? = null
 
@@ -212,11 +216,11 @@ class FindItemViewModel
         private var clock: DealFields? = null
         private val readBack =
             ReadBack<FindAsk, ItemPreviewResponse>(viewModelScope, { it.negotiates to (it.repeat != null) }) {
-                items.previewFind(it.terms, rule, it.repeat, it.shareHome, said)
+                items.previewFind(it.terms, rule, it.repeat, it.shareHome, said.ifEmpty { null })
             }
 
         val online: StateFlow<Boolean> = network.isOnline
-        private val _ui = MutableStateFlow(FindItemUi(changes = dealId != null, keptSeparate = saved[SEPARATE] ?: false))
+        private val _ui = MutableStateFlow(FindItemUi(changes = dealId != null, keptSeparate = saved[SEPARATE] ?: false, said = said))
         val ui: StateFlow<FindItemUi> = _ui.asStateFlow()
 
         init {
@@ -378,8 +382,18 @@ class FindItemViewModel
         }
 
         fun change(draft: FindItemDraft) {
+            val before = _ui.value.draft
+            said =
+                said.without(
+                    "query" to (draft.query != before.query),
+                    "by" to (draft.by != before.by),
+                    "radius_miles" to (draft.radius != before.radius),
+                    "limit_cents" to (draft.limit != before.limit),
+                    "must" to (draft.must != before.must),
+                )
+            saved[SAID] = ArrayList(said)
             saved[DRAFT] = draft.toJson()
-            _ui.update { it.copy(draft = draft, warning = null, existing = null) }
+            _ui.update { it.copy(draft = draft, said = said, warning = null, existing = null) }
             readFacts()
             follow()
         }
@@ -394,7 +408,7 @@ class FindItemViewModel
             // Somebody at home looks for the same: that is asked first.
             if (now.somebodyLooks != null) return _ui.update { it.copy(typing = false) }
             if (!now.reading.settled || read?.cardId == null) {
-                _ui.update { it.copy(tried = true) }
+                _ui.update { it.copy(tries = it.tries + 1) }
                 return
             }
             _ui.update { it.copy(working = true, warning = null, existing = null) }
@@ -402,7 +416,7 @@ class FindItemViewModel
         }
 
         private suspend fun readNow(asked: FindAsk) =
-            (items.previewFind(asked.terms, rule, asked.repeat, asked.shareHome, said) as? NetworkResult.Success)?.data
+            (items.previewFind(asked.terms, rule, asked.repeat, asked.shareHome, said.ifEmpty { null }) as? NetworkResult.Success)?.data
 
         private suspend fun turnOn(
             now: FindItemUi,
@@ -442,7 +456,7 @@ class FindItemViewModel
             val now = _ui.value
             if (now.saving || now.working) return
             if (now.draft.isEmpty) {
-                _ui.update { it.copy(tried = true, warning = "Say what you’re looking for.") }
+                _ui.update { it.copy(tries = it.tries + 1, warning = "Say what you’re looking for.") }
                 return
             }
             if (now.draft.watchId != null) {

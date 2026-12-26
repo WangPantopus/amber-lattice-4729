@@ -96,12 +96,12 @@ class HandleItViewModel
             // "Adjust preferences" on a card of the assistant's: everything it had is kept, and what nobody said stays the server's.
             AskedInChat.work(AskedInChat.handleIt(gigId))?.let { asked ->
                 val terms = HandleItTerms.from(asked.terms)
-                saved[TYPED] = (if (UNTIL in asked.said) terms else terms.copy(until = null)).toWords()
+                saved[TYPED] = (if (asked.keepsUntil || HandleItTerms.UNTIL in asked.said) terms else terms.copy(until = null)).toWords()
                 saved[SAID] = ArrayList(asked.said)
             }
         }
 
-        private val said: List<String>? = saved.get<ArrayList<String>>(SAID)
+        private var said: List<String> = saved.get<ArrayList<String>>(SAID).orEmpty()
 
         /** The instructions there are, as they were read: an edit changes only what the sheet shows. */
         private var read: DealTermsDto? = null
@@ -110,7 +110,7 @@ class HandleItViewModel
             ReadBack<DealTermsDto, DealPreviewResponse>(
                 viewModelScope,
                 { it.level to it.auto },
-            ) { deals.preview(DealRole.Poster, it, gigId, ruleId, revision, asksAge = false, said = said) }
+            ) { deals.preview(DealRole.Poster, it, gigId, ruleId, revision, asksAge = false, said = said.ifEmpty { null }) }
 
         val online: StateFlow<Boolean> = network.isOnline
         private val _ui = MutableStateFlow(HandleItTaskUi())
@@ -136,10 +136,8 @@ class HandleItViewModel
             sheet.terms.toDto(
                 sheet.asked,
                 read ?: DealTermsDto(),
-                withLevel =
-                    sheet.levels.any {
-                        it.id == DealLevelDto.NEGOTIATE && it.offered
-                    },
+                withLevel = sheet.levels.any { it.id != DealLevelDto.ASSIST && it.offered },
+                bids = !sheet.offers,
             )
 
         fun readAgain() = readBack.again()
@@ -204,6 +202,7 @@ class HandleItViewModel
                                 warning = warning,
                                 levels = levels,
                                 prefers = learning.on.value,
+                                said = said,
                                 learnedTime = running?.terms?.takeIf { it.learned.has("prefer_time") }?.preferTime.word(),
                             ),
                         loading = false,
@@ -237,7 +236,9 @@ class HandleItViewModel
         }
 
         fun change(terms: HandleItTerms) {
-            _ui.update { ui -> ui.copy(sheet = ui.sheet?.copy(terms = terms, problems = emptyList(), warning = null)) }
+            _ui.value.sheet?.let { said = terms.still(said, it.terms) }
+            saved[SAID] = ArrayList(said)
+            _ui.update { ui -> ui.copy(sheet = ui.sheet?.copy(terms = terms, said = said, problems = emptyList(), warning = null)) }
             saved[TYPED] = terms.toWords()
             follow(_ui.value.sheet)
         }
@@ -247,7 +248,7 @@ class HandleItViewModel
             if (sheet.busy) return
             val now = sheet.reading.read?.takeIf { sheet.reading.settled && (it.cardId != null || it.asksOnlyAge) }
             if (sheet.wrong.isNotEmpty() || now == null) {
-                _ui.update { it.copy(sheet = sheet.copy(tried = true)) }
+                _ui.update { it.copy(sheet = sheet.copy(tries = sheet.tries + 1)) }
                 return
             }
             _ui.update { it.copy(sheet = sheet.copy(busy = true, warning = null, problems = emptyList())) }
@@ -282,7 +283,6 @@ class HandleItViewModel
             private const val NOT_FOUND = 404
             private const val TYPED = "handle.typed"
             private const val SAID = "handle.said"
-            private const val UNTIL = "until"
         }
     }
 

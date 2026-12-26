@@ -428,7 +428,14 @@ fun ChatConversationScreen(
             ChatAIReplyActions(
                 onAction = viewModel::runAIAction,
                 onDismiss = viewModel::dismissAIAction,
-                onOpenLink = { url -> if (DeepLinkRouter.canRoute(url)) DeepLinkRouter.handle(url) },
+                onOpenLink = { url ->
+                    when {
+                        !DeepLinkRouter.canRoute(url) -> Unit
+                        // "Find it for me" and "Find work for me" under a reply: Back returns to this chat.
+                        DeepLinkRouter.isDeal(url) -> DeepLinkRouter.handleFromChat(url)
+                        else -> DeepLinkRouter.handle(url)
+                    }
+                },
                 canOpen = DeepLinkRouter::canRoute,
                 onChangeAsk = { card, words ->
                     viewModel.changeAsk(card, words)

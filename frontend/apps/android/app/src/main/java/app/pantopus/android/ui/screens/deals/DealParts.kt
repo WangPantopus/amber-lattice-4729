@@ -60,6 +60,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.deals.ComparedRowDto
@@ -362,6 +363,8 @@ fun DealRow(
     onClick: (() -> Unit)? = null,
     /** What a screen reader says a tap does. */
     does: String? = null,
+    /** "You said so": where the value comes from. */
+    from: String? = null,
 ) {
     val shape =
         modifier
@@ -372,14 +375,16 @@ fun DealRow(
             .padding(horizontal = 14.dp, vertical = 10.dp)
     val color = if (strong) PantopusColors.primary700 else PantopusColors.appText
     val name: @Composable (Modifier) -> Unit = {
-        Text(
-            label,
-            fontSize = if (strong) 17.sp else 16.sp,
-            lineHeight = 22.sp,
-            fontWeight = if (strong) FontWeight.Bold else FontWeight.Normal,
-            color = color,
-            modifier = it,
-        )
+        Column(modifier = it) {
+            Text(
+                label,
+                fontSize = if (strong) 17.sp else 16.sp,
+                lineHeight = 22.sp,
+                fontWeight = if (strong) FontWeight.Bold else FontWeight.Normal,
+                color = color,
+            )
+            WhereFrom(from)
+        }
     }
     val said: @Composable (Modifier, TextAlign) -> Unit = { place, align ->
         Text(
@@ -409,6 +414,27 @@ fun DealRow(
             arrow()
         }
     }
+}
+
+@Composable
+@Suppress("LongParameterList")
+private fun RowName(
+    label: String,
+    size: TextUnit,
+    weight: FontWeight,
+    ink: Color,
+    from: String?,
+    modifier: Modifier = Modifier,
+) = Column(modifier = modifier) {
+    Text(label, fontSize = size, fontWeight = weight, lineHeight = 22.sp, color = ink)
+    WhereFrom(from)
+}
+
+/** "You said so", under the name of a row: only until it is changed. */
+@Composable
+private fun WhereFrom(from: String?) {
+    if (from == null) return
+    Text(from, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appTextSecondary)
 }
 
 /** A name at the start and its value at the end. The longer of the two wraps, and only when they don't fit on one line. */
@@ -504,6 +530,8 @@ fun DealNumberRow(
     /** The sum it all comes to: larger, and in the app's color. */
     strong: Boolean = false,
     tag: String = "",
+    /** "You said so": where the value comes from. */
+    from: String? = null,
 ) {
     val field = remember { FocusRequester() }
     var typing by remember { mutableStateOf(false) }
@@ -565,7 +593,7 @@ fun DealNumberRow(
     Column {
         if (largestText) {
             Column(row.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(label, fontSize = size, fontWeight = weight, lineHeight = 22.sp, color = ink)
+                RowName(label, size, weight, ink, from)
                 box(Modifier.fillMaxWidth())
             }
         } else {
@@ -574,7 +602,7 @@ fun DealNumberRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(label, fontSize = size, fontWeight = weight, lineHeight = 22.sp, color = ink, modifier = Modifier.weight(1f))
+                RowName(label, size, weight, ink, from, Modifier.weight(1f))
                 box(Modifier)
             }
         }
