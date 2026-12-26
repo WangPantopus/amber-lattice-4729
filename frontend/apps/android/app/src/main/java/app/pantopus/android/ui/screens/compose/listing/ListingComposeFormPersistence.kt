@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.compose.listing
 
 import androidx.lifecycle.SavedStateHandle
+import app.pantopus.android.data.listings.PlacePoint
 import app.pantopus.android.ui.screens.deals.items.ItemDraft
 
 /**
@@ -29,6 +30,8 @@ internal class ListingComposeFormPersistence(
         handle[KEY_DELIVERY_ENABLED] = form.deliveryEnabled
         handle[KEY_LOCATION_KIND] = form.locationKind?.name
         handle[KEY_LOCATION_LABEL] = form.locationLabel
+        handle[KEY_MEET_POINT] = form.meetPoint?.let { doubleArrayOf(it.latitude, it.longitude) }
+        handle[KEY_PLACE_CHANGED] = form.placeChanged
         handle[KEY_BACKEND_CATEGORY] = form.backendCategory
         handle[KEY_INGREDIENTS] = form.ingredients
         handle[KEY_BEST_BY_DAY] = form.bestByDay
@@ -95,6 +98,8 @@ internal class ListingComposeFormPersistence(
             deliveryEnabled = deliveryEnabled,
             locationKind = locationKind,
             locationLabel = locationLabel,
+            meetPoint = restoreMeetPoint(),
+            placeChanged = handle.get<Boolean>(KEY_PLACE_CHANGED) == true,
             backendCategory = backendCategory,
             ingredients = handle.get<String>(KEY_INGREDIENTS).orEmpty(),
             bestByDay = handle[KEY_BEST_BY_DAY],
@@ -103,6 +108,9 @@ internal class ListingComposeFormPersistence(
             priceSuggestion = restorePriceSuggestion(),
         )
     }
+
+    private fun restoreMeetPoint(): PlacePoint? =
+        handle.get<DoubleArray>(KEY_MEET_POINT)?.let { PlacePoint.of(it.firstOrNull(), it.lastOrNull()) }
 
     private fun restoreItem(): ItemDraft = ItemDraft.fromJson(handle[KEY_ITEM]) ?: ItemDraft()
 
@@ -139,6 +147,8 @@ internal class ListingComposeFormPersistence(
         const val KEY_DELIVERY_ENABLED = "listingCompose.deliveryEnabled"
         const val KEY_LOCATION_KIND = "listingCompose.locationKind"
         const val KEY_LOCATION_LABEL = "listingCompose.locationLabel"
+        const val KEY_MEET_POINT = "listingCompose.meetPoint"
+        const val KEY_PLACE_CHANGED = "listingCompose.placeChanged"
         const val KEY_BACKEND_CATEGORY = "listingCompose.backendCategory"
         const val KEY_INGREDIENTS = "listingCompose.ingredients"
         const val KEY_BEST_BY_DAY = "listingCompose.bestByDay"

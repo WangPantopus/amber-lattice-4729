@@ -148,7 +148,7 @@ class SellViewModel
                 _ui.update {
                     it.copy(loading = false, changes = own != null, form = it.form.copy(title = opening?.title.orEmpty(), draft = draft))
                 }
-                follow(draft)
+                readBack.anew(draft.takeIf { it.isReadable })
             }
         }
 

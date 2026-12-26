@@ -151,6 +151,8 @@ data class CreateListingRequest(
     val longitude: Double? = null,
     val locationName: String? = null,
     val locationAddress: String? = null,
+    /** `neighborhood_only` with a point: a search nearby finds it, and nobody is given the point. */
+    val locationPrecision: String? = null,
     val meetupPreference: String? = null,
     val deliveryAvailable: Boolean = false,
     val isWanted: Boolean = false,
@@ -188,6 +190,10 @@ data class UpdateListingRequest(
     val layer: String? = null,
     val listingType: String? = null,
     val locationName: String? = null,
+    /** Only when the person changed the place; `null` in it takes the older point away. */
+    val latitude: RawJson? = null,
+    val longitude: RawJson? = null,
+    val locationPrecision: String? = null,
     val meetupPreference: String? = null,
     val deliveryAvailable: Boolean? = null,
     val isWanted: Boolean? = null,
