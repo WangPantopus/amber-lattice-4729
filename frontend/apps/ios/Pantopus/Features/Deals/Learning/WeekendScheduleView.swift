@@ -2,9 +2,9 @@
 //  WeekendScheduleView.swift
 //  Pantopus
 //
-//  "Weekend schedule" (`docs/product/deal-agent/16-learning-screens.html`, 74B to 76): what is paid, booked and only suggested, each said as
-//  what it is, and the days with their jobs. With room for both a job opens beside its days with what it leaves; on a phone it opens
-//  the breakdown. Nothing is booked from here.
+//  "Weekend schedule" (`docs/product/deal-agent/16-learning-screens.html`, 74B to 76): what is paid, booked and only
+//  suggested, each said as what it is, and the days with their jobs. With room for both a job opens beside its days with
+//  what it leaves; on a phone it opens the breakdown. Nothing is booked from here.
 //
 
 import SwiftUI

@@ -133,8 +133,8 @@ private struct WithdrawBidSheet: View {
                     .pantopusTextStyle(.h3)
                     .foregroundStyle(Theme.Color.appText)
                 Text("Why are you \(target.isOffer && !target.isDeal ? "taking back" : "withdrawing") your \(what) on \(target.gigTitle)?")
-                .pantopusTextStyle(.small)
-                .foregroundStyle(Theme.Color.appTextSecondary)
+                    .pantopusTextStyle(.small)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
             }
 
             VStack(spacing: Spacing.s2) {

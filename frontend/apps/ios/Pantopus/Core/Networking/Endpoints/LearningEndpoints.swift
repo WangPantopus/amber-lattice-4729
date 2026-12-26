@@ -3,7 +3,8 @@
 //  Pantopus
 //
 //  Learning without more authority (`docs/product/deal-agent/10-learning-contract.md`), behind `deal_learning`. With the switch
-//  off each of these answers 404 (`LEARNING_OFF`); forgetting always works. Routes `backend/routes/dealLearning.js`, `backend/routes/ai.js`.
+//  off each of these answers 404 (`LEARNING_OFF`); forgetting always works. Routes `backend/routes/dealLearning.js` and
+//  `backend/routes/ai.js`.
 //
 
 import Foundation

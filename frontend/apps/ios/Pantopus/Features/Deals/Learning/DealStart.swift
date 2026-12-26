@@ -2,9 +2,9 @@
 //  DealStart.swift
 //  Pantopus
 //
-//  The forms a link begins (`docs/product/deal-agent/10-learning-contract.md`, section 11): a search that repeats, instructions for each new
-//  task, and a weekend plan. While they are switched off the ordinary form stands there, or "Taken care of" where there
-//  is none. A link starts nothing.
+//  The forms a link begins (`docs/product/deal-agent/10-learning-contract.md`, section 11): a search that repeats,
+//  instructions for each new task, and a weekend plan. While they are switched off the ordinary form stands there, or
+//  "Taken care of" where there is none. A link starts nothing.
 //
 
 import SwiftUI
