@@ -3185,7 +3185,7 @@ private fun NavHostController.popToTabRoot(tab: PantopusRoute) {
     }
 }
 
-private const val MAIL_GUARD_REASON = "Verify to open Mail"
+internal const val MAIL_GUARD_REASON = "Verify to open Mail"
 private const val ACCESS_CODES_GUARD_REASON = "Verify to see access codes"
 private const val DOCUMENTS_GUARD_REASON = "Verify to see documents"
 
@@ -3197,10 +3197,13 @@ private fun NavGraphBuilder.mailComposable(
     navController: NavHostController,
     route: String,
     arguments: List<NamedNavArgument> = emptyList(),
+    /** Read once, as the screen opens. */
+    asks: () -> Boolean = { true },
     content: @Composable (NavBackStackEntry) -> Unit,
 ) {
     composable(route = route, arguments = arguments) { entry ->
-        if (LaunchFeatures.mailbox) {
+        val asksHere = rememberSaveable { asks() }
+        if (LaunchFeatures.mailbox && asksHere) {
             SensitiveScreenGuard(reason = MAIL_GUARD_REASON, onRejected = { navController.popBackStack() }) {
                 content(entry)
             }
@@ -3209,6 +3212,16 @@ private fun NavGraphBuilder.mailComposable(
         }
     }
 }
+
+/** What a card is written over when it is one of Mail's own pages: the Mailbox, a letter or a card, and a card that was sent. */
+private val MAIL_UNDER_A_CARD = setOf(PantopusRoute.Mail.path, ChildRoutes.MAILBOX_ITEM_DETAIL, ChildRoutes.MAILBOX_SENT_CARD)
+
+/**
+ * Writing a card shows no mail, so it opens without asking who's holding the phone (founder, 2026-12-26). From inside Mail
+ * it stays one of Mail's pages, so a card that took long to write doesn't make Mail ask on the way back. Today's card,
+ * already sent, asks by itself (`SendCardScreen`).
+ */
+private fun NavHostController.writesCardInMail(): Boolean = previousBackStackEntry?.destination?.route in MAIL_UNDER_A_CARD
 
 /**
  * [tab] at its root, with [route] on top so Back lands on the root: the tab selected (another tab's screens kept for
@@ -3281,9 +3294,9 @@ private fun routeForAIDraft(draft: ChatAIDraftCard): String =
 /**
  * A draft's button in the Pantopus AI thread. A Moment, a letter and a Christmas card open the app's own composer with
  * the draft filled in (Pantopus AI everywhere contract, section 4), and the person sends from there: the Moment over
- * [momentsTab], where Moments are for this person, so Post lands on its map; the letter and the card on the Mail tab, as
- * every way into Mail opens it, so both pass Mail's "who's holding the phone" check. Any other draft opens over the
- * thread, as before.
+ * [momentsTab], where Moments are for this person, so Post lands on its map; the letter on the Mail tab, as every way into
+ * Mail opens it, so it passes Mail's "who's holding the phone" check. The card, which shows no mail, and any other draft
+ * open over the thread.
  */
 private fun NavHostController.openAIDraft(
     draft: ChatAIDraftCard,
@@ -3291,7 +3304,7 @@ private fun NavHostController.openAIDraft(
 ) = when (val opens = draft.opens) {
     is AIComposerDraft.Moment -> openTabRoot(momentsTab, MomentsRoutes.compose(opens))
     is AIComposerDraft.Letter -> openTabRoot(PantopusRoute.Mail, ChildRoutes.ceremonialMailDraft(opens))
-    is AIComposerDraft.ChristmasCard -> openTabRoot(PantopusRoute.Mail, ChildRoutes.mailboxCardsDraft(opens))
+    is AIComposerDraft.ChristmasCard -> navigate(ChildRoutes.mailboxCardsDraft(opens))
     null -> navigate(routeForAIDraft(draft))
 }
 
@@ -4265,9 +4278,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 DeepLinkRouter.consume()
             }
-            // "Send this card to someone": the steps of sending one on the Mail tab, with that picture chosen.
+            // "Send this card to someone": the steps of sending one, with that picture chosen, over what is open. Not on the
+            // Mail tab, which asks who's holding the phone.
             is DeepLinkRouter.Destination.SendCard -> {
-                navController.openTabRoot(PantopusRoute.Mail, ChildRoutes.mailboxCards(pending.design))
+                navController.navigate(ChildRoutes.mailboxCards(pending.design))
                 DeepLinkRouter.consume()
             }
             // "Send a card", and that card over it: Back is all the cards.
@@ -7659,6 +7673,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             },
                             optionalStringNavArg(AIComposerDrafts.KEY),
                         ),
+                    asks = { navController.writesCardInMail() },
                 ) {
                     // Launch cut #12 (Christmas cards), with #10 (Mailbox).
                     if (!LaunchFeatures.holidayCards || !LaunchFeatures.mailbox) {
