@@ -701,7 +701,8 @@ public struct RootTabView: View {
             .onChange(of: drawerModel.context, initial: true) { _, context in
                 if case let .home(id, _, _) = context { model.menuHomeId = id } else { model.menuHomeId = nil }
             }
-            .onChange(of: model.placeAtRoot) { _, atRoot in if atRoot { drawerModel.leaveHome() } }
+            // Not `placeAtRoot`: that also turns true as Place comes up for the first time, with the Home about to open on it.
+            .onChange(of: model.openRoutes[.place]?.isEmpty ?? true) { _, atRoot in if atRoot { drawerModel.leaveHome() } }
             .onChange(of: model.selected) { _, tab in if tab != .place, tab != .messages { drawerModel.leaveHome() } }
             .onChange(of: model.businessModeAsked) { _, id in
                 guard let id else { return }
