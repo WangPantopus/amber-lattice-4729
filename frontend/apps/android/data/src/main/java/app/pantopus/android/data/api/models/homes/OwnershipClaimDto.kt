@@ -117,6 +117,22 @@ data class ClaimIdentityCheckResponse(
 data class MyOwnershipClaimsResponse(
     val claims: List<OwnershipClaimDto>,
     @Json(name = "upload_session") val uploadSession: HomeClaimUploadSessionDto? = null,
+    /** The claims Pantopus turned down, with the reviewer's reason. Older servers don't send them. */
+    val refused: List<RefusedClaimDto>? = null,
+)
+
+/** A claim whose document Pantopus turned down: "Not approved" in My homes. */
+@JsonClass(generateAdapter = true)
+data class RefusedClaimDto(
+    val id: String,
+    @Json(name = "home_id") val homeId: String,
+    @Json(name = "claim_type") val claimType: String? = null,
+    @Json(name = "refused_at") val refusedAt: String? = null,
+    /** What the reviewer wrote for the person. */
+    val reason: String? = null,
+    /** Another document can be sent from then on. */
+    @Json(name = "can_claim_again_at") val canClaimAgainAt: String? = null,
+    val home: OwnershipClaimDto.ClaimedHome? = null,
 )
 
 @JsonClass(generateAdapter = true)

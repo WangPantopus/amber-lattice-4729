@@ -16,6 +16,7 @@ import app.pantopus.android.data.api.models.homedashboard.SeasonalChecklistItemD
 import app.pantopus.android.data.api.models.homedashboard.SeasonalChecklistProgressDto
 import app.pantopus.android.data.api.models.homes.HomeAccessDto
 import app.pantopus.android.data.api.models.homes.HomeDetail
+import app.pantopus.android.data.api.models.homes.RefusedClaimDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
@@ -211,7 +212,12 @@ sealed interface HomeDashboardUiState {
         val message: String,
     ) : HomeDashboardUiState
 
-    data class Limited(val verificationKind: String?, val canOpenTasks: Boolean) : HomeDashboardUiState
+    data class Limited(
+        val verificationKind: String?,
+        val canOpenTasks: Boolean,
+        /** The claim to this Home that Pantopus turned down, when that is why the page is closed: the notice about it opens here. */
+        val refused: RefusedClaimDto? = null,
+    ) : HomeDashboardUiState
 }
 
 /**
@@ -568,6 +574,10 @@ class HomeDashboardViewModel
             throw stored.failure ?: NetworkError.NotFound
         }
 
+        /** Nothing waits here: a claim Pantopus turned down says so, with its reason and the way on. */
+        private suspend fun refusedClaim(): RefusedClaimDto? =
+            repo.myClaimsStored(force = true).data?.refused?.firstOrNull { it.homeId == homeId }
+
         private suspend fun fetchAll(
             revision: Long,
             force: Boolean,
@@ -591,7 +601,10 @@ class HomeDashboardViewModel
                     check(authority.read() == opening) { "Home authority changed" }
                     requireCurrent(revision)
                     canCreateTask = collection?.collectionCapabilities?.canCreate == true
-                    _state.value = HomeDashboardUiState.Limited(opening.currentVerificationKind(), collection != null)
+                    val kind = opening.currentVerificationKind()
+                    val refused = if (kind == null) refusedClaim() else null
+                    requireCurrent(revision)
+                    _state.value = HomeDashboardUiState.Limited(kind, collection != null, refused)
                     return
                 }
                 watchExpiry(opening.expiryMillis(), revision)
