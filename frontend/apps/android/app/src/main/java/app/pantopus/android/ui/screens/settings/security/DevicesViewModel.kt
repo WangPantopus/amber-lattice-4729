@@ -366,7 +366,7 @@ class DevicesViewModel
                             GroupedListRow(
                                 id = ROW_OTHER_DEVICES_EMPTY,
                                 label = "No other devices",
-                                subtext = "Only this device is signed in to your account.",
+                                subtext = "No other phone or tablet is signed in to your account.",
                                 leadingIcon = PantopusIcon.ShieldCheck,
                                 control = RowControl.ChipStatus("None", RowControl.ChipTone.Neutral, includesChevron = false),
                                 testTag = TAG_OTHER_DEVICES_EMPTY,

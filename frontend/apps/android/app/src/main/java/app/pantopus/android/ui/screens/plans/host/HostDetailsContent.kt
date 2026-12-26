@@ -18,11 +18,16 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -536,28 +541,7 @@ internal fun WhereField(
         if (ui.isOnline) {
             OnlineLinkField(ui, vm)
         } else if (draft.atHome) {
-            PlanFormCard {
-                PlanOptionRow(first = true) {
-                    PlanIconTile(
-                        PantopusIcon.Home,
-                        PantopusColors.appSurfaceSunken,
-                        PantopusColors.appTextStrong,
-                        size = 36.dp,
-                        glyph = 18.dp,
-                        corner = 10.dp,
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(text = homeLabel, style = semibold, color = PantopusColors.appText)
-                        Text(
-                            text =
-                                ui.home?.let { home -> listOfNotNull("Your home", home.city?.let { "in $it" }).joinToString(" ") }
-                                    ?: "Add your home to host there",
-                            style = PantopusTextStyle.small,
-                            color = PantopusColors.appTextSecondary,
-                        )
-                    }
-                }
-            }
+            MyPlaceRow(ui, homeLabel, vm::chooseHome)
             PlanScopeLine(
                 if (ui.isPrivate) {
                     "People you invite see your address once they say they're in."
@@ -567,6 +551,57 @@ internal fun WhereField(
             )
         } else {
             PlaceRow(ui, onClick = vm::openPlaces)
+        }
+    }
+}
+
+/** The home the plan is at. Someone with more than one reads which, and a tap offers the others. */
+@Composable
+private fun MyPlaceRow(
+    ui: HostUi,
+    homeLabel: String,
+    onChoose: (String) -> Unit,
+) {
+    var choosing by remember { mutableStateOf(false) }
+    val several = ui.homes.size > 1
+    PlanFormCard {
+        PlanOptionRow(
+            first = true,
+            onClick = if (several) ({ choosing = true }) else null,
+            modifier = Modifier.testTag("planMyPlace"),
+        ) {
+            PlanIconTile(
+                PantopusIcon.Home,
+                PantopusColors.appSurfaceSunken,
+                PantopusColors.appTextStrong,
+                size = 36.dp,
+                glyph = 18.dp,
+                corner = 10.dp,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = homeLabel, style = semibold, color = PantopusColors.appText)
+                Text(
+                    text = ui.home?.let { if (several) it.saysWhich else it.saysCity } ?: "Add your home to host there",
+                    style = PantopusTextStyle.small,
+                    color = PantopusColors.appTextSecondary,
+                )
+            }
+            if (several) {
+                Box {
+                    PantopusIconImage(PantopusIcon.ChevronDown, contentDescription = null, size = 16.dp, tint = PantopusColors.appTextMuted)
+                    DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+                        ui.homes.forEach { home ->
+                            DropdownMenuItem(
+                                text = { Text(home.saysWhich) },
+                                onClick = {
+                                    choosing = false
+                                    onChoose(home.id)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

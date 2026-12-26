@@ -93,36 +93,44 @@ internal fun AiNoticeContent(
     onAnswer: (Boolean) -> Unit,
 ) {
     val links = LocalUriHandler.current
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Spacing.s6)
-                .padding(bottom = Spacing.s6),
-        verticalArrangement = Arrangement.spacedBy(Spacing.s3),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalAlignment = Alignment.CenterVertically) {
-            PantopusIconImage(icon = PantopusIcon.Sparkles, contentDescription = null, tint = PantopusColors.primary600)
-            Text(
-                AiNoticeCopy.TITLE,
-                style = PantopusTextStyle.h3,
-                color = PantopusColors.appText,
-                modifier = Modifier.semantics { heading() },
-            )
-        }
-        listOfNotNull(why, AiNoticeCopy.RUNS_ON, AiNoticeCopy.SENDS, AiNoticeCopy.TRAINING).forEach {
-            Text(it, style = PantopusTextStyle.body, color = PantopusColors.appText)
-        }
-        TextButton(
-            onClick = { links.openUri(AiNoticeCopy.PRIVACY_URL) },
-            // In line with the words above it.
-            contentPadding = PaddingValues(0.dp),
-            modifier = Modifier.testTag("aiNotice.privacy"),
+    Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.s6).padding(bottom = Spacing.s6)) {
+        // Only the words scroll: both answers stay in sight, also with the phone sideways and in large text.
+        Column(
+            modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
-            Text("Privacy policy", color = PantopusColors.primary600, textDecoration = TextDecoration.Underline)
+            AiNoticeWords(why) { links.openUri(AiNoticeCopy.PRIVACY_URL) }
         }
-        PrimaryButton(title = "Continue", onClick = { onAnswer(true) }, modifier = Modifier.fillMaxWidth().testTag("aiNotice.continue"))
-        GhostButton(title = "Not now", onClick = { onAnswer(false) }, modifier = Modifier.fillMaxWidth().testTag("aiNotice.notNow"))
+        Column(Modifier.padding(top = Spacing.s3), verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
+            PrimaryButton(title = "Continue", onClick = { onAnswer(true) }, modifier = Modifier.fillMaxWidth().testTag("aiNotice.continue"))
+            GhostButton(title = "Not now", onClick = { onAnswer(false) }, modifier = Modifier.fillMaxWidth().testTag("aiNotice.notNow"))
+        }
+    }
+}
+
+@Composable
+private fun AiNoticeWords(
+    why: String?,
+    onPrivacy: () -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalAlignment = Alignment.CenterVertically) {
+        PantopusIconImage(icon = PantopusIcon.Sparkles, contentDescription = null, tint = PantopusColors.primary600)
+        Text(
+            AiNoticeCopy.TITLE,
+            style = PantopusTextStyle.h3,
+            color = PantopusColors.appText,
+            modifier = Modifier.semantics { heading() },
+        )
+    }
+    listOfNotNull(why, AiNoticeCopy.RUNS_ON, AiNoticeCopy.SENDS, AiNoticeCopy.TRAINING).forEach {
+        Text(it, style = PantopusTextStyle.body, color = PantopusColors.appText)
+    }
+    TextButton(
+        onClick = onPrivacy,
+        // In line with the words above it.
+        contentPadding = PaddingValues(0.dp),
+        modifier = Modifier.testTag("aiNotice.privacy"),
+    ) {
+        Text("Privacy policy", color = PantopusColors.primary600, textDecoration = TextDecoration.Underline)
     }
 }

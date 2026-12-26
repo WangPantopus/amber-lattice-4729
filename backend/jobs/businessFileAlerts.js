@@ -37,7 +37,7 @@ async function onForAnyone() {
 function words(row) {
   const label = require('../services/publicRecords').sourceLabel(row.source);
   const number = row.identifiers?.licence || row.identifiers?.npi || row.identifiers?.usdot || null;
-  const licence = row.kind === 'contractor_licence' ? 'contractor licence' : row.kind.replace('_', ' ');
+  const licence = row.kind === 'contractor_licence' ? 'contractor license' : row.kind.replace('_', ' ').replace('licence', 'license');
   return { label, number, licence };
 }
 
@@ -52,7 +52,7 @@ function endingNotices(rows, today, horizon) {
       notices.push({
         row, fact: 'licence', key: licenceEnds,
         title: `Your ${licence} ends ${longDate(licenceEnds)}`,
-        body: `${label} lists ${number ? `licence ${number}` : 'your licence'} for {business} as ending ${longDate(licenceEnds)}.`,
+        body: `${label} lists ${number ? `license ${number}` : 'your license'} for {business} as ending ${longDate(licenceEnds)}.`,
       });
     }
     for (const [fact, word] of [['bond', 'bond'], ['insurance', 'insurance policy']]) {
@@ -81,7 +81,7 @@ function changeNotices(changes, rowsById) {
       notices.push({
         row, fact: 'status', key: `status-${change.to}`,
         title: `Your ${licence} is ${change.to === 'NOT LISTED' ? '' : 'now '}${to}`,
-        body: `${label} now lists ${number ? `licence ${number}` : 'the licence'} for {business} as ${to}${change.from ? ` (it was ${String(change.from).toLowerCase()})` : ''}.`,
+        body: `${label} now lists ${number ? `license ${number}` : 'the license'} for {business} as ${to}${change.from ? ` (it was ${String(change.from).toLowerCase()})` : ''}.`,
       });
     } else if ((change.fact === 'bond' || change.fact === 'insurance') && change.to?.status !== change.from?.status
       && change.to && ['cancelled', 'impaired', 'expired'].includes(change.to.status)) {

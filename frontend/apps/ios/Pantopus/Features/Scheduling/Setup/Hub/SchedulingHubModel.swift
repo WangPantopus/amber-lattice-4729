@@ -598,7 +598,7 @@ final class SchedulingHubModel {
 
     private func resolveFirstHomeId() async -> String? {
         let r: MyHomesResponse? = try? await api.request(HomesEndpoints.myHomes())
-        return r?.homes.first?.home.id
+        return r?.defaultHomeId ?? r?.homes.first?.home.id
     }
 
     private func resolveFirstBusinessId() async -> String? {

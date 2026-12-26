@@ -4097,7 +4097,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             }
             // The deal agent's pages open over the tasks; each leaves by itself when its switch is off.
             is DeepLinkRouter.Destination.GigBids, is DeepLinkRouter.Destination.GigBid, is DeepLinkRouter.Destination.GigTalk,
-            is DeepLinkRouter.Destination.Deal, DeepLinkRouter.Destination.FindWork, is DeepLinkRouter.Destination.HandleIt,
+            is DeepLinkRouter.Destination.Deal, DeepLinkRouter.Destination.FindWork, DeepLinkRouter.Destination.PlanWeekend,
+            is DeepLinkRouter.Destination.RepeatThis, is DeepLinkRouter.Destination.HandleIt,
             is DeepLinkRouter.Destination.DealRecap,
             -> {
                 if (LaunchFeatures.openGigs) tabFirst(PantopusRoute.Tasks)
@@ -4559,6 +4560,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             }
             DeepLinkRouter.Destination.NewPlan -> {
                 openPlansLink(PlansRoutes.host())
+                DeepLinkRouter.consume()
+            }
+            is DeepLinkRouter.Destination.NewPlanAgreed -> {
+                openPlansLink(PlansRoutes.host(agreed = pending.messageId))
                 DeepLinkRouter.consume()
             }
             // Moments: bare `/moments` selects the Moments tab; `/moments/:id` (and `/moment/:id`) plays that Moment
@@ -8666,24 +8671,26 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 composable(ChildRoutes.COMPOSE_LISTING) {
                     // Launch cut #3 (Marketplace): hidden for the first launch.
                     if (!LaunchFeatures.marketplace) return@composable LaunchCutPlaceholder("Marketplace", navController)
-                    ListingComposeWizardScreen(
-                        onDismiss = { navController.popBackStack() },
-                        onOpenListingDetail = { listingId ->
-                            // Pop the wizard then push detail so Back returns to
-                            // Marketplace, not the success screen.
-                            navController.popBackStack()
-                            navController.navigate(ChildRoutes.listingDetail(listingId))
-                        },
-                        onOpenPrivate = { id ->
-                            navController.popBackStack()
-                            navController.navigate(ChildRoutes.item(id))
-                        },
-                        privateHelp =
-                            PrivateHelp(
-                                onVerifyHome = { navController.navigate(ChildRoutes.SETTINGS_VERIFICATION) },
-                                onPayouts = { navController.navigate(ChildRoutes.SETTINGS_PAYMENTS) },
-                            ),
-                    )
+                    WithPreferenceLink(navController) {
+                        ListingComposeWizardScreen(
+                            onDismiss = { navController.popBackStack() },
+                            onOpenListingDetail = { listingId ->
+                                // Pop the wizard then push detail so Back returns to
+                                // Marketplace, not the success screen.
+                                navController.popBackStack()
+                                navController.navigate(ChildRoutes.listingDetail(listingId))
+                            },
+                            onOpenPrivate = { id ->
+                                navController.popBackStack()
+                                navController.navigate(ChildRoutes.item(id))
+                            },
+                            privateHelp =
+                                PrivateHelp(
+                                    onVerifyHome = { navController.navigate(ChildRoutes.SETTINGS_VERIFICATION) },
+                                    onPayouts = { navController.navigate(ChildRoutes.SETTINGS_PAYMENTS) },
+                                ),
+                        )
+                    }
                 }
                 composable(
                     route = ChildRoutes.EDIT_LISTING,
@@ -8698,15 +8705,17 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 ) {
                     // Launch cut #3 (Marketplace): hidden for the first launch.
                     if (!LaunchFeatures.marketplace) return@composable LaunchCutPlaceholder("Marketplace", navController)
-                    ListingComposeWizardScreen(
-                        onDismiss = { navController.popBackStack() },
-                        onOpenListingDetail = { _ -> navController.popBackStack() },
-                        onListingUpdated = { _ ->
-                            // Pop the edit wizard. The detail / offers screen
-                            // underneath refreshes from its own LaunchedEffect.
-                            navController.popBackStack()
-                        },
-                    )
+                    WithPreferenceLink(navController) {
+                        ListingComposeWizardScreen(
+                            onDismiss = { navController.popBackStack() },
+                            onOpenListingDetail = { _ -> navController.popBackStack() },
+                            onListingUpdated = { _ ->
+                                // Pop the edit wizard. The detail / offers screen
+                                // underneath refreshes from its own LaunchedEffect.
+                                navController.popBackStack()
+                            },
+                        )
+                    }
                 }
                 composable(ChildRoutes.GIGS_FEED) {
                     // Launch cut #4 (Open Gigs): hidden for the first launch.
@@ -8843,14 +8852,16 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     // Launch cut #4 (Open Gigs): posting and editing an open task are hidden.
                     if (!LaunchFeatures.openGigs) return@composable LaunchCutPlaceholder("Posting tasks", navController)
                     val raw = entry.arguments?.getString(ChildRoutes.QUICK_POST_GIG_CATEGORY_KEY) ?: GigsCategory.All.key
-                    PostGigV1Screen(
-                        onDismiss = { navController.popBackStack() },
-                        onPosted = { gigId ->
-                            navController.popBackStack()
-                            navController.navigate(ChildRoutes.gigDetail(gigId))
-                        },
-                        preselectedCategoryKey = raw,
-                    )
+                    WithPreferenceLink(navController) {
+                        PostGigV1Screen(
+                            onDismiss = { navController.popBackStack() },
+                            onPosted = { gigId ->
+                                navController.popBackStack()
+                                navController.navigate(ChildRoutes.gigDetail(gigId))
+                            },
+                            preselectedCategoryKey = raw,
+                        )
+                    }
                 }
                 composable(
                     route = ChildRoutes.COMPOSE_GIG,
@@ -8878,14 +8889,16 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     // Launch cut #4 (Open Gigs): hidden for the first launch.
                     if (!LaunchFeatures.openGigs) return@composable LaunchCutPlaceholder("Posting tasks", navController)
                     val raw = entry.arguments?.getString(ChildRoutes.COMPOSE_GIG_CATEGORY_KEY) ?: GigsCategory.All.key
-                    GigComposeWizardScreen(
-                        onDismiss = { navController.popBackStack() },
-                        onOpenGigDetail = { gigId ->
-                            navController.popBackStack()
-                            navController.navigate(ChildRoutes.gigDetail(gigId))
-                        },
-                        preselectedCategoryKey = raw,
-                    )
+                    WithPreferenceLink(navController) {
+                        GigComposeWizardScreen(
+                            onDismiss = { navController.popBackStack() },
+                            onOpenGigDetail = { gigId ->
+                                navController.popBackStack()
+                                navController.navigate(ChildRoutes.gigDetail(gigId))
+                            },
+                            preselectedCategoryKey = raw,
+                        )
+                    }
                 }
                 composable(
                     route = ChildRoutes.COMPOSE_POST,
@@ -9191,14 +9204,16 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 composable(ChildRoutes.COMPOSE_TASK) {
                     // Launch cut #4 (Open Gigs): hidden for the first launch.
                     if (!LaunchFeatures.openGigs) return@composable LaunchCutPlaceholder("Posting tasks", navController)
-                    GigComposeWizardScreen(
-                        onDismiss = { navController.popBackStack() },
-                        onOpenGigDetail = { gigId ->
-                            navController.popBackStack()
-                            navController.navigate(ChildRoutes.gigDetail(gigId))
-                        },
-                        preselectedCategoryKey = null,
-                    )
+                    WithPreferenceLink(navController) {
+                        GigComposeWizardScreen(
+                            onDismiss = { navController.popBackStack() },
+                            onOpenGigDetail = { gigId ->
+                                navController.popBackStack()
+                                navController.navigate(ChildRoutes.gigDetail(gigId))
+                            },
+                            preselectedCategoryKey = null,
+                        )
+                    }
                 }
                 composable(
                     route = ChildRoutes.MY_POSTS_ROUTE,

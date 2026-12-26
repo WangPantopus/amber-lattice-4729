@@ -2,6 +2,7 @@ package app.pantopus.android.data.chats
 
 import app.pantopus.android.data.api.models.chats.ChatChangesBody
 import app.pantopus.android.data.api.models.chats.ChatChangesResponse
+import app.pantopus.android.data.api.models.chats.ChatHiddenBody
 import app.pantopus.android.data.api.models.chats.ChatMessagesResponse
 import app.pantopus.android.data.api.models.chats.ChatNotificationPreferencesBody
 import app.pantopus.android.data.api.models.chats.ChatNotificationPreferencesResponse
@@ -39,6 +40,9 @@ import app.pantopus.android.data.store.asResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -564,6 +568,24 @@ class ChatRepository
             enabled: Boolean,
         ): NetworkResult<ChatNotificationPreferencesResponse> =
             safeApiCall { api.conversationPreferences(otherUserId, ChatNotificationPreferencesBody(enabled)) }.chatsChanged()
+
+        private val _justHidden = MutableStateFlow<String?>(null)
+
+        /** The person whose chat was just hidden, from the list or the conversation's details: the list says so, once. */
+        val justHidden: StateFlow<String?> = _justHidden.asStateFlow()
+
+        fun justHiddenSaid() {
+            _justHidden.value = null
+        }
+
+        /** "Hide this chat" (`PUT /api/chat/conversations/:otherUserId/hidden`), and Undo with [hidden] false. */
+        suspend fun setConversationHidden(
+            otherUserId: String,
+            hidden: Boolean,
+        ): NetworkResult<ChatHiddenBody> =
+            safeApiCall { api.conversationHidden(otherUserId, ChatHiddenBody(hidden)) }.chatsChanged().also {
+                if (hidden && it is NetworkResult.Success) _justHidden.value = otherUserId
+            }
 
         suspend fun setRoomNotifications(
             roomId: String,

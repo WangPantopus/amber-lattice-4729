@@ -83,9 +83,13 @@ function isPersonWay(invoice) {
 function isCrewDay(invoice) {
   return Boolean(invoice.crew_day_link_id);
 }
+/** A home on a crew's street day (services/crewDay): its card is held before the visit and charged after the work. */
+function isCrewDayVisit(invoice) {
+  return Boolean(invoice.crew_day_booking_id);
+}
 /** How a payment came in, for what is kept and said about it: a Crew Day's house never paid at a counter. */
 function cameBy(invoice) {
-  return isCrewDay(invoice) ? 'crew_day' : wayOf(invoice);
+  return isCrewDay(invoice) || isCrewDayVisit(invoice) ? 'crew_day' : wayOf(invoice);
 }
 function soldTypeOf(invoice) {
   // A person's request is priced as a business's invoice to its own customer: 2% plus the card fee. A Crew Day's house
@@ -194,7 +198,7 @@ function quote(invoice, businessName, { tipCents = 0, coupon = null } = {}) {
  */
 async function couponFor(invoice, payerId, offerRedemptionId) {
   if (!offerRedemptionId) return null;
-  if (isPersonWay(invoice) || isCrewDay(invoice) || invoice.plan_post_id || invoice.quote_id) {
+  if (isPersonWay(invoice) || isCrewDay(invoice) || isCrewDayVisit(invoice) || invoice.plan_post_id || invoice.quote_id) {
     throw fail(409, 'COUPON_NOT_APPLICABLE', "A coupon can't be used on this payment.");
   }
   return coupons().couponForSale({
@@ -270,9 +274,12 @@ async function readInvoice(invoiceId) {
 /**
  * The payment sheet for `viewer` paying `invoice` with `tipCents`. Resumes the invoice's own unfinished payment when it
  * is for the same total; otherwise cancels it at Stripe first (refusing to go on when Stripe can't confirm that), and
- * makes a new one. `expectedTotalCents`, when the client sends it, must match the server's total.
+ * makes a new one. `expectedTotalCents`, when the client sends it, must match the server's total. `offSession`: the card
+ * the payer saved and agreed to is asked now, with nobody at the screen (a Crew Day home's hold); `attemptKey` tells that
+ * try from any other.
  */
-async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents = null, paymentMethodId = null, offerRedemptionId = null } = {}) {
+async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents = null, paymentMethodId = null, offerRedemptionId = null,
+  offSession = false, attemptKey = null } = {}) {
   if (invoice.plan_post_id) throw fail(409, 'PLAN_CHECK', 'Pay this check from its plan.');
   if (invoice.status === 'void') {
     if (!isDeposit(invoice)) throw fail(400, 'INVOICE_VOID', 'This payment request has been cancelled.');
@@ -387,8 +394,10 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   const quoteBasis = invoice.quote_id
     ? (!isDeposit(invoice) && await quotes().feeBasisOf(invoice.quote_id)) || invoice.fee_basis || null
     : null;
-  let basis = crewDayBasis || quoteBasis || 'own';
-  if (!crewDayBasis && !quoteBasis && way === 'invoice' && invoice.fee_basis !== 'own') {
+  // A home on a street day is priced at the basis its invoice was made with (crewDay/money.basisFor).
+  const visitBasis = isCrewDayVisit(invoice) ? invoice.fee_basis : null;
+  let basis = crewDayBasis || quoteBasis || visitBasis || 'own';
+  if (!crewDayBasis && !quoteBasis && !visitBasis && way === 'invoice' && invoice.fee_basis !== 'own') {
     basis = await shared.feeBasisFor({ businessUserId: invoice.business_user_id, customerUserId: viewer.id, lead: Boolean(invoice.gig_id) });
   }
   // A person's name never goes on the payer's card statement.
@@ -417,16 +426,18 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
     feeRateSubjectId: invoice.business_user_id,
     amount: priced.total_cents,
     paymentMethodId: paymentMethodId || undefined,
+    ...(offSession ? { offSession: true } : {}),
     metadata: {
       type: 'invoice_payment', invoice_id: invoice.id, business_user_id: invoice.business_user_id, way_in: cameBy(invoice),
       ...(isCrewDay(invoice) ? { crew_day_link_id: invoice.crew_day_link_id } : {}),
+      ...(isCrewDayVisit(invoice) ? { crew_day_booking_id: invoice.crew_day_booking_id } : {}),
       ...(priced.tax_cents ? { tax_cents: priced.tax_cents } : {}),
       ...(invoice.gig_id ? { lead_gig_id: invoice.gig_id } : {}),
       ...(coupon ? { offer_redemption_id: coupon.redemption.id, coupon_discount_cents: coupon.discountCents, coupon_campaign_id: coupon.campaignId } : {}),
     },
     description: (person ? `Payment to ${businessName} via Pantopus` : `${businessName} via Pantopus`).slice(0, 200),
     statementDescriptorSuffix: suffix,
-    idempotencyKey: `invoice-pay:${invoice.id}:${guest ? `guest-${guest.ref}` : viewer.id}:${priced.total_cents}:${tip}:${prior}:${attempts || 0}${coupon ? `:${coupon.redemption.id}` : ''}`,
+    idempotencyKey: `invoice-pay:${invoice.id}:${guest ? `guest-${guest.ref}` : viewer.id}:${priced.total_cents}:${tip}:${prior}:${attempts || 0}${coupon ? `:${coupon.redemption.id}` : ''}${attemptKey ? `:${attemptKey}` : ''}`,
     sale: { soldType: booked?.soldType || soldTypeOf(invoice), soldId: invoice.id, basis: saleBasis, tipCents: tip, taxCents: priced.tax_cents,
       payoutAfter: depositOf ? quotes().depositPayoutAfter(depositOf) : booked?.payoutAfter || billHeldUntil || null },
   });
@@ -569,9 +580,10 @@ async function captureAndSettle(paymentId, options = {}) {
 
 /**
  * What must hold before a payment for `invoice` is captured: a person's totals (money between people), a deposit's quote
- * still open; else nothing.
+ * still open, a street day's work done and reviewed; else nothing.
  */
 function captureGate(invoice) {
+  if (isCrewDayVisit(invoice)) return () => require('../crewDay/money').mayCapture(invoice);
   if (isDeposit(invoice)) return () => quotes().checkDepositCapture(invoice);
   if (isPersonWay(invoice)) return () => require('../moneyRequests').reserveForCapture(invoice);
   // A business's invoice, pay-link or counter payment may carry a mail coupon.
@@ -832,6 +844,8 @@ async function afterPaid(invoice, payment, source) {
     }
     // The quote it belongs to is accepted (its deposit) or done (its final bill). A deposit's notice says both.
     if (invoice.quote_id && !(await quotes().onInvoicePaid(invoice))) done = false;
+    // The home on a street day is paid with it.
+    if (isCrewDayVisit(invoice)) await require('../crewDay/money').onInvoicePaid(invoice);
     if (!isDeposit(invoice)) await notifyPaid(invoice, payment).catch((err) => {
       done = false;
       logger.warn('invoicePayments.paid_notice_skipped', { invoiceId: invoice.id, error: err.message });
@@ -1029,6 +1043,8 @@ async function notifyPaid(invoice, payment) {
 async function onPaymentAuthorized(payment) {
   const invoiceId = payment?.metadata?.invoice_id;
   if (payment?.metadata?.type !== 'invoice_payment' || !invoiceId) return null;
+  // A street day's hold stands until its work is done and reviewed: only where it stands is looked at.
+  if (payment.metadata.crew_day_booking_id) return require('../crewDay/money').checkCard(payment.metadata.crew_day_booking_id);
   const result = await finalize(invoiceId, { paymentId: payment.id, source: 'webhook' });
   if (result.outcome === 'not_paid' && RETRY_STATES.has(result.paymentStatus)) {
     throw fail(503, 'CAPTURE_IN_PROGRESS', 'Invoice payment capture still in progress');
@@ -1048,7 +1064,9 @@ async function sweepAuthorized({ olderThanMs = 10 * 60 * 1000, limit = 50 } = {}
   const before = new Date(Date.now() - olderThanMs).toISOString();
   const holdsSince = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
   const base = () => supabaseAdmin.from('Payment').select('id, metadata')
-    .eq('metadata->>type', 'invoice_payment').is('gig_id', null).lte('updated_at', before);
+    .eq('metadata->>type', 'invoice_payment').is('gig_id', null).lte('updated_at', before)
+    // A street day's holds have their own clock (crewDay/money.runHolds and runCharges).
+    .is('metadata->>crew_day_booking_id', null);
   const [seen, unseen] = await Promise.all([
     base().in('payment_status', [PAYMENT_STATES.AUTHORIZED, PAYMENT_STATES.CAPTURE_PENDING]).order('updated_at').limit(limit),
     base().in('payment_status', [PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED])
@@ -1111,7 +1129,7 @@ async function sweepAbandonedCounter({ olderThanMs = 24 * 60 * 60 * 1000, limit 
 module.exports = {
   wasPaid,
   TIP_PERCENTS, MIN_CARD_CENTS, MAX_INVOICE_CENTS, PAID_STATES,
-  wayOf, cameBy, soldTypeOf, isPersonWay, isDeposit, isCrewDay, checkedTip, quote, couponFor, withCoupon, couponOf, businessNameOf, payeeFor, statementSuffix,
+  wayOf, cameBy, soldTypeOf, isPersonWay, isDeposit, isCrewDay, isCrewDayVisit, checkedTip, quote, couponFor, withCoupon, couponOf, businessNameOf, payeeFor, statementSuffix,
   startPayment, captureNow, captureAndSettle, finalize, fileReceipt, onPaymentAuthorized, sweepAuthorized, sweepAbandonedCounter, sweepAfterPaid, undoPayment,
   readInvoice, readPayment, uuidFrom,
 };

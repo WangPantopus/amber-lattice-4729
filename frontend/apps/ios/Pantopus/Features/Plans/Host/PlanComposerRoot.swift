@@ -25,6 +25,8 @@ struct PlanComposerRoot: View {
     @State private var path: [PlanComposerStep] = []
     /// A kind was picked, so there may be a filled-in details page behind "What are you planning?".
     @State private var hasPicked = false
+    /// "Discard this plan?" is up: the form was closed with something of the host's own in it.
+    @State private var asksToDiscard = false
     @State private var flags = PlansFlags.shared
     /// The posted plan's id to open, or nil to go back to the map.
     let onFinish: (String?) -> Void
@@ -37,7 +39,7 @@ struct PlanComposerRoot: View {
         // "Host again" (A5) opens on the preview of the same plan next week.
         _path = State(initialValue: start?.again != nil ? [.preview] : [])
         self.onFinish = onFinish
-        startsAtDetails = start != nil && start?.fromMoment == nil
+        startsAtDetails = start != nil && start?.fromMoment == nil && start?.agreed == nil
         samePeopleFrom = start?.samePeopleFrom
     }
 
@@ -68,7 +70,7 @@ struct PlanComposerRoot: View {
                             PlanDetailsForm(
                                 model: model,
                                 step: "2 of \(model.stepCount)",
-                                onBack: { onFinish(nil) },
+                                onBack: { close() },
                                 onPreview: { afterDetails() },
                                 onRepeats: { path.append(.repeats) },
                                 onBringList: { path.append(.bringList) }
@@ -79,17 +81,20 @@ struct PlanComposerRoot: View {
                                 showsNewer: flags.kinds,
                                 model: model,
                                 escapeCloses: !hasPicked,
-                                onClose: { onFinish(nil) },
+                                onClose: { close() },
                                 onPick: { kind in
                                     hasPicked = true
                                     // Anyone on Pantopus may host a playdate (founder decision, November 7).
                                     model.privacy.occasion = nil
-                                    model.choose(kind)
+                                    model.startingAfresh { model.choose(kind) }
                                     path.append(.details)
                                 },
                                 onPickOccasion: { occasion in
                                     hasPicked = true
-                                    model.start(from: occasion)
+                                    // The one already being filled in opens as it was left.
+                                    if !model.hasOwnInput || model.privacy.occasion?.key != occasion.key {
+                                        model.startingAfresh { model.start(from: occasion) }
+                                    }
                                     path.append(.details)
                                 }
                             )
@@ -148,6 +153,12 @@ struct PlanComposerRoot: View {
             // The places around the host start loading now, so H6 usually opens on a full list.
             await PlanPlacesWarmup.start(home: model.home)
         }
+        .asksBeforeDiscardingPlan(isPresented: $asksToDiscard) { onFinish(nil) }
+    }
+
+    /// Leaves the form; asks first when something the host filled in would be lost.
+    private func close() {
+        if model.hasOwnInput { asksToDiscard = true } else { onFinish(nil) }
     }
 
     /// A business that may carry a deal goes to "A deal for this plan" first (board 09); everyone else to H7.
@@ -258,7 +269,7 @@ struct PlanTypePicker: View {
     }
 
     private var asksWhoHosts: Bool {
-        model.map { !$0.hostAsOptions.isEmpty && $0.fromMoment == nil } ?? false
+        model.map { !$0.hostAsOptions.isEmpty && $0.fromMoment == nil && $0.fromAgreed == nil } ?? false
     }
 
     private var hasOtherStarts: Bool {

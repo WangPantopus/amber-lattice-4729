@@ -284,8 +284,13 @@ private fun HostSeries(
     PlanSeriesHostCard(plan, series)
 }
 
-/** H9's way to H11: "Change the time or place", or for an online plan "Change the time or link" (as on iPhone). */
-private fun changeTitle(plan: PlanDto): String = if (plan.isOnline) "Change the time or link" else "Change the time or place"
+/** H9's way to H11, named after what it changes there: a plan at the host's home or at a business stays where it is. */
+private fun changeTitle(plan: PlanDto): String =
+    when {
+        plan.isOnline -> "Change the time or link"
+        plan.isAtHome || plan.business != null -> "Change the time"
+        else -> "Change the time or place"
+    }
 
 /** "You're hosting" (and "Private", Plans step 1), the title, and when and where. */
 @Composable

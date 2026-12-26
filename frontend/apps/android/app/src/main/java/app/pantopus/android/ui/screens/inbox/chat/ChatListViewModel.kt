@@ -135,13 +135,43 @@ class ChatListViewModel
             applyFilter()
         }
 
+        /**
+         * The swipe's Hide. A chat with a person is hidden by the server, so on every device, until a new message
+         * arrives; a group's, and one the server couldn't be told of, only on this one, as before.
+         */
         fun hideConversation(storageKey: String) {
             if (storageKey == aiRow.storageKey) return
-            val unreadBaseline = allRows.firstOrNull { it.storageKey == storageKey }?.unread ?: 0
-            preferences.hide(storageKey, unreadBaseline)
+            val row = allRows.firstOrNull { it.storageKey == storageKey }
+            preferences.hide(storageKey, row?.unread ?: 0)
             hiddenKeys = preferences.hiddenKeys()
             applyFilter()
             publishBadgeSnapshot()
+            if (row == null || row.variant is ConversationRowVariant.Group) return
+            val generation = visibleGeneration
+            viewModelScope.launch {
+                if (repo.setConversationHidden(row.id, hidden = true) !is NetworkResult.Success) return@launch
+                // The server leaves it out from here on, and brings it back with the next message.
+                preferences.unhide(listOf(storageKey))
+                if (generation != visibleGeneration) return@launch
+                allRows = allRows.filterNot { it.storageKey == storageKey }
+                hiddenKeys = preferences.hiddenKeys()
+                applyFilter()
+                publishBadgeSnapshot()
+                fetch(force = true)
+            }
+        }
+
+        val justHidden: StateFlow<String?> get() = repo.justHidden
+
+        fun justHiddenSaid() = repo.justHiddenSaid()
+
+        fun bringBack(
+            otherUserId: String,
+            onFailed: () -> Unit,
+        ) {
+            viewModelScope.launch {
+                if (repo.setConversationHidden(otherUserId, hidden = false) is NetworkResult.Success) fetch(force = true) else onFailed()
+            }
         }
 
         fun toggleMute(storageKey: String) {

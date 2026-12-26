@@ -2439,8 +2439,8 @@ async function executeOwnershipTransfer(homeId, meta, sellerUserId) {
     notificationService.createNotification({
       userId: buyerUserId,
       type: 'ownership_transfer_received',
-      title: 'Ownership transfer initiated',
-      body: 'You have been designated as the new owner. Please verify ownership to complete the transfer.',
+      title: 'A home is being handed over to you',
+      body: 'Show that you own it now, with the deed or a tax bill for example, and it is yours here.',
       // The buyer verifies ownership on the claim's evidence page (the web has
       // no /ownership page).
       link: `/homes/${homeId}/claim-owner/evidence?claimId=${claimId}`,

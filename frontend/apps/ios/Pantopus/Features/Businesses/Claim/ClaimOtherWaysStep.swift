@@ -87,7 +87,7 @@ struct ClaimOtherWaysStep: View {
         case .mailCode:
             return "A postcard with a code goes to your business address. About a week."
         case .document:
-            return "Upload your licence or registration. A person at Pantopus checks it."
+            return "Upload your license or registration. A person at Pantopus checks it."
         }
     }
 }

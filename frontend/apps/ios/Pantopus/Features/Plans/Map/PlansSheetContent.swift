@@ -117,7 +117,8 @@ struct PlansSheetContent: View {
     }
 
     @ViewBuilder private func seeAll(count: Int) -> some View {
-        if count > 2 {
+        // The second row lies under the tab bar at this stop, so from two on the title says there are more.
+        if count > 1 {
             Button("See all \(count)") { onStop(.full) }
                 .planFont(.smallStrong)
                 .foregroundStyle(Theme.Color.primaryInk)

@@ -24,7 +24,7 @@ async function say({ room, userId, actorUserId = userId, text, type = 'text', me
     reply_to_id: replyToId, ...(clientMessageId ? { client_message_id: clientMessageId } : {}),
     ...(String(userId) === String(actorUserId) ? {} : { actor_user_id: actorUserId }),
   }).select('*').single();
-  if (error?.code === 'PT403') throw refuse(403, 'BLOCKED', 'Unable to message this user');
+  if (error?.code === 'PT403') throw refuse(403, 'BLOCKED', "You can't message this person.");
   if (error?.code === '23505' && clientMessageId) {
     const { data: first, error: readError } = await supabaseAdmin.from('ChatMessage').select('*')
       .eq('client_message_id', clientMessageId).eq('user_id', userId).eq('room_id', room.id).maybeSingle();

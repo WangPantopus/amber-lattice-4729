@@ -371,7 +371,7 @@ internal fun BoxScope.ReinventedSheetAdd(
             .graphicsLayer {
                 val span = (halfAt - topPx).coerceAtLeast(1f)
                 alpha = ((sheet.topNow() - topPx) / span).coerceIn(0f, 1f)
-            },
+            }.reinventedBesideRail(top, with(density) { (peekAt - lift).toDp() }),
     )
 }
 

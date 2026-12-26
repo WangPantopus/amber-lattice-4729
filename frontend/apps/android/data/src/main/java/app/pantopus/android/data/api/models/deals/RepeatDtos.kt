@@ -7,6 +7,7 @@ import app.pantopus.android.data.api.models.ai.AICareRunDto
 import app.pantopus.android.data.api.models.common.RawJson
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
+import org.json.JSONArray
 import org.json.JSONObject
 
 /*
@@ -48,6 +49,24 @@ class DealFields(private val fields: Map<String, Any?> = emptyMap()) {
     override fun hashCode(): Int = fields.hashCode()
 
     override fun toString(): String = "DealFields"
+
+    companion object {
+        /** What [toRaw] wrote. */
+        fun from(json: String): DealFields = DealFields(JSONObject(json).asMap())
+
+        private fun JSONObject.asMap(): Map<String, Any?> {
+            val names = keys().asSequence().map { it.toString() }
+            return names.associateWith { valueOf(get(it)) }
+        }
+
+        private fun valueOf(one: Any?): Any? =
+            when (one) {
+                JSONObject.NULL -> null
+                is JSONObject -> one.asMap()
+                is JSONArray -> (0 until one.length()).map { valueOf(one.get(it)) }
+                else -> one
+            }
+    }
 }
 
 /** `POST /api/ai/deals/preview` for a form that keeps the terms as they came. It gives no permission. */
@@ -58,7 +77,7 @@ data class FieldsPreviewResponse(
     @Json(name = "rule_id") val ruleId: String? = null,
     val title: String = "",
     @Json(name = "terms") val rawTerms: Map<String, Any?> = emptyMap(),
-    val summary: List<LabeledValueDto> = emptyList(),
+    override val summary: List<LabeledValueDto> = emptyList(),
     /** "What you get": it changes with the level. */
     val get: List<String> = emptyList(),
     override val allowed: List<String> = emptyList(),
@@ -134,6 +153,9 @@ data class WeekendScheduleDto(
     val button: WeekendButtonDto? = null,
     val breakdown: WeekendBreakdownDto = WeekendBreakdownDto(),
 ) {
+    /** The goal is reached, or there are as many jobs as they wanted: nothing has to be changed. */
+    val hasStopped: Boolean get() = line.endsWith("I stopped looking.")
+
     override fun toString(): String = "WeekendSchedule"
 }
 

@@ -10,6 +10,7 @@ import type { RepeatTerms, Suggestion, Used } from './dealLearning';
 import type { Badge, Learned, Level, LevelChoice, Progress, ResultCard, SheetFill, StartedByRepeat } from './deals';
 import { get, post, put } from '../client';
 import type { ListingOffer } from './listings';
+import type { HoldPermission } from './dealHolds';
 import type { HouseholdShare, HouseholdSheet } from './homeSearches';
 import type { ItemRef, PrivateMatch, PrivateProposal } from './privateItems';
 import type { DealControl, DealProblem, MoneyRow, TalkControl, TalkMoney, TalkPerson } from './deals';
@@ -167,6 +168,14 @@ interface Asks { label: string; title?: string; body?: string; yes?: string; no?
 /** How an item with a held card is handed over, and for two days what became of it (contract 09, section 5.1). Every sentence is the server's; a part that is null isn't drawn. */
 /** Why somebody cancels when that is nobody's business: only Pantopus reads these. `key` null: no reason is sent. */
 export interface PrivateReasons { line: string; choices: { key: string | null; label: string; safety: { line: string; block: string; report: string } | null }[] }
+export interface HandoverTime {
+  /** While this person can suggest one: the seller's own hours, and any other from `from` to `until`. */
+  suggest: { label: string; title: string; line: string; from: string; until: string; choices: { starts_at: string; ends_at: string; label: string }[]; send: string } | null;
+  /** The one suggestion that waits. There is never a second one. */
+  open: { id: string; mine: boolean; title: string; when: string; line: string; starts_at: string; ends_at: string; expires_at: string; yes: string | null; no: string | null; take_back: string | null } | null;
+  /** Why nothing can be suggested any more. */
+  note: string | null;
+}
 export interface HandoverNow {
   /** "held", "asked", "problem", "checking", "hold_ended", "paid" or "canceled". */
   state: string;
@@ -179,6 +188,8 @@ export interface HandoverNow {
   way_out?: string | null;
   /** The seller's, while a card is held. */
   you_receive_cents?: number;
+  /** Another time both agree on (section 11.1). null: draw nothing. */
+  time?: HandoverTime | null;
   /** `asks_seller`: the seller is asked first whether they still have it, and `line` says what follows each answer. A `private` reason is told to nobody but Pantopus. */
   cancel?: { label: string; free_until: string; asks_seller?: boolean; line: string; reasons: { key: string; label: string }[] | null; private_reasons?: PrivateReasons | null; late_line: string | null } | null;
   /** The buyer's has `fetch`, `show_from` and `warning`; the seller's `tries_left`. */
@@ -199,7 +210,7 @@ export interface ItemReservation {
   cancel?: { label: string } | null;
   /** For the buyer while no card is held: the one step that is missing, and a quiet row for any other way. */
   pay?: { title: string; line: string; button: string; note: string; other: { label: string; line: string } } | null;
-  /** Read before the hold, where no hour is agreed. */
+  /** The buyer's, while nothing is held: when Pantopus holds the card by itself, or why it doesn't; without an agreed hour, a caution about that. */
   before_hold?: string | null;
   others_see?: { title: string; line: string };
   now?: HandoverNow | null;
@@ -212,6 +223,8 @@ export interface SeenOffer extends ListingOffer {
   /** An accepted one holds the item until then. */
   accepted_until?: string | null;
   facts_version?: number | null;
+  /** The buyer's own, of a hold that Pantopus placed, also once it is over: "See permission and receipt". null for a card held by hand. */
+  receipt?: { label: string; month?: { line: string; text: string } | null } | null;
 }
 /** Today's list of offers, each with its `view` while the switch is on. A buyer gets only their own. */
 export async function getSeenOffers(listingId: string): Promise<{ offers: SeenOffer[] }> {
@@ -232,6 +245,13 @@ export async function letGo(listingId: string, offerId: string, reason: string |
 /** The buyer: something is wrong. `hasIt`: whether they took it. */
 export async function reportItemProblem(listingId: string, offerId: string, what: string, hasIt: boolean): Promise<HandoverAnswer> {
   return post<HandoverAnswer>(offerAt(listingId, offerId, 'problem'), { what, has_it: hasIt }, QUIET);
+}
+/** Another time for the handover. The same request sent again after a lost answer answers the same. */
+export async function suggestHandoverTime(listingId: string, offerId: string, starts_at: string, ends_at: string): Promise<HandoverAnswer> {
+  return post<HandoverAnswer>(offerAt(listingId, offerId, 'time'), { what: 'suggest', starts_at, ends_at }, QUIET);
+}
+export async function answerHandoverTime(listingId: string, offerId: string, what: 'yes' | 'no' | 'take_back', id: string): Promise<HandoverAnswer> {
+  return post<HandoverAnswer>(offerAt(listingId, offerId, 'time'), { what, id }, QUIET);
 }
 /** The buyer goes home without it while nobody knows whether they paid. */
 export async function dontHaveItem(listingId: string, offerId: string): Promise<HandoverAnswer> {
@@ -586,6 +606,8 @@ export interface BuyerDeal extends ItemDealBase {
   matches_note: string | null;
   /** Whose search it is, for its owner. */
   household?: HouseholdShare;
+  /** What it may reserve and hold by itself (09-commitment-contract.md, section 10). Not there at all without its switch, or when there is nothing to allow. */
+  permission?: HoldPermission | null;
   offers: { id: string; /** null: something private. */ listing_id: string | null; ref?: ItemRef; audience_line?: string | null; note?: string | null; title: string; status: string; badge?: Badge | null; line: string; link: string }[];
 }
 export interface SellerDeal extends ItemDealBase {
