@@ -330,11 +330,15 @@ struct LoginView: View {
                             token: token,
                             softGate: true,
                             onDone: { path = [] },
-                            onChangeEmail: { _ in
+                            onChangeEmail: { newEmail in
                                 // Route back to signup so the user can re-enter
                                 // an email. The backend's email-change flow is
                                 // documented in `docs/mobile/auth-backend-contracts.md`
                                 // §2; today we restart signup with the new value.
+                                // The form as it was filled in, with the address just typed.
+                                let form = signedUpForm ?? SignUpViewModel()
+                                form.email = newEmail
+                                signedUpForm = form
                                 path = [.signUp(inviteCode: nil)]
                             },
                             onConfirmed: continueToLogin(confirmedEmail:)
