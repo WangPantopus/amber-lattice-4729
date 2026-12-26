@@ -70,7 +70,7 @@ struct DealAskWays: View {
     let deal: DealCardDTO
     /// Used elsewhere, too old, or changed: only a new reading can start anything.
     let isOld: Bool
-    @State private var opened: DealAskOpened?
+    @Binding var opened: DealAskOpened?
     @State private var isComposing = false
 
     var body: some View {

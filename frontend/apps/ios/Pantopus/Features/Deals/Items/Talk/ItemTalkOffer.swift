@@ -136,8 +136,10 @@ struct ItemTalkOfferSheet: View {
         NavigationStack(path: $model.path) {
             form
                 .toolbar(.hidden, for: .navigationBar)
-                .navigationDestination(for: ItemTalkOfferModel.Page.self) { _ in
-                    preview.toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(for: ItemTalkOfferModel.Page.self) { page in
+                    ItemTalkOfferPreview(model: model, onSend: onSend, onClose: close)
+                        .toolbar(.hidden, for: .navigationBar)
+                        .pushedPage(page)
                 }
         }
         .keepsTypedWords(model.isTouched, isBusy: model.isSending)
@@ -196,10 +198,21 @@ struct ItemTalkOfferSheet: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("offer.form")
     }
+}
 
-    private var preview: some View {
+/// What was read back, before it is sent.
+private struct ItemTalkOfferPreview: View {
+    let model: ItemTalkOfferModel
+    let onSend: (ItemTerms) async -> GigTalkSteps.Went
+    let onClose: () -> Void
+
+    private var isOnline: Bool {
+        NetworkMonitor.shared.isOnline
+    }
+
+    var body: some View {
         VStack(spacing: Spacing.s0) {
-            DealSheetBar(title: "Your offer", isBusy: model.isSending, onBack: { model.path = [] }, onClose: close)
+            DealSheetBar(title: "Your offer", isBusy: model.isSending, onBack: { model.path = [] }, onClose: onClose)
             ScrollView {
                 if let seen = model.preview {
                     VStack(alignment: .leading, spacing: Spacing.s3) {

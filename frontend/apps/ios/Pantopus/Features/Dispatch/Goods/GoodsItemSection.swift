@@ -172,7 +172,9 @@ struct GoodsItemSection: View {
                     .accessibilityIdentifier("goods.pay")
                 }
                 if mine.can?.withdraw == true {
-                    GhostButton(title: "Take my offer back", isLoading: actions.working == "withdraw") { await actions.withdraw() }
+                    GhostButton(title: isKept ? "Withdraw offer" : "Take my offer back", isLoading: actions.working == "withdraw") {
+                        await actions.withdraw()
+                    }
                         .accessibilityIdentifier("goods.withdraw")
                 }
             } else if can?.offer == true {
@@ -324,6 +326,11 @@ struct GoodsItemSection: View {
 }
 
 private extension GoodsItemSection {
+    /// Something to keep, not to borrow or rent.
+    var isKept: Bool {
+        ["item_sale", "item_free"].contains(dispatch.routeMode)
+    }
+
     /// A want: Demand Watch (D2-INV-4: a quiet heads-up, never an empty list).
     var wantPanel: some View {
         DispatchPanel(identifier: "goods.want") {

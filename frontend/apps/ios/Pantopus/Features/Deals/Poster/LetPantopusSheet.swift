@@ -84,7 +84,7 @@ struct LetPantopusSheet: View {
                     identifier: "letPantopus"
                 ) {
                     PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-                        if !model.asksFirstOffer {
+                        if model.targetPlace == .adjust {
                             NegotiateFirstOffer(model: model)
                             PlaceRowDivider()
                         }

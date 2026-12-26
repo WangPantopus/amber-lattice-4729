@@ -4953,7 +4953,7 @@ public struct HubTabRoot: View {
         case .assistantMemory:
             AssistantMemoryView { Task { @MainActor in pop() } }
         case .assistantRules:
-            AssistantRulesScreen { Task { @MainActor in pop() } }
+            AssistantRulesScreen { Task { @MainActor in pop() } }.pushedPage("assistantRules")
         case .dataExport:
             DataExportView { Task { @MainActor in pop() } }
         case .blockedUsers:

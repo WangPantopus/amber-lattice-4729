@@ -37,13 +37,16 @@ extension ListingComposeWizardViewModel {
     /// what was chosen.
     func startSelling(listingId: String) async {
         guard let selling, offersToSell else { return }
-        if await SellModel.start(selling, listingId: listingId, api: api) {
+        switch await SellModel.start(selling, listingId: listingId, api: api) {
+        case .on:
             sellingLine = selling.terms.auto == nil
                 ? "I compare its offers, and you accept."
                 : "I compare its offers, and accept only what you allowed."
-        } else {
+        case .off:
             SellingHandover.keep(selling.terms, for: listingId)
             sellingLine = "Look at your instructions once more: they aren\u{2019}t on yet."
+        case .unknown:
+            sellingLine = "I couldn\u{2019}t confirm that your instructions are on. Look at them on your listing."
         }
     }
 }

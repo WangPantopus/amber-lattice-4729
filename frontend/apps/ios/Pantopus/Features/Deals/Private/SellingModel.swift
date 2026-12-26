@@ -124,8 +124,11 @@ final class SellingModel {
             await read()
             // The answer may have arrived and only the server's word got lost: the list as it is says so.
             let now = offer(question.offer.id)?.offer
-            if !isRefused, now?.status != question.offer.status {
+            if !isRefused, question.control.kind == "offer_accept", now?.status == "accepted" {
                 toast = ToastMessage(text: Self.done(question), kind: .success)
+            } else if !isRefused, question.control.kind != "offer_accept", now?.status != question.offer.status {
+                // Passed on, or over by itself: either way nothing waits any more.
+                toast = ToastMessage(text: "It doesn\u{2019}t wait for an answer any more.", kind: .neutral)
             } else {
                 problem = isRefused ? DealWords.words(for: error) : DealWords.unsure
             }

@@ -63,7 +63,8 @@ struct DealLevelChoice: Identifiable, Equatable {
     static func from(_ levels: [DealLevelDTO]?, handles: Bool = false) -> [DealLevelChoice] {
         (levels ?? []).compactMap { level in
             guard let id = DealLevel(rawValue: level.id), level.offered || level.why != nil, id != .handle || handles else { return nil }
-            return DealLevelChoice(id: id, title: level.title, line: level.offered ? level.line : level.why ?? "", isOffered: level.offered)
+            let line = [level.line, level.also].compactMap(\.self).joined(separator: " ")
+            return DealLevelChoice(id: id, title: level.title, line: level.offered ? line : level.why ?? "", isOffered: level.offered)
         }
     }
 }

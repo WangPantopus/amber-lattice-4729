@@ -122,6 +122,16 @@ struct AIActionCardView: View {
     let card: ChatAIActionCard
     @Environment(\.chatAIActions) private var handlers
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// "Adjust preferences", or "Change" beside a suggestion.
+    @State private var adjusting: DealAskOpened?
+
+    private var mayAdjust: Bool {
+        card.envelope.deal?.adjust != nil && !dealIsOld && card.done(itemId: nil) == nil
+    }
+
+    private func adjust() {
+        adjusting = card.envelope.deal.map(DealAskOpened.init)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -137,7 +147,7 @@ struct AIActionCardView: View {
                 .foregroundStyle(Theme.Color.appText)
                 .fixedSize(horizontal: false, vertical: true)
             if !card.envelope.lines.isEmpty {
-                AIActionLines(lines: card.envelope.lines)
+                AIActionLines(lines: card.envelope.lines, onChange: mayAdjust ? adjust : nil)
             }
             ForEach(Array(card.envelope.warnings.enumerated()), id: \.offset) { _, warning in
                 AIActionWarning(text: warning)
@@ -171,7 +181,7 @@ struct AIActionCardView: View {
         } else {
             if !dealIsOld, !card.envelope.actions.isEmpty { buttons(card.envelope.actions, itemId: nil, size: .footer) }
             failure(itemId: nil)
-            DealAskWays(deal: deal, isOld: dealIsOld)
+            DealAskWays(deal: deal, isOld: dealIsOld, opened: $adjusting)
             if card.running == nil { notNow }
         }
     }

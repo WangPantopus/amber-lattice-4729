@@ -214,9 +214,9 @@ struct FindItemRules: View {
                 }
                 .id("findItem.at.must")
                 // Nothing suggests one, so it is asked here.
-                if model.level == .negotiate, model.suggestedTarget == nil {
+                if model.level == .negotiate, model.targetPlace == .rules {
                     PlaceRowDivider()
-                    FindItemAmount(model: model, label: "First offer", text: $model.target, hint: "With delivery.", field: "target_cents")
+                    FindItemFirstOffer(model: model)
                 }
             }
             DealAdjust(

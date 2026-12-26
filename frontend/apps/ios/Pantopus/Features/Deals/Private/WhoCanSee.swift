@@ -21,10 +21,13 @@ struct WhoCanSee: View {
             DealOverline(text: model.choices?.title ?? "Who can see it")
             if let choices = model.choices {
                 ForEach(choices.audiences) { choice($0) }
-            } else if viewModel.isPrivate {
-                DealCard(title: "Private match", isChosen: true, identifier: "audience.private")
             } else {
-                DealSkeleton(rows: 2)
+                if viewModel.isPrivate {
+                    DealCard(title: "Private match", isChosen: true, identifier: "audience.private")
+                } else if !model.isUnread {
+                    DealSkeleton(rows: 2)
+                }
+                if model.isUnread { unread }
             }
             if let blocked = viewModel.privateBlocked {
                 PrivateBlocked(blocked: blocked, viewModel: viewModel)
@@ -32,11 +35,26 @@ struct WhoCanSee: View {
                 DealNote(text: note)
             }
         }
+        .disabled(!viewModel.canChooseAudience)
         .task(id: viewModel.audienceKey) { await viewModel.readAudience() }
         // Back from verifying a home or setting up payouts.
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await viewModel.readAudience() } } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("audience")
+    }
+
+    /// A new listing is a public one meanwhile, as ever. One that was private stays so until its owner says otherwise.
+    private var unread: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            DealNote(text: DealWords.unread)
+            DealBottomBar(
+                quiet: DealAct(title: DealWords.tryAgain, identifier: "audience.again") { Task { await viewModel.readAudience() } },
+                last: viewModel.isPrivate ? DealAct(title: "Review as a public listing", identifier: "audience.asPublic") {
+                    viewModel.choose(.everyone)
+                } : nil,
+                isInline: true
+            )
+        }
     }
 
     private func choice(_ one: AudienceChoices.Choice) -> some View {

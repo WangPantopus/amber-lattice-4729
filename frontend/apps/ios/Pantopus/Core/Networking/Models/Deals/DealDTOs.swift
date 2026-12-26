@@ -123,6 +123,8 @@ public struct DealLevelDTO: Decodable, Sendable, Hashable {
     /// One that isn't is only there with its reason, in gray.
     public let offered: Bool
     public let why: String?
+    /// Under the chosen one: "I also negotiate, starting at $45 an hour."
+    public let also: String?
 }
 
 /// What such work usually costs: a line to read. It fills nothing by itself.

@@ -35,9 +35,10 @@ struct ItemOfferSheet: View {
         NavigationStack(path: $model.path) {
             root
                 .toolbar(.hidden, for: .navigationBar)
-                .navigationDestination(for: ItemOfferModel.Page.self) { _ in
+                .navigationDestination(for: ItemOfferModel.Page.self) { page in
                     ItemOfferReviewPage(model: model, onSent: onSent, onAddHome: onAddHome, onClose: close)
                         .toolbar(.hidden, for: .navigationBar)
+                        .pushedPage(page)
                 }
         }
         .task { await model.open() }

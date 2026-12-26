@@ -50,7 +50,6 @@ final class SellModel: Identifiable {
         didSet {
             guard target != oldValue else { return }
             terms.targetCents = DealMoney.cents(typed: target)
-            if saysYes { negotiateBesides() }
         }
     }
 
@@ -72,6 +71,7 @@ final class SellModel: Identifiable {
     var isAdjusting = false
     /// A first offer the server suggested, while it stands as it came.
     private var filledTarget: Int?
+    private(set) var targetPlace: DealTargetPlace?
     private(set) var hasTried = false
     private(set) var stoppedAt: DealProblemPlace?
     private(set) var changedElsewhere: String?
@@ -133,7 +133,7 @@ final class SellModel: Identifiable {
         opened != nil && terms != opened
     }
 
-    /// One of the three. On the wire the third is one of the others with `auto` beside it.
+    /// One of the three. The third negotiates besides only from a first offer the seller sets.
     var level: DealLevel {
         get { saysYes ? .handle : DealLevel(rawValue: terms.level) ?? .assist }
         set {
@@ -141,15 +141,11 @@ final class SellModel: Identifiable {
                 saysYes = false
                 return terms.level = newValue.rawValue
             }
-            // It negotiates besides only from a first offer the seller sets: a suggested one goes.
+            // A suggested first offer goes: for this level none is filled in.
             if isTargetSuggested { (target, filledTarget) = ("", nil) }
             saysYes = true
-            negotiateBesides()
+            terms.level = DealLevel.handle.rawValue
         }
-    }
-
-    private func negotiateBesides() {
-        terms.level = (terms.targetCents == nil ? DealLevel.assist : .negotiate).rawValue
     }
 
     var levels: [DealLevelChoice] {
@@ -157,7 +153,8 @@ final class SellModel: Identifiable {
         if !levels.contains(where: { $0.id == .handle }), reader.seen?.automatic?.offered == true || saysYes {
             levels.append(.handle)
         }
-        // "I also negotiate, starting at $400."
+        // "I also negotiate, starting at $400.", in the server's words where it has them.
+        if reader.seen?.levels?.contains(where: { $0.id == DealLevel.handle.rawValue }) == true { return levels }
         guard saysYes, let cents = terms.targetCents, let index = levels.firstIndex(where: { $0.id == .handle }) else { return levels }
         let handle = levels[index]
         let line = "\(handle.line) I also negotiate, starting at \(DealMoney.text(cents: cents))."
@@ -175,8 +172,15 @@ final class SellModel: Identifiable {
         filledTarget != nil && filledTarget == terms.targetCents
     }
 
+    /// The terms were read back: where the first offer is asked is settled, and a suggested one is filled in.
+    func wasRead() {
+        guard reader.isRead(terms) else { return }
+        targetPlace = DealTargetPlace.after(targetPlace, isNegotiating: level == .negotiate, isSuggested: suggestedTarget != nil)
+        fillSuggested()
+    }
+
     /// Puts a suggested first offer into its empty field, once.
-    func fillSuggested() {
+    private func fillSuggested() {
         guard let cents = suggestedTarget?.cents, filledTarget == nil, target.isEmpty else { return }
         filledTarget = cents
         target = DealMoney.typed(cents: cents)
@@ -236,6 +240,8 @@ final class SellModel: Identifiable {
         minimum = DealMoney.typed(cents: given.minNetCents)
         target = DealMoney.typed(cents: given.targetCents)
         last = DealMoney.typed(cents: given.lastCents)
+        // What runs is told as one of the first two with the yes beside it; it is the third level.
+        if given.auto != nil { given.level = DealLevel.handle.rawValue }
         yesFrom = DealMoney.typed(cents: given.auto?.fromCents)
         saysYes = given.auto != nil
         terms = given
@@ -273,7 +279,7 @@ final class SellModel: Identifiable {
         hasTried = true
         guard reader.isRead(terms) else { return false }
         if let row = Self.rows.first(where: { problem($0) != nil }), let words = problem(row) {
-            if ["until", "last_cents"].contains(row) || row == "target_cents" && (saysYes || suggestedTarget != nil) { isAdjusting = true }
+            if ["until", "last_cents"].contains(row) || row == "target_cents" && (saysYes || targetPlace == .adjust) { isAdjusting = true }
             stoppedAt = DealProblemPlace(id: "sell.at.\(row)", words: words, tries: (stoppedAt?.tries ?? 0) + 1)
             return false
         }
@@ -301,12 +307,24 @@ final class SellModel: Identifiable {
 
     /// Turns on what was read on the form, once the listing is there: with the same tap, and only if the server says exactly the
     /// same about the listing as it is now. Anything else is shown first.
-    static func start(_ selling: Selling, listingId: String, api: APIClient) async -> Bool {
+    static func start(_ selling: Selling, listingId: String, api: APIClient) async -> Started {
         let reader = ItemGoalReader<SellerTerms>(role: "seller", subject: .init(type: "listing", id: listingId), api: api)
         guard let now = try? await reader.preview(selling.terms), let card = now.cardId,
-              DealPermission(now).isSame(as: selling.shown) else { return false }
-        let saved: DealRuleResponse? = try? await api.request(DealEndpoints.confirm(cardId: card))
-        return saved != nil
+              DealPermission(now).isSame(as: selling.shown) else { return .off }
+        // The same card again answers the same instructions: a lost answer is asked for once more.
+        for _ in 0..<2 {
+            do {
+                _ = try await api.request(DealEndpoints.confirm(cardId: card), as: DealRuleResponse.self)
+                return .on
+            } catch {
+                if DealWords.refused(error) != nil { return .off }
+            }
+        }
+        return .unknown
+    }
+
+    enum Started {
+        case on, off, unknown
     }
 }
 

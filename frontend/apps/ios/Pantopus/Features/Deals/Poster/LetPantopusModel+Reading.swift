@@ -224,6 +224,7 @@ extension LetPantopusModel {
         problems = [:]
         if let line = seen.typical?.line { typical = line }
         suggested = negotiation.isOn ? seen.suggested?["target_cents"] ?? nil : nil
+        targetPlace = DealTargetPlace.after(targetPlace, isNegotiating: negotiation.isOn, isSuggested: suggested != nil)
         fillSuggested()
     }
 
@@ -274,7 +275,7 @@ extension LetPantopusModel {
         show(found)
         let rows: [Row] = [.limit, .target, .last, .must, .more, .until]
         guard let row = rows.first(where: { problems[$0] != nil }), let words = problems[row] else { return }
-        if row == .last || row == .more || row == .target && !asksFirstOffer { isAdjusting = true }
+        if row == .last || row == .more || row == .target && targetPlace == .adjust { isAdjusting = true }
         stoppedAt = DealProblemPlace(id: row.place, words: words, tries: (stoppedAt?.tries ?? 0) + 1)
     }
 

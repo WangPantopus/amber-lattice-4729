@@ -86,15 +86,14 @@ public final class ListingDetailViewModel {
             guard read == reads else { return }
             rawListing = detail.listing
             isSaved = detail.listing.userHasSaved ?? false
-            acceptedOffer = nil
-            myOffer = nil
-            endedOffer = nil
             checkoutReadFailed = false
             // Once it is sold, what was bought here is still told where offers have their terms.
             if !isOwnedByMe, !isSold || DealItemsFlags.shared.isOn, let viewerId = currentUserId() {
                 do {
                     let response: ListingOffersResponse = try await api.request(ListingOffersEndpoints.list(listingId: listingId))
                     guard read == reads else { return }
+                    // Their own offers stay until this answer is there: a sheet that is open over the page goes by them.
+                    forgetOffers()
                     acceptedOffer = response.offers.first {
                         $0.status == "accepted" && ($0.buyerId ?? $0.buyer?.id) == viewerId
                     }
@@ -111,8 +110,11 @@ public final class ListingDetailViewModel {
                         checkout.reconcileListingConfirmation(userId: viewerId, listingId: listingId, offer: acceptedOffer)
                     }
                 } catch {
+                    if !silently { forgetOffers() }
                     checkoutReadFailed = !isSold
                 }
+            } else {
+                forgetOffers()
             }
             rebuild()
             await readTalks(read)
@@ -121,6 +123,10 @@ public final class ListingDetailViewModel {
             let message = (error as? APIError)?.errorDescription ?? "Couldn't load listing."
             state = .error(message: message)
         }
+    }
+
+    private func forgetOffers() {
+        (acceptedOffer, myOffer, endedOffer) = (nil, nil, nil)
     }
 
     /// Without an answer the page is as it was: nothing can begin, and nothing says so.

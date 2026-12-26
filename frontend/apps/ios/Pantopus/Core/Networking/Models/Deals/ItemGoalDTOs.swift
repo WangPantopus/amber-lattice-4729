@@ -225,7 +225,7 @@ public struct SellerTerms: Codable, Sendable, Hashable {
         try box.encode(strategy, forKey: .strategy)
         try box.encodeIfPresent(until, forKey: .until)
         try box.encodeIfPresent(auto, forKey: .auto)
-        guard level == DealLevel.negotiate.rawValue else { return }
+        guard level != DealLevel.assist.rawValue else { return }
         try box.encodeIfPresent(targetCents, forKey: .targetCents)
         try box.encodeIfPresent(lastCents, forKey: .lastCents)
     }

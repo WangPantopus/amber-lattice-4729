@@ -10,6 +10,8 @@ import SwiftUI
 /// Label and value rows.
 struct AIActionLines: View {
     let lines: [AIActionCardDTO.Line]
+    /// Beside what nobody said and Pantopus suggests: the same sheet as "Adjust preferences".
+    var onChange: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -24,8 +26,21 @@ struct AIActionLines: View {
                         .foregroundStyle(Theme.Color.appText)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    if let onChange, line.value.hasSuffix(", my suggestion") {
+                        Button(action: onChange) {
+                            Text("Change")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Theme.Color.primaryInk)
+                                .contentShape(Rectangle())
+                                .hitArea(horizontal: 8, vertical: 10)
+                                .pointerHighlightsWords()
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Change \(line.label)")
+                        .accessibilityIdentifier("dealAsk.change")
+                    }
                 }
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: onChange == nil ? .combine : .contain)
             }
         }
     }

@@ -98,6 +98,7 @@ final class FindItemModel: Identifiable {
     var isAdjusting = false
     /// A first offer the server suggested, while it stands as it came.
     private var filledTarget: Int?
+    private(set) var targetPlace: DealTargetPlace?
     private(set) var hasTried = false
     private(set) var stoppedAt: DealProblemPlace?
     private(set) var list: ItemFactList?
@@ -251,8 +252,15 @@ final class FindItemModel: Identifiable {
         filledTarget != nil && filledTarget == terms.targetCents
     }
 
+    /// The terms were read back: where the first offer is asked, and what somebody at home shared.
+    func wasRead() {
+        guard reader.isRead(terms) else { return }
+        targetPlace = DealTargetPlace.after(targetPlace, isNegotiating: level == .negotiate, isSuggested: suggestedTarget != nil)
+        fillSuggested()
+    }
+
     /// Puts a suggested first offer into its empty field, once.
-    func fillSuggested() {
+    private func fillSuggested() {
         guard let cents = suggestedTarget?.cents, filledTarget == nil, target.isEmpty else { return }
         filledTarget = cents
         target = DealMoney.typed(cents: cents)
@@ -335,24 +343,6 @@ final class FindItemModel: Identifiable {
         }
     }
 
-    var mustText: String {
-        guard !terms.must.isEmpty else { return "Nothing in particular" }
-        if reader.isRead(terms), let said = reader.seen?.summary.first(where: { $0.label == "Must have" })?.value { return said }
-        return "\(DealWords.capital(DealWords.number(terms.must.count))) \(terms.must.count == 1 ? "thing" : "things")"
-    }
-
-    // MARK: Times
-
-    /// The clock at their home, where the server knows it.
-    var zone: TimeZone {
-        reader.seen?.terms.zone.flatMap(TimeZone.init(identifier:)) ?? .current
-    }
-
-    /// Theirs, or the server's own.
-    var until: Date? {
-        DealTimes.date(terms.until ?? reader.seen?.terms.until)
-    }
-
     // MARK: Starting
 
     /// Which row a problem stands at. What is missing is said once they tried; what can't be, at once.
@@ -391,7 +381,7 @@ final class FindItemModel: Identifiable {
         guard let row = Self.rows.first(where: { reader.problem($0) != nil }), let words = reader.problem(row) else { return }
         if row == "must" { open = .must }
         if ["query", "by", "radius_miles", "until"].contains(row) { isGoalOpen = true }
-        if ["last_cents", "same_day_cents"].contains(row) || row == "target_cents" && suggestedTarget != nil { isAdjusting = true }
+        if ["last_cents", "same_day_cents"].contains(row) || row == "target_cents" && targetPlace == .adjust { isAdjusting = true }
         stoppedAt = DealProblemPlace(id: "findItem.at.\(row)", words: words, tries: (stoppedAt?.tries ?? 0) + 1)
     }
 
@@ -481,5 +471,24 @@ extension FindItemModel {
         let calendar = DealTimes.calendar(zone)
         let day = calendar.date(byAdding: .day, value: days, to: Date()) ?? Date()
         return calendar.date(bySettingHour: 17, minute: 0, second: 0, of: day) ?? day
+    }
+}
+
+/// What stands in its rows.
+extension FindItemModel {
+    var mustText: String {
+        guard !terms.must.isEmpty else { return "Nothing in particular" }
+        if reader.isRead(terms), let said = reader.seen?.summary.first(where: { $0.label == "Must have" })?.value { return said }
+        return "\(DealWords.capital(DealWords.number(terms.must.count))) \(terms.must.count == 1 ? "thing" : "things")"
+    }
+
+    /// The clock at their home, where the server knows it.
+    var zone: TimeZone {
+        reader.seen?.terms.zone.flatMap(TimeZone.init(identifier:)) ?? .current
+    }
+
+    /// Theirs, or the server's own.
+    var until: Date? {
+        DealTimes.date(terms.until ?? reader.seen?.terms.until)
     }
 }

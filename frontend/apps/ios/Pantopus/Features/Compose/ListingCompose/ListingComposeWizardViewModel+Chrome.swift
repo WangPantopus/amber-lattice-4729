@@ -152,7 +152,7 @@ extension ListingComposeWizardViewModel {
     }
 
     private func primaryCTALabel(for step: ListingComposeStep) -> String {
-        if isPrivate, step != .photos { return privateCTALabel(for: step) }
+        if isPrivate(at: step), step != .photos { return privateCTALabel(for: step) }
         return switch step {
         case .photos: isCameraCaptureStep ? "Review suggestions" : "Continue"
         case .titleCategory: isSnapReviewStep ? "Post listing" : "Continue"
@@ -185,7 +185,7 @@ extension ListingComposeWizardViewModel {
             )
         }
         return WizardSecondaryCTA(
-            label: isPrivate ? "Done" : "Back to Marketplace",
+            label: isPrivate(at: step) ? "Done" : "Back to Marketplace",
             identifier: "listingComposeBackToMarketplace"
         )
     }

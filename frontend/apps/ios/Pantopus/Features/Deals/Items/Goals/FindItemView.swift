@@ -100,10 +100,13 @@ struct FindItemView: View {
         .task(id: model.asked) {
             if model.stage == .ready { await model.reader.readBack(model.terms) }
         }
-        .onChange(of: model.existingAtHome?.id) { if !TextEditingState.shared.isEditing(in: scene) { model.askAboutHome() } }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in model.askAboutHome() }
         .task(id: model.neededList) { await model.readList() }
-        .onChange(of: model.suggestedTarget) { model.fillSuggested() }
+        .onChange(of: model.reader.isRead(model.terms)) { _, isRead in
+            guard isRead else { return }
+            model.wasRead()
+            if !TextEditingState.shared.isEditing(in: scene) { model.askAboutHome() }
+        }
         .onChange(of: model.stage) { _, stage in if case let .exists(id) = stage { onFound(id) } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("findItem")

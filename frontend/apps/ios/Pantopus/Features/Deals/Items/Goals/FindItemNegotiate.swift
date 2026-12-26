@@ -8,21 +8,43 @@
 
 import SwiftUI
 
+/// Where "First offer" is asked: among the rules, or behind the closed row where the server suggested one. It is decided once the terms
+/// were read with "Negotiate for me", and never moved under somebody's fingers.
+enum DealTargetPlace {
+    case rules, adjust
+
+    static func after(_ last: DealTargetPlace?, isNegotiating: Bool, isSuggested: Bool) -> DealTargetPlace? {
+        guard isNegotiating else { return nil }
+        return last ?? (isSuggested ? .adjust : .rules)
+    }
+}
+
+/// The first offer, and where it comes from while it stands as it was suggested.
+struct FindItemFirstOffer: View {
+    @Bindable var model: FindItemModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            FindItemAmount(
+                model: model,
+                label: "First offer",
+                text: $model.target,
+                hint: model.isTargetSuggested ? nil : "With delivery.",
+                field: "target_cents"
+            )
+            if model.isTargetSuggested, let suggested = model.suggestedTarget { DealSuggested(suggestion: suggested) }
+        }
+    }
+}
+
 /// The first offer, where it was suggested, the last one, what the same day is worth, and how many sellers in a day.
 struct FindItemNegotiate: View {
     @Bindable var model: FindItemModel
 
     var body: some View {
         PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-            if let suggested = model.suggestedTarget {
-                FindItemAmount(
-                    model: model,
-                    label: "First offer",
-                    text: $model.target,
-                    hint: model.isTargetSuggested ? nil : "With delivery.",
-                    field: "target_cents"
-                )
-                if model.isTargetSuggested { DealSuggested(suggestion: suggested) }
+            if model.targetPlace == .adjust {
+                FindItemFirstOffer(model: model)
                 PlaceRowDivider()
             }
             FindItemAmount(

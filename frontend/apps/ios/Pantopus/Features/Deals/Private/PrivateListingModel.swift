@@ -31,6 +31,8 @@ final class PrivateListingModel {
     private(set) var choices: AudienceChoices?
     /// The switch went off while somebody was choosing.
     private(set) var isOff = false
+    /// What can be chosen couldn't be read.
+    private(set) var isUnread = false
 
     // MARK: What is left of the price and of the least
 
@@ -67,10 +69,14 @@ final class PrivateListingModel {
             let fresh: AudienceChoices = try await api.request(ListingItemEndpoints.audiences(category: category, isFree: isFree))
             guard !Task.isCancelled else { return }
             choices = fresh
-            isOff = false
+            (isOff, isUnread) = (false, false)
         } catch {
-            guard !Task.isCancelled, case APIError.notFound = error else { return }
-            isOff = true
+            guard !Task.isCancelled else { return }
+            guard case APIError.notFound = error else {
+                isUnread = choices == nil
+                return
+            }
+            (isOff, isUnread) = (true, false)
             choices = nil
             await DealPrivateFlags.shared.recheck()
         }
@@ -158,6 +164,22 @@ final class PrivateListingModel {
 
     func readAgain() {
         round += 1
+    }
+
+    enum Settled: Equatable {
+        case nothing, isUp(String), unknown
+    }
+
+    /// Before anything is posted for everybody: what an unconfirmed press became. The same thing never stands in both places.
+    func settle() async -> Settled {
+        guard let begun else { return .nothing }
+        do {
+            let up = try await end(of: begun)
+            self.begun = nil
+            return up.map(Settled.isUp) ?? .nothing
+        } catch {
+            return .unknown
+        }
     }
 
     /// What was said about the last press no longer fits what stands here.

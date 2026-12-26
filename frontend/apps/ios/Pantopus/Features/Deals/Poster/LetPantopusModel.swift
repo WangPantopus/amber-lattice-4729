@@ -78,6 +78,7 @@ final class LetPantopusModel: Identifiable {
     var suggested: DealSuggestion?
     /// A first offer the server suggested, while it stands as it came.
     private var filledTarget: Int?
+    var targetPlace: DealTargetPlace?
     /// "Leaf cleanup", and when.
     var goal: (title: String, line: String?)?
     /// "Adjust negotiation preferences".
@@ -180,7 +181,7 @@ final class LetPantopusModel: Identifiable {
 
     /// Its first offer is among the rules, or behind the closed row where one was suggested.
     var asksFirstOffer: Bool {
-        negotiation.isOn && suggested == nil
+        negotiation.isOn && targetPlace == .rules
     }
 
     var isTargetSuggested: Bool {

@@ -55,8 +55,13 @@ extension ListingComposeWizardViewModel {
         await privately.readChoices(category: key.category, isFree: key.isFree)
     }
 
+    /// Not while something is on its way: what is said of it has to be what was sent.
+    var canChooseAudience: Bool {
+        !isSubmitting && !privately.isSending
+    }
+
     func choose(_ audience: ListingAudience) {
-        guard audience != form.audience else { return }
+        guard audience != form.audience, canChooseAudience else { return }
         // What was confirmed for people it fits is proposed again, never taken along.
         if audience == .everyone { item.proposeAgain() }
         setAudience(audience)
@@ -113,6 +118,21 @@ extension ListingComposeWizardViewModel {
     private func isUp(_ id: String) {
         privateId = id
         transition(to: .success)
+    }
+
+    /// True when nothing of this form is up as a private match. What a press began and nobody could confirm is looked up first.
+    func isNowherePrivately() async -> Bool {
+        switch await privately.settle() {
+        case .nothing: return true
+        case let .isUp(id):
+            setAudience(.matches)
+            isUp(id)
+            errorMessage = "It had gone up as a private match already, so nothing was posted for everyone. "
+                + "To make it public, take it down on its page first."
+        case .unknown:
+            errorMessage = DealWords.unsure
+        }
+        return false
     }
 
     /// To the part of the form a problem is about.

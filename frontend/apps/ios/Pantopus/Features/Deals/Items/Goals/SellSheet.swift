@@ -87,7 +87,7 @@ struct SellSheet: View {
             permission
             buttons
         }
-        .onChange(of: model.suggestedTarget) { model.fillSuggested() }
+        .onChange(of: model.reader.isRead(model.terms)) { _, isRead in if isRead { model.wasRead() } }
     }
 
     @ViewBuilder private var permission: some View {
@@ -173,15 +173,9 @@ private struct SellRules: View {
                     )
                 }
                 // Nothing suggests one, so it is asked here.
-                if model.level == .negotiate, model.suggestedTarget == nil {
+                if model.level == .negotiate, model.targetPlace == .rules {
                     PlaceRowDivider()
-                    SellAmount(
-                        model: model,
-                        label: "First offer",
-                        text: $model.target,
-                        hint: "What I come down to first, for the item.",
-                        field: "target_cents"
-                    )
+                    SellFirstOffer(model: model)
                 }
                 PlaceRowDivider()
                 SellTime(
@@ -246,12 +240,11 @@ private struct SellPreferences: View {
                     usual: 7,
                     date: Binding(get: { model.until }, set: { model.terms.until = $0.map(DealTimes.iso) })
                 )
-                if model.level == .handle || model.suggestedTarget != nil {
+                if model.level == .handle || model.targetPlace == .adjust {
                     PlaceRowDivider()
-                    SellAmount(model: model, label: "First offer", text: $model.target, hint: firstHint, field: "target_cents")
-                    if model.isTargetSuggested, let suggested = model.suggestedTarget { DealSuggested(suggestion: suggested) }
+                    SellFirstOffer(model: model)
                 }
-                if model.terms.level == DealLevel.negotiate.rawValue {
+                if model.level == .negotiate || model.level == .handle && model.terms.targetCents != nil {
                     PlaceRowDivider()
                     SellAmount(
                         model: model,
@@ -281,7 +274,20 @@ private struct SellPreferences: View {
         .dealBox()
     }
 
-    private var firstHint: String? {
+}
+
+/// The first offer, and where it comes from while it stands as it was suggested.
+private struct SellFirstOffer: View {
+    @Bindable var model: SellModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SellAmount(model: model, label: "First offer", text: $model.target, hint: hint, field: "target_cents")
+            if model.isTargetSuggested, let suggested = model.suggestedTarget { DealSuggested(suggestion: suggested) }
+        }
+    }
+
+    private var hint: String? {
         if model.level == .handle { return "It can stay empty. With one I also negotiate." }
         return model.isTargetSuggested ? nil : "What I come down to first, for the item."
     }

@@ -470,6 +470,11 @@ final class ListingComposeWizardViewModel: WizardModel {
         form.audience = audience
     }
 
+    /// The last page speaks of what went up, not of what the form says.
+    func isPrivate(at step: ListingComposeStep) -> Bool {
+        step == .success ? privateId != nil : isPrivate
+    }
+
     // MARK: - State transitions
 
     private func advance() async {
@@ -540,6 +545,7 @@ final class ListingComposeWizardViewModel: WizardModel {
         }
         isSubmitting = true
         defer { isSubmitting = false }
+        guard await isNowherePrivately() else { return }
 
         let isFree = priceKind == .free || category == .free
         let listingType = category.listingType
