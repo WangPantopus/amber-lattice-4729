@@ -271,6 +271,25 @@ The place search was a stand-in with two made-up places: there is no key for the
 - The assistant's older cards and links, which aren't the deal agent's, still open over their own tab, not over the chat.
 - "Offers I've accepted for you", a row in Taken care of in drawing 84, isn't there: the server sends nothing for it, to no app.
 
+# The late fee of a task, and a reservation that is over
+
+December 26, 2026, against a local server with the late fee (09, section 11.2) and `ended_reservation` in it, a stand-in for Stripe, and tasks of $100
+that were hired two hours before, so that canceling costs $5. Seen as Maya, who posted them, and as Alex and Jamie, the helpers.
+
+- **Safety concern:** under the reason stands that the fee is waived and what Alex reads. The terms are read again for it, and the text above changes
+  from "charges the $5.00 cancellation fee" to "releases the verified payment hold". Back to another reason, and the fee is back. Confirmed: nothing is
+  charged, the hold is gone.
+- **Emergency:** the first one is waived by itself. For the second the fee stays, with the date of the first, and "Ask us to look at it" can be ticked.
+  Then the task is canceled at once, the hold stays, and the sheet says by when there is an answer.
+- **The answer:** "There’s no fee." and "The $5 fee was charged.", with "Check status" while the sheet is open, and as a notice.
+- **No connection, the app killed, a retry, its answer lost:** the request goes out once, with the question in it, and the phone finds the result.
+- **The helper** reads that the task was canceled, and "No cancellation fee comes." only where that is certain. No reason, on no page.
+- **A reservation that ran out:** "Your time for Jamie ran out" over the poster's bids, "You’re free again" over Jamie's bid, on pages opened afterwards.
+- With the switch off there is no trace. The largest text: everything scrolls, and the buttons can be reached.
+
+**Not seen:** the card of an ended reservation on a set price, a task whose fee alone stands in the way of canceling, a business that cancels, a real
+card, TalkBack.
+
 # Phase 6 on Android: learning, "Repeat this" and the weekend
 
 From [the contract](./10-learning-contract.md) and [the drawings](./16-learning-screens.html) 65 to 76, seen in the emulator on December 25 and

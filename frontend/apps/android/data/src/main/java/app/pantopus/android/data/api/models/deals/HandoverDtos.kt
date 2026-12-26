@@ -2,6 +2,7 @@
 
 package app.pantopus.android.data.api.models.deals
 
+import app.pantopus.android.data.api.models.gigs.GigStopFeeDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -278,6 +279,8 @@ data class PrivateReasonDto(
     val key: String? = null,
     val label: String,
     val safety: SafetyDto? = null,
+    /** What this reason means for the late fee of a task; null where there is none, or while its switch is off. */
+    val fee: GigStopFeeDto? = null,
 )
 
 /** "In danger? Call 911.", with the ways to block and report that exist. */
