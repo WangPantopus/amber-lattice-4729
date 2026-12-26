@@ -373,7 +373,7 @@ private fun WordsStep(
     val words = ui.words ?: return
     DealHeading("Read this before you say yes")
     AllowedWords(words.text, Modifier.testTag("hold.words"))
-    DealNote("Next I ask you to prove that it’s you. Until something is reserved, you can take this back on the page of your search.")
+    DealNote("Next I ask you to prove that it’s you.")
     DealButtons(
         DealAction(words.button, viewModel::allow, enabled = online, busy = ui.working, tag = "hold.yes"),
         quiet = DealAction("Change something", { viewModel.go(HoldStep.Card) }, busy = ui.working, tag = "hold.change"),
