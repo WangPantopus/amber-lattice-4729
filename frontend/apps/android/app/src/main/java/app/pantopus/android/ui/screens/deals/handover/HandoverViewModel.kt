@@ -74,8 +74,13 @@ data class HandoverUi(
     val looksForCode: Boolean = false,
     /** The card was given to the bank, and its answer isn't here yet. */
     val waitsForBank: Boolean = false,
+    /** Counts the moments a button's time came without a connection: the page is drawn again. */
+    val ticks: Int = 0,
 ) {
     val now: HandoverNowDto? get() = offer?.reservation?.now
+
+    /** The seller corrected something, and this buyer hasn't looked at it yet. */
+    val isCorrected: Boolean get() = !isSeller && offer?.view?.outdated != null
 
     /** The other one's first name, or who they are. */
     val other: String get() = if (isSeller) offer?.buyer?.first ?: "the buyer" else offer?.seller?.first ?: "the seller"
@@ -132,6 +137,10 @@ class HandoverViewModel
         /** Whether the phone may still have one from before. */
         private var mayKeepOne = true
 
+        /** Which reading was asked for last, and which one is on the page. */
+        private var askedLast = 0
+        private var drawnLast = 0
+
         private val me: String? get() = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
 
         // ---- Reading ----
@@ -152,11 +161,16 @@ class HandoverViewModel
         }
 
         /** The offer as the server has it now; null when that couldn't be read. */
-        private suspend fun read(): KeptOfferDto? =
-            when (val result = handover.offers(listingId)) {
+        private suspend fun read(): KeptOfferDto? {
+            val asked = ++askedLast
+            return when (val result = handover.offers(listingId)) {
                 is NetworkResult.Success -> {
                     val offer = result.data.theOne()
-                    draw(offer)
+                    // An answer that was asked for before the one on the page is an older one.
+                    if (asked > drawnLast) {
+                        drawnLast = asked
+                        draw(offer)
+                    }
                     offer
                 }
                 is NetworkResult.Failure -> {
@@ -172,13 +186,19 @@ class HandoverViewModel
                     null
                 }
             }
+        }
 
-        private fun List<KeptOfferDto>.theOne(): KeptOfferDto? =
-            if (givenId != null) {
-                firstOrNull { it.id == givenId }
-            } else {
-                filter { it.buyerId == me && it.reservation != null }.maxByOrNull { it.updatedAt.orEmpty() }
+        /** The buyer's own: the one the seller said yes to; none while another waits for an answer; else what became of the last. */
+        private fun List<KeptOfferDto>.theOne(): KeptOfferDto? {
+            if (givenId != null) return firstOrNull { it.id == givenId }
+            val mine = filter { it.buyerId == me }
+            val agreed = mine.firstOrNull { it.status == KeptOfferDto.ACCEPTED }
+            return when {
+                agreed != null -> agreed
+                mine.any { it.status in WAITING } -> null
+                else -> mine.filter { it.reservation != null }.maxByOrNull { it.updatedAt.orEmpty() }
             }
+        }
 
         private fun draw(offer: KeptOfferDto?) {
             val before = _ui.value
@@ -217,7 +237,8 @@ class HandoverViewModel
         /** Another page than a moment ago: a second press meant for the one before does nothing. */
         private fun turned() {
             resting?.cancel()
-            _ui.update { it.copy(rests = true, turns = it.turns + 1) }
+            // What was said was about the page before.
+            _ui.update { it.copy(rests = true, turns = it.turns + 1, said = null) }
             resting =
                 viewModelScope.launch {
                     delay(REST)
@@ -235,7 +256,8 @@ class HandoverViewModel
                 viewModelScope.launch {
                     while (isActive) {
                         delay(_ui.value.nextLook())
-                        if (_ui.value.busy == null && online.value && _ui.value.offer != null) read()
+                        if (_ui.value.busy != null) continue
+                        if (online.value) read() else _ui.update { it.copy(ticks = it.ticks + 1) }
                     }
                 }
         }
@@ -269,7 +291,13 @@ class HandoverViewModel
                     // Somebody was first, or only the answer got lost: then the page as it is now says it all.
                     val moved = now != null && now.mark != before
                     val done = went == HandoverWent.Went || moved
-                    val said = if (done) null else HandoverSaid(what, (went as? HandoverWent.Refused)?.words ?: DealWords.UNHEARD)
+                    val said =
+                        when {
+                            went is HandoverWent.Refused && !moved -> HandoverSaid(what, went.words)
+                            !done -> HandoverSaid(what, DealWords.UNHEARD)
+                            now == null -> HandoverSaid(what, UNREAD)
+                            else -> null
+                        }
                     _ui.update { it.copy(busy = null, said = said) }
                     onDone(done)
                 }
@@ -307,7 +335,7 @@ class HandoverViewModel
                 }
                 // A refusal takes the old one away; without a connection it stays.
                 is NetworkResult.Failure ->
-                    if (result.error.code in REFUSED) {
+                    if (result.error.code in NO_CODE) {
                         codeFor = null
                         _ui.update { it.copy(code = null) }
                         codes.forget(listingId)
@@ -363,10 +391,13 @@ class HandoverViewModel
                             null
                         }
                         CheckoutOutcome.Canceled -> null
-                        is CheckoutOutcome.Declined -> "${outcome.message ?: "The card didn’t go through."} $NOTHING_HELD"
+                        is CheckoutOutcome.Declined -> outcome.message ?: "The card didn’t go through."
                     }
-                if (outcome != CheckoutOutcome.Paid) read()
-                _ui.update { it.copy(busy = null, said = said?.let { words -> HandoverSaid(HOLD, words) }) }
+                val now = if (outcome != CheckoutOutcome.Paid) read() else null
+                // That nothing is held is the server's to say, not the form's.
+                val isHeld = now?.reservation?.now?.state.let { it != null && it != HandoverNowDto.HOLD_ENDED }
+                val words = said?.let { if (now == null) it else "$it $NOTHING_HELD" }?.takeUnless { isHeld }
+                _ui.update { it.copy(busy = null, said = words?.let { line -> HandoverSaid(HOLD, line) }) }
             }
         }
 
@@ -394,7 +425,12 @@ class HandoverViewModel
             private const val CODE_WAIT = 3_000L
             private const val HOLD_LOOKS = 8
             private const val HOLD_LOOK_EVERY = 1_500L
+            private const val UNREAD = "That arrived, but I couldn’t read this page again. Pull down to see how it stands."
             private val REFUSED = 400..499
+
+            /** Only these say that there is no code: a sign-in that ran out or too many tries say nothing about it. */
+            private val NO_CODE = setOf(403, 404, 409)
+            private val WAITING = setOf("pending", "countered")
         }
     }
 
@@ -427,7 +463,7 @@ internal fun HandoverUi.nextLook(at: Instant = Instant.now()): Long {
             else -> MINUTE
         }
     val next =
-        listOf(confirm?.opensAt, now?.cancel?.freeUntil, now?.code?.showFrom)
+        listOf(confirm?.opensAt, now?.cancel?.freeUntil, now?.code?.showFrom, code?.showFrom)
             .mapNotNull { gigInstant(it)?.toEpochMilli()?.minus(at.toEpochMilli()) }
             .filter { it > 0 }
             .minOrNull()

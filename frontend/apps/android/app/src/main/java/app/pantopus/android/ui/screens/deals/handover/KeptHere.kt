@@ -3,7 +3,12 @@
 package app.pantopus.android.ui.screens.deals.handover
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -16,6 +21,7 @@ import app.pantopus.android.data.api.models.deals.HandoverNowDto
 import app.pantopus.android.data.api.models.deals.KeptOfferDto
 import app.pantopus.android.data.api.models.deals.KeptReservationDto
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.deals.HandoverCodeStore
 import app.pantopus.android.data.deals.HandoverRepository
 import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.screens.deals.DealBadge
@@ -32,25 +38,67 @@ import javax.inject.Inject
 /**
  * An offer's page at the address it always had: once the server says that the item is kept for its buyer, this is where it
  * stands and what can be done; [otherwise] is the page as it was. Nothing of either is drawn before that is known, so that no
- * button of the one stands where the other's comes a moment later.
+ * button of the one stands where the other's comes a moment later. [otherwise] is also where a buyer looks at what the seller
+ * corrected, and keeps their offer or withdraws it: `looked` is called once they have.
  */
 @Composable
 fun HandoverOr(
     routes: HandoverRoutes,
     viewModel: HandoverViewModel = hiltViewModel(),
-    otherwise: @Composable () -> Unit,
+    otherwise: @Composable (looked: () -> Unit) -> Unit,
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    var looks by rememberSaveable { mutableStateOf(false) }
+    val mine = remember(routes) { HandoverRoutes(routes.onBack, routes.onListing, routes.onMessage, onLookAgain = { looks = true }) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }
+    LaunchedEffect(ui.isCorrected) { if (!ui.isCorrected) looks = false }
     when {
-        // One that ended while its page was open stays there and says so. Without a connection the code is there.
-        ui.offer?.reservation != null || ui.turns > 0 || (ui.failed && ui.code != null) -> HandoverScreen(routes, viewModel)
-        ui.isRead || ui.failed -> otherwise()
+        // Nothing can be paid or confirmed before that. While somebody waits for an answer, the page says so first.
+        ui.isCorrected && (looks || ui.now?.state in LOOKS_FIRST) -> otherwise(viewModel::load)
+        // One that ended while its page was open stays there and says so. One that couldn't be read is never drawn as the older
+        // page, which knows nothing of a held card.
+        ui.offer?.reservation != null || ui.turns > 0 || ui.failed -> HandoverScreen(mine, viewModel)
+        ui.isRead -> otherwise(viewModel::load)
         else ->
             CarePage(title = "", onBack = routes.onBack, modifier = Modifier.testTag("handover.asking")) {
                 CareRowsPlaceholder(rows = 4)
             }
     }
+}
+
+private val LOOKS_FIRST = setOf(null, HandoverNowDto.HELD, HandoverNowDto.HOLD_ENDED)
+
+@HiltViewModel
+class CodeHereViewModel
+    @Inject
+    constructor(
+        private val codes: HandoverCodeStore,
+    ) : ViewModel() {
+        private val _isHere = MutableStateFlow(false)
+        val isHere: StateFlow<Boolean> = _isHere.asStateFlow()
+
+        fun look(listingId: String) {
+            viewModelScope.launch { _isHere.value = codes.read(listingId) != null }
+        }
+    }
+
+/** On a listing that can't be read: the buyer may stand at the door, and their code is on this phone. */
+@Composable
+fun CodeHere(
+    listingId: String,
+    onOpen: () -> Unit,
+    viewModel: CodeHereViewModel = hiltViewModel(),
+) {
+    val isHere by viewModel.isHere.collectAsStateWithLifecycle()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.look(listingId) }
+    if (!isHere) return
+    DealCard(
+        "Your code is on this phone",
+        "For a door without a connection. Open it there.",
+        Modifier.testTag("listingDetail.codeHere"),
+        tone = DealTone.Info,
+        onClick = onOpen,
+    )
 }
 
 @HiltViewModel

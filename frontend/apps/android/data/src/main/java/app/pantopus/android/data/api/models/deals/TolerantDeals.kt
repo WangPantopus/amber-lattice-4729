@@ -84,6 +84,7 @@ internal val TolerantDeals =
                 // An item that is kept (HandoverDtos.kt). Not an offer, a reason or a thing to look at: none of those may be missing in silence.
                 KeptOffersResponse::class.java,
                 KeptViewDto::class.java,
+                KeptMoneyDto::class.java,
                 KeptCheckoutDto::class.java,
                 KeptReservationDto::class.java,
                 HandoverNowDto::class.java,

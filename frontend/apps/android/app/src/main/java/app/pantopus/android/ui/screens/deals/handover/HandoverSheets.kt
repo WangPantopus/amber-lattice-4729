@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.deals.handover
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -155,7 +156,7 @@ internal fun CancelSheet(
                     val reads = told?.let { "${it.label}." } ?: "This was canceled."
                     DealNote("The $them reads: “$reads”", Modifier.testTag("handover.reads"))
                 }
-                hidden?.safety?.let { SafetyWays(it, ui.otherId, ui.other) }
+                hidden?.safety?.let { SafetyWays(it, ui.otherId, ui.other, releases = !ui.isSeller && !cancel.asksSeller) }
                 DealCard(cancel.line, null, Modifier.testTag("handover.cancelLine"), tone = DealTone.Info)
                 cancel.lateLine?.let { DealCard(it, null, tone = DealTone.Warn) }
             }
@@ -179,6 +180,7 @@ internal fun CodePage(
     onBack: () -> Unit,
 ) {
     SecureScreenEffect()
+    BackHandler(onBack = onBack)
     var at by remember { mutableStateOf(Instant.now()) }
     LaunchedEffect(Unit) {
         while (true) {

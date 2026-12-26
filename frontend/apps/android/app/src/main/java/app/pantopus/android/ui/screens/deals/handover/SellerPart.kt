@@ -37,10 +37,12 @@ import app.pantopus.android.data.deals.HandoverStep
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareTextAction
+import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealProblem
+import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.theme.PantopusColors
 
 private const val STILL = "still"
@@ -59,8 +61,9 @@ internal fun SellerPart(
     val kept = ui.offer?.reservation ?: return
     val free = online && ui.busy == null && !ui.rests
     val now = kept.now
-    if (now == null || now.state == HandoverNowDto.HOLD_ENDED) {
-        if (kept.state != "checking") NotPaidYet(ui, free, viewModel)
+    ui.offer?.view?.outdated?.let { DealCard(it.line, null, Modifier.testTag("handover.outdated"), tone = DealTone.Warn) }
+    if (now == null || ui.isBeforeTheHold) {
+        if (kept.state == "reserved") NotPaidYet(ui, free, viewModel)
         return
     }
     var opened by rememberSaveable(now.mark) { mutableStateOf<String?>(null) }

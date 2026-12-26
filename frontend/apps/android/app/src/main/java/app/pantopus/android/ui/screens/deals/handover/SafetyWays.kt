@@ -67,6 +67,8 @@ internal fun SafetyWays(
     safety: SafetyDto,
     personId: String?,
     name: String,
+    /** Whether the hold on their own card goes with a block at once; from the handover time on the seller is asked first. */
+    releases: Boolean,
     viewModel: SafetyWaysViewModel = hiltViewModel(),
 ) {
     val said by viewModel.said.collectAsStateWithLifecycle()
@@ -88,8 +90,8 @@ internal fun SafetyWays(
         Ask(
             AICareConfirmDto(
                 "${safety.block}?",
-                "They can’t write to you or see your things. A hold on a card between you is released like a cancellation, " +
-                    "and they read only “This was canceled.”",
+                "They can’t write to you or see your things. What is agreed between you ends" +
+                    "${if (releases) ", we release your card hold," else ""} and they read only “This was canceled.”",
                 safety.block.orEmpty(),
                 "Not now",
             ),
