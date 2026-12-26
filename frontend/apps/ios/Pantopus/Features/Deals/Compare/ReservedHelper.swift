@@ -123,11 +123,12 @@ struct GigNotBooked: View {
     @ViewBuilder private var card: some View {
         if let reserved = viewModel.viewerReservation {
             let rows = reserved.rows ?? []
+            // A server that sends no rows says the hour only with the bid.
+            let hour = rows.isEmpty ? viewModel.viewerBid?.proposedTime : nil
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 DealCard(
                     title: reserved.title,
-                    // A server that sends no rows says the hour only with the bid.
-                    line: [rows.isEmpty ? viewModel.viewerBid?.proposedTime : nil, reserved.line].compactMap(\.self).joined(separator: "\n"),
+                    line: [hour, reserved.line].compactMap(\.self).joined(separator: "\n"),
                     tone: .warning,
                     identifier: "gigDetail.reserved"
                 )
