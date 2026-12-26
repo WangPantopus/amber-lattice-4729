@@ -322,6 +322,8 @@ struct LoginView: View {
                             onBack: { if !path.isEmpty { path.removeLast() } },
                             onContinue: { path = [] }
                         )
+                        // A newer link opened while this page is up starts it over, instead of leaving the old link's answer.
+                        .id(token)
                     case let .verifyEmail(email, token):
                         VerifyEmailView(
                             email: email,
@@ -347,6 +349,7 @@ struct LoginView: View {
                             onContinue: { continueAfterConfirmation(email: email) },
                             onUseDifferentEmail: { path = [.signUp(inviteCode: nil)] }
                         )
+                        .id(token)
                     case let .error(authError):
                         AuthErrorView(
                             error: authError,
