@@ -103,6 +103,23 @@ fun ThingPhoto(
     }
 }
 
+/** "You receive $344.25 after the card fee", right under what the buyer pays (17-founder-review.md, 1.5). */
+@Composable
+internal fun Leaves(
+    line: String?,
+    modifier: Modifier = Modifier,
+) {
+    if (line == null) return
+    Text(
+        line,
+        fontSize = 15.sp,
+        lineHeight = 21.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = PantopusColors.primary700,
+        modifier = modifier,
+    )
+}
+
 /** "$45 below asking", under the price: only what is on record. */
 @Composable
 internal fun BelowAsking(difference: String?) {
@@ -151,7 +168,7 @@ fun ResultCard(
             BigPrice(card.price, card.priceNote)
             DealBadge(badge, Modifier.align(Alignment.CenterVertically))
         }
-        leaves?.let { Text(it, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.primary700) }
+        Leaves(leaves)
         BelowAsking(card.difference)
         card.whenLine?.takeIf { it.isNotBlank() }?.let {
             Text(it, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)

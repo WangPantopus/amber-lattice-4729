@@ -136,13 +136,15 @@ data class GigComposeUiState(
     val said: List<String> = emptyList(),
     /** What goes first at the same price, as it was read with the instructions: "Morning first". */
     val goesFirst: String? = null,
+    /** Until when bids are compared, as it was read with the instructions of a task without a day. */
+    val agreedUntil: String? = null,
     /** What became of the instructions once the task was up. */
     val instructions: PostedInstructions = PostedInstructions.None,
     /** Why they aren't on, in the server's words. */
     val instructionsWhy: String? = null,
 )
 
-private val GigComposeFormState.hasDay: Boolean get() = scheduleType == GigComposeScheduleType.OneTime && scheduledStartISO != null
+internal val GigComposeFormState.hasDay: Boolean get() = scheduleType == GigComposeScheduleType.OneTime && scheduledStartISO != null
 
 /** Only a task that takes bids has something to negotiate. */
 internal val GigComposeUiState.takesBids: Boolean get() = form.way == GigEngagementMode.Quotes
@@ -306,7 +308,9 @@ open class GigComposeViewModel
         init {
             // What came with a draft counts from now on as if it was set here.
             if (touchedFields.isNotEmpty()) savedStateHandle[KEY_TOUCHED] = ArrayList(touchedFields)
-            savedStateHandle.get<ArrayList<String>>(KEY_AGREED)?.let { read -> _state.update { it.copy(goesFirst = read.goesFirst()) } }
+            savedStateHandle.get<ArrayList<String>>(KEY_AGREED)?.let { read ->
+                _state.update { it.copy(goesFirst = read.goesFirst(), agreedUntil = savedStateHandle[KEY_AGREED_UNTIL]) }
+            }
             // Words brought from another screen ([WORDS_KEY]), unless this form already has its own.
             val words = savedStateHandle.get<String>(WORDS_KEY)
             if (!words.isNullOrBlank() && _state.value.form.describeText.isBlank()) setDescribeText(words)
@@ -496,7 +500,9 @@ open class GigComposeViewModel
                 }
                 agree(read.permission)
                 // A task without a day is compared for two days from now: from the moment that was read, not from every later look.
-                savedStateHandle[KEY_AGREED_UNTIL] = read.terms.until.takeIf { terms.until == null && !state.form.hasDay }
+                val until = read.terms.until.takeIf { terms.until == null && !state.form.hasDay }
+                savedStateHandle[KEY_AGREED_UNTIL] = until
+                _state.update { it.copy(agreedUntil = until) }
             }
             _state.update { it.copy(form = it.form.copy(handleIt = it.handleItSheet)) }
             closeHandleIt()

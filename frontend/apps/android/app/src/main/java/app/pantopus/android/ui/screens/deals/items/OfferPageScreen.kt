@@ -30,6 +30,7 @@ import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.Leaves
 import app.pantopus.android.ui.screens.deals.SumLine
 import app.pantopus.android.ui.screens.deals.WhyThisOne
 import app.pantopus.android.ui.screens.deals.bid.cleanDollars
@@ -90,7 +91,7 @@ private fun OfferBody(
         OfferPerson(offer, size = 56)
         val card = offer.card ?: cardFrom(offer.title, null)
         BigPrice(card.price, card.priceNote, Modifier.testTag("offer.title"))
-        offer.leaves?.let { SumLine(it, settled = true, Modifier.testTag("offer.leaves")) }
+        Leaves(offer.leaves, Modifier.testTag("offer.leaves"))
         BelowAsking(card.difference)
         DealBadge(offer.badge)
         offer.buyer?.handle?.let { handle ->

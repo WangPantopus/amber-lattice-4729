@@ -172,7 +172,8 @@ private fun StopReasons(
             .takeIf { one -> preview.action == "worker_release" && preview.reasons.orEmpty().none { it.key == one.key } }
     val hidden = preview.privateReasons ?: return
     DealGroup(Modifier.testTag("gigStop.reasons")) {
-        DealLabel("The $them reads this")
+        // Before somebody has the task there is nobody to read it.
+        DealLabel(if (preview.terms.workerId == null) "Why?" else "The $them reads this")
         (preview.reasons.orEmpty() + listOfNotNull(bigger)).forEach {
             StopReason(it.key, it.label, chosen, enabled, onChoose)
         }

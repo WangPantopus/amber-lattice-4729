@@ -202,6 +202,10 @@ private val GigComposeUiState.levels: List<DealLevelDto>
 private fun GigComposeUiState.levelOf(terms: HandleItTerms): DealLevelDto =
     (levels + POSTER_LEVELS + POSTER_HANDLES).first { it.id == if (counts(terms)) terms.negotiate.level else DealLevelDto.ASSIST }
 
+/** Until when, as it was chosen or agreed to; before that, what the server would take. */
+private fun GigComposeUiState.until(terms: HandleItTerms): String =
+    terms.until ?: agreedUntil.takeUnless { form.hasDay } ?: form.untilShown()
+
 private fun GigComposeFormState.untilShown(): String =
     untilForNewTask(
         scheduledStartISO.takeIf {
@@ -224,7 +228,7 @@ internal fun HandleItEntry(
             listOfNotNull(
                 state.levelOf(terms).title,
                 terms.limit.takeIf { it.isNotEmpty() }?.let { "limit $$it" },
-                untilWords(terms.until ?: state.form.untilShown())?.let { "until $it" },
+                untilWords(state.until(terms))?.let { "until $it" },
             ).joinToString(" · ")
         }
     DealCard(DealWords.HANDLE_IT, line, Modifier.testTag("gigCompose.handleIt"), tone = DealTone.Info, onClick = vm::openHandleIt)
@@ -388,10 +392,10 @@ private fun OnlyYouSeeThis(
             listOf(
                 "Max total, with fees" to if (terms.limit.isEmpty()) "None" else "$${terms.limit}",
                 ("Must include" to mustWords(asked, terms.must)).takeIf { asked.isNotEmpty() },
-                "Compare until" to untilWords(terms.until ?: form.untilShown()).orEmpty(),
+                "Compare until" to untilWords(state.until(terms)).orEmpty(),
                 ("What matters most" to terms.priority.label).takeIf { terms.priority != DealPriority.BestValue },
                 state.goesFirst?.let { AT_THE_SAME_PRICE to it },
-            ) + if (state.takesBids && state.counts(terms)) negotiateLines(terms, asked) else emptyList()
+            ) + if (state.takesBids && state.counts(terms) && terms.negotiate.talks) negotiateLines(terms, asked) else emptyList()
         }
     val address = ("Address" to locationSummary(form)).takeIf { form.locationMode != GigComposeLocationMode.Virtual }
     val shown = (rows + address).filterNotNull()

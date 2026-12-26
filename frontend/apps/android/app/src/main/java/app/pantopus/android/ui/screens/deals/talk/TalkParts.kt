@@ -45,6 +45,7 @@ import app.pantopus.android.ui.screens.deals.DealRow
 import app.pantopus.android.ui.screens.deals.DealRows
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.Leaves
 import app.pantopus.android.ui.screens.deals.bid.otherClockName
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -147,16 +148,7 @@ internal fun OfferCard(
                 traversalIndex = if (offer.changes.isEmpty()) 0f else AFTER_THE_CHANGES
             },
     )
-    leaves?.let {
-        Text(
-            it,
-            fontSize = 15.sp,
-            lineHeight = 21.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = PantopusColors.primary700,
-            modifier = Modifier.testTag("offer.leaves"),
-        )
-    }
+    Leaves(leaves, Modifier.testTag("offer.leaves"))
     if (offer.changes.isNotEmpty()) {
         Column(modifier = Modifier.testTag("offer.changes")) {
             offer.changes.forEach {
