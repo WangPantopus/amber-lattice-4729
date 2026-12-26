@@ -3556,8 +3556,6 @@ router.post(
         });
       }
 
-      const people = await loadChatPeople([authenticatedUserId]);
-
       const { data: reservation, error: resErr } = await supabaseAdmin
         .from('SupportTrainReservation')
         .insert({

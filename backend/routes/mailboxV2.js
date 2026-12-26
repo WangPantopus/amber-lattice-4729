@@ -38,7 +38,7 @@ const mailObjects = require('../services/mailObjectStorage');
 const mailPrivateMedia = require('../services/mailPrivateMedia');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
 // Other people are named the way neighbors see them: by their Local Profile (a business by the business).
-const { loadChatPeople, nameFor } = require('../services/chatPeople');
+const { nameFor } = require('../services/chatPeople');
 const { localDisplayNames } = require('../utils/identityProfiles');
 // A letter sent as a business names the business to everyone it reaches, never the person who sent it.
 const { presentMailSender, nameMailSender, nameMailSenders } = require('../utils/mailSenderView');
