@@ -87,9 +87,11 @@ fun AdjustRow(
     line: String?,
     wrong: Boolean,
     tag: String,
+    /** The sheet was opened for something in there: "Repeat this". */
+    startsOpen: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    var open by rememberSaveable { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(startsOpen) }
     LaunchedEffect(wrong) { if (wrong) open = true }
     DealGroup {
         Row(

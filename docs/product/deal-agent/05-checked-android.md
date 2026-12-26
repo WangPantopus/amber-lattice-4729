@@ -205,22 +205,24 @@ The place search was a stand-in with two made-up places: there is no key for the
 # Phase 6 on Android: learning, "Repeat this" and the weekend
 
 From [the contract](./10-learning-contract.md) and [the drawings](./16-learning-screens.html) 65 to 76, seen in the emulator on December 25 and
-26, 2026, signed in as one of three people against a local backend, whose jobs were run by hand. Everything is behind `deal_learning`, off.
+26, 2026, signed in as one of three people against a local backend. Everything is behind `deal_learning`, off.
 
 | Line | Where on Android | Seen as |
 |---|---|---|
 | 02.5, 69 | "Repeat this" on "Buy with Pantopus" and "Find work with Pantopus", and for a poster's next tasks from "Let Pantopus handle it": how often, until when, how many, how much in all, and quiet hours that can be none | buyer, helper, poster |
 | 22.4, 70 | The page of something that repeats: what runs now, what it started, change, pause, "Review and start again", and the question before it stops; its row in Taken care of | buyer, helper, poster |
 | 15.2, 65 | "What I can learn from": three sources, off at first; turning one off asks first when something rests on it | buyer |
-| 15.3, 15.6, 26.2, 66 | One preference: why it was used, where it is used, edited, forgotten, and what that touched; "Forget everything" | buyer |
-| 22.2, 67 | The suggestion with "Remember", "Just this time" and "No thanks", in Taken care of and inside a sheet | buyer |
-| 68 | "At the same price" with "Remembered", and "See this preference" | buyer |
-| 22.1, 71 | "Would you choose this again?" with its reasons; closing it answers nothing | buyer |
-| 22.4, 72 | The seven days behind, in one card | buyer |
-| 22.5, 28.1, 74 to 76 | "Plan my weekend" with what is missing said beside its field, and the schedule: $315 of work, $205 of it booked, $110 that could still come, $95 to go, each with its breakdown and the way to the task; paid, done, a problem, waiting, and a job without an hour | helper |
+| 15.3, 15.6, 26.2, 72, 73 | One preference: why it was used, where it is used, edited, forgotten, and what that touched; "Forget everything" | buyer, helper, poster, seller |
+| 22.2, 67 | The suggestion with "Remember", "Just this time" and "No thanks": in Taken care of, on the page of the sources, in each of the four sheets and among the rows of a new task | all four |
+| 22.3, 68 | What a preference filled in stands beside its field, with "See this preference": delivery or pickup, the time of day, kinds of work, who loads, a ticked row. It counts only where nothing was said | all four, and in the composers of a task and of a listing |
+| 22.1, 66 | "Would you choose this again?" with its reasons, "Take my answer back", and "Repeat this" filled in with what was bought | buyer |
+| 22.4, 71 | The seven days behind, in one card | buyer |
+| 22.5, 28.1, 74 to 76 | "Plan my weekend", with what is missing said beside its field, and the schedule: $315 of work, $205 of it booked, $110 that could still come, $95 to go, each with its breakdown and the way to the task; paid, done, a problem, waiting, and a job without an hour; another weekend beside this one's plan | helper |
 
-Also seen: the answer to "Remember" lost on the way (it is looked up before anything is said), the phone offline, the app started again,
-the switch off, and the largest text on the smallest phone (360 by 640 dp).
+Also seen: "Remember" with its answer lost on the way, a limit typed while an answer was on its way, instructions that changed on another
+device under an open form ("Show what’s saved"), the phone offline, the system ending the app in the middle of a new task and of a
+repeating form, the largest text on the smallest phone (360 by 640 dp), and the switch going off under an open form: it turns into the
+ordinary one, links lead to the ordinary form or away, and what is remembered are ordinary lines that can be deleted.
 
 ## Decided on Android
 
@@ -228,6 +230,20 @@ the switch off, and the largest text on the smallest phone (360 by 640 dp).
 |---|---|
 | "Repeat this" opens the same form with its clock on, and what was filled in goes along in memory for fifteen seconds | A limit may be in it: never an address, never storage |
 | A poster's "Repeat this" is a page of its own, not a part of the short sheet | It is for tasks that aren't there yet; the sheet is for this one |
-| What became of a suggestion stands in its place until the page is left | A card that disappears leaves the question whether the tap counted |
-| An end that has passed isn't kept when something is started again: twelve weeks on, until they say another day | The old day would be refused |
-| Quiet hours that were turned off are sent as "none", not left out | Left out, the usual hours would come back |
+| What goes first at the same price is a part of what is agreed to, like the permission | A remembered time of day decided between two bids without having been shown |
+| What became of a suggestion stands in its place until the page is left | A card that disappears leaves the question whether the tap counted. After a visit to the preference it could be wrong |
+| Forgotten from an open form, what a preference had filled in goes from that form; what somebody chose or typed stays | It was never their own word |
+| An end that has passed isn't kept when something is started again: twelve weeks on, until they say another day. One still ahead is | The old day would be refused |
+| Quiet hours that were turned off, and "Nothing first", are sent as "none", not left out | Left out, the usual hours or the preference would come back |
+
+## What a fresh look found
+
+One reviewer who hadn't built it read the code beside the contract and the drawings: nineteen points, all repaired. The worst: a form stayed stuck
+after a preference was forgotten from it; "Remembered." could stand there although nothing had been saved; a remembered time of day counted
+without being shown; who loads was never filled in on a new listing. Three of them were the website's too.
+
+## Not checked, and still weak
+
+- Not checked: a physical phone, a tablet and a folding phone, TalkBack by ear, the weekly card arriving by itself (the server's jobs were run
+  by hand), two devices changing one plan at the same moment.
+- With several kinds of work a search's title says "Weekend work"; which kinds they are stands one tap further, in the row under it.

@@ -88,7 +88,7 @@ export default function SellForm({ id, title, hidden = false, photos = null, dra
         {asking ? firstOffer : null}
       </div>
       <Adjust title={negotiating ? undefined : 'Adjust preferences'} line={read?.adjust_line ?? (hidden ? 'Until when' : 'Loading and until when')} wrong={(back.settled || Object.keys(wrong).length > 0) && insideWrong}>
-        {hidden ? null : <OneOf label="Loading" options={[...LOADS]} value={draft.loading} onChange={(loading) => onChange({ loading, learned: draft.learned?.filter((one) => one.field !== 'loading') })} testId="sell.loading" />}
+        {hidden ? null : <OneOf label="Loading" options={[...LOADS]} value={draft.loading === 'open' && !draft.loadingSaid ? read?.terms.loading ?? 'open' : draft.loading} onChange={(loading) => onChange({ loading, loadingSaid: true, learned: draft.learned?.filter((one) => one.field !== 'loading') })} testId="sell.loading" />}
         {read?.uses?.some((one) => one.field === 'loading') ? <div className="px-3.5 py-2.5"><UsedHere uses={read.uses} field="loading" /></div> : null}
         {negotiating ? (
           <>
@@ -100,7 +100,7 @@ export default function SellForm({ id, title, hidden = false, photos = null, dra
           {(field) => <input id={field} type="datetime-local" value={draft.until || toField(read?.terms.until, zone)} onChange={(event) => onChange({ until: event.target.value })} className={`max-w-full ${FIELD}`} data-testid="sell.until" />}
         </FieldRow>
       </Adjust>
-      {read?.suggestion ? <SuggestionCard key={read.suggestion.seen} suggestion={read.suggestion} onStale={back.again} onAnswered={(answer) => { const who = read.suggestion?.id.split(':').pop(); if (answer === 'once' && (who === 'buyer' || who === 'seller')) onChange({ loading: who }); else back.again(); }} /> : null}
+      {read?.suggestion ? <SuggestionCard key={read.suggestion.seen} suggestion={read.suggestion} onStale={back.again} onAnswered={(answer) => { const who = read.suggestion?.id.split(':').pop(); if (answer === 'once' && (who === 'buyer' || who === 'seller')) onChange({ loading: who, loadingSaid: true }); else back.again(); }} /> : null}
       {read ? (
         <div aria-busy={!back.settled} className={`space-y-4 ${back.settled ? '' : 'opacity-60'}`}>
           <WhatYouGet lines={read.get} />

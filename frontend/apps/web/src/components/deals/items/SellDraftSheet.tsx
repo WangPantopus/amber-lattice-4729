@@ -32,7 +32,7 @@ export default function SellDraftSheet({ open, listing, photos, lines, descripti
   const held = useHeld(view);
   const loading = listing.handoff?.loading ?? null;
   // Who loads was said on the form already.
-  useEffect(() => { if (open) { setView('form'); setDraft((now) => (now.loading === 'open' && loading ? { ...now, loading } : now)); } }, [open, loading]);
+  useEffect(() => { if (open) { setView('form'); setDraft((now) => (now.loading === 'open' && !now.loadingSaid && loading ? { ...now, loading } : now)); } }, [open, loading]);
   const terms = sellTerms(draft, zone);
   const readable = !Object.keys(sellWrong(draft)).length;
   const back = useReadBack(open && readable ? JSON.stringify([listing, terms]) : null, () => dealItems.previewSellDraft(listing, terms));

@@ -201,13 +201,18 @@ private fun FindFields(
     FindRules(ui, asksFirst, viewModel)
     val learns = learningIsOn()
     val onPreference = rememberPreferenceTrip(routes.onPreference, viewModel::returned)
-    AdjustRow(read?.adjustLine, ui.wrongInside(asksFirst), "findItem.adjust") { FindAdjust(ui, asksFirst, learns, viewModel) }
+    AdjustRow(
+        listOfNotNull(read?.adjustLine, draft.repeat.words().takeIf { learns }).joinToString(" · "),
+        ui.wrongInside(asksFirst),
+        "findItem.adjust",
+        startsOpen = learns && draft.repeat.on,
+    ) { FindAdjust(ui, asksFirst, learns, viewModel) }
     if (learns) FindLearning(ui, viewModel, onPreference)
     WhatYouGet(read?.get.orEmpty(), ui.reading.settled)
     FindPermission(ui, viewModel, routes)
 }
 
-/** What a preference decides here (68A), a suggestion about how they want it (67B), and "Repeat this" (69). */
+/** What a preference decides here (68A), and a suggestion about how they want it (67B). */
 @Composable
 private fun FindLearning(
     ui: FindItemUi,
@@ -234,15 +239,6 @@ private fun FindLearning(
         },
         onStale = viewModel::readAgain,
     )
-    if (!ui.changes || ui.repeats) {
-        RepeatFields(
-            RepeatRole.Buyer,
-            draft.repeat,
-            { viewModel.change(draft.copy(repeat = it)) },
-            read?.problems.orEmpty(),
-            always = ui.repeats,
-        )
-    }
 }
 
 private const val AIM = "target_cents"
@@ -256,6 +252,8 @@ private fun FindItemUi.wrongInside(asksFirst: Boolean): Boolean =
         problem("same_day_cents"),
         // One that was just filled in is still missing in the reading before it.
         (draft.aimProblem ?: problem(AIM).takeIf { reading.settled }).takeIf { !asksFirst },
+        draft.repeat.wrong().values.firstOrNull(),
+        read?.problems?.firstOrNull { it.field?.startsWith("repeat.") == true }?.line,
     ).isNotEmpty()
 
 private val PRIORITIES = listOf(FindItemDraft.BEST_VALUE to "Best value", "soonest" to "Soonest", "lowest_cost" to "Lowest cost")
@@ -568,6 +566,15 @@ private fun FindAdjust(
         Modifier.testTag("findItem.ask"),
         kind = ChoiceKind.Toggle,
     )
+    if (learns && (!ui.changes || ui.repeats)) {
+        RepeatFields(
+            RepeatRole.Buyer,
+            draft.repeat,
+            { viewModel.change(draft.copy(repeat = it)) },
+            ui.read?.problems.orEmpty(),
+            always = ui.repeats,
+        )
+    }
 }
 
 /** What brings one thing before another that costs less: theirs alone, and never an offer. */
