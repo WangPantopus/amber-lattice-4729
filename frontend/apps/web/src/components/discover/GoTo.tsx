@@ -8,6 +8,7 @@
 
 import type { MouseEvent } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import {
   Activity, BarChart3, Bell, Bookmark, CalendarDays, Camera, ChevronRight, CloudSun, CreditCard, FileText, Gift, HandCoins, Hammer, HeartHandshake,
@@ -20,7 +21,9 @@ import { useMomentsAccess } from '@/components/moments/useMomentsAccess';
 import { useReinventedOn } from '@/components/reinvented/pulse/useReinventedOn';
 import { isLaunchCutPath } from '@/lib/featureFlags';
 import { openFeedComposer } from '@/lib/feedComposerEvents';
+import { chatFromHere } from '@/lib/chatReturn';
 import { handToAsk } from '@/lib/findingThings';
+import { useTakenCareOf } from '@/lib/takenCareOf';
 
 const ICONS: Record<string, LucideIcon> = {
   alert: Siren, bag: ShoppingBag, bell: Bell, bookmark: Bookmark, calendar: CalendarDays, camera: Camera, card: CreditCard, chart: BarChart3,
@@ -33,6 +36,8 @@ const ICONS: Record<string, LucideIcon> = {
 const NONE: GoToPlace[] = [];
 const FEWEST = 2;
 const ASK_PATH = '/app/chat/ai-assistant';
+// Screens only the phones have: Face ID, and the page that sells stamps (here they are bought while a card is sent).
+const PHONES_ONLY = new Set(['app_lock', 'stamp_book']);
 
 /** The screens these words ask for. `asked` once they are known: until then nothing says that there are none. */
 export function useGoTo(words: string): { places: GoToPlace[]; asked: boolean } {
@@ -48,7 +53,10 @@ export function useGoTo(words: string): { places: GoToPlace[]; asked: boolean } 
     // The last answer stays while the next letter's is on its way.
     placeholderData: (shown) => (enabled ? shown : undefined),
   });
-  const places = enabled ? (query.data?.go_to ?? NONE).filter((place) => !isLaunchCutPath(place.path)) : NONE;
+  // "What Pantopus remembers" is a page of its own here only while Taken care of is on.
+  const { on: remembers } = useTakenCareOf(enabled);
+  const opens = ({ key, path }: GoToPlace) => !PHONES_ONLY.has(key) && !(key === 'memory' && !remembers) && !isLaunchCutPath(path);
+  const places = enabled ? (query.data?.go_to ?? NONE).filter(opens) : NONE;
   return { places, asked: enabled && query.isFetched && !query.isPlaceholderData };
 }
 
@@ -94,8 +102,9 @@ export function GoToRows({ places, className = '' }: { places: GoToPlace[]; clas
 /** The last row of a search that asked for none of our screens: Pantopus AI, with the same words in its box. */
 export function AskPantopusRow({ words, className = '' }: { words: string; className?: string }) {
   const typed = words.trim();
+  const router = useRouter();
   return (
-    <Link href={ASK_PATH} prefetch={false} onClick={() => handToAsk(typed)} data-testid="goTo.ask" className={`${ROW} rounded-lg border border-app bg-surface ${className}`}>
+    <Link href={ASK_PATH} prefetch={false} onClick={(event) => { event.preventDefault(); handToAsk(typed); router.push(chatFromHere(ASK_PATH)); }} data-testid="goTo.ask" className={`${ROW} rounded-lg border border-app bg-surface ${className}`}>
       <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-violet-50 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300" aria-hidden><Sparkles className="h-[18px] w-[18px]" /></span>
       <RowWords title="Ask Pantopus AI" detail={`“${typed}”`} />
       <ChevronRight className="h-4 w-4 flex-shrink-0 text-app-muted" aria-hidden />

@@ -98,6 +98,7 @@ struct PlanGoingSection: View {
                 .disabled(viewModel.plan?.chatRoomId == nil)
                 .accessibilityIdentifier("planGroupChat")
         }
+        PlanMyWords(note: viewModel.plan?.myRequest?.note, host: hostFirst)
         PlanBringFriendRow(viewModel: viewModel, card: card)
         if let people = viewModel.plan?.people, !people.isEmpty {
             PlanPeopleLine(
@@ -464,6 +465,7 @@ struct PlanHostingSection: View {
                 .accessibilityLabel("Options for \(PlanCardLines.firstName(person.displayName))")
             }
             .padding(.vertical, 11)
+            if person.note?.isEmpty == false { PlanGuestWords(note: person.note).padding(.bottom, 11).padding(.leading, 40 + Spacing.s3) }
         }
     }
 

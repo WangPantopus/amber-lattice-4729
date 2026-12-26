@@ -152,6 +152,37 @@ async function aggregateSpending(userId, startDate = null, endDate = null) {
   });
 }
 
+/**
+ * The totals as the Payments screen shows them, where "Total spent" is `total_spent`: what they paid less what came back to
+ * them. A refund that their bank sent back never reached them, so it counts as spent (services/returnedRefunds.js).
+ */
+async function spentAfterRefunds(userId, totals, startDate, endDate) {
+  const returnedRefunds = require('../services/returnedRefunds');
+  let { totalPaid, totalRefunded } = totals;
+  if (totalRefunded > 0) {
+    let query = supabaseAdmin
+      .from('Refund')
+      .select('payment:payment_id!inner(id, amount_total, refunded_amount, payment_status, created_at, metadata)')
+      .eq('payment.payer_id', userId)
+      .not('metadata->>returned', 'is', null);
+    if (startDate) query = query.gte('payment.created_at', startDate);
+    if (endDate) query = query.lte('payment.created_at', endDate);
+    const { data, error } = await query;
+    if (error) logger.warn('Returned refunds not read for total spent', { userId, error: error.message });
+    const payments = [...new Map((data || []).map((row) => [row.payment?.id, row.payment])).values()]
+      .filter((payment) => payment && SPENDING_PAID_STATUSES.has(payment.payment_status));
+    const returned = await returnedRefunds.shownFor(payments.map((payment) => payment.id));
+    for (const payment of payments) {
+      const amount = capturedFeeCents(payment) ?? (Number(payment.amount_total || 0) || 0);
+      const refunded = Number(payment.refunded_amount || 0) || 0;
+      const reached = returnedRefunds.payerReads(refunded, returned.get(payment.id)).cents;
+      totalPaid += Math.max(0, amount - reached) - Math.max(0, amount - refunded);
+      totalRefunded += reached - refunded;
+    }
+  }
+  return normalizeSpending({ ...totals, totalSpent: totalPaid, totalPaid, totalRefunded });
+}
+
 // ============ VALIDATION SCHEMAS ============
 
 const createConnectAccountSchema = Joi.object({
@@ -1173,7 +1204,7 @@ router.get('/spending', verifyToken, async (req, res) => {
     };
     const { data: rpcData, error: rpcErr } = await supabaseAdmin.rpc('get_user_spending', rpcArgs);
     if (!rpcErr && rpcData && typeof rpcData === 'object') {
-      const spending = normalizeSpending(rpcData);
+      const spending = await spentAfterRefunds(userId, normalizeSpending(rpcData), rpcArgs.p_start_date, rpcArgs.p_end_date);
       return res.json({ spending, ...spending, source: 'rpc' });
     }
 
@@ -1186,7 +1217,8 @@ router.get('/spending', verifyToken, async (req, res) => {
       logger.warn('Spending RPC returned empty payload; falling back to JS aggregate', { userId });
     }
 
-    const spending = await aggregateSpending(userId, startDate || null, endDate || null);
+    const spending = await spentAfterRefunds(userId, await aggregateSpending(userId, startDate || null, endDate || null),
+      rpcArgs.p_start_date, rpcArgs.p_end_date);
     return res.json({ spending, ...spending, source: 'aggregate' });
     
   } catch (err) {

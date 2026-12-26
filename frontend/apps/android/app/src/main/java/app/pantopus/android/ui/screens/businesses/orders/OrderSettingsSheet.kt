@@ -194,7 +194,7 @@ internal fun OrderSettingsSheet(
             HorizontalDivider(color = commercePalette.borderSubtle)
             MoneySwitchRow(
                 title = "Pay at pickup",
-                subtitle = "For people signed in to Pantopus, paid at your counter",
+                subtitle = payAtPickupWords(saved),
                 checked = form.payAtPickup,
                 onCheckedChange = { form = form.copy(payAtPickup = it) },
                 testTag = "businessOrders.settings.payAtPickup",
@@ -280,6 +280,16 @@ internal fun OrderSettingsSheet(
                 minLines = 2,
                 fieldTestTag = "businessOrders.settings.instructions",
             )
+            if (saved.addressPrivate == true) {
+                Text(
+                    "Your street is private, so customers don't see it. Say here where to come, or send it in the chat " +
+                        "once you accept an order. Anybody filling a bag can read this.",
+                    color = commercePalette.textSecondary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.testTag("businessOrders.settings.addressPrivate"),
+                )
+            }
             PantopusTextField(
                 label = "Sales tax (%)",
                 value = form.taxText,
@@ -407,3 +417,15 @@ private fun SettingChips(
 }
 
 private const val MAX_PER_WINDOW_DIGITS = 3
+
+/** Who may pay at pickup, in the words the customer meets; without cards, only they can order. */
+private fun payAtPickupWords(saved: CommerceSettingsDto): String {
+    val who =
+        when (saved.payAtPickupNeeds) {
+            null -> return "For people signed in to Pantopus, paid at your counter"
+            "phone_or_home" -> "phone number or home"
+            else -> "home"
+        }
+    val words = "For people who confirmed their $who on Pantopus, paid at your counter."
+    return if (saved.payoutReady == true) words else "$words Until card payments are set up, only they can order."
+}

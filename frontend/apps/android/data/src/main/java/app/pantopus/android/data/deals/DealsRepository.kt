@@ -18,6 +18,7 @@ import app.pantopus.android.data.api.models.deals.DealTermsDto
 import app.pantopus.android.data.api.models.deals.PausePreviewResponse
 import app.pantopus.android.data.api.models.deals.RequirementsBody
 import app.pantopus.android.data.api.models.deals.RequirementsResponse
+import app.pantopus.android.data.api.models.deals.ReservationReceiptDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
@@ -50,9 +51,23 @@ val NetworkError.dealId: String?
         }
 
 /** The server's own reason, where asking again changes nothing by itself: "Pantopus can handle 5 at a time. Stop one first." */
-val NetworkError.standing: String? get() = message.takeIf { code in STANDS }
+val NetworkError.standing: String? get() = message.takeIf { code in STANDS } ?: unread
 
 private val STANDS = setOf(400, 403, 409)
+
+/** What the server couldn't read just then, said by name: "Your home couldn’t be checked right now. Please try again." */
+private val NetworkError.unread: String?
+    get() =
+        (this as? NetworkError.Server)?.takeIf { it.dealCode in UNREAD }?.body?.let { body ->
+            runCatching { JSONObject(body).getString("error") }.getOrNull()?.takeIf { it.isNotBlank() }
+        }
+
+private val UNREAD = setOf("HOME_UNREAD", "BLOCK_CHECK_UNAVAILABLE")
+
+/** The server said no, and nothing of it happened. */
+val NetworkError.isNo: Boolean get() = code in REFUSED
+
+private val REFUSED = 400..499
 
 /** No answer came back: what was asked may have happened. Anything the server said is known. */
 val NetworkError.isUnheard: Boolean get() = code == null
@@ -91,6 +106,12 @@ class DealsRepository
             gigId: String,
             bidId: String,
         ): NetworkResult<Unit> = safeApiCall { api.release(gigId, bidId).close() }
+
+        /** What became of a reservation. Null when there never was one, or it couldn't be read. */
+        suspend fun reservationReceipt(
+            gigId: String,
+            bidId: String,
+        ): ReservationReceiptDto? = (safeApiCall { api.reservationReceipt(gigId, bidId) } as? NetworkResult.Success)?.data?.receipt
 
         suspend fun counterDraft(
             gigId: String,

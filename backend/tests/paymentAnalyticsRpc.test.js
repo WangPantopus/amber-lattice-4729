@@ -131,10 +131,10 @@ describe('Payment analytics RPC integration', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.source).toBe('rpc');
-    expect(res.body.total_spent).toBe(21000);
+    expect(res.body.total_spent).toBe(8500); // after refunds, as the Payments screen shows it
     expect(res.body.total_paid).toBe(8500);
     expect(res.body.total_refunded).toBe(7500);
-    expect(res.body.spending.total_spent).toBe(21000);
+    expect(res.body.spending.total_spent).toBe(8500);
   });
 
   test('GET /api/payments/spending falls back to aggregate when RPC fails', async () => {
@@ -190,9 +190,9 @@ describe('Payment analytics RPC integration', () => {
     expect(res.body.source).toBe('aggregate');
     // Fallback aggregate includes paid lifecycle statuses only
     expect(res.body.total_payments).toBe(2);
-    expect(res.body.total_spent).toBe(15000);
+    expect(res.body.total_spent).toBe(8500);
     expect(res.body.total_paid).toBe(8500);
     expect(res.body.total_refunded).toBe(7500);
-    expect(res.body.spending.total_spent).toBe(15000);
+    expect(res.body.spending.total_spent).toBe(8500);
   });
 });

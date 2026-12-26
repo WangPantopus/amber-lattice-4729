@@ -11,6 +11,9 @@ import javax.inject.Singleton
 const val MADE_FROM_KEY = "from"
 const val MADE_FROM_PULSE = "pulse"
 
+/** A Post begun elsewhere (Create or ask, search) while the new Pulse is on: it opens on the words too, and Pulse counts nothing. */
+const val MADE_ON_WORDS = "words"
+
 /** The person's own newest post or Moment, made from the new Pulse's + and up now. */
 data class ReinventedOwnNew(
     val id: String,

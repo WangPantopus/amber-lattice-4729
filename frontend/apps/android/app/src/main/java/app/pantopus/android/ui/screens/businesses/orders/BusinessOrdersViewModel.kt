@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogManagedItemDto
+import app.pantopus.android.data.api.models.businesses.BusinessPermission
 import app.pantopus.android.data.api.models.orders.BusinessOrderCountsDto
 import app.pantopus.android.data.api.models.orders.BusinessOrderDto
 import app.pantopus.android.data.api.models.orders.BusinessOrderResponse
@@ -15,6 +16,7 @@ import app.pantopus.android.data.api.models.orders.RefundOrderRequest
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessCatalogRepository
+import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.orders.CommerceCode
 import app.pantopus.android.data.orders.RefundQuestion
 import app.pantopus.android.data.orders.SentRefund
@@ -83,6 +85,9 @@ sealed interface OrdersSheet {
 
     data object Stock : OrdersSheet
 
+    /** What people can order, to tick. */
+    data object Orderable : OrdersSheet
+
     data object Settings : OrdersSheet
 
     /** Declining a new order, or cancelling one already accepted. */
@@ -126,6 +131,18 @@ data class OrdersStockUi(
     val working: Set<String> = emptySet(),
 )
 
+/** Which items people could order as they are ([rows]), and which need their sizes or colors first ([incomplete]). */
+data class OrdersOrderableUi(
+    val rows: List<StockRow>? = null,
+    val incomplete: List<StockRow> = emptyList(),
+    /** None starts ticked: one kept off on purpose looks like one nobody has thought about. */
+    val ticked: Set<String> = emptySet(),
+    val error: String? = null,
+    val saving: Boolean = false,
+) {
+    val everyTicked: Boolean get() = !rows.isNullOrEmpty() && ticked.size == rows.size
+}
+
 data class BusinessOrdersUi(
     val loading: Boolean = true,
     /** The queue couldn't be read and there is nothing to show instead. */
@@ -149,6 +166,9 @@ data class BusinessOrdersUi(
     val unlockTotal: String? = null,
     val sheet: OrdersSheet? = null,
     val stock: OrdersStockUi = OrdersStockUi(),
+    val orderable: OrdersOrderableUi = OrdersOrderableUi(),
+    /** They may change items (`catalog.edit`), which an Editor may without the settings; null until it is asked. */
+    val editsItems: Boolean? = null,
     val savingSettings: Boolean = false,
     val sheetError: String? = null,
     val refund: RefundStep? = null,
@@ -199,6 +219,9 @@ data class BusinessOrdersUi(
             OrdersQueueTab.Refunds -> counts.refundAsks ?: 0
         }
 
+    /** Whether they may choose what people can order: by their right to the items, else by the settings'. */
+    val mayChoose: Boolean get() = editsItems ?: (settings?.canEdit == true)
+
     fun order(id: String): BusinessOrderDto? = (active + asking + closed).firstOrNull { it.id == id }
 
     /** Somebody else refunded while this one was still deciding: what happened, in words; null while the sheet is as it was. */
@@ -234,6 +257,7 @@ class BusinessOrdersViewModel
         private val orders: StorefrontOrdersRepository,
         private val catalog: BusinessCatalogRepository,
         private val sentRefunds: SentRefunds,
+        private val team: BusinessTeamRepository,
         savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
         private val businessId: String = savedStateHandle.get<String>(BUSINESS_ORDERS_ID_KEY).orEmpty()
@@ -266,6 +290,7 @@ class BusinessOrdersViewModel
 
         /** The screen is in front: read the queue and stay in the room until it leaves. */
         fun resume() {
+            itemsRightAsked = false
             read()
             if (_ui.value.closedLoaded) readClosed(first = true)
             liveJob?.cancel()
@@ -334,6 +359,7 @@ class BusinessOrdersViewModel
                                         clockAheadMs = clockAhead(result.data.serverTime) ?: ui.clockAheadMs,
                                     )
                                 }
+                                askItemsRight()
                             }
                         }
                         page += 1
@@ -701,6 +727,11 @@ class BusinessOrdersViewModel
             val seen = (sheet as? OrdersSheet.Refund)?.let { _ui.value.order(it.orderId)?.refundedCents } ?: 0
             _ui.update { it.copy(sheet = sheet, sheetError = null, refund = unsure, refundSeen = seen) }
             if (sheet == OrdersSheet.Stock) readStock()
+            if (sheet == OrdersSheet.Orderable) {
+                // Nothing starts ticked, also when the list was closed with something ticked.
+                _ui.update { it.copy(orderable = OrdersOrderableUi()) }
+                readOrderable()
+            }
         }
 
         /** [minutes]: 30, 60 or `rest_of_day`; 0 takes orders again. */
@@ -798,6 +829,89 @@ class BusinessOrdersViewModel
             }
         }
 
+        // ---- what people can order ----
+
+        private var itemsRightAsked = false
+
+        /** Asked once a visit, and only when there is something to choose. No answer leaves what was known. */
+        private fun askItemsRight() {
+            val settings = _ui.value.settings ?: return
+            if (itemsRightAsked || (settings.itemsToTurnOn ?: 0) + (settings.itemsNeedingChoices ?: 0) == 0) return
+            itemsRightAsked = true
+            viewModelScope.launch {
+                val access = (team.access(businessId) as? NetworkResult.Success)?.data
+                if (access != null) _ui.update { it.copy(editsItems = access.allows(BusinessPermission.CATALOG_EDIT)) }
+            }
+        }
+
+        fun readOrderable() {
+            _ui.update { it.copy(orderable = it.orderable.copy(error = null)) }
+            viewModelScope.launch {
+                when (val result = catalog.items(businessId)) {
+                    is NetworkResult.Success ->
+                        _ui.update { ui ->
+                            val (incomplete, ready) = result.data.items.filter { it.isOneAndOff }.partition { it.needsChoices }
+                            val rows = ready.map(::stockRow)
+                            val still = ui.orderable.ticked.intersect(rows.map { it.id }.toSet())
+                            val read = ui.orderable.copy(rows = rows, incomplete = incomplete.map(::stockRow), ticked = still)
+                            ui.copy(orderable = read)
+                        }
+                    is NetworkResult.Failure -> {
+                        val words = result.error.commerceProblem("Couldn't read your items.").message
+                        _ui.update { it.copy(orderable = it.orderable.copy(error = words)) }
+                    }
+                }
+            }
+        }
+
+        fun tickOrderable(itemId: String) =
+            _ui.update { ui ->
+                val ticked = ui.orderable.ticked
+                ui.copy(orderable = ui.orderable.copy(ticked = if (itemId in ticked) ticked - itemId else ticked + itemId))
+            }
+
+        fun tickEveryOrderable() =
+            _ui.update { ui ->
+                val all = ui.orderable.rows.orEmpty().map { it.id }.toSet()
+                ui.copy(orderable = ui.orderable.copy(ticked = if (ui.orderable.everyTicked) emptySet() else all))
+            }
+
+        /** Lets people order what is ticked. */
+        fun saveOrderable() {
+            val now = _ui.value.orderable
+            val chosen = now.rows.orEmpty().map { it.id }.filter { it in now.ticked }
+            if (now.saving || chosen.isEmpty()) return
+            _ui.update { it.copy(orderable = it.orderable.copy(saving = true), sheetError = null) }
+            viewModelScope.launch {
+                var updated = 0
+                for (part in chosen.chunked(MOST_AT_ONCE)) {
+                    when (val result = orders.makeOrderable(businessId, part)) {
+                        is NetworkResult.Success -> {
+                            updated += result.data.updated
+                            _ui.update { it.copy(settings = result.data.commerceSettings) }
+                        }
+                        is NetworkResult.Failure -> {
+                            val words = result.error.commerceProblem(ACTION_FAILED).message
+                            _ui.update { it.copy(orderable = it.orderable.copy(saving = false), sheetError = words) }
+                            readOrderable()
+                            return@launch
+                        }
+                    }
+                }
+                _ui.update { it.copy(orderable = OrdersOrderableUi(), sheet = null) }
+                _notices.emit(OrdersNotice("People can order ${if (updated == 1) "1 item" else "$updated items"} now."))
+            }
+        }
+
+        /** On the page, one price, and not switched on: the server's own rule (`businessCommerce/orderableItems.js`). */
+        private val BusinessCatalogManagedItemDto.isOneAndOff: Boolean
+            get() =
+                status == "active" && isOrderable != true && (kind == "product" || kind == "menu_item") &&
+                    (priceCents ?: 0) >= LEAST_PRICE_CENTS && (priceMaxCents ?: 0) == 0
+
+        private val BusinessCatalogManagedItemDto.needsChoices: Boolean
+            get() = details?.choicesLeftOut == true && modifiers.isNullOrEmpty()
+
         private fun stockRow(dto: BusinessCatalogManagedItemDto) =
             StockRow(
                 id = dto.id,
@@ -833,6 +947,10 @@ class BusinessOrdersViewModel
             val NOT_ABOUT_IT = setOf(401, 403, 429)
             val REFUSALS = 400..499
             const val ACTION_FAILED = "That didn't go through. Try again."
+
+            /** Items one change may name (the server's limit). */
+            const val MOST_AT_ONCE = 500
+            const val LEAST_PRICE_CENTS = 50
             const val NOT_HERE = "Pickup orders aren't available for this business yet."
         }
     }

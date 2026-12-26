@@ -37,7 +37,7 @@ export function OrderRow({ order }: { order: BuyerOrder }) {
           <span className="block text-[11px] text-app-text-muted">{[order.order_number, placed].filter(Boolean).join(' · ')}</span>
         </span>
         <span className="shrink-0 text-right">
-          <span className="block text-sm font-bold tabular-nums text-app-text">{order.total_text}</span>
+          <span className="block text-sm font-bold tabular-nums text-app-text">{order.amount_text || order.total_text}</span>
           <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${STATUS_TONE[order.status] || 'bg-app-surface-sunken text-app-text-secondary'}`}>{shortStatus(order.status)}</span>
         </span>
         <ChevronRight className="h-4 w-4 shrink-0 text-app-text-muted" aria-hidden />

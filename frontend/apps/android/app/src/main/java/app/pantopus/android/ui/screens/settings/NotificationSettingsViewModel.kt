@@ -590,6 +590,7 @@ class NotificationSettingsViewModel
             GroupedListGroup(
                 id = GroupId.ALERTS,
                 overline = "Alert preferences",
+                helper = "A payment that fails or needs you, and decisions about your home, are never turned off here.",
                 rows =
                     listOfNotNull(
                         GroupedListRow(
@@ -619,7 +620,7 @@ class NotificationSettingsViewModel
                         GroupedListRow(
                             id = RowId.GIG_UPDATES,
                             label = "Gig Updates",
-                            subtext = "Active gig status changes",
+                            subtext = "Offers, questions, progress and payouts on your gigs",
                             control = RowControl.Toggle(prefs.gigUpdatesEnabled),
                         ),
                         // Reviews of a business (Wave C): only once the server has the switch.

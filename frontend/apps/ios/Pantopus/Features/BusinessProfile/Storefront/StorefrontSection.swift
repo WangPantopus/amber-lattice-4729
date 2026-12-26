@@ -414,6 +414,8 @@ struct StorefrontNotice: View {
     }
 
     let icon: PantopusIcon
+    /// What happened, in bold over the text.
+    var title: String?
     let text: String
     var tone: Tone = .info
 
@@ -439,10 +441,18 @@ struct StorefrontNotice: View {
         HStack(alignment: .top, spacing: Spacing.s2) {
             Icon(icon, size: 16, color: ink)
                 .accessibilityHidden(true)
-            Text(text)
-                .scaledFont(13)
-                .foregroundStyle(Theme.Color.appText)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 2) {
+                if let title {
+                    Text(title)
+                        .scaledFont(14, weight: .bold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text(text)
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Spacer(minLength: Spacing.s0)
         }
         .padding(Spacing.s3)

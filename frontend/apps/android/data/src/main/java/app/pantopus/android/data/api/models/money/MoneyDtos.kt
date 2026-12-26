@@ -116,6 +116,8 @@ data class BusinessInvoiceQuoteRequest(
     @Json(name = "line_items") val lineItems: List<SenderQuoteLineItem>,
     @Json(name = "tax_cents") val taxCents: Int = 0,
     @Json(name = "gig_id") val gigId: String? = null,
+    /** The draft is a link anyone can pay, which costs less than an invoice. */
+    @Json(name = "pay_link") val payLink: Boolean = false,
 )
 
 /** Body for `POST /api/money/requests/quote`. */

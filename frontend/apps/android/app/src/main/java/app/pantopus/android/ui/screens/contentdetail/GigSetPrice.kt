@@ -48,6 +48,13 @@ internal fun setPriceDock(
     )
 }
 
+/** While this helper is reserved, or the poster pays for their bid: it is the payment that is waited for, and nothing is to be sent. */
+internal fun payingDock(): ContentDetailDock =
+    ContentDetailDock(
+        secondary = ContentDetailDockButton(label = "Message", icon = PantopusIcon.Send),
+        primary = ContentDetailDockButton(label = "Waiting for payment", enabled = false),
+    )
+
 /** After accepting a Need now task: whether the money is there yet, so nobody sets off for nothing. */
 internal fun needNowLine(
     price: Double?,

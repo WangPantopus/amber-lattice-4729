@@ -808,8 +808,8 @@ final class HouseholdTasksListViewModel: ListOfRowsDataSource {
     private static func assigneeDisplay(for assigneeId: String?, memberNames: [String: String]) -> String? {
         guard let assigneeId, !assigneeId.isEmpty else { return nil }
         // Tasks carry only the assignee's id; names come from the household's members. A viewer
-        // who can't read members gets a short fingerprint, not a guessed name.
-        return memberNames[assigneeId] ?? "Member \(assigneeId.prefix(4).uppercased())"
+        // who can't read members is told it is somebody else's, never a code.
+        return memberNames[assigneeId] ?? "someone else"
     }
 
     /// Human-readable rendering of an RRULE-ish recurrence string. The

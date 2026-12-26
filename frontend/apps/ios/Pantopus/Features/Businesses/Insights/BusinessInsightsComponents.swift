@@ -318,11 +318,11 @@ extension BusinessInsightsResponse {
             tiles.append(BizInsightsKPI(
                 id: "revenue",
                 icon: .dollarSign,
-                label: "Revenue",
+                label: "Paid by customers",
                 value: money,
-                window: "gross \u{00B7} \(window)",
+                window: window,
                 trend: trend,
-                spoken: Self.spoken("\(money) gross revenue in \(period.phrase)", trend, period)
+                spoken: Self.spoken("\(money) paid by customers in \(period.phrase)", trend, period)
             ))
         }
         if funnel == nil, customers == nil, !isWaveF {

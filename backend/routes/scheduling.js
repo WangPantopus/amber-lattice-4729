@@ -25,6 +25,10 @@ const { customerAddress, describeBookings, forTeam, serviceNameOf } = require('.
 const { moneyFor, moneyShown, waitingToBePaid, cancelText, canCollect, payLinkFor, collectBalance, cancelOutcome } = require('../services/scheduling/bookingMoney');
 const { isVisitType } = require('../services/scheduling/quoteVisits');
 const bookingService = require('../services/scheduling/bookingService');
+const { resolveNotificationTimezone } = require('../services/context/locationResolver');
+const { validTimezone } = require('../utils/timezone');
+const { homeTimezone } = require('../services/supportTrainZone');
+const { householdHomeIdsOrThrow, onlyHousehold } = require('../utils/homeMailAccess');
 const { isBookedOnline } = require('../services/scheduling/serviceBooking');
 const { businessNameOf, hostBookingLink } = require('../services/scheduling/bookingNotifyService');
 const bookingMetrics = require('../services/scheduling/bookingMetricsService');
@@ -33,6 +37,7 @@ const schedulingNotifyPrefs = require('../services/scheduling/schedulingNotifyPr
 const packages = require('../services/scheduling/packageService');
 const invoicePayments = require('../services/businessMoney/invoicePayments');
 const { NOT_AN_UNPAID_COUNTER_ROW } = require('../services/businessMoney/invoices');
+const { readAllRows } = require('../services/businessMoney/shared');
 const notificationService = require('../services/notificationService');
 const emailService = require('../services/emailService');
 const { isBlocked } = require('../services/blockService');
@@ -59,17 +64,59 @@ function withOwner(level) {
 }
 
 // ---------- helpers ----------
-async function ensureDefaultSchedule(userId) {
+/** The zone of the home a person lives in (their default one first), or null. Not one they are only a guest of or manage. */
+async function ownHomeZone(userId) {
+  const [homes, prefs] = await Promise.all([householdHomeIdsOrThrow(userId), // residents only: no guest, no manager
+    supabaseAdmin.from('UserNotificationPreferences').select('default_home_id').eq('user_id', userId).maybeSingle()]);
+  const chosen = homes.find((id) => String(id) === String(prefs.data?.default_home_id)) || homes[0];
+  return chosen ? homeTimezone(chosen) : null;
+}
+
+/**
+ * The time zone a person's first schedule and booking page start in: their home's, else where the server knows they are,
+ * else their device's (`?tz=`). Eastern only when none is known.
+ */
+async function startingZone(req) {
+  const read = async (what, zone) => {
+    try { return await zone; } catch (err) { logger.warn('scheduling: zone not read', { what, userId: req.user.id, error: err.message }); return null; }
+  };
+  const home = await read('home', ownHomeZone(req.user.id));
+  if (home) return home;
+  const known = await read('place', resolveNotificationTimezone(req.user.id));
+  return (known && known !== 'UTC' ? known : null) || validTimezone(req.query.tz) || 'America/New_York';
+}
+
+/** The owner's booking page, made on first use; a person's starts in their own time zone. */
+const ownPage = (req) => ensurePage(req.scheduling, req.user.id, { zone: req.scheduling.ownerType === 'user' ? () => startingZone(req) : null });
+
+async function ensureDefaultSchedule(req) {
+  const userId = req.user.id;
   const { data: existing } = await supabaseAdmin
     .from('AvailabilitySchedule')
-    .select('id')
+    .select('id, timezone, starter, created_at, updated_at, rules:AvailabilityRule(weekday, start_time, end_time, created_at), overrides:AvailabilityOverride(date)')
     .eq('user_id', userId)
     .eq('is_default', true)
     .maybeSingle();
-  if (existing) return existing.id;
+  if (existing) {
+    // Until December 2026 everybody's started Eastern: nine to five there is six in the morning on the Pacific coast.
+    // One its person never saved moves to the zone of their own home, and only that: where they are looking or traveling
+    // says nothing about hours that may already be booked. `updated_at` stays, so it still counts as never set, and
+    // `zone_moved` tells them (GET /availability). Bookings already made are moments in time and don't move.
+    if (existing.timezone === 'America/New_York' && availabilityService.isUntouchedSchedule(existing)) {
+      const zone = await ownHomeZone(userId).catch(() => null);
+      if (zone && zone !== existing.timezone) {
+        const { data: moved } = await supabaseAdmin.from('AvailabilitySchedule').update({ timezone: zone, zone_moved: true })
+          .eq('id', existing.id).eq('timezone', 'America/New_York').eq('starter', true).select('id');
+        if (moved?.length) {
+          await supabaseAdmin.from('BookingPage').update({ timezone: zone }).eq('owner_type', 'user').eq('owner_id', userId).eq('timezone', 'America/New_York');
+        }
+      }
+    }
+    return existing.id;
+  }
   const { data: sched } = await supabaseAdmin
     .from('AvailabilitySchedule')
-    .insert({ user_id: userId, name: 'Working hours', timezone: 'America/New_York', is_default: true })
+    .insert({ user_id: userId, name: 'Working hours', timezone: await startingZone(req), is_default: true, starter: true })
     .select('id')
     .single();
   await supabaseAdmin
@@ -83,7 +130,7 @@ async function ensureDefaultSchedule(userId) {
 // ============================================================
 
 router.get('/booking-page', withOwner('view'), asyncHandler(async (req, res) => {
-  const page = await ensurePage(req.scheduling, req.user.id);
+  const page = await ownPage(req);
   res.json({ page });
 }));
 
@@ -111,7 +158,7 @@ const pageUpdateSchema = Joi.object({
 });
 
 router.put('/booking-page', requireSchedulingOn, withOwner('edit'), validate(pageUpdateSchema), asyncHandler(async (req, res) => {
-  const page = await ensurePage(req.scheduling, req.user.id);
+  const page = await ownPage(req);
   const patch = { ...req.body, updated_at: new Date().toISOString() };
   delete patch.owner_type;
   delete patch.owner_id;
@@ -127,7 +174,7 @@ const slugSchema = Joi.object({
 });
 
 router.put('/booking-page/slug', requireSchedulingOn, withOwner('edit'), validate(slugSchema), asyncHandler(async (req, res) => {
-  const page = await ensurePage(req.scheduling, req.user.id);
+  const page = await ownPage(req);
   const { data, error } = await supabaseAdmin
     .from('BookingPage')
     .update({ slug: req.body.slug, updated_at: new Date().toISOString() })
@@ -164,7 +211,7 @@ router.get('/booking-page/check-slug', withOwner('view'), asyncHandler(async (re
 
 // Danger zone — regenerate the public slug (invalidates the old link).
 router.post('/booking-page/reset-slug', requireSchedulingOn, withOwner('edit'), asyncHandler(async (req, res) => {
-  const page = await ensurePage(req.scheduling, req.user.id);
+  const page = await ownPage(req);
   let newSlug;
   let updated;
   for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -184,7 +231,7 @@ router.post('/booking-page/reset-slug', requireSchedulingOn, withOwner('edit'), 
 
 // Disable scheduling — take the public page offline (reversible via PUT is_live=true).
 router.post('/booking-page/disable', withOwner('edit'), asyncHandler(async (req, res) => {
-  const page = await ensurePage(req.scheduling, req.user.id);
+  const page = await ownPage(req);
   const { data, error } = await supabaseAdmin
     .from('BookingPage')
     .update({ is_live: false, updated_at: new Date().toISOString() })
@@ -270,7 +317,7 @@ const eventTypeSchema = Joi.object({
 
 router.post('/event-types', withOwner('catalog'), validate(eventTypeSchema), asyncHandler(async (req, res) => {
   const { ownerType, oc } = req.scheduling;
-  const page = await ensurePage(req.scheduling, req.user.id);
+  const page = await ownPage(req);
   const body = { ...req.body };
   delete body.owner_type;
   delete body.owner_id;
@@ -280,7 +327,7 @@ router.post('/event-types', withOwner('catalog'), validate(eventTypeSchema), asy
 
   // Personal event types attach to the owner's default schedule unless one is provided.
   if (ownerType === 'user' && !body.schedule_id) {
-    body.schedule_id = await ensureDefaultSchedule(req.user.id);
+    body.schedule_id = await ensureDefaultSchedule(req);
   }
 
   const { data, error } = await supabaseAdmin
@@ -426,7 +473,7 @@ async function invalidAssignees(et, subjectIds) {
     return ids.filter((id) => id !== et.owner_id); // personal event types: only the owner
   }
   if (et.owner_type === 'home') {
-    const { data } = await supabaseAdmin.from('HomeOccupancy').select('user_id').eq('home_id', et.owner_id).eq('is_active', true).in('user_id', ids);
+    const { data } = await onlyHousehold(supabaseAdmin.from('HomeOccupancy').select('user_id').eq('home_id', et.owner_id)).in('user_id', ids);
     const ok = new Set((data || []).map((r) => r.user_id));
     return ids.filter((id) => !ok.has(id));
   }
@@ -480,7 +527,7 @@ router.put('/event-types/:id/questions', validate(questionsSchema), asyncHandler
 // ============================================================
 
 router.get('/availability', asyncHandler(async (req, res) => {
-  await ensureDefaultSchedule(req.user.id);
+  await ensureDefaultSchedule(req);
   const { data: schedules } = await supabaseAdmin
     .from('AvailabilitySchedule')
     .select('*')
@@ -535,6 +582,9 @@ async function loadOwnedSchedule(req) {
   return data;
 }
 
+// Their person saved something on it: it is a schedule they chose from here on.
+const chosen = () => ({ starter: false, zone_moved: false, updated_at: new Date().toISOString() });
+
 const schedulePatchSchema = Joi.object({
   name: Joi.string().trim().min(1).max(120),
   timezone: Joi.string().max(64),
@@ -548,7 +598,7 @@ router.put('/availability/:id', validate(schedulePatchSchema), asyncHandler(asyn
   }
   const { data, error } = await supabaseAdmin
     .from('AvailabilitySchedule')
-    .update({ ...req.body, updated_at: new Date().toISOString() })
+    .update({ ...req.body, ...chosen() })
     .eq('id', sched.id)
     .select('*')
     .single();
@@ -560,6 +610,14 @@ router.delete('/availability/:id', asyncHandler(async (req, res) => {
   const sched = await loadOwnedSchedule(req);
   if (sched.is_default) return res.status(409).json({ error: 'CANNOT_DELETE_DEFAULT', message: 'Set another schedule as default first.' });
   await supabaseAdmin.from('AvailabilitySchedule').delete().eq('id', sched.id);
+  res.json({ ok: true });
+}));
+
+/** They have read that their hours moved to their home's time zone. It doesn't make the hours chosen. */
+router.post('/availability/:id/zone-seen', asyncHandler(async (req, res) => {
+  const sched = await loadOwnedSchedule(req);
+  const { error } = await supabaseAdmin.from('AvailabilitySchedule').update({ zone_moved: false }).eq('id', sched.id);
+  if (error) throw error;
   res.json({ ok: true });
 }));
 
@@ -575,6 +633,7 @@ const rulesSchema = Joi.object({
 
 router.put('/availability/:id/rules', validate(rulesSchema), asyncHandler(async (req, res) => {
   const sched = await loadOwnedSchedule(req);
+  await supabaseAdmin.from('AvailabilitySchedule').update(chosen()).eq('id', sched.id);
   await supabaseAdmin.from('AvailabilityRule').delete().eq('schedule_id', sched.id);
   const rows = req.body.rules.map((r) => ({ ...r, schedule_id: sched.id }));
   const { data, error } = await supabaseAdmin.from('AvailabilityRule').insert(rows).select('*');
@@ -595,6 +654,7 @@ const overridesSchema = Joi.object({
 
 router.put('/availability/:id/overrides', validate(overridesSchema), asyncHandler(async (req, res) => {
   const sched = await loadOwnedSchedule(req);
+  await supabaseAdmin.from('AvailabilitySchedule').update(chosen()).eq('id', sched.id);
   await supabaseAdmin.from('AvailabilityOverride').delete().eq('schedule_id', sched.id);
   const rows = req.body.overrides.map((o) => ({ ...o, schedule_id: sched.id }));
   const { data, error } = await supabaseAdmin.from('AvailabilityOverride').insert(rows).select('*');
@@ -609,6 +669,19 @@ const blockSchema = Joi.object({
   recurrence_rule: Joi.string().allow('', null).max(500),
   timezone: Joi.string().max(64).allow('', null),
 });
+
+// The person's own blocked time that still counts: what hasn't ended, and what repeats. Nobody else ever reads it.
+router.get('/availability/blocks', asyncHandler(async (req, res) => {
+  const { data, error } = await supabaseAdmin
+    .from('AvailabilityBlock')
+    .select('*')
+    .eq('user_id', req.user.id)
+    .or(`end_at.gte.${new Date().toISOString()},recurrence_rule.not.is.null`)
+    .order('start_at', { ascending: true })
+    .limit(200);
+  if (error) throw error;
+  res.json({ blocks: data || [] });
+}));
 
 router.post('/availability/blocks', validate(blockSchema), asyncHandler(async (req, res) => {
   // Persist the zone the block was authored in so a RECURRING block expands at the intended
@@ -644,40 +717,46 @@ router.delete('/availability/blocks/:blockId', asyncHandler(async (req, res) => 
 // BOOKINGS — inbox + detail + lifecycle
 // ============================================================
 
+// What the reports count of a booking: when, what and how it ended (`GET /bookings?report=1`).
+const REPORT_COLUMNS = 'id, event_type_id, resource_id, status, start_at, end_at';
 router.get('/bookings', withOwner('view'), asyncHandler(async (req, res) => {
   const { ownerType, ownerId } = req.scheduling;
-  // Collective co-host reservation shadows (cohost_of_booking_id) mirror a primary row that is
-  // already in this owner-scoped list — including them would show one meeting N times.
-  let q = supabaseAdmin.from('Booking').select('*').eq('owner_type', ownerType).eq('owner_id', ownerId).is('cohost_of_booking_id', null);
   const status = req.query.status;
   const nowIso = new Date().toISOString();
-  if (status === 'upcoming') q = q.in('status', ['confirmed']).gte('start_at', nowIso).order('start_at', { ascending: true });
-  else if (status === 'pending') q = q.eq('status', 'pending').order('start_at', { ascending: true });
-  else if (status === 'past') q = q.in('status', ['confirmed', 'completed', 'no_show']).lt('start_at', nowIso).order('start_at', { ascending: false });
-  else if (status === 'cancelled') q = q.in('status', ['cancelled', 'declined']).order('start_at', { ascending: false });
-  else q = q.order('start_at', { ascending: false });
   // Optional filters (Booking Search & Filter screen). Malformed values 400 instead of
   // reaching PostgREST, where a bad uuid/timestamp becomes an opaque 500.
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  if (req.query.event_type_id) {
-    if (!UUID_RE.test(String(req.query.event_type_id))) return res.status(400).json({ error: 'BAD_FILTER', message: 'event_type_id must be a UUID.' });
-    q = q.eq('event_type_id', req.query.event_type_id);
+  if (req.query.event_type_id && !UUID_RE.test(String(req.query.event_type_id))) {
+    return res.status(400).json({ error: 'BAD_FILTER', message: 'event_type_id must be a UUID.' });
   }
-  // A date with no time is its midnight, and not that whole day as it is for open times: the iPhone app in the store ends
-  // a filter with the day after its last.
-  if (req.query.from) {
-    if (!Number.isFinite(Date.parse(req.query.from))) return res.status(400).json({ error: 'BAD_FILTER', message: 'from must be an ISO datetime.' });
-    q = q.gte('start_at', req.query.from);
-  }
-  if (req.query.to) {
-    if (!Number.isFinite(Date.parse(req.query.to))) return res.status(400).json({ error: 'BAD_FILTER', message: 'to must be an ISO datetime.' });
-    q = q.lte('start_at', req.query.to);
-  }
-  for (const word of String(req.query.q || '').trim().slice(0, 200).split(/\s+/).filter(Boolean).slice(0, 6)) {
-    q = q.or(`invitee_name.ilike.${ilikeContains(word)},invitee_email.ilike.${ilikeContains(word)}`);
+  if (req.query.from && !Number.isFinite(Date.parse(req.query.from))) return res.status(400).json({ error: 'BAD_FILTER', message: 'from must be an ISO datetime.' });
+  if (req.query.to && !Number.isFinite(Date.parse(req.query.to))) return res.status(400).json({ error: 'BAD_FILTER', message: 'to must be an ISO datetime.' });
+  const asked = (columns, options) => {
+    // Collective co-host reservation shadows (cohost_of_booking_id) mirror a primary row that is
+    // already in this owner-scoped list — including them would show one meeting N times.
+    let q = supabaseAdmin.from('Booking').select(columns, options).eq('owner_type', ownerType).eq('owner_id', ownerId).is('cohost_of_booking_id', null);
+    if (status === 'upcoming') q = q.in('status', ['confirmed']).gte('start_at', nowIso).order('start_at', { ascending: true });
+    else if (status === 'pending') q = q.eq('status', 'pending').order('start_at', { ascending: true });
+    else if (status === 'past') q = q.in('status', ['confirmed', 'completed', 'no_show']).lt('start_at', nowIso).order('start_at', { ascending: false });
+    else if (status === 'cancelled') q = q.in('status', ['cancelled', 'declined']).order('start_at', { ascending: false });
+    else q = q.order('start_at', { ascending: false });
+    if (req.query.event_type_id) q = q.eq('event_type_id', req.query.event_type_id);
+    // A date with no time is its midnight, and not that whole day as it is for open times: the iPhone app in the store ends
+    // a filter with the day after its last.
+    if (req.query.from) q = q.gte('start_at', req.query.from);
+    if (req.query.to) q = q.lte('start_at', req.query.to);
+    for (const word of String(req.query.q || '').trim().slice(0, 200).split(/\s+/).filter(Boolean).slice(0, 6)) {
+      q = q.or(`invitee_name.ilike.${ilikeContains(word)},invitee_email.ilike.${ilikeContains(word)}`);
+    }
+    return q;
+  };
+  // A report counts what it is given: every booking of the window, never the newest 200 of them.
+  if (req.query.report === '1') {
+    const rows = await readAllRows((from, to) => asked(REPORT_COLUMNS, { count: 'exact' }).order('id').range(from, to));
+    return res.json({ bookings: rows });
   }
   const [{ data, error }, runsBookings] = await Promise.all([
-    q.limit(200),
+    asked('*').limit(200),
     ownerType === 'business' ? canManageOwner('business', ownerId, req.user.id, 'edit') : false,
   ]);
   if (error) throw error;
@@ -763,7 +842,7 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
   }) : null;
   const changing = booking.owner_type === 'business' ? canManageOwner('business', booking.owner_id, req.user.id, 'edit') : Promise.resolve(false);
   const seen = changing.then((canChange) => forTeam([booking], req.user.id, canChange));
-  const readType = async () => (await supabaseAdmin.from('EventType').select(business ? 'id, name, location_mode, assignment_mode' : 'id, name, location_mode')
+  const readType = async () => (await supabaseAdmin.from('EventType').select(business ? 'id, name, location_mode, assignment_mode, seat_cap' : 'id, name, location_mode, seat_cap')
     .eq('id', booking.event_type_id).maybeSingle()).data;
   const type = readType();
   const [{ data: attendees }, et, money, canChange, cancelling, canBill, [shown], described, waiting, candidates] = await Promise.all([
@@ -1074,11 +1153,10 @@ router.post('/find-a-time', withOwner('view'), validate(findATimeSchema), asyncH
   const { ownerType, ownerId } = req.scheduling;
   // Identity firewall: only compose the availability of ACTIVE members of this home. Without this,
   // a home member could probe any user's personal free/busy by passing arbitrary UUIDs.
-  const { data: occ } = await supabaseAdmin
+  const { data: occ } = await onlyHousehold(supabaseAdmin
     .from('HomeOccupancy')
     .select('user_id')
-    .eq('home_id', ownerId)
-    .eq('is_active', true)
+    .eq('home_id', ownerId))
     .in('user_id', req.body.member_ids);
   const memberSet = new Set((occ || []).map((r) => r.user_id));
   const invalidMembers = req.body.member_ids.filter((id) => !memberSet.has(id));
@@ -1118,11 +1196,10 @@ router.get('/whos-free', withOwner('view'), asyncHandler(async (req, res) => {
   const to = req.query.to;
   if (!from || !to) return res.status(400).json({ error: 'MISSING_RANGE', message: 'from and to are required.' });
   // Active home members.
-  const { data: members } = await supabaseAdmin
+  const { data: members } = await onlyHousehold(supabaseAdmin
     .from('HomeOccupancy')
     .select('user_id')
-    .eq('home_id', ownerId)
-    .eq('is_active', true);
+    .eq('home_id', ownerId));
   const memberIds = [...new Set((members || []).map((m) => m.user_id))];
   const grid = {};
   for (const id of memberIds) {

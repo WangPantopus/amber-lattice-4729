@@ -752,6 +752,42 @@ export async function autocompleteGigs(
   return get<{ titles: string[]; categories: string[] }>('/api/gigs/autocomplete', { q, limit });
 }
 
+// ── Saved task searches ─────────────────────────────────────
+
+/** A search for tasks a person saved: what it looks for, around which point, and whether it tells of new ones. */
+export interface SavedTaskSearch {
+  id: string;
+  /** What an app named it; the web gives none. */
+  name: string | null;
+  category: string | null;
+  search: string | null;
+  min_price: number | null;
+  max_price: number | null;
+  schedule_type: 'asap' | 'today' | 'scheduled' | 'flexible' | null;
+  pay_type: 'fixed' | 'hourly' | 'offers' | null;
+  latitude: number;
+  longitude: number;
+  radius_miles: number;
+  notify: boolean;
+  created_at: string;
+  last_notified_at: string | null;
+}
+
+export async function getSavedTaskSearches(): Promise<{ searches: SavedTaskSearch[] }> {
+  return get('/api/gigs/saved-searches');
+}
+
+/** The same words and filters again change that search's area, distance and alerts (`deduped`). */
+export async function saveTaskSearch(
+  params: Pick<SavedTaskSearch, 'search' | 'category' | 'min_price' | 'max_price' | 'latitude' | 'longitude' | 'radius_miles' | 'notify'>,
+): Promise<{ search: SavedTaskSearch; deduped?: boolean }> {
+  return post('/api/gigs/saved-searches', params);
+}
+
+export async function deleteSavedTaskSearch(id: string): Promise<{ message: string }> {
+  return del(`/api/gigs/saved-searches/${id}`);
+}
+
 /**
  * Search gigs by keyword
  */

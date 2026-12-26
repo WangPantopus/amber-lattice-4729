@@ -22,6 +22,20 @@ import { placeSlugsNotForViewer } from './detail/sections';
 
 const GUEST_ROLES = new Set(['guest', 'service_provider']);
 
+const KEPT_PLACE = 'pantopus.place.home';
+
+function keptPlace(): string | null {
+  try { return localStorage.getItem(KEPT_PLACE); } catch { return null; }
+}
+
+/** The home picked in the switcher, kept on this device; null goes back to the default one. */
+export function keepPlace(homeId: string | null) {
+  try {
+    if (homeId) localStorage.setItem(KEPT_PLACE, homeId);
+    else localStorage.removeItem(KEPT_PLACE);
+  } catch { /* the pick then lasts for this page only */ }
+}
+
 export function usePlace({ enabled = true, picked = null }: {
   /** False asks for nothing (an address that names no Place page). */
   enabled?: boolean;
@@ -47,7 +61,10 @@ export function usePlace({ enabled = true, picked = null }: {
   const homes = homesQuery.data?.homes ?? [];
   const primaryId = homeQuery.data?.home?.id ?? null;
   const privateSetupId = homes.find((home) => home.access_kind === 'private_setup')?.id ?? null;
-  const homeId = picked ?? switchedHome ?? primaryId ?? privateSetupId;
+  // Picked in the switcher earlier, also on another visit: Place stays on it until another is picked.
+  const pickedBefore = mounted ? keptPlace() : null;
+  const keptId = homes.find((home) => home.id === pickedBefore && home.has_home_access === true)?.id ?? null;
+  const homeId = picked ?? switchedHome ?? keptId ?? primaryId ?? privateSetupId;
 
   // Your claims count only once the homes list says there is no home to open.
   const noHome = homeQuery.isSuccess && !homeId;

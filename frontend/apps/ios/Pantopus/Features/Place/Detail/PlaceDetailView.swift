@@ -15,6 +15,7 @@ struct PlaceDetailView: View {
     @State private var kept: KeptModel<PlaceDetailViewModel>
     /// The assistant, opened from the header about this section.
     @State private var askTopic: AIAskTopic?
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
     /// The Today page's "Open your ballot"; without it, Back.
     var onOpenBallot: (() -> Void)?
     var onBack: () -> Void
@@ -53,7 +54,11 @@ struct PlaceDetailView: View {
                 affects: viewModel.isAffected(by:),
                 onBackground: viewModel.discardTemporaryCopy
             ) { await viewModel.refreshIfStale() }
-            .onDisappear { viewModel.discardTemporaryCopy() }
+            .onDisappear {
+                viewModel.discardTemporaryCopy()
+                // "Set your pickup day" that never opened (the page didn't load) doesn't open the editor another day.
+                if viewModel.group == .today, rootTabs?.pickupEditorHomeId == viewModel.homeId { rootTabs?.pickupEditorHomeId = nil }
+            }
             .askPantopus($askTopic)
             .sheet(isPresented: Bindable(viewModel).showVerify) {
                 PlaceVerifySheet(

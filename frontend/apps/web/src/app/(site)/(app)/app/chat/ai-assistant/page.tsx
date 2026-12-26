@@ -3,8 +3,9 @@
 import { useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import type { AIChatContext } from '@pantopus/types';
+import { safeRedirectPath } from '@pantopus/ui-utils';
 import { AIAssistantView } from '@/components/ai-assistant';
-import { navigateChatPath } from '@/hooks/useChatOfflineShell';
+import { leaveChat } from '@/lib/chatReturn';
 import PrerenderSuspense from '@/components/first-content/PrerenderSuspense';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,6 +27,8 @@ function AssistantRoute() {
   const router = useRouter();
   const params = useSearchParams();
   const query = params?.toString() ?? '';
+  // Back returns to the page the assistant was opened from (lib/chatReturn.ts), Messages without one.
+  const returnTo = safeRedirectPath(params?.get('returnTo'), '/app/chat');
   // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the query string, not the params object
   const context = useMemo(() => askedFrom(params), [query]);
   return (
@@ -33,7 +36,7 @@ function AssistantRoute() {
       <h1 className="sr-only">Pantopus Assistant</h1>
       {/* On a phone the thread scrolls inside the window, its composer at the bottom, as in a person's chat. */}
       <div className="max-md:h-[calc(100dvh-3.5rem)] max-md:min-h-0 max-md:flex-1">
-        <AIAssistantView context={context} onBack={() => navigateChatPath('/app/chat', router.push)} />
+        <AIAssistantView context={context} onBack={() => leaveChat(returnTo, router)} />
       </div>
     </>
   );

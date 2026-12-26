@@ -301,6 +301,8 @@ class ReinventedMapViewModel
                 }
             }
             viewModelScope.launch { moments.changes.collect { coalesceRefresh(null) } }
+            // A post hidden from its card, or somebody muted: their pins go too.
+            viewModelScope.launch { postsRefresh.takenOut.collect { coalesceRefresh(null) } }
             viewModelScope.launch {
                 postsRefresh.created.collect { created ->
                     spotlight(created.postId)

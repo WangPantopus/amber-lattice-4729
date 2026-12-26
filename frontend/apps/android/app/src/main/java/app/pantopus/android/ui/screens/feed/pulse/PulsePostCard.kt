@@ -192,6 +192,9 @@ data class PulsePostCardContent(
 ) {
     val isCurator: Boolean get() = origin == "curator"
 
+    /** Not the reader's own post under a made-up name: a repost would put their real name on it. One made before can be undone. */
+    val canRepost: Boolean get() = madeUp?.isYou != true || actions.isReposted
+
     /** The author's name as the card shows it: the writer's own made-up name says "(you)". */
     val madeUpByline: String get() = if (madeUp?.isYou == true) PenNameCopy.you(authorName) else authorName
 
@@ -888,7 +891,7 @@ private fun ReactionStrip(
                 )
             }
         }
-        if (onToggleRepost != null) {
+        if (onToggleRepost != null && content.canRepost) {
             val repostTint =
                 if (content.actions.isReposted) PantopusColors.success else PantopusColors.appTextSecondary
             Row(

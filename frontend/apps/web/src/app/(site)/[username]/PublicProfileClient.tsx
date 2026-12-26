@@ -3,6 +3,7 @@
 
 import { useState, useEffect, useCallback, useId, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { chatFromHere } from '@/lib/chatReturn';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Camera, ChevronDown, ChevronLeft, Ellipsis, Eye, HandHeart, Lock, MessageSquareQuote, Pencil, PenLine, Pin, Share, UserPlus } from 'lucide-react';
 import * as api from '@pantopus/api';
@@ -247,6 +248,12 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
   const [usernamePromptOpen, setUsernamePromptOpen] = useState(false);
   // The profile with sources: the owner's share sheet (board 21), and "Save as PDF" printing the visitor's page.
   const [shareSheetOpen, setShareSheetOpen] = useState(false);
+  // `?share=1` (a search for "share my profile"): Share your profile opens with their own page, once.
+  useEffect(() => {
+    if (!ownerHome || new URLSearchParams(window.location.search).get('share') !== '1') return;
+    setShareSheetOpen(true);
+    window.history.replaceState(window.history.state, '', window.location.pathname);
+  }, [ownerHome]);
   const [printWhenReady, setPrintWhenReady] = useState(false);
   // The session is readable only in the browser, so the server and the first frame draw the header alone; the
   // actions and posts follow once it is known (signed out never flashes for someone signed in, or the reverse).
@@ -952,7 +959,7 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
     pendingMessage.current = true;
     try {
       await api.chat.createDirectChat(userId);
-      router.push(`/app/chat/conversation/${encodeURIComponent(userId)}${start ? `?start=${encodeURIComponent(start)}` : ''}`);
+      router.push(chatFromHere(`/app/chat/conversation/${encodeURIComponent(userId)}${start ? `?start=${encodeURIComponent(start)}` : ''}`));
     } catch (err: unknown) {
       const reason = err instanceof Error ? err.message.trim() : '';
       toast.error(reason || 'Couldn\'t start a conversation. Try again.');
@@ -975,7 +982,7 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
       const resRoom = res.room as Record<string, unknown> | undefined;
       const roomId = (res.roomId as string) || (resRoom?.id as string);
       if (roomId) {
-        router.push(`/app/chat/conversation/${recipientId}`);
+        router.push(chatFromHere(`/app/chat/conversation/${recipientId}`));
       } else {
         toast.error('Couldn\'t start a conversation. Try again.');
       }

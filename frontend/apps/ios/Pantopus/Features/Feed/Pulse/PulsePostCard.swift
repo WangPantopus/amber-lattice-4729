@@ -181,6 +181,11 @@ public struct PulsePostCardContent: Sendable, Hashable, Identifiable {
     /// Written under a made-up name: the "Made-up name" mark, and a tap on the name opens the small card, never a
     /// profile (contract "What each app builds", 4 and 5). Nil for every other post.
     public var madeUp: PulseMadeUpAuthor?
+    /// Not the reader's own post under a made-up name: a repost would put their real name on it. One made before can be undone.
+    var canRepost: Bool {
+        madeUp?.isYou != true || actions.isReposted
+    }
+
     /// The kind as stored, for the new Pulse's line over the card (`intent` groups types, and drops those it doesn't know).
     var postKind = ReinventedPostKind()
     public var isCurator: Bool {
@@ -509,7 +514,7 @@ public struct PulsePostCard: View {
                 .accessibilityValue(content.actions.pending.contains(.save) ? "Saving" : "")
                 .accessibilityIdentifier("pulsePostSave_\(content.id)")
             }
-            if let onToggleRepost {
+            if let onToggleRepost, content.canRepost {
                 Button(action: onToggleRepost) {
                     HStack(spacing: Spacing.s1) {
                         Icon(
@@ -831,7 +836,7 @@ private extension PulsePostCard {
         if let onToggleSave {
             Button(content.actions.isSaved ? "Remove from Saved" : "Save post", action: onToggleSave)
         }
-        if let onToggleRepost {
+        if let onToggleRepost, content.canRepost {
             // Opens the Repost chooser, as the ↻ button does.
             Button(content.actions.isReposted ? "Undo repost" : "Repost", action: onToggleRepost)
         }

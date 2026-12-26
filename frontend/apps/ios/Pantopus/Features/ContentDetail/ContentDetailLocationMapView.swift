@@ -2,7 +2,7 @@
 //  ContentDetailLocationMapView.swift
 //  Pantopus
 //
-//  Mini map for a task or a listing — privacy-aware pin or ~500m circle,
+//  Mini map for a task or a listing — privacy-aware pin or circle,
 //  tappable to open a full-screen interactive explorer, which on a big
 //  screen says beside the map what it shows, with directions to an exact spot.
 //
@@ -195,7 +195,7 @@ struct ContentDetailLocationMapView: View {
     private var mapAnnotations: some MapContent {
         let coordinate = CLLocationCoordinate2D(latitude: map.latitude, longitude: map.longitude)
         if map.isApproximate {
-            MapCircle(center: coordinate, radius: 500)
+            MapCircle(center: coordinate, radius: map.areaRadius)
                 .foregroundStyle(Theme.Color.primaryInk.opacity(0.14))
                 .stroke(Theme.Color.primary600.opacity(0.85), lineWidth: 2)
         } else {
@@ -218,7 +218,7 @@ struct ContentDetailLocationMapView: View {
 
     private static func cameraPosition(for map: ContentDetailLocationMap) -> MapCameraPosition {
         let center = CLLocationCoordinate2D(latitude: map.latitude, longitude: map.longitude)
-        let spanMeters: CLLocationDistance = map.isApproximate ? 2400 : 900
+        let spanMeters: CLLocationDistance = map.isApproximate ? map.areaRadius * 2 + 1400 : 900
         return .region(MKCoordinateRegion(
             center: center,
             latitudinalMeters: spanMeters,

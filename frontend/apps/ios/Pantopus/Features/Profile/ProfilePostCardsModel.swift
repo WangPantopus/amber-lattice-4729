@@ -32,6 +32,10 @@ public final class ProfilePostCardsModel {
     public var quoteDraft: PulseComposeQuote?
     /// Bumped by every tap, so a read that started before one can't undo it.
     public private(set) var actionRevision = 0
+    /// The post whose author is about to be muted, once confirmed.
+    var mutingPostId: String?
+    /// Hide and mute, in a list that offers them (the new Pulse); nil leaves both out.
+    @ObservationIgnored var takeOut: ProfilePostTakeOut?
     /// Action feedback ("Saved."), shown by the profile's toast.
     @ObservationIgnored var onToast: (@MainActor (String) -> Void)?
     /// Whose profile this is: their own posts wear their profile color, as
@@ -47,7 +51,7 @@ public final class ProfilePostCardsModel {
     @ObservationIgnored private var pending: [String: Set<PulsePendingAction>] = [:]
     @ObservationIgnored private var preparingShares: Set<String> = []
     @ObservationIgnored private let viewerId: String?
-    @ObservationIgnored private let client: APIClient
+    @ObservationIgnored let client: APIClient
     @ObservationIgnored private let store: ScreenStore
     @ObservationIgnored private let logger = Logger(label: "app.pantopus.ios.ProfilePostCards")
 

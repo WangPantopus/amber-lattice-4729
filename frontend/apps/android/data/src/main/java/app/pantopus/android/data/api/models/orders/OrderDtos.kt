@@ -87,6 +87,8 @@ data class BuyerOrderDto(
     @Json(name = "tip_text") val tipText: String? = null,
     @Json(name = "total_cents") val totalCents: Int = 0,
     @Json(name = "total_text") val totalText: String? = null,
+    /** What a row says of the money: what came back, or that nothing was charged; null on an older server. */
+    @Json(name = "amount_text") val amountText: String? = null,
     @Json(name = "customer_note") val customerNote: String? = null,
     @Json(name = "prep_minutes") val prepMinutes: Int? = null,
     @Json(name = "ready_by_at") val readyByAt: String? = null,
@@ -328,6 +330,18 @@ data class ItemStockDto(
     @Json(name = "stock_quantity") val stockQuantity: Int? = null,
 )
 
+/** `POST …/catalog/items/orderable`: let people order these items, at most 500 at once. */
+@JsonClass(generateAdapter = true)
+data class MakeOrderableRequest(
+    @Json(name = "item_ids") val itemIds: List<String>,
+)
+
+@JsonClass(generateAdapter = true)
+data class MakeOrderableResponse(
+    val updated: Int = 0,
+    @Json(name = "commerce_settings") val commerceSettings: CommerceSettingsDto,
+)
+
 @JsonClass(generateAdapter = true)
 data class ItemStockResponse(
     val item: ItemStockDto,
@@ -339,6 +353,10 @@ data class CommerceSettingsDto(
     @Json(name = "ordering_enabled") val orderingEnabled: Boolean = false,
     @Json(name = "prepaid_enabled") val prepaidEnabled: Boolean? = null,
     @Json(name = "pay_at_pickup_enabled") val payAtPickupEnabled: Boolean? = null,
+    /** What somebody must have confirmed to pay at pickup: `home` or `phone_or_home`. Null from an older server. */
+    @Json(name = "pay_at_pickup_needs") val payAtPickupNeeds: String? = null,
+    /** Customers don't see the street (a business that works from a home). Null from an older server. */
+    @Json(name = "address_private") val addressPrivate: Boolean? = null,
     @Json(name = "pay_at_pickup_cap_cents") val payAtPickupCapCents: Int? = null,
     @Json(name = "pay_at_pickup_cap_text") val payAtPickupCapText: String? = null,
     @Json(name = "default_prep_minutes") val defaultPrepMinutes: Int? = null,
@@ -368,6 +386,12 @@ data class CommerceSettingsDto(
     @Json(name = "max_orders_per_slot") val maxOrdersPerSlot: Int? = null,
     /** "Stop getting requests like this" for tables; null until somebody has used it. */
     @Json(name = "table_requests_off") val tableRequestsOff: Boolean? = null,
+    /** How many items on its page people can order; null from a server that doesn't say. */
+    @Json(name = "orderable_items") val orderableItems: Int? = null,
+    /** Items with one price that could be, as soon as the owner says so. */
+    @Json(name = "items_to_turn_on") val itemsToTurnOn: Int? = null,
+    /** Items whose sizes or colors have to be added first. */
+    @Json(name = "items_needing_choices") val itemsNeedingChoices: Int? = null,
 ) {
     override fun toString(): String = "CommerceSettingsDto(orderingEnabled=$orderingEnabled)"
 }

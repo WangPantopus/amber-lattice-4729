@@ -450,6 +450,7 @@ private extension BusinessCatalogView {
             errorMessage: error,
             businessId: viewModel.businessId,
             offersOrdering: viewModel.importTemplates != nil,
+            takesOrders: viewModel.takesOrders,
             isUploadingPhoto: viewModel.isUploadingPhoto,
             onUploadPhoto: { await viewModel.uploadPhoto($0) },
             onCancel: onCancel,

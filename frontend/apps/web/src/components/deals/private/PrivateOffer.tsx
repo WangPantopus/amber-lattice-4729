@@ -11,6 +11,7 @@ import { FILLED_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { askFirst } from '@/components/takenCareOf/useSettling';
 import { toast } from '@/components/ui/toast-store';
 import Badge from '../Badge';
+import { Receives } from '../items/YouReceive';
 import { Caption, InfoCard, Lines, Note, SheetButtons, dollarsOf } from '../parts';
 import { WhyThisOne, priceOf } from '../ResultCard';
 import { useHeld } from '../useHeld';
@@ -64,6 +65,7 @@ export default function PrivateOffer({ headingId, item, offer, onChanged, onClos
       <div>
         <PrivateLabel>{item.audience_line}</PrivateLabel>
         <h2 id={headingId} tabIndex={-1} className="pr-10 text-[34px] font-bold leading-10 tracking-tight text-app-text outline-none [overflow-wrap:anywhere]">{price}{rest ? <span className="text-[16px] font-semibold tracking-normal text-app-text-secondary"> {rest}</span> : null}</h2>
+        <Receives money={offer.money} className="!text-[16px]" />
         <Badge badge={offer.badge} className="mb-1 mt-1" />
         {offer.card?.when ? <p className="break-words text-[16px] font-semibold leading-6 text-app-text">{offer.card.when}</p> : null}
         <p className="break-words text-[15px] leading-6 text-app-text-secondary">{[item.title, offer.who_line].filter(Boolean).join(' · ')}</p>

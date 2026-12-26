@@ -7,6 +7,7 @@ import { BellRing } from 'lucide-react';
 import { pageIsBusy } from '@/components/guidance/GuidanceHost';
 import { appOpenNumber } from '@/components/guidance/store';
 import ModalShell from '@/components/ui/ModalShell';
+import { clockTime } from '@/lib/clockTime';
 import { choiceInAddress } from '@/lib/findingThings';
 import { setNotificationPreferences, useNotificationPreferences } from '@/lib/me';
 
@@ -87,8 +88,8 @@ export default function BriefingNotice({ accountId }: { accountId: string }) {
       onClose={() => void finish()} onCancel={() => void finish()} cancelLabel="Got it"
       onSubmit={() => void finish(true)} submitLabel="Manage notifications" submitting={busy}>
       <div className="space-y-3 text-sm text-app-text">
-        <p>Morning: {preferences.daily_briefing_enabled ? `On at ${preferences.daily_briefing_time_local}` : 'Off'}<br />
-          Evening: {preferences.evening_briefing_enabled ? `On at ${preferences.evening_briefing_time_local}` : 'Off'}</p>
+        <p>Morning: {preferences.daily_briefing_enabled ? `On at ${clockTime(preferences.daily_briefing_time_local)}` : 'Off'}<br />
+          Evening: {preferences.evening_briefing_enabled ? `On at ${clockTime(preferences.evening_briefing_time_local)}` : 'Off'}</p>
         <p>Times follow your briefing location’s time zone. We only notify you when there’s something useful.</p>
         {/* Briefings are pushed to phones only: the server registers iOS and Android tokens, never a browser. */}
         <p>Change the times or turn either briefing off in Settings → Notifications. Briefings arrive as notifications from the Pantopus app on your phone.</p>
