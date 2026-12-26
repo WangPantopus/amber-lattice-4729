@@ -134,7 +134,7 @@ export default function LetterActions({ piece, atEnd = false }: { piece: MailIte
           <div role="alertdialog" aria-label="Shred this mail?" className="rounded-xl border border-red-200 bg-red-50 p-3">
             <p className="text-sm font-semibold text-red-800">Shred this mail?</p>
             <p className="mt-0.5 text-sm text-red-700">
-              {piece.recipient_home_id ? 'It goes for everyone in your household. ' : ''}You can bring it back from Recently shredded for 30 days.
+              {piece.recipient_home_id && !piece.recipient_user_id ? 'It goes for everyone in your household. ' : ''}You can bring it back from Recently shredded for 30 days.
             </p>
             <div className="mt-2.5 flex gap-2">
               <button type="button" onClick={() => run('shred')} disabled={busy} className="min-h-[44px] flex-1 rounded-lg bg-red-700 px-3 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-60">
