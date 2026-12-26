@@ -68,16 +68,24 @@ internal fun PlaceLine(line: String?) {
     )
 }
 
-/** On the review after the camera the seller's home is chosen by itself: it says so, and what that means. */
+/** On the review after the camera the seller's home is chosen by itself: its name there and what that means; null while it isn't known. */
+internal fun chosenPlace(
+    state: ListingComposeUiState,
+    vm: ListingComposeWizardViewModel,
+): Pair<String, String>? {
+    val kind = state.form.locationKind ?: ListingComposeLocationKind.SavedAddress
+    val name = state.form.locationLabel.takeIf { kind == ListingComposeLocationKind.MeetPoint && it.isNotBlank() } ?: kind.label
+    return vm.placeLine(state, kind)?.let { name to it }
+}
+
 @Composable
 internal fun ChosenPlace(
     state: ListingComposeUiState,
     vm: ListingComposeWizardViewModel,
 ) {
-    val kind = state.form.locationKind ?: ListingComposeLocationKind.SavedAddress
-    val line = vm.placeLine(state, kind) ?: return
+    val (name, line) = chosenPlace(state, vm) ?: return
     Column(modifier = Modifier.testTag("listingCompose_chosenPlace"), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-        Text(kind.label, style = PantopusTextStyle.body, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
+        Text(name, style = PantopusTextStyle.body, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
         PlaceLine(line)
     }
 }

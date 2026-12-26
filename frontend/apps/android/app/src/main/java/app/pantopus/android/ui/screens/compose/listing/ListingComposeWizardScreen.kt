@@ -306,7 +306,7 @@ private fun ListingComposeStepContent(
         ListingComposeStep.Price -> PriceStep(state, viewModel)
         ListingComposeStep.Location -> LocationStep(state, viewModel)
         ListingComposeStep.Review -> ReviewStep(state, viewModel)
-        ListingComposeStep.Success -> SuccessStep(state.sell)
+        ListingComposeStep.Success -> SuccessStep(state.sell, viewModel.place.isUnseen(state))
     }
 }
 
@@ -1046,8 +1046,8 @@ private fun SnapReviewStep(
     )
     SuggestedPriceField(state = state, vm = vm)
     SuggestedConditionControl(state = state, vm = vm)
-    ChosenPlace(state, vm)
     if (state.asksItem) {
+        ChosenPlace(state, vm)
         ItemFacts(state, vm)
         ItemHandoff(state, vm)
         SellWithPantopus(state, vm)
@@ -1671,6 +1671,7 @@ private fun PickupDeliveryPanel(
     state: ListingComposeUiState,
     vm: ListingComposeWizardViewModel,
 ) {
+    val place = chosenPlace(state, vm)
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = Modifier.testTag("listingComposePickupDelivery")) {
         SectionLabel("Pickup & delivery")
         Column(
@@ -1694,13 +1695,13 @@ private fun PickupDeliveryPanel(
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        state.form.locationLabel.ifBlank { "Pickup location not specified" },
+                        place?.first ?: state.form.locationLabel.ifBlank { "Pickup location not specified" },
                         style = PantopusTextStyle.caption,
                         fontWeight = FontWeight.SemiBold,
                         color = PantopusColors.appText,
                     )
                     Text(
-                        "Confirm the meeting place with the buyer",
+                        place?.second ?: "Confirm the meeting place with the buyer",
                         style = PantopusTextStyle.caption,
                         color = PantopusColors.appTextSecondary,
                     )
@@ -2138,12 +2139,17 @@ private fun locationSummary(form: ListingComposeFormState): String {
 // MARK: - Success
 
 @Composable
-private fun SuccessStep(sell: ListingSell) {
+private fun SuccessStep(
+    sell: ListingSell,
+    isUnseen: Boolean,
+) {
     SuccessHeroBlock(
         headline = "Your listing is live",
         subcopy =
             when (sell.started) {
-                null -> "People near you can find it in Marketplace now. We'll notify you when an offer comes in."
+                null ->
+                    (if (isUnseen) "It's in Marketplace now." else "People near you can find it in Marketplace now.") +
+                        " We'll notify you when an offer comes in."
                 SellStart.On -> "I compare its offers, and ${if (sell.accepts) "accept only what you allowed" else "you accept"}."
                 SellStart.Not -> "“Sell with Pantopus” isn’t on yet. Look at your instructions once more on the listing."
                 SellStart.Unheard -> "I couldn’t confirm that “Sell with Pantopus” is on. Look at the listing before you turn it on again."
@@ -2275,7 +2281,7 @@ internal fun ListingComposeStepPreview(
             ListingComposeStep.Price -> PriceStepPreview(state)
             ListingComposeStep.Location -> LocationStepPreview(state)
             ListingComposeStep.Review -> ReviewStep(state, null)
-            ListingComposeStep.Success -> SuccessStep(state.sell)
+            ListingComposeStep.Success -> SuccessStep(state.sell, isUnseen = false)
         }
         state.errorMessage?.let { ErrorBanner(it) }
     }

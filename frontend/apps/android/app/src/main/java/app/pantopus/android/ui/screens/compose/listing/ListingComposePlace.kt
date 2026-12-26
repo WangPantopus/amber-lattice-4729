@@ -41,7 +41,7 @@ internal fun ListingComposeUiState.placeLine(kind: ListingComposeLocationKind): 
         ListingComposeLocationKind.MeetPoint ->
             when {
                 form.meetPoint != null -> PICKED_LINE
-                form.locationLabel.isBlank() || place.finding -> null
+                place.finding -> null
                 else -> UNSEEN_LINE
             }
     }
@@ -72,6 +72,9 @@ internal class ListingComposePlace(
         state.update { it.copy(form = edit(it.form).copy(placeChanged = it.form.placeChanged || isEdit)) }
         persist()
     }
+
+    /** It goes up, or went up, without a point: what follows must not promise that people nearby find it. */
+    fun isUnseen(now: ListingComposeUiState): Boolean = (!isEdit || now.form.placeChanged) && now.placePoint == null
 
     fun choose(kind: ListingComposeLocationKind) {
         if (state.value.form.locationKind != kind) changeForm { it.copy(locationKind = kind) }
