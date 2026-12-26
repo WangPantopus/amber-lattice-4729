@@ -44,6 +44,9 @@ final class ListingComposeWizardViewModel: WizardModel {
     /// on any successful step transition.
     var errorMessage: String?
 
+    /// Posting was refused: the words stand at the end of a long page, so each try brings them into sight.
+    private(set) var refused: DealProblemPlace?
+
     /// Set once the user reaches the success step, holds the new
     /// listing's id so the "View listing" CTA can route to its detail.
     /// In edit mode this is set to the existing listing's id once the
@@ -563,6 +566,12 @@ final class ListingComposeWizardViewModel: WizardModel {
         // Nothing goes up for everybody from a form that says "Private match".
         guard !isPrivate, let category = form.category, let priceKind = form.priceKind else { return }
         Analytics.track(.ctaListingComposeSubmit)
+        errorMessage = nil
+        defer {
+            if let words = errorMessage, currentStep != .success {
+                refused = DealProblemPlace(id: ListingComposeErrorBanner.place, words: words, tries: (refused?.tries ?? 0) + 1)
+            }
+        }
         if !isOnlineProvider() {
             errorMessage = "You're offline. Try again when you're back online."
             return
@@ -589,7 +598,8 @@ final class ListingComposeWizardViewModel: WizardModel {
         case .create:
             let request = CreateListingRequest(
                 title: trimmedTitle,
-                description: trimmedDescription,
+                // After the camera nobody is asked for one, and the server refuses an empty one.
+                description: trimmedDescription.isEmpty ? nil : trimmedDescription,
                 price: price,
                 isFree: isFree,
                 category: backendCategory,
