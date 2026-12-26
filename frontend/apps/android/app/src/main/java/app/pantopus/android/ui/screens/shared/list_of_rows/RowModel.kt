@@ -479,6 +479,8 @@ data class RowModel(
      * posts where the body is the row's headline content.
      */
     val bodyEmphasis: RowBodyEmphasis = RowBodyEmphasis.Secondary,
+    /** A reviewer's reason has to be read whole; other rows keep two lines of body. */
+    val bodyMaxLines: Int = 2,
     /** Chip rendered inline with the title (Pets species pill). */
     val inlineChip: RowChip? = null,
     /** Chip row beneath the body (intent / status / counter chips). */

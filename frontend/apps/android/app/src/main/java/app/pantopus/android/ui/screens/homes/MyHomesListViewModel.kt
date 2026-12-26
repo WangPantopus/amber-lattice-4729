@@ -109,7 +109,9 @@ private fun myHomeChips(
                 RowChip("Household access", PantopusIcon.Home, RowChip.Tint.Status(StatusChipVariant.Success)),
             )
         }
-        if (pending != null) {
+        if (pending == PendingVerification.Residency && home.request?.status == "rejected") {
+            add(RowChip("Request not accepted", PantopusIcon.XCircle, RowChip.Tint.Status(StatusChipVariant.ErrorVariant)))
+        } else if (pending != null) {
             add(
                 RowChip(
                     personal?.reviewLabel ?: "Verification in progress",
@@ -292,7 +294,7 @@ class MyHomesListViewModel
             }
             claims.showStored(repo)
             // The stored Homes and the requests and claims still on screen show at once.
-            if (entries.size + requests.size + claims.claims.size > 0) render(revision)
+            if (entries.size + requests.size + claims.claims.size + claims.refused.size > 0) render(revision)
             _refreshing.value = force && entries.isNotEmpty()
             refreshJob =
                 viewModelScope.launch {
@@ -437,6 +439,9 @@ class MyHomesListViewModel
                         )
                     }
                     historySection(revision)?.let { add(it) }
+                    refusedSection(refusedClaims(claims.refused, entries)) { claim ->
+                        if (current(revision)) (if (claim.isResident) onVerifyResidency else onUploadOwnershipEvidence)?.invoke(claim.homeId)
+                    }?.let { add(it) }
                 }
             _state.value =
                 if (sections.isEmpty()) {
