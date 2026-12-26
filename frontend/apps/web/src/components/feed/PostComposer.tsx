@@ -1726,6 +1726,7 @@ export default function PostComposer({
               <SkyPlaceLine
                 area={skyArea}
                 pinnedAt={skyPhotoAtVenue ? f.location.locationName : null}
+                hidesStreet={taggedPlaceKind(f.location.geocodePlaceId, f.location.geocodeAccuracy) === 'address'}
                 onPin={() => setPlacePickerRequest((n) => n + 1)}
               />
             )}

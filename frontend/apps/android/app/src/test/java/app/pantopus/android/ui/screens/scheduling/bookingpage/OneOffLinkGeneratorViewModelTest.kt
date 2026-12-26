@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.scheduling.bookingpage
 
+import androidx.lifecycle.SavedStateHandle
 import app.pantopus.android.data.api.models.scheduling.EventTypeDto
 import app.pantopus.android.data.api.models.scheduling.GetEventTypesResponse
 import app.pantopus.android.data.api.models.scheduling.OneOffLinkResponse
@@ -36,7 +37,7 @@ class OneOffLinkGeneratorViewModelTest {
 
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private fun vm() = OneOffLinkGeneratorViewModel(repo)
+    private fun vm() = OneOffLinkGeneratorViewModel(repo, SavedStateHandle())
 
     private fun types() =
         GetEventTypesResponse(

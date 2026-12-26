@@ -372,8 +372,8 @@ async function page(gig, { terms = null, deal = null, discussing = false, reserv
     count_line: `${count} ${gigPriceRules.priceStyle(gig) === 'set_price' ? words.plural(count, 'person', 'people') : words.plural(count, 'bid')}`,
     subject_line: [from ? words.longDay(from, now) : null, gig.title].filter(Boolean).join(' · '),
     bids: [...bids, ...gone].map((bid) => bidView(gig, bid, { zone, now, hired, canCounter, paying, talk: talking.byHelper.get(bid.user_id) || null, canTalk: reach.has(bid.user_id), reserving, why: why?.bid_id === bid.id ? why.line : null })),
-    // The one the poster reserved, with its end and what happens then; null when there is none.
-    ...(reserving ? { reservation: reserving.reservation } : {}),
+    // The one that is reserved, with its end and what happens then, or for a day what became of the last one; each null when there is none.
+    ...(reserving ? { reservation: reserving.reservation, ended_reservation: reserving.ended } : {}),
     // People who suggested terms without a bid yet.
     talks: talking.others,
     // The poster's own instruction for this task, running or not, for "Let Pantopus handle it" or its page; null when there is none.

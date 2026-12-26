@@ -160,7 +160,7 @@ struct StepUpPasswordSheet: View {
         case .revokeDevice:
             "Enter your password to remove this device. It will be signed out immediately."
         case .revokeSessions:
-            "Enter your password to sign out your other devices."
+            "Enter your password to sign out your devices."
         case .changeSecurityPrefs:
             "Enter your password to change your security settings."
         case .allowItemHold:

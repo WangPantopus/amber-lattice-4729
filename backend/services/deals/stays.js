@@ -61,12 +61,20 @@ async function cardsFor(user, now) {
   const titles = await gigsOf([...claims.poster, ...claims.helper].map((claim) => claim.subject_id));
   const until = (value) => words.near(words.at(value, now.zoneName), now);
   const out = [];
-  for (const claim of claims.poster) out.push(card('warn', `${first(await loadTaskPersonName(claim.claimant_id, 'Someone'))} stays reserved until ${until(claim.reserved_until)}`, `${titles.get(claim.subject_id) || 'Your task'}. Pausing won’t cancel it. Pay, or cancel it yourself.`, `pantopus://gigs/${claim.subject_id}/bids`, 'Pay or release'));
-  for (const claim of claims.helper) out.push(card('warn', `You stay reserved until ${until(claim.reserved_until)}`, `${titles.get(claim.subject_id) || 'A task'}. The poster is counting on you.`, `pantopus://gigs/${claim.subject_id}`, 'See the task'));
+  // While it is being paid it has no end: the one it had may be over.
+  for (const claim of claims.poster) {
+    const [name, task, link] = [first(await loadTaskPersonName(claim.claimant_id, 'Someone')), titles.get(claim.subject_id) || 'Your task', `pantopus://gigs/${claim.subject_id}/bids`];
+    out.push(claim.expires_at == null ? card('warn', `You’ve begun to pay ${name}`, `${task}. Pausing doesn’t cancel it. Open it to finish or cancel the payment.`, link, 'Finish or cancel')
+      : card('warn', `${name} stays reserved until ${until(claim.reserved_until)}`, `${task}. Pausing doesn’t cancel it. Open it to pay or release it.`, link, 'Pay or release'));
+  }
+  for (const claim of claims.helper) {
+    const task = titles.get(claim.subject_id) || 'A task';
+    out.push(card('warn', claim.expires_at == null ? 'You stay reserved' : `You stay reserved until ${until(claim.reserved_until)}`, `${task}. ${claim.expires_at == null ? 'The poster is paying now.' : 'The poster is counting on you.'}`, `pantopus://gigs/${claim.subject_id}`, 'See the task'));
+  }
   // Promised in public or as a private match: whoever counts on it counts on it the same.
   const sold = [...held.filter((offer) => offer.seller_id === user.id).map((offer) => ({ title: offer.listing.title, to: offer.buyer_id, link: `pantopus://listings/${offer.listing.id}/offers` })), ...hidden.filter((one) => one.sold)];
   const buyers = await Promise.all(sold.map((one) => (one.to ? loadTaskPersonName(one.to, 'a buyer').then(first) : 'a buyer')));
-  sold.forEach((one, i) => out.push(card('warn', `Your ${words.lower(clip(one.title, 60))} is promised to ${buyers[i]}`, 'Pausing won’t cancel that agreement.', one.link, 'See the sale')));
+  sold.forEach((one, i) => out.push(card('warn', `Your ${words.lower(clip(one.title, 60))} is promised to ${buyers[i]}`, 'Pausing doesn’t cancel it. Open it to end it yourself.', one.link, 'See the sale')));
   for (const offer of held.filter((one) => one.buyer_id === user.id)) {
     const money = await heldMoney(offer);
     // Somebody looks at it, or the seller was asked: there is nothing to release by themself now.
@@ -74,11 +82,11 @@ async function cardsFor(user, now) {
     const waits = problem && !problem.solved_at ? 'We’re looking at it. Your card stays held and isn’t charged meanwhile.' : cancel && !cancel.answer ? 'We asked the seller whether they still have it. We’ll release your card hold as soon as they say yes.' : given ? 'The seller says you have it. Confirm if that’s so, or tell us that something is wrong.' : received ? 'You said you have it, and your card wasn’t charged. Confirm once more, or tell us that something is wrong.' : null;
     if (money && waits) { out.push(card('warn', `${money} hold stays active`, `${clip(offer.listing.title, 60)}. ${waits}`, `pantopus://listings/${offer.listing.id}`, 'See the purchase')); continue; }
     out.push(money ? card('warn', `${money} hold stays active`, `${clip(offer.listing.title, 60)}. You can cancel it on its page, at no cost. You’re charged only when you confirm that you have it.`, `pantopus://listings/${offer.listing.id}`, 'See the purchase')
-      : card('plain', `${clip(offer.listing.title, 60)} stays reserved for you until ${until(offer.accepted_until)}`, 'Release the reservation yourself if you don’t want it any more.', `pantopus://listings/${offer.listing.id}`, 'See the purchase'));
+      : card('plain', `${clip(offer.listing.title, 60)} stays reserved for you until ${until(offer.accepted_until)}`, 'Pausing doesn’t cancel it. Open it to release it yourself.', `pantopus://listings/${offer.listing.id}`, 'See the purchase'));
   }
-  for (const one of hidden.filter((item) => !item.sold)) out.push(card('plain', `${clip(one.title, 60)} stays yours to collect`, 'Pausing won’t cancel it. Call it off yourself if you don’t want it any more.', one.link, 'See the pickup'));
+  for (const one of hidden.filter((item) => !item.sold)) out.push(card('plain', `${clip(one.title, 60)} stays yours to collect`, 'Pausing doesn’t cancel it. Open it to call it off yourself.', one.link, 'See the pickup'));
   const waiting = yeses.filter((bid) => bid.status !== 'accepted');
-  for (const bid of waiting) out.push(card('plain', `Your yes to ${clip(bid.gig.title, 60)} stays`, 'It stands until the poster picks. Withdraw it yourself if you need to.', `pantopus://gigs/${bid.gig_id}`, 'See the task'));
+  for (const bid of waiting) out.push(card('plain', `Your yes to ${clip(bid.gig.title, 60)} stays`, 'It stands until the poster picks. Open it to withdraw it yourself.', `pantopus://gigs/${bid.gig_id}`, 'See the task'));
   return out;
 }
 

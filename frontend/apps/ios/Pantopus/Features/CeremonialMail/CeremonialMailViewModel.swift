@@ -271,15 +271,12 @@ public final class CeremonialMailViewModel: WizardModel {
     // MARK: - Computed
 
     private var stepTitle: String {
-        // T6.5e — Step titles match the ceremonial-compose design
-        // (Porch Call · Address It · Write It · Seal & Send) while the
-        // internal enum stays decide / verify / compose / commit so
-        // existing tests and analytics events keep their stable names.
+        // What the menu calls it, then what each step does. The internal names stay, for tests and analytics.
         switch step {
-        case .decide: "Porch Call"
-        case .verify: "Address It"
-        case .compose: "Write It"
-        case .commit: "Seal & Send"
+        case .decide: "Write a letter"
+        case .verify: "Who it goes to"
+        case .compose: "Your letter"
+        case .commit: "Seal and send"
         case .success: "Letter on its way"
         }
     }

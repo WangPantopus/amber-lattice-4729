@@ -139,12 +139,13 @@ struct VerifyEmailLandingView: View {
             stateID: "verifyEmail.expiredView",
             chrome: PhaseChrome(
                 halo: HaloCircle(tone: .warning, icon: .alertTriangle),
-                headline: "This link has expired",
+                headline: "This link no longer works",
                 body: emphasized(
-                    "Verification links stop working after a while. We can send a fresh one to \(viewModel.recipient).",
+                    "It was used already, is too old, or a newer one took its place. "
+                        + "We can send a fresh one to \(viewModel.recipient).",
                     viewModel.email
                 ),
-                pill: StatusWaitingPill(text: "Link expired", icon: .clock, tone: .warning)
+                pill: StatusWaitingPill(text: "Used or too old", icon: .clock, tone: .warning)
             )
         ) {
             VStack(spacing: Spacing.s2) {
