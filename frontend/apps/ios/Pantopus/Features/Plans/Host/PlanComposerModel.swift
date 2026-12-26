@@ -80,8 +80,12 @@ final class PlanComposerModel {
     var hostedAgainFrom: String?
     /// "Pulse, reinvented" "Want to come?": the person's own Moment the plan starts from; it posts on the Moment's route.
     var fromMoment: String?
+    /// "Make it a plan": the time two people agreed on in their chat; the card there leads to the plan once it is posted.
+    private(set) var fromAgreed: PlanAgreedTime?
     private(set) var verifiedAddress: Bool
     @ObservationIgnored var autoTitle: String?
+    /// What was in the draft when it was started, so that closing asks only about what the host added (`hasOwnInput`).
+    @ObservationIgnored var startingInput = PlanComposerInput()
     @ObservationIgnored private var kindChosen: Bool
 
     private let api: APIClient
@@ -89,7 +93,7 @@ final class PlanComposerModel {
 
     init(start: PlansHostStart?, api: APIClient = .shared, location: any LocationProviding = DeviceLocationProvider.shared) {
         kind = start?.kind ?? .watchParty
-        kindChosen = start != nil && start?.fromMoment == nil
+        kindChosen = start != nil && start?.fromMoment == nil && start?.agreed == nil
         // H7's "Verified" badge only: unknown means no (anyone may host a playdate since November 7).
         verifiedAddress = PlansStoreReads.peekMine()?.viewer?.verifiedAddress ?? false
         game = start?.game
@@ -100,6 +104,9 @@ final class PlanComposerModel {
         if let game = start?.game { pick(game) }
         if let again = start?.again { repeatPlan(again) }
         if let seed = start?.fromMoment { startFromMoment(seed) }
+        fromAgreed = start?.agreed
+        fillFromAgreed()
+        startingInput = ownInput
     }
 
     func load() async {
@@ -162,6 +169,7 @@ final class PlanComposerModel {
             startTitle()
         }
         if isBusiness { businessKindChosen() }
+        fillFromAgreed()
     }
 
     func pick(_ newGame: PlanGameOptionDTO?) {
@@ -240,6 +248,10 @@ final class PlanComposerModel {
             postError = problem ?? "Choose a place."
             return false
         }
+        if let fromAgreed, let made = await PlanAgreedStart.madeMeanwhile(fromAgreed, api: api) {
+            postError = made
+            return false
+        }
         do {
             let reply: PlanCreatedResponse = if let fromMoment {
                 try await api.request(MomentPlanEndpoints.start(momentId: fromMoment, body), as: MomentPlanStartedResponse.self).plan
@@ -247,6 +259,7 @@ final class PlanComposerModel {
                 try await api.request(PlansEndpoints.create(body))
             }
             privacy.noteInvites(reply)
+            if let fromAgreed { await PlanAgreedStart.made(fromAgreed, planId: reply.plan.id, api: api) }
             posted = reply.plan
             PlansStoreReads.changed(planId: reply.plan.id)
             if body.repeatPattern != nil, !isBusiness { TakenCareResume.askAfterRepeating() }

@@ -39,6 +39,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -564,6 +566,7 @@ fun PkgTextField(
     keyboardType: KeyboardType = KeyboardType.Text,
     error: Boolean = false,
     helper: String? = null,
+    spoken: String? = null,
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (label != null) {
@@ -597,7 +600,8 @@ fun PkgTextField(
                 keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
                 textStyle = TextStyle(color = PantopusColors.appText, fontSize = 13.sp),
                 cursorBrush = SolidColor(PantopusColors.primary600),
-                modifier = Modifier.fillMaxWidth(),
+                // The label over it, or what stands in for one, is its name for TalkBack.
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = label ?: spoken ?: placeholder },
                 decorationBox = { inner ->
                     if (value.isEmpty()) {
                         Text(placeholder, color = PantopusColors.appTextMuted, fontSize = 13.sp)
@@ -611,52 +615,6 @@ fun PkgTextField(
                 text = helper,
                 color = if (error) PantopusColors.error else PantopusColors.appTextSecondary,
                 fontSize = 10.5.sp,
-            )
-        }
-    }
-}
-
-/** Multiline counterpart to [PkgTextField] (min 48dp, 1.5dp border). */
-@Composable
-fun PkgMultilineField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    label: String? = null,
-    placeholder: String = "",
-) {
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (label != null) {
-            Text(
-                text = label,
-                color = PantopusColors.appTextStrong,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-        Box(
-            modifier =
-                Modifier
-                    .keepsKeyboard()
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(Radii.md))
-                    .background(PantopusColors.appSurface)
-                    .border(1.5.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.md))
-                    .padding(horizontal = 11.dp, vertical = 9.dp),
-        ) {
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                textStyle = TextStyle(color = PantopusColors.appText, fontSize = 13.sp),
-                cursorBrush = SolidColor(PantopusColors.primary600),
-                modifier = Modifier.fillMaxWidth(),
-                decorationBox = { inner ->
-                    if (value.isEmpty()) {
-                        Text(placeholder, color = PantopusColors.appTextMuted, fontSize = 13.sp)
-                    }
-                    inner()
-                },
             )
         }
     }

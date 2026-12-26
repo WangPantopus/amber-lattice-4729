@@ -2252,8 +2252,8 @@ router.get('/feed', verifyToken, async (req, res) => {
             {
               id: transitionId,
               type: 'transition',
-              title: 'Pulse Is Coming Alive Near You!',
-              body: `${realPostCount} people near you have posted recently. Real conversations are happening \u2014 join in!`,
+              title: 'People near you are posting',
+              body: `${realPostCount} people near you posted lately. Say hello, or ask something.`,
               source: 'Community',
               post_type: 'neighborhood_win',
               cta: 'Say hello to people near you',
@@ -3705,6 +3705,8 @@ router.delete('/:id', verifyToken, async (req, res) => {
         return res.status(503).json({ error: 'Post media could not be removed. Please retry.' });
       }
     }
+    // Whoever saved it keeps a line that it isn't available any more; its writer doesn't need one.
+    await supabaseAdmin.from('PostSave').delete().eq('post_id', id).eq('user_id', userId);
     const { error } = await supabaseAdmin.from('Post').delete().eq('id', id).eq('user_id', existing.user_id);
     if (error) { logger.error('Error deleting post', { error: error.message, postId: id }); return res.status(500).json({ error: 'Failed to delete post' }); }
     // The record of who wrote a made-up-name post goes with it.
