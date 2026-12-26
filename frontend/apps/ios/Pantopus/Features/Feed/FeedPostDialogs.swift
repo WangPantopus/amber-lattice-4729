@@ -96,11 +96,13 @@ struct FeedPostDialogs: ViewModifier {
             }
             .accessibilityIdentifier("pulseFeedOverflowSave")
             // One item, which opens the Repost chooser (contract §2).
-            Button(actions.isReposted ? "Undo repost" : "Repost") {
-                dismissOverflow()
-                viewModel.openRepostChooser(postId: row.id)
+            if row.canRepost {
+                Button(actions.isReposted ? "Undo repost" : "Repost") {
+                    dismissOverflow()
+                    viewModel.openRepostChooser(postId: row.id)
+                }
+                .accessibilityIdentifier("pulseFeedOverflowRepost")
             }
-            .accessibilityIdentifier("pulseFeedOverflowRepost")
             Button("Send in a chat") {
                 dismissOverflow()
                 sendingInChat = ChatItemRef(kind: "post", id: row.id)
