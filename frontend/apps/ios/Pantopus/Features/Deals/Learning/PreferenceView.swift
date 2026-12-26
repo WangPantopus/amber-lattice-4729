@@ -137,7 +137,6 @@ struct PreferenceView: View {
         .padding(.bottom, Spacing.s3)
     }
 
-    @ViewBuilder
     private func ways(_ page: LearningPreferenceResponse) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             if let problem = model.problem { DealCard(title: problem, tone: .warning, identifier: "preference.problem") }

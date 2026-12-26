@@ -354,9 +354,10 @@ final class FindItemModel: Identifiable {
 
     /// Said over the buttons: it has no row of its own.
     var otherProblems: [String] {
-        (reader.seen?.problems ?? []).filter { problem in
+        let unplaced = (reader.seen?.problems ?? []).filter { problem in
             problem.field.map { Self.rows.contains($0) || $0.hasPrefix("repeat.") } != true
-        }.map(\.line)
+        }
+        return unplaced.map(\.line)
     }
 
     /// No home to search from: that comes first.
@@ -468,7 +469,6 @@ extension FindItemModel {
             open = open == row ? nil : row
         }
     }
-
 }
 
 /// What stands in its rows.

@@ -86,9 +86,9 @@ struct RepeatFields: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("repeat.every")
             PlaceRowDivider()
-            day("Starts", .starts, $draft.starts, empty: "Today", problem: problem("repeat.starts"), identifier: "repeat.starts")
+            day("Starts", .starts, $draft.starts, empty: "Today", identifier: "repeat.starts")
             PlaceRowDivider()
-            day("Ends", .until, $draft.until, empty: "In twelve weeks", problem: problem("repeat.until"), identifier: "repeat.until")
+            day("Ends", .until, $draft.until, empty: "In twelve weeks", identifier: "repeat.until")
             PlaceRowDivider()
             VStack(alignment: .leading, spacing: 0) {
                 DealRow(
@@ -169,14 +169,13 @@ struct RepeatFields: View {
         _ row: Row,
         _ date: Binding<Date?>,
         empty: String,
-        problem: String?,
         identifier: String
     ) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             DealRow(
                 label: label,
                 value: (date.wrappedValue ?? (row == .until ? usualEnd : nil)).map(said) ?? empty,
-                problem: problem,
+                problem: problem(identifier),
                 opens: true,
                 isOpen: open == row,
                 identifier: identifier

@@ -31,7 +31,11 @@ struct GigIncludesPicker: View {
             }
         }
         .sheet(item: $looking) { one in
-            PreferenceSheet(memoryId: one.id, onChanged: { Task { await memoryChanged() } }) { looking = nil }
+            PreferenceSheet(
+                memoryId: one.id,
+                onChanged: { Task { await memoryChanged() } },
+                onClose: { looking = nil }
+            )
         }
     }
 

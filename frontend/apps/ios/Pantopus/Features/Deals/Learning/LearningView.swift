@@ -97,7 +97,6 @@ struct LearningView: View {
         .padding(.bottom, Spacing.s3)
     }
 
-    @ViewBuilder
     private func known(_ page: LearningPageResponse) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             let held = model.stillHeld
