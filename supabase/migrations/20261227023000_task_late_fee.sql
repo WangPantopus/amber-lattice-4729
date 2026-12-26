@@ -345,13 +345,10 @@ LANGUAGE sql SECURITY DEFINER SET search_path=public,pg_temp AS $$
   AND (p_key='admins_at' OR (p_key='told_at' AND late_fee ? 'settled_at'))
 $$;
 
-DO $$ DECLARE f record; BEGIN
- FOR f IN SELECT p.oid::regprocedure signature FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public'
- AND p.proname IN ('gig_late_fee','read_gig_stop_preview','begin_gig_stop','finish_gig_stop','materialize_gig_stop_notices','reserve_payment_refund','decide_gig_late_fee','settle_gig_late_fee','note_gig_late_fee') LOOP
-  EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC,anon,authenticated',f.signature);
-  EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role',f.signature);
- END LOOP;
-END $$;
+REVOKE ALL ON FUNCTION public.gig_late_fee(public."Payment", uuid, integer), public.read_gig_stop_preview(uuid, uuid, text, text), public.begin_gig_stop(uuid, uuid, text, uuid, text, jsonb, text, text, boolean, boolean), public.finish_gig_stop(uuid, uuid, jsonb),
+ public.materialize_gig_stop_notices(uuid), public.reserve_payment_refund(uuid, text, uuid, text, integer, text, text, jsonb, text), public.decide_gig_late_fee(uuid, text, uuid, text), public.settle_gig_late_fee(uuid, jsonb), public.note_gig_late_fee(uuid, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gig_late_fee(public."Payment", uuid, integer), public.read_gig_stop_preview(uuid, uuid, text, text), public.begin_gig_stop(uuid, uuid, text, uuid, text, jsonb, text, text, boolean, boolean), public.finish_gig_stop(uuid, uuid, jsonb),
+ public.materialize_gig_stop_notices(uuid), public.reserve_payment_refund(uuid, text, uuid, text, integer, text, text, jsonb, text), public.decide_gig_late_fee(uuid, text, uuid, text), public.settle_gig_late_fee(uuid, jsonb), public.note_gig_late_fee(uuid, text) TO service_role;
 
 INSERT INTO public."FeatureFlag" (flag_name, enabled_globally, enabled_for_internal_team, beta_user_ids, description)
 VALUES ('deal_fee_waiver', false, false, ARRAY[]::uuid[], 'The late fee of a canceled task is waived for a safety concern, and once in twelve months for an emergency. After that a person can look at it. Off: the fee is what the policy of the task says, whatever the reason.')
