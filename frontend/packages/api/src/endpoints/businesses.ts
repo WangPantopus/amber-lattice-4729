@@ -1729,7 +1729,34 @@ export interface InsightsActionQueue {
   pending_orders?: number;
 }
 
+/**
+ * The Insights page as the server wrote it for this reader: every card once, words and numbers, the same on the website and
+ * the apps (docs/product/insights-2026-12-25/insights-page-build.md). Draw it as it is; pass over a block or an action this
+ * app doesn't know.
+ */
+export type InsightsTone = 'success' | 'neutral' | (string & {});
+export interface InsightsRow { label: string; value: string; sub: string | null; private: boolean; trend?: { text: string; tone: InsightsTone } | null }
+export type InsightsAction = 'customers' | 'money' | 'statement' | 'reviews' | 'asks' | 'share_moment' | 'share_page' | 'item' | 'offer' | 'note' | 'booking';
+export type InsightsBlock =
+  | { kind: 'rows'; rows: InsightsRow[] }
+  | { kind: 'table'; columns: string[]; wide?: boolean; rows: Array<{ label: string; values: Array<{ text: string; private: boolean }> }> }
+  | { kind: 'chips'; title: string; chips: Array<{ label: string; value: string }> }
+  | { kind: 'bars'; tone: string; top: string; from: string; to: string; points: Array<{ label: string; text: string; fraction: number }> }
+  /** Weekdays by parts of the day, from 0 (quiet) to 4 (busy); null is closed. */
+  | { kind: 'grid'; columns: string[]; legend: [string, string]; rows: Array<{ label: string; levels: Array<number | null>; spoken: string }> }
+  | { kind: 'quote'; title: string; text: string; sub: string }
+  | { kind: 'say' | 'note' | 'heading'; text: string }
+  | { kind: 'button' | 'link'; label: string; action: InsightsAction; item_id?: string }
+  | { kind: 'rule' }
+  /** The app's own pieces: page views by day, and verified homes nearby. */
+  | { kind: 'views' | 'homes'; /** `homes`: whether this person may send mail, or only look at Mail & Offers. */ can_send?: boolean };
+export interface InsightsCard { key: string; title: string; wide: number; side: 'leading' | 'trailing'; unavailable: boolean; blocks: InsightsBlock[] }
+export interface InsightsTile { key: string; label: string; value: string; sub: string | null; trend: { text: string; tone: InsightsTone } | null; opens: InsightsAction | null }
+export interface InsightsPage { version: number; intro: string | null; tiles: InsightsTile[]; cards: InsightsCard[]; foot: string | null }
+
 export interface BusinessInsights {
+  /** What to draw; null from an older server, or if it couldn't be written. */
+  page?: InsightsPage | null;
   period: string;
   days: number;
   generated_at?: string;
@@ -1790,6 +1817,18 @@ export async function getBusinessInsights(
   return get(`/api/businesses/${businessId}/insights`, Object.keys(params).length ? params : undefined);
 }
 
+/** How often the letter about the business's week comes to its owner's Mail; `yours` is true for that owner, who may change it. */
+export type OwnerLetterChoice = 'weekly' | 'monthly' | 'off';
+export interface OwnerLetterSetting { owner_letter: OwnerLetterChoice; yours: boolean }
+
+export async function getOwnerLetter(businessId: string): Promise<OwnerLetterSetting> {
+  return get<OwnerLetterSetting>(`/api/businesses/${businessId}/owner-letter`);
+}
+
+export async function setOwnerLetter(businessId: string, choice: OwnerLetterChoice): Promise<OwnerLetterSetting> {
+  return patch<OwnerLetterSetting>(`/api/businesses/${businessId}/owner-letter`, { owner_letter: choice });
+}
+
 /** The business's banded verified-home reach on its own (insights.view; cached five minutes on the server). */
 export async function getLocalPotential(businessId: string): Promise<LocalPotential> {
   const res = await get<LocalPotential | { local_potential: LocalPotential }>(`/api/businesses/${businessId}/local-potential`);
@@ -1807,7 +1846,7 @@ export type BusinessPublicEvent =
   | 'cta_quote'
   | 'cta_book';
 
-export type BusinessPublicEventSource = 'business_map' | 'business_page' | 'business_moment' | 'pulse_reply' | 'search' | 'global_search' | 'mail_coupon' | 'mcp_agent';
+export type BusinessPublicEventSource = 'business_map' | 'business_page' | 'business_moment' | 'pulse_reply' | 'search' | 'global_search' | 'plan' | 'mail_coupon' | 'mail_offer' | 'mail_note' | 'mcp_agent';
 
 /**
  * Where a visit to a business's page came from (BusinessProfileView.source; the server's allowlist). `mail_offer` (an opened

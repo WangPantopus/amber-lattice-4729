@@ -211,3 +211,72 @@ green for something nobody had paid; two words for one status; a second tab that
 - Not checked: a real card, Stripe's real form and a bank's own page in between; the assistant itself (no model was asked); a real screen reader; browsers other than Chrome; notices on a phone.
 - After a reload a repeating form and an adjusted card start empty, by the decision above.
 - The task's own page is as it was: its header is a little too wide at 390 px when "Save" and "Report" stand beside a short title.
+
+# The website: one automatic hold, another time at a handover, and the late fee of a task
+
+From [the contract](./09-commitment-contract.md), sections 10 and 11, and [the rules for spending](./13-spending-rules.md), played in Chrome on December 26, 2026, signed in as
+both sides against a local server with the server's parts of all three and a stand-in for Stripe. Behind `deal_auto_hold`, `deal_reserve` and `deal_fee_waiver`, all off.
+
+| Part | Where on the website | Seen as |
+|---|---|---|
+| 07A, 07B | The third level "Handle everything" on "Buy with Pantopus", then a page of its own: "Reserve one match for me", and apart from it the card, the most, the month, the hours, "Allow one automatic hold" or "Ask me before any hold" | buyer |
+| The proof | The exact words first, then signing in again, for this alone; a wrong password allows nothing | buyer |
+| 10.1 | On the search's page: what is allowed, "Take this back" | buyer |
+| 06B, 10.5 | The reserved purchase, "Permission and receipt"; canceled late, with what follows read before the tap | buyer; the seller, who never reads "late" and gets no receipt |
+| 11.1 | "Suggest another time" from either side, over everything else for whoever answers; yes, no, "Take it back", and why there is no third change | both at once |
+| 11.2 | Under a private reason: waived, or "Ask us to look at it"; then on `/app/admin/handovers` who asks, by when, and what each answer does to both | poster, the person who looks; what the helper reads |
+
+Also seen: the answer to a yes lost on the way (found again) and a yes that never arrived (nothing claimed), a search changed on another device under the open page, a suggestion taken back while the yes to
+it was on its way, somebody else having decided about a fee first, offline, a debit card, no credit card, each switch off (no trace), 390 and 1,280 px, and double size in 320 px.
+
+Later the same morning: that a reservation is over, read by both sides after they missed the notice (`ended_reservation`), and one badge, the server's, on a listing that is on hold. Both also against the server as it goes into
+`dev` before the three parts above are there: then a search has no "Handle everything", the permission's address leads back to the search, and canceling a task works as today.
+
+Played once more, about 7 AM, against the servers' newest parts (42683a34ac, 64fd4461c0): allowing a hold from the first tap to taking it back, what is missing said by the server at its field, the words they allowed
+to be read again, the receipt from the buyer's own offer during and after the handover, the new time, the late cancellation, the late fee with its new sentence, and an admin who can't decide about a task of their own.
+
+And about 9 AM against 8322e6d124 and b8744471e7, where a pause no longer cancels what a seller has said yes to:
+
+- While an offer of Pantopus' waits, "Pause this search" asks first and says that the $230 offer is taken back. "Keep looking" changes nothing; "Pause" withdraws it.
+- After the seller's yes, while no card is held yet, "Take this back" stays on the search's page. A pause says that the yes stays, and it does; "Take this back" and "Stop looking" say that it is canceled, and it is, and the seller hears it.
+- Changing the search at that moment says that the yes stays and that they decide about it themselves, and leads back to the search instead of the page to allow another.
+- After the pause the buyer is asked once, though the job ran twice. The notice leads to the item, where it can be reserved by hand or released. It was released; nothing was charged.
+- A search that a repeating one started has the line instead of the buttons, and "Pause all" names each offer that is taken back.
+
+And about 10 AM against 299f942321, with `dev` as it was after the landing:
+
+- After two late cancellations the page about a hold says so and until which day, asks nothing about a card, and lets reserving without a hold go on.
+- With $80 of the month left and $250 a purchase, that is said above the button and once more beside the words. With $50 a purchase it is not.
+- After the seller's yes the listing and the offer say when Pantopus holds the card, or why it doesn't ("Your card has changed since you allowed it. …"), before the way by hand. The seller reads nothing of it.
+- With items switched off while a card was held, the listing still led to the handover, its page and the receipt opened, for the seller too. Any other handover or receipt led away without a trace.
+
+**Against `dev`'s own server** (9d9b8d1cc7, December 26, 10:45 AM), which has neither the hold, the new time nor the late fee: a search has no "Handle everything" and says nothing of a permission, its
+address leads back to the search; a handover is as before for both sides, without another time and without a receipt, and canceling releases the hold; a private reason on a late cancellation says nothing
+of a waived fee, and the task is canceled with the $5 it named; the admins' page has its first list alone and no error.
+
+## What a fresh look found
+
+Somebody who hadn't built it read the code against the servers' and found 13 points. All are repaired; the first six were played as they were found, in Chrome.
+
+- With the one free waiver used up on another task, the dialog went on saying "waived this time" and would have sent the terms with the fee. Now every sentence about the fee comes from the same reading of the terms that is sent, and a change is said and has to be read first.
+- After a reading that failed, "Check status" brought back the terms with the fee under a reason that waives it.
+- A request that was kept with the fee in it could not be sent again.
+- A cancellation that got lost looked done when the seller suggested another time in the same moment.
+- Saving a search ended a standing permission without a word. The form says so now, and leads back to it.
+- "Handle everything" was offered for a search that repeats, and "Ask before reserving" stood under a permission that it didn't take back.
+- Smaller: the payment's panel asked people to contact support while somebody looks at the fee; the admin's page said "Both are told" before they were; a time of more than 12 hours was refused without saying why.
+
+## Decided on the web
+
+| Decision | Why |
+|---|---|
+| What is missing for "Handle everything" (a first offer, a kind, a limit) is marked only once they try to go on | Right after choosing it, nothing is wrong yet |
+| When something changed underneath, the page starts over with nothing chosen, and says why | A yes must never be carried over to other words |
+| By when there is an answer about a fee is said beside the page, not in the dialog | The dialog closes with the canceled task |
+| A handover's page reads again with every notification, and every ten seconds while a time waits | Taking a suggestion back is told to nobody, and the other one could still say yes to it |
+| "Exact address" and "Meetup area" say that buyers see a pin near it | They never got the exact point |
+
+## Not checked, and still weak
+
+- Not checked: a real card, a real bank, Safari and Firefox, a real screen reader.
+- Later, on the canceled task's page, nothing says that somebody still looks at the fee. The notice with the answer does.

@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.ai.AICareControlDto
+import app.pantopus.android.data.api.models.common.RawJson
 import app.pantopus.android.data.api.models.deals.ComparedBidDto
 import app.pantopus.android.data.api.models.deals.DealPageResponse
 import app.pantopus.android.data.api.models.deals.DealPreviewResponse
@@ -223,7 +224,9 @@ class DealViewModel
             _ui.update { it.copy(review = ReviewAgainUi(busy = true), said = null) }
             viewModelScope.launch {
                 val role = if (page.isHelper) DealRole.Helper else DealRole.Poster
-                val result = deals.preview(role, page.terms, page.terms.gigId, page.id, page.revision)
+                // The pages' reader drops a null: what goes first was answered here with "nothing", and no preference stands in for that.
+                val terms = if (page.isHelper) page.terms else page.terms.copy(preferTime = page.terms.preferTime ?: RawJson("null"))
+                val result = deals.preview(role, terms, page.terms.gigId, page.id, page.revision)
                 _ui.update { ui ->
                     if (ui.review == null) return@update ui
                     when (result) {

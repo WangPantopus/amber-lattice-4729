@@ -13,4 +13,5 @@ interface ReadPermission {
     val never: List<String>
     val othersSee: String?
     val problems: List<DealProblemDto>
+    val summary: List<LabeledValueDto>
 }

@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.deals.learning
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,6 +25,8 @@ import app.pantopus.android.ui.components.TimeOnlyPickerDialog
 import app.pantopus.android.ui.screens.autopilot.DecisionButton
 import app.pantopus.android.ui.screens.autopilot.DecisionSheet
 import app.pantopus.android.ui.screens.autopilot.DecisionUi
+import app.pantopus.android.ui.screens.deals.AT_THE_SAME_PRICE
+import app.pantopus.android.ui.screens.deals.ChoiceRow
 import app.pantopus.android.ui.screens.deals.DealAction
 import app.pantopus.android.ui.screens.deals.DealCouldntLoad
 import app.pantopus.android.ui.screens.deals.DealGroup
@@ -36,6 +39,7 @@ import app.pantopus.android.ui.screens.deals.DealRow
 import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealSegments
 import app.pantopus.android.ui.screens.deals.bid.cleanDollars
+import app.pantopus.android.ui.screens.deals.handle.TIMES
 import app.pantopus.android.ui.screens.deals.work.CategoriesSheet
 import app.pantopus.android.ui.screens.deals.work.WindowEditor
 import app.pantopus.android.ui.screens.deals.work.time
@@ -150,10 +154,7 @@ private fun RepeatTasksForm(
         }
         DealNote("For each task. Only you see it.")
     }
-    DealGroup {
-        DealLabel("What matters most")
-        DealSegments(PRIORITIES, draft.priority, { viewModel.change(draft.copy(priority = it)) }, tag = "repeatTasks.priority")
-    }
+    WhatMatters(ui, viewModel, routes)
     DealHeading("How it repeats")
     RepeatFields(
         RepeatRole.Poster,
@@ -162,7 +163,7 @@ private fun RepeatTasksForm(
         ui.reading.read?.problems.orEmpty(),
         always = true,
     )
-    ReadBackWords(ui.reading, draft.wrong().isNotEmpty(), viewModel::readAgain, routes.onDeal, viewModel::load)
+    ReadBackWords(ui.reading, draft.wrong().isNotEmpty(), viewModel::readAgain, routes.onDeal, viewModel::reload)
     FormButton(
         DealAction(
             if (ui.saved) "Save" else "Start repeating",
@@ -174,9 +175,34 @@ private fun RepeatTasksForm(
         ui.trouble,
         online,
         routes.onDeal,
-        viewModel::load,
+        viewModel::reload,
     )
-    CareTextAction("Not now", routes.onBack, Modifier.testTag("repeatTasks.notNow"), enabled = !ui.busy)
+    CareTextAction("Not now", routes.onBack, Modifier.fillMaxWidth().testTag("repeatTasks.notNow"), enabled = !ui.busy)
+}
+
+/** What makes one bid better than another, and which part of the day goes first among equal ones. */
+@Composable
+private fun WhatMatters(
+    ui: RepeatTasksUi,
+    viewModel: RepeatTasksViewModel,
+    routes: RepeatFormRoutes,
+) {
+    val draft = ui.draft
+    DealGroup {
+        DealLabel("What matters most")
+        DealSegments(PRIORITIES, draft.priority, { viewModel.change(draft.copy(priority = it)) }, tag = "repeatTasks.priority")
+        DealRowsCard(
+            rows =
+                listOf(
+                    {
+                        ChoiceRow(AT_THE_SAME_PRICE, TIMES, ui.preferShown, "repeatTasks.preferTime") {
+                            viewModel.change(draft.copy(preferTime = it, preferSaid = true))
+                        }
+                    },
+                ),
+        )
+        UsedHere(ui.reading.read?.uses.orEmpty(), "prefer_time", rememberPreferenceTrip(routes.onPreference, viewModel::returned))
+    }
 }
 
 private const val MOST_WINDOWS = 7

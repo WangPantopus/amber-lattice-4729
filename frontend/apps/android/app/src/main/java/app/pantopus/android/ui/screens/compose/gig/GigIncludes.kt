@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.compose.gig
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -11,6 +12,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.pantopus.android.data.api.models.deals.RequirementOfferDto
 import app.pantopus.android.data.api.models.deals.RequirementPickDto
+import app.pantopus.android.data.api.models.deals.SuggestionDto
 import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.screens.deals.ChoiceKind
@@ -23,6 +25,9 @@ import app.pantopus.android.ui.screens.deals.DealNoteAction
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.handle.MustRow
+import app.pantopus.android.ui.screens.deals.learning.FromMemory
+import app.pantopus.android.ui.screens.deals.learning.LocalPreferenceLink
+import app.pantopus.android.ui.screens.deals.learning.rememberPreferenceTrip
 
 /*
  * "What must the job include?" (docs/product/deal-agent/02-pilot-contract.md, section 3; drawing 11), for both ways to write
@@ -37,12 +42,25 @@ data class IncludesUi(
     val offers: List<RequirementOfferDto>? = null,
     val most: Int = MOST_INCLUDES,
     val failed: Boolean = false,
+    /** What may be remembered for the next one of this kind (`deal_learning`). */
+    val suggestion: SuggestionDto? = null,
 ) {
     /** There is a list to choose from, or there may be one. */
     val applies: Boolean get() = offers == null || offers.isNotEmpty()
 
     /** Rows the task's words named. */
     val named: Includes get() = offers.orEmpty().filter { it.picked }.associate { it.key to RequirementPickDto.BY_HELPER }
+
+    /** What stands over the list: whose doing the ticked rows are. */
+    val lead: String
+        get() {
+            val ticked = offers?.filter { it.picked }
+            return when {
+                ticked == null || ticked.any { it.fromMemory == null } -> "I ticked what your description names. Tap to change it."
+                ticked.isNotEmpty() -> "I ticked what you let me remember. Tap to change it."
+                else -> "Tap what the job needs."
+            }
+        }
 
     /** What the helper is asked for, as the one sheet lists it. */
     fun asked(picks: Includes?): List<MustRow> =
@@ -59,6 +77,24 @@ data class IncludesUi(
     companion object {
         const val MOST_INCLUDES = 6
     }
+}
+
+/** The rows that a tap changed. */
+internal fun Includes.changedFrom(before: Includes): Set<String> = (keys + before.keys).filter { this[it] != before[it] }.toSet()
+
+/**
+ * Rows they tapped ([own]) are theirs, ticked or not. The others follow the task's words and what is remembered now, as far as there
+ * is room: a row that was ticked from memory goes when its preference does, or when the words decline it.
+ */
+internal fun Includes.following(
+    list: IncludesUi,
+    own: Set<String>,
+): Includes {
+    val offers = list.offers.orEmpty()
+    val mine = offers.map { it.key }.filter { it in own && it in this }
+    val named = list.named.keys.filter { it !in own }.take((list.most - mine.size).coerceAtLeast(0))
+    return offers.map { it.key }.filter { it in mine || it in named }
+        .associateWith { this[it] ?: RequirementPickDto.BY_HELPER }
 }
 
 internal fun Includes.toggled(offer: RequirementOfferDto): Includes =
@@ -88,6 +124,7 @@ internal fun IncludesFields(
     onRetry: () -> Unit,
 ) {
     val offers = ui.offers
+    val onPreference = rememberPreferenceTrip(LocalPreferenceLink.current, onReturn = onRetry)
     when {
         ui.failed -> DealCouldntLoad(onRetry)
         offers == null -> CareRowsPlaceholder(rows = 5)
@@ -105,12 +142,7 @@ internal fun IncludesFields(
                         modifier = Modifier.testTag("gigIncludes.${offer.key}"),
                         kind = ChoiceKind.Toggle,
                         enabled = by != null || !full,
-                        below =
-                            if (by != null && offer.posterLabel != null) {
-                                { SupplierLine(offer, owned) { onChange(picks.supplierChanged(offer)) } }
-                            } else {
-                                null
-                            },
+                        below = offer.below(by, owned, onPreference) { onChange(picks.supplierChanged(offer)) },
                     )
                 }
                 if (full && offers.size > ui.most) DealNote("Choose up to ${DealWords.number(ui.most)}.")
@@ -121,6 +153,26 @@ internal fun IncludesFields(
                     tone = DealTone.Info,
                 )
             }
+    }
+}
+
+/** Who brings it, and that a remembered preference ticked it (68B). */
+private fun RequirementOfferDto.below(
+    by: String?,
+    owned: Boolean,
+    onPreference: ((memoryId: String) -> Unit)?,
+    onSupplier: () -> Unit,
+): (@Composable () -> Unit)? {
+    val memory = fromMemory
+    if (by == null || (posterLabel == null && memory == null)) return null
+    return {
+        Column {
+            if (posterLabel != null) SupplierLine(this@below, owned, onSupplier)
+            memory?.let {
+                val place = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
+                FromMemory(it.line, it.memoryId, onPreference, place.testTag("gigIncludes.$key.memory"))
+            }
+        }
     }
 }
 
