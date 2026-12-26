@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import app.pantopus.android.BuildConfig
+import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.homes.HomeInvitationSenderContext
 import app.pantopus.android.data.homes.HomeInvitationSenderIntent
 import app.pantopus.android.data.homes.HomeInvitationSenderOutcome
@@ -61,7 +62,8 @@ internal fun SenderCreateForm(
         )
     }
     Text(
-        "Members help with tasks and see who lives here, documents, emergency info and the calendar. " +
+        "Members help with tasks and see who lives here, documents" +
+            (if (LaunchFeatures.householdExtras) ", emergency info and the calendar. " else " and emergency info. ") +
             "Guests get limited, view-only access. " +
             "For a short visit, send a guest pass from the Guests tab instead.",
         color = PantopusColors.appTextSecondary,

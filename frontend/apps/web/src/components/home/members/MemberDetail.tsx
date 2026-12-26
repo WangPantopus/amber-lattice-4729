@@ -13,6 +13,7 @@ import { failureMessage } from '../share/shareFailure';
 import { useHomePermissions } from '../useHomePermissions';
 import { assignableRolesFor, mayRemoveMember } from './memberRoles';
 import { chosenUsername, usernameHandle } from '@pantopus/utils';
+import { launchFeatures } from '@/lib/featureFlags';
 
 // ---- Permission display groups ----
 
@@ -85,11 +86,13 @@ const ROLE_CONFIG: Record<string, { color: string; icon: string; label: string }
   service_provider:  { color: 'bg-app-surface-raised text-app-text-secondary border-app-border', icon: '🔧', label: 'Service provider' },
 };
 
-// What each role gives (supabase/migrations/20261227230000_household_roles.sql).
+// What each role gives (supabase/migrations/20261227230000_household_roles.sql). Bills and the calendar are named only where
+// the website shows them (launch cut #7, Household extras).
+const extras = launchFeatures.householdExtras;
 const ROLE_OPTIONS = [
-  { value: 'admin', label: 'Admin', description: 'Everything except ownership: settings, members, door codes, bills, repairs' },
-  { value: 'manager', label: 'Manager', description: 'Repairs, bills and the calendar, and what a member sees. No member control' },
-  { value: 'member', label: 'Member', description: 'Tasks, and sees members, documents, emergency info and the calendar' },
+  { value: 'admin', label: 'Admin', description: `Everything except ownership: settings, members, door codes, repairs${extras ? ', bills' : ''}` },
+  { value: 'manager', label: 'Manager', description: `Repairs${extras ? ', bills and the calendar' : ''}, and what a member sees. No member control` },
+  { value: 'member', label: 'Member', description: `Tasks, and sees members, documents${extras ? ', emergency info and the calendar' : ' and emergency info'}` },
   { value: 'restricted_member', label: 'Restricted', description: 'Basic home information; additional access by permission' },
   { value: 'guest', label: 'Guest', description: 'Read-only access to shared info' },
 ];

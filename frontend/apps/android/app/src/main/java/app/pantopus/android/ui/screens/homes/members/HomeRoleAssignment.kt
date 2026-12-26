@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.homes.members
 
+import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.ui.theme.PantopusIcon
 
 /**
@@ -32,13 +33,37 @@ enum class HomeAssignableRole(
     val wire: String,
     /** Rank from `backend/utils/homePermissions.js:31`. */
     val rank: Int,
-    /** Short description shown under the label in the picker. */
+    /** Short description shown under the label in the picker; the bills and the calendar only where the app has them. */
     val summary: String,
 ) {
     Owner(wire = "owner", rank = 60, summary = "Full control, including deleting the home."),
-    Admin(wire = "admin", rank = 50, summary = "Everything except ownership: settings, members, door codes, bills, repairs."),
-    Manager(wire = "manager", rank = 40, summary = "Repairs, bills and the calendar, and what a member sees."),
-    Member(wire = "member", rank = 30, summary = "Tasks. Sees members, documents, emergency info and the calendar."),
+    Admin(
+        wire = "admin",
+        rank = 50,
+        summary =
+            withExtras(
+                "Everything except ownership: settings, members, door codes, repairs, bills.",
+                "Everything except ownership: settings, members, door codes, repairs.",
+            ),
+    ),
+    Manager(
+        wire = "manager",
+        rank = 40,
+        summary =
+            withExtras(
+                "Repairs, bills and the calendar, and what a member sees.",
+                "Repairs, and what a member sees.",
+            ),
+    ),
+    Member(
+        wire = "member",
+        rank = 30,
+        summary =
+            withExtras(
+                "Tasks. Sees members, documents, emergency info and the calendar.",
+                "Tasks. Sees members, documents and emergency info.",
+            ),
+    ),
     RestrictedMember(
         wire = "restricted_member",
         rank = 20,
@@ -69,6 +94,12 @@ enum class HomeAssignableRole(
         }
     }
 }
+
+/** Launch cut #7 (Household extras): bills and the calendar are named only where the app shows them. */
+private fun withExtras(
+    all: String,
+    launch: String,
+): String = if (LaunchFeatures.householdExtras) all else launch
 
 /** Pure rank rules, shared by the view-model and its tests. */
 object HomeRoleAssignment {
