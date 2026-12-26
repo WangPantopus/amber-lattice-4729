@@ -1,6 +1,6 @@
-# The checklist on iPhone, iPad and the iPhone Duo: phases 1 to 4
+# The checklist on iPhone, iPad and the iPhone Duo: phases 1 to 4, and 6
 
-Phases 3 and 4 are the last parts of this page. First, every line of [the checklist](./01-checklist.md) that the iOS app builds in phases 1 and 2, ticked after it was seen in the running
+Phases 3, 4 and 6 are the last parts of this page. First, every line of [the checklist](./01-checklist.md) that the iOS app builds in phases 1 and 2, ticked after it was seen in the running
 app against a local backend and database (December 25, 2026): on an iPhone, on a 13" iPad (the whole screen, half of it and a phone's
 width) and on the iPhone Duo (closed, half folded and open), with two people. Like [the website's list](./05-checked-web.md) it is a
 file of its own, so that the sessions for the web, iOS and Android don't edit the same rows. Everything is behind `gig_scope` and
@@ -190,3 +190,52 @@ of another, and a yes to an offer that was told before the server showed it.
 - Who can see something that is already up can't be changed on the phones, as decided: it is taken down and put up again.
 - The handover of phase 5 (the code at the door, "Something is wrong", reasons for canceling) isn't on the phones yet.
 - A seller's own bids on tasks show no "You receive" yet beyond what the bid form has always had.
+
+---
+
+# Phase 6: learning, "Repeat this" and the weekend
+
+The lines of [the checklist](./01-checklist.md) that the iOS app builds in phase 6, after [the drawings](./16-learning-screens.html) 65 to 76 and
+[the contract](./10-learning-contract.md). Seen in the running app against a local backend and database on December 25, 2026, signed in as two
+of four made-up people, on an iPhone, a 13" iPad and the Duo (closed, half folded, open, turned), with and without the switch and at the largest text. Everything is behind `deal_learning`, off.
+
+| Line | Where in the app | Seen |
+|---|---|---|
+| 02.5 | "Repeat this" in "Buy with Pantopus", "Find work with Pantopus" and "Let Pantopus handle it": how often, from when until when, how many, how much and quiet hours; one page for what repeats, with what runs now. While it is on, "Handle everything" isn't offered | ✓ buyer, helper, poster |
+| 15.2 | "What I can learn from": three sources, each off at first, with its range and since when; turning one off asks first when something rests on it | ✓ |
+| 15.3 | "What Pantopus remembers" lists each preference with what it does; edit, forget one, forget everything | ✓ |
+| 15.6 | One preference: why it was used, the searches that use it, what forgetting changes; afterwards what it touched, by name, with the way to a search that waits | ✓ |
+| 22.1 | "Would you choose this again?" in Taken care of, with reasons; closing it answers nothing | ✓ |
+| 22.2 | The suggestion with "Remember", "Just this time" and "No thanks" in the forms of a buyer, a poster and a seller, and in the composer | ✓ |
+| 22.4 | What repeats in Taken care of: running, full for its time, paused, over; the week in one card | ✓ |
+| 22.5, 28.1 | "Plan my weekend", the schedule to the dollar with its breakdown, a job whose payment is being sorted out, the target reached | ✓ helper |
+| 26.2 | "Delivery for large items", from the list, from a form and by its link | ✓ |
+
+## Decided on iOS
+
+| Decision | Why |
+|---|---|
+| A form that opens for the first time sends nothing it hasn't been told, so a remembered preference may stand in; what the person sets or takes out themself always wins | A preference stands in only for a field that was left out |
+| After "Remember" the server fills the row in, not the app | Only then is it listed as remembered, with the way to it |
+| A row ticked from memory in the composer comes off when that preference is forgotten there | As on the website |
+| A preference is opened from a form in a sheet over it, and a search that uses it opens inside that sheet | What was typed stays |
+| On an iPad a preference's sheet is as tall as its content; the forms are a page | Four short cards on a whole page looked unfinished |
+| A link to a repeating form while the switch is off opens the ordinary form; a poster's and the weekend's lead to "Taken care of" | There is no ordinary form for those two |
+| An answer that was lost is looked up before anything is said | Nothing is told twice, and nothing is told as done that isn't |
+
+## What a fresh look found
+
+One reviewer who didn't know the work read all of it beside the drawings and the contract: fifteen points, all repaired. The worst: a remembered
+preference never stood in on a new search, because the form sent an empty answer for it; a page still showed the old terms after "Change it"; a
+sheet closed after "Forget" before saying what it had touched. Looking at it on the iPad and the Duo found more: a seller didn't see what was
+remembered, a forgotten row stayed ticked, a link led a poster to a helper's form, and "Remember" broke inside the word in the open Duo's column.
+
+## Not checked
+
+- A real iPhone, iPad or Duo; VoiceOver by ear; the weekly card and a push arriving by themselves (the server's own jobs were played on the server).
+- A schedule beyond the one weekend of the drawings, and two plans on two devices at once.
+
+## Still weak
+
+- On a big screen a form's button stands in the second column beside its first rows. Whoever has scrolled down to the quiet hours scrolls up to it, as in the other forms of the deal agent.
+- "Would you choose this again?" asks about one thing at a time; the next one comes when the page is read again.
