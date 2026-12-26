@@ -117,6 +117,22 @@ async function isHomeMember(userId, homeId) {
 }
 
 /**
+ * Everybody this person shares a home with, by the rule of shareHome, in one go. Throws on a failed read.
+ * @param {string} userId
+ * @returns {Promise<string[]>}
+ */
+async function householdOf(userId) {
+  const inHomes = (columns) => supabaseAdmin.from('HomeOccupancy').select(columns).eq('is_active', true)
+    .in('verification_status', HOUSEHOLD_STATUSES).neq('verification_source', 'probation').is('end_at', null);
+  const mine = await inHomes('home_id').eq('user_id', userId);
+  if (mine.error) throw new Error(mine.error.message);
+  if (!mine.data?.length) return [];
+  const theirs = await inHomes('user_id').in('home_id', mine.data.map((row) => row.home_id)).neq('user_id', userId);
+  if (theirs.error) throw new Error(theirs.error.message);
+  return [...new Set((theirs.data || []).map((row) => String(row.user_id)))];
+}
+
+/**
  * Check if two users share at least one active home, both of them as part of the household (isHomeMember).
  * @param {string} userA
  * @param {string} userB
@@ -547,6 +563,7 @@ async function isUnpublishedBusiness(userId) {
 // ============================================================
 
 module.exports = {
+  householdOf,
   // Graph queries
   getRelationshipStatus,
   isConnected,

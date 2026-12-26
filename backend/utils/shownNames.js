@@ -1,0 +1,118 @@
+/**
+ * Whose whole name is shown to whom (founder, December 26, 2026): "Strangers see 'Lena H.'; the whole name only for
+ * connections and the household."
+ *
+ * One rule, asked by every place that names a person:
+ *   - The person themself, their connections and the people they live with read the whole name. Everybody else, somebody
+ *     signed out too, reads the first name and the last initial.
+ *   - A name somebody wrote for themself (their Local Profile's, where it differs from the account's) stays as written:
+ *     only the copy of the account's whole name is shortened. Businesses, Beacons and made-up names never come here.
+ *   - Who is looking is known for the length of a request (`lookAs`, called by middleware/verifyToken and optionalAuth).
+ *     A notice, a push or an email is read by the one it goes to, not by the one who caused it: make its words inside
+ *     `lookAs(recipientId, …)`. Where nobody is known to look, and when the look at who knows whom fails, it is a stranger.
+ *   - Something the same for several people (a line in a group chat, a notice to a team) carries the whole name only if
+ *     every one of them may read it: `everyoneSees`.
+ *
+ * Three uses show the whole name to somebody who is neither. Each is one line in WHOLE_ANYWAY, asked by name.
+ */
+
+const { AsyncLocalStorage } = require('async_hooks');
+const logger = require('./logger');
+
+const WHOLE_ANYWAY = Object.freeze({
+  // Whoever decides about somebody who asks to join, rent or manage a home reads who it is.
+  askingForAHome: true,
+  // A card or a letter keeps the name its sender signs with.
+  signedMail: true,
+  // A business reads the name on what the person made with it: a booking, a quote, a named invoice.
+  madeWithABusiness: true,
+});
+
+const KEPT_MS = 30 * 1000;
+const MOST_KEPT = 5000;
+const looking = new AsyncLocalStorage();
+const kept = new Map(); // looker's id → { at, people: Promise<Set<string>> }
+
+const tidy = (value) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
+
+/** "Lena Hart" → "Lena H."; one word stays. */
+function shortName(name) {
+  const words = tidy(name).split(' ');
+  if (words.length < 2) return words[0] || '';
+  const last = words[words.length - 1].replace(/[^\p{L}\p{N}]/gu, '');
+  return last ? `${words[0]} ${Array.from(last)[0].toUpperCase()}.` : words[0];
+}
+
+/** The people whose whole name `lookerId` may read: their connections and their household. Never throws: nobody on a failed read. */
+function peopleKnownTo(lookerId) {
+  const id = String(lookerId);
+  const known = kept.get(id);
+  if (known && Date.now() - known.at < KEPT_MS) return known.people;
+  const entry = { at: Date.now() };
+  entry.people = readKnown(id).catch((error) => {
+    if (kept.get(id) === entry) kept.delete(id);
+    logger.warn('names.known_people_unread', { error: error.message });
+    return new Set();
+  });
+  kept.delete(id);
+  kept.set(id, entry);
+  while (kept.size > MOST_KEPT) kept.delete(kept.keys().next().value);
+  return entry.people;
+}
+
+async function readKnown(id) {
+  // Required here: both read through modules that name people themselves.
+  /* eslint-disable global-require */
+  const supabaseAdmin = require('../config/supabaseAdmin');
+  const { householdOf } = require('./visibilityPolicy');
+  /* eslint-enable global-require */
+  const [connections, household] = await Promise.all([
+    supabaseAdmin.from('Relationship').select('requester_id, addressee_id').eq('status', 'accepted')
+      .or(`requester_id.eq.${id},addressee_id.eq.${id}`).limit(5000),
+    householdOf(id),
+  ]);
+  if (connections.error) throw new Error(connections.error.message);
+  return new Set([
+    ...(connections.data || []).map((row) => String(String(row.requester_id) === id ? row.addressee_id : row.requester_id)),
+    ...household.map(String),
+  ]);
+}
+
+/** After a connection or a household changed: the next look reads it again. On this server only; elsewhere within KEPT_MS. */
+function forgetKnown(...ids) {
+  for (const id of ids) if (id) kept.delete(String(id));
+}
+
+/** Runs `work` with this person looking (null: somebody signed out). Answers what `work` answers. */
+async function lookAs(lookerId, work) {
+  const id = lookerId ? String(lookerId) : null;
+  const people = id ? await peopleKnownTo(id) : new Set();
+  return looking.run({ id, people }, work);
+}
+
+/** Whether whoever is looking now may read this person's whole name. */
+function seesWhole(personId) {
+  const looker = looking.getStore();
+  if (!looker?.id || !personId) return false;
+  return looker.id === String(personId) || looker.people.has(String(personId));
+}
+
+/** Whether all of `lookerIds` may, for something that is the same for all of them. */
+async function everyoneSees(personId, lookerIds) {
+  const id = String(personId);
+  const ids = [...new Set((lookerIds || []).filter(Boolean).map(String))].filter((one) => one !== id);
+  if (!ids.length) return false;
+  const all = await Promise.all(ids.map(peopleKnownTo));
+  return all.every((people) => people.has(id));
+}
+
+/**
+ * The name to show for a person. `name` is the one they go by; `chosen` says they wrote it themself (it isn't the copy of
+ * the account's). `because` names one of WHOLE_ANYWAY.
+ */
+function shownName(personId, name, { chosen = false, because = null } = {}) {
+  if (chosen || (because && WHOLE_ANYWAY[because]) || seesWhole(personId)) return tidy(name);
+  return shortName(name);
+}
+
+module.exports = { WHOLE_ANYWAY, shortName, shownName, seesWhole, everyoneSees, lookAs, peopleKnownTo, forgetKnown };
