@@ -1046,6 +1046,7 @@ private fun SnapReviewStep(
     )
     SuggestedPriceField(state = state, vm = vm)
     SuggestedConditionControl(state = state, vm = vm)
+    ChosenPlace(state, vm)
     if (state.asksItem) {
         ItemFacts(state, vm)
         ItemHandoff(state, vm)
@@ -2050,22 +2051,15 @@ private fun LocationStep(
         ListingComposeLocationKind.entries.forEach { kind ->
             RadioOptionRow(
                 title = kind.label,
-                subtitle = kind.subtitle,
+                // Under their own address: what buyers see and find. The meet point says it under its name.
+                subtitle = vm.placeLine(state, kind).takeIf { kind == ListingComposeLocationKind.SavedAddress } ?: kind.subtitle,
                 isSelected = state.form.locationKind == kind,
                 testTag = "listingCompose_locationKind_${kind.key}",
                 onTap = { vm.setLocationKind(kind) },
             )
         }
     }
-    if (state.form.locationKind == ListingComposeLocationKind.MeetPoint) {
-        PantopusTextField(
-            label = "Meet point name",
-            value = state.form.locationLabel,
-            onValueChange = vm::setLocationLabel,
-            placeholder = "Lincoln Park bandshell",
-            fieldTestTag = "listingCompose_locationLabel",
-        )
-    }
+    if (state.form.locationKind == ListingComposeLocationKind.MeetPoint) MeetPointFields(state, vm)
 }
 
 // MARK: - Step 6: Review
@@ -2079,7 +2073,10 @@ private fun ReviewStep(
     SubcopyBlock("Take one last look — you can edit after listing.")
     val rows = buildReviewRows(state)
     ReviewSummaryBlock(rows = rows)
-    if (vm != null) SellWithPantopus(state, vm)
+    if (vm != null) {
+        PlaceLine(state.form.locationKind?.let { vm.placeLine(state, it) })
+        SellWithPantopus(state, vm)
+    }
 }
 
 private fun buildReviewRows(state: ListingComposeUiState): List<ReviewSummaryRow> {
