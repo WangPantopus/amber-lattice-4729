@@ -176,6 +176,13 @@ fun ChangeFactsScreen(
         when {
             ui.failed -> DealCouldntLoad(viewModel::load, busy = ui.loading)
             ui.was == null -> CareRowsPlaceholder(rows = 5)
+            // Not every kind of thing has questions of its own.
+            ui.list?.kinds.isNullOrEmpty() ->
+                DealCard(
+                    "There’s nothing to confirm for this kind of thing",
+                    "People read what you wrote about it, and can ask.",
+                    Modifier.testTag("changeFacts.none"),
+                )
             else -> {
                 if (ui.title.isNotBlank()) DealNote(ui.title)
                 FactFields(ui.list, ui.draft, viewModel::change, sees = PRIVATE_SEES)
