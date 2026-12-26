@@ -117,6 +117,15 @@ const howFar = (pct) => (Math.abs(pct) <= 5 ? 'about the same as' : `${Math.abs(
 const whatNow = (filing) => (filing?.by && !filing.passed ? ` To ask for a review: check the county's record, gather similar homes, and file by ${longDay(filing.by)}.` : '');
 
 const closeness = ({ lots }) => `close to yours in living area (within 25%)${lots ? ', lot size (within 50%)' : ''} and age (within 15 years)`;
+/** The same for the sales, which have to be closer (propertyRecords/similarHomes.js `closeTo`) where the county's release says enough about them. */
+const saleCloseness = (found) => (found.sales.close
+  ? `close to yours in living area (within 15%)${found.lots ? ', lot size (within 50%)' : ''}, age (within 10 years) and quality, in the same condition and with as many stories`
+  : closeness(found));
+// Why a home whose county value is above what similar homes sold for gets no packet: what is missing, never that they have no case.
+const NO_PACKET = {
+  sales_not_lower: 'The three closest sales aren\'t strong enough evidence by themselves, so we don\'t sell a packet for this home. The steps below are free.',
+  not_above: 'We don\'t sell a packet for this home. The steps below are free.',
+};
 
 /** Beside the county's own values of similar homes on the street: what counts in Texas, and background elsewhere. */
 function streetCard({ found, copy, packet, counts }) {
@@ -158,7 +167,7 @@ function salesCard({ found, copy, packet, stateName }) {
     [`Similar homes nearby that sold within a year of ${near}`, String(sales.homes)],
     ['The county\'s value, beside their typical price per square foot', Math.abs(sales.pct) <= 5 ? 'About the same' : `${Math.abs(sales.pct)}% ${sales.pct > 0 ? 'above' : 'below'}`],
   ];
-  const picked = `Similar homes are houses in the same assessment area as yours, ${closeness(found)}.`;
+  const picked = `Similar homes are houses in the same assessment area as yours, ${saleCloseness(found)}.`;
   if (sales.own_sale_at_value) {
     return card({
       ...base, title: 'Your own purchase backs the county\'s value', chip: { tone: 'neutral', text: 'In line' },
@@ -176,7 +185,7 @@ function salesCard({ found, copy, packet, stateName }) {
   return card({
     ...base, title: 'The county\'s value is above what similar homes sold for', chip: { tone: 'warning', text: `${sales.pct}% above recent sales` },
     lead: `Per square foot, the county's ${found.value_year} value for your home is ${sales.pct}% above the typical price of ${sales.homes} similar homes nearby that sold within a year of ${near}. ${stateName}'s boards go by sales like these.${whatNow(packet.filing)}`,
-    rows, notes: [picked, street],
+    rows, notes: [picked, street, NO_PACKET[packet.reason] || null],
   });
 }
 
@@ -208,7 +217,7 @@ function ownDateOf(kept) {
 }
 
 /** A packet they bought, first on the page: the download, then what to do with it. */
-function boughtCards(row, { homeId, state, found }) {
+function boughtCards(row, { homeId, state, fips, found }) {
   const kept = row.packet;
   const sales = kept?.found?.sales || found?.sales;
   const goesBySales = appealForState(kept?.state || state)?.evidence?.goes_by === 'sales';
@@ -221,7 +230,7 @@ function boughtCards(row, { homeId, state, found }) {
     }),
     card({
       id: `packet_steps_${row.value_year}`, title: 'What to do with it', lead: 'The parts named here are the packet\'s own.',
-      steps: goesBySales && sales ? appealPacket.SALES_STEPS({ sales }) : appealPacket.STEPS,
+      steps: appealPacket.stepsOf({ sales: goesBySales ? sales : null, appeal: appealFor(kept?.state || state, kept?.copy?.jurisdiction || fips) }),
     }),
   ];
 }
@@ -234,19 +243,19 @@ function packetCard(packet, { surface }) {
   const year = appealPacket.valueYearOf(packet);
   const sales = appealPacket.restsOnSales(packet);
   const sells = appealPacket.SELLS_ON.has(surface);
-  const similar = sales ? found.sales.homes : found.homes;
   return card({
     id: 'packet', title: words.title, chip: filing.by ? { tone: daysUntil(filing.by, todayIn50States()) <= SOON_DAYS ? 'warning' : 'neutral', text: `File by ${dayAndMonth(filing.by)}` } : null,
     lead: sales
-      ? `We found ${similar} sales of homes like yours. The packet is a PDF that lists each one by parcel number, with its date, price, size and year built. That is most of step 3 below: you still look up each one's address and lot size, which the form asks for.`
-      : `The packet is a PDF that lists the ${similar} similar homes, each with its parcel number, size, year built and county value. That is step 3 below, done for you.`,
-    points: [
+      ? `${words.lead.split('. ')[0]}. That is step 3 below, done for you.`
+      : `The packet is a PDF that lists the ${found.homes} similar homes, each with its parcel number, size, year built and county value. That is step 3 below, done for you.`,
+    points: sales ? words.contents : [
       'What those homes come to for a home your size: one number to weigh when the form asks what you think yours is worth',
       'Your home as the county\'s records have it',
       'The steps, the date and the official pages, to follow as you file',
     ],
     notes: [
-      'The official form isn\'t in it. You file it yourself.',
+      sales ? 'A view, waterfront and a remodel aren\'t in the county\'s records: those boxes are left for you to fill in. No dollar amount is put on a difference.' : null,
+      sales ? 'The official forms aren\'t in it, only links to them. You file it yourself.' : 'The official form isn\'t in it. You file it yourself.',
       sales ? 'A board can lower a value, keep it or raise it. Whether to ask is your decision.'
         : `Do you have a homestead exemption? Look at the appraised value on your notice. If it is already under ${money(found.at_typical)}, a lower market value might not change this year's bill. Whether to ask is your decision.`,
       sells ? `One payment, for this home and the county's ${year || 'current'} value. ${appealPacket.NO_REFUNDS}` : 'The packet can\'t be bought in this app.',
@@ -467,7 +476,7 @@ async function page({ userId, homeId = null, noticeDate = null, surface = 'web' 
   const deadline = deadlineCard({ state, fips: copy?.jurisdiction, today, packet: dated ? appealPacket.withFiling({ ...packet, found: compared }, state, copy.jurisdiction, given) : null, surface });
   // With the answer on the page, the line that asked them in says nothing more.
   return answer([
-    ...bought.flatMap((row) => boughtCards(row, { homeId: home.id, state, found: compared })),
+    ...bought.flatMap((row) => boughtCards(row, { homeId: home.id, state, fips: copy?.jurisdiction, found: compared })),
     first(deadline) && !bought.length ? deadline : null,
     comparisonCard(packet, compared, copy, state),
     holdsThisYear ? null : packetCard(packet, { surface }),

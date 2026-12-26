@@ -191,6 +191,8 @@ const STATE_APPEALS = {
 };
 
 // Counties whose own page gives owners more than the state's: what differs, over the state's entry.
+//   filing  what the appeal packet needs where boards go by sales (services/appealWorksheet.js): whose worksheet it follows, line by
+//           line, the official forms and how to hand them in. A county without it gets no packet there, whatever the switch file says.
 const COUNTY_APPEALS = {
   // Clark County, WA: https://clark.wa.gov/internal-services/frequently-asked-questions says the same. Most of its notices go out around
   // June, so for many owners the 60 days end after July 1.
@@ -199,6 +201,18 @@ const COUNTY_APPEALS = {
     source: { name: 'Clark County Board of Equalization', url: 'https://clark.wa.gov/internal-services/board-equalization' },
     notice_days: 60,
     read: '2026-12-26',
+    filing: {
+      county: 'Clark County',
+      worksheet: 'Clark County\'s Comparable Property Sales Worksheet',
+      hand_in: 'online in the county\'s portal, by email to boe@clark.wa.gov, or by mail to Clark County Board of Equalization, PO Box 5000, Vancouver, WA 98666-5000',
+      look_up: { name: 'The county\'s Property Information Center', url: 'https://gis.clark.wa.gov/gishome/property/' },
+      forms: [
+        { name: 'The petition (a PDF you can type in)', url: 'https://clark.wa.gov/sites/default/files/media/document/2025-06/form-real-property-value-appeal-petition-form-cc-ver-12-23-22-fillable-version.pdf' },
+        { name: 'The county\'s own sales worksheet (Excel)', url: 'https://clark.wa.gov/sites/default/files/media/document/2022-12/Form%20-%20Comparable%20Sales%20Worksheet%20-%20CC%20Ver%2012-22-22.xlsx' },
+        { name: 'All the board\'s forms, if a link above has moved', url: 'https://clark.wa.gov/internal-services/documents' },
+        { name: 'To file online', url: 'https://lf.clark.wa.gov/Forms/PortalLogin' },
+      ],
+    },
   },
 };
 
