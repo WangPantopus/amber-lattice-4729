@@ -181,21 +181,21 @@ struct CrewDayDatesForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
-            ForEach($offers) { $offer in
+            ForEach(offers) { offer in
                 let number = (offers.firstIndex { $0.id == offer.id } ?? 0) + 1
                 CrewDayPanel {
                     CrewDayDateBox(
                         label: "Date \(number)",
-                        date: $offer.date,
+                        date: $offers.row(offer).date,
                         range: CrewDayClock.fromToday(1)...CrewDayClock.fromToday(21),
                         identifier: "crewDay.dates.\(number)"
                     )
                     HStack(alignment: .top, spacing: Spacing.s3) {
-                        CrewDayTimeBox(label: "From", time: $offer.from)
-                        CrewDayTimeBox(label: "Until", time: $offer.until)
+                        CrewDayTimeBox(label: "From", time: $offers.row(offer).from)
+                        CrewDayTimeBox(label: "Until", time: $offers.row(offer).until)
                     }
                     if offers.count > least {
-                        CrewDayQuietButton(title: "Remove date \(number)", icon: .trash2) { offers.removeAll { $0.id == offer.id } }
+                        CrewDayQuietButton(title: "Remove date \(number)", icon: .trash2) { $offers.remove(offer) }
                     }
                 }
             }

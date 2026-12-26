@@ -126,6 +126,7 @@ struct CrewDaySheet<Content: View>: View {
                 }
             }
         }
+        .crewDayShowsPartsAtTop()
         .quoteCardHeight(height)
         .presentationDetentsFittingContentOnIPad(detents, dragIndicator: .visible)
         .closesOnEscape(closes, enabled: !holdsWork && !isBusy, perform: onClose)

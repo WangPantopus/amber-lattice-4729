@@ -143,11 +143,11 @@ private struct CrewDayFormOtherWork: View {
             } else if let jobs = model.jobs {
                 CrewDayWords(text: words(jobs), isQuiet: true)
             }
-            ForEach($model.draft.busy) { $job in
+            ForEach(model.draft.busy) { job in
                 HStack(alignment: .bottom, spacing: Spacing.s2) {
-                    CrewDayTimeBox(label: "Busy from", time: $job.from)
-                    CrewDayTimeBox(label: "Until", time: $job.until)
-                    CrewDayRemoveButton(label: "Remove these hours") { model.draft.busy.removeAll { $0.id == job.id } }
+                    CrewDayTimeBox(label: "Busy from", time: $model.draft.busy.row(job).from)
+                    CrewDayTimeBox(label: "Until", time: $model.draft.busy.row(job).until)
+                    CrewDayRemoveButton(label: "Remove these hours") { $model.draft.busy.remove(job) }
                 }
             }
             if model.draft.busy.count < 8, model.draft.date != nil {
@@ -276,13 +276,13 @@ private struct CrewDayFormPrices: View {
                 isQuiet: true
             )
             CrewDayHeading(text: "Kinds of homes")
-            ForEach($model.draft.prices) { $price in
+            ForEach(model.draft.prices) { price in
                 CrewDayPriceEditor(
-                    price: $price,
+                    price: $model.draft.prices.row(price),
                     placeholder: "One story",
                     usual: list.usualPrices,
                     keeps: { model.keeps($0) },
-                    onRemove: model.draft.prices.count > 1 ? remover(of: price.id) : nil
+                    onRemove: model.draft.prices.count > 1 ? remover(of: price) : nil
                 )
             }
             if model.draft.prices.count < 6 {
@@ -290,10 +290,14 @@ private struct CrewDayFormPrices: View {
                     .accessibilityIdentifier("crewDay.form.addPrice")
             }
             CrewDayHeading(text: "Extras")
-            ForEach($model.draft.addOns) { $price in
-                CrewDayPriceEditor(price: $price, placeholder: "Gutter guards", usual: [], keeps: { model.keeps($0) }, onRemove: {
-                    model.draft.addOns.removeAll { $0.id == price.id }
-                })
+            ForEach(model.draft.addOns) { price in
+                CrewDayPriceEditor(
+                    price: $model.draft.addOns.row(price),
+                    placeholder: "Gutter guards",
+                    usual: [],
+                    keeps: { model.keeps($0) },
+                    onRemove: { $model.draft.addOns.remove(price) }
+                )
             }
             if model.draft.addOns.count < 4 {
                 CrewDayIconButton(title: "Add an extra", icon: .plus) { model.draft.addOns.append(CrewDayPriceInput(needsLook: true)) }
@@ -319,8 +323,8 @@ private struct CrewDayFormPrices: View {
         }
     }
 
-    private func remover(of id: UUID) -> @MainActor () -> Void {
-        { model.draft.prices.removeAll { $0.id == id } }
+    private func remover(of price: CrewDayPriceInput) -> @MainActor () -> Void {
+        { $model.draft.prices.remove(price) }
     }
 
     private var hours: [Int] {
@@ -402,10 +406,10 @@ private struct CrewDayFormLines: View {
     var body: some View {
         CrewDayField(label: label, isGroup: true) {
             VStack(spacing: Spacing.s2) {
-                ForEach($lines) { $line in
+                ForEach(lines) { line in
                     HStack(alignment: .center, spacing: Spacing.s2) {
-                        CrewDayLineBox(label: label, text: $line.text, placeholder: placeholder)
-                        CrewDayRemoveButton(label: "Remove \(line.text)") { lines.removeAll { $0.id == line.id } }
+                        CrewDayLineBox(label: label, text: $lines.row(line).text, placeholder: placeholder)
+                        CrewDayRemoveButton(label: "Remove \(line.text)") { $lines.remove(line) }
                     }
                 }
                 if lines.count < most {

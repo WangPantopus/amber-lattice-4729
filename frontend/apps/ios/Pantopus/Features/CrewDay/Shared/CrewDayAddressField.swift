@@ -67,6 +67,7 @@ struct CrewDayAddressField: View {
     /// What was typed by a pick, not by the person.
     @State private var settled: String?
     @FocusState private var isTyping: Bool
+    @Environment(\.crewDayShowAtTop) private var showAtTop
 
     private var saysUnpicked: Bool {
         guard !isPicked else { return false }
@@ -95,6 +96,11 @@ struct CrewDayAddressField: View {
                 .crewDayBox(isTyping: $isTyping, isWrong: saysUnpicked)
                 if !search.suggestions.isEmpty { list }
             }
+        }
+        .id(identifier)
+        // The list opens under the words, where the keyboard may stand: they go up together.
+        .onChange(of: search.suggestions.isEmpty) { _, isEmpty in
+            if !isEmpty { showAtTop(identifier) }
         }
         .onChange(of: typed) { _, words in
             guard words != settled else { return }
@@ -139,5 +145,21 @@ struct CrewDayAddressField: View {
         }
         .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+    }
+}
+
+extension EnvironmentValues {
+    /// Scrolls the page to the part with this id.
+    @Entry var crewDayShowAtTop: @MainActor (String) -> Void = { _ in }
+}
+
+extension View {
+    /// Lets a part of the scroll view inside ask for the top of it.
+    func crewDayShowsPartsAtTop() -> some View {
+        ScrollViewReader { proxy in
+            environment(\.crewDayShowAtTop) { part in
+                withAnimation { proxy.scrollTo(part, anchor: .top) }
+            }
+        }
     }
 }

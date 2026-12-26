@@ -339,3 +339,27 @@ struct CrewDayPicker<Value: Hashable>: View {
         }
     }
 }
+
+extension Binding {
+    /// One row of a list a person can take rows out of. It is looked up by its id each time, so a field still on screen as its
+    /// row goes reads what the row was, never past the end of the list.
+    @MainActor
+    func row<Row: Identifiable & Sendable>(_ row: Row) -> Binding<Row> where Value == [Row], Row.ID: Sendable {
+        let rows = self
+        let id = row.id
+        return Binding<Row>(
+            get: { rows.wrappedValue.first { $0.id == id } ?? row },
+            set: { changed in
+                guard let index = rows.wrappedValue.firstIndex(where: { $0.id == id }) else { return }
+                rows.wrappedValue[index] = changed
+            }
+        )
+    }
+
+    /// Takes the row out. The id is read first: the list can't be read while it is being changed.
+    @MainActor
+    func remove<Row: Identifiable>(_ row: Row) where Value == [Row] {
+        let id = row.id
+        wrappedValue = wrappedValue.filter { $0.id != id }
+    }
+}

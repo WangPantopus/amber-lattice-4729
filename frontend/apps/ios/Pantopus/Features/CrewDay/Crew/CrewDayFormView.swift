@@ -92,6 +92,7 @@ struct CrewDayFormView: View {
         .livePreview {
             CrewDayPanel(title: "What homes will see") { CrewDayOfferPreview(offer: model.preview) }
         }
+        .crewDayShowsPartsAtTop()
         .sheet(isPresented: $model.isLooking) { look }
     }
 
