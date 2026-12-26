@@ -142,13 +142,13 @@ export default function CampaignDashboard({ businessId, campaignId, canManage, o
 
   const act = async (what: 'pause' | 'resume' | 'end') => {
     if (what === 'end') {
-      const refundable = metrics?.budget ? formatCents(metrics.budget.refundable_cents) : null;
+      const left = metrics?.budget?.refundable_cents;
       // A free note has no budget: nothing goes back to a card.
       const free = metrics?.campaign.format === 'customer_note';
       const yes = await confirmStore.open({
         title: free ? 'End this note now?' : 'End this campaign now?',
-        description: free ? "It leaves everyone's Mail now. This can't be undone." : `Residents who clipped the coupon keep it until its last day. ${refundable ? `About ${refundable} of unused budget goes back to your card 48 hours after it ends.` : 'Unused budget goes back to your card 48 hours after it ends.'} This can't be undone.`,
-        confirmLabel: free ? 'End note' : 'End and refund unused', cancelLabel: 'Keep it running', variant: 'destructive',
+        description: free ? "It leaves everyone's Mail now. This can't be undone." : `Residents who clipped the coupon keep it until its last day. ${left === 0 ? 'Nothing is left to go back to your card.' : `${left ? `About ${formatCents(left)} of unused` : 'Unused'} budget goes back to your card 48 hours after it ends.`} This can't be undone.`,
+        confirmLabel: metrics?.page?.head.end_label ?? (free ? 'End note' : 'End and refund'), cancelLabel: 'Keep it running', variant: 'destructive',
       });
       if (!yes) return;
     }

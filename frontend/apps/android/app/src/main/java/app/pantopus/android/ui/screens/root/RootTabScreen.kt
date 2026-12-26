@@ -4196,7 +4196,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 val landing = inMode?.let { bizLanding(pending.section) }
                 if (inMode != null && landing != null && bizLinks.open != null) {
                     bizLinks.open?.invoke(inMode, landing.tab, landing.sub, null)
-                    landing.over?.let { over -> overRouteFor(pending.businessId, over)?.let { navController.navigate(it) } }
+                    landing.over?.let { over -> overRouteFor(pending.businessId, over, inMode.title)?.let { navController.navigate(it) } }
                     DeepLinkRouter.consume()
                     return@LaunchedEffect
                 }
@@ -11996,10 +11996,11 @@ private fun bizLanding(section: String?): BizLanding =
 private fun overRouteFor(
     businessId: String,
     over: String,
+    name: String,
 ): String? =
     when (over) {
         "statement" -> ChildRoutes.businessStatement(businessId)
-        "mail" -> MailOffersRoutes.businessMailOffers(businessId, "")
+        "mail" -> MailOffersRoutes.businessMailOffers(businessId, name)
         "legal" -> ChildRoutes.businessLegal(businessId)
         "file" -> ChildRoutes.businessFile(businessId)
         "team" -> ChildRoutes.businessTeam(businessId)

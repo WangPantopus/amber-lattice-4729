@@ -636,6 +636,8 @@ private fun LazyListScope.localOffersItems(offers: LocalOffersContent) {
     offers.earn?.let { earn ->
         item(key = "localOffersEarn", contentType = "localOffersEarn") { MailRewardsMiniCard(earn, offers.onOpenWallet) }
     }
+    // The last piece's × clears the round "Write a letter" button over the end of the list.
+    item(key = "localOffersRoom", contentType = "localOffersRoom") { Spacer(Modifier.height(Spacing.s8)) }
 }
 
 /** Incoming: the pieces by the day they came. */

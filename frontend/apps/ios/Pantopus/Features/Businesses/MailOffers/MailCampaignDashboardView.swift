@@ -79,8 +79,12 @@ struct MailCampaignDashboardView: View {
     }
 
     /// "End this campaign?", at its button.
-    private func endQuestion(_ place: DialogPlace, isNote: Bool) -> MailCampaignEndQuestion {
-        MailCampaignEndQuestion(isAsked: $confirmsEnd, isNote: isNote, place: place) { Task { await perform("end") } }
+    private func endQuestion(_ place: DialogPlace, isNote: Bool, says endLabel: String) -> MailCampaignEndQuestion {
+        var spent = false
+        if case let .loaded(metrics) = viewModel.state { spent = metrics.budget?.refundableCents == 0 }
+        return MailCampaignEndQuestion(isAsked: $confirmsEnd, isNote: isNote, isSpent: spent, endLabel: endLabel, place: place) {
+            Task { await perform("end") }
+        }
     }
 
     /// Pause, resume or end, then the list beside it shows the new status.
@@ -179,7 +183,7 @@ struct MailCampaignDashboardView: View {
                 MailResultsComparePicker(title: page.head.title, choices: compare.choices, most: compare.most) {
                     await viewModel.compare(with: $0)
                 }
-                .presentationSizingPageOnIPad()
+                .presentationDetentsFittingContentOnIPad([.large])
             }
         }
     }
@@ -291,6 +295,7 @@ struct MailCampaignDashboardView: View {
     private func actions(_ campaign: MailCampaignMetricsDTO.Campaign, endLabel: String? = nil) -> some View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(spacing: Spacing.s2)) : AnyLayout(HStackLayout(spacing: Spacing.s2))
+        let says = endLabel ?? (campaign.isNote ? "End note" : "End and refund")
         return layout {
             if campaign.canPause {
                 GhostButton(title: "Pause", isLoading: viewModel.acting == "pause", isEnabled: viewModel.acting == nil) {
@@ -306,7 +311,7 @@ struct MailCampaignDashboardView: View {
             }
             if campaign.canEnd {
                 Button { confirmsEnd = true } label: {
-                    Text(viewModel.acting == "end" ? "Ending\u{2026}" : endLabel ?? (campaign.isNote ? "End note" : "End and refund"))
+                    Text(viewModel.acting == "end" ? "Ending\u{2026}" : says)
                         .scaledFont(15, weight: .semibold)
                         .foregroundStyle(Theme.Color.error)
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -316,7 +321,7 @@ struct MailCampaignDashboardView: View {
                 .buttonStyle(.plain)
                 .disabled(viewModel.acting != nil)
                 .accessibilityIdentifier("mailOffers.dashboard.end")
-                .dialogsOpenHere { $0.modifier(endQuestion(.button("end"), isNote: campaign.isNote)) }
+                .dialogsOpenHere { $0.modifier(endQuestion(.button("end"), isNote: campaign.isNote, says: says)) }
             }
         }
     }
@@ -327,6 +332,10 @@ private struct MailCampaignEndQuestion: ViewModifier {
     @Binding var isAsked: Bool
     /// A free note has no budget: nothing goes back to a card.
     let isNote: Bool
+    /// Every dollar was read: nothing goes back either.
+    let isSpent: Bool
+    /// The words of the button that asked.
+    let endLabel: String
     let place: DialogPlace
     let onEnd: @MainActor () -> Void
 
@@ -336,13 +345,14 @@ private struct MailCampaignEndQuestion: ViewModifier {
             isPresented: place.isPresented(isAsked ? "end" : nil) { isAsked = false },
             titleVisibility: .visible
         ) {
-            Button(isNote ? "End note" : "End and refund", role: .destructive) { onEnd() }
+            Button(endLabel, role: .destructive) { onEnd() }
             Button("Keep it running", role: .cancel) {}
         } message: {
             Text(
                 isNote
                     ? "It leaves everyone\u{2019}s Mail now. This can\u{2019}t be undone."
-                    : "Delivery stops now and can\u{2019}t be started again. Every unspent dollar goes back to your card."
+                    : "Delivery stops now and can\u{2019}t be started again. "
+                    + (isSpent ? "Nothing is left to go back to your card." : "Every unspent dollar goes back to your card.")
             )
         }
     }

@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -457,10 +458,12 @@ fun CampaignDashboardScreen(
                     } else {
                         "Residents keep the coupons they saved, and no more reads are billed. " +
                             (
-                                refundable?.takeIf { it > 0 }?.let {
-                                    "About ${MoneyText.money(it)} of unspent budget goes back to your card in about two days."
+                                when {
+                                    refundable == null -> "Any unspent budget goes back to your card in about two days."
+                                    refundable > 0 ->
+                                        "About ${MoneyText.money(refundable)} of unspent budget goes back to your card in about two days."
+                                    else -> "Nothing is left to go back to your card."
                                 }
-                                    ?: "Any unspent budget goes back to your card in about two days."
                             )
                     },
                 )
@@ -472,7 +475,7 @@ fun CampaignDashboardScreen(
                         viewModel.act("end")
                     },
                     modifier = Modifier.testTag("campaignDashboard.end.confirm"),
-                ) { Text(if (isNote) "End note" else "End and refund", color = PantopusColors.error) }
+                ) { Text(metrics?.page?.head?.endLabel ?: if (isNote) "End note" else "End and refund", color = PantopusColors.error) }
             },
             dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text("Keep running") } },
         )
@@ -569,6 +572,7 @@ private fun CampaignControls(
                     color = PantopusColors.error,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
                 )
             }
         }
