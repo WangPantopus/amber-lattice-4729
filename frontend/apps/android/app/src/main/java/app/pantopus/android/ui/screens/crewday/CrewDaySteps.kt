@@ -28,7 +28,11 @@ sealed interface CrewDayUiState<out T> {
         val message: String,
         val closed: Boolean = false,
     ) : CrewDayUiState<Nothing> {
-        constructor(error: NetworkError) : this(error.crewDayMessage, error is NetworkError.Forbidden || error is NetworkError.NotFound)
+        constructor(error: NetworkError) : this(error.crewDayMessage, error.code in CLOSED)
+
+        private companion object {
+            val CLOSED = setOf(403, 404, 410)
+        }
     }
 
     data class Loaded<T>(
