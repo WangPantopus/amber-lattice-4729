@@ -422,15 +422,16 @@ async function writeAuditLog(homeId, actorUserId, action, targetType, targetId, 
 // ============================================================
 
 /**
- * Verified role → boolean permission templates.
+ * Verified role → boolean permission templates: a summary of the role's rows in HomeRolePermission, for the occupancy.
+ * What a person may do is decided by getUserAccess, never by these.
  * These are applied ONLY when verificationStatus === 'verified'.
  */
 const VERIFIED_TEMPLATES = {
   owner:             { can_manage_home: true,  can_manage_access: true,  can_manage_finance: true,  can_manage_tasks: true,  can_view_sensitive: true  },
-  admin:             { can_manage_home: true,  can_manage_access: true,  can_manage_finance: false, can_manage_tasks: true,  can_view_sensitive: true  },
-  manager:           { can_manage_home: true,  can_manage_access: false, can_manage_finance: false, can_manage_tasks: true,  can_view_sensitive: false },
-  lease_resident:    { can_manage_home: false, can_manage_access: false, can_manage_finance: false, can_manage_tasks: true,  can_view_sensitive: true  },
-  member:            { can_manage_home: false, can_manage_access: false, can_manage_finance: false, can_manage_tasks: true,  can_view_sensitive: true  },
+  admin:             { can_manage_home: true,  can_manage_access: true,  can_manage_finance: true,  can_manage_tasks: true,  can_view_sensitive: true  },
+  manager:           { can_manage_home: false, can_manage_access: false, can_manage_finance: true,  can_manage_tasks: true,  can_view_sensitive: false },
+  lease_resident:    { can_manage_home: false, can_manage_access: false, can_manage_finance: false, can_manage_tasks: true,  can_view_sensitive: false },
+  member:            { can_manage_home: false, can_manage_access: false, can_manage_finance: false, can_manage_tasks: true,  can_view_sensitive: false },
   restricted_member: { can_manage_home: false, can_manage_access: false, can_manage_finance: false, can_manage_tasks: true,  can_view_sensitive: false },
   guest:             { can_manage_home: false, can_manage_access: false, can_manage_finance: false, can_manage_tasks: false, can_view_sensitive: false },
   service_provider:  { can_manage_home: false, can_manage_access: false, can_manage_finance: false, can_manage_tasks: false, can_view_sensitive: false },
