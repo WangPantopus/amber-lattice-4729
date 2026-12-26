@@ -269,6 +269,8 @@ data class ItemGoalDto(
     @Json(name = "private_line") val privateLine: String? = null,
     val household: HouseholdDto? = null,
     val offers: List<GoalOfferDto> = emptyList(),
+    /** What Pantopus may reserve and hold by itself; null where that isn't there for them. */
+    val permission: HoldPermissionDto? = null,
     // A seller's.
     @Json(name = "listing_id") val listingId: String? = null,
     val ref: ThingRefDto? = null,

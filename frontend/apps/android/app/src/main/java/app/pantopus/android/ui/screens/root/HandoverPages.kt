@@ -31,12 +31,14 @@ object HandoverPages {
 internal fun rememberHandoverRoutes(
     nav: NavHostController,
     listingId: String,
+    offerId: String,
 ): HandoverRoutes =
-    remember(nav, listingId) {
+    remember(nav, listingId, offerId) {
         HandoverRoutes(
             onBack = { nav.popBackStack() },
             onListing = { nav.toListing(listingId) },
             onMessage = { userId, name, title -> nav.openOnce(listingChatRoute(userId, name, listingId, title.ifBlank { "Listing" })) },
+            onReceipt = { nav.openOnce(HoldPages.receipt(offerId)) },
         )
     }
 
@@ -46,5 +48,8 @@ internal fun NavGraphBuilder.handoverPage(nav: NavHostController) {
     composable(
         HandoverPages.HANDOVER,
         listOf(HandoverViewModel.LISTING_KEY, HandoverViewModel.OFFER_KEY).map { navArgument(it) { type = NavType.StringType } },
-    ) { entry -> HandoverScreen(rememberHandoverRoutes(nav, entry.arguments?.getString(HandoverViewModel.LISTING_KEY).orEmpty())) }
+    ) { entry ->
+        val said = { key: String -> entry.arguments?.getString(key).orEmpty() }
+        HandoverScreen(rememberHandoverRoutes(nav, said(HandoverViewModel.LISTING_KEY), said(HandoverViewModel.OFFER_KEY)))
+    }
 }

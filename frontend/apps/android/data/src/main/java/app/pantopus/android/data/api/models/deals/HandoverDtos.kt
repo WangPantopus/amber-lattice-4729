@@ -128,6 +128,8 @@ data class KeptReservationDto(
     /** Read before the hold, where no hour was agreed. */
     @Json(name = "before_hold") val beforeHold: String? = null,
     @Json(name = "others_see") val othersSee: TitledLineDto? = null,
+    /** The buyer's alone, where Pantopus held their card by itself: the way to what they allowed and what happened. */
+    val receipt: KeptLabelDto? = null,
     /** With a card held, and for two days after it ended. */
     val now: HandoverNowDto? = null,
 ) {

@@ -21,6 +21,7 @@ import app.pantopus.android.data.api.models.deals.KeptReservationDto
 import app.pantopus.android.data.deals.HandoverStep
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
+import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.screens.deals.ChoiceKind
 import app.pantopus.android.ui.screens.deals.DealAction
 import app.pantopus.android.ui.screens.deals.DealCard
@@ -49,6 +50,7 @@ internal class BuyerRoutes(
     val onLookAgain: () -> Unit,
     val onCode: () -> Unit,
     val onMessage: (() -> Unit)?,
+    val onReceipt: () -> Unit,
 )
 
 /** No card is held: not yet, or not any more, because the bank ended the hold or it couldn't be charged. Then it can be held again. */
@@ -93,6 +95,8 @@ internal fun BuyerPart(
         }
         AtTheDoor(ui, now, free, viewModel, routes.onCode)
     }
+    // Also once it was canceled or paid: it says what they had allowed.
+    kept.receipt?.let { CareTextAction(it.label, routes.onReceipt, Modifier.fillMaxWidth().testTag("handover.receipt")) }
 }
 
 /**

@@ -13,6 +13,7 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.deals.DealsRepository
+import app.pantopus.android.data.deals.HoldsRepository
 import app.pantopus.android.data.deals.ItemsRepository
 import app.pantopus.android.data.deals.isUnheard
 import app.pantopus.android.data.network.NetworkMonitor
@@ -41,6 +42,8 @@ data class ItemGoalUi(
     val said: String? = null,
     /** What became of the choice whose search it is: said under it, where it was pressed. */
     val homeSaid: String? = null,
+    /** What became of taking the permission back, under it. */
+    val permissionSaid: String? = null,
     /** What was asked from this page, as the thing and the key: its button is gone, and the answer comes with a notice. */
     val asked: Set<String> = emptySet(),
 ) {
@@ -57,6 +60,7 @@ class ItemGoalViewModel
     constructor(
         private val items: ItemsRepository,
         private val deals: DealsRepository,
+        private val holds: HoldsRepository,
         private val switches: DealSwitches,
         saved: SavedStateHandle,
         network: NetworkMonitor,
@@ -133,6 +137,26 @@ class ItemGoalViewModel
             }
         }
 
+        /** What they allowed for this search is over at once; an answer that got lost is looked up. */
+        fun takeBack() {
+            if (_ui.value.working != null) return
+            reading?.cancel()
+            _ui.update { it.copy(working = PERMISSION, permissionSaid = null, said = null, homeSaid = null, loading = false) }
+            viewModelScope.launch {
+                withContext(NonCancellable) {
+                    val answer = holds.takeBack(dealId)
+                    // How it stands now, also when the page can't be read again.
+                    if (answer is NetworkResult.Success) _ui.update { it.copy(goal = it.goal?.copy(permission = answer.data)) }
+                    val before = _ui.value.goal
+                    read()
+                    val now = _ui.value.goal
+                    val error = (answer as? NetworkResult.Failure)?.error
+                    val happened = error == null || (error.isUnheard && now !== before && now?.permission?.stands != true)
+                    _ui.update { it.copy(working = null, permissionSaid = error?.takeUnless { happened }?.let(::wordsFor)) }
+                }
+            }
+        }
+
         /** One thing the listing doesn't say, asked of its seller for them. */
         fun ask(
             match: ItemMatchDto,
@@ -161,5 +185,6 @@ class ItemGoalViewModel
             const val DEAL_KEY = "dealId"
             const val ASK = "ask"
             private const val HOME = "home"
+            private const val PERMISSION = "permission"
         }
     }

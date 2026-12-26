@@ -45,7 +45,8 @@ data class FindItemDraft(
     /** "Worth to you": only what comes first among what fits. Nobody else reads it, and no offer is made from it. */
     val worthDelivery: String = "",
     val worthToday: String = "",
-    val negotiates: Boolean = false,
+    /** How much Pantopus does: [DealLevelDto.ASSIST], [DealLevelDto.NEGOTIATE] or [DealLevelDto.HANDLE]. */
+    val level: String = DealLevelDto.ASSIST,
     val aim: FirstOffer = FirstOffer(),
     val last: String = "",
     /** This much more to have it today. */
@@ -53,6 +54,16 @@ data class FindItemDraft(
     val canLoad: Boolean = false,
     val perDay: Int = PER_DAY,
 ) {
+    /** It writes to sellers, also where it may reserve one by itself. */
+    val negotiates: Boolean get() = level != DealLevelDto.ASSIST
+    val handles: Boolean get() = level == DealLevelDto.HANDLE
+
+    /** Another level. For "Handle everything" the first offer is their own, never one that was filled in. */
+    fun at(level: String): FindItemDraft {
+        val forgets = level == DealLevelDto.HANDLE && !aim.own
+        return copy(level = level, aim = if (forgets) FirstOffer() else aim)
+    }
+
     val radiusProblem: String? get() = "From 1 to 50 miles.".takeIf { radius.toIntOrNull() !in 1..MOST_MILES }
     val limitProblem: String? get() = amountProblem(limit)
     val aimProblem: String? get() = amountProblem(aim.typed).takeIf { negotiates }
@@ -114,7 +125,7 @@ data class FindItemDraft(
         val none = JSONObject.NULL
         val json =
             JSONObject()
-                .put("level", if (negotiates) DealLevelDto.NEGOTIATE else DealLevelDto.ASSIST)
+                .put("level", level)
                 .put("saved_search_id", searchId ?: none)
                 .apply { watchId?.let { put("watch_id", it) } }
                 .put("query", query.trim().ifEmpty { null } ?: none)
@@ -162,7 +173,7 @@ data class FindItemDraft(
             .put("ask", ask ?: JSONObject.NULL)
             .put("worthDelivery", worthDelivery)
             .put("worthToday", worthToday)
-            .put("negotiates", negotiates)
+            .put("level", level)
             .put("aim", aim.toJson())
             .put("last", last)
             .put("sameDay", sameDay)
@@ -226,7 +237,7 @@ data class FindItemDraft(
             ask = terms.ask.takeIf { saved && it != (terms.level == DealLevelDto.NEGOTIATE) },
             worthDelivery = terms.worthDeliveryCents.asTyped(),
             worthToday = terms.worthTodayCents.asTyped(),
-            negotiates = terms.level == DealLevelDto.NEGOTIATE,
+            level = if (terms.level == DealLevelDto.NEGOTIATE) DealLevelDto.NEGOTIATE else DealLevelDto.ASSIST,
             aim = FirstOffer.saved(terms.targetCents),
             last = terms.lastCents.asTyped(),
             sameDay = terms.sameDayCents.asTyped(),
@@ -260,7 +271,7 @@ data class FindItemDraft(
                         ask = if (kept.isNull("ask")) null else kept.getBoolean("ask"),
                         worthDelivery = kept.optString("worthDelivery"),
                         worthToday = kept.optString("worthToday"),
-                        negotiates = kept.getBoolean("negotiates"),
+                        level = kept.getString("level"),
                         aim = FirstOffer.fromJson(kept.getJSONObject("aim")),
                         last = kept.getString("last"),
                         sameDay = kept.getString("sameDay"),

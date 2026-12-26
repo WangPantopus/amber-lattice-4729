@@ -6,6 +6,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.common.RawJson
+import app.pantopus.android.data.api.models.deals.DealLevelDto
+import app.pantopus.android.data.api.models.deals.DealLevelThenDto
 import app.pantopus.android.data.api.models.deals.FactListDto
 import app.pantopus.android.data.api.models.deals.FactRowDto
 import app.pantopus.android.data.api.models.deals.HomeSearchThereDto
@@ -62,6 +64,8 @@ data class FindItemUi(
     val existing: String? = null,
     /** On, as the server said: its own page. */
     val openDeal: String? = null,
+    /** With "Handle everything" the page where that is allowed comes over it. */
+    val openHold: Boolean = false,
     /** Kept as an alert, and nothing else: the page says this. */
     val savedOnly: String? = null,
     /** The category and the kind that [list] was read for. */
@@ -98,6 +102,9 @@ data class FindItemUi(
 
     /** The switch as they moved it, or as the level sets it. */
     val asks: Boolean get() = draft.ask ?: understood?.terms?.ask ?: false
+
+    /** What comes after this sheet, for the level that is chosen; null: nothing does. */
+    val then: DealLevelThenDto? get() = understood?.levels?.firstOrNull { it.id == draft.level }?.then
 
     /** Without a home there is nowhere to count the distance from. */
     val noHome: Boolean get() = read?.problems.orEmpty().any { it.field == RADIUS }
@@ -247,10 +254,10 @@ class FindItemViewModel
         private data class Asked(
             val terms: RawJson,
             val shareHome: Boolean?,
-            val level: Boolean,
+            val level: String,
         )
 
-        private fun FindItemDraft.asked(facts: List<FactRowDto>) = Asked(terms(facts), shareHome, negotiates)
+        private fun FindItemDraft.asked(facts: List<FactRowDto>) = Asked(terms(facts), shareHome, level)
 
         // ---- somebody at home is looking already ----
 
@@ -293,7 +300,8 @@ class FindItemViewModel
         private fun fillFirst(now: ReadingOf<ItemPreviewResponse>) {
             val draft = _ui.value.draft
             val suggested = now.read?.suggested?.get("target_cents")
-            val filled = if (now.settled && draft.negotiates) draft.copy(aim = draft.aim.following(suggested)) else draft
+            val fills = now.settled && draft.level == DealLevelDto.NEGOTIATE
+            val filled = if (fills) draft.copy(aim = draft.aim.following(suggested)) else draft
             if (filled != draft) change(filled)
         }
 
@@ -365,7 +373,8 @@ class FindItemViewModel
                     saved.remove<String>(DRAFT)
                     val rule = answer.data.rule
                     if (now.draft.shareHome == true && rule.homeShared == false) GoalSaid.handOver(rule.id, ONLY_YOURS)
-                    _ui.update { it.copy(working = false, openDeal = rule.id) }
+                    val asksNext = now.then?.kind == DealLevelThenDto.HOLD_PERMISSION
+                    _ui.update { it.copy(working = false, openDeal = rule.id, openHold = asksNext) }
                 }
                 is NetworkResult.Failure -> {
                     val words = answer.error.standing ?: DealWords.UNHEARD

@@ -1,0 +1,50 @@
+@file:Suppress("PackageNaming")
+
+package app.pantopus.android.ui.screens.root
+
+import android.net.Uri
+import androidx.compose.runtime.remember
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
+import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.ui.screens.deals.hold.HoldPermissionRoutes
+import app.pantopus.android.ui.screens.deals.hold.HoldPermissionScreen
+import app.pantopus.android.ui.screens.deals.hold.HoldPermissionViewModel
+import app.pantopus.android.ui.screens.deals.hold.HoldReceiptScreen
+import app.pantopus.android.ui.screens.deals.hold.HoldReceiptViewModel
+
+/** One automatic hold for a search, and the receipt of what came of it. */
+object HoldPages {
+    private const val DEAL = HoldPermissionViewModel.DEAL_KEY
+    private const val OFFER = HoldReceiptViewModel.OFFER_KEY
+
+    const val PERMISSION = "deals/{$DEAL}/hold-permission"
+    const val RECEIPT = "hold-receipts/{$OFFER}"
+
+    fun permission(dealId: String) = "deals/${Uri.encode(dealId)}/hold-permission"
+
+    fun receipt(offerId: String) = "hold-receipts/${Uri.encode(offerId)}"
+}
+
+/** Without a switch of their own: what isn't there for somebody, the server doesn't answer, and nothing leads here. */
+internal fun NavGraphBuilder.holdPages(nav: NavHostController) {
+    if (!LaunchFeatures.marketplace) return
+    composable(HoldPages.PERMISSION, listOf(navArgument(HoldPermissionViewModel.DEAL_KEY) { type = NavType.StringType })) {
+        val routes =
+            remember(nav) {
+                HoldPermissionRoutes(
+                    onBack = { nav.popBackStack(HoldPages.PERMISSION, inclusive = true) },
+                    onEdit = { id -> nav.openOnce(ItemPages.findItem(id)) },
+                    onAddCard = { nav.openOnce(settingsPaymentsRoute()) },
+                )
+            }
+        WhileDealing(Need.ItemDeals, onOff = { nav.popBackStack(HoldPages.PERMISSION, inclusive = true) }) { HoldPermissionScreen(routes) }
+    }
+    // What was reserved goes on to its end, and its receipt with it.
+    composable(HoldPages.RECEIPT, listOf(navArgument(HoldReceiptViewModel.OFFER_KEY) { type = NavType.StringType })) {
+        HoldReceiptScreen(onBack = { nav.popBackStack(HoldPages.RECEIPT, inclusive = true) })
+    }
+}

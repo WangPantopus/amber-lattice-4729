@@ -182,6 +182,8 @@ data class DealLevelDto(
     val why: String? = null,
     /** A second line under the chosen one: "I also negotiate, starting at $45 an hour." */
     val also: String? = null,
+    /** What is allowed on a page of its own after the sheet, for a level that the sheet alone doesn't give. */
+    val then: DealLevelThenDto? = null,
 ) {
     override fun toString(): String = "DealLevel($id)"
 
@@ -189,6 +191,18 @@ data class DealLevelDto(
         const val ASSIST = "assist"
         const val NEGOTIATE = "negotiate"
         const val HANDLE = "handle"
+    }
+}
+
+/** [kind] is the page that comes next; [line] says so before. */
+@JsonClass(generateAdapter = true)
+data class DealLevelThenDto(
+    val kind: String = "",
+    val line: String = "",
+) {
+    companion object {
+        /** The two yeses of a buyer: one match, and one hold on one card. */
+        const val HOLD_PERMISSION = "hold_permission"
     }
 }
 
