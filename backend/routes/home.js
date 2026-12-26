@@ -54,6 +54,7 @@ const appealPacket = require('../services/appealPacket');
 const floorPlans = require('../services/propertyRecords/floorPlans');
 const addressReviewService = require('../services/addressValidation/addressReviewService');
 const { encodeGeohash } = require('../utils/geohash');
+const { onlyHousehold } = require('../utils/homeMailAccess');
 const { HOME_ISSUE_LIST, HOME_BILL_LIST, HOME_PACKAGE_LIST } = require('../utils/columns');
 const { excludeHiddenHomeActivity } = require('../utils/featureFlags');
 const {
@@ -1839,7 +1840,7 @@ router.get('/discover', verifyToken, async (req, res) => {
         )
         .order('created_at', { ascending: false })
         .range(0, candidateLimit - 1),
-      supabaseAdmin.from('HomeOccupancy').select('home_id').eq('user_id', userId).eq('is_active', true),
+      onlyHousehold(supabaseAdmin.from('HomeOccupancy').select('home_id').eq('user_id', userId)),
     ]);
     const livedIds = (livedRes.data || []).map((o) => o.home_id);
     const ownRes = livedIds.length > 0
@@ -1867,12 +1868,11 @@ router.get('/discover', verifyToken, async (req, res) => {
             .select('id, username, name, first_name, last_name, profile_picture_url')
             .in('id', ownerIds)
         : Promise.resolve({ data: [] }),
-      supabaseAdmin
+      onlyHousehold(supabaseAdmin
         .from('HomeOccupancy')
         .select('home_id')
         .eq('user_id', userId)
-        .eq('is_active', true)
-        .in('home_id', homeIds),
+        .in('home_id', homeIds)),
       supabaseAdmin
         .from('HomeResidencyClaim')
         .select('home_id, status')
@@ -2034,12 +2034,11 @@ router.get('/:id/public-profile', verifyToken, async (req, res) => {
         .order('created_at', { ascending: false })
         .limit(1)
         .maybeSingle(),
-      supabaseAdmin
+      onlyHousehold(supabaseAdmin
         .from('HomeOccupancy')
         .select('id')
         .eq('home_id', homeId)
-        .eq('user_id', userId)
-        .eq('is_active', true)
+        .eq('user_id', userId))
         .maybeSingle(),
     ]);
 

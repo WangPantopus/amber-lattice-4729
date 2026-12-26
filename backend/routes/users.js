@@ -5,6 +5,7 @@ const { createServerSupabaseClient } = require('../config/supabaseClient');
 const crypto = require('crypto');
 const supabase = require('../config/supabase');
 const supabaseAdmin = require('../config/supabaseAdmin');
+const { onlyHousehold } = require('../utils/homeMailAccess');
 const { signUp, signIn } = require('../config/auth');
 const rateLimit = require('express-rate-limit');
 const { clientIpKey } = require('../utils/clientIpKey');
@@ -6516,7 +6517,8 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     // stops the deletion here, before the person's other data changes.
     const [createdHomes, occupiedHomes] = await Promise.all([
       supabaseAdmin.from('Home').select('id').eq('created_by_user_id', userId),
-      supabaseAdmin.from('HomeOccupancy').select('home_id').eq('user_id', userId).eq('is_active', true),
+      // A home they only asked to join isn't theirs to retire: its records belong to the people there.
+      onlyHousehold(supabaseAdmin.from('HomeOccupancy').select('home_id').eq('user_id', userId)),
     ]);
     if (createdHomes.error) throw createdHomes.error;
     if (occupiedHomes.error) throw occupiedHomes.error;

@@ -14,6 +14,7 @@
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { isVerified, FAST_CHECK_COLUMNS } = require('./homePermissions');
+const { inHousehold } = require('./homeMailAccess');
 
 /**
  * @param {string} userId - whose residency is being summarised
@@ -76,7 +77,8 @@ async function getPublicResidencySummary(userId, viewerId = null) {
 async function residencyFromRows(occRows, ownersRead, ownerHome) {
   const empty = { hasHome: false, city: null, state: null, verified: false };
   try {
-    const occ = (occRows || []).find((r) => r.home);
+    // A home they only asked to join says nothing about where they live.
+    const occ = (occRows || []).find((r) => r.home && inHousehold(r));
     if (occ && occ.home) {
       const home = occ.home;
       const homeId = home.id;
