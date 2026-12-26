@@ -225,6 +225,9 @@ class ChatConversationViewModel
         private val _isBlocking = MutableStateFlow(false)
         val isBlocking: StateFlow<Boolean> = _isBlocking.asStateFlow()
 
+        private val _isHidingChat = MutableStateFlow(false)
+        val isHidingChat: StateFlow<Boolean> = _isHidingChat.asStateFlow()
+
         private val _isReporting = MutableStateFlow(false)
         val isReporting: StateFlow<Boolean> = _isReporting.asStateFlow()
 
@@ -2462,6 +2465,23 @@ class ChatConversationViewModel
                     }
                 } finally {
                     _isBlocking.value = false
+                }
+            }
+        }
+
+        /** "Hide this chat": out of the list until a new message arrives. The list says so, with Undo. */
+        fun hideChat(
+            onFailed: () -> Unit = {},
+            onHidden: () -> Unit = {},
+        ) {
+            val target = mode as? ChatThreadMode.Person ?: return
+            if (_isHidingChat.value) return
+            viewModelScope.launch {
+                _isHidingChat.value = true
+                try {
+                    if (repo.setConversationHidden(target.otherUserId, hidden = true) is NetworkResult.Success) onHidden() else onFailed()
+                } finally {
+                    _isHidingChat.value = false
                 }
             }
         }
