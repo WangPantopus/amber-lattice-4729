@@ -282,7 +282,7 @@ public enum StartSupportTrainVisibility: String, CaseIterable, Sendable, Identif
     public var subtitle: String {
         switch self {
         case .neighbors: "Anyone within 25 mi can find and sign up."
-        case .connections: "Only people you're connected to can find this."
+        case .connections: "Your connections and people you invite can see it and sign up. It isn't listed, so send them the link."
         case .linkOnly: "Not listed anywhere. Share the link with people you trust."
         }
     }
@@ -304,12 +304,12 @@ public enum StartSupportTrainVisibility: String, CaseIterable, Sendable, Identif
         }
     }
 
-    /// Who the success screen says can find the new train.
+    /// Who the success screen says the new train is open to.
     public var audience: String {
         switch self {
         case .neighbors: "people near you"
         case .connections: "your connections"
-        case .linkOnly: "people you share the link with"
+        case .linkOnly: "anyone you share the link with"
         }
     }
 
