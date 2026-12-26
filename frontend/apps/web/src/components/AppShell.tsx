@@ -348,9 +348,12 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   // Today and Pulse (today's; the new Pulse draws its own top, with the + the founder chose): "+" (Create or ask) beside
   // Messages, next to the search that is already in the bar (navigation simplification, spec 2.1).
   const createInBar = (pathname === '/app/today' || pathname === '/app/hub/today' || pathname === '/app/feed') && !mapScreen;
+  // On a phone the quick-actions button lay on the numbers and buttons of a business's Money and Team pages.
+  const roundPlusHere = routeHasFab(pathname) && !(isMobile && isBusinessContext
+    && (['money', 'invoices', 'payments', 'team'].includes(searchParams.get('tab') || '') || /\/team(?:\/|$)/.test(pathname)));
   // The map workspaces use the space left by the actual tab bar, including its safe area.
   const mobileTabPadding =
-    !(showMobileTabs || showBusinessTabs) || isMapWorkspace ? '' : routeHasFab(pathname) ? ' pb-40' : ' pb-20';
+    !(showMobileTabs || showBusinessTabs) || isMapWorkspace ? '' : roundPlusHere ? ' pb-40' : ' pb-20';
 
   const currentTab = searchParams.get('tab') || 'overview';
 
@@ -888,7 +891,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
       {/* A page anyone can open (a person's profile) has nothing to create for someone signed out. */}
       {/* The new Pulse has its own + (Pulse, reinvented: it opens the Studio); today's Pulse keeps this one. */}
       {/* The simpler Today keeps only the top bar's +: this one lay over the buttons of what needs the person. */}
-      {(publicPage && !user) || mapScreen || (takenCareOf && createInBar && pathname !== '/app/feed') ? null : (
+      {(publicPage && !user) || mapScreen || !roundPlusHere || (takenCareOf && createInBar && pathname !== '/app/feed') ? null : (
         <UnifiedFAB showHireHelp={launchFeatures.openGigs} onHireHelp={() => (gigScopeOn() ? router.push('/app/gigs-v2/new') : appDispatch({ type: 'SET_COMPOSER_OPEN', value: true }))} hideOnPageFABRoutes />
       )}
       {!isMapWorkspace && <FloatingChatWidget />}
