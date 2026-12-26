@@ -80,6 +80,7 @@ import java.util.Locale
  * Wave E: "Mail & Offers", from the business home. The business's mail campaigns, newest first, "Send local mail"
  * (the composer sheet) for someone who may run ads, and Scan coupon. A campaign opens its page of numbers.
  */
+@Suppress("LongParameterList")
 @Composable
 fun MailOffersScreen(
     businessName: String,

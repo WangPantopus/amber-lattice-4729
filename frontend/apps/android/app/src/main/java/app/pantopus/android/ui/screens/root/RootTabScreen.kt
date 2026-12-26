@@ -2878,7 +2878,8 @@ private object ChildRoutes {
 
     /** C2 — the catalog manager, from the side menu's Catalog row (the owner screen draws it in place). */
     const val BUSINESS_CATALOG_ITEM_KEY = "item"
-    const val BUSINESS_CATALOG = "businesses/{$BUSINESS_CATALOG_BUSINESS_ID_KEY}/catalog?$BUSINESS_CATALOG_ITEM_KEY={$BUSINESS_CATALOG_ITEM_KEY}"
+    const val BUSINESS_CATALOG =
+        "businesses/{$BUSINESS_CATALOG_BUSINESS_ID_KEY}/catalog?$BUSINESS_CATALOG_ITEM_KEY={$BUSINESS_CATALOG_ITEM_KEY}"
 
     /** [itemId]: the item to open there (Insights' "Update … stock"). */
     fun businessCatalog(

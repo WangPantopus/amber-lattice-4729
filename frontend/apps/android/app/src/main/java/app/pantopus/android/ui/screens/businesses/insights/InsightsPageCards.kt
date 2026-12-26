@@ -1,4 +1,4 @@
-@file:Suppress("PackageNaming", "MagicNumber", "TooManyFunctions")
+@file:Suppress("PackageNaming", "MagicNumber", "TooManyFunctions", "CyclomaticComplexMethod")
 @file:OptIn(ExperimentalLayoutApi::class)
 
 package app.pantopus.android.ui.screens.businesses.insights
@@ -81,8 +81,7 @@ internal fun InsightsPageCard(
                 "note" -> InsightsNote(block.text.orEmpty())
                 "heading" -> InsightsHeading(block.text.orEmpty())
                 "rule" -> HorizontalDivider(color = insightsPalette.borderSubtle, modifier = Modifier.padding(vertical = Spacing.s1))
-                "button" -> InsightsWay(block, run) { onClick -> InsightsWideButton(block.label.orEmpty(), onClick, "businessInsights.act.${block.action}") }
-                "link" -> InsightsWay(block, run) { onClick -> InsightsLink(block.label.orEmpty(), onClick, "businessInsights.act.${block.action}") }
+                "button", "link" -> InsightsWay(block, run)
                 "views" -> views()
                 "homes" -> homes()
                 else -> Unit
@@ -95,10 +94,15 @@ internal fun InsightsPageCard(
 private fun InsightsWay(
     block: InsightsBlockDto,
     run: InsightsRun,
-    draw: @Composable (() -> Unit) -> Unit,
 ) {
     val action = block.action ?: return
-    run(action, block.itemId)?.let { draw(it) }
+    val onClick = run(action, block.itemId) ?: return
+    val tag = "businessInsights.act.$action"
+    if (block.kind == "button") {
+        InsightsWideButton(block.label.orEmpty(), onClick, tag)
+    } else {
+        InsightsLink(block.label.orEmpty(), onClick, tag)
+    }
 }
 
 /** The page's headline numbers, two to a row; one that opens something is a button. */
@@ -141,7 +145,13 @@ private fun InsightsTile(
                 .testTag("businessInsights.kpi.${tile.key}"),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text(text = tile.label, color = palette.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clearAndSetSemantics { })
+        Text(
+            text = tile.label,
+            color = palette.textSecondary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.clearAndSetSemantics { },
+        )
         Text(
             text = tile.value,
             color = palette.text,
@@ -244,7 +254,13 @@ private fun InsightsTable(block: InsightsBlockDto) {
         block.rows.forEach { row ->
             val spoken = (listOf(row.label) + block.columns.zip(row.values).map { (c, v) -> "$c: ${v.text}" }).joinToString(", ")
             Row(modifier = Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken }) {
-                Text(text = row.label, color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                Text(
+                    text = row.label,
+                    color = palette.text,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f),
+                )
                 row.values.forEachIndexed { i, cell ->
                     Text(
                         text = if (cell.private) cell.text.replace(' ', '\n') else cell.text,
@@ -266,7 +282,8 @@ private fun columnWidth(
     column: String,
     cells: List<InsightsCellDto>,
 ): Int {
-    val longest = maxOf(column.length, cells.filterNot { it.private }.maxOfOrNull { it.text.length } ?: 0, if (cells.any { it.private }) PRIVATE_LETTERS else 0)
+    val numbers = cells.filterNot { it.private }.maxOfOrNull { it.text.length } ?: 0
+    val longest = maxOf(column.length, numbers, if (cells.any { it.private }) PRIVATE_LETTERS else 0)
     return longest * LETTER_WIDTH + COLUMN_GAP
 }
 
@@ -291,7 +308,11 @@ private fun InsightsChips(block: InsightsBlockDto) {
                 color = insightsPalette.text,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clip(RoundedCornerShape(Radii.pill)).background(insightsPalette.sunken).padding(horizontal = 10.dp, vertical = 5.dp),
+                modifier =
+                    Modifier
+                        .clip(RoundedCornerShape(Radii.pill))
+                        .background(insightsPalette.sunken)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
             )
         }
     }
@@ -368,7 +389,14 @@ private fun InsightsGrid(block: InsightsBlockDto) {
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.clearAndSetSemantics { contentDescription = row.spoken ?: row.label },
             ) {
-                Text(text = row.label, color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.width(DAY_WIDTH.dp))
+                Text(
+                    text = row.label,
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    modifier = Modifier.width(DAY_WIDTH.dp),
+                )
                 row.levels.forEach { level -> BusyCell(level, Modifier.weight(1f).height(24.dp)) }
             }
         }

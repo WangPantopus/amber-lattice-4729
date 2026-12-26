@@ -120,6 +120,7 @@ class InsightsReport(
     }
 
     companion object {
+        private val ROUND_STEPS = listOf(1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0)
         private val SHORT_DAY = DateTimeFormatter.ofPattern("MMM d", Locale.US)
         private val LONG_DAY = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
         private val counts: NumberFormat = NumberFormat.getIntegerInstance(Locale.US)
@@ -162,8 +163,8 @@ class InsightsReport(
         /** A round number just above the busiest day, for the end of the chart's axis. */
         fun roundTop(peak: Int): Int {
             if (peak <= 0) return 1
-            val step = 10.0.pow(floor(log10(peak.toDouble())))
-            return ceil(listOf(1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0).map { it * step }.first { it >= peak }).toInt()
+            val step = ROUND_STEPS.last().pow(floor(log10(peak.toDouble())))
+            return ceil(ROUND_STEPS.map { it * step }.first { it >= peak }).toInt()
         }
 
         private const val ISO_DAY_LENGTH = 10

@@ -14,36 +14,6 @@
 
 import SwiftUI
 
-/// Which editor is open. An item stays the same one after it is saved and read again.
-enum BusinessCatalogEditorTarget: Identifiable, Hashable {
-    case create
-    /// A new item that starts as this one.
-    case copy(BusinessCatalogItemRow)
-    case edit(BusinessCatalogItemRow)
-
-    var id: String {
-        switch self {
-        case .create: "create"
-        case let .copy(row): "copy-\(row.id)"
-        case let .edit(row): row.id
-        }
-    }
-
-    /// An item of the catalog, not a new one or a copy that isn't added yet.
-    var isSaved: Bool {
-        if case .edit = self { return true }
-        return false
-    }
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.id == rhs.id
-    }
-
-    func hash(into hasher: inout Hasher) {
-        hasher.combine(id)
-    }
-}
-
 /// Owner catalog manager frame.
 @MainActor
 public struct BusinessCatalogView: View {
@@ -57,7 +27,7 @@ public struct BusinessCatalogView: View {
     @State private var pendingDelete: BusinessCatalogItemRow?
     @State private var isImporting = false
     @State var filter = BusinessCatalogFilter()
-    /// The item something else asked for (Insights' "Update … stock"): its editor opens over the list, once.
+    /// The item Insights' "Update … stock" asked for: its editor opens over the list, once.
     @State private var asked: String?
 
     private let onBack: @MainActor () -> Void
@@ -134,9 +104,7 @@ public struct BusinessCatalogView: View {
         .accessibilityIdentifier("businessCatalog")
         .task {
             await viewModel.load()
-            guard let id = asked, rights.edits, let row = viewModel.state.items.first(where: { $0.id == id }) else { return }
-            asked = nil
-            editorTarget = .edit(row)
+            if let row = viewModel.state.items.first(where: { $0.id == asked }), rights.edits { (asked, editorTarget) = (nil, .edit(row)) }
         }
         .onChange(of: changes) { _, _ in Task { await viewModel.refresh() } }
         .onChange(of: filter.show) { _, show in if show == .archived { Task { await viewModel.loadArchived() } } }

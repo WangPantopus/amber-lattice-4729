@@ -155,8 +155,10 @@ fun BusinessOwnerScreen(
     onOpenCustomers: (() -> Unit)? = null,
     /** Wave F — Insights' "Monthly Statement" link to the Money hub's statement. */
     onOpenStatement: () -> Unit = {},
-    /** Wave E: "Mail & Offers" (the business's name goes along for the composer's ticket preview). */
-    /** `starts`: a new mailer of that kind opens there (`coupon`, `customer_note`). */
+    /**
+     * Wave E: "Mail & Offers" (the business's name goes along for the composer's ticket preview).
+     * `starts`: a new mailer of that kind opens there (`coupon`, `customer_note`).
+     */
     onOpenMailOffers: (businessName: String, starts: String?) -> Unit = { _, _ -> },
     /** A catalog item's editor (Insights' "Update … stock"). */
     onOpenCatalogItem: (itemId: String?) -> Unit = {},
@@ -368,7 +370,9 @@ fun BusinessOwnerScreen(
                                                         title = "Mail & Offers",
                                                         subtitle = "Send coupons and postcards to verified homes nearby",
                                                         testTagValue = "businessOwner.mailOffersRow",
-                                                        onOpen = { onOpenMailOffers(current.content.publicProfile.header.displayName, null) },
+                                                        onOpen = {
+                                                            onOpenMailOffers(current.content.publicProfile.header.displayName, null)
+                                                        },
                                                     )
                                                 }
                                             },

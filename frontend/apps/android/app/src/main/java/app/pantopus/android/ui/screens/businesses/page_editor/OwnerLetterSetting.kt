@@ -144,7 +144,12 @@ internal fun OwnerLetterSetting(viewModel: OwnerLetterViewModel = hiltViewModel(
                         Text(text = option.line, color = PantopusColors.appTextSecondary, fontSize = 13.sp)
                     }
                     if (option == chosen) {
-                        PantopusIconImage(icon = PantopusIcon.Check, contentDescription = null, size = 18.dp, tint = PantopusColors.business)
+                        PantopusIconImage(
+                            icon = PantopusIcon.Check,
+                            contentDescription = null,
+                            size = 18.dp,
+                            tint = PantopusColors.business,
+                        )
                     }
                 }
             }

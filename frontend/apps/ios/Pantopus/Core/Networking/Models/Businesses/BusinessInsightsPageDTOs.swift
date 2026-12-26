@@ -192,6 +192,10 @@ public struct BusinessInsightsPageDTO: Decodable, Sendable, Hashable {
         public init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             let kind = try container.decode(String.self, forKey: .kind)
+            if let words = try? container.decode(String.self, forKey: .text), let block = Self.words(kind, words) {
+                self = block
+                return
+            }
             switch kind {
             case "rows": self = try .rows(container.decode([Row].self, forKey: .rows))
             case "table": self = try .table(Table(from: decoder))
@@ -199,16 +203,27 @@ public struct BusinessInsightsPageDTO: Decodable, Sendable, Hashable {
             case "bars": self = try .bars(Bars(from: decoder))
             case "grid": self = try .grid(Grid(from: decoder))
             case "quote": self = try .quote(Quote(from: decoder))
-            case "say": self = try .say(container.decode(String.self, forKey: .text))
-            case "note": self = try .note(container.decode(String.self, forKey: .text))
-            case "heading": self = try .heading(container.decode(String.self, forKey: .text))
-            case "rule": self = .rule
             case "button": self = try .button(Way(from: decoder))
             case "link": self = try .link(Way(from: decoder))
-            case "views": self = .views
-            case "homes": self = .homes
-            default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "A block this app doesn't know: \(kind)")
+            default:
+                guard let own = Self.own[kind] else {
+                    throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown block \(kind)")
+                }
+                self = own
             }
         }
+
+        /// A block that is one line of text.
+        private static func words(_ kind: String, _ text: String) -> Self? {
+            switch kind {
+            case "say": .say(text)
+            case "note": .note(text)
+            case "heading": .heading(text)
+            default: nil
+            }
+        }
+
+        /// Blocks with nothing in them: a line across the card, and the app's own pieces.
+        private static let own: [String: Self] = ["rule": .rule, "views": .views, "homes": .homes]
     }
 }

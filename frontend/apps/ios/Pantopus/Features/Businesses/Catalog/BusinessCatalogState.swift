@@ -29,3 +29,33 @@ public enum BusinessCatalogState: Sendable, Equatable {
         return []
     }
 }
+
+/// Which editor is open. An item stays the same one after it is saved and read again.
+enum BusinessCatalogEditorTarget: Identifiable, Hashable {
+    case create
+    /// A new item that starts as this one.
+    case copy(BusinessCatalogItemRow)
+    case edit(BusinessCatalogItemRow)
+
+    var id: String {
+        switch self {
+        case .create: "create"
+        case let .copy(row): "copy-\(row.id)"
+        case let .edit(row): row.id
+        }
+    }
+
+    /// An item of the catalog, not a new one or a copy that isn't added yet.
+    var isSaved: Bool {
+        if case .edit = self { return true }
+        return false
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+    }
+}

@@ -73,14 +73,22 @@ struct BizInsightsPageCard<Views: View, Homes: View>: View {
         case let .bars(bars): BizInsightsBars(bars: bars, title: card.title)
         case let .grid(grid): BizInsightsGrid(grid: grid)
         case let .quote(quote): BizInsightsQuote(quote: quote)
+        case .views: views()
+        case .homes: homes()
+        default: words(block)
+        }
+    }
+
+    @ViewBuilder
+    private func words(_ block: BusinessInsightsPageDTO.Block) -> some View {
+        switch block {
         case let .say(text): BizInsightsWords.strong(text)
         case let .note(text): BizInsightsWords.quiet(text)
         case let .heading(text): BizInsightsWords.heading(text)
         case .rule: Divider().overlay(Theme.Color.appBorderSubtle)
         case let .button(way): BizInsightsWayButton(way: way, action: run(way))
         case let .link(way): BizInsightsWayLink(way: way, action: run(way))
-        case .views: views()
-        case .homes: homes()
+        default: EmptyView()
         }
     }
 }

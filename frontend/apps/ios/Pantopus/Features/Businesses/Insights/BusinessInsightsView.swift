@@ -184,7 +184,11 @@ public struct BusinessInsightsView: View {
                     cardView(card, response)
                         // The gap to the card above; the first of the other column has none.
                         .padding(.top, index == 0 ? Spacing.s0 : Spacing.s3)
-                        .placeColumn(card.isTrailing ? .trailing : .leading, order: index, trimsTop: index == firstTrailing ? Spacing.s3 : Spacing.s0)
+                        .placeColumn(
+                            card.isTrailing ? .trailing : .leading,
+                            order: index,
+                            trimsTop: index == firstTrailing ? Spacing.s3 : Spacing.s0
+                        )
                 }
             }
             if let foot = page.foot { BizInsightsWords.quiet(foot) }
