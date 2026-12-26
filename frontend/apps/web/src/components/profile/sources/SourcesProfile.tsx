@@ -365,7 +365,7 @@ export interface SourcesProfileProps {
   actions?: ReactNode;
   /** Under the header card: what only the owner sees (tips). */
   afterHeader?: ReactNode;
-  /** After the page: the owner's month, account list and Log out. */
+  /** After the page: the owner's month, account list and Sign out. */
   afterPage?: ReactNode;
   /** Signed in and not blocked: pinned posts read themselves. */
   postsReadable: boolean;
