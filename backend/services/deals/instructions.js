@@ -397,7 +397,7 @@ async function confirm(user, card, now = new Date()) {
   if (again.gig && compare.changedSince(deal.terms, again.gig)) throw new DealError(409, 'TERMS_CHANGED', 'The task changed. Read the instructions once more.');
   if (again.listing && (again.terms.ask_cents !== deal.terms.ask_cents || again.terms.item_key !== deal.terms.item_key)) throw new DealError(409, 'TERMS_CHANGED', 'The listing changed. Read the instructions once more.');
   // For this instruction alone: whatever copies its terms to another one, a search that repeats for instance, takes no permission along.
-  const auto = ['helper', 'poster'].includes(deal.terms.role) && deal.terms.auto ? { auto: { ...deal.terms.auto, rule_id: targetId, given_at: now.toISOString() } } : {};
+  const auto = ['helper', 'poster'].includes(deal.terms.role) && deal.terms.auto ? { auto: { ...deal.terms.auto, rule_id: targetId, given_at: now.toISOString(), ...(deal.terms.role === 'poster' ? { before: await require('./reserve').endedOf(deal.terms.gig_id) } : {}) } } : {};
   const fields = {
     summary: deal.summary, config: {
       ...deal.terms, ...auto, ...await foundNow(user, deal.terms, now), ...await beforeOf(user, deal.terms, row), ...(row?.config.auto_passed ? { auto_passed: row.config.auto_passed } : {}), card_id: cardId,
