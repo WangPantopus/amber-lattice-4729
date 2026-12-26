@@ -234,18 +234,31 @@ struct AgainCard: View {
     }
 }
 
-/// "What it touched": said once, by name.
+/// "What it touched": said once, by name. What waits to be read again comes first and stands out.
 struct TouchedList: View {
     let touched: [LearningTouched]
     let onOpen: (String) -> Void
 
+    private var goesOn: [LearningTouched] {
+        touched.filter { !$0.waits }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             DealOverline(text: "What it touched")
-            PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-                ForEach(touched) { one in
-                    if one.id != touched.first?.id { PlaceRowDivider() }
-                    LearningRow(title: one.title, line: one.line, identifier: "touched.row") { if let link = one.link { onOpen(link) } }
+            ForEach(touched.filter(\.waits)) { one in
+                DealCard(title: one.title, line: one.line, tone: .warning, opens: true, identifier: "touched.row") {
+                    if let link = one.link { onOpen(link) }
+                }
+            }
+            if !goesOn.isEmpty {
+                PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+                    ForEach(goesOn) { one in
+                        if one.id != goesOn.first?.id { PlaceRowDivider() }
+                        LearningRow(title: one.title, line: one.line, identifier: "touched.row") {
+                            if let link = one.link { onOpen(link) }
+                        }
+                    }
                 }
             }
         }
@@ -258,6 +271,8 @@ struct TouchedList: View {
 struct LearningRow: View {
     let title: String
     var line: String?
+    /// Found and gone again: each on lines of its own, without blame.
+    var missed: [LearningWeek.Missed] = []
     var isOpen = false
     let identifier: String
     let action: () -> Void
@@ -273,6 +288,17 @@ struct LearningRow: View {
                         Text(line.dotsStay)
                             .scaledFont(14)
                             .foregroundStyle(Theme.Color.appTextSecondary)
+                    }
+                    ForEach(Array(missed.enumerated()), id: \.offset) { _, one in
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("Missed: \(one.title)")
+                                .scaledFont(14, weight: .semibold)
+                                .foregroundStyle(Theme.Color.appText)
+                            Text(one.line.dotsStay)
+                                .scaledFont(14)
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                        }
+                        .padding(.top, Spacing.s1)
                     }
                 }
                 .multilineTextAlignment(.leading)
@@ -343,22 +369,20 @@ struct WeekBehind: View {
     @ViewBuilder private var inside: some View {
         if !week.decide.isEmpty {
             DealOverline(text: "To decide")
-            ForEach(Array(week.decide.enumerated()), id: \.offset) { index, one in
-                if index > 0 { PlaceRowDivider() }
-                LearningRow(title: one.title, line: one.line, identifier: "weekBehind.decide") { onOpen(one.link) }
+            // It has an end, so it stands out from what only ran.
+            ForEach(Array(week.decide.enumerated()), id: \.offset) { _, one in
+                DealCard(title: one.title, line: one.line, tone: .warning, opens: true, identifier: "weekBehind.decide") {
+                    onOpen(one.link)
+                }
+                .padding(.vertical, Spacing.s1)
             }
         }
         if !week.rows.isEmpty {
             DealOverline(text: "What ran")
             ForEach(week.rows) { row in
                 if row.id != week.rows.first?.id { PlaceRowDivider() }
-                LearningRow(title: row.title, line: words(row), identifier: "weekBehind.row") { onOpen(row.link) }
+                LearningRow(title: row.title, line: row.line, missed: row.missed, identifier: "weekBehind.row") { onOpen(row.link) }
             }
         }
-    }
-
-    /// What was missed stands inside its search's row, without blame: it is over.
-    private func words(_ row: LearningWeek.Row) -> String {
-        ([row.line] + row.missed.map { "Missed: \($0.title). \($0.line)" }).joined(separator: "\n")
     }
 }

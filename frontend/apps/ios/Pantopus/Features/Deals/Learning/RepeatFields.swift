@@ -217,8 +217,13 @@ struct RepeatFields: View {
         .accessibilityIdentifier("\(identifier).date")
     }
 
+    /// "Today", "Sat", "Sat, Jan 9"; with its year once that is another one, as its page says it: an end may be half a year away.
     private func said(_ day: Date) -> String {
-        DealTimes.calendar(zone).isDateInToday(day) ? "Today" : DealTimes.day(day, zone: zone)
+        let calendar = DealTimes.calendar(zone)
+        if calendar.isDateInToday(day) { return "Today" }
+        let words = DealTimes.day(day, zone: zone)
+        let isThisYear = calendar.isDate(day, equalTo: Date(), toGranularity: .year)
+        return isThisYear || !words.contains(",") ? words : "\(words), \(calendar.component(.year, from: day))"
     }
 
     /// Until a day is picked: twelve weeks from its first one, as the server counts them.

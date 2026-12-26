@@ -253,7 +253,7 @@ public struct CreateListingRequest: Encodable, Sendable {
         case meetupPreference
         case deliveryAvailable
         case isWanted
-        // `audience` too: the server refuses "private" here, so that nothing private goes up for everybody.
+        /// `audience` too: the server refuses "private" here, so that nothing private goes up for everybody.
         case ingredients, bestByDate, item, handoff, audience
     }
 }

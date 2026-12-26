@@ -231,9 +231,10 @@ private struct HandoverIsOver: View {
         }
         switch offer.status {
         case "accepted":
-            return ("No card is held for this right now.", model.isSeller
+            let line = model.isSeller
                 ? "You haven\u{2019}t been paid in Pantopus. Don\u{2019}t hand it over unless you were paid another way."
-                : "Nothing was charged. Agree with the seller on how you pay before you take it.")
+                : "Nothing was charged. Agree with the seller on how you pay before you take it."
+            return ("No card is held for this right now.", line)
         case "completed":
             let isDone = offer.badge.map { ["paid", "completed"].contains($0.key) } ?? true
             return (isDone ? "This sale is done." : "This sale is over.", nil)

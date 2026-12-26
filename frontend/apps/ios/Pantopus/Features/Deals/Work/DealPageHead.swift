@@ -27,7 +27,17 @@ struct DealPageHead: View {
             }
             if let progress = page.progress, !progress.facts.isEmpty { DealProgressLine(progress: progress) }
             // A schedule says its goal and its sums itself.
-            if page.schedule == nil, let sentence = page.repeats == nil ? page.sentence : page.line {
+            if page.repeats != nil {
+                // How this time stands is what the page is about: "This month: two fit."
+                if let line = page.line {
+                    Text(line.dotsStay)
+                        .scaledFont(17, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("deal.sentence")
+                }
+            } else if page.schedule == nil, let sentence = page.sentence {
                 Text(sentence.dotsStay)
                     .scaledFont(16)
                     .foregroundStyle(Theme.Color.appTextStrong)

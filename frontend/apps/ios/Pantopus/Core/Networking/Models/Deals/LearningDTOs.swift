@@ -70,6 +70,11 @@ public struct LearningTouched: Decodable, Sendable, Hashable, Identifiable {
         dealId
     }
 
+    /// This change paused it, so it waits to be read again. One that was paused before only lost what was forgotten.
+    public var waits: Bool {
+        line.hasPrefix("Paused.")
+    }
+
     private enum CodingKeys: String, CodingKey {
         case title, line, link
         case dealId = "deal_id"

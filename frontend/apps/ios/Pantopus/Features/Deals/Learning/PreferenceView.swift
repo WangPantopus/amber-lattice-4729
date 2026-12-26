@@ -87,9 +87,9 @@ struct PreferenceView: View {
     /// What was forgotten on one side, what that touched and the way on beside it: nothing lies across a fold.
     private var forgotten: some View {
         WideColumns {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            VStack(alignment: .leading, spacing: Spacing.s1) {
                 DealHeading(text: "Forgotten")
-                if let title = model.forgotten { DealCard(title: title, identifier: "preference.what") }
+                if let title = model.forgotten { DealNote(text: title).accessibilityIdentifier("preference.what") }
             }
             .padding(.bottom, Spacing.s3)
             .placeColumn(.leading, order: 0)
