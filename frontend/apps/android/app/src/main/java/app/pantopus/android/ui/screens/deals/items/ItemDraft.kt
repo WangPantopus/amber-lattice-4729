@@ -22,6 +22,8 @@ data class ItemDraft(
     val kind: String? = null,
     /** "yes", "3", or a size's three sides as typed: "84|36|33". */
     val answers: Map<String, String> = emptyMap(),
+    /** Said for a private match, and proposed for the public listing it became: a tap confirms each one again. */
+    val proposed: Map<String, String> = emptyMap(),
     // Nothing is said until the seller says it: both ways start off.
     val pickup: Boolean = false,
     val pickupTimes: List<DealWindowDto> = listOf(AFTER_WORK),
@@ -37,6 +39,9 @@ data class ItemDraft(
         key: String,
         said: String?,
     ): ItemDraft = copy(answers = if (said.isNullOrBlank() || said.all { it == BETWEEN }) answers - key else answers + (key to said))
+
+    /** For everybody now: what was confirmed for people it fits is proposed again, never taken along. */
+    fun asPublic(): ItemDraft = copy(answers = emptyMap(), proposed = proposed + answers)
 
     /** The three sides as typed: wide, deep, tall. */
     fun sides(key: String): List<String> = answers[key]?.split(BETWEEN)?.takeIf { it.size == SIDES } ?: List(SIDES) { "" }
@@ -78,6 +83,9 @@ data class ItemDraft(
         "Up to $1,000.".takeIf { delivery && !free && (dollarsToCents(price.ifBlank { "0" }) ?: -1) !in 0..MOST_CENTS }
 
     val pickupProblem: String? get() = if (pickup) windowsProblem(pickupTimes, "Say when it can be picked up.") else null
+
+    /** Of something that is only ever collected: there is always at least one time. */
+    val comeByProblem: String? get() = windowsProblem(pickupTimes, "Add at least one time people can come by.")
 
     val deliveryProblem: String? get() = if (delivery) windowsProblem(deliveryTimes, "Say when you can bring it.") else null
 
@@ -160,6 +168,7 @@ data class ItemDraft(
         JSONObject()
             .put("kind", kind ?: JSONObject.NULL)
             .put("answers", JSONObject(answers))
+            .put("proposed", JSONObject(proposed))
             .put("pickup", pickup)
             .put("pickupTimes", windowsJson(pickupTimes))
             .put("delivery", delivery)
@@ -184,6 +193,10 @@ data class ItemDraft(
 
         /** What other hours start with. */
         val ANOTHER = DealWindowDto(emptyList(), "10:00", "12:00")
+
+        /** "84 wide, 36 deep, 33 tall", of what is kept as "84|36|33". */
+        fun sidesInWords(typed: String): String =
+            typed.split(BETWEEN).zip(listOf("wide", "deep", "tall")).joinToString { (inches, side) -> "$inches $side" }
 
         /** As the listing has it now. */
         fun of(item: ItemBlockDto): ItemDraft {
@@ -210,14 +223,20 @@ data class ItemDraft(
                 else -> value?.toString()
             }
 
+        private fun pairsOf(said: JSONObject?): Map<String, String> {
+            val pairs = mutableMapOf<String, String>()
+            said?.keys()?.forEach { key -> pairs[key.toString()] = said.getString(key.toString()) }
+            return pairs
+        }
+
         fun fromJson(json: String?): ItemDraft? =
             json?.let {
                 runCatching {
                     val kept = JSONObject(it)
-                    val answers = kept.getJSONObject("answers")
                     ItemDraft(
                         kind = kept.text("kind"),
-                        answers = answers.keys().asSequence().map { "$it" }.associateWith { answers.getString(it) },
+                        answers = pairsOf(kept.getJSONObject("answers")),
+                        proposed = pairsOf(kept.optJSONObject("proposed")),
                         pickup = kept.getBoolean("pickup"),
                         pickupTimes = windowsOf(kept.getJSONArray("pickupTimes")),
                         delivery = kept.getBoolean("delivery"),

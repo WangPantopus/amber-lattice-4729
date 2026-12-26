@@ -20,6 +20,10 @@ import org.json.JSONObject
  */
 data class FindItemDraft(
     val searchId: String? = null,
+    /** A quiet heads-up that Pantopus handles from now on. */
+    val watchId: String? = null,
+    /** Shared with their home, or theirs alone; null until they tapped one: then it stays as it is. */
+    val shareHome: Boolean? = null,
     val query: String = "",
     val category: String? = null,
     /** Null: what the words mean. */
@@ -86,7 +90,7 @@ data class FindItemDraft(
         if (byHand || words == query) copy(query = words) else copy(query = words, category = null, kind = null)
 
     /** Nothing says yet what they look for. */
-    val isEmpty: Boolean get() = query.isBlank() && kind == null && category == null && searchId == null
+    val isEmpty: Boolean get() = query.isBlank() && kind == null && category == null && searchId == null && watchId == null
 
     /** What a must can't be, or null. Of a size one side is enough. */
     fun mustProblem(fact: FactRowDto): String? =
@@ -133,6 +137,7 @@ data class FindItemDraft(
             JSONObject()
                 .put("level", if (negotiates) DealLevelDto.NEGOTIATE else DealLevelDto.ASSIST)
                 .put("saved_search_id", searchId ?: none)
+                .apply { watchId?.let { put("watch_id", it) } }
                 .put("query", query.trim().ifEmpty { null } ?: none)
                 .put("category", category ?: none)
                 .put("kind", kind ?: none)
@@ -147,22 +152,28 @@ data class FindItemDraft(
                 .put("until", until?.takeIf { !repeat.on } ?: none)
                 .put("worth_delivery_cents", if (asksWorthDelivery) amountJson(worthDelivery) else none)
                 .put("worth_today_cents", if (asksWorth) amountJson(worthToday) else none)
-        ask?.let { json.put("ask", it) }
-        if (preferSaid) json.put("prefer", prefer?.takeIf { way == EITHER } ?: none).put("learned", JSONArray(learned))
-        if (negotiates) {
-            json
-                .put("target_cents", amountJson(aim.typed))
-                .put("last_cents", amountJson(last))
-                .put("same_day_cents", amountJson(sameDay))
-                .put("can_load", canLoad)
-                .put("per_day", perDay)
-        }
+        putChosen(json)
         return RawJson(json.toString())
+    }
+
+    /** What is left out where they haven't chosen it, or where nothing is offered for them. */
+    private fun putChosen(json: JSONObject) {
+        ask?.let { json.put("ask", it) }
+        if (preferSaid) json.put("prefer", prefer?.takeIf { way == EITHER } ?: JSONObject.NULL).put("learned", JSONArray(learned))
+        if (!negotiates) return
+        json
+            .put("target_cents", amountJson(aim.typed))
+            .put("last_cents", amountJson(last))
+            .put("same_day_cents", amountJson(sameDay))
+            .put("can_load", canLoad)
+            .put("per_day", perDay)
     }
 
     fun toJson(): String =
         JSONObject()
             .put("searchId", searchId ?: JSONObject.NULL)
+            .put("watchId", watchId ?: JSONObject.NULL)
+            .put("shareHome", shareHome ?: JSONObject.NULL)
             .put("query", query)
             .put("category", category ?: JSONObject.NULL)
             .put("kind", kind ?: JSONObject.NULL)
@@ -210,11 +221,13 @@ data class FindItemDraft(
             query: String?,
             category: String?,
             searchId: String?,
+            watchId: String? = null,
         ): RawJson {
             val json = JSONObject()
             query?.trim()?.ifEmpty { null }?.let { json.put("query", it) }
             category?.let { json.put("category", it) }
             searchId?.let { json.put("saved_search_id", it) }
+            watchId?.let { json.put("watch_id", it) }
             return RawJson(json.toString())
         }
 
@@ -226,9 +239,10 @@ data class FindItemDraft(
             category: String? = null,
         ) = FindItemDraft(
             searchId = terms.savedSearchId,
+            watchId = terms.watchId,
             query = terms.query.orEmpty(),
             // What was only understood from the words isn't theirs: with other words it is another one.
-            category = terms.category.takeIf { saved || category != null || terms.savedSearchId != null },
+            category = terms.category.takeIf { saved || category != null || terms.savedSearchId != null || terms.watchId != null },
             byHand = !saved && category != null,
             kind = terms.kind.takeIf { saved },
             must = ItemDraft(answers = terms.must.associate { it.key to it.typed() }),
@@ -264,6 +278,8 @@ data class FindItemDraft(
                     val said = { key: String -> if (kept.isNull(key)) null else kept.getString(key) }
                     FindItemDraft(
                         searchId = said("searchId"),
+                        watchId = said("watchId"),
+                        shareHome = if (kept.isNull("shareHome")) null else kept.getBoolean("shareHome"),
                         query = kept.getString("query"),
                         category = said("category"),
                         kind = said("kind"),

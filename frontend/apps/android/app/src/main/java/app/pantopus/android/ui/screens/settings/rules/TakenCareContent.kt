@@ -258,6 +258,23 @@ internal fun FindItemEntry(onOpen: () -> Unit) =
         )
     }
 
+/** The way to the one inbox of everything they sell. */
+@Composable
+internal fun SellingEntry(
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+) = CareCard(modifier) {
+    CareRow(
+        PantopusIcon.Tag,
+        CareTone.Muted,
+        "What you sell",
+        "Every offer in one place, also on your private matches.",
+        onOpen,
+        Modifier.testTag("takenCare.selling"),
+        plainIcon = true,
+    )
+}
+
 /** The page's shape on its first opening. */
 @Composable
 fun TakenCarePlaceholder() {
