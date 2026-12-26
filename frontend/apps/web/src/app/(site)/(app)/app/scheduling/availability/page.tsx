@@ -18,7 +18,7 @@ import { toast } from "@/components/ui/toast-store";
 import { confirmStore } from "@/components/ui/confirm-store";
 import { useSchedulingOwner } from "@/components/scheduling/SchedulingOwnerProvider";
 import { decodeError } from "@/components/scheduling/decodeError";
-import { detectTimezone } from "@/components/scheduling/TimezoneSelector";
+import { detectTimezone, zoneLabel } from "@/components/scheduling/TimezoneSelector";
 import ScheduleList, {
   ScheduleListSkeleton,
 } from "@/components/scheduling/availability/ScheduleList";
@@ -185,6 +185,7 @@ export default function AvailabilityListPage() {
   };
 
   const isSingle = useMemo(() => schedules.length === 1, [schedules.length]);
+  const moved = schedules.find((row) => row.zone_moved) ?? null;
 
   return (
     <div className="max-w-2xl">
@@ -209,6 +210,18 @@ export default function AvailabilityListPage() {
         )}
       </header>
 
+      {moved && (
+        <div role="status" data-testid="zone-moved" className="mb-4 rounded-xl border border-app-border bg-app-surface-sunken px-4 py-3 text-sm text-app-text">
+          <p>Your hours are in {zoneLabel(moved.timezone)} time now, where your home is. They were in New York time. Bookings you already have keep their times.</p>
+          <div className="mt-2 flex flex-wrap gap-4">
+            <button type="button" className="font-semibold underline" onClick={() => {
+              setSchedules((rows) => rows.map((row) => (row.id === moved.id ? { ...row, zone_moved: false } : row)));
+              void api.scheduling.markScheduleZoneSeen(moved.id, owner).catch(() => {});
+            }}>OK</button>
+            <button type="button" className="font-semibold underline" onClick={() => openEditor(moved.id)}>Change it</button>
+          </div>
+        </div>
+      )}
       {loading ? (
         <ScheduleListSkeleton />
       ) : error ? (
