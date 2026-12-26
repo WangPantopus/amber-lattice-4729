@@ -65,7 +65,8 @@ async function report(bookingId, who, body = {}) {
 
 /** Closes the case with what was decided. Without one open (a household that called support) the outcome is kept the same way. */
 async function settle(booking, day, operatorId, resolution, note, fields = {}) {
-  const updated = await bookings.transition(booking, [booking.status], { problem_status: 'resolved', problem_resolution: resolution, problem_resolved_at: nowIso(), ...fields });
+  const updated = await bookings.transition(booking, [booking.status], { problem_status: 'resolved', problem_resolution: resolution, problem_resolved_at: nowIso(), ...fields },
+  ['done', 'payment_failed'].includes(booking.status) ? money.unclaimed('charge_claimed_at') : undefined);
   await store.addEvent({ day, booking: updated, actorUserId: operatorId, actorRole: 'operator', kind: 'problem_resolved', data: { resolution, ...(note ? { note } : {}) }, visibleTo: 'both' });
   return updated;
 }
@@ -81,7 +82,8 @@ async function refundPaid(booking, amount, operatorId) {
 
 /** POST /api/admin/crew-days/bookings/:id/problem { action: note|release|refund|resolve, amount_cents?, note } */
 async function operatorAction(bookingId, operatorId, body = {}) {
-  const booking = await bookings.loadBooking(bookingId);
+  // A charge that already went through is seen first, so nothing below asks the card again or "cancels" money taken.
+  const booking = await money.settled(await bookings.loadBooking(bookingId));
   if (!booking || booking.status === 'unverified') throw new CrewDayError(404, 'NOT_FOUND', "We couldn't find that visit.");
   const day = await store.getDay(booking.crew_day_id);
   const note = bookings.text(body.note, 1000);
@@ -116,7 +118,7 @@ async function operatorAction(bookingId, operatorId, body = {}) {
     return settled;
   }
   if (!['done', 'payment_failed'].includes(booking.status)) throw new CrewDayError(409, 'NOTHING_TO_REFUND', 'Nothing has been charged for this visit.');
-  if (booking.charge_claimed_at && Date.parse(booking.charge_claimed_at) > Date.now() - 2 * 60 * 1000) {
+  if (booking.charge_claimed_at && Date.parse(booking.charge_claimed_at) > Date.now() - 15 * 60 * 1000) {
     throw new CrewDayError(409, 'CHANGED', 'A charge may be going through right now. Refresh in a minute and try again.');
   }
   // Before the charge, money off means less is charged; all of it means nothing is.
@@ -127,6 +129,7 @@ async function operatorAction(bookingId, operatorId, body = {}) {
     return cancelled;
   }
   const total = booking.price_cents - amount;
+  if (total < 50) throw invalid('A card can\'t be charged less than $0.50. Take a little less off, or cancel the whole charge.', 'amount_cents');
   const lowered = await settle(booking, day, operatorId, 'partial_refund', note, { price_cents: total, tax_cents: rules.taxInside(total, day.tax_rate_bp), charge_due_at: nowIso(),
     line_items: [...booking.line_items, { kind: 'credit', id: crypto.randomUUID(), label: 'Taken off by Pantopus support', price_cents: -amount }] });
   await money.letGo(lowered);

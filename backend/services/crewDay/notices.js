@@ -314,6 +314,9 @@ async function reviewNeeded(day, { businessName }) {
 async function requestNew(request) {
   await team('A street asked for a Crew Day', request, { type: visit('request_new'), body: `${request.title}, ${monthsText(request.request_months)}. No crew was named.` });
 }
+async function chargeStuck(day, booking, why) {
+  await team('Crew Day charge stuck', day, { type: visit('charge_stuck'), body: `A finished home on ${day.title} couldn't be charged after three tries, and not because of its card (${String(why).slice(0, 160)}). It is tried again every six hours.` });
+}
 async function problemOpened(day, booking) {
   await team('Crew Day problem to answer', day, { type: visit('problem_opened'), body: `${require('./problems').KINDS[booking.problem_kind]} on ${day.title}. Payment is paused for that home. Answer by ${by(booking.problem_due_at, day)}.` });
 }
@@ -321,4 +324,4 @@ async function problemOpened(day, booking) {
 module.exports = { settled, linkForGuest, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn, extraProposed,
   newDates, missed, workDone, charged, chargeFailed, problemUpdate, ended, householdMessage, crewMessage, quoteNeeded, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard,
   extraAnswered, dateAnswered, gateReady, reportWork, problemReported, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite,
-  requestForCrew, requestAnswered, reviewNeeded, requestNew, problemOpened };
+  requestForCrew, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened };

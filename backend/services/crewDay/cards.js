@@ -76,4 +76,19 @@ function consentText(day, totalCents, timezone = day.timezone, visit = day) {
     + 'when I say the work looks good, or 24 hours after the crew reports it done unless I report a problem.';
 }
 
-module.exports = { paysAsGuest, setup, chosen, label, consentText };
+/** What approving extra work does to the card: shown beside the button, and kept as the new consent. */
+function extraConsent(day, booking, extra) {
+  const [now, before] = [rules.formatMoney(extra.total_cents), rules.formatMoney(booking.price_cents)];
+  const near = booking.hold_state === 'placed' || rules.hoursUntil(booking.service_date, booking.window_start, day.timezone) <= rules.HOLD_WITHIN_HOURS;
+  return `We'll hold ${now} on ${label(booking)} instead of ${before}${near ? '' : ', 24 to 48 hours before the visit'}, and charge it after the work, `
+    + 'when you say it looks good or 24 hours after the crew reports it done unless you report a problem.';
+}
+
+/** How paying works, said beside the total before a household reserves. */
+function payText(day, booking) {
+  const total = rules.formatMoney(booking.price_cents);
+  const near = day.confirmed_at && rules.hoursUntil(booking.service_date, booking.window_start, day.timezone) <= rules.HOLD_WITHIN_HOURS;
+  return near ? `We hold ${total} on your card now and charge it after the work.` : `Nothing today. We hold ${total} 24 to 48 hours before the visit and charge it after the work.`;
+}
+
+module.exports = { paysAsGuest, setup, chosen, label, consentText, extraConsent, payText };

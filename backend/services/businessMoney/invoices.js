@@ -51,7 +51,8 @@ async function knownInvoiceRecipients(businessId, senderId, onlyUserId = null) {
   const connected = supabaseAdmin.from('Relationship').select('requester_id, addressee_id').eq('status', 'accepted');
   const sources = await Promise.all([
     recent(supabaseAdmin.from('BusinessInvoice').select('recipient_user_id')
-      .eq('business_user_id', businessId).not('recipient_user_id', 'is', null).or(NOT_AN_UNPAID_COUNTER_ROW).or(NOT_AN_UNPAID_DEPOSIT),
+      .eq('business_user_id', businessId).not('recipient_user_id', 'is', null).or(NOT_AN_UNPAID_COUNTER_ROW).or(NOT_AN_UNPAID_DEPOSIT)
+      .or(NOT_AN_UNCHARGED_VISIT),
     'recipient_user_id', 'created_at'),
     recent(supabaseAdmin.from('Booking').select('invitee_user_id').eq('owner_type', 'business')
       .eq('owner_id', businessId).not('invitee_user_id', 'is', null), 'invitee_user_id', 'created_at'),

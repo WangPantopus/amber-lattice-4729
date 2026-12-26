@@ -495,6 +495,26 @@ class StripeService {
   }
 
   /** A PaymentIntent as Stripe has it now (status, amount, client_secret). */
+  /**
+   * Cancels a customer's uncaptured payments made for one invoice that have no Payment row: Stripe placed the hold and the
+   * server stopped, or failed, before writing it down (a street day's home, services/crewDay). Throws when Stripe can't say.
+   * @returns {Promise<number>} how many were cancelled
+   */
+  async cancelUnrecordedIntents({ customerId, invoiceId, since }) {
+    const created = Math.floor(Date.parse(since) / 1000) - 60;
+    const { data: intents } = await stripe.paymentIntents.list({ customer: customerId, created: { gte: created }, limit: 100 });
+    let cancelled = 0;
+    for (const intent of intents) {
+      if (intent.metadata?.invoice_id !== invoiceId || ['canceled', 'succeeded', 'processing'].includes(intent.status)) continue;
+      const { data: known, error } = await supabaseAdmin.from('Payment').select('id').eq('stripe_payment_intent_id', intent.id).maybeSingle();
+      if (error) throw new Error('Could not look for the payment');
+      if (known) continue;
+      await stripe.paymentIntents.cancel(intent.id);
+      cancelled += 1;
+    }
+    return cancelled;
+  }
+
   async retrievePaymentIntent(paymentIntentId) {
     return stripe.paymentIntents.retrieve(paymentIntentId);
   }
