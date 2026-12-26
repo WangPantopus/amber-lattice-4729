@@ -35,9 +35,10 @@ enum class BusinessSub(
     val rows: List<NavigationDrawerDestination>,
     val permission: String? = null,
 ) {
-    // Orders · Bookings · Quotes · Inbox (R7).
+    // Orders · Bookings · Crew Days · Quotes · Inbox (R7).
     Orders(BusinessTab.Orders, "orders", "Orders", listOf(NavigationDrawerDestination.BusinessOrders)),
     Bookings(BusinessTab.Orders, "bookings", "Bookings", listOf(NavigationDrawerDestination.BusinessBookings)),
+    CrewDays(BusinessTab.Orders, "crew-days", "Crew Days", listOf(NavigationDrawerDestination.BusinessCrewDays)),
     Quotes(BusinessTab.Orders, "quotes", "Quotes", listOf(NavigationDrawerDestination.BusinessQuotes)),
     Inbox(BusinessTab.Orders, "inbox", "Inbox", listOf(NavigationDrawerDestination.BusinessInbox)),
 

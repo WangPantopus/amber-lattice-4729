@@ -1,0 +1,164 @@
+package app.pantopus.android.ui.screens.crewday
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.net.NetworkError
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.crewday.crewDayMessage
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/** What a Crew Day page shows: a skeleton, why it can't be read, or what the server says now. */
+sealed interface CrewDayUiState<out T> {
+    data object Loading : CrewDayUiState<Nothing>
+
+    data class Error(
+        val message: String,
+    ) : CrewDayUiState<Nothing>
+
+    data class Loaded<T>(
+        val data: T,
+    ) : CrewDayUiState<T>
+}
+
+val <T> CrewDayUiState<T>.loaded: T? get() = (this as? CrewDayUiState.Loaded)?.data
+
+/** What a finished step tells its screen: [key] closes the sheet it came from, [notice] is said at the bottom. */
+data class CrewDayDone(
+    val key: String,
+    val notice: String? = null,
+)
+
+/**
+ * A page that is read, then changed one step at a time (a visit, a day, one home). Each step shows what the server
+ * answered; a refusal is said where the person is looking, and the page is read again, since it may be what changed.
+ */
+abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
+    private val _state = MutableStateFlow<CrewDayUiState<T>>(CrewDayUiState.Loading)
+    val state: StateFlow<CrewDayUiState<T>> = _state.asStateFlow()
+
+    private val _busy = MutableStateFlow<String?>(null)
+
+    /** The step under way, by its key: one at a time. */
+    val busy: StateFlow<String?> = _busy.asStateFlow()
+
+    private val _problem = MutableStateFlow<String?>(null)
+
+    /** Why the last step was refused, until the next one or [clearProblem]. */
+    val problem: StateFlow<String?> = _problem.asStateFlow()
+
+    private val _done = MutableSharedFlow<CrewDayDone>(extraBufferCapacity = 4)
+    val done: SharedFlow<CrewDayDone> = _done.asSharedFlow()
+
+    protected abstract suspend fun read(): NetworkResult<T>
+
+    /** Whether a quiet read may replace the page now (not while something is typed that it would change). */
+    protected open val mayRefresh: Boolean get() = _busy.value == null
+
+    fun load() {
+        if (_state.value !is CrewDayUiState.Loaded) _state.value = CrewDayUiState.Loading
+        viewModelScope.launch { refresh(quiet = false) }
+    }
+
+    /** Reads again; [quiet]: a failure leaves the page as it is. */
+    suspend fun refresh(quiet: Boolean = true) {
+        if (quiet && !mayRefresh) return
+        when (val result = read()) {
+            is NetworkResult.Success -> if (!quiet || mayRefresh) show(result.data)
+            is NetworkResult.Failure ->
+                if (_state.value !is CrewDayUiState.Loaded) _state.value = CrewDayUiState.Error(result.error.crewDayMessage)
+        }
+    }
+
+    protected fun show(data: T) {
+        _state.value = CrewDayUiState.Loaded(data)
+    }
+
+    protected fun say(message: String?) {
+        _problem.value = message
+    }
+
+    protected fun finish(
+        key: String,
+        notice: String? = null,
+    ) {
+        _done.tryEmit(CrewDayDone(key, notice))
+    }
+
+    protected fun working(key: String?) {
+        _busy.value = key
+    }
+
+    fun clearProblem() = say(null)
+
+    /** Runs one step and shows its answer; [notice] is said once it is done. */
+    protected fun step(
+        key: String,
+        notice: String? = null,
+        call: suspend () -> NetworkResult<T>,
+    ) = stepSaying(key, { notice }, call)
+
+    protected fun stepSaying(
+        key: String,
+        notice: (T) -> String?,
+        call: suspend () -> NetworkResult<T>,
+    ) {
+        if (_busy.value != null) return
+        _busy.value = key
+        _problem.value = null
+        viewModelScope.launch {
+            when (val result = call()) {
+                is NetworkResult.Success -> {
+                    show(result.data)
+                    _busy.value = null
+                    finish(key, notice(result.data))
+                }
+                is NetworkResult.Failure -> {
+                    _busy.value = null
+                    refused(result.error)
+                }
+            }
+        }
+    }
+
+    /** Says why, and reads the page again when the server answered: a refusal often means the page is an old one. */
+    protected suspend fun refused(error: NetworkError) {
+        _problem.value = error.crewDayMessage
+        if (error.code in REFUSALS) refresh()
+    }
+
+    private companion object {
+        val REFUSALS = 400..499
+    }
+}
+
+/** Reads a page when it comes on screen and every [everyMs] while it stays there. */
+@Composable
+fun CrewDayRefreshing(
+    everyMs: Long = REFRESH_MS,
+    refresh: suspend () -> Unit,
+) {
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                refresh()
+                delay(everyMs)
+            }
+        }
+    }
+}
+
+/** Sooner than a list would be: something may be about to happen on the page. */
+const val REFRESH_MS = 20_000L

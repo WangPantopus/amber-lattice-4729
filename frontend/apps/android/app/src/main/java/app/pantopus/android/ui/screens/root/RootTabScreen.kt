@@ -241,6 +241,12 @@ import app.pantopus.android.ui.screens.contentdetail.InvoiceDetailViewModel
 import app.pantopus.android.ui.screens.contentdetail.ListingDetailScreen
 import app.pantopus.android.ui.screens.creator_audience.YourAudienceScreen
 import app.pantopus.android.ui.screens.creator_inbox.CreatorInboxScreen
+import app.pantopus.android.ui.screens.crewday.CrewDayExternalRoutes
+import app.pantopus.android.ui.screens.crewday.CrewDayRoutes
+import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTab
+import app.pantopus.android.ui.screens.crewday.crewDayRoutes
+import app.pantopus.android.ui.screens.crewday.crewDaysTabActions
+import app.pantopus.android.ui.screens.crewday.mine.TodayCrewDaysActions
 import app.pantopus.android.ui.screens.discoverbusinesses.DiscoverBusinessesScreen
 import app.pantopus.android.ui.screens.discoverbusinesses.DiscoverBusinessesTarget
 import app.pantopus.android.ui.screens.discoverbusinesses.OrderBookShopRoutes
@@ -4361,6 +4367,31 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 DeepLinkRouter.consume()
             }
+            // Crew Day: an invitation, the person's own visit, their list, or asking for a day.
+            is DeepLinkRouter.Destination.CrewDayInvitation -> {
+                navController.navigate(CrewDayRoutes.invitation(pending.code)) { launchSingleTop = true }
+                DeepLinkRouter.consume()
+            }
+            is DeepLinkRouter.Destination.CrewDayVisit -> {
+                navController.navigate(CrewDayRoutes.visit(pending.bookingId)) { launchSingleTop = true }
+                DeepLinkRouter.consume()
+            }
+            DeepLinkRouter.Destination.MyCrewDays -> {
+                navController.navigate(CrewDayRoutes.MINE) { launchSingleTop = true }
+                DeepLinkRouter.consume()
+            }
+            is DeepLinkRouter.Destination.AskForCrewDay -> {
+                navController.navigate(CrewDayRoutes.ask(pending.crewId)) { launchSingleTop = true }
+                DeepLinkRouter.consume()
+            }
+            is DeepLinkRouter.Destination.CrewDayBoard -> {
+                // The crew's day, over Business Mode's Orders and Crew Days, then the home the notice is about over it.
+                val inMode = if (fromChat || overPage) null else bizLinks.business(pending.businessId)
+                if (inMode != null) bizLinks.open?.invoke(inMode, BusinessTab.Orders, BusinessSub.CrewDays, null)
+                navController.navigate(CrewDayRoutes.board(pending.businessId, pending.dayId)) { launchSingleTop = true }
+                pending.homeId?.let { navController.navigate(CrewDayRoutes.crewHome(pending.businessId, it)) }
+                DeepLinkRouter.consume()
+            }
             is DeepLinkRouter.Destination.PosConnected -> {
                 // Square's or Shopify's page came back over the catalog that began it, which finishes it. An app that was
                 // ended meanwhile opens that catalog again.
@@ -5122,6 +5153,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 }
                             }
                         },
+                        crewDays =
+                            TodayCrewDaysActions(
+                                onOpenVisit = { id -> navController.navigate(CrewDayRoutes.visit(id)) },
+                                onOpenInvitation = { code -> navController.navigate(CrewDayRoutes.invitation(code)) },
+                            ),
                         plans =
                             PlansTodayActions(
                                 onOpenPlan = { id -> openInPlansTab(PlansRoutes.plan(id)) },
@@ -5287,6 +5323,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         )
                     }
                 }
+                crewDayRoutes(navController, crewDayExternalRoutes(navController))
                 plansRoutes(
                     nav = navController,
                     external =
@@ -7839,6 +7876,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenOrder = { navController.navigate(ChildRoutes.orderTracker(it)) },
                         onOpenTable = { navController.navigate(TablePages.table(it)) },
                         onVerifyHome = { navController.navigate(ChildRoutes.MY_HOMES) },
+                        onOpenCrewDay = { code -> navController.navigate(CrewDayRoutes.invitation(code)) },
+                        askForCrewDay = { id, name -> navController.navigate(CrewDayRoutes.ask(id, name)) },
                         onEdit = { navController.navigate(ChildRoutes.editBusinessPage(businessId)) },
                     )
                 }
@@ -7885,6 +7924,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenOrder = { navController.navigate(ChildRoutes.orderTracker(it)) },
                         onOpenTable = { navController.navigate(TablePages.table(it)) },
                         onVerifyHome = { navController.navigate(ChildRoutes.MY_HOMES) },
+                        onOpenCrewDay = { code -> navController.navigate(CrewDayRoutes.invitation(code)) },
+                        askForCrewDay = { id, name -> navController.navigate(CrewDayRoutes.ask(id, name)) },
                         onEdit = { navController.navigate(ChildRoutes.editBusinessPage(businessId)) },
                     )
                 }
@@ -11569,6 +11610,7 @@ private fun launchCutFeatureLabel(destination: DeepLinkRouter.Destination): Stri
     }
 
 /** The screen a business link's section opens over its owner view; null when the owner view itself shows it. */
+@Suppress("CyclomaticComplexMethod")
 private fun businessSectionRoute(
     businessId: String,
     section: String?,
@@ -11581,6 +11623,7 @@ private fun businessSectionRoute(
         "money" -> ChildRoutes.businessMoney(businessId)
         "statement" -> ChildRoutes.businessStatement(businessId)
         "quotes" -> ChildRoutes.businessQuotes(businessId)
+        "crew-days" -> CrewDayRoutes.crewList(businessId)
         "catalog" -> ChildRoutes.businessCatalog(businessId)
         "orders" -> ChildRoutes.businessOrders(businessId)
         "team" -> ChildRoutes.businessTeam(businessId)
@@ -11672,6 +11715,7 @@ private fun routeForDrawer(
         NavigationDrawerDestination.TakenCareOf -> ChildRoutes.SETTINGS_RULES
         NavigationDrawerDestination.MyBookings -> SchedulingRoutes.MY_BOOKINGS
         NavigationDrawerDestination.MyOrders -> ChildRoutes.MY_ORDERS
+        NavigationDrawerDestination.CrewDays -> CrewDayRoutes.MINE
         NavigationDrawerDestination.PickupOrders -> ChildRoutes.PICKUP_ORDERS
         NavigationDrawerDestination.Rewards -> ChildRoutes.REWARDS
         NavigationDrawerDestination.OrderBookShop -> ChildRoutes.ORDER_BOOK_SHOP
@@ -11738,6 +11782,7 @@ private fun routeForDrawer(
         NavigationDrawerDestination.BusinessCustomers,
         NavigationDrawerDestination.BusinessReviews,
         NavigationDrawerDestination.BusinessQuotes,
+        NavigationDrawerDestination.BusinessCrewDays,
         NavigationDrawerDestination.BusinessMailOffers,
         NavigationDrawerDestination.BusinessScanCoupon,
         NavigationDrawerDestination.BusinessActivity,
@@ -11804,6 +11849,7 @@ private fun businessRouteForDrawer(
         NavigationDrawerDestination.BusinessInsights -> ChildRoutes.businessOwnerSection(businessId, OwnerSection.Insights)
         NavigationDrawerDestination.BusinessReviews -> ChildRoutes.businessOwnerSection(businessId, OwnerSection.Reviews)
         NavigationDrawerDestination.BusinessQuotes -> ChildRoutes.businessQuotes(businessId)
+        NavigationDrawerDestination.BusinessCrewDays -> CrewDayRoutes.crewList(businessId)
         NavigationDrawerDestination.BusinessScanCoupon -> ChildRoutes.businessOwnerSection(businessId, OwnerSection.Scan)
         NavigationDrawerDestination.BusinessCustomers -> ChildRoutes.businessCustomers(businessId)
         NavigationDrawerDestination.BusinessMailOffers -> MailOffersRoutes.businessMailOffers(businessId, business.title)
@@ -12043,6 +12089,16 @@ private fun ActivityHub(
     )
 }
 
+/** Where Crew Day's pages hand off to screens the app already has. */
+private fun crewDayExternalRoutes(navController: NavHostController) =
+    CrewDayExternalRoutes(
+        openInvoice = { navController.navigate(ChildRoutes.invoiceDetail(it)) },
+        openBusiness = { navController.navigate(ChildRoutes.businessProfile(it)) },
+        openAddHome = { navController.navigate(ChildRoutes.ADD_HOME) },
+        openPublish = { navController.navigate(ChildRoutes.editBusinessPage(it)) },
+        openPayouts = { navController.navigate(ChildRoutes.businessPaymentsOwner(it)) },
+    )
+
 /** The tab args: the business, the sub-tab, and Orders' order and Orders' and Catalog's owner for the bookings screens. */
 private fun bizNavArgs(tab: BusinessTab) =
     listOf(navArgument(ChildRoutes.BUSINESS_OWNER_ID_KEY) { type = NavType.StringType }) +
@@ -12074,6 +12130,7 @@ private fun bizLanding(section: String?): BizLanding =
         "orders" -> BizLanding(BusinessTab.Orders, BusinessSub.Orders)
         "quotes" -> BizLanding(BusinessTab.Orders, BusinessSub.Quotes)
         "bookings" -> BizLanding(BusinessTab.Orders, BusinessSub.Bookings)
+        "crew-days" -> BizLanding(BusinessTab.Orders, BusinessSub.CrewDays)
         "inbox" -> BizLanding(BusinessTab.Orders, BusinessSub.Inbox)
         "catalog" -> BizLanding(BusinessTab.Catalog, BusinessSub.Items)
         "locations" -> BizLanding(BusinessTab.Catalog, BusinessSub.Hours)
@@ -12220,6 +12277,7 @@ private fun BusinessModeTab(
                     )
                 }
             BusinessSub.Bookings -> BookingsInboxScreen(onBack = home, onNavigate = { route -> navController.navigate(route) })
+            BusinessSub.CrewDays -> CrewDaysTab(crewDaysTabActions(navController, crewDayExternalRoutes(navController), onBack = home))
             BusinessSub.Quotes ->
                 BusinessQuotesListScreen(
                     onBack = home,
@@ -12485,6 +12543,7 @@ private fun DeepLinkRouter.Destination.leavesBusinessMode(): Boolean =
         is DeepLinkRouter.Destination.BusinessOwner,
         is DeepLinkRouter.Destination.BusinessTables,
         is DeepLinkRouter.Destination.BusinessOrder,
+        is DeepLinkRouter.Destination.CrewDayBoard,
         is DeepLinkRouter.Destination.BusinessConversation,
         is DeepLinkRouter.Destination.PosConnected,
         is DeepLinkRouter.Destination.EditBusinessPage,

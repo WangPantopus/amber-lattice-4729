@@ -1,0 +1,198 @@
+package app.pantopus.android.ui.screens.crewday.crew
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
+import app.pantopus.android.data.api.models.crewday.CrewDayRouteDto
+import app.pantopus.android.ui.screens.crewday.CrewDayButton
+import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
+import app.pantopus.android.ui.screens.crewday.CrewDayChoice
+import app.pantopus.android.ui.screens.crewday.CrewDayField
+import app.pantopus.android.ui.screens.crewday.CrewDayProblem
+import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
+import app.pantopus.android.ui.screens.crewday.CrewDayRowText
+import app.pantopus.android.ui.screens.crewday.CrewDayRows
+import app.pantopus.android.ui.screens.crewday.CrewDaySheet
+import app.pantopus.android.ui.screens.crewday.crewDollars
+import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusTextStyle
+import app.pantopus.android.ui.theme.Spacing
+
+@Composable
+@Suppress("LongParameterList")
+internal fun CrewDayBoardSheets(
+    sheet: CrewDayBoardSheet?,
+    day: CrewDayDetailDto,
+    route: CrewDayRouteDto?,
+    viewModel: CrewDayBoardViewModel,
+    actions: CrewDayBoardActions,
+    onClose: () -> Unit,
+) {
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val problem by viewModel.problem.collectAsStateWithLifecycle()
+    when (sheet) {
+        null -> Unit
+        CrewDayBoardSheet.Share -> CrewDayShareSheet(day, onPreview = { actions.onOpenInvitation(day.code) }, onClose)
+        CrewDayBoardSheet.Confirm -> ConfirmSheet(day, busy, problem, viewModel::confirm, onClose)
+        CrewDayBoardSheet.Move ->
+            CrewDaySheet(
+                "Move for rain",
+                onClose,
+                "crewDay.moveSheet",
+                subhead = "The visit is off for every home until it picks a date or cancels free. Prices stay the same.",
+            ) {
+                CrewDayDatesForm(
+                    min = 2,
+                    windowStart = day.windowStart,
+                    windowEnd = day.windowEnd,
+                    words = "Rain is in the forecast.",
+                    submitLabel = "Send new dates",
+                    busy = busy == CrewDayBoardViewModel.MOVE,
+                    problem = problem,
+                    onSubmit = viewModel::move,
+                )
+            }
+        CrewDayBoardSheet.Message -> MessageSheet(busy, problem, viewModel::messageAll, onClose)
+        CrewDayBoardSheet.Late -> LateSheet(busy, problem, { viewModel.runningLate(it, route?.date ?: day.serviceDate) }, onClose)
+        CrewDayBoardSheet.Team -> TeamSheet(day, viewModel, busy, problem, onClose)
+        CrewDayBoardSheet.Cancel -> CancelSheet(day, busy, problem, viewModel::cancel, onClose)
+    }
+}
+
+@Composable
+private fun ConfirmSheet(
+    day: CrewDayDetailDto,
+    busy: String?,
+    problem: String?,
+    onConfirm: () -> Unit,
+    onClose: () -> Unit,
+) {
+    CrewDaySheet("Go ahead with ${homes(day.committed)}?", onClose, "crewDay.confirmSheet") {
+        Text(
+            "Every home keeps the price it agreed to, and hears now that the day is on. It stays on even if one cancels. " +
+                "New homes can still join.",
+            style = PantopusTextStyle.body,
+            color = PantopusColors.appTextStrong,
+        )
+        day.money?.let { CrewDayRows(listOf(CrewDayRowText("Projected for you", crewDollars(it.projectedNetCents), strong = true))) }
+        CrewDayProblem(problem)
+        CrewDayButton(
+            "Confirm the day",
+            onConfirm,
+            Modifier.testTag("crewDay.confirm.button"),
+            busy = busy == CrewDayBoardViewModel.CONFIRM,
+        )
+        CrewDayButton("Keep waiting", onClose, style = CrewDayButtonStyle.Secondary)
+    }
+}
+
+@Composable
+private fun MessageSheet(
+    busy: String?,
+    problem: String?,
+    onSend: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    var text by rememberSaveable { mutableStateOf("We'll be on your street that day. We'll send an arrival time before we come.") }
+    CrewDaySheet(
+        "Message every home",
+        onClose,
+        "crewDay.messageAll",
+        subhead = "Each home gets its own private message. Replies come back one by one.",
+    ) {
+        CrewDayField("Message", text, { text = it }, lines = 4, max = 1000)
+        CrewDayProblem(problem)
+        CrewDayButton("Send", { onSend(text) }, busy = busy == CrewDayBoardViewModel.MESSAGE, enabled = text.isNotBlank())
+    }
+}
+
+private val LATE = listOf(15, 30, 60, 90)
+
+@Composable
+private fun LateSheet(
+    busy: String?,
+    problem: String?,
+    onLate: (Int) -> Unit,
+    onClose: () -> Unit,
+) {
+    CrewDaySheet("Running late", onClose, "crewDay.late", subhead = "Every home still waiting on this route hears the new time.") {
+        LATE.forEach { minutes ->
+            val key = "${CrewDayBoardViewModel.LATE}$minutes"
+            CrewDayButton(
+                "$minutes minutes",
+                { onLate(minutes) },
+                style = CrewDayButtonStyle.Secondary,
+                busy = busy == key,
+                enabled = busy == null || busy == key,
+            )
+        }
+        CrewDayProblem(problem)
+    }
+}
+
+@Composable
+private fun TeamSheet(
+    day: CrewDayDetailDto,
+    viewModel: CrewDayBoardViewModel,
+    busy: String?,
+    problem: String?,
+    onClose: () -> Unit,
+) {
+    val team by viewModel.team.collectAsStateWithLifecycle()
+    var picked by rememberSaveable { mutableStateOf(day.assignedUserIds.orEmpty()) }
+    CrewDaySheet(
+        "Who works this route",
+        onClose,
+        "crewDay.team",
+        subhead = "Only they see addresses and access instructions, from the evening before.",
+    ) {
+        val people = team
+        if (people == null) {
+            CrewDayQuiet("Loading your team…")
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                people.forEach { person ->
+                    val on = person.id in picked
+                    CrewDayChoice(on, { picked = if (on) picked - person.id else picked + person.id }, person.name, multiple = true)
+                }
+            }
+        }
+        CrewDayQuiet("With nobody picked, the business's owners and editors see them.")
+        CrewDayProblem(problem)
+        CrewDayButton("Save", { viewModel.setTeam(picked) }, busy = busy == CrewDayBoardViewModel.TEAM, enabled = people != null)
+    }
+}
+
+/** Calling the day off, in the server's words for what it does now. */
+@Composable
+private fun CancelSheet(
+    day: CrewDayDetailDto,
+    busy: String?,
+    problem: String?,
+    onCancel: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    var why by rememberSaveable { mutableStateOf("") }
+    CrewDaySheet("Call off this day?", onClose, "crewDay.cancel") {
+        day.cancelText?.let { Text(it, style = PantopusTextStyle.body, color = PantopusColors.appTextStrong) }
+        CrewDayField("Why (optional)", why, { why = it }, lines = 2, max = 300)
+        CrewDayProblem(problem)
+        CrewDayButton(
+            "Call it off",
+            { onCancel(why) },
+            Modifier.testTag("crewDay.cancel.button"),
+            CrewDayButtonStyle.Danger,
+            busy = busy == CrewDayBoardViewModel.CANCEL,
+        )
+        CrewDayButton("Keep the day", onClose, style = CrewDayButtonStyle.Secondary)
+    }
+}

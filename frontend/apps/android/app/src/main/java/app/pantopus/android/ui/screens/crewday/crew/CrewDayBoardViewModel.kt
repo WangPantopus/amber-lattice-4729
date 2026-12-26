@@ -1,0 +1,145 @@
+package app.pantopus.android.ui.screens.crewday.crew
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
+import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
+import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayReachDto
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.businesses.BusinessTeamRepository
+import app.pantopus.android.data.crewday.CrewDayCrewRepository
+import app.pantopus.android.data.crewday.CrewDayStep
+import app.pantopus.android.data.crewday.crewDayMessage
+import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/** Someone on the business's team, to put on a route. */
+data class CrewDayTeammate(
+    val id: String,
+    val name: String,
+)
+
+/** One Crew Day for its crew: what needs an answer first, the route, the money, and what it can do about the day. */
+@HiltViewModel
+@Suppress("TooManyFunctions")
+class CrewDayBoardViewModel
+    @Inject
+    constructor(
+        private val repository: CrewDayCrewRepository,
+        private val teams: BusinessTeamRepository,
+        kept: SavedStateHandle,
+    ) : CrewDayStepsViewModel<CrewDayDetailDto>() {
+        val businessId: String = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
+        val dayId: String = kept.get<String>(DAY_ID_KEY).orEmpty()
+
+        private val _team = MutableStateFlow<List<CrewDayTeammate>?>(null)
+
+        /** Null until asked for and read. */
+        val team: StateFlow<List<CrewDayTeammate>?> = _team.asStateFlow()
+
+        private var reach = CrewDayReachDto()
+
+        override suspend fun read(): NetworkResult<CrewDayDetailDto> = repository.day(dayId)
+
+        fun openDay() = act(OPEN, { "Your Crew Day is open. Share the link." }) { repository.open(dayId) }
+
+        fun confirm() = act(CONFIRM, { "Confirmed. We told every home." }) { repository.confirm(dayId) }
+
+        fun move(dates: CrewDayDatesBody) = act(MOVE, { "Sent. Each home answers for itself." }) { repository.move(dayId, dates) }
+
+        fun messageAll(text: String) = act(MESSAGE, { "Sent to ${homes(it.sent)}." }) { repository.messageAll(dayId, text.trim()) }
+
+        fun runningLate(
+            minutes: Int,
+            date: String,
+        ) = act("$LATE$minutes", { "${homes(it.moved)} told." }) { repository.runningLate(dayId, minutes, date) }
+
+        fun invitePast() =
+            act(
+                PAST,
+                { "${it.invited} past ${if (it.invited == 1) "customer" else "customers"} invited." },
+            ) { repository.invitePast(dayId) }
+
+        fun cancel(reason: String) = act(CANCEL, { null }) { repository.cancel(dayId, reason.trim()) }
+
+        fun setOrder(homeIds: List<String>) = act(ORDER, { null }) { repository.setOrder(dayId, homeIds) }
+
+        fun setTeam(userIds: List<String>) = act(TEAM, { "Saved." }) { repository.setTeam(dayId, userIds) }
+
+        fun loadTeam() {
+            if (_team.value != null) return
+            viewModelScope.launch {
+                when (val result = teams.members(businessId)) {
+                    is NetworkResult.Success ->
+                        _team.value =
+                            result.data.members.mapNotNull { member ->
+                                member.user?.let { user ->
+                                    CrewDayTeammate(user.id, user.name?.takeIf(String::isNotBlank) ?: user.username ?: "Team member")
+                                }
+                            }
+                    is NetworkResult.Failure -> {
+                        _team.value = emptyList()
+                        say(result.error.crewDayMessage)
+                    }
+                }
+            }
+        }
+
+        // ── The next stop ──
+
+        fun onTheWay(
+            homeId: String,
+            minutes: Int,
+        ) = atHome(ARRIVING, CrewDayHomeViewModel.TOLD) { repository.arriving(homeId, minutes) }
+
+        fun startWork(homeId: String) = atHome(START, null) { repository.startWork(homeId) }
+
+        /** A step at one home, then the day as it is after it. */
+        private fun atHome(
+            key: String,
+            notice: String?,
+            call: suspend () -> NetworkResult<CrewDayHomeDto>,
+        ) = step(key, notice) {
+            when (val result = call()) {
+                is NetworkResult.Success -> repository.day(dayId)
+                is NetworkResult.Failure -> result
+            }
+        }
+
+        private fun act(
+            key: String,
+            notice: (CrewDayReachDto) -> String?,
+            call: suspend () -> NetworkResult<CrewDayStep>,
+        ) = stepSaying(key, { notice(reach) }) {
+            when (val result = call()) {
+                is NetworkResult.Success -> {
+                    reach = result.data.reach
+                    NetworkResult.Success(result.data.day)
+                }
+                is NetworkResult.Failure -> result
+            }
+        }
+
+        companion object {
+            const val DAY_ID_KEY = "dayId"
+            const val OPEN = "open"
+            const val CONFIRM = "confirm"
+            const val MOVE = "move"
+            const val MESSAGE = "message"
+            const val LATE = "late"
+            const val PAST = "past"
+            const val CANCEL = "cancel"
+            const val ORDER = "order"
+            const val TEAM = "team"
+            const val ARRIVING = "on_the_way"
+            const val START = "start"
+        }
+    }
+
+internal fun homes(count: Int): String = "$count ${if (count == 1) "home" else "homes"}"

@@ -60,6 +60,7 @@ class NavigationDrawerProjectionTest {
             listOf(
                 "order-book-and-shop", "post-or-ask", "pay-and-wallet",
                 "orders-bookings-and-rewards",
+                "crew-days",
                 "my-homes", "my-businesses", "connections",
                 "beacon-updates", "search", "discover-people",
                 "my-beacon", "my-listings", "scheduling", "my-pulse", "support-trains", "my-tasks",

@@ -1,0 +1,367 @@
+package app.pantopus.android.ui.screens.crewday.visit
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.crewday.CrewDayActionDto
+import app.pantopus.android.data.api.models.crewday.CrewDayTermsDto
+import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
+import app.pantopus.android.ui.components.ToastController
+import app.pantopus.android.ui.screens.crewday.CrewDayButton
+import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
+import app.pantopus.android.ui.screens.crewday.CrewDayCard
+import app.pantopus.android.ui.screens.crewday.CrewDayChecks
+import app.pantopus.android.ui.screens.crewday.CrewDayChoice
+import app.pantopus.android.ui.screens.crewday.CrewDayColumn
+import app.pantopus.android.ui.screens.crewday.CrewDayCrewLine
+import app.pantopus.android.ui.screens.crewday.CrewDayHeading
+import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
+import app.pantopus.android.ui.screens.crewday.CrewDayNamed
+import app.pantopus.android.ui.screens.crewday.CrewDayPage
+import app.pantopus.android.ui.screens.crewday.CrewDayPhotoPicker
+import app.pantopus.android.ui.screens.crewday.CrewDayPhotos
+import app.pantopus.android.ui.screens.crewday.CrewDayProblem
+import app.pantopus.android.ui.screens.crewday.CrewDayProgress
+import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
+import app.pantopus.android.ui.screens.crewday.CrewDayRefreshing
+import app.pantopus.android.ui.screens.crewday.CrewDayRowText
+import app.pantopus.android.ui.screens.crewday.CrewDayRows
+import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
+import app.pantopus.android.ui.screens.crewday.CrewDayTaxLine
+import app.pantopus.android.ui.screens.crewday.CrewDayThread
+import app.pantopus.android.ui.screens.crewday.addCrewDayToCalendar
+import app.pantopus.android.ui.screens.crewday.crewDayButtonStyle
+import app.pantopus.android.ui.screens.crewday.crewDollars
+import app.pantopus.android.ui.screens.crewday.loaded
+import app.pantopus.android.ui.screens.crewday.sentences
+import app.pantopus.android.ui.screens.crewday.shareCrewDay
+import app.pantopus.android.ui.screens.crewday.smallBold
+import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusTextStyle
+import app.pantopus.android.ui.theme.Spacing
+import kotlinx.coroutines.launch
+
+/** Where a visit leads. */
+data class CrewDayVisitActions(
+    val onBack: () -> Unit,
+    /** The receipt: the invoice screen the app has. */
+    val onOpenInvoice: (invoiceId: String) -> Unit,
+    val onOpenBusiness: (businessId: String) -> Unit,
+)
+
+/** The steps that open a sheet; the others are done with the tap. */
+enum class CrewDayVisitSheet { Reserve, Card, Details, Access, Dates, Report, Leave }
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+@Suppress("CyclomaticComplexMethod", "LongMethod")
+fun CrewDayVisitScreen(
+    actions: CrewDayVisitActions,
+    /** Opened with the price just checked: the reservation is reviewed at once. */
+    review: Boolean,
+    viewModel: CrewDayVisitViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val problem by viewModel.problem.collectAsStateWithLifecycle()
+    val toast = remember { ToastController() }
+    var sheet by rememberSaveable { mutableStateOf<CrewDayVisitSheet?>(null) }
+    var reviewed by rememberSaveable { mutableStateOf(!review) }
+    val visit = state.loaded
+
+    fun open(next: CrewDayVisitSheet?) {
+        viewModel.clearProblem()
+        if (next == CrewDayVisitSheet.Details) viewModel.beginDetails()
+        if (next == CrewDayVisitSheet.Report) viewModel.reportPhotos.clear()
+        sheet = next
+    }
+    CrewDayRefreshing { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
+    CrewDayCardHost(viewModel)
+    LaunchedEffect(visit?.id) {
+        if (visit != null && !reviewed) {
+            reviewed = true
+            if (visit.quote != null) open(CrewDayVisitSheet.Reserve)
+        }
+    }
+    LaunchedEffect(Unit) {
+        viewModel.done.collect { done ->
+            done.notice?.let(toast::success)
+            // A first price from "Check my price" goes straight to the reservation.
+            val priced = done.key == CrewDayVisitViewModel.DETAILS && viewModel.state.value.loaded?.quote != null
+            sheet = CrewDayVisitSheet.Reserve.takeIf { priced }
+        }
+    }
+    CrewDayPage(
+        title = "Your visit",
+        onBack = actions.onBack,
+        state = state,
+        onRetry = viewModel::load,
+        tag = "crewDay.visit",
+        toast = toast,
+    ) { page ->
+        val thread = remember { BringIntoViewRequester() }
+        val scope = rememberCoroutineScope()
+        CrewDayColumn {
+            VisitHead(page)
+            Share(page)
+            page.work?.let { work ->
+                CrewDayCard(title = "The finished work") {
+                    CrewDayPhotos(work.photos, "Photo of the finished work", lead = true)
+                    work.summary?.takeIf(
+                        String::isNotBlank,
+                    )?.let { Text(it, style = PantopusTextStyle.body, color = PantopusColors.appTextStrong) }
+                }
+            }
+            Report(page)
+            if (sheet == null) CrewDayProblem(problem)
+            Steps(page, busy) { key ->
+                when (key) {
+                    "check_price", "edit_details" -> open(CrewDayVisitSheet.Details)
+                    "reserve" -> open(CrewDayVisitSheet.Reserve)
+                    "fix_card" -> open(CrewDayVisitSheet.Card)
+                    "access" -> open(CrewDayVisitSheet.Access)
+                    "pick_date" -> open(CrewDayVisitSheet.Dates)
+                    "report", "add_to_report" -> open(CrewDayVisitSheet.Report)
+                    "leave" -> open(CrewDayVisitSheet.Leave)
+                    "cancel_dates" -> viewModel.cancelDates()
+                    "gate_ready" -> viewModel.gateReady()
+                    "looks_good" -> viewModel.looksGood()
+                    "approve_extra" -> viewModel.answerExtra(approve = true)
+                    "decline_extra" -> viewModel.answerExtra(approve = false)
+                    "receipt" -> page.receipt?.let { actions.onOpenInvoice(it.invoiceId) }
+                    "ask_another_day" -> scope.launch { thread.bringIntoView() }
+                }
+            }
+            // A question is a conversation first: its answer is right under the buttons.
+            val talksFirst = page.status == "question"
+            if (talksFirst) Conversation(page, viewModel, thread)
+            PriceCard(page)
+            Included(page)
+            PricePhotos(page, viewModel)
+            page.day.crew?.let { crew -> CrewDayCard { CrewDayCrewLine(crew, onOpen = { actions.onOpenBusiness(crew.businessUserId) }) } }
+            if (!talksFirst) Conversation(page, viewModel, thread)
+            Extras(page, toast, viewModel::remind)
+        }
+    }
+    if (visit != null) CrewDayVisitSheets(sheet, visit, viewModel, onClose = { open(null) })
+}
+
+@Composable
+private fun VisitHead(visit: CrewDayVisitDto) {
+    val day = visit.day
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+        CrewDayQuiet(listOf(day.streetLabel, day.city).filter(String::isNotBlank).joinToString(", "))
+        CrewDayHeading(day.title, style = PantopusTextStyle.h2)
+        if (visit.visit.off) {
+            Text(
+                visit.visit.text,
+                style = PantopusTextStyle.small.copy(textDecoration = TextDecoration.LineThrough),
+                color = PantopusColors.appTextSecondary,
+            )
+        } else {
+            CrewDayIconLine(PantopusIcon.CalendarDays, visit.visit.text)
+        }
+    }
+    CrewDayStateCard(visit.state.tone, visit.state.title, visit.state.body, deadline = visit.state.deadlineLine) {
+        // A home that reserved can still help the day go ahead; the count only where the crew shows it.
+        day.card?.let { card ->
+            card.progress?.let {
+                Text(card.title, style = smallBold, color = PantopusColors.appText, modifier = Modifier.padding(bottom = Spacing.s2))
+                CrewDayProgress(it)
+            }
+        }
+    }
+}
+
+/** While a reserved home waits for enough others, sharing the invitation is the useful thing to do. */
+@Composable
+private fun Share(visit: CrewDayVisitDto) {
+    if (visit.day.card == null || !visit.day.canShare) return
+    val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+        CrewDayButton(
+            "Share with a neighbor",
+            { context.shareCrewDay(visit.day) },
+            Modifier.testTag("crewDay.share"),
+            icon = PantopusIcon.Share,
+        )
+        CrewDayQuiet("Only the public invitation is shared.", Modifier.fillMaxWidth(), TextAlign.Center)
+    }
+}
+
+@Composable
+private fun Report(visit: CrewDayVisitDto) {
+    val report = visit.problem ?: return
+    CrewDayCard(title = "Your report") {
+        report.kindLabel?.let { Text(it, style = smallBold, color = PantopusColors.appText) }
+        report.note?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
+        CrewDayPhotos(report.photos, "Photo from your report")
+        report.outcomeText?.let { CrewDayIconLine(PantopusIcon.CheckCircle, it, style = smallBold, color = PantopusColors.appText) }
+    }
+}
+
+/** What can be done now, in the server's order; a step this build doesn't know is left out. */
+@Composable
+private fun Steps(
+    visit: CrewDayVisitDto,
+    busy: String?,
+    onStep: (String) -> Unit,
+) {
+    val steps = visit.actions.filter { it.key in KNOWN && (it.key != "receipt" || visit.receipt != null) }
+    if (steps.isEmpty()) return
+    // Sharing is the one main button while the day is still forming.
+    val sharing = visit.day.card != null && visit.day.canShare
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        steps.forEach { step ->
+            StepButton(step, busy, demoted = sharing, onStep)
+            if (step.key == "approve_extra") visit.extra?.holdText?.let { CrewDayQuiet(it) }
+        }
+    }
+}
+
+@Composable
+private fun StepButton(
+    step: CrewDayActionDto,
+    busy: String?,
+    demoted: Boolean,
+    onStep: (String) -> Unit,
+) {
+    val style = crewDayButtonStyle(step.style)
+    CrewDayButton(
+        step.label,
+        { onStep(step.key) },
+        Modifier.testTag("crewDay.step.${step.key}"),
+        style = if (demoted && style == CrewDayButtonStyle.Primary && step.key != "fix_card") CrewDayButtonStyle.Secondary else style,
+        busy = busy == step.key,
+        enabled = busy == null || busy == step.key,
+    )
+}
+
+private val KNOWN =
+    setOf(
+        "check_price", "edit_details", "reserve", "fix_card", "access", "pick_date", "report", "add_to_report", "leave",
+        "cancel_dates", "gate_ready", "looks_good", "approve_extra", "decline_extra", "receipt", "ask_another_day",
+    )
+
+/** What it costs and for what: the price to reserve, then the agreement as it stands. */
+@Composable
+private fun PriceCard(visit: CrewDayVisitDto) {
+    val agreement = visit.agreement
+    val terms = visit.quote ?: agreement ?: return
+    CrewDayCard(title = if (agreement != null) "Your agreement" else "Your price", modifier = Modifier.testTag("crewDay.price")) {
+        CrewDayRows(visitRows(visit) + priceRows(terms))
+        CrewDayTaxLine(terms.taxCents)
+        agreement?.cardText?.let { card -> CrewDayRows(listOf(CrewDayRowText(card, agreement.cardStatus.orEmpty()))) }
+        terms.scope?.takeIf(String::isNotBlank)?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
+    }
+}
+
+internal fun visitAddress(visit: CrewDayVisitDto): String? =
+    visit.address?.let { listOfNotNull(it.line, it.city).filter(String::isNotBlank).joinToString(", ") }
+
+private fun visitRows(visit: CrewDayVisitDto): List<CrewDayRowText> =
+    listOfNotNull(
+        visitAddress(visit)?.let {
+            CrewDayRowText("Your home", it)
+        },
+    )
+
+internal fun priceRows(terms: CrewDayTermsDto): List<CrewDayRowText> =
+    terms.items.map {
+        CrewDayRowText(it.label, crewDollars(it.priceCents))
+    } + CrewDayRowText("Total", crewDollars(terms.totalCents), strong = true)
+
+@Composable
+private fun Included(visit: CrewDayVisitDto) {
+    val day = visit.day
+    CrewDayCard(title = "What's included") {
+        CrewDayChecks(day.included)
+        if (day.excluded.isNotEmpty()) CrewDayNamed("Extra", day.excluded.sentences())
+        // Nothing is left to get ready once the work is done.
+        day.prepNote?.takeIf { it.isNotBlank() && visit.work == null }?.let { CrewDayNamed("Before the visit", it) }
+    }
+}
+
+@Composable
+private fun PricePhotos(
+    visit: CrewDayVisitDto,
+    viewModel: CrewDayVisitViewModel,
+) {
+    val request = visit.request?.takeIf { visit.status == "price_pending" || visit.status == "waitlisted" } ?: return
+    val sending by viewModel.pricePhotos.photos.collectAsStateWithLifecycle()
+    CrewDayCard(title = "Photos for your price") {
+        CrewDayQuiet("Optional. They help the crew price your home. Only the crew and Pantopus see them.")
+        CrewDayPhotos(request.photos, "Your photo", onRemove = viewModel::removePricePhoto)
+        CrewDayPhotoPicker(sending, viewModel.pricePhotos, stored = request.photos.size)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Conversation(
+    visit: CrewDayVisitDto,
+    viewModel: CrewDayVisitViewModel,
+    place: BringIntoViewRequester,
+) {
+    val writing by viewModel.writing.collectAsStateWithLifecycle()
+    val crew = visit.day.crew?.name ?: "the crew"
+    CrewDayCard(title = "Messages with $crew", modifier = Modifier.bringIntoViewRequester(place)) {
+        CrewDayThread(visit.thread, crew, crewSide = false, writing, onSend = viewModel::send.takeIf { visit.canMessage })
+    }
+}
+
+@Composable
+private fun Extras(
+    visit: CrewDayVisitDto,
+    toast: ToastController,
+    onRemind: (Boolean) -> Unit,
+) {
+    val context = LocalContext.current
+    if (visit.calendar != null) {
+        CrewDayButton(
+            "Add to calendar",
+            { if (!context.addCrewDayToCalendar(visit)) toast.error("No calendar app is set up on this phone.") },
+            Modifier.testTag("crewDay.calendar"),
+            CrewDayButtonStyle.Secondary,
+            PantopusIcon.CalendarPlus,
+        )
+    }
+    if (visit.day.canShare && visit.day.card == null) {
+        CrewDayButton(
+            "Share with a neighbor",
+            { context.shareCrewDay(visit.day) },
+            style = CrewDayButtonStyle.Secondary,
+            icon = PantopusIcon.Share,
+        )
+    }
+    if (visit.status == "paid") {
+        CrewDayChoice(
+            checked = visit.remindNextSeason,
+            onPick = { onRemind(!visit.remindNextSeason) },
+            title = "Remind me next season",
+            detail = "We ask first. Nothing is ever booked for you.",
+            multiple = true,
+        )
+    }
+}

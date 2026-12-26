@@ -1,0 +1,307 @@
+package app.pantopus.android.ui.screens.crewday.visit
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.crewday.CrewDayDatesDto
+import app.pantopus.android.data.api.models.crewday.CrewDayTermsDto
+import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
+import app.pantopus.android.ui.screens.crewday.CrewDayButton
+import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
+import app.pantopus.android.ui.screens.crewday.CrewDayChecks
+import app.pantopus.android.ui.screens.crewday.CrewDayChoice
+import app.pantopus.android.ui.screens.crewday.CrewDayField
+import app.pantopus.android.ui.screens.crewday.CrewDayHomeDetailsForm
+import app.pantopus.android.ui.screens.crewday.CrewDayNamed
+import app.pantopus.android.ui.screens.crewday.CrewDayPhotoPicker
+import app.pantopus.android.ui.screens.crewday.CrewDayProblem
+import app.pantopus.android.ui.screens.crewday.CrewDayRowText
+import app.pantopus.android.ui.screens.crewday.CrewDayRows
+import app.pantopus.android.ui.screens.crewday.CrewDaySheet
+import app.pantopus.android.ui.screens.crewday.CrewDayTaxLine
+import app.pantopus.android.ui.screens.crewday.crewDollars
+import app.pantopus.android.ui.screens.crewday.sentences
+import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusTextStyle
+import app.pantopus.android.ui.theme.Spacing
+
+@Composable
+internal fun CrewDayVisitSheets(
+    sheet: CrewDayVisitSheet?,
+    visit: CrewDayVisitDto,
+    viewModel: CrewDayVisitViewModel,
+    onClose: () -> Unit,
+) {
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val problem by viewModel.problem.collectAsStateWithLifecycle()
+    val quote = visit.quote
+    val proposal = visit.proposal
+    when (sheet) {
+        null -> Unit
+        CrewDayVisitSheet.Reserve -> if (quote != null) ReserveSheet(visit, quote, viewModel, busy, problem, onClose)
+        CrewDayVisitSheet.Card -> CardSheet(visit, viewModel, busy, problem, onClose)
+        CrewDayVisitSheet.Details -> DetailsSheet(visit, viewModel, busy, problem, onClose)
+        CrewDayVisitSheet.Access -> AccessSheet(visit, viewModel, busy, problem, onClose)
+        CrewDayVisitSheet.Dates -> if (proposal != null) DatesSheet(visit, proposal, viewModel, busy, problem, onClose)
+        CrewDayVisitSheet.Report -> ReportSheet(visit, viewModel, busy, problem, onClose)
+        CrewDayVisitSheet.Leave -> LeaveSheet(visit, viewModel, busy, problem, onClose)
+    }
+}
+
+/** Everything reserving means, together, before the card: who, where, when, what, the total, paying and cancelling. */
+@Composable
+private fun ReserveSheet(
+    visit: CrewDayVisitDto,
+    quote: CrewDayTermsDto,
+    viewModel: CrewDayVisitViewModel,
+    busy: String?,
+    problem: String?,
+    onClose: () -> Unit,
+) {
+    val day = visit.day
+    // A changed price is agreed to again.
+    var agreed by rememberSaveable(quote.no, quote.totalCents) { mutableStateOf(false) }
+    var asked by rememberSaveable(quote.no, quote.totalCents) { mutableStateOf(false) }
+    val button = "Reserve for ${crewDollars(quote.totalCents)}"
+    CrewDaySheet("Review your reservation", onClose, "crewDay.reserve") {
+        CrewDayRows(
+            listOfNotNull(
+                day.crew?.let { CrewDayRowText("Crew", it.name) },
+                visitAddress(visit)?.let { CrewDayRowText("Address", it) },
+                CrewDayRowText("Date", visit.visit.text),
+            ) + priceRows(quote),
+        )
+        CrewDayTaxLine(quote.taxCents)
+        quote.scope?.takeIf(String::isNotBlank)?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
+        CrewDayChecks(day.included)
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+            if (day.excluded.isNotEmpty()) CrewDayNamed("Extra", day.excluded.sentences())
+            day.prepNote?.takeIf(String::isNotBlank)?.let { CrewDayNamed("Before the visit", it) }
+            quote.payText?.let { CrewDayNamed("Paying", it) }
+            quote.cancelText?.let { CrewDayNamed("Cancelling", it) }
+            quote.ifShortText?.let { CrewDayNamed("If it falls short", it) }
+        }
+        quote.consentText?.let { consent ->
+            CrewDayChoice(
+                checked = agreed,
+                onPick = { agreed = !agreed },
+                title = consent,
+                multiple = true,
+                titleStyle = PantopusTextStyle.small,
+                modifier = Modifier.testTag("crewDay.consent"),
+            )
+        }
+        CrewDayProblem(
+            problem ?: "Tick the box to agree to the hold and the charge.".takeIf { asked && !agreed && quote.consentText != null },
+        )
+        CrewDayButton(
+            button,
+            { if (agreed || quote.consentText == null) viewModel.useCard(quote, button) else asked = true },
+            Modifier.testTag("crewDay.reserve.button"),
+            busy = busy == CrewDayVisitViewModel.CARD,
+        )
+    }
+}
+
+/** Another card, for a hold or a charge that failed, or for a bigger total. */
+@Composable
+private fun CardSheet(
+    visit: CrewDayVisitDto,
+    viewModel: CrewDayVisitViewModel,
+    busy: String?,
+    problem: String?,
+    onClose: () -> Unit,
+) {
+    val total = visit.agreement?.let { crewDollars(it.totalCents) }.orEmpty()
+    val owed = visit.status == "payment_failed"
+    val button = if (owed) "Pay $total" else "Use this card"
+    CrewDaySheet(
+        title = if (owed) "Pay with another card" else "Update your card",
+        onDismiss = onClose,
+        tag = "crewDay.card",
+        subhead = if (owed) "$total, charged now for finished work." else "$total, held before the visit and charged after the work.",
+    ) {
+        CrewDayProblem(problem)
+        CrewDayButton(
+            if (owed) button else "Add a card",
+            { viewModel.useCard(null, button) },
+            Modifier.testTag("crewDay.card.button"),
+            busy = busy == CrewDayVisitViewModel.CARD,
+        )
+    }
+}
+
+@Composable
+private fun DetailsSheet(
+    visit: CrewDayVisitDto,
+    viewModel: CrewDayVisitViewModel,
+    busy: String?,
+    problem: String?,
+    onClose: () -> Unit,
+) {
+    val details by viewModel.details.ui.collectAsStateWithLifecycle()
+    CrewDaySheet(if (visit.request != null) "Change my details" else "Check my price", onClose, "crewDay.details") {
+        CrewDayHomeDetailsForm(viewModel.details, details, visit.day.priceOptions, visit.day.addOns, enabled = busy == null)
+        CrewDayProblem(problem)
+        CrewDayButton(
+            "Continue",
+            viewModel::sendDetails,
+            Modifier.testTag("crewDay.details.send"),
+            busy = busy == CrewDayVisitViewModel.DETAILS,
+        )
+    }
+}
+
+@Composable
+private fun AccessSheet(
+    visit: CrewDayVisitDto,
+    viewModel: CrewDayVisitViewModel,
+    busy: String?,
+    problem: String?,
+    onClose: () -> Unit,
+) {
+    val saved = visit.access?.note.orEmpty()
+    var note by rememberSaveable { mutableStateOf(saved) }
+    CrewDaySheet("Access instructions", onClose, "crewDay.access") {
+        CrewDayField(
+            label = "Gate, pets, parking",
+            value = note,
+            onValue = { note = it },
+            placeholder = "The side gate will be unlocked.",
+            hint = "Only the people on the route see this, from the evening before. It's deleted when the work is done.",
+            lines = 3,
+            enabled = busy == null,
+            testTag = "crewDay.access.note",
+        )
+        CrewDayProblem(problem)
+        CrewDayButton(
+            if (note.isNotBlank() || saved.isBlank()) "Save instructions" else "Remove instructions",
+            { viewModel.setAccess(note) },
+            Modifier.testTag("crewDay.access.save"),
+            busy = busy == CrewDayVisitViewModel.ACCESS,
+            enabled = note.isNotBlank() || saved.isNotBlank(),
+        )
+    }
+}
+
+@Composable
+private fun DatesSheet(
+    visit: CrewDayVisitDto,
+    proposal: CrewDayDatesDto,
+    viewModel: CrewDayVisitViewModel,
+    busy: String?,
+    problem: String?,
+    onClose: () -> Unit,
+) {
+    var picked by rememberSaveable(proposal.id) { mutableStateOf(proposal.dates.firstOrNull()?.date.orEmpty()) }
+    val price = visit.agreement?.let { "Same ${crewDollars(it.totalCents)}. " }.orEmpty()
+    CrewDaySheet("Pick a date", onClose, "crewDay.dates", subhead = price + "Answer by ${proposal.deadlineText.orEmpty()}.") {
+        Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+            proposal.dates.forEach { date ->
+                CrewDayChoice(picked == date.date, { picked = date.date }, date.dateText, detail = date.windowText)
+            }
+        }
+        CrewDayProblem(problem)
+        CrewDayButton(
+            "Book this date",
+            { viewModel.pickDate(picked) },
+            busy = busy == CrewDayVisitViewModel.DATES,
+            enabled = picked.isNotEmpty(),
+        )
+        CrewDayButton("None of these, cancel free", viewModel::cancelDates, style = CrewDayButtonStyle.Quiet, busy = busy == "cancel_dates")
+    }
+}
+
+@Composable
+private fun ReportSheet(
+    visit: CrewDayVisitDto,
+    viewModel: CrewDayVisitViewModel,
+    busy: String?,
+    problem: String?,
+    onClose: () -> Unit,
+) {
+    val open = visit.problem?.takeIf { it.isOpen }
+    val photos by viewModel.reportPhotos.photos.collectAsStateWithLifecycle()
+    var kind by rememberSaveable { mutableStateOf(open?.kind.orEmpty()) }
+    var note by rememberSaveable { mutableStateOf("") }
+    val paid = visit.status == "paid"
+    CrewDaySheet(
+        title = if (open != null) "Add to your report" else "What's wrong?",
+        onDismiss = onClose,
+        tag = "crewDay.report",
+        subhead =
+            if (paid) {
+                "Pantopus support takes it from here."
+            } else {
+                "The charge waits while Pantopus support looks into it. Only your home is paused."
+            },
+    ) {
+        if (open == null) {
+            Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                visit.problemKinds.forEach { CrewDayChoice(kind == it.key, { kind = it.key }, it.label) }
+            }
+        }
+        CrewDayField(
+            label = "What happened?",
+            value = note,
+            onValue = { note = it },
+            hint = "${visit.day.crew?.name ?: "The crew"} sees this too, so they can put it right.",
+            lines = 4,
+            max = 1000,
+            enabled = busy == null,
+            testTag = "crewDay.report.note",
+        )
+        CrewDayPhotoPicker(photos, viewModel.reportPhotos, enabled = busy == null)
+        CrewDayProblem(problem)
+        CrewDayButton(
+            when {
+                open != null -> "Add to my report"
+                paid -> "Send my report"
+                else -> "Report and pause the charge"
+            },
+            { viewModel.report(kind, note) },
+            Modifier.testTag("crewDay.report.send"),
+            busy = busy == CrewDayVisitViewModel.REPORT,
+            enabled = note.isNotBlank() && kind.isNotEmpty() && photos.none { it.sending },
+        )
+    }
+}
+
+@Composable
+private fun LeaveSheet(
+    visit: CrewDayVisitDto,
+    viewModel: CrewDayVisitViewModel,
+    busy: String?,
+    problem: String?,
+    onClose: () -> Unit,
+) {
+    val booked = visit.agreement != null
+    CrewDaySheet(if (booked) "Cancel your visit?" else "Close your request?", onClose, "crewDay.leave") {
+        Text(
+            if (booked) {
+                "You pay nothing. Your spot is released, any card hold is let go, and nobody else's price changes."
+            } else {
+                "You pay nothing. You can ask again while booking is open."
+            },
+            style = PantopusTextStyle.body,
+            color = PantopusColors.appTextStrong,
+        )
+        CrewDayProblem(problem)
+        CrewDayButton(
+            if (booked) "Yes, cancel free" else "Yes, close it",
+            viewModel::leave,
+            Modifier.testTag("crewDay.leave.button"),
+            busy = busy == CrewDayVisitViewModel.LEAVE,
+        )
+        CrewDayButton(if (booked) "Keep my visit" else "Keep it open", onClose, style = CrewDayButtonStyle.Secondary)
+    }
+}

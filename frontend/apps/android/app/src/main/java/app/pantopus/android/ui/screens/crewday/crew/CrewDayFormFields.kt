@@ -1,0 +1,436 @@
+package app.pantopus.android.ui.screens.crewday.crew
+
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import app.pantopus.android.data.api.models.crewday.CrewDayBusyDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPointDto
+import app.pantopus.android.data.crewday.crewKeepsCents
+import app.pantopus.android.ui.components.AddressSuggestionList
+import app.pantopus.android.ui.components.rememberAddressSuggestions
+import app.pantopus.android.ui.screens.crewday.CrewDayButton
+import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
+import app.pantopus.android.ui.screens.crewday.CrewDayCard
+import app.pantopus.android.ui.screens.crewday.CrewDayChoice
+import app.pantopus.android.ui.screens.crewday.CrewDayField
+import app.pantopus.android.ui.screens.crewday.CrewDayHeading
+import app.pantopus.android.ui.screens.crewday.CrewDayMoneyField
+import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
+import app.pantopus.android.ui.screens.crewday.crewDollars
+import app.pantopus.android.ui.screens.crewday.smallBold
+import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusTextStyle
+import app.pantopus.android.ui.theme.Radii
+import app.pantopus.android.ui.theme.Spacing
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
+
+private val REACH = listOf(200 to "Just this street", 400 to "A few blocks", 800 to "About half a mile")
+private val REPLY = listOf(4, 12, 24, 48, 72)
+private const val MOST_BUSY = 8
+private const val MOST_HOMES = 6
+private const val MOST_EXTRAS = 4
+private const val MOST_INCLUDED = 6
+private const val MOST_EXCLUDED = 4
+private const val DECIDE_HOUR = 18
+
+/** The parts of a day's form, each while it may still change. */
+@Composable
+internal fun CrewDayFormFields(
+    ui: CrewDayEditorUi,
+    viewModel: CrewDayEditorViewModel,
+) {
+    if (ui.can("service")) {
+        CrewDayCard(title = "The work") {
+            CrewDaySelect("Service", ui.list.services.map { it.key to it.label }, ui.form.service, viewModel::pickService)
+        }
+    }
+    if (ui.can("service_date")) WhereAndWhen(ui, viewModel)
+    if (ui.can("capacity")) HowManyHomes(ui, viewModel)
+    Prices(ui, viewModel)
+    WhatToKnow(ui, viewModel)
+    CrewDayCard(title = "Who can find it") {
+        val found = ui.form.discoverable
+        Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+            CrewDayChoice(
+                !found,
+                { viewModel.change { it.copy(discoverable = false) } },
+                "Only people with the link",
+                detail = "You share the link or a printed card.",
+            )
+            CrewDayChoice(
+                found,
+                { viewModel.change { it.copy(discoverable = true) } },
+                "Also people nearby on Pantopus",
+                detail = "It shows on your page and to homes inside the area.",
+            )
+        }
+    }
+}
+
+@Composable
+private fun WhereAndWhen(
+    ui: CrewDayEditorUi,
+    viewModel: CrewDayEditorViewModel,
+) {
+    val form = ui.form
+    CrewDayCard(title = "Where and when") {
+        val suggestions = rememberAddressSuggestions()
+        val placed = form.center != null && form.center?.latitude != 0.0 && form.streetLabel.isNotBlank()
+        CrewDayField(
+            label = "Any address on the street",
+            value = ui.street,
+            onValue = { typed ->
+                if (typed != ui.street) {
+                    viewModel.typeStreet(typed)
+                    suggestions?.onTextChanged(typed)
+                }
+            },
+            placeholder = "1410 Maple Street",
+            hint =
+                if (placed) {
+                    "Homes will see \"${form.streetLabel}, ${form.city}\", never this address."
+                } else {
+                    "It sets the middle of the area. Homes see only the street and city. Pick it from the list."
+                },
+            max = 200,
+            testTag = "crewDay.editor.street",
+            keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+        )
+        AddressSuggestionList(suggestions, "crewDay.street", keepAboveKeyboard = true) { picked ->
+            val line = picked.address.orEmpty()
+            val at = CrewDayPointDto(picked.latitude ?: 0.0, picked.longitude ?: 0.0)
+            viewModel.typeStreet(line)
+            viewModel.change {
+                it.copy(streetLabel = line.streetOnly(), city = picked.city.orEmpty(), state = picked.state.orEmpty(), center = at)
+            }
+        }
+        val reach = REACH.takeIf { all -> all.any { it.first == form.radiusM } } ?: (REACH + (form.radiusM to "${form.radiusM} meters"))
+        CrewDaySelect("How far you'll go", reach, form.radiusM, { meters -> viewModel.change { it.copy(radiusM = meters) } })
+        CrewDayDateField(
+            "Date",
+            form.serviceDate,
+            // Another date starts over with its own jobs and its own deadlines.
+            { date -> viewModel.change { it.copy(serviceDate = date, busy = emptyList(), decideBy = null, bookingClosesAt = null) } },
+            Modifier.testTag("crewDay.editor.date"),
+        )
+        CrewDayHours(form.windowStart, form.windowEnd) { start, end ->
+            viewModel.change {
+                val moved = start != it.windowStart
+                it.copy(
+                    windowStart = start,
+                    windowEnd = end,
+                    decideBy = it.decideBy.takeUnless { moved },
+                    bookingClosesAt = it.bookingClosesAt.takeUnless { moved },
+                )
+            }
+        }
+        CrewDayChoice(
+            ui.otherWork,
+            { viewModel.setOtherWork(!ui.otherWork) },
+            "I have other work that day",
+            detail = "Offer only the time that's left. Homes never see your other jobs.",
+            multiple = true,
+        )
+        if (ui.otherWork) OtherWork(ui, viewModel)
+    }
+}
+
+/** "123 Maple Lane" as "Maple Lane": the street, never the house. */
+private fun String.streetOnly(): String = replace(Regex("^\\s*\\d+\\S*\\s+"), "").substringBefore(',').trim()
+
+@Composable
+private fun OtherWork(
+    ui: CrewDayEditorUi,
+    viewModel: CrewDayEditorViewModel,
+) {
+    val form = ui.form
+    val jobs = ui.jobs
+    when {
+        form.serviceDate.isEmpty() -> CrewDayQuiet("Pick the date to see your other jobs.")
+        jobs == null -> Unit
+        jobs.isEmpty() -> CrewDayQuiet("Nothing is on your Pantopus calendar that day. Add the hours you're busy.")
+        else -> CrewDayQuiet("On your calendar: ${jobs.map { "${it.what}, ${it.timeText}" }.distinct().joinToString("; ")}.")
+    }
+    form.busy.forEachIndexed { at, job ->
+        Framed {
+            CrewDayHeading("Other job ${at + 1}", style = smallBold)
+            CrewDayHours(job.start, job.end) { start, end ->
+                viewModel.change { it.copy(busy = it.busy.mapIndexed { i, b -> if (i == at) CrewDayBusyDto(start, end) else b }) }
+            }
+            Remove("Remove other job ${at + 1}") { viewModel.change { it.copy(busy = it.busy.filterIndexed { i, _ -> i != at }) } }
+        }
+    }
+    if (form.busy.size < MOST_BUSY && form.serviceDate.isNotEmpty()) {
+        Add("Add busy hours") { viewModel.change { it.copy(busy = it.busy + CrewDayBusyDto(it.windowStart, "10:00")) } }
+    }
+    val fits = ui.fits
+    CrewDayField(
+        label = "Minutes for one home",
+        value = form.minutesPerHome?.toString().orEmpty(),
+        onValue = { typed -> viewModel.change { it.copy(minutesPerHome = typed.filter(Char::isDigit).toIntOrNull()) } },
+        hint =
+            when (fits) {
+                null -> null
+                0 -> "No home fits in the time left."
+                else -> "$fits ${if (fits == 1) "home fits" else "homes fit"} in the time left."
+            },
+        max = 3,
+        testTag = "crewDay.editor.minutes",
+        keyboard = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+    )
+}
+
+@Composable
+private fun HowManyHomes(
+    ui: CrewDayEditorUi,
+    viewModel: CrewDayEditorViewModel,
+) {
+    val form = ui.form
+    val most = ui.list.limits.capacity
+    CrewDayCard(title = "Homes") {
+        val fits = ui.fits
+        CrewDaySelect(
+            "How many homes can you do?",
+            (1..most).map { it to if (fits != null && it > fits) "$it (more than fits)" else "$it" },
+            form.capacity,
+            { homes -> viewModel.change { it.copy(capacity = homes, minHomes = minOf(it.minHomes, homes)) } },
+            Modifier.testTag("crewDay.editor.capacity"),
+            hint = "Up to $most. A full route offers a waitlist.",
+        )
+        if (ui.can("commitment")) {
+            Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                CrewDayHeading("When does it go ahead?", style = smallBold)
+                CrewDayChoice(
+                    !form.conditional,
+                    { viewModel.change { it.copy(conditional = false) } },
+                    "Guaranteed",
+                    detail = "You come whoever books. Best when you have a job nearby.",
+                )
+                CrewDayChoice(
+                    form.conditional,
+                    { viewModel.change { it.copy(conditional = true, minHomes = it.minHomes.coerceIn(2, it.capacity)) } },
+                    "Only with enough homes",
+                    detail =
+                        "It confirms by itself at your minimum. You can confirm sooner at the same prices. If it falls short, nobody pays.",
+                    enabled = form.capacity >= 2,
+                )
+            }
+        }
+        if (form.conditional && ui.can("min_homes")) {
+            CrewDaySelect("Homes you need", (2..form.capacity.coerceAtLeast(2)).map { it to "$it" }, form.minHomes, { homes ->
+                viewModel.change { it.copy(minHomes = homes) }
+            })
+            CrewDayDateField(
+                "Decide by",
+                form.decideBy?.let(::localDate).orEmpty(),
+                { date -> viewModel.change { it.copy(decideBy = sixPm(date)) } },
+                hint = "At least two days before. Empty: a week before.",
+            )
+        }
+        if (form.conditional && ui.can("show_count")) {
+            CrewDayChoice(
+                form.showCount,
+                { viewModel.change { it.copy(showCount = !it.showCount) } },
+                "Show how many homes have joined",
+                detail = "A number on the invitation, never who or which homes.",
+                multiple = true,
+            )
+        }
+    }
+}
+
+private fun localDate(at: String): String =
+    runCatching { OffsetDateTime.parse(at).atZoneSameInstant(ZoneId.systemDefault()).toLocalDate().toString() }.getOrDefault("")
+
+/** The end of the working day on [date], on this phone's clock. */
+private fun sixPm(date: String): String? =
+    runCatching { LocalDate.parse(date).atTime(DECIDE_HOUR, 0).atZone(ZoneId.systemDefault()).toInstant().toString() }.getOrNull()
+
+@Composable
+private fun Prices(
+    ui: CrewDayEditorUi,
+    viewModel: CrewDayEditorViewModel,
+) {
+    CrewDayCard(title = "Prices") {
+        CrewDayQuiet(
+            "Totals homes pay, tax included. Pantopus keeps ${percent(ui.list.feePct)} of the price before tax, card processing " +
+                "included. The price stays the same if someone cancels.",
+        )
+        if (ui.can("tax_rate_bp")) {
+            CrewDayField(
+                label = "Sales tax inside these prices, %",
+                value = ui.tax,
+                onValue = viewModel::typeTax,
+                placeholder = "0",
+                hint = "Leave empty if this work isn't taxed. You report and pay it.",
+                max = 6,
+                testTag = "crewDay.editor.tax",
+                keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+            )
+        }
+        CrewDayHeading("Kinds of homes", style = smallBold)
+        ui.homes.forEachIndexed { at, line ->
+            PriceRow(ui, line, "Home", at, viewModel::setHome, onRemove = { viewModel.removeLine(line.key) }.takeIf { ui.homes.size > 1 })
+        }
+        if (ui.homes.size < MOST_HOMES) Add("Add a kind of home", viewModel::addHome)
+        CrewDayHeading("Extras", style = smallBold)
+        ui.extras.forEachIndexed { at, line -> PriceRow(ui, line, "Extra", at, viewModel::setExtra) { viewModel.removeLine(line.key) } }
+        if (ui.extras.size < MOST_EXTRAS) Add("Add an extra", viewModel::addExtra)
+        val hours = (REPLY + ui.form.replyHours).distinct().sorted()
+        CrewDaySelect(
+            "Answer quotes within",
+            hours.map {
+                it to "$it hours"
+            },
+            ui.form.replyHours,
+            { h -> viewModel.change { it.copy(replyHours = h) } },
+        )
+    }
+}
+
+@Composable
+@Suppress("LongParameterList")
+private fun PriceRow(
+    ui: CrewDayEditorUi,
+    line: CrewDayPriceLine,
+    kind: String,
+    at: Int,
+    onLine: (CrewDayPriceLine) -> Unit,
+    onRemove: (() -> Unit)?,
+) {
+    Framed {
+        CrewDayField(
+            label = "$kind ${at + 1}",
+            value = line.label,
+            onValue = { onLine(line.copy(label = it)) },
+            placeholder = if (kind == "Home") "One story" else "Gutter guards",
+            max = 60,
+            testTag = "crewDay.editor.$kind.$at.name",
+        )
+        val cents = line.cents
+        if (!line.needsLook) {
+            val rate = ui.taxRateBp
+            CrewDayMoneyField(
+                label = "Total, tax included",
+                typed = line.typed,
+                onTyped = { onLine(line.copy(typed = it)) },
+                hint = if (cents != null && rate != null) "You keep ${crewDollars(crewKeepsCents(cents, rate, ui.list.feePct))}." else null,
+                testTag = "crewDay.editor.$kind.$at.price",
+            )
+        }
+        CrewDayChoice(
+            line.needsLook,
+            { onLine(line.copy(needsLook = !line.needsLook, typed = "", usualItemId = null)) },
+            "I look at each one and send a private quote",
+            multiple = true,
+            titleStyle = PantopusTextStyle.small,
+        )
+        // A saving is only ever shown against the crew's own published price for the same work.
+        val higher = if (kind == "Home" && cents != null) ui.list.usualPrices.filter { it.priceCents > cents } else emptyList()
+        if (higher.isNotEmpty()) {
+            CrewDaySelect<String?>(
+                "Show a saving against",
+                listOf<Pair<String?, String>>(null to "Don't show a saving") +
+                    higher.map { it.id to "${it.name}, ${crewDollars(it.priceCents)}" },
+                line.usualItemId,
+                { onLine(line.copy(usualItemId = it)) },
+                hint = "Only your own catalog price for the same work.",
+            )
+        }
+        onRemove?.let { Remove("Remove ${line.label.ifBlank { "$kind ${at + 1}" }}", it) }
+    }
+}
+
+@Composable
+private fun WhatToKnow(
+    ui: CrewDayEditorUi,
+    viewModel: CrewDayEditorViewModel,
+) {
+    val form = ui.form
+    CrewDayCard(title = "What homes should know") {
+        Lines("What's included", form.included, MOST_INCLUDED, "Clear gutters and flush downspouts") { lines ->
+            viewModel.change { it.copy(included = lines) }
+        }
+        Lines("What's extra", form.excluded, MOST_EXCLUDED, "Repairs need separate approval") { lines ->
+            viewModel.change { it.copy(excluded = lines) }
+        }
+        CrewDayField(
+            label = "Before the visit (optional)",
+            value = form.prepNote,
+            onValue = { words -> viewModel.change { it.copy(prepNote = words) } },
+            placeholder = "Please leave the side gate accessible.",
+            hint = "Shown before they book. Don't ask for gate codes here: homes add those privately after booking.",
+            lines = 2,
+        )
+        CrewDayChoice(
+            form.outsideOnly,
+            { viewModel.change { it.copy(outsideOnly = !it.outsideOnly) } },
+            "The work is all outside",
+            detail = "We tell homes they don't need to be there.",
+            multiple = true,
+        )
+    }
+}
+
+/** Lines a person adds and removes ("What's included"). */
+@Composable
+private fun Lines(
+    label: String,
+    lines: List<String>,
+    most: Int,
+    placeholder: String,
+    onLines: (List<String>) -> Unit,
+) {
+    CrewDayHeading(label, style = smallBold)
+    lines.forEachIndexed { at, line ->
+        Column {
+            CrewDayField("$label, line ${at + 1}", line, { words ->
+                onLines(
+                    lines.mapIndexed {
+                            i,
+                            old,
+                        ->
+                        if (i == at) words else old
+                    },
+                )
+            }, placeholder = placeholder, max = 120)
+            Remove("Remove line ${at + 1}") { onLines(lines.filterIndexed { i, _ -> i != at }) }
+        }
+    }
+    if (lines.size < most) Add("Add a line") { onLines(lines + "") }
+}
+
+@Composable
+private fun Framed(content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg)).padding(Spacing.s3),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s3),
+    ) { content() }
+}
+
+@Composable
+private fun Add(
+    label: String,
+    onAdd: () -> Unit,
+) = CrewDayButton(label, onAdd, style = CrewDayButtonStyle.Secondary, icon = PantopusIcon.Plus)
+
+@Composable
+private fun Remove(
+    label: String,
+    onRemove: () -> Unit,
+) = CrewDayButton(label, onRemove, style = CrewDayButtonStyle.Quiet, icon = PantopusIcon.Trash2)

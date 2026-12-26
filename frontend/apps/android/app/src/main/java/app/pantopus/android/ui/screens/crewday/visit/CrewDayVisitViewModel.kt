@@ -1,0 +1,300 @@
+package app.pantopus.android.ui.screens.crewday.visit
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.crewday.CrewDayApproveDto
+import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
+import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
+import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
+import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
+import app.pantopus.android.data.api.models.crewday.CrewDayTermsDto
+import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.crewday.CrewDaysRepository
+import app.pantopus.android.data.crewday.crewDayCode
+import app.pantopus.android.data.crewday.crewDayMessage
+import app.pantopus.android.ui.screens.crewday.CrewDayHomeDetails
+import app.pantopus.android.ui.screens.crewday.CrewDayHomeDraft
+import app.pantopus.android.ui.screens.crewday.CrewDayPhotoTray
+import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
+import app.pantopus.android.ui.screens.crewday.CrewDayWritingState
+import app.pantopus.android.ui.screens.crewday.loaded
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import javax.inject.Inject
+
+/** What Stripe is asked for next: the card form, or the bank's own approval of one payment. */
+sealed interface CrewDayCardAsk {
+    data class Form(
+        val setup: CrewDayCardSetupDto,
+        val button: String,
+    ) : CrewDayCardAsk
+
+    data class Bank(
+        val approve: CrewDayApproveDto,
+    ) : CrewDayCardAsk
+}
+
+/** How Stripe's form or the bank's page ended. */
+sealed interface CrewDayCardResult {
+    data object Done : CrewDayCardResult
+
+    data object Left : CrewDayCardResult
+
+    data class Refused(
+        val message: String?,
+    ) : CrewDayCardResult
+}
+
+/**
+ * One household's visit: the agreement as it stands, what happens next, and the private conversation. A card is saved with
+ * Stripe's own form, then sent for exactly the quote that was on screen; the server decides what it is needed for.
+ */
+@HiltViewModel
+@Suppress("TooManyFunctions")
+class CrewDayVisitViewModel
+    @Inject
+    constructor(
+        private val repository: CrewDaysRepository,
+        private val kept: SavedStateHandle,
+    ) : CrewDayStepsViewModel<CrewDayVisitDto>() {
+        private val id: String = kept.get<String>(BOOKING_ID_KEY).orEmpty()
+
+        val details = CrewDayHomeDetails(viewModelScope, repository, kept)
+
+        /** Photos for a report. */
+        val reportPhotos = CrewDayPhotoTray(viewModelScope, max = 4) { repository.uploadPhoto(id, it, forProblem = true) }
+
+        /** Photos that help the crew price the home; each is on the visit as soon as it is up. */
+        val pricePhotos = CrewDayPhotoTray(viewModelScope, max = PRICE_PHOTOS, keepsSent = false, send = ::addPricePhoto)
+
+        /** Two photos picked together are put on the visit one after the other, so neither drops the other. */
+        private val photosTurn = Mutex()
+
+        private val _writing = MutableStateFlow(CrewDayWritingState())
+        val writing: StateFlow<CrewDayWritingState> = _writing.asStateFlow()
+
+        private val _cardAsk = MutableStateFlow<CrewDayCardAsk?>(null)
+
+        /** What to open now; [cardAskShown] once it is. */
+        val cardAsk: StateFlow<CrewDayCardAsk?> = _cardAsk.asStateFlow()
+
+        private val visit: CrewDayVisitDto? get() = state.value.loaded
+
+        override val mayRefresh: Boolean get() = busy.value == null && _cardAsk.value == null
+
+        override suspend fun read(): NetworkResult<CrewDayVisitDto> {
+            // The app was closed while the bank's page was open: ask what Stripe says before anything else.
+            if (kept.get<Boolean>(AT_BANK) == true && _cardAsk.value == null) {
+                kept[AT_BANK] = false
+                val checked = repository.checkCard(id)
+                if (checked is NetworkResult.Success) return checked
+            }
+            return repository.visit(id)
+        }
+
+        // ── Details and photos ──
+
+        fun beginDetails() {
+            val now = visit ?: return
+            val address = now.address
+            details.begin(
+                now.day.code,
+                now.day.priceOptions,
+                CrewDayHomeDraft(
+                    address = address?.takeIf { it.latitude != null && it.longitude != null },
+                    savedAddress = address?.let { a -> listOfNotNull(a.line, a.city).filter(String::isNotBlank).joinToString(", ") },
+                    optionId = now.request?.optionId,
+                    addOnIds = now.request?.addOnIds.orEmpty(),
+                    note = now.request?.note.orEmpty(),
+                ),
+            )
+        }
+
+        fun sendDetails() {
+            if (details.ready()) step(DETAILS) { repository.setDetails(id, details.body()) }
+        }
+
+        private suspend fun addPricePhoto(jpeg: ByteArray): NetworkResult<String> {
+            val sent = repository.uploadPhoto(id, jpeg, forProblem = false)
+            if (sent !is NetworkResult.Success) return sent
+            return photosTurn.withLock {
+                val paths = visit?.request?.photos.orEmpty().map { it.path } + sent.data
+                when (val saved = repository.setPhotos(id, paths)) {
+                    is NetworkResult.Success -> sent.also { show(saved.data) }
+                    is NetworkResult.Failure -> saved
+                }
+            }
+        }
+
+        fun removePricePhoto(path: String) {
+            val paths = visit?.request?.photos.orEmpty().map { it.path } - path
+            step("photos") { repository.setPhotos(id, paths) }
+        }
+
+        // ── The conversation ──
+
+        fun send(text: String) {
+            if (_writing.value.sending || text.isBlank()) return
+            _writing.update { it.copy(sending = true, problem = null) }
+            viewModelScope.launch {
+                when (val result = repository.sendMessage(id, text)) {
+                    is NetworkResult.Success -> {
+                        show(result.data)
+                        _writing.update { it.copy(sending = false, sent = it.sent + 1) }
+                    }
+                    is NetworkResult.Failure -> _writing.update { it.copy(sending = false, problem = result.error.crewDayMessage) }
+                }
+            }
+        }
+
+        // ── Steps ──
+
+        fun leave() = step(LEAVE) { repository.leave(id) }
+
+        fun setAccess(note: String) =
+            step(ACCESS, if (note.isBlank()) "Removed." else "Saved for the crew.") {
+                repository.setAccess(id, note.trim())
+            }
+
+        fun gateReady() = step("gate_ready", "We told the crew.") { repository.gateReady(id) }
+
+        fun pickDate(date: String) {
+            val proposal = visit?.proposal ?: return
+            step(DATES, "New date saved at the same price.") { repository.pickDate(id, proposal.id, date) }
+        }
+
+        fun cancelDates() {
+            val proposal = visit?.proposal ?: return
+            step("cancel_dates") { repository.pickDate(id, proposal.id, "cancel") }
+        }
+
+        fun answerExtra(approve: Boolean) {
+            val extra = visit?.extra ?: return
+            step(if (approve) "approve_extra" else "decline_extra") {
+                repository.answerExtra(id, CrewDayExtraAnswerBody(extra.id, approve, extra.totalCents))
+            }
+        }
+
+        fun looksGood() = step("looks_good") { repository.looksGood(id) }
+
+        fun report(
+            kind: String,
+            note: String,
+        ) = step(REPORT) { repository.reportProblem(id, CrewDayReportBody(kind, note.trim(), reportPhotos.paths)) }
+
+        fun remind(on: Boolean) = step("remind") { repository.remindNextSeason(id, on) }
+
+        // ── The card ──
+
+        /** Opens Stripe's form for the quote on screen ([quote]) or for another card; one already saved is only sent again. */
+        fun useCard(
+            quote: CrewDayTermsDto?,
+            button: String,
+        ) {
+            if (busy.value != null) return
+            kept[QUOTE_NO] = quote?.no
+            kept[TOTAL] = quote?.totalCents
+            clearProblem()
+            working(CARD)
+            viewModelScope.launch {
+                if (kept.get<Boolean>(SAVED) == true) return@launch sendCard()
+                when (val setup = repository.cardSetup(id)) {
+                    is NetworkResult.Success -> {
+                        kept[SETUP] = setup.data.setupIntentId
+                        _cardAsk.value = CrewDayCardAsk.Form(setup.data, button)
+                    }
+                    is NetworkResult.Failure -> {
+                        working(null)
+                        refused(setup.error)
+                    }
+                }
+            }
+        }
+
+        fun cardAskShown() {
+            _cardAsk.value = null
+        }
+
+        fun cardFormEnded(result: CrewDayCardResult) {
+            when (result) {
+                CrewDayCardResult.Done -> {
+                    kept[SAVED] = true
+                    working(CARD)
+                    viewModelScope.launch { sendCard() }
+                }
+                CrewDayCardResult.Left -> working(null)
+                is CrewDayCardResult.Refused -> {
+                    working(null)
+                    say(result.message ?: "Your card couldn't be saved. Try another card.")
+                }
+            }
+        }
+
+        private suspend fun sendCard() {
+            val setup = kept.get<String>(SETUP) ?: return working(null)
+            val quoteNo = kept.get<Int>(QUOTE_NO)
+            val result =
+                if (quoteNo != null) {
+                    repository.reserve(id, CrewDayCardBody(setup, quoteNo, kept[TOTAL], consent = true))
+                } else {
+                    repository.changeCard(id, CrewDayCardBody(setup))
+                }
+            when (result) {
+                is NetworkResult.Success -> {
+                    forgetCard()
+                    result.data.booking?.let(::show)
+                    working(null)
+                    finish(CARD)
+                    result.data.approve?.takeIf { it.clientSecret.isNotBlank() }?.let {
+                        kept[AT_BANK] = true
+                        _cardAsk.value = CrewDayCardAsk.Bank(it)
+                    }
+                }
+                is NetworkResult.Failure -> {
+                    // Another card is needed: the next press opens the form for a new one.
+                    if (result.error.crewDayCode in NEW_CARD) forgetCard()
+                    working(null)
+                    refused(result.error)
+                }
+            }
+        }
+
+        fun bankEnded(result: CrewDayCardResult) {
+            kept[AT_BANK] = false
+            if (result == CrewDayCardResult.Done) {
+                step("card_check") { repository.checkCard(id) }
+            } else {
+                say((result as? CrewDayCardResult.Refused)?.message ?: "Your bank didn't approve this. Try another card.")
+                viewModelScope.launch { refresh() }
+            }
+        }
+
+        private fun forgetCard() {
+            listOf(SETUP, SAVED, QUOTE_NO, TOTAL).forEach { kept.remove<Any>(it) }
+        }
+
+        companion object {
+            const val BOOKING_ID_KEY = "bookingId"
+            const val REVIEW_KEY = "review"
+            const val DETAILS = "details"
+            const val CARD = "card"
+            const val ACCESS = "access"
+            const val DATES = "dates"
+            const val REPORT = "report"
+            const val LEAVE = "leave"
+            const val PRICE_PHOTOS = 3
+            private const val SETUP = "crewDay.card.setup"
+            private const val SAVED = "crewDay.card.saved"
+            private const val QUOTE_NO = "crewDay.card.quote"
+            private const val TOTAL = "crewDay.card.total"
+            private const val AT_BANK = "crewDay.card.atBank"
+            private val NEW_CARD = setOf("CARD_DECLINED", "PAYMENT_METHOD_INVALID")
+        }
+    }

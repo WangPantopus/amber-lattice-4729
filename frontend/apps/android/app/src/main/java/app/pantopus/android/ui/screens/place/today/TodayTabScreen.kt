@@ -81,6 +81,8 @@ import app.pantopus.android.ui.guidance.LocalGuidance
 import app.pantopus.android.ui.screens.autopilot.ideas.IdeaChoices
 import app.pantopus.android.ui.screens.autopilot.ideas.ideaAnswerOver
 import app.pantopus.android.ui.screens.autopilot.ideas.rememberRightNow
+import app.pantopus.android.ui.screens.crewday.mine.TodayCrewDays
+import app.pantopus.android.ui.screens.crewday.mine.TodayCrewDaysActions
 import app.pantopus.android.ui.screens.dispatch.WhatDoYouNeedCard
 import app.pantopus.android.ui.screens.homes.HomeCopyLifecycle
 import app.pantopus.android.ui.screens.homes.reviewSentence
@@ -146,6 +148,8 @@ fun TodayTabScreen(
     /** "Check claim status" on a claim in review: the claim's Waiting Room, by its Home's id. */
     onCheckClaim: (homeId: String) -> Unit = {},
     plans: PlansTodayActions? = null,
+    /** Crew Day beside the plan cards: a visit that needs the person or is close, else a day coming to their street. */
+    crewDays: TodayCrewDaysActions? = null,
     onAsk: ((AIScreenContext) -> Unit)? = null,
     /** The side menu, on every tab (founder decision 2026-10-20); null hides the button. */
     onOpenMenu: (() -> Unit)? = null,
@@ -513,9 +517,12 @@ fun TodayTabScreen(
                             Column(modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(top = top)) {
                                 if (ideas != null && simplerToday != null) {
                                     FirstVisitPage(simplerToday, ideas, locating, locationRefused, useMyLocation, onTypeAddress)
+                                    crewDays?.let { TodayCrewDays(it, Modifier.padding(16.dp)) }
                                     return@Column
                                 }
                                 withoutSky()
+                                // A visit booked from an invitation needs no home on Pantopus.
+                                crewDays?.let { TodayCrewDays(it, Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) }
                                 // No address yet and no city kept: Today starts where they are.
                                 TodayAreaStartCard(
                                     locating = locating,
@@ -529,6 +536,7 @@ fun TodayTabScreen(
                             ScrollAwayHeaderPage(scroll)
                             Column(modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(top = top)) {
                                 withoutSky()
+                                crewDays?.let { TodayCrewDays(it, Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) }
                                 ClaimInReviewCard(current.claim) { onCheckClaim(current.claim.homeId) }
                             }
                         }
@@ -569,19 +577,19 @@ fun TodayTabScreen(
                                                 onOpenPlan = plans?.onOpenPlan,
                                             ),
                                         // Nearby Plans (A1, A2, A5): today's plan and the day-after cards, in "Coming up at home".
-                                        plansBlock =
+                                        plansBlock = {
                                             plans?.let { actions ->
                                                 plansViewModel?.let { vm ->
-                                                    {
-                                                        PlansTodayCards(
-                                                            actions = actions,
-                                                            title = "Your plans today",
-                                                            modifier = Modifier.padding(top = 12.dp),
-                                                            viewModel = vm,
-                                                        )
-                                                    }
+                                                    PlansTodayCards(
+                                                        actions = actions,
+                                                        title = "Your plans today",
+                                                        modifier = Modifier.padding(top = 12.dp),
+                                                        viewModel = vm,
+                                                    )
                                                 }
-                                            },
+                                            }
+                                            crewDays?.let { TodayCrewDays(it, Modifier.padding(top = 12.dp)) }
+                                        },
                                         onAddHome = onClaim.takeIf { current.savedPlace != null },
                                         onAsk = onAsk?.let { ask -> { ask(AIScreenContext.today(viewModel.shownHomeId)) } },
                                         radonRequested = homeId != null && radonHomeId == homeId,

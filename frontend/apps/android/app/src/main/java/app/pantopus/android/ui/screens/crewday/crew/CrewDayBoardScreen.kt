@@ -1,0 +1,534 @@
+package app.pantopus.android.ui.screens.crewday.crew
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.crewday.CrewDayActionDto
+import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
+import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayMoneyDto
+import app.pantopus.android.data.api.models.crewday.CrewDayProgressDto
+import app.pantopus.android.data.api.models.crewday.CrewDayRouteDto
+import app.pantopus.android.ui.components.ToastController
+import app.pantopus.android.ui.screens.crewday.CrewDayButton
+import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
+import app.pantopus.android.ui.screens.crewday.CrewDayCard
+import app.pantopus.android.ui.screens.crewday.CrewDayChip
+import app.pantopus.android.ui.screens.crewday.CrewDayColumn
+import app.pantopus.android.ui.screens.crewday.CrewDayHeading
+import app.pantopus.android.ui.screens.crewday.CrewDayIconLine
+import app.pantopus.android.ui.screens.crewday.CrewDayPage
+import app.pantopus.android.ui.screens.crewday.CrewDayPill
+import app.pantopus.android.ui.screens.crewday.CrewDayProblem
+import app.pantopus.android.ui.screens.crewday.CrewDayProgress
+import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
+import app.pantopus.android.ui.screens.crewday.CrewDayRefreshing
+import app.pantopus.android.ui.screens.crewday.CrewDayRowText
+import app.pantopus.android.ui.screens.crewday.CrewDayRows
+import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
+import app.pantopus.android.ui.screens.crewday.crewDollars
+import app.pantopus.android.ui.screens.crewday.loaded
+import app.pantopus.android.ui.screens.crewday.semibold
+import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBarAction
+import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusIconImage
+import app.pantopus.android.ui.theme.PantopusTextStyle
+import app.pantopus.android.ui.theme.Radii
+import app.pantopus.android.ui.theme.Spacing
+
+data class CrewDayBoardActions(
+    val onBack: () -> Unit,
+    /** A home's own page; [step]: opened on one of its steps. */
+    val onOpenHome: (homeId: String, step: String?) -> Unit,
+    val onEdit: () -> Unit,
+    val onRepeat: () -> Unit,
+    /** The invitation as homes will see it, before the day opens. */
+    val onPreview: () -> Unit,
+    val onOpenInvitation: (code: String) -> Unit,
+)
+
+enum class CrewDayBoardSheet { Share, Confirm, Move, Message, Late, Team, Cancel }
+
+private const val DAY_REFRESH_MS = 30_000L
+
+@Composable
+@Suppress("CyclomaticComplexMethod", "LongMethod")
+fun CrewDayBoardScreen(
+    actions: CrewDayBoardActions,
+    viewModel: CrewDayBoardViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val problem by viewModel.problem.collectAsStateWithLifecycle()
+    val toast = remember { ToastController() }
+    var sheet by rememberSaveable { mutableStateOf<CrewDayBoardSheet?>(null) }
+    var routeDate by rememberSaveable { mutableStateOf<String?>(null) }
+    val day = state.loaded
+    CrewDayRefreshing(DAY_REFRESH_MS) { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
+    LaunchedEffect(Unit) {
+        viewModel.done.collect { done ->
+            sheet = null
+            done.notice?.let(toast::success)
+        }
+    }
+
+    fun open(next: CrewDayBoardSheet?) {
+        viewModel.clearProblem()
+        if (next == CrewDayBoardSheet.Team) viewModel.loadTeam()
+        sheet = next
+    }
+    val route =
+        day?.let {
+            it.routes.firstOrNull {
+                    r ->
+                r.date == routeDate
+            } ?: it.routes.firstOrNull { r -> r.done < r.total } ?: it.routes.firstOrNull()
+        }
+    CrewDayPage(
+        title = "Crew Day",
+        onBack = actions.onBack,
+        state = state,
+        onRetry = viewModel::load,
+        tag = "crewDay.board",
+        toast = toast,
+        crew = true,
+        action =
+            day?.takeIf { it.canEdit && it.editableFields.isNotEmpty() }?.let {
+                ContentDetailTopBarAction(PantopusIcon.Pencil, "Edit this Crew Day", "crewDay.edit", onClick = actions.onEdit)
+            },
+        secondaryAction =
+            day?.takeIf { it.can.share }?.let {
+                ContentDetailTopBarAction(PantopusIcon.QrCode, "Share or print", "crewDay.sharePrint") { open(CrewDayBoardSheet.Share) }
+            },
+    ) { page ->
+        CrewDayColumn {
+            BoardHead(page)
+            if (sheet == null) CrewDayProblem(problem)
+            BoardFirst(page, busy, actions, ::open)
+            val onDay = page.onTheDay
+            if (onDay && route != null && route.total + route.offRoute.size > 0) {
+                Route(page, route, busy, actions, viewModel, onDate = { routeDate = it }, ::open)
+            }
+            // On the day, a stop is in the route above: listed once.
+            val above = if (onDay && route != null) (route.stops + route.offRoute).map { it.id }.toSet() else emptySet()
+            val groups =
+                page.groups.map {
+                        group ->
+                    group.copy(homes = group.homes.filter { it.id !in above })
+                }.filter { it.homes.isNotEmpty() }
+            groups.forEach { group ->
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                    CrewDayHeading("${group.label} (${group.homes.size})")
+                    group.homes.forEach { home -> HomeRow(home) { actions.onOpenHome(home.id, null) } }
+                }
+            }
+            if (page.groups.all { it.homes.isEmpty() } && page.status == "open") NoHomes(page) { open(CrewDayBoardSheet.Share) }
+            page.money?.let { Money(it, page.confirmed) }
+            ThisDay(page)
+            BoardMore(page, busy, actions, viewModel, ::open)
+        }
+    }
+    if (day != null && sheet != null) CrewPane { CrewDayBoardSheets(sheet, day, route, viewModel, actions, onClose = { open(null) }) }
+}
+
+/** The route is up: on the day, and from the evening before, when the addresses open. */
+private val CrewDayDetailDto.onTheDay: Boolean
+    get() = status == "in_progress" || routes.any { route -> route.stops.any { it.address != null } }
+
+@Composable
+private fun BoardHead(day: CrewDayDetailDto) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        CrewDayHeading(day.title, style = PantopusTextStyle.h2)
+        CrewDayIconLine(PantopusIcon.CalendarDays, "${day.dateText}, ${day.windowText}")
+        CrewDayChip(day.state.label, day.state.tone)
+    }
+    CrewDayStateCard(day.state.tone, day.state.title, day.state.body, deadline = day.state.deadlineLine) {
+        val minimum = day.minHomes
+        if (day.state.key == "forming" && minimum != null) CrewDayProgress(CrewDayProgressDto(minOf(day.committed, minimum), minimum))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BoardFirst(
+    day: CrewDayDetailDto,
+    busy: String?,
+    actions: CrewDayBoardActions,
+    onSheet: (CrewDayBoardSheet) -> Unit,
+) {
+    if (day.can.open) {
+        CrewDayButton(
+            if (day.status == "awaiting_crew") "Look it over and approve" else "Preview and open",
+            actions.onPreview,
+            Modifier.testTag("crewDay.preview"),
+            enabled = busy == null,
+        )
+    }
+    if (day.can.confirmEarly) {
+        CrewDayButton("Confirm with ${homes(day.committed)}", { onSheet(CrewDayBoardSheet.Confirm) }, Modifier.testTag("crewDay.confirm"))
+    }
+    day.rain?.let { rain ->
+        CrewDayCard(title = "Answers to the new dates") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                CrewDayChip("${rain.accepted} accepted", "good")
+                CrewDayChip("${rain.waiting} waiting", "warn")
+                CrewDayChip("${rain.declined} declined")
+            }
+            CrewDayQuiet("Homes answer by ${rain.deadlineText.orEmpty()}. No answer releases that spot, free.")
+        }
+    }
+}
+
+/** A home in a list: its street once it is open, where it stands, and its price once. */
+@Composable
+internal fun HomeRow(
+    home: CrewDayHomeDto,
+    modifier: Modifier = Modifier,
+    at: Int? = null,
+    onOpen: () -> Unit,
+) {
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .clip(RoundedCornerShape(Radii.lg))
+                .background(PantopusColors.appSurface)
+                .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
+                .clickable(role = Role.Button, onClick = onOpen)
+                .padding(Spacing.s3)
+                .testTag("crewDay.home.${home.id}"),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        at?.let {
+            Box(Modifier.size(28.dp).clip(CircleShape).background(PantopusColors.businessBg), contentAlignment = Alignment.Center) {
+                Text("$it", style = PantopusTextStyle.small, color = PantopusColors.business)
+            }
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(home.address?.line ?: home.label, style = semibold, color = PantopusColors.appText)
+            val price = home.priceCents?.let(::crewDollars)
+            val line = home.state.line.orEmpty()
+            CrewDayQuiet(listOfNotNull(home.details, price?.takeUnless { it in line }).filter(String::isNotBlank).joinToString(", "))
+            if (line.isNotEmpty()) Text(line, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
+            Row(modifier = Modifier.padding(top = Spacing.s1), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                CrewDayChip(home.state.label, home.state.tone)
+                if (home.unread) CrewDayChip("New message", "info")
+            }
+        }
+        PantopusIconImage(PantopusIcon.ChevronRight, null, size = 18.dp, tint = PantopusColors.appTextMuted)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+@Suppress("LongParameterList")
+private fun Route(
+    day: CrewDayDetailDto,
+    route: CrewDayRouteDto,
+    busy: String?,
+    actions: CrewDayBoardActions,
+    viewModel: CrewDayBoardViewModel,
+    onDate: (String) -> Unit,
+    onSheet: (CrewDayBoardSheet) -> Unit,
+) {
+    val next = route.nextStop()
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
+        if (next != null) {
+            NextStop(next.first, next.second, busy, onOpen = { actions.onOpenHome(next.first.id, null) }) { key, minutes ->
+                when (key) {
+                    "on_the_way" -> viewModel.onTheWay(next.first.id, minutes)
+                    "start" -> viewModel.startWork(next.first.id)
+                    else -> actions.onOpenHome(next.first.id, key)
+                }
+            }
+        }
+        Column {
+            CrewDayHeading("Route", style = PantopusTextStyle.h3)
+            CrewDayQuiet("${route.done} of ${route.total} reported done")
+        }
+        if (day.routes.size > 1) {
+            FlowRow(
+                modifier = Modifier.selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+                verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+            ) {
+                day.routes.forEach { CrewDayPill("${it.dateText} (${it.total})", it.date == route.date, { onDate(it.date) }) }
+            }
+        }
+        route.stops.forEachIndexed { at, home ->
+            Column {
+                HomeRow(home, at = at + 1) { actions.onOpenHome(home.id, null) }
+                if (route.stops.size > 1) {
+                    MoveStop(home, at, route.stops.size, enabled = busy == null) { to ->
+                        val ids = route.stops.map { it.id }.toMutableList()
+                        ids.add(to, ids.removeAt(at))
+                        viewModel.setOrder(ids)
+                    }
+                }
+            }
+        }
+        if (route.offRoute.isNotEmpty()) {
+            CrewDayHeading("Off the route until their card is fixed")
+            route.offRoute.forEach { home -> HomeRow(home) { actions.onOpenHome(home.id, null) } }
+        }
+        if (route.done < route.total) {
+            CrewDayButton(
+                "Running late",
+                { onSheet(CrewDayBoardSheet.Late) },
+                style = CrewDayButtonStyle.Secondary,
+                icon = PantopusIcon.Clock,
+            )
+        }
+    }
+}
+
+/** The first stop with something to do now, and the one thing to do there; the server gives those steps on the day only. */
+internal fun CrewDayRouteDto.nextStop(): Pair<CrewDayHomeDto, CrewDayActionDto>? =
+    stops.firstNotNullOfOrNull { home ->
+        home.actions.firstOrNull { it.key in DAY_STEPS && it.style == "primary" }?.let { home to it }
+    }
+
+/** The next stop, whole: where, how to get in, what the household said, the way there, and one large button that changes. */
+@Composable
+private fun NextStop(
+    home: CrewDayHomeDto,
+    step: CrewDayActionDto,
+    busy: String?,
+    onOpen: () -> Unit,
+    onStep: (key: String, minutes: Int) -> Unit,
+) {
+    var minutes by rememberSaveable(home.id) { mutableIntStateOf(USUAL_ARRIVAL) }
+    CrewDayCard(modifier = Modifier.testTag("crewDay.nextStop")) {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+            CrewDayQuiet("Next stop")
+            CrewDayHeading(home.address?.line ?: home.label, style = PantopusTextStyle.h3)
+            CrewDayQuiet(listOfNotNull(home.label.takeIf { home.address != null }, home.details).joinToString(", "))
+            CrewDayChip(home.state.label, home.state.tone)
+        }
+        home.note?.takeIf(String::isNotBlank)?.let {
+            Text("“$it”", style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
+        }
+        WhereAndHow(home)
+        if (step.key == "on_the_way") ArrivalPicker(minutes) { minutes = it }
+        CrewDayButton(
+            step.label,
+            { onStep(step.key, minutes) },
+            Modifier.heightIn(min = 56.dp).testTag("crewDay.nextStop.${step.key}"),
+            busy = busy == step.key,
+            enabled = busy == null || busy == step.key,
+        )
+        CrewDayButton("Open this home", onOpen, Modifier.testTag("crewDay.nextStop.open"), CrewDayButtonStyle.Secondary)
+    }
+}
+
+/** Moves a stop earlier or later, one place at a time: no dragging needed. */
+@Composable
+private fun MoveStop(
+    home: CrewDayHomeDto,
+    at: Int,
+    count: Int,
+    enabled: Boolean,
+    onMove: (Int) -> Unit,
+) {
+    val name = home.address?.line ?: home.label
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        listOf(
+            Triple(PantopusIcon.ArrowUp, "Move $name earlier", at - 1),
+            Triple(PantopusIcon.ArrowDown, "Move $name later", at + 1),
+        ).forEach {
+                (icon, words, to) ->
+            val can = enabled && to in 0 until count
+            Box(
+                modifier = Modifier.size(48.dp).alpha(if (can) 1f else FADED).clickable(enabled = can, role = Role.Button) { onMove(to) },
+                contentAlignment = Alignment.Center,
+            ) { PantopusIconImage(icon, words, size = 20.dp, tint = PantopusColors.appTextSecondary) }
+        }
+    }
+}
+
+private const val FADED = 0.3f
+
+@Composable
+private fun NoHomes(
+    day: CrewDayDetailDto,
+    onShare: () -> Unit,
+) {
+    CrewDayCard(title = "No homes yet") {
+        val opened = day.invitationsOpened
+        val seen = if (opened > 0) " The invitation was opened $opened ${if (opened == 1) "time" else "times"}." else ""
+        CrewDayQuiet("Share the link or hang printed cards on the street.$seen")
+        CrewDayButton("Share or print", onShare, icon = PantopusIcon.QrCode)
+    }
+}
+
+/** Projected, collected and paid out are three different things, and are never shown as one. */
+@Composable
+private fun Money(
+    money: CrewDayMoneyDto,
+    confirmed: Boolean,
+) {
+    val real =
+        listOf(
+            "Collected from homes" to money.collectedCents,
+            "On its way to you" to money.awaitingPayoutCents,
+            "Paid out to you" to money.paidOutCents,
+            "In review, not charged yet" to money.inReviewCents,
+            "Paused with support" to money.pausedCents,
+            "Card needs attention" to money.cardProblemCents,
+            "Refunded" to money.refundedCents,
+        )
+    val ink = PantopusColors.appTextInverse
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.xl))
+                .background(PantopusColors.businessDark)
+                .padding(Spacing.s4)
+                .testTag("crewDay.money"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s3),
+    ) {
+        Column(modifier = Modifier.semantics(mergeDescendants = true) {}) {
+            Text("Projected for you", style = PantopusTextStyle.small, color = ink)
+            Text(crewDollars(money.projectedNetCents), style = PantopusTextStyle.h1, color = ink)
+            Text(
+                "${homes(money.homes)} at agreed prices" + if (confirmed) "" else ", if the day goes ahead",
+                style = PantopusTextStyle.small,
+                color = ink,
+            )
+        }
+        HorizontalDivider(color = ink.copy(alpha = FADED))
+        CrewDayRows(
+            listOf(
+                CrewDayRowText("Homes pay", crewDollars(money.customerTotalCents)),
+                CrewDayRowText("Pantopus fee (${percent(money.feePct)} before tax)", crewDollars(-money.feeCents)),
+            ),
+            ink = ink,
+            quiet = ink,
+        )
+        HorizontalDivider(color = ink.copy(alpha = FADED))
+        if (real.any { it.second > 0 }) {
+            CrewDayRows(
+                real.filterIndexed { at, (_, cents) -> at == 0 || cents > 0 }.map { CrewDayRowText(it.first, crewDollars(it.second)) },
+                ink = ink,
+                quiet = ink,
+            )
+        } else {
+            Text("Nothing is collected until the work is done and reviewed.", style = PantopusTextStyle.small, color = ink)
+        }
+    }
+}
+
+@Composable
+private fun ThisDay(day: CrewDayDetailDto) {
+    CrewDayCard(title = "This day") {
+        CrewDayRows(
+            listOf(
+                CrewDayRowText("Spots", "${day.committed} of ${day.capacity} filled"),
+                CrewDayRowText(
+                    "Goes ahead",
+                    if (day.confirmed) "Yes" else "With ${day.minHomes ?: 0} homes, by ${day.decideByText.orEmpty()}",
+                ),
+                CrewDayRowText("Booking closes", day.bookingClosesText.orEmpty()),
+                CrewDayRowText("Found by", if (day.discoverable) "Link and people nearby" else "Link only"),
+                CrewDayRowText("Invitation opened", "${day.invitationsOpened} ${if (day.invitationsOpened == 1) "time" else "times"}"),
+            ),
+        )
+    }
+}
+
+@Composable
+private fun BoardMore(
+    day: CrewDayDetailDto,
+    busy: String?,
+    actions: CrewDayBoardActions,
+    viewModel: CrewDayBoardViewModel,
+    onSheet: (CrewDayBoardSheet) -> Unit,
+) {
+    val can = day.can
+    val second = CrewDayButtonStyle.Secondary
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        if (can.messageAll) {
+            CrewDayButton("Message every home", { onSheet(CrewDayBoardSheet.Message) }, style = second, icon = PantopusIcon.MessageSquare)
+        }
+        if (can.move) {
+            CrewDayButton(
+                "Move for rain",
+                { onSheet(CrewDayBoardSheet.Move) },
+                Modifier.testTag("crewDay.move"),
+                second,
+                PantopusIcon.CloudRain,
+            )
+        }
+        if (day.canEdit) {
+            CrewDayButton(
+                "Who works this route",
+                { onSheet(CrewDayBoardSheet.Team) },
+                style = second,
+                icon = PantopusIcon.Users,
+            )
+        }
+        if (day.pastCustomers > 0) {
+            CrewDayButton(
+                "Invite ${day.pastCustomers} past ${if (day.pastCustomers == 1) "customer" else "customers"} nearby",
+                viewModel::invitePast,
+                style = second,
+                icon = PantopusIcon.UserPlus,
+                busy = busy == CrewDayBoardViewModel.PAST,
+            )
+        }
+        if (can.repeat) {
+            CrewDayButton(
+                "Repeat this route",
+                actions.onRepeat,
+                Modifier.testTag("crewDay.repeat"),
+                second,
+                PantopusIcon.ArrowsRepeat,
+            )
+        }
+        if (can.cancel) {
+            CrewDayButton(
+                "Call off this day",
+                { onSheet(CrewDayBoardSheet.Cancel) },
+                Modifier.testTag("crewDay.callOff"),
+                CrewDayButtonStyle.Quiet,
+            )
+        }
+    }
+}

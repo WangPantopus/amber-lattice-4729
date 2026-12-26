@@ -1,0 +1,404 @@
+package app.pantopus.android.ui.screens.crewday
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import app.pantopus.android.data.api.models.crewday.CrewDayPhotoDto
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.crewday.crewDayMessage
+import app.pantopus.android.data.posts.PostCameraPhotos
+import app.pantopus.android.ui.screens.compose.listing.ListingPhotoProcessor
+import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusIconImage
+import app.pantopus.android.ui.theme.Radii
+import app.pantopus.android.ui.theme.Spacing
+import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+
+/** One photo picked here: its bytes (already without its place or camera), then the [path] a write names it by. */
+class CrewDayPicked(
+    val key: String,
+    val jpeg: ByteArray,
+    val path: String? = null,
+    val problem: String? = null,
+) {
+    val sending: Boolean get() = path == null && problem == null
+
+    fun sent(path: String) = CrewDayPicked(key, jpeg, path)
+
+    fun failed(why: String) = CrewDayPicked(key, jpeg, problem = why)
+
+    fun again() = CrewDayPicked(key, jpeg)
+}
+
+/** Photos sent one at a time as they are picked. One that fails says why and is sent again with a tap. */
+class CrewDayPhotoTray(
+    private val scope: CoroutineScope,
+    val max: Int,
+    /** False: a photo that arrived leaves the tray, since the page itself shows it then. */
+    private val keepsSent: Boolean = true,
+    private val send: suspend (ByteArray) -> NetworkResult<String>,
+) {
+    private val _photos = MutableStateFlow<List<CrewDayPicked>>(emptyList())
+    val photos: StateFlow<List<CrewDayPicked>> = _photos.asStateFlow()
+
+    val paths: List<String> get() = _photos.value.mapNotNull { it.path }
+
+    fun add(jpegs: List<ByteArray>) {
+        jpegs.take((max - _photos.value.size).coerceAtLeast(0)).forEach { jpeg ->
+            val picked = CrewDayPicked(UUID.randomUUID().toString(), jpeg)
+            _photos.update { it + picked }
+            upload(picked)
+        }
+    }
+
+    fun remove(key: String) = _photos.update { list -> list.filterNot { it.key == key } }
+
+    fun retry(key: String) {
+        val picked = _photos.value.firstOrNull { it.key == key && it.problem != null }?.again() ?: return
+        replace(picked)
+        upload(picked)
+    }
+
+    fun clear() {
+        _photos.value = emptyList()
+    }
+
+    private fun replace(picked: CrewDayPicked) = _photos.update { list -> list.map { if (it.key == picked.key) picked else it } }
+
+    private fun upload(picked: CrewDayPicked) {
+        scope.launch {
+            when (val result = send(picked.jpeg)) {
+                is NetworkResult.Success -> if (keepsSent) replace(picked.sent(result.data)) else remove(picked.key)
+                is NetworkResult.Failure -> replace(picked.failed(result.error.crewDayMessage))
+            }
+        }
+    }
+}
+
+/** Reads what was picked or taken and makes each one an upload: a JPEG 1,600 px at most, without where it was taken. */
+private suspend fun Context.crewDayJpegs(uris: List<Uri>): List<ByteArray> =
+    withContext(Dispatchers.IO) {
+        uris.mapNotNull { uri ->
+            runCatching {
+                contentResolver.openInputStream(
+                    uri,
+                )?.use { it.readBytes() }
+            }.getOrNull()?.let { ListingPhotoProcessor.uploadData(it) }
+        }
+    }
+
+private const val UNREADABLE = "That photo couldn't be read. Try another."
+
+/** The photos so far, each removable, then "Take a photo" and "Choose photos" while there is room. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CrewDayPhotoPicker(
+    photos: List<CrewDayPicked>,
+    tray: CrewDayPhotoTray,
+    modifier: Modifier = Modifier,
+    /** Photos the page already has: they count too. */
+    stored: Int = 0,
+    enabled: Boolean = true,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var unread by remember { mutableStateOf(false) }
+
+    fun take(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        scope.launch {
+            val jpegs = context.crewDayJpegs(uris)
+            unread = jpegs.size < uris.size
+            tray.add(jpegs.take((tray.max - stored).coerceAtLeast(0)))
+        }
+    }
+    val library =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(tray.max.coerceAtLeast(2)), ::take)
+    val camera = rememberCrewDayCamera { take(listOf(it)) }
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        if (photos.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                photos.forEachIndexed {
+                        at,
+                        photo,
+                    ->
+                    PickedPhoto(photo, at + 1, enabled, { tray.remove(photo.key) }, { tray.retry(photo.key) })
+                }
+            }
+        }
+        CrewDayProblem(photos.firstNotNullOfOrNull { it.problem } ?: UNREADABLE.takeIf { unread })
+        if (photos.size + stored < tray.max) {
+            CrewDayButton(
+                "Take a photo",
+                onClick = camera,
+                style = CrewDayButtonStyle.Secondary,
+                icon = PantopusIcon.Camera,
+                enabled = enabled,
+                modifier = Modifier.testTag("crewDay.photos.camera"),
+            )
+            CrewDayButton(
+                "Choose photos",
+                onClick = { library.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                style = CrewDayButtonStyle.Secondary,
+                icon = PantopusIcon.Image,
+                enabled = enabled,
+                modifier = Modifier.testTag("crewDay.photos.add"),
+            )
+        }
+    }
+}
+
+/** Opens the phone's camera, asking to use it first where the person hasn't said yes. */
+@Composable
+private fun rememberCrewDayCamera(onTaken: (Uri) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    // Kept through the app being closed behind the camera.
+    var waiting by rememberSaveable { mutableStateOf<String?>(null) }
+    val camera =
+        rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+            waiting?.let(::File)?.takeIf { taken && it.exists() }?.let { onTaken(Uri.fromFile(it)) }
+            waiting = null
+        }
+
+    fun open() {
+        val file = PostCameraPhotos.newFile(context.cacheDir)
+        waiting = file.path
+        runCatching { camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)) }
+            .onFailure { waiting = null }
+    }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) open() }
+    return {
+        val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (allowed) open() else ask.launch(Manifest.permission.CAMERA)
+    }
+}
+
+@Composable
+private fun PickedPhoto(
+    photo: CrewDayPicked,
+    number: Int,
+    enabled: Boolean,
+    onRemove: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    Box(modifier = Modifier.size(PICKED)) {
+        AsyncImage(
+            model = photo.jpeg,
+            contentDescription = "Photo $number",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(Radii.lg)),
+        )
+        if (photo.path == null) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(Radii.lg))
+                        .background(PantopusColors.sheetScrimDark)
+                        .then(if (photo.problem != null) Modifier.clickable(role = Role.Button, onClick = onRetry) else Modifier),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (photo.sending) {
+                    CircularProgressIndicator(
+                        color = PantopusColors.appTextInverse,
+                        strokeWidth = Spacing.s1 / 2,
+                        modifier = Modifier.size(Spacing.s6),
+                    )
+                } else {
+                    PantopusIconImage(
+                        PantopusIcon.RefreshCw,
+                        "Send photo $number again",
+                        size = Spacing.s6,
+                        tint = PantopusColors.appTextInverse,
+                    )
+                }
+            }
+        }
+        RemoveCorner(number, enabled, Modifier.align(Alignment.TopEnd), onRemove)
+    }
+}
+
+/** The × in a photo's corner: small to look at, 48 dp to touch. */
+@Composable
+private fun RemoveCorner(
+    number: Int,
+    enabled: Boolean,
+    modifier: Modifier,
+    onRemove: () -> Unit,
+) {
+    Box(
+        modifier = modifier.size(Spacing.s12).clickable(enabled = enabled, role = Role.Button, onClick = onRemove),
+        contentAlignment = Alignment.TopEnd,
+    ) {
+        Box(
+            modifier = Modifier.padding(Spacing.s1).size(Spacing.s6).clip(CircleShape).background(PantopusColors.sheetScrimDark),
+            contentAlignment = Alignment.Center,
+        ) {
+            PantopusIconImage(PantopusIcon.X, "Remove photo $number", size = Spacing.s4, tint = PantopusColors.appTextInverse)
+        }
+    }
+}
+
+/**
+ * Photos the server sent, on links signed for a short time and new with every read: kept under the photo's own path, so a
+ * page that reads itself again doesn't blink, and in memory only. [lead]: the first one takes the full width.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CrewDayPhotos(
+    photos: List<CrewDayPhotoDto>,
+    label: String,
+    modifier: Modifier = Modifier,
+    lead: Boolean = false,
+    onRemove: ((String) -> Unit)? = null,
+) {
+    val shown = photos.filter { it.url.isNotBlank() }
+    if (shown.isEmpty()) return
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        if (lead) {
+            StoredPhoto(
+                shown.first(),
+                "$label 1",
+                ContentScale.FillWidth,
+                Modifier.fillMaxWidth().heightIn(
+                    min = LEAD_MIN,
+                    max = LEAD_MAX,
+                ).clickable(role = Role.Button) { open = shown.first().path },
+            )
+        }
+        val rest = if (lead) shown.drop(1) else shown
+        if (rest.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                rest.forEach { photo ->
+                    val number = shown.indexOf(photo) + 1
+                    Box(modifier = Modifier.size(PICKED)) {
+                        StoredPhoto(
+                            photo,
+                            "$label $number",
+                            ContentScale.Crop,
+                            Modifier.fillMaxSize().clickable(role = Role.Button) { open = photo.path },
+                        )
+                        onRemove?.let { RemoveCorner(number, true, Modifier.align(Alignment.TopEnd)) { it(photo.path) } }
+                    }
+                }
+            }
+        }
+    }
+    shown.firstOrNull { it.path == open }?.let { photo ->
+        Dialog(onDismissRequest = { open = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appText), contentAlignment = Alignment.Center) {
+                AsyncImage(
+                    rememberStored(photo),
+                    contentDescription = label,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .statusBarsPadding()
+                            .padding(Spacing.s2)
+                            .size(Spacing.s12)
+                            .clip(CircleShape)
+                            .background(PantopusColors.sheetScrimDark)
+                            .clickable(role = Role.Button) { open = null },
+                    contentAlignment = Alignment.Center,
+                ) { PantopusIconImage(PantopusIcon.X, "Close", tint = PantopusColors.appTextInverse) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StoredPhoto(
+    photo: CrewDayPhotoDto,
+    label: String,
+    scale: ContentScale,
+    modifier: Modifier,
+) {
+    AsyncImage(
+        rememberStored(photo),
+        contentDescription = "$label, opens in full",
+        contentScale = scale,
+        modifier =
+            Modifier
+                .clip(RoundedCornerShape(Radii.lg))
+                .background(PantopusColors.appSurfaceSunken)
+                .border(HAIRLINE, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
+                .then(modifier),
+    )
+}
+
+@Composable
+private fun rememberStored(photo: CrewDayPhotoDto): ImageRequest {
+    val context = LocalContext.current
+    return remember(photo.url) {
+        ImageRequest
+            .Builder(context)
+            .data(photo.url)
+            .memoryCacheKey(photo.path)
+            .placeholderMemoryCacheKey(photo.path)
+            .diskCachePolicy(CachePolicy.DISABLED)
+            .build()
+    }
+}
+
+private val PICKED = 88.dp
+private val LEAD_MIN = 160.dp
+private val LEAD_MAX = 420.dp
+private val HAIRLINE = 1.dp
