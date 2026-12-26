@@ -44,6 +44,11 @@ struct DealRecapView: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
+            switch stage {
+            case .reading: DealSkeleton(rows: 4)
+            case let .unread(words): DealUnread(words: words) { await read() }.padding(.top, Spacing.s10)
+            case let .ready(answer): if let recap = answer.recap { look(recap) }
+            }
             DealSegments(
                 choices: ["week", "month"],
                 // Another month than this one, opened from its row: neither of the two.
@@ -51,32 +56,19 @@ struct DealRecapView: View {
                 identifier: "dealRecap.period",
                 about: "Which time"
             ) { $0 == "week" ? "This week" : "This month" }
-            switch stage {
-            case .reading: DealSkeleton(rows: 4)
-            case let .unread(words): DealUnread(words: words) { await read() }.padding(.top, Spacing.s10)
-            case let .ready(answer): if let recap = answer.recap { look(recap) }
-            }
         }
     }
 
     private func look(_ recap: DealRecapAnswer.Recap) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
-            VStack(alignment: .leading, spacing: Spacing.s1) {
-                DealHeading(text: recap.title)
-                if let note = recap.note { DealNote(text: note) }
+            DealHeading(text: recap.title)
+            // One thing is one line and no grid.
+            FittingColumns(minimum: 140, most: recap.facts.count == 1 ? 1 : 2, spacing: Spacing.s2) {
+                ForEach(recap.facts) { RecapTile(words: $0.text) }
             }
-            VStack(alignment: .leading, spacing: Spacing.s2) {
-                ForEach(recap.facts) { fact in
-                    Text(fact.text)
-                        .scaledFont(17, weight: .semibold)
-                        .foregroundStyle(Theme.Color.appText)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            .dealBox()
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("dealRecap.facts")
+            if !recap.happened.isEmpty { DealOverline(text: "What happened") }
             ForEach(Array(recap.happened.enumerated()), id: \.offset) { _, one in
                 DealCard(
                     title: one.title.dotsStay,
@@ -87,6 +79,7 @@ struct DealRecapView: View {
                     action: one.link.map { link in { open(link) } }
                 )
             }
+            if let note = recap.note { DealNote(text: note) }
         }
     }
 
@@ -101,5 +94,39 @@ struct DealRecapView: View {
         } catch {
             if !Task.isCancelled { stage = .unread(DealWords.reading(error)) }
         }
+    }
+}
+
+/// "2 purchases completed": its number large, over what it counts. The words stay the server's.
+private struct RecapTile: View {
+    let words: String
+
+    /// The amount or the count it begins with, where it does.
+    private var parts: (number: String, rest: String)? {
+        let halves = words.split(separator: " ", maxSplits: 1).map(String.init)
+        guard halves.count == 2, halves[0].contains(where: \.isNumber) else { return nil }
+        return (halves[0], halves[1])
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let parts {
+                Text(parts.number)
+                    .scaledFont(24, weight: .bold)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Color.appText)
+                Text(parts.rest)
+                    .scaledFont(14)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            } else {
+                Text(words)
+                    .scaledFont(17, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .dealBox()
+        .accessibilityElement(children: .combine)
     }
 }
