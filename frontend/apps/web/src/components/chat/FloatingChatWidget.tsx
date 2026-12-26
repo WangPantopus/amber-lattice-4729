@@ -4,6 +4,7 @@ import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
 import { useBadges } from '@/contexts/BadgeContext';
+import { isDealRoom } from '@/components/deals/paths';
 import { isBusinessChat } from '@/components/UnifiedFAB';
 import { useFloatingChatHidden } from './floatingChatHidden';
 
@@ -33,9 +34,9 @@ export default function FloatingChatWidget() {
   // A screen that keeps it off while open (the Christmas card send flow).
   const keptOff = useFloatingChatHidden();
 
-  // Keep Home recovery and decision-history text unobstructed. Messages remain in
+  // Keep Home recovery and decision-history text unobstructed, and the answers to a bid or an offer. Messages remain in
   // the app header while this focused flow is open.
-  if (keptOff || pathname?.startsWith('/app/chat') || isBusinessChat(pathname ?? '') || pathname === '/app/homes/member-removals'
+  if (keptOff || pathname?.startsWith('/app/chat') || isBusinessChat(pathname ?? '') || isDealRoom(pathname ?? '') || pathname === '/app/homes/member-removals'
     || /^\/app\/homes\/[^/]+\/owners\/review-claim\/history\/?$/.test(pathname ?? '')) return null;
 
   const handleSelectConversation = (chat: ActiveChat) => {

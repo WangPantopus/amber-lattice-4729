@@ -18,6 +18,7 @@ struct CardStampsRow: View {
     let sheet: CardSheetList
     let onOpen: (CardSheetList.Kind) -> Void
     let onAll: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
     private let today = CardSheetDay.today()
 
     /// After the days that are near: what people send most, all year.
@@ -62,24 +63,28 @@ struct CardStampsRow: View {
                 .scaledFont(13)
                 .foregroundStyle(MailPaper.cardTextMuted)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(alignment: .top, spacing: 6) {
-                ForEach(stamps) { kind in
-                    Button { onOpen(kind) } label: {
-                        VStack(spacing: 2) {
-                            CardStamp(file: kind.stamp, words: kind.kind == CardSheetList.anyOccasion ? "Your words" : nil)
-                                .frame(width: 56)
-                            Text(kind.name)
-                                .scaledFont(12, weight: .semibold)
-                                .foregroundStyle(MailPaper.cardText)
-                                .multilineTextAlignment(.center)
-                                .fixedSize(horizontal: false, vertical: true)
+            // Two a row with large text: a name never breaks inside a word.
+            let perRow = typeSize.isAccessibilitySize ? 2 : 4
+            ForEach(Array(stride(from: 0, to: stamps.count, by: perRow)), id: \.self) { first in
+                HStack(alignment: .top, spacing: 6) {
+                    ForEach(stamps[first..<min(first + perRow, stamps.count)]) { kind in
+                        Button { onOpen(kind) } label: {
+                            VStack(spacing: 2) {
+                                CardStamp(file: kind.stamp, words: kind.kind == CardSheetList.anyOccasion ? "Your words" : nil)
+                                    .frame(width: 56)
+                                Text(kind.name)
+                                    .scaledFont(12, weight: .semibold)
+                                    .foregroundStyle(MailPaper.cardText)
+                                    .multilineTextAlignment(.center)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .top)
+                            .contentShape(Rectangle())
                         }
-                        .frame(maxWidth: .infinity, alignment: .top)
-                        .contentShape(Rectangle())
+                        .buttonStyle(MailPieceButtonStyle())
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("mailStamps.\(kind.slug)")
                     }
-                    .buttonStyle(MailPieceButtonStyle())
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("mailStamps.\(kind.slug)")
                 }
             }
         }

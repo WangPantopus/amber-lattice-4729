@@ -146,7 +146,13 @@ class BusinessProfileViewModel
         private val inquirySource: String = openedFrom ?: BusinessBeaconSource.BusinessPage.key
 
         /** An order's way in (Wave D, `way_in`): where the page was opened from, else the page itself. */
-        val wayIn: String get() = inquirySource
+        val wayIn: String
+            get() =
+                // A visit from mail never makes a buyer one Pantopus brought: its order is the page's own.
+                when (inquirySource) {
+                    BusinessBeaconSource.MailOffer.key, BusinessBeaconSource.MailNote.key -> BusinessBeaconSource.BusinessPage.key
+                    else -> inquirySource
+                }
 
         /** The page view is counted once, on the first read; reads after it (Back, a refresh) aren't visits. */
         private var viewCounted = false

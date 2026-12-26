@@ -392,6 +392,7 @@ extension AuthManager {
             Observability.shared.track("auth.signed_out", properties: ["scope": scope.rawValue])
             if scope == .global {
                 clearLocalSession()
+                forgetSavedDrafts()
             }
             return response
         }
@@ -409,12 +410,19 @@ extension AuthManager {
         let access = accessToken ?? store.get(SecureStoreKey.accessToken)
         let refresh = nonEmpty(store.get(SecureStoreKey.refreshToken))
         let hadSession = clearLocalSession(preservingLoginArrival: preservingLoginArrival)
+        forgetSavedDrafts()
         didSignOutDeliberately = true
         if preservingLoginArrival != nil { DeepLinkRouter.shared.requestLoginPresentation() }
         if hadSession { Observability.shared.track("auth.signed_out", properties: ["scope": "local"]) }
         guard access != nil || refresh != nil else { return }
         scheduleLocalLogout(accessToken: access, refreshToken: refresh)
         await logoutTask?.value
+    }
+
+    /// Tasks and bids this person saved without posting or sending them. A session the server ended keeps them for the
+    /// same person (`SavedDrafts`).
+    private func forgetSavedDrafts() {
+        if apiClient === APIClient.shared { SavedDrafts.clear() }
     }
 
     /// Fire the local logout for a (possibly already superseded) session in

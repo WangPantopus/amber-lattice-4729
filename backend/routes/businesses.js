@@ -65,6 +65,7 @@ const optionalAuth = require('../middleware/optionalAuth');
 const validate = require('../middleware/validate');
 const Joi = require('joi');
 const logger = require('../utils/logger');
+const { inWords } = require('../utils/inWords');
 const { geocodeAddress } = require('../utils/geocoding');
 const { businessesByText } = require('../services/businessDiscovery/textSearch');
 const { businessMapOn } = require('../services/businessMap/on');
@@ -118,6 +119,7 @@ const { clientIpKey } = require('../utils/clientIpKey');
 const { readerKeyOf } = require('../utils/readerKey');
 const { publicServiceArea } = require('../utils/publicServiceArea');
 const insightSources = require('../services/businessInsights/sources');
+const ownerLetter = require('../services/businessInsights/ownerLetter');
 
 
 // ============ CONSTANTS ============
@@ -1338,7 +1340,7 @@ router.get('/discover', verifyToken, async (req, res) => {
       average_rating: b.average_rating || 0,
       review_count: b.review_count || 0,
       // The apps print this under the name as it is, so it is the kind of business in words, not the legal type's key.
-      business_type: b.categories?.[0] || LEGAL_TYPE_IN_WORDS[b.business_type] || null,
+      business_type: inWords(b.categories?.[0]) || LEGAL_TYPE_IN_WORDS[b.business_type] || null,
       categories: b.categories || [],
       description: b.description || null,
       public_phone: b.public_phone || null,
@@ -5119,6 +5121,38 @@ router.get('/:businessId/local-potential', verifyToken, async (req, res) => {
   } catch (err) {
     logger.error('Local potential error', { error: err.message });
     return res.status(500).json({ error: 'Failed to load local potential' });
+  }
+});
+
+/**
+ * GET and PATCH /:businessId/owner-letter — how often the letter about the business's week comes to its owner's Mail:
+ * { owner_letter: 'weekly' | 'monthly' | 'off', yours }. Anyone who may see Insights reads it; only the owner it comes to
+ * changes it.
+ */
+router.get('/:businessId/owner-letter', verifyToken, async (req, res) => {
+  try {
+    const businessId = String(req.params.businessId).toLowerCase();
+    if (!(await businessInsights.v2On(businessId))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    const access = await checkBusinessPermission(businessId, req.user.id, 'insights.view');
+    if (!access.hasAccess) return res.status(403).json({ error: 'You do not have permission to view insights' });
+    return res.json(await ownerLetter.settingOf(businessId, req.user.id));
+  } catch (err) {
+    logger.error('Owner letter setting unread', { error: err.message });
+    return res.status(500).json({ error: "We couldn't load this right now. Please try again." });
+  }
+});
+
+router.patch('/:businessId/owner-letter', verifyToken, validate(Joi.object({ owner_letter: Joi.string().valid(...ownerLetter.CHOICES).required() })), async (req, res) => {
+  try {
+    const businessId = String(req.params.businessId).toLowerCase();
+    if (!(await businessInsights.v2On(businessId))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    const { yours } = await ownerLetter.settingOf(businessId, req.user.id);
+    if (!yours) return res.status(403).json({ error: 'Only the owner this letter comes to can change it.' });
+    await ownerLetter.setLetter(businessId, req.body.owner_letter);
+    return res.json({ owner_letter: req.body.owner_letter, yours: true });
+  } catch (err) {
+    logger.error('Owner letter setting not saved', { error: err.message });
+    return res.status(500).json({ error: "We couldn't save this right now. Please try again." });
   }
 });
 

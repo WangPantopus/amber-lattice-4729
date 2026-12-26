@@ -15,6 +15,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NamedNavArgument
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -135,7 +136,20 @@ internal fun rememberNoticesHeld(): Boolean {
     return holds || open > 0
 }
 
-internal fun NavHostController.openOnce(route: String) = navigate(route) { launchSingleTop = true }
+internal fun NavHostController.openOnce(route: String) {
+    // The same page for another task is a page of its own: kept, it would go on showing the first one.
+    val same = currentBackStackEntry?.filledPath() == route.substringBefore('?')
+    navigate(route) { launchSingleTop = same }
+}
+
+private val ARGUMENT = Regex("""\{(\w+)\}""")
+
+/** The address an entry was opened with, without its options. */
+@Suppress("DEPRECATION") // An argument of any type, only to compare it.
+private fun NavBackStackEntry.filledPath(): String? =
+    destination.route?.substringBefore('?')?.replace(ARGUMENT) { found ->
+        Uri.encode(arguments?.get(found.groupValues[1])?.toString().orEmpty())
+    }
 
 /**
  * What a row or a button opens. A plan, a check-back's notice, a post and Settings' pages open over the page they were
@@ -148,7 +162,7 @@ internal fun NavHostController.openLink(link: String) {
     val route =
         when (to) {
             DeepLinkRouter.Destination.YourWeek -> TakenCarePages.WEEK
-            else -> to.planRoute() ?: takenCareLinkRoute(to) ?: listRoute(link)
+            else -> to.planRoute() ?: to.dealRoute() ?: takenCareLinkRoute(to) ?: listRoute(link)
         }
     if (route != null) openOnce(route) else DeepLinkRouter.handleOver(link)
 }
@@ -188,6 +202,7 @@ private fun takenCareRoutes(nav: NavHostController) =
         onAsk = { nav.navigate(askAboutTodayRoute()) },
         onOpenLink = nav::openLink,
         onTell = { tell -> nav.openOnce(TakenCarePages.tell(tell.planId, tell.about, tell.requestId)) },
+        onReviewDeal = { id -> nav.openOnce(DealPages.deal(id, review = true)) },
     )
 
 /** What a plan's buttons open from Needs you: the sheet that tells its group, and its own change screen, filled in. */
@@ -218,7 +233,7 @@ fun NavGraphBuilder.takenCarePages(
     host: TakenCareHost,
 ) {
     val back: () -> Unit = { nav.popBackStack() }
-    composable(TakenCarePages.LIST) { TakenCareOrRules(host, back) }
+    composable(TakenCarePages.LIST) { TakenCareOrRules(host, nav, back) }
     composable(
         route = TakenCarePages.THING,
         arguments = listOf(navArgument(TakenCareViewModel.THING_KEY) { type = NavType.StringType }),
@@ -272,9 +287,21 @@ fun NavGraphBuilder.takenCarePages(
 @Composable
 private fun TakenCareOrRules(
     host: TakenCareHost,
+    nav: NavHostController,
     onBack: () -> Unit,
 ) {
-    if (host.on) TakenCareScreen(host.routes) else RulesSettingsScreen(onBack = onBack)
+    val findItem = rememberFindItemOpener(nav)
+    if (host.on) {
+        TakenCareScreen(
+            host.routes,
+            onFindItem = findItem?.let { open -> { open("", null) } },
+            onPlanWeekend = rememberPlanOpener(nav),
+            onRepeat = rememberRepeatOpener(nav),
+            onSelling = rememberSellingOpener(nav),
+        )
+    } else {
+        RulesSettingsScreen(onBack = onBack)
+    }
 }
 
 /** A page of the simpler Today closes when the switch goes off under it. */

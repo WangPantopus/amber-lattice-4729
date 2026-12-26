@@ -13,8 +13,11 @@ import {
   ImagePlus,
   type LucideIcon,
 } from 'lucide-react';
+import { isDealRoom } from '@/components/deals/paths';
+import { useFabCovered } from './fabCover';
 import { openFeedComposer } from '@/lib/feedComposerEvents';
 import { launchFeatures } from '@/lib/featureFlags';
+import { gigScopeOn } from '@/lib/takenCareOf';
 
 export interface UnifiedFABAction {
   key: string;
@@ -35,17 +38,20 @@ const ROUTES_WITH_PAGE_FAB = ['/app/homes/'];
  * the composer's Send button. The Mailbox has its own actions under each
  * letter, and the button sat on Shred. A story in Around you's Story Reader
  * has its own reply box and Repost with your words, and the button sat on its
- * text. A booking and a bill have their own buttons along the bottom, and the button
- * sat on them. A business's page has its bag there. No quick-actions button there at all.
+ * text. A booking, a bill and the steps of setting up booking have their own buttons along the
+ * bottom, and the button sat on them. A business's page has its bag there. No quick-actions button there at all.
  */
-const ROUTES_WITHOUT_FAB = ['/app/chat', '/app/mailbox', '/app/moments', '/app/plans', '/app/today/around', '/app/today/needs-you', '/app/at-home', '/app/tables', '/app/today/week', '/app/taken-care-of', '/app/settings/memory', '/app/scheduling/bookings', '/app/invoice', '/app/b'];
+const ROUTES_WITHOUT_FAB = ['/app/chat', '/app/mailbox', '/app/moments', '/app/plans', '/app/today/around', '/app/today/needs-you', '/app/at-home', '/app/tables', '/app/today/week', '/app/taken-care-of', '/app/settings/memory', '/app/scheduling/bookings', '/app/scheduling/setup', '/app/invoice', '/app/b'];
 
 /** A business's own chats (its inbox's conversations): chat, under the business's address, the older one too. */
 export const isBusinessChat = (pathname: string) => /^\/app\/business(?:es)?\/[^/]+\/(?:chat|inbox)(?:\/|$)/.test(pathname);
 
 /** Whether a quick-actions button (global or page-level) floats over this route. */
+// The deal agent's pages, and the composers and a task's page while they hold its list, sheets and bid form: the button covered their words and ticks.
+const isDealPage = (pathname: string) => isDealRoom(pathname) || (/^\/app\/gigs(?:-v2)?\/(?:new|[0-9a-f-]{36})\/?$/.test(pathname) && gigScopeOn());
+
 export function routeHasFab(pathname: string): boolean {
-  return !isBusinessChat(pathname) && !ROUTES_WITHOUT_FAB.some((r) => pathname === r || pathname.startsWith(`${r}/`));
+  return !isBusinessChat(pathname) && !isDealPage(pathname) && !ROUTES_WITHOUT_FAB.some((r) => pathname === r || pathname.startsWith(`${r}/`));
 }
 
 interface UnifiedFABProps {
@@ -75,6 +81,7 @@ export default function UnifiedFAB({
   const menuRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const pathname = usePathname();
+  const covered = useFabCovered();
 
   // Close on outside click
   useEffect(() => {
@@ -98,6 +105,7 @@ export default function UnifiedFAB({
     return () => document.removeEventListener('keydown', handleEscape);
   }, [open]);
 
+  if (covered) return null;
   // Hide global FAB on routes that render their own page-level FAB, or none
   if (hideOnPageFABRoutes && (ROUTES_WITH_PAGE_FAB.some((r) => pathname.startsWith(r)) || !routeHasFab(pathname))) {
     return null;

@@ -176,11 +176,14 @@ enum AIActionRunner {
     enum Outcome: Equatable {
         case done(ChatAIActionDone)
         case failed(String)
+        /// What the card was made of was used, is over, or changed since: only a new reading can start anything.
+        case stale(String)
     }
 
     private enum Sent {
         case reply(Any?)
-        case failed(String)
+        /// `isOver`: what the card was made of was used, is too old, or changed. Nothing it holds can start any more.
+        case failed(String, isOver: Bool = false)
     }
 
     static func run(_ action: AIActionCardDTO.Action, api: APIClient = .shared) async -> Outcome {
@@ -188,7 +191,8 @@ enum AIActionRunner {
         let reply: Any?
         switch await send(endpoint, api: api) {
         case let .reply(value): reply = value
-        case let .failed(message): return .failed(message)
+        case let .failed(message, isOver):
+            return endpoint.path == "/api/ai/rules" && isOver ? .stale(message) : .failed(message)
         }
         changed(by: endpoint, body: action.request.body)
         // A rule, a check-back or a plan alert turned on while everything is paused: it waits, so ask.
@@ -199,7 +203,7 @@ enum AIActionRunner {
                let next = AIActionAllowlist.endpoint(for: request) {
                 switch await send(next, api: api) {
                 case .reply: changed(by: next, body: request.body)
-                case let .failed(message): note = "\(repeatNotSetNote) \(message)"
+                case let .failed(message, _): note = "\(repeatNotSetNote) \(message)"
                 }
             } else {
                 note = repeatNotSetNote
@@ -215,10 +219,13 @@ enum AIActionRunner {
             // 403 and 404 bodies too: the card shows the server's own reason.
             let response = try await api.requestDataResponse(endpoint, includingForbidden: true, includingNotFound: true)
             let status = response.response.statusCode
-            guard (200..<300).contains(status) else { return .failed(message(status: status, body: response.data)) }
+            guard (200..<300).contains(status) else {
+                return .failed(message(status: status, body: response.data), isOver: isOver(status: status, body: response.data))
+            }
             return .reply(response.data.isEmpty ? nil : try? JSONSerialization.jsonObject(with: response.data))
         } catch let APIError.clientError(status, body) {
-            return .failed(message(status: status, body: body.map { Data($0.utf8) }))
+            let body = body.map { Data($0.utf8) }
+            return .failed(message(status: status, body: body), isOver: isOver(status: status, body: body))
         } catch let APIError.server(status, body) {
             return .failed(message(status: status, body: Data(body.utf8)))
         } catch let error as APIError {
@@ -226,6 +233,12 @@ enum AIActionRunner {
         } catch {
             return .failed("That didn\u{2019}t work. Try again.")
         }
+    }
+
+    /// Not every refusal: "Everything is paused. Resume first." leaves the card as good as it was.
+    private static func isOver(status: Int, body: Data?) -> Bool {
+        let object = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        return [404, 410].contains(status) || ["TERMS_CHANGED", "CARD_EXPIRED"].contains(object?["code"] as? String)
     }
 
     /// The server's `message`, else its `error` text. A `409

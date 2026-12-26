@@ -101,6 +101,8 @@ data class ContentDetailDock(
     val primary: ContentDetailDockButton,
     /** A text button under the other two, for a second way to answer. */
     val quiet: ContentDetailDockButton? = null,
+    /** What [quiet] is about, small, under it. */
+    val note: String? = null,
 )
 
 // MARK: - Modules
@@ -167,6 +169,15 @@ sealed interface ContentDetailModule {
     data class CapsuleRow(
         override val id: String,
         val capsules: List<ContentDetailPill>,
+    ) : ContentDetailModule
+
+    /** What a job includes: one plain row for each. */
+    @Immutable
+    data class Included(
+        override val id: String,
+        val title: String,
+        val rows: List<String>,
+        val icon: PantopusIcon? = PantopusIcon.ListChecks,
     ) : ContentDetailModule
 
     /** Key/value detail grid (listing "Details"). */

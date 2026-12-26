@@ -39,7 +39,7 @@ struct FindATimeSuggestedView: View {
                 if canEdit {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Edit") { showEdit = true }
-                            .foregroundStyle(Theme.Color.homeDark)
+                            .foregroundStyle(Theme.Color.home)
                             .accessibilityIdentifier("scheduling.findATimeSuggested.edit")
                     }
                 }
@@ -207,7 +207,7 @@ struct FindATimeSuggestedView: View {
                             MemberDotStack(members: slot.members, freeIds: slot.freeMemberIds)
                             Text(slot.coverageLabel)
                                 .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundStyle(slot.allFree ? Theme.Color.homeDark : Theme.Color.appTextSecondary)
+                                .foregroundStyle(slot.allFree ? Theme.Color.home : Theme.Color.appTextSecondary)
                             if viewModel.mode == .roundRobin, let name = slot.soleCovererName {
                                 FindATimeCoversPill(name: name)
                             }
@@ -291,11 +291,11 @@ struct FindATimeSuggestedView: View {
     private func singleBestCard(_ slot: SuggestedSlot) -> some View {
         VStack(spacing: Spacing.s3) {
             HStack(spacing: 3) {
-                Icon(.star, size: 10, color: Theme.Color.homeDark)
+                Icon(.star, size: 10, color: Theme.Color.home)
                 Text("BEST MATCH")
             }
             .font(.system(size: 9.5, weight: .bold))
-            .foregroundStyle(Theme.Color.homeDark)
+            .foregroundStyle(Theme.Color.home)
             .padding(.horizontal, Spacing.s2)
             .padding(.vertical, 3)
             .background(Theme.Color.homeBg)
@@ -307,7 +307,7 @@ struct FindATimeSuggestedView: View {
                     .foregroundStyle(Theme.Color.appText)
                 Text("\(FindATimeFormat.timeLabel(utcISO: slot.slot.start, tz: viewModel.tz)) · \(viewModel.durationMin) min")
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.Color.homeDark)
+                    .foregroundStyle(Theme.Color.home)
             }
             HStack { MemberDotStack(members: slot.members, freeIds: slot.freeMemberIds) }
                 .frame(maxWidth: .infinity)

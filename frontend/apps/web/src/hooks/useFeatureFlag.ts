@@ -24,6 +24,8 @@ export interface FeatureFlagState {
   isLoading: boolean;
   isFetched: boolean;
   error: unknown;
+  /** Asks again, after an answer that didn't come. */
+  retry: () => void;
 }
 
 export function useFeatureFlagState(flagName: string, options: { enabled?: boolean } = {}): FeatureFlagState {
@@ -42,6 +44,7 @@ export function useFeatureFlagState(flagName: string, options: { enabled?: boole
     isLoading: query.isLoading,
     isFetched: query.isFetched,
     error: query.error,
+    retry: () => void query.refetch(),
   };
 }
 

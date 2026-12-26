@@ -3,6 +3,10 @@
 package app.pantopus.android.data.api.models.ai
 
 import app.pantopus.android.data.api.models.away.AwayRowLinkDto
+import app.pantopus.android.data.api.models.deals.DealBadgeDto
+import app.pantopus.android.data.api.models.deals.DealProgressDto
+import app.pantopus.android.data.api.models.deals.LearningBlockDto
+import app.pantopus.android.data.api.models.deals.RecapRowDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -24,6 +28,12 @@ data class AITakenCareResponse(
     val off: List<AICareRowDto> = emptyList(),
     /** "Going away?" (`home_while_away`): the last row, also on an empty page; missing while that is off. */
     @Json(name = "away_row") val awayRow: AwayRowLinkDto? = null,
+    /** The person can have deals (`deal_agent`): "Pause all" first asks the server what would stop. */
+    val deals: Boolean? = null,
+    /** With `deal_learning`: a question, a suggestion and the week behind, each of them or null. */
+    val learning: LearningBlockDto? = null,
+    /** "Your December", in the month after, when something was completed in it. */
+    val recap: RecapRowDto? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -40,6 +50,14 @@ data class AICareRowDto(
     val title: String = "",
     /** What happens next, or in Off why it stopped. */
     val line: String? = null,
+    /** On a deal that is on: what was really done so far. Its owner's alone. */
+    val progress: DealProgressDto? = null,
+    /** On something that repeats: "Every month, until Mar 23". */
+    val often: String? = null,
+    /** "Shared with your home": for its owner alone. */
+    @Json(name = "home_line") val homeLine: String? = null,
+    /** Only on a deal that waits for this person's own decision: "Ready for approval". */
+    val badge: DealBadgeDto? = null,
     /** `on`, `paused` (with everything else) or `off`. */
     val state: String? = null,
     /** On a plan's row: `dry`, `likely` (rain or snow) or null. Its picture goes by this alone, never by the words. */
@@ -47,6 +65,12 @@ data class AICareRowDto(
     val detail: AICareDetailDto? = null,
     val lately: List<AICareRunDto> = emptyList(),
     val controls: List<AICareControlDto> = emptyList(),
+    /** A deal's (kinds `deal_work` and `deal_bids`): its own page is at [link]. */
+    @Json(name = "deal_id") val dealId: String? = null,
+    val revision: Int? = null,
+    val link: String? = null,
+    /** In Off: `you`, `review`, or how it came to its end (`ended`, `fulfilled`, `closed`). */
+    val why: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

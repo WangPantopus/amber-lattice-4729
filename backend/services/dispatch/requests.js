@@ -69,7 +69,7 @@ function pulseAsk(summary, areaLabel, buying) {
 }
 
 /** Everything a draft answers, before anything is saved. */
-async function understand({ user, prompt, dispatchKind = null, homeId = null, rebookBusinessId = null, preferredWindow = null, photoFileIds = [], stored = null }) {
+async function understand({ user, prompt, dispatchKind = null, homeId = null, rebookBusinessId = null, preferredWindow = null, photoFileIds = [], stored = null, withoutAi = false }) {
   const words = clean(prompt);
   if (words.length < 3 || words.length > scope.MAX_PROMPT) throw validation('prompt', 'Say what you need in a few words.');
   if (dispatchKind != null && !['service', 'item'].includes(dispatchKind)) throw validation('dispatch_kind', 'Choose a service or an item.');
@@ -84,7 +84,7 @@ async function understand({ user, prompt, dispatchKind = null, homeId = null, re
       category: stored.category_source === 'model' && stored.category ? stored.category : null,
       summary: stored.summary || null,
       urgency: stored.urgency || null,
-    } : enrichment(words, dispatchKind),
+    } : withoutAi ? null : enrichment(words, dispatchKind),
   ]);
   let classification = trades.classify(words, { asked: dispatchKind, suggested: added?.category || null });
   const packet = scope.build({

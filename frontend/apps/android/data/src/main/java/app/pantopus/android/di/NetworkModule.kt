@@ -1,6 +1,8 @@
 package app.pantopus.android.di
 
 import app.pantopus.android.data.BuildConfig
+import app.pantopus.android.data.ai.AiNotice
+import app.pantopus.android.data.ai.AiNoticeInterceptor
 import app.pantopus.android.data.api.ApiService
 import app.pantopus.android.data.api.models.aroundyou.AroundYouMagazineDto
 import app.pantopus.android.data.api.models.aroundyou.LocalBriefDto
@@ -23,6 +25,7 @@ import app.pantopus.android.data.api.models.aroundyou.StorySourcePreviewDto
 import app.pantopus.android.data.api.models.aroundyou.StoryThumbnailDto
 import app.pantopus.android.data.api.models.aroundyou.StoryTimelineEntryDto
 import app.pantopus.android.data.api.models.common.TolerantJsonAdapterFactory
+import app.pantopus.android.data.api.models.deals.TolerantDeals
 import app.pantopus.android.data.api.models.feed.AroundYouStoryFacts
 import app.pantopus.android.data.api.models.feed.FeedConversation
 import app.pantopus.android.data.api.models.feed.FeedPost
@@ -267,6 +270,8 @@ object NetworkModule {
             // display vocabularies decode unknown values to UNKNOWN.
             .add(app.pantopus.android.data.api.models.place.PlaceSectionEnvelopeAdapterFactory())
             .add(app.pantopus.android.data.api.models.place.PlaceEnumAdapterFactory)
+            // The deal agent's answers: a null reads as missing, an odd line is left out (deals/TolerantDeals.kt).
+            .add(TolerantDeals)
             // Pulse build S2: a newer backend may add post types, enum values and fields, or send null for a field.
             // Posts, one post, comments and notifications read around that instead of failing the whole reply.
             .add(
@@ -354,6 +359,7 @@ object NetworkModule {
         dpopReplayGuard: DPoPReplayGuard,
         chatMediaInterceptor: ChatMediaInterceptor,
         screenStore: Provider<ScreenStore>,
+        aiNotice: AiNotice,
     ): OkHttpClient {
         val logging = SafeHttpLoggingInterceptor(enabled = BuildConfig.DEBUG)
         val apiOrigin = ApiOrigin()
@@ -362,6 +368,8 @@ object NetworkModule {
         return OkHttpClient
             .Builder()
             .addInterceptor(chatMediaInterceptor)
+            // Who runs Pantopus AI is told, and agreed to, before anything goes to it.
+            .addInterceptor(AiNoticeInterceptor(apiOrigin, aiNotice))
             // The server cleans and stores a chat's photos and videos before it answers. Giving up on a 100 MB video after
             // the usual wait meant sending all of it again.
             .addInterceptor { chain ->

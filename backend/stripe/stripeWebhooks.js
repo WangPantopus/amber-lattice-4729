@@ -861,6 +861,8 @@ async function handlePaymentIntentSucceeded(paymentIntent) {
 
   }
 
+  // A Marketplace sale that waited for this answer ("Checking payment") has it now. The others are told apart there.
+  await require('../services/marketplace/listingOfferService').onPaymentEvent(payment);
 }
 
 async function handlePaymentIntentFailed(paymentIntent, req) {
@@ -993,6 +995,8 @@ async function handlePaymentIntentCanceled(paymentIntent, req) {
   // A gift card (Phase C1) whose payment was let go before it was charged was never issued and never can be: the
   // code it would have had is erased.
   if (isGiftCardPayment(payment)) await require('../services/businessCommerce/giftCards').onPaymentCanceled(payment);
+  // A Marketplace item's hold is gone: a sale that waited for that answer is settled, and a hold the bank ended by itself is said.
+  await require('../services/marketplace/listingOfferService').onPaymentEvent(payment);
 }
 
 async function handlePaymentIntentRequiresAction(paymentIntent, req) {
@@ -1778,6 +1782,10 @@ async function handleDisputeClosed(dispute) {
     // The bank took the money back, so an invoice that was paid is not (or is paid less what was taken).
     await require('../services/paymentRefundService')
       .settleInvoiceAfterRefund({ ...payment, dispute_status: 'lost', payment_status: refundedStatus, refunded_amount: refundedAmount });
+    // A street day's home says so too, as after any refund.
+    if (payment.metadata?.crew_day_booking_id) {
+      await require('../services/crewDay/money').onRefundRecorded({ ...payment, refunded_amount: refundedAmount });
+    }
     // A gift card whose whole purchase the bank took back is voided now, not at the next hourly run (Phase C1; never
     // throws, and the hourly run asks again for one an order still holds part of).
     if (payment.metadata?.type === 'gift_card') {

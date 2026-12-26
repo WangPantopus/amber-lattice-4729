@@ -656,6 +656,7 @@ class SchedulingHubViewModel
             }
             (owner as? SchedulingOwner.Business)?.takeIf { canEdit }?.let { rows += businessRows(it) }
             if (canEdit) {
+                rows += oneOffLinkRow(owner)
                 rows +=
                     HubManageItem(
                         id = "settings",

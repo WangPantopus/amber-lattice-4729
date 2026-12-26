@@ -1,5 +1,9 @@
 package app.pantopus.android.data.api.models.offers
 
+import app.pantopus.android.data.api.models.deals.BidScopeDto
+import app.pantopus.android.data.api.models.deals.CounterIncludeDto
+import app.pantopus.android.data.api.models.deals.DealBadgeDto
+import app.pantopus.android.data.api.models.deals.HelperReservedDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -42,6 +46,12 @@ data class BidDto(
     val message: String? = null,
     @Json(name = "proposed_time") val proposedTime: String? = null,
     val status: String? = null,
+    /** On a task that says what it includes: where the bid stands, in the server's one word for it. */
+    val badge: DealBadgeDto? = null,
+    /** "Pantopus, for you": Pantopus wrote it, as this helper allowed. Gone once they change it themselves. */
+    @Json(name = "by_line") val byLine: String? = null,
+    /** Pantopus reserved this helper for the poster: beside the bid in `my-bid`. */
+    val reservation: HelperReservedDto? = null,
     @Json(name = "created_at") val createdAt: String? = null,
     @Json(name = "updated_at") val updatedAt: String? = null,
     @Json(name = "expires_at") val expiresAt: String? = null,
@@ -67,6 +77,15 @@ data class BidDto(
     @Json(name = "posted_price") val postedPrice: Double? = null,
     /** On a set price: another price than the posted one, instead of a yes to it (`GET /api/gigs/:id/my-bid`). */
     @Json(name = "is_suggested_price") val isSuggestedPrice: Boolean? = null,
+    // What the bid includes (`gig_scope`; docs/product/deal-agent/02-pilot-contract.md, section 4).
+    @Json(name = "starts_at") val startsAt: String? = null,
+    @Json(name = "ends_at") val endsAt: String? = null,
+    val scope: BidScopeDto? = null,
+    /** The task changed after this bid: it waits until its helper has checked it. */
+    @Json(name = "scope_outdated") val scopeOutdated: Boolean? = null,
+    /** What the poster's counter also asks for. */
+    @Json(name = "counter_include") val counterInclude: List<CounterIncludeDto>? = null,
+    @Json(name = "counter_message") val counterMessage: String? = null,
 )
 
 /** Inlined gig summary on each bid. */
@@ -104,6 +123,9 @@ data class UpdateBidBody(
     @Json(name = "bid_amount") val bidAmount: Double,
     val message: String? = null,
     @Json(name = "proposed_time") val proposedTime: String? = null,
+    @Json(name = "starts_at") val startsAt: String? = null,
+    @Json(name = "ends_at") val endsAt: String? = null,
+    val scope: BidScopeDto? = null,
 )
 
 /**

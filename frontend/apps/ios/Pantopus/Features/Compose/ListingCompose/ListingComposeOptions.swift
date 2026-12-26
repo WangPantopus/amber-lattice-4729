@@ -42,13 +42,17 @@ struct ListingOptionRow: View {
                 }
                 VStack(alignment: .leading, spacing: Spacing.s1) {
                     Text(label)
-                        .pantopusTextStyle(.body)
+                        .tracking(PantopusTextStyle.body.tracking)
+                        .scaledFont(PantopusTextStyle.body.size)
                         .foregroundStyle(Theme.Color.appText)
                     Text(subtitle)
-                        .pantopusTextStyle(.caption)
+                        .tracking(PantopusTextStyle.caption.tracking)
+                        .scaledFont(PantopusTextStyle.caption.size)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 }
-                Spacer()
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: Spacing.s0)
             }
             .padding(Spacing.s3)
             // As tall as the card beside it.

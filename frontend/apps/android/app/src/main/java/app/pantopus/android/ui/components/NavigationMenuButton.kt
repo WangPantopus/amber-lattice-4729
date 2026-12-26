@@ -71,6 +71,63 @@ object MessagesEntryHolder {
     var current: MessagesEntry? by mutableStateOf(null)
 }
 
+/** What Today's bell needs from `RootTabScreen`: the unread notices and the way to them. */
+data class NotificationsEntry(
+    val unread: Int,
+    val open: () -> Unit,
+)
+
+/** Set by `RootTabScreen` while it shows, as [MessagesEntryHolder] is; null elsewhere, where the bell draws nothing. */
+object NotificationsEntryHolder {
+    var current: NotificationsEntry? by mutableStateOf(null)
+}
+
+/**
+ * The bell on Today, between + and the chat button, with the number of unread notices: the same notices as the bell on
+ * Place opens (founder, December 26, 2026).
+ */
+@Composable
+fun NotificationsButton(
+    testTag: String,
+    modifier: Modifier = Modifier,
+) {
+    val entry = NotificationsEntryHolder.current ?: return
+    val label = if (entry.unread > 0) "Notifications, ${entry.unread} unread" else "Notifications"
+    IconButton(
+        onClick = entry.open,
+        modifier = modifier.size(40.dp).testTag(testTag).semantics { contentDescription = label },
+    ) {
+        Box {
+            PantopusIconImage(icon = PantopusIcon.Bell, contentDescription = null, size = Spacing.s5, tint = PantopusColors.appText)
+            if (entry.unread > 0) UnreadBadge(entry.unread, Modifier.align(Alignment.TopEnd).offset(x = 9.dp, y = (-6).dp))
+        }
+    }
+}
+
+/** The red number on the chat button and the bell. */
+@Composable
+private fun UnreadBadge(
+    unread: Int,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier =
+            modifier
+                .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
+                .clip(CircleShape)
+                .background(PantopusColors.error)
+                .border(1.5.dp, Color.White, CircleShape)
+                .padding(horizontal = 3.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = if (unread > 99) "99+" else unread.toString(),
+            style = PantopusTextStyle.caption.copy(fontSize = 10.sp),
+            color = Color.White,
+        )
+    }
+}
+
 /**
  * The chat button at the top right of every tab's first screen but Mail's (founder decision 2026-11-08, as Facebook
  * shows Messenger): it carries the unread count the Messages tab had and opens Messages, whose Back returns to the tab
@@ -92,26 +149,7 @@ fun MessagesButton(
     ) {
         Box {
             MessagesGlyph(unread = entry.unread > 0)
-            if (entry.unread > 0) {
-                Box(
-                    modifier =
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .offset(x = 9.dp, y = (-6).dp)
-                            .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
-                            .clip(CircleShape)
-                            .background(PantopusColors.error)
-                            .border(1.5.dp, Color.White, CircleShape)
-                            .padding(horizontal = 3.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = if (entry.unread > 99) "99+" else entry.unread.toString(),
-                        style = PantopusTextStyle.caption.copy(fontSize = 10.sp),
-                        color = Color.White,
-                    )
-                }
-            }
+            if (entry.unread > 0) UnreadBadge(entry.unread, Modifier.align(Alignment.TopEnd).offset(x = 9.dp, y = (-6).dp))
         }
     }
 }

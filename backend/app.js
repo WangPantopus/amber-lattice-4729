@@ -55,6 +55,7 @@ const { isIdentityFirewallEnabled, isPersonaEnabled, isPersonaBroadcastEnabled }
 const hubRoutes = require('./routes/hub');                     // Hub (Mission Control)
 const locationRoutes = require('./routes/location');           // Viewing Location
 const listingRoutes = require('./routes/listings');             // Marketplace Listings
+const listingItemRoutes = require('./routes/listingItems');     // Item facts, handoff and offer terms (switch deal_items)
 const listingOfferRoutes = require('./routes/listingOffers');   // Listing Offers
 const listingTradeRoutes = require('./routes/listingTrades');   // Listing Trades
 const businessDiscoveryRoutes = require('./routes/businessDiscovery'); // Neighbor trust + discovery
@@ -501,6 +502,7 @@ app.use('/api/users', userRoutes);
 app.use('/api/auth', require('./routes/authDevices')); // Persistent login: trusted devices, sessions, resume, step-up
 app.use('/api/gigs', magicTaskRoutes);  // Magic Task routes (must be before gigRoutes for static paths)
 app.use('/api/gigs', require('./routes/gigSavedSearches')); // P6 saved searches (static paths before /:id)
+app.use('/api/gigs', require('./routes/gigTalks')); // Offers for discussion (docs/product/deal-agent)
 app.use('/api/gigs', gigRoutes);
 app.use('/api/gigs', require('./routes/gigsV2'));     // Gigs MVP v2 endpoints (instant-accept, share-status, etc.)
 app.use('/api/v2', require('./routes/offersV2'));      // Offers v2 with scoring & trust capsules
@@ -543,6 +545,7 @@ app.use('/api/posts', postRoutes);
 app.use('/api/pen-names', require('./routes/penNames'));  // Made-up names (docs/product/made-up-names/README.md)
 app.use('/api/pulse', require('./routes/pulse'));  // Pulse (docs/product/pulse-build/02-contract.md)
 app.use('/api/plans', require('./routes/plans'));  // Nearby Plans (404 while the `plans` flag is off)
+app.use('/api/crew-days', require('./routes/crewDays'));  // Crew Day: street invitations, private bookings, the crew's route
 app.use('/api/moments', require('./routes/moments'));  // Moments (404 MOMENTS_UNAVAILABLE while the `moments` flag is off)
 app.use('/api/reinvented', require('./routes/reinvented'));  // Pulse, reinvented (403 PULSE_REINVENTED_OFF while the switch is off for the caller)
 app.use('/api/profile-page', require('./routes/profilePage'));  // A profile with sources (on; 404 PROFILE_SOURCES_OFF only after the emergency off, PROFILE_SOURCES=0)
@@ -604,6 +607,7 @@ app.use('/api/b', businessPublicPageRoutes);  // Public business page (SEO-frien
 app.use('/api/pos', require('./routes/businessPosSync').oauthRouter); // Wave D: where Square and Shopify send the browser back (/oauth/:provider/callback)
 app.use('/api/go-to', require('./routes/goTo')); // The screens a search asks for (services/goTo)
 app.use('/api/wallet', walletRoutes);          // Wallet/balance
+app.use('/api/insights', require('./routes/insights')); // A person's own insights: their money, and what happened to what they shared
 app.use('/api/money', require('./routes/money')); // Money loop: To pay count, money cards in chats, request emails
 app.use('/api/relationships', relationshipRoutes); // Trust graph (connections)
 app.use('/api/privacy', privacyRoutes);            // Privacy settings & blocks (Identity Firewall)
@@ -642,6 +646,8 @@ if (isPersonaBroadcastEnabled()) {
 app.use('/api/professional', professionalRoutes);  // Professional mode
 app.use('/api/hub', hubRoutes);                        // Hub (Mission Control)
 app.use('/api/location', locationRoutes);              // Viewing Location
+app.use('/api/listings', require('./routes/privateItems')); // Everything a person sells in one inbox, private matches included (switch deal_private)
+app.use('/api/listings', listingItemRoutes);            // Item facts, handoff and offer terms, before /:id
 app.use('/api/listings', listingRoutes);                // Marketplace Listings
 app.use('/api/listings', listingOfferRoutes);           // Listing Offers
 app.use('/api/listings', listingTradeRoutes);           // Listing Trades (nested under listings)
@@ -654,6 +660,7 @@ app.use('/api/around-you', require('./routes/aroundYou'));     // Around you Mag
 app.use('/api/neighbor-messages', require('./routes/neighborMessages')); // Place — verified-only neighbor messaging (W2.6)
 app.use('/api/v1/address', require('./routes/addressValidation')); // Address validation pipeline
 app.use('/api/v1', require('./routes/landlordTenant'));            // Landlord portal + tenant flows
+app.use('/api/admin/street-days', require('./routes/adminCrewDays')); // Crew Days: approvals, problems, the pilot's numbers
 app.use('/api/admin', require('./routes/admin'));             // Platform admin
 app.use('/api/admin/verification', require('./routes/adminVerification')); // Admin verification queue
 app.use('/api/admin/reports', require('./routes/adminReports')); // Admin report review queue
@@ -666,6 +673,7 @@ app.use('/api/internal/briefing', require('./routes/internalBriefing')); // Lamb
 app.use('/api/internal', require('./routes/internal'));       // Internal/cron triggers
 app.use('/api/ai/week', require('./routes/week'));           // Your week (404 while `your_week` is off)
 app.use('/api/ai/away', require('./routes/away'));           // Home while you're away (404 while `home_while_away` is off)
+app.use('/api/ai/learning', require('./routes/dealLearning')); // Preferences from one's own choices (404 while `deal_learning` is off)
 app.use('/api/ai', aiRoutes);                                // AI Agent (chat, drafts, place brief)
 app.use('/api/ideas', require('./routes/ideas'));            // Finding things: one idea at a time (404 while `finding_things` is off)
 app.use('/api/activities/support-trains', supportTrainRoutes); // Support Train (activities)

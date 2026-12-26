@@ -150,7 +150,7 @@ function SiteNav() {
             <LayoutDashboard className="w-7 h-7 text-primary-600" aria-hidden="true" />
             <span className="text-xl font-bold tracking-tight text-primary-700 dark:text-primary-400">Pantopus</span>
           </Link>
-          <Link href="/login" className="text-sm font-medium text-app-text-strong hover:text-primary-700 dark:hover:text-primary-300 px-3 py-2 transition">Log in</Link>
+          <Link href="/login" className="text-sm font-medium text-app-text-strong hover:text-primary-700 dark:hover:text-primary-300 px-3 py-2 transition">Sign in</Link>
         </div>
       </div>
     </nav>
