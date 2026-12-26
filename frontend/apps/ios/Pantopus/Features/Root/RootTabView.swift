@@ -280,6 +280,9 @@ public final class RootTabModel {
         }
     }
 
+    /// The home the side menu is on, whose own page has ☰ too; nil for Personal and a business.
+    var menuHomeId: String?
+
     /// The window has the room for the side menu as a sidebar beside the tabs (kept current by `RootSideMenuHost`).
     var sidebarFits = false {
         didSet {
@@ -684,6 +687,9 @@ public struct RootTabView: View {
                 consumeInviteDeepLinkIfNeeded(pending: pending)
             }
             // A Home's menu lasts while its pages are open: Back past them, or another tab, and it is Personal again.
+            .onChange(of: drawerModel.context, initial: true) { _, context in
+                if case let .home(id, _, _) = context { model.menuHomeId = id } else { model.menuHomeId = nil }
+            }
             .onChange(of: model.placeAtRoot) { _, atRoot in if atRoot { drawerModel.leaveHome() } }
             .onChange(of: model.selected) { _, tab in if tab != .place, tab != .messages { drawerModel.leaveHome() } }
             .onChange(of: model.businessModeAsked) { _, id in

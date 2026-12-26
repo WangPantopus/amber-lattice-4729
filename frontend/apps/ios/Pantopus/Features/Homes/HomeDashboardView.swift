@@ -15,6 +15,7 @@ struct HomeDashboardView: View {
     @Environment(AuthManager.self) private var auth
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
     @State private var viewModel: HomeDashboardViewModel
     @State private var showsInviteOwner = false
     /// The invitation as a page, its fields beside what it says (`HomeSheetWay.fillsWindow`). It covers this screen, so
@@ -293,6 +294,7 @@ struct HomeDashboardView: View {
                 HStack {
                     Button("Back", action: onBack)
                     Spacer(minLength: 0)
+                    if isInMenu { NavigationMenuButton(accessibilityIdentifier: "homeDashboard_menu") }
                 }
                 .padding(.horizontal, Spacing.s4)
                 .topBarSpansWindow()
@@ -344,6 +346,19 @@ struct HomeDashboardView: View {
         }
     }
 
+    /// This home is the one chosen in the side menu.
+    private var isInMenu: Bool {
+        rootTabs?.menuHomeId == homeId
+    }
+
+    /// `☰`: a home's menu opens from its own page. Past the home's pages the menu is the person's own again (2026-12-26).
+    private var menuAction: ContentDetailTopBarAction? {
+        guard isInMenu, let rootTabs else { return nil }
+        return ContentDetailTopBarAction(icon: .menu, accessibilityLabel: "Menu") {
+            Task { @MainActor in rootTabs.showsNavigationMenu = true }
+        }
+    }
+
     // swiftlint:disable:next function_body_length
     private func dashboardBody(
         for content: HomeDashboardContent,
@@ -361,6 +376,7 @@ struct HomeDashboardView: View {
                     Task { @MainActor in handler(id) }
                 }
             },
+            topBarSecondaryAction: menuAction,
             header: {
                 HomeHeroHeader(
                     address: content.address,
