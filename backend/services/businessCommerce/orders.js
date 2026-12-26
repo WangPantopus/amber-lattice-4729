@@ -35,6 +35,7 @@ const shared = require('../businessMoney/shared');
 const guestCheckout = require('../guestCheckout');
 const accountPhone = require('../accountPhone');
 const settingsOf = require('./settings');
+const orderableItems = require('./orderableItems');
 const pricing = require('./pricing');
 const payments = require('./orderPayments');
 const views = require('./orderViews');
@@ -212,7 +213,7 @@ function pickupRefusal(ctx, reason) {
   if (reason === 'verification_required') {
     const ways = verifyWith();
     return { status: 403, code: 'PAY_AT_PICKUP_VERIFICATION_REQUIRED', details: { verify_with: ways },
-      message: `To pay at pickup, verify ${ways.includes('phone') ? 'your phone number or your home' : 'your home in Pantopus'} first. You can also pay by card.` };
+      message: `To pay at pickup, verify ${ways.includes('phone') ? 'your phone number or your home' : 'your home in Pantopus'} first.${ctx.settings.prepaid_enabled && ctx.payoutReady ? ' You can also pay by card.' : ''}` };
   }
   const [status, code, message, extra] = PICKUP_REFUSALS[reason];
   return { status, code, message, ...(extra || {}) };
@@ -353,7 +354,18 @@ async function transition(orderId, from, to, patch = {}) {
     logger.error('businessOrders.transition_failed', { orderId, to, error: error?.message });
     throw unavailable();
   }
+  if (data.ok && data.changed && ['completed', 'cancelled'].includes(to)) countVisitAgain(data.order);
   return data;
+}
+
+/**
+ * An order with no card payment (paid at pickup, or covered by a gift card) is a visit its customer made: counted when
+ * it is picked up, and taken back when it is called off. A card order's visit is its payment's. Never waited for,
+ * never throws, and changes no fee (BusinessCustomer.visit_count).
+ */
+function countVisitAgain(order) {
+  if (!order?.customer_user_id || order.payment_id) return;
+  void require('../businessCustomers').recountBusinessCustomer(order.business_user_id, order.customer_user_id);
 }
 
 /**
@@ -1352,7 +1364,7 @@ async function listForBusiness(businessUserId, { status = 'active', cursor = nul
     counts,
     pending_orders_count: counts.placed,
     next_cursor: found.next_cursor,
-    commerce_settings: settingsOf.teamView(read.settings, { payoutReady: read.payoutReady, perms: perms.settings || {} }),
+    commerce_settings: await orderableItems.withCounts(businessUserId, settingsOf.teamView(read.settings, { payoutReady: read.payoutReady, perms: perms.settings || {} })),
     server_time: new Date().toISOString(),
   };
 }
@@ -1422,7 +1434,7 @@ async function pickupSlots(businessUserId, { locationId = null, days = null, pre
 /** The dashboard's Wave D keys (wire contract 3.2). `perms`: { orders, settings: { manage, money, pause } }. */
 async function dashboardKeys(businessUserId, perms = {}) {
   const read = await settingsOf.read(businessUserId);
-  const out = { commerce_settings: settingsOf.teamView(read.settings, { payoutReady: read.payoutReady, perms: perms.settings || {} }) };
+  const out = { commerce_settings: await orderableItems.withCounts(businessUserId, settingsOf.teamView(read.settings, { payoutReady: read.payoutReady, perms: perms.settings || {} })) };
   if (perms.orders) out.pending_orders_count = await events.pendingCount(businessUserId);
   // "1 refund asked for", for staff who may refund (orderHelp.js); nothing while none is.
   if (perms.orders && perms.settings?.money) {

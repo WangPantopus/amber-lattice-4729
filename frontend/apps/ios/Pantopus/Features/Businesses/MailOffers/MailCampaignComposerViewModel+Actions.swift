@@ -45,6 +45,7 @@ extension MailCampaignComposerViewModel {
             )
             guard !Task.isCancelled else { return }
             estimate = response.estimate
+            offerAreaBudget()
             estimateError = nil
         } catch {
             guard !Task.isCancelled else { return }

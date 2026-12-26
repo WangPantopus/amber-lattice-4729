@@ -132,6 +132,16 @@ public enum StorefrontEndpoints {
         )
     }
 
+    /// `POST /api/businesses/:businessId/catalog/items/orderable` (`catalog.edit`) — let people order these items, at most
+    /// 500 at once. Route `backend/routes/businessOrders.js` (businessRouter).
+    public static func makeOrderable(businessId: String, itemIds: [String]) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/businesses/\(businessId)/catalog/items/orderable",
+            body: ["item_ids": itemIds]
+        )
+    }
+
     /// `GET /api/businesses/:businessId/commerce-settings`. Route `backend/routes/businessOrders.js` (businessRouter).
     public static func settings(businessId: String) -> Endpoint {
         Endpoint(

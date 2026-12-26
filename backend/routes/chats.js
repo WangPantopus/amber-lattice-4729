@@ -3218,7 +3218,7 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
     // All of this hangs only on the page above, so it is read together: the list opens two round trips sooner.
     // Who wrote each group's last line.
     const groupWriters = page.entries.filter((entry) => entry.room?.type === 'group').map((entry) => entry.last_message?.user_id).filter(Boolean);
-    const [identities, planStates, trains, lastMoments, writers] = await Promise.all([
+    const [identities, planStates, trains, lastMoments, writers, blocks] = await Promise.all([
       loadLocalIdentityMapForIds(peopleIds, peopleIds.length ? supabaseAdmin.from('User')
         .select('id, username, name, first_name, middle_name, last_name, profile_picture_url').in('id', peopleIds) : { data: [] }),
       loadPlanChatStates(visibleRooms),
@@ -3230,10 +3230,17 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
         lastAt: entry.last_message ? entry.last_message_at : null,
       })), userId, req.user),
       groupWriters.length ? loadChatPeople(groupWriters) : new Map(),
+      // Whom this person blocked themselves: their row says so, in every app. (Being blocked is never told.)
+      peopleIds.length ? Promise.all([
+        supabaseAdmin.from('UserBlock').select('blocked_user_id').eq('blocker_user_id', userId).in('blocked_user_id', peopleIds),
+        supabaseAdmin.from('Relationship').select('requester_id, addressee_id').eq('status', 'blocked').eq('blocked_by', userId),
+      ]) : [],
     ]);
     if (trains.error) throw trains.error;
     const trainTitles = new Map((trains.data || []).map((train) => [train.id, train.Activity?.title]));
     const muted = new Set(preferences.data?.chat_muted_user_ids || []);
+    const blocked = new Set([...(blocks[0]?.data || []).map((row) => row.blocked_user_id),
+      ...(blocks[1]?.data || []).map((row) => (row.requester_id === userId ? row.addressee_id : row.requester_id))]);
     const conversations = page.entries.map((entry) => {
       const common = {
         total_unread: Number(entry.total_unread) || 0,
@@ -3251,6 +3258,7 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
           other_participant_username: identity?.handle || null,
           other_participant_avatar: identity?.avatarUrl || null,
           other_participant_identity: identity || null,
+          ...(blocked.has(entry.other_id) ? { blocked: true, last_message_preview: 'You blocked them', last_message_moment: null } : {}),
           room_ids: entry.room_ids, _type: 'conversation' };
       }
       const room = entry.room;

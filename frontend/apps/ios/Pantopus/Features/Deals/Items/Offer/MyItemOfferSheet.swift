@@ -17,6 +17,8 @@ struct MyItemOfferSheet: View {
     /// "Continue checkout", where there is something to pay and nothing in its way.
     let pay: DealAct?
     let onMessage: () -> Void
+    /// The page on which it changes hands.
+    let onHandover: () -> Void
     /// The step went through, or not: the page behind reads its listing again either way.
     let onStep: (MyItemOfferModel.Step) -> Void
     let onClose: () -> Void
@@ -31,6 +33,11 @@ struct MyItemOfferSheet: View {
 
     private var isCountered: Bool {
         offer.status == "countered"
+    }
+
+    /// It is kept for them, in the server's words. What the seller corrected comes first.
+    private var kept: ItemReservation? {
+        isAccepted && outdated == nil ? offer.reservation : nil
     }
 
     private var price: String? {
@@ -55,13 +62,17 @@ struct MyItemOfferSheet: View {
                     }
                     if let outdated { corrected(outdated) }
                     if isCountered { counter }
+                    if let kept { KeptForBuyerLead(kept: kept, canPay: pay != nil, onHandover: onHandover) }
                     DealOverline(text: "Your offer")
                     DealRowGroup(rows: rows, identifier: "myOffer.rows")
                     if let words = DealTimes.note(zone: zone, place: "the item") { DealNote(text: words) }
                     if let message = offer.message, !message.isEmpty { said(message) }
                     ForEach(notes, id: \.self) { DealNote(text: $0) }
+                    if let kept {
+                        KeptForBuyerRows(kept: kept, model: model, offer: offer, endsByHand: endsByHand, onMessage: onMessage)
+                    }
                     // Paying by card is offered below; whoever paid another way ends it here.
-                    if isAccepted, outdated == nil, pay != nil, endsByHand {
+                    if isAccepted, outdated == nil, kept == nil, pay != nil, endsByHand {
                         PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                             DealRow(label: "Paid another way?", value: "I have it", opens: true, identifier: "myOffer.haveIt") {
                                 model.asking = MyItemOfferModel.haveIt(offer)
@@ -139,12 +150,14 @@ struct MyItemOfferSheet: View {
     private var notes: [String] {
         if outdated != nil {
             let kept = "Keep it, and you go on as agreed. Until then your card isn\u{2019}t charged."
-            let words = isAccepted
+            // With a card held the question before it says what becomes of the hold.
+            let words = offer.reservation?.now?.cancel != nil ? kept : isAccepted
                 ? "\(kept) Release it, and the item is on sale again."
                 : "Keep it, and it stays as it is, with this day and hour. Withdraw it, and it\u{2019}s gone; you can make a new one."
             return [words]
         }
-        guard isAccepted else { return [] }
+        // One that is kept says all of it above.
+        guard isAccepted, kept == nil else { return [] }
         let zone = zone.flatMap(TimeZone.init(identifier:)) ?? .current
         let until = DealTimes.date(offer.acceptedUntil).map {
             "It\u{2019}s reserved for you until \(DealTimes.moment($0, zone: zone).replacingOccurrences(of: " \u{00B7} ", with: " at "))."
@@ -183,7 +196,7 @@ struct MyItemOfferSheet: View {
 
     private var takeBack: DealAct {
         let title = isCountered && outdated == nil ? "Say no to \(MyItemOfferModel.asked(offer))"
-            : isAccepted ? "Release reservation" : "Withdraw offer"
+            : isAccepted ? offer.reservation?.now?.cancel?.label ?? "Release reservation" : "Withdraw offer"
         return act(title, .takeBack, isDestructive: true) { model.asking = MyItemOfferModel.leaves(offer) }
     }
 
@@ -203,6 +216,13 @@ struct MyItemOfferSheet: View {
             } else if isCountered {
                 let agree = act("Agree to \(MyItemOfferModel.asked(offer))", .agree) { onStep(.agree) }
                 DealBottomBar(primary: agree, quiet: takeBack, why: why)
+            } else if let kept {
+                // The step that is missing, and nothing beside it.
+                if kept.now != nil {
+                    DealBottomBar(primary: DealAct(title: "Go to the handover", identifier: "myOffer.handover", run: onHandover))
+                } else if let words = kept.pay {
+                    if let pay { DealBottomBar(primary: pay, why: why ?? words.note, isNextStep: why == nil) }
+                }
             } else if isAccepted {
                 // Paying comes before having it; a card that is held waits for "I have it".
                 if offer.checkout?.confirm != nil {
@@ -218,9 +238,9 @@ struct MyItemOfferSheet: View {
         }
     }
 
-    /// Without a card either of the two marks it done; one that is on its way is the server's to finish.
+    /// Without a card either of the two marks it done. Once a card was tried the server takes only the seller's word for another way.
     private var endsByHand: Bool {
-        ["", "ready", "retry", "pending", "not_payable"].contains(offer.checkout?.state ?? "")
+        ["", "ready", "not_payable"].contains(offer.checkout?.state ?? "")
     }
 }
 
@@ -235,7 +255,7 @@ struct AsksAboutOffer: ViewModifier {
             isPresented: Binding(get: { model.asking != nil }, set: { if !$0 { model.asking = nil } }),
             presenting: model.asking
         ) { question in
-            Button(question.yes, role: question.step == .takeBack ? .destructive : nil) { onYes(question.step) }
+            Button(question.yes, role: [.takeBack, .letGo].contains(question.step) ? .destructive : nil) { onYes(question.step) }
             Button(question.no, role: .cancel) {}
         } message: { Text($0.body) }
     }

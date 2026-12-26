@@ -88,6 +88,11 @@ final class FindItemModel: Identifiable {
         didSet { if worthToday != oldValue { terms.worthTodayCents = DealMoney.cents(typed: worthToday) } }
     }
 
+    /// "Repeat this", off at first.
+    var repeating = RepeatDraft() {
+        didSet { if repeating != oldValue { reader.repeats = repeating.terms() } }
+    }
+
     /// Somebody at home looks for the same thing: the step that asks about it, and that it was answered.
     var asking: DealHousehold.Existing?
     var keepsSeparate = false
@@ -114,6 +119,8 @@ final class FindItemModel: Identifiable {
         didSet { reader.came = opened }
     }
 
+    /// Without a change "Repeat this" stands as it was opened.
+    @ObservationIgnored private var openedRepeating = RepeatDraft()
     @ObservationIgnored private var listKey: String?
     @ObservationIgnored private let api: APIClient
 
@@ -148,6 +155,22 @@ final class FindItemModel: Identifiable {
         reader = ItemGoalReader(role: "buyer", api: api)
         reader.rule = (page.id, page.revision)
         if case let .buyer(given)? = page.terms { terms = given } else { terms = BuyerTerms() }
+        if let clock = RepeatDraft(page: page) {
+            repeating = clock
+            reader.repeats = repeating.terms()
+        }
+    }
+
+    /// "Repeat this" after something went well: what kind of thing it was, and nothing else of it. It starts nothing.
+    init(again start: LearningAgain.Repeat, api: APIClient = .shared) {
+        self.start = FindItemStart()
+        self.api = api
+        isGoalOpen = false
+        terms = BuyerTerms()
+        reader = ItemGoalReader(role: "buyer", api: api)
+        terms = start.read(BuyerTerms.self) ?? terms
+        repeating = RepeatDraft(start.clock.read(RepeatTerms.self) ?? RepeatTerms(every: .month))
+        reader.repeats = repeating.terms()
     }
 
     var isChange: Bool {
@@ -156,7 +179,7 @@ final class FindItemModel: Identifiable {
 
     var isTouched: Bool {
         guard let opened else { return false }
-        return reader.shown(opened) != reader.shown(terms)
+        return reader.shown(opened) != reader.shown(terms) || repeating != openedRepeating
     }
 
     var level: DealLevel {
@@ -197,6 +220,8 @@ final class FindItemModel: Identifiable {
         if !isChange, !start.isKept || given.kind == nil { given.kind = terms.kind }
         // The level decides whether sellers are asked, until the switch is moved.
         if !isChange { given.ask = nil }
+        // Left out until someone picks one: what is remembered depends on what they look for.
+        if !isChange { given.forgetSameTotal() }
         limit = DealMoney.typed(cents: given.limitCents)
         target = DealMoney.typed(cents: given.targetCents)
         last = DealMoney.typed(cents: given.lastCents)
@@ -207,6 +232,7 @@ final class FindItemModel: Identifiable {
         given.saysLimit = true
         terms = given
         opened = given
+        openedRepeating = repeating
     }
 
     private func say(_ change: (inout BuyerTerms) -> Void) {
@@ -227,24 +253,13 @@ final class FindItemModel: Identifiable {
         reader.rule = (page.id, page.revision)
         reader.edited()
         terms = given
+        if let clock = RepeatDraft(page: page) { repeating = clock }
         await read()
         changedElsewhere = words
         stoppedAt = .changed(words, after: stoppedAt)
     }
 
     // MARK: What stands on the sheet
-
-    /// "Within 10 miles, by Sat · 5 PM".
-    var goalLine: String {
-        let by = DealTimes.date(terms.by).map { "by \(DealTimes.moment($0, zone: zone))" }
-        return ["Within \(FindWorkModel.miles(terms.radiusMiles ?? 10))", by].compactMap(\.self).joined(separator: ", ")
-    }
-
-    /// Whether sellers are asked, as the server read it.
-    var asks: Bool {
-        get { terms.ask ?? reader.seen?.terms.ask ?? false }
-        set { terms.ask = newValue }
-    }
 
     /// Where a first offer could come from. Without one it is asked among the rules.
     var suggestedTarget: DealSuggestion? {
@@ -281,18 +296,9 @@ final class FindItemModel: Identifiable {
         terms.category ?? reader.seen?.terms.category
     }
 
-    var kindText: String {
-        list?.kinds.first { $0.kind == kind }?.label ?? category.flatMap(ListingCategory.init(rawValue:))?.label ?? "Any"
-    }
-
     var facts: [ItemFactList.Fact] {
         guard let list, list.kind == kind else { return [] }
         return list.facts.filter { ["yes_no", "count", "size"].contains($0.type) }
-    }
-
-    /// The category and kind whose list is needed.
-    var neededList: String? {
-        category.map { "\($0)|\(kind ?? "")" }
     }
 
     func readList() async {
@@ -317,19 +323,6 @@ final class FindItemModel: Identifiable {
     }
 
     // MARK: What it must have
-
-    private static func typed(_ musts: [ItemMust]) -> [String: String] {
-        var typed: [String: String] = [:]
-        for must in musts {
-            if let value = must.value { typed[must.key] = value }
-            if let min = must.min { typed[must.key] = "\(min)" }
-            guard let max = must.max else { continue }
-            for (side, value) in zip(ListingItemModel.Side.allCases, [max.wide, max.deep, max.tall]) {
-                if let value { typed["\(must.key).\(side.rawValue)"] = value.formatted(.number.grouping(.never)) }
-            }
-        }
-        return typed
-    }
 
     private func musts() -> [ItemMust] {
         guard !facts.isEmpty else { return terms.must }
@@ -361,7 +354,10 @@ final class FindItemModel: Identifiable {
 
     /// Said over the buttons: it has no row of its own.
     var otherProblems: [String] {
-        (reader.seen?.problems ?? []).filter { problem in problem.field.map(Self.rows.contains) != true }.map(\.line)
+        let unplaced = (reader.seen?.problems ?? []).filter { problem in
+            problem.field.map { Self.rows.contains($0) || $0.hasPrefix("repeat.") } != true
+        }
+        return unplaced.map(\.line)
     }
 
     /// No home to search from: that comes first.
@@ -382,11 +378,14 @@ final class FindItemModel: Identifiable {
     }
 
     private func stop() {
-        guard let row = Self.rows.first(where: { reader.problem($0) != nil }), let words = reader.problem(row) else { return }
+        let ofRepeating = (reader.seen?.problems ?? []).compactMap(\.field).filter { $0.hasPrefix("repeat.") }
+        guard let row = (Self.rows + ofRepeating).first(where: { reader.problem($0) != nil }),
+              let words = reader.problem(row) else { return }
         if row == "must" { open = .must }
         if ["query", "by", "radius_miles", "until"].contains(row) { isGoalOpen = true }
         if ["last_cents", "same_day_cents"].contains(row) || row == "target_cents" && targetPlace == .adjust { isAdjusting = true }
-        stoppedAt = DealProblemPlace(id: "findItem.at.\(row)", words: words, tries: (stoppedAt?.tries ?? 0) + 1)
+        let place = row.hasPrefix("repeat.") ? RepeatFields.place : "findItem.at.\(row)"
+        stoppedAt = DealProblemPlace(id: place, words: words, tries: (stoppedAt?.tries ?? 0) + 1)
     }
 
     /// Only an alert, as it is today: around where they look, with the words, the kind of thing and the price.
@@ -427,10 +426,11 @@ extension FindItemModel {
     struct Asked: Equatable {
         let terms: BuyerTerms
         let shareHome: Bool?
+        let repeats: RepeatTerms?
     }
 
     var asked: Asked? {
-        stage == .ready ? Asked(terms: terms, shareHome: reader.shareHome) : nil
+        stage == .ready ? Asked(terms: terms, shareHome: reader.shareHome, repeats: reader.repeats) : nil
     }
 
     var whose: String {
@@ -468,13 +468,6 @@ extension FindItemModel {
             if row == .by, open != .by, terms.by == nil { terms.by = DealTimes.iso(evening(3)) }
             open = open == row ? nil : row
         }
-    }
-
-    /// 5 PM so many days from now, at their home.
-    func evening(_ days: Int) -> Date {
-        let calendar = DealTimes.calendar(zone)
-        let day = calendar.date(byAdding: .day, value: days, to: Date()) ?? Date()
-        return calendar.date(bySettingHour: 17, minute: 0, second: 0, of: day) ?? day
     }
 }
 

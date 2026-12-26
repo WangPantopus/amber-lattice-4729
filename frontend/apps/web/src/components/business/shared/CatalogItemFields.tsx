@@ -56,7 +56,7 @@ export default function CatalogItemFields({ businessId, form, onChange, categori
         <fieldset className="space-y-3 rounded-xl border border-app bg-surface p-4" data-testid="item-ordering">
           <legend className="sr-only">Ordering</legend>
           <label className="flex items-center gap-2 text-sm font-medium text-app">
-            <input type="checkbox" checked={form.is_orderable} onChange={(e) => onChange({ is_orderable: e.target.checked })} className="h-4 w-4" />
+            <input type="checkbox" checked={form.is_orderable} onChange={(e) => onChange({ is_orderable: e.target.checked, orderable_auto: false })} className="h-4 w-4" />
             <span>People can order it for pickup<span className="block text-xs font-normal text-app-muted">It needs one price, not a range.</span></span>
           </label>
           {form.is_orderable && (

@@ -24,5 +24,6 @@ fun signOutWords(
             else -> "${waiting.size} messages haven't been sent yet. Signing out deletes them. "
         }
     val kept = if (made > 0) " The cards you made here keep working, but you can't take one back after that." else ""
-    return "${messages}You'll need to sign in again to use your account. Signing out removes what Pantopus saved on this phone.$kept"
+    return "${messages}You'll need to sign in again to use your account. " +
+        "Signing out removes what Pantopus saved on this phone, except your name and email for signing in again.$kept"
 }

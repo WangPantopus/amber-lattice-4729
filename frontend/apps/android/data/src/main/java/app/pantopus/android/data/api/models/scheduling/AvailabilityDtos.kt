@@ -22,6 +22,8 @@ data class AvailabilityScheduleDto(
     @Json(name = "updated_at") val updatedAt: String? = null,
     /** The hours everyone is given at first, never saved: a business isn't booked by them. */
     @Json(name = "never_set") val neverSet: Boolean = false,
+    /** Made in New York time and moved to the zone of this person's home; true until they have seen it. */
+    @Json(name = "zone_moved") val zoneMoved: Boolean = false,
 )
 
 /** A weekly availability rule. `weekday` is ISO `0=Sunday … 6=Saturday`; times are `HH:MM`/`HH:MM:SS`. */

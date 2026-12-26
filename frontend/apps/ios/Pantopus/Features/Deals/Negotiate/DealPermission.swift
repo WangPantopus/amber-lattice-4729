@@ -62,6 +62,14 @@ struct DealLevelChoice: Identifiable, Equatable {
         isOffered: true
     )
 
+    /// A poster's third, for the same.
+    static let reserve = DealLevelChoice(
+        id: .handle,
+        title: "Handle everything",
+        line: "I reserve one helper within your rules. You pay to book.",
+        isOffered: true
+    )
+
     /// A seller's third, where the server offers it in its older place beside the levels.
     static let handle = DealLevelChoice(
         id: .handle,

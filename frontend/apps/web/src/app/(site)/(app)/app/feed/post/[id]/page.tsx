@@ -837,7 +837,7 @@ export default function PostDetailPage() {
             </button>
 
             {/* Repost opens the chooser: Repost or Undo repost, Repost with your words */}
-            {!isRemovedByModerator && (
+            {!isRemovedByModerator && (!madeUpByMe || post.userHasReposted) && (
               <div className="relative">
                 <button
                   ref={repostButtonRef}

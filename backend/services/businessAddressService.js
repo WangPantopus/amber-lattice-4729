@@ -24,6 +24,7 @@ const { sameBusinessName } = require('../utils/businessNameMatch');
 const parsePostGISPoint = require('../utils/parsePostGISPoint');
 const { resolveUsState } = require('../utils/usState');
 const addressKey = require('./propertyRecords/addressKey');
+const { onlyResidents } = require('../utils/homeMailAccess');
 const {
   CMRA_BUSINESS_NAMES,
   CMRA_KEYWORDS,
@@ -381,11 +382,10 @@ async function findHouseholdAtAddress(hash, normalized) {
 
   if (candidateIds.length === 0) return null;
 
-  const { data: occupants, error: occErr } = await supabaseAdmin
+  const { data: occupants, error: occErr } = await onlyResidents(supabaseAdmin
     .from('HomeOccupancy')
     .select('id')
-    .in('home_id', candidateIds)
-    .eq('is_active', true)
+    .in('home_id', candidateIds))
     .limit(1);
 
   if (occErr) {

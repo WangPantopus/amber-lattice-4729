@@ -37,9 +37,11 @@ public struct AITakenCareOfResponse: Decodable, Sendable, Hashable {
     public let deals: Bool
     /// "Your December", in the month after, when something was completed in it.
     public let recap: DealRecapRow?
+    /// One question, one suggestion and the week behind, for people with `deal_learning`.
+    public let learning: LearningBlock?
 
     fileprivate enum CodingKeys: String, CodingKey {
-        case paused, count, empty, off, deals, recap
+        case paused, count, empty, off, deals, recap, learning
         case comingUp = "coming_up"
         case doneToday = "done_today"
         case doneProblem = "done_problem"
@@ -62,10 +64,18 @@ public extension AITakenCareOfResponse {
         awayRow = container.lenient(AwayRow.self, forKey: .awayRow)
         deals = (try? container.decodeIfPresent(Bool.self, forKey: .deals)) ?? false
         recap = container.lenient(DealRecapRow.self, forKey: .recap)
+        learning = container.lenient(LearningBlock.self, forKey: .learning).flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 
 /// One thing Pantopus does for the person, and the page about it.
+public extension AITakenCareOfResponse {
+    /// Something for "Done today", or before it.
+    var hasDone: Bool {
+        hasEarlier || !doneToday.isEmpty || doneProblem != nil || learning?.again != nil || learning?.week != nil
+    }
+}
+
 public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
     public struct Detail: Decodable, Sendable, Hashable {
         public let sentence: String
@@ -116,6 +126,10 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
             case dealEnd = "deal_end"
             /// "See the settled terms": opens the discussion, or the list of them.
             case dealTalk = "deal_talk"
+            /// Something that repeats: each opens the sheet with what is saved.
+            case repeatEdit = "repeat_edit"
+            case repeatResume = "repeat_resume"
+            case repeatAgain = "repeat_again"
             /// A search of the home this person joined (`docs/product/deal-agent/11-household-search-contract.md`): `targetId` is it.
             case homeOpen = "home_open"
             case homeLeave = "home_leave"
@@ -155,7 +169,7 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
 
     public let id: String
     /// `weekly_plan`, `pickup_reminder`, `repeating_plan`, `check_back`, `plan_alert`, `home_ask`, `refund_ask`,
-    /// `plan_weather`, `table`, `deal_work`, `deal_bids`, `deal_buy`, `deal_sell` or `deal_home`.
+    /// `plan_weather`, `table`, `deal_work`, `deal_bids`, `deal_buy`, `deal_sell`, `deal_repeat` or `deal_home`.
     public let kind: String
     public let title: String
     /// What happens next, or why it is off.
@@ -176,9 +190,11 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
     public let progress: DealProgress?
     /// "Shared with your home", on its owner's own row.
     public let homeLine: String?
+    /// Only while this person's decision is what is missing.
+    public let badge: DealBadge?
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, title, line, state, detail, lately, controls, weather, revision, progress
+        case id, kind, title, line, state, detail, lately, controls, weather, revision, progress, badge
         case homeLine = "home_line"
         case dealId = "deal_id"
     }

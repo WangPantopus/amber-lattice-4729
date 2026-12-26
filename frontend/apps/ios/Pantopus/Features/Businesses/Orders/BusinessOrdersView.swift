@@ -104,6 +104,8 @@ struct BusinessOrdersView: View {
             BusinessRefundDeclineSheet(order: order, viewModel: viewModel)
         case .stock:
             StorefrontStockSheet(businessId: viewModel.businessId)
+        case .orderable:
+            StorefrontOrderableSheet(businessId: viewModel.businessId) { viewModel.nowOrderable($0) }
         case .settings:
             if let settings = viewModel.settings {
                 StorefrontSettingsSheet(settings: settings, onOpenPayments: onOpenPayments) { patch in
@@ -255,6 +257,7 @@ private extension BusinessOrdersView {
             .padding(.horizontal, Spacing.s3)
             .background(Theme.Color.warningBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
+        StorefrontOrderableNotice(businessId: viewModel.businessId, settings: viewModel.settings) { sheet = .orderable }
         if let unlock = viewModel.unlock, let onOpenPayments, viewModel.settings?.canEditMoney == true {
             unlockCard(unlock, onOpenPayments)
         }

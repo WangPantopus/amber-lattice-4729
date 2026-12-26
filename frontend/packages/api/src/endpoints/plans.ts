@@ -198,6 +198,8 @@ export interface Detail extends Card {
     deal?: { state: string };
     party_size: number;
     kids_count?: number | null;
+    /** The host's alone: what this guest wrote with their answer. */
+    note?: string | null;
   }[];
   bring?: Bring;
   chip_in?: ChipIn;

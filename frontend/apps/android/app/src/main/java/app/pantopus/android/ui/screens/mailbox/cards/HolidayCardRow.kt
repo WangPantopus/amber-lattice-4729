@@ -281,9 +281,9 @@ private fun todayLine(
             if (card.status == "claimed") {
                 card.toName?.let { "$it opened your link and has your card." } ?: "They opened your link and have your card."
             } else {
-                "Waiting for someone to open your link."
+                "Waiting for someone to save it to a mailbox."
             }
-        card.byEmail -> if (card.status == "claimed") "They joined Pantopus and have it." else "Waiting for them to open the email."
+        card.byEmail -> if (card.status == "claimed") "They joined Pantopus and have it." else "Waiting for them to save it to a mailbox."
         card.status == "delivered" -> "In their mailbox now."
         card.arrival == "christmas_morning" -> "Arrives on Christmas morning."
         else -> {

@@ -45,7 +45,7 @@ final class GigBidAcceptanceCoordinator {
     }
 
     /// Answers that come before any payment began: the bid moved, or has to be answered first. The server's sentence says why.
-    private static let refusals: Set<String> = ["BID_CHANGED", "BID_OUTDATED", "COUNTER_WAITING", "BIDDER_NOT_ELIGIBLE"]
+    private static let refusals: Set<String> = ["BID_CHANGED", "BID_OUTDATED", "COUNTER_WAITING", "BIDDER_NOT_ELIGIBLE", "RESERVED"]
 
     /// `expected`: the bid as it was on the screen, so nothing is booked that the poster didn't see (Compare bids).
     func accept(gigId: String, bidId: String, expected: GigExpectedBid? = nil) async -> Outcome {

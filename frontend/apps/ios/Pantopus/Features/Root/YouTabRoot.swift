@@ -1622,6 +1622,8 @@ public struct YouTabRoot: View {
         case let .composePost(intent):
             PulseComposeFlowView(
                 prefillFeedIntent: PulseIntent(rawValue: intent),
+                // No kind asked for (My posts' "New post"): on the words, as every Post while the new Pulse is on.
+                opensOnWords: intent == PulseIntent.all.rawValue && PulseReinventedFlags.shared.isOn,
                 onCancel: {
                     if !path.isEmpty { path.removeLast() }
                 },

@@ -12,20 +12,43 @@ import SwiftUI
 /// "First offer": what they are left with by the hour, which nobody else's price can suggest, so it is always asked.
 struct FindWorkFirstOffer: View {
     @Bindable var model: FindWorkModel
+    var hint = "After the fee, travel and costs."
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             DealAmountRow(
                 label: "First offer, by the hour",
-                placeholder: "$0",
+                placeholder: model.level == .handle ? "None" : "$0",
                 text: $model.target,
                 unit: " / hour",
                 problem: model.problems["target_cents_per_hour"],
                 identifier: "findWork.target"
             )
-            FindItemHint(words: "After the fee, travel and costs.")
+            FindItemHint(words: hint)
         }
         .id("findWork.at.target_cents_per_hour")
+    }
+}
+
+/// "Jobs, at most": how many times it may say yes in this search.
+struct FindWorkJobs: View {
+    @Bindable var model: FindWorkModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            DealStepper(
+                label: "Jobs, at most",
+                value: Binding(
+                    get: { model.terms.auto?.mostJobs ?? 1 },
+                    set: { model.terms.auto = HelperTerms.Automatic(mostJobs: $0) }
+                ),
+                range: 1...model.mostJobs,
+                saysName: true,
+                identifier: "findWork.jobs"
+            ) { "\($0)" }
+            if let words = model.problems["auto"] { FindItemHint(words: words) }
+        }
+        .id("findWork.at.auto")
     }
 }
 
@@ -71,23 +94,46 @@ struct FindWorkNegotiate: View {
     @Bindable var model: FindWorkModel
     let onToggle: (FindWorkModel.Row) -> Void
 
+    /// "Handle everything" suggests terms only from a first offer they set themselves.
+    private var talks: Bool {
+        model.level == .negotiate || model.terms.targetCentsPerHour != nil
+    }
+
     var body: some View {
         PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-            VStack(alignment: .leading, spacing: 0) {
-                DealAmountRow(
-                    label: "Last offer, by the hour",
-                    placeholder: "None",
-                    text: $model.last,
-                    unit: " / hour",
-                    problem: model.problems["last_cents_per_hour"],
-                    identifier: "findWork.last"
-                )
-                FindItemHint(words: "It can stay empty.")
+            if model.level == .handle {
+                FindWorkFirstOffer(model: model, hint: "It can stay empty: then I only say yes to posted prices.")
+                PlaceRowDivider()
             }
-            .id("findWork.at.last_cents_per_hour")
-            PlaceRowDivider()
+            if talks {
+                last
+                PlaceRowDivider()
+            }
             setup
-            PlaceRowDivider()
+            if talks {
+                PlaceRowDivider()
+                discussions
+            }
+        }
+    }
+
+    private var last: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            DealAmountRow(
+                label: "Last offer, by the hour",
+                placeholder: "None",
+                text: $model.last,
+                unit: " / hour",
+                problem: model.problems["last_cents_per_hour"],
+                identifier: "findWork.last"
+            )
+            FindItemHint(words: "It can stay empty.")
+        }
+        .id("findWork.at.last_cents_per_hour")
+    }
+
+    private var discussions: some View {
+        VStack(alignment: .leading, spacing: 0) {
             Toggle(isOn: $model.terms.startsTalks) {
                 Text("Start discussions for me")
                     .scaledFont(15)

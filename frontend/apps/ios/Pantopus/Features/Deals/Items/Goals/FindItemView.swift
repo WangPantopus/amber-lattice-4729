@@ -237,7 +237,7 @@ struct FindItemView: View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
             DealBottomBar(
                 primary: DealAct(
-                    title: model.isChange ? "Use these instructions" : "Start looking",
+                    title: model.isChange ? "Use these instructions" : model.repeating.isOn ? "Start repeating" : "Start looking",
                     isEnabled: NetworkMonitor.shared.isOnline && model.reader.isRead(model.terms) && !model.needsHome,
                     isBusy: model.reader.isSaving,
                     identifier: "findItem.start"
@@ -253,18 +253,19 @@ struct FindItemView: View {
                     }
                 },
                 quiet: model.isChange ? nil : DealAct(
-                    title: model.start.watchId == nil ? "Save search only" : "Not now",
+                    title: model.start.watchId == nil && !model.repeating.isOn ? "Save search only" : "Not now",
                     isEnabled: NetworkMonitor.shared.isOnline,
                     isBusy: model.isSavingAlert,
                     identifier: "findItem.saveOnly"
                 ) {
                     Keyboard.close()
+                    if model.repeating.isOn { return onBack() }
                     Task { savedOnly = await model.saveOnly() }
                 },
                 why: NetworkMonitor.shared.isOnline ? nil : DealWords.offline,
                 isInline: true
             )
-            if !model.isChange {
+            if !model.isChange, !model.repeating.isOn {
                 DealNote(text: model.start.isKept
                     ? model.start.staysAsIs
                     : "An alert keeps the words, the kind of thing, the price and the distance. "

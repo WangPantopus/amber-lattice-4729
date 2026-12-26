@@ -219,6 +219,7 @@ struct GigCompareEntry: View {
         .padding(.horizontal, Spacing.s5)
         .padding(.top, 22)
         .task(id: bidsKey) { await read() }
+        .task { await GigRoom.hearReservations { await read() } }
         .onChange(of: pages.comparing) { before, after in if before != nil, after == nil { Task { await read() } } }
         .sheet(item: $instructing) { sheet in
             LetPantopusSheet(
@@ -236,6 +237,7 @@ struct GigCompareEntry: View {
     /// "Two bids for Saturday. Review by Friday at 4 PM."
     private var line: String {
         guard let page else { return "See what each one includes, side by side." }
+        if let reserved = page.reservation { return "\(reserved.title). \(reserved.state == "paying" ? reserved.lead : reserved.line)" }
         if let words = discussed(page) { return words }
         if page.bids.isEmpty { return page.empty?.line ?? "You\u{2019}ll get a notification when someone answers." }
         return ["\(page.title).", page.reviewLine].compactMap(\.self).joined(separator: " ")

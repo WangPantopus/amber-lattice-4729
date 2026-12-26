@@ -182,6 +182,8 @@ final class DeepLinkRouter {
         /// (AI assistant phase 3 contract §5.7): a `memory_save` card's done
         /// link, the assistant's link button and the yearly review notice.
         case assistantMemory
+        /// `pantopus://settings/memory/learning` (What I can learn from) and `pantopus://settings/memory/:id`, one preference.
+        case memoryPage(MemoryPage)
         /// `pantopus://settings/rules` — Settings → What Pantopus does for you
         /// (phase 3 contract §18.5): a rule card's done link and the rule notices.
         case assistantRules
@@ -281,6 +283,8 @@ final class DeepLinkRouter {
         case findWork
         /// `pantopus://deals/new?role=buyer` (web `/app/deals/find-item`): "Find it for me".
         case findItem
+        /// `pantopus://deals/new?role=…&repeat=1` and `pantopus://deals/new?role=helper&plan=weekend`.
+        case dealStart(DealStart)
         /// `/listings/:id/offers`, `…/offers/:offer`, `…/ask`, `…/ask/:key`, `…/talks/:id`: a part of an item's page.
         case listingPart(id: String, part: ListingPart)
         /// `/tables/:id` (`pantopus://tables/:id`): a table asked for at a café, for the person who asked.
@@ -867,7 +871,12 @@ final class DeepLinkRouter {
         case "deals":
             guard segments.count == 2 else { return .unknown(url) }
             if ["new", "find-work"].contains(segments[1]) {
-                // Other roles come later: a form for one of those isn't a search for work.
+                if let start = DealStart(
+                    role: queryValue("role", in: comps),
+                    repeats: queryValue("repeat", in: comps) == "1",
+                    plan: queryValue("plan", in: comps)
+                ) { return .dealStart(start) }
+                // A seller's begins at the item: a form for one of those isn't a search for work.
                 if queryValue("role", in: comps) == "buyer" { return .findItem }
                 return ["helper", nil].contains(queryValue("role", in: comps)) ? .findWork : .unknown(url)
             }
@@ -1077,6 +1086,9 @@ final class DeepLinkRouter {
             }
             if segments.dropFirst().first == "memory", segments.count == 2 {
                 return .assistantMemory
+            }
+            if segments.dropFirst().first == "memory", segments.count == 3, let page = MemoryPage(link: segments[2]) {
+                return .memoryPage(page)
             }
             if segments.dropFirst().first == "rules", segments.count == 2 {
                 return .assistantRules
@@ -1515,6 +1527,8 @@ extension DeepLinkRouter.Destination {
             id != "new" || LaunchFeatures.openGigs
         case .gigBids, .gigTalk, .findWork:
             LaunchFeatures.openGigs
+        case let .dealStart(start):
+            start.isAboutItems ? LaunchFeatures.marketplace : LaunchFeatures.openGigs
         // One about a task needs the first, one about an item the second.
         case .deal:
             LaunchFeatures.openGigs || LaunchFeatures.marketplace

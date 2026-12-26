@@ -40,6 +40,7 @@ import app.pantopus.android.data.posts.PostsRepository
 import app.pantopus.android.data.posts.PulsePostsRefreshNotifier
 import app.pantopus.android.data.pulse.MADE_FROM_KEY
 import app.pantopus.android.data.pulse.MADE_FROM_PULSE
+import app.pantopus.android.data.pulse.MADE_ON_WORDS
 import app.pantopus.android.data.upload.UploadFile
 import app.pantopus.android.data.upload.UploadRepository
 import app.pantopus.android.ui.screens.compose.listing.ListingPhotoProcessor
@@ -302,11 +303,11 @@ class PulseComposeViewModel
         val fromPulse: Boolean = savedStateHandle.get<String>(MADE_FROM_KEY) == MADE_FROM_PULSE
 
         /**
-         * "Pulse, made simple", step 2 ([PulseShortPost]): the new Pulse's + opens the composer on the words. True for the
-         * draft's life, the whole form included.
+         * "Pulse, made simple", step 2 ([PulseShortPost]): with the new Pulse, its + and "Post" elsewhere open the composer
+         * on the words. True for the draft's life, the whole form included.
          */
         val opensOnWords: Boolean =
-            fromPulse &&
+            (fromPulse || savedStateHandle.get<String>(MADE_FROM_KEY) == MADE_ON_WORDS) &&
                 savedStateHandle.get<String>(POST_ID_KEY) == null &&
                 savedStateHandle.get<String>(QUOTED_POST_KEY).isNullOrBlank()
 

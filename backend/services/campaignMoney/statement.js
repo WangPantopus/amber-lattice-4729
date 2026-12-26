@@ -4,15 +4,15 @@
  * The statement of a closed mail campaign (Wave E, spec section 4A): an itemized letter in the owner's Mail, filed
  * under Receipts like any other receipt. What was paid, what it bought, what went back to the card, to the cent.
  *
- * The counts are the ones the business may see anywhere (campaignMoney/metrics): totals only, and one under ten homes
- * is said to be fewer than ten. Written once per campaign; never fails the settlement.
+ * The counts are the ones the business may see anywhere (campaignMoney/metrics): totals only, what fewer than ten homes
+ * did kept private, and only the lines that kind of mail has. Written once per campaign; never fails the settlement.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const shared = require('./shared');
 
-const { money, K_ANON_MIN } = shared;
+const { money } = shared;
 
 async function receiptsFolder(userId) {
   const { ensureSystemFolders } = require('../mailVault');
@@ -28,7 +28,7 @@ async function fileStatement(campaign) {
     if (!require('../../utils/featureFlags').isLaunchFeatureEnabled('mailbox')) return null;
     const ownerId = await require('../../utils/businessPermissions').getBusinessPrimaryOwnerId(campaign.business_user_id);
     if (!ownerId) return null;
-    const { budget, funnel, sales } = await require('./metrics').metricsFor(campaign);
+    const { budget, funnel, sales, privacy_note: privacyNote } = await require('./metrics').metricsFor(campaign);
     if (!budget) return null;
     const { data: business } = await supabaseAdmin.from('User').select('name, username').eq('id', campaign.business_user_id).maybeSingle();
     const seller = String(business?.name || business?.username || 'Your business').slice(0, 120);
@@ -45,9 +45,10 @@ async function fileStatement(campaign) {
         `${reads}: ${money(budget.spent_cents)}`,
         ...(budget.cancellation_fee_cents ? [`Kept, ended within an hour of funding: ${money(budget.cancellation_fee_cents)}`] : []),
         `Refunded to your card: ${money(refunded)}`, '',
-        ...funnel.map((step) => `${step.label}: ${step.suppressed ? `fewer than ${K_ANON_MIN}` : step.count.toLocaleString('en-US')}`),
-        ...(sales.attributed_text ? [`Sales from this mail: ${sales.attributed_text}`] : []), '',
-        'Totals only: Pantopus never shows which home opened or used your mail.', '',
+        ...funnel.map((step) => `${step.label}: ${step.suppressed ? 'kept private' : step.count.toLocaleString('en-US')}`),
+        ...(sales.attributed_text ? [`Sales from this mail: ${sales.uses_without_amount > 0 ? 'at least ' : ''}${sales.attributed_text}`] : []),
+        ...(sales.note ? [sales.note] : []), '',
+        privacyNote, '',
         'Pantopus keeps this statement in your Vault, under Receipts.', '', 'Your Pantopus carrier',
       ].join('\n'),
       summary: `${money(budget.spent_cents)} spent of ${money(budget.funded_cents)}; ${money(refunded)} refunded to your card.`,

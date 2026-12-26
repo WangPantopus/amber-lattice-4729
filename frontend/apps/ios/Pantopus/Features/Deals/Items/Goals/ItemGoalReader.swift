@@ -72,6 +72,15 @@ final class ItemGoalReader<Terms: ItemGoalTerms> {
         }
     }
 
+    /// "Repeat this": read back with the terms, and forgotten with them.
+    var repeats: RepeatTerms? {
+        didSet {
+            guard repeats != oldValue else { return }
+            edited()
+            forget()
+        }
+    }
+
     /// "Our home's" was chosen, and it couldn't be shared.
     private(set) var staysMine = false
     /// What was read is about these terms.
@@ -117,7 +126,8 @@ final class ItemGoalReader<Terms: ItemGoalTerms> {
             ruleId: rule?.id,
             revision: rule?.revision,
             said: said,
-            shareHome: shareHome
+            shareHome: shareHome,
+            repeats: repeats
         ))
         let seen: Seen = try await api.request(endpoint)
         guard seen.needsAdultAnswer, try await GigAdultAsk.confirm(seen.problems?.first?.line, api: api) else { return seen }
@@ -134,21 +144,23 @@ final class ItemGoalReader<Terms: ItemGoalTerms> {
         guard !isRead(terms), !isSaving else { return }
         if seen != nil { try? await Task.sleep(for: .milliseconds(700)) }
         guard !Task.isCancelled else { return }
+        // What goes along beside the terms: an answer about another clock, or another owner, says nothing about this one.
+        let (clock, owner) = (repeats, shareHome)
         do {
             var asked = shown(terms)
             var fresh = try await preview(asked)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, clock == repeats, owner == shareHome else { return }
             seen = fresh
             // Other levels came with it, so other rows stand on the sheet.
             if asked != shown(terms) {
                 asked = shown(terms)
                 fresh = try await preview(asked)
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, clock == repeats, owner == shareHome else { return }
                 seen = fresh
             }
             readTerms = asked
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, clock == repeats, owner == shareHome else { return }
             forget()
             refuse(error, reading: true)
         }

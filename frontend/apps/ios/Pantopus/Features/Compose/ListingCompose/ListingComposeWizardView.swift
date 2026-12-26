@@ -58,7 +58,7 @@ public struct ListingComposeWizardView: View {
             } else {
                 stepContent
                 if let error = viewModel.errorMessage {
-                    ListingComposeErrorBanner(message: error)
+                    ListingComposeErrorBanner(message: error).id(ListingComposeErrorBanner.place)
                 }
             }
         }
@@ -73,9 +73,11 @@ public struct ListingComposeWizardView: View {
             )
         }
         .bringsProblemIntoSight(viewModel.item.stoppedAt)
+        .bringsProblemIntoSight(viewModel.refused)
         .bringsRefusalIntoSight(viewModel.privately.problem)
         .bringsSumsIntoSight()
         .task(id: viewModel.itemKey) { await viewModel.readItem() }
+        .task(id: viewModel.needsHomePoint) { await viewModel.findHomePoint() }
         .task(id: viewModel.sumsBody) { await viewModel.privately.readSums(of: viewModel.sumsBody) }
         // Photos dragged in from another app, on the steps with a photo button. The next step waits until they're in.
         .acceptsDroppedPhotos(
@@ -152,7 +154,12 @@ public struct ListingComposeWizardView: View {
         case .location: ListingComposeLocationStep(viewModel: viewModel)
         case .review:
             if viewModel.isPrivate { PrivateReviewStep(viewModel: viewModel) } else { ListingComposeReviewStep(viewModel: viewModel) }
-        case .success: ListingComposeSuccessStep(sellingLine: viewModel.sellingLine, isPrivate: viewModel.isPrivate(at: .success))
+        case .success:
+            ListingComposeSuccessStep(
+                sellingLine: viewModel.sellingLine,
+                isPrivate: viewModel.isPrivate(at: .success),
+                isFoundNearby: viewModel.isFoundNearby
+            )
         }
     }
 
@@ -294,7 +301,8 @@ private struct ListingComposeLoadingBlock: View {
     }
 }
 
-private struct ListingComposeErrorBanner: View {
+struct ListingComposeErrorBanner: View {
+    static let place = "listingCompose.error"
     let message: String
 
     var body: some View {
