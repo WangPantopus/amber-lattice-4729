@@ -208,7 +208,8 @@ async function openItems(modes, exceptOwnerId, point, miles) {
  */
 async function seenNear(user, { home, modes, miles, fits }) {
   const pool = await openItems(await modesFor(user, modes), user.id, home.point, miles);
-  const places = await people.placesOf(pool.map((row) => row.home_id));
+  // Their own home is among them, so that this is read also when nothing is near: the time it takes says nothing about what they can't see.
+  const places = await people.placesOf([home.id, ...pool.map((row) => row.home_id)]);
   const near = [];
   for (const item of pool) {
     const place = places.get(people.key(item.home_id));

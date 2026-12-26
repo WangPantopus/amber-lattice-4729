@@ -112,7 +112,7 @@ export function SheetButtons({ children, after = false }: { children: ReactNode;
   return <div className="-mx-4 -mb-4 space-y-1 border-t border-app-border-subtle bg-app-surface px-4 pb-3 pt-3 [@media(min-height:561px)]:sticky [@media(min-height:561px)]:-bottom-4 [@media(min-height:561px)]:z-10 [&>[role=status]]:!mb-2.5">{children}</div>;
 }
 
-const TONES = {
+export const TONES = {
   info: { box: 'border-primary-200 bg-primary-50 dark:border-primary-800', title: 'text-primary-700' },
   plain: { box: 'border-app-border bg-app-surface', title: 'text-app-text' },
   warn: { box: 'border-amber-300 bg-amber-50', title: 'text-app-warning' },

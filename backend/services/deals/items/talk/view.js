@@ -9,6 +9,7 @@
 const supabaseAdmin = require('../../../../config/supabaseAdmin');
 const { hydrateListingCreatorIdentities, serializeTaskPerson } = require('../../../../utils/listingCreatorIdentity');
 const words = require('../../words');
+const badges = require('../../badge');
 const facts = require('../facts');
 const handoff = require('../handoff');
 const offers = require('../offers');
@@ -103,7 +104,7 @@ function controls(listing, thread, steps, { role, name, now, sent, agent, on = t
   if (settled) {
     const price = words.dollars(steps.find((step) => step.revision === thread.agreed_revision).terms.total_cents);
     if (role === 'buyer' && !sent && sends) out.push(control('talk_send_offer', `Send ${price} offer`, { style: 'filled', enabled: current, why: current ? null : 'The listing changed after this. Make a new offer instead.' }));
-    if (role === 'seller' && sent) out.push(control('talk_accept', `Accept ${price} offer`, { style: 'filled', offer_id: sent.id }));
+    if (role === 'seller' && sent) out.push(control('talk_accept', `Accept ${price} offer`, { style: 'filled', offer_id: sent.id, terms_key: require('../../../marketplace/listingOfferService').termsKey(sent) }));
     return [...out, pass];
   }
   // With the switch off nothing new can be said here; ending it always can.
@@ -131,7 +132,7 @@ async function moneyFor(listing, terms, { role, deal }) {
   const money = await offers.sellerMoney(listing.user_id, terms.total_cents);
   const least = config?.role === 'seller' ? config.min_net_cents : null;
   // The least is for the item: what the delivery brings in is for bringing it.
-  const under = least != null && offers.netFor(terms, money.fee_pct) < least;
+  const under = least != null && offers.netFor(terms, money.rate) < least;
   return { rows: [{ label: 'Offer', value: words.dollars(terms.total_cents) }, { label: 'Pantopus fee, if paid by card', value: words.dollars(money.fee_cents) }, { label: 'You receive', value: words.dollars(money.net_cents), strong: true }],
     line: least == null ? null : under ? `That’s under your ${words.dollars(least)} minimum.` : `Over your ${words.dollars(least)} minimum.`, tone: under ? 'warn' : 'info', warnings: [] };
 }
@@ -147,7 +148,7 @@ async function sentFor(threads, steps) {
   const settled = threads.filter((thread) => thread.agreed_revision && ['agreed', 'committed'].includes(thread.state) && personOn(thread, 'buyer'));
   const out = new Map();
   if (!settled.length) return out;
-  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id, listing_id, buyer_id, amount, terms, status, expires_at').in('listing_id', [...new Set(settled.map((thread) => thread.subject_id))]).in('buyer_id', [...new Set(settled.map((thread) => personOn(thread, 'buyer')))])
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id, listing_id, buyer_id, seller_id, amount, terms, status, expires_at, facts_version, ending, ending_at, ending_note, handover, reversal').in('listing_id', [...new Set(settled.map((thread) => thread.subject_id))]).in('buyer_id', [...new Set(settled.map((thread) => personOn(thread, 'buyer')))])
     .in('status', ['pending', 'accepted', 'completed']).not('terms', 'is', null).limit(500);
   if (error) throw new Error(`Offers read failed: ${error.message}`);
   for (const thread of settled) {
@@ -180,7 +181,7 @@ async function page({ listing, thread, steps, role, agent, why = [], on = true, 
   const table = agreed || lastOffer(steps);
   const left = turnsLeft(steps, role);
   return {
-    id: thread.id, listing_id: listing.id, title: listing.title, you: role, with: card, state: live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', revision: thread.revision, status: standing(listing, thread, steps, { role, name, now, sent, on }),
+    id: thread.id, listing_id: listing.id, badge: await badgeOf(listing, thread, steps, { role, sent, on, live, at }), title: listing.title, you: role, with: card, state: live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', revision: thread.revision, status: standing(listing, thread, steps, { role, name, now, sent, on }),
     waiting_on: turnOf(thread, steps, role, { live, on }), answer_by: live ? new Date(thread.state === 'agreed' ? thread.expires_at : steps[steps.length - 1].expires_at).toISOString() : null, steps: stepViews(listing, steps, { role, name, now }), on_table: table.revision,
     turns: { yours_left: left, line: thread.state !== 'open' || !live ? null : !on ? OFF : left === 0 ? 'You’ve made both your offers. You can still say yes or pass.' : left === 1 ? 'You can make one more offer.' : 'Each side can make two offers.' },
     note: live ? `For discussion. Nothing is sold until ${sent ? (role === 'buyer' ? `${name} accepts your offer` : 'you accept their offer') : role === 'buyer' ? 'you send an offer and they accept it' : `${name} sends an offer and you accept it`}.` : null,
@@ -192,13 +193,18 @@ async function page({ listing, thread, steps, role, agent, why = [], on = true, 
   };
 }
 
+/** Where a discussion stands: once an offer came of it, that offer's own badge. */
+const badgeOf = async (listing, thread, steps, { role, sent, on, live, at }) => badges.forTalk(live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', {
+  turn: turnOf(thread, steps, role, { live, on }), first: role === 'buyer', next: sent && ['agreed', 'committed'].includes(thread.state) ? await badges.ofOffer(listing, sent, { reader: role, now: new Date(at).getTime() }) : null,
+});
+
 /** One line for a list: who, the newest offer, whose turn. */
-function listItem(listing, thread, steps, { role, them, sent = null, on = true, at }) {
+async function listItem(listing, thread, steps, { role, them, sent = null, on = true, at }) {
   const now = words.at(at, handoff.zoneOf(listing));
   const { first: name, ...card } = them || NOBODY;
   const live = isLive(thread, now);
   return {
-    id: thread.id, listing_id: listing.id, title: listing.title, with: card, state: live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', revision: thread.revision, waiting_on: turnOf(thread, steps, role, { live, on }),
+    id: thread.id, listing_id: listing.id, badge: await badgeOf(listing, thread, steps, { role, sent, on, live, at }), title: listing.title, with: card, state: live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', revision: thread.revision, waiting_on: turnOf(thread, steps, role, { live, on }),
     line: `${words.dollars(lastOffer(steps).terms.total_cents)} ${thread.state === 'agreed' ? 'settled' : live ? 'on the table' : 'was the last offer'}`, status_line: standing(listing, thread, steps, { role, name, now, sent, on }).line, link: link(thread),
   };
 }

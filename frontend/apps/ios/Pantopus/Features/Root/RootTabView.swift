@@ -763,7 +763,7 @@ extension RootTabView {
              .connections, .beacons, .discoverHub,
              .homeDetail, .homeDashboard, .homeTask, .homeTasks, .homeMemberRequests, .homeResidency,
              .homeMembers, .homeOwners, .homeClaimReview,
-             .homeOwnersTransfer,
+             .homeOwnersTransfer, .gigTalk,
              .verifyLandlord, .postcardVerification, .homeRecord, .homeClaimOwnership, .homeVerifyResidency,
              .notifications, .createBusiness, .businessProfile, .businessListing, .businessPage,
              .editBusinessPage,

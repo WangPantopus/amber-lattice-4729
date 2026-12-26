@@ -25,6 +25,7 @@ const places = require('./places');
 const scope = require('./scope');
 const takeHome = require('./takeHome');
 const words = require('./words');
+const badges = require('./badge');
 const work = require('./work');
 const packet = require('./talk/packet');
 const talks = require('./talk/talks');
@@ -129,7 +130,7 @@ async function bidOf(gig, terms, version) {
 /** This instruction's own bids, newest first, each with its task. */
 async function sentBy(ruleIds) {
   if (!ruleIds.length) return [];
-  const { data, error } = await supabaseAdmin.from('GigBid').select('id, gig_id, status, bid_amount, posted_price, starts_at, ends_at, expires_at, created_at, sent_by_rule, user_id, gig:gig_id(id, title, status, user_id, accepted_by, scheduled_start, time_window_start, time_window_end, deadline, exact_location, approx_location)')
+  const { data, error } = await supabaseAdmin.from('GigBid').select('id, gig_id, status, bid_amount, posted_price, starts_at, ends_at, expires_at, created_at, sent_by_rule, user_id, scope, scope_version, gig:gig_id(id, title, status, payment_status, owner_confirmed_at, requirements, scope_version, user_id, accepted_by, scheduled_start, time_window_start, time_window_end, deadline, exact_location, approx_location)')
     .in('sent_by_rule', ruleIds).order('created_at', { ascending: false }).limit(100);
   if (error) throw new Error(`Automatic bids read failed: ${error.message}`);
   return data || [];
@@ -413,7 +414,7 @@ function viewOf(bid, now = Date.now()) {
   const booked = bid.status === 'accepted';
   const by = words.at(bid.expires_at, zone);
   return {
-    gig_id: bid.gig_id, bid_id: bid.id, title: bid.gig.title, line: `${priceOf(bid)} · ${whenOf(bid.gig, bid)}`, state: booked ? 'booked' : bid.status === 'countered' ? 'asked' : 'waiting',
+    gig_id: bid.gig_id, bid_id: bid.id, badge: badges.forBid(bid.gig, bid, { reader: 'helper', outdated: scope.isOutdated(bid.gig, bid), now }), title: bid.gig.title, line: `${priceOf(bid)} · ${whenOf(bid.gig, bid)}`, state: booked ? 'booked' : bid.status === 'countered' ? 'asked' : 'waiting',
     state_line: booked ? 'Booked.' : bid.status === 'countered' ? 'They asked for a change. Answer them yourself.' : bid.status === 'pending_payment' ? 'They’re arranging payment. Wait for the booking before you set off.' : `They pick by ${words.shortWhen(by, words.at(now, zone))}. Nothing is booked yet.`,
     link: `pantopus://gigs/${bid.gig_id}`,
   };

@@ -24,9 +24,11 @@ import { Caption, FIELD, FIELDS, FieldRow, InfoCard, Lines, Note, centsOf, dolla
 import { Face } from '../TalkView';
 import { useHeld } from '../useHeld';
 import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf, statusOf } from '../words';
+import { HandoverCard } from './HandoverPage';
 import ItemTermsSheet, { type TermsStart } from './ItemTermsSheet';
 import { itemTalkPath, listingPath, offerPath, offersPath } from './paths';
 import { SellCard } from './SellSheet';
+import { useHandover } from './useHandover';
 import { INBOX_KEY, useInbox } from './useItems';
 import { useItemTalkStep } from './useItemTalk';
 
@@ -37,11 +39,12 @@ const firstOf = (buyer: dealItems.Buyer | null) => nameOf(buyer).split(' ')[0];
 const personOf = (buyer: dealItems.Buyer | null) => ({ photo_url: buyer?.avatarUrl ?? null, initials: nameOf(buyer).split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() });
 const priceOf = (offer: dealItems.InboxOffer) => (offer.total_cents ? dollarsOf(offer.total_cents) : 'Free');
 /** Where one stands that isn't waiting for an answer. */
-const standing = (offer: dealItems.InboxOffer) => (offer.status === 'countered' ? `You asked for ${dollarsOf(offer.counter_cents ?? 0)}. Waiting for ${firstOf(offer.buyer)}.` : offer.status === 'accepted' ? (offer.accepted_by === 'pantopus' ? 'I accepted this one, as you set it up.' : 'You accepted this one.') : offer.status === 'completed' ? 'Sold to them.' : null);
+/** `unclear`: nobody knows yet whether the card was charged, so it isn't called sold. */
+const standing = (offer: dealItems.InboxOffer, unclear = false) => (offer.status === 'countered' ? `You asked for ${dollarsOf(offer.counter_cents ?? 0)}. Waiting for ${firstOf(offer.buyer)}.` : offer.status === 'accepted' ? (offer.accepted_by === 'pantopus' ? 'I accepted this one, as you set it up.' : 'You accepted this one.') : offer.status === 'completed' ? (unclear ? 'Checking payment' : 'Sold to them.') : null);
 
 /** One offer in the list. The one Pantopus would accept has a frame; nothing is chosen for anyone. */
-function OfferRow({ listingId, offer, open, pick, wide, inPlace }: { listingId: string; offer: dealItems.InboxOffer; open: boolean; pick: boolean; wide: boolean; inPlace: boolean }) {
-  const said = standing(offer);
+function OfferRow({ listingId, offer, unclear, open, pick, wide, inPlace }: { unclear: boolean; listingId: string; offer: dealItems.InboxOffer; open: boolean; pick: boolean; wide: boolean; inPlace: boolean }) {
+  const said = standing(offer, unclear);
   return (
     <Link href={offerPath(listingId, offer.id)} replace={inPlace} aria-current={open ? 'page' : undefined} data-offer={offer.id} data-testid="inbox.offer"
       className={`flex items-start gap-3 rounded-xl border-2 p-3 transition ${open ? 'border-primary-600 bg-primary-50' : pick ? 'border-primary-600 bg-app-surface hover:bg-app-hover' : 'border-app-border bg-app-surface hover:bg-app-hover'} ${FOCUS}`}>
@@ -53,7 +56,7 @@ function OfferRow({ listingId, offer, open, pick, wide, inPlace }: { listingId: 
         {offer.message ? <span className="mt-0.5 line-clamp-1 text-[14px] leading-5 text-app-text">“{offer.message}”</span> : null}
         {offer.note_line ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-app-warning" data-testid="inbox.note">{offer.note_line}</span> : null}
         {offer.outdated ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-app-warning">They have to look at what you corrected first.</span> : null}
-        {said ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-app-success">{said}</span> : null}
+        {said ? <span className={`mt-0.5 block text-[14px] font-semibold leading-5 ${unclear ? 'text-app-text-secondary' : 'text-app-success'}`}>{said}</span> : null}
         {offer.talk && wide ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-primary-700">{talkName(offer.talk.state)}: {offer.talk.status_line}</span> : null}
       </span>
     </Link>
@@ -92,7 +95,7 @@ function Counter({ listingId, offer, onDone, onCancel }: { listingId: string; of
 }
 
 /** One offer with everything it says, what it leaves the seller, and the way on (05B). */
-function OfferDetail({ listingId, offer, others, onChanged, onPropose }: { listingId: string; offer: dealItems.InboxOffer; /** Somebody else is waiting for an answer too. */ others: boolean; onChanged: () => Promise<dealItems.Inbox | null>; /** An offer for discussion, in place of another price. */ onPropose: () => void }) {
+function OfferDetail({ listingId, offer, kept, others, onChanged, onPropose }: { listingId: string; offer: dealItems.InboxOffer; /** The same one as it is kept for its buyer (`deal_reserve`), and how it changes hands. */ kept: dealItems.SeenOffer | null; /** Somebody else is waiting for an answer too. */ others: boolean; onChanged: () => Promise<dealItems.Inbox | null>; /** An offer for discussion, in place of another price. */ onPropose: () => void }) {
   const offline = !useOnlineStatus().isOnline;
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -125,7 +128,7 @@ function OfferDetail({ listingId, offer, others, onChanged, onPropose }: { listi
   };
   const yes = async () => {
     if (!(await askFirst({ title: offer.total_cents ? `Accept ${name}’s ${price} offer?` : `Give it to ${name}?`, description: [others ? 'Everyone else is told.' : null, offer.total_cents ? `${name} still has to pay.` : `${name} is told that it’s theirs.`].filter(Boolean).join(' '), confirmLabel: offer.total_cents ? `Accept ${price}` : 'Give it to them', cancelLabel: 'Not yet' }))) return;
-    await act('accept', () => listings.acceptOffer(listingId, offer.id), others ? 'Accepted. Everyone else is told.' : `Accepted. ${name} is told.`, (now) => ['accepted', 'completed'].includes(now?.status ?? ''));
+    await act('accept', () => listings.acceptOffer(listingId, offer.id, { termsKey: offer.terms_key }), others ? 'Accepted. Everyone else is told.' : `Accepted. ${name} is told.`, (now) => ['accepted', 'completed'].includes(now?.status ?? ''));
   };
   const no = async () => {
     if (!(await askFirst({ title: `Pass on ${name}’s offer?`, description: `${name} is told that you passed, not why.`, confirmLabel: 'Pass', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
@@ -153,7 +156,15 @@ function OfferDetail({ listingId, offer, others, onChanged, onPropose }: { listi
   const chat = offer.buyer?.id ? `/app/chat/conversation/${encodeURIComponent(offer.buyer.id)}` : null;
   // A correction stops only a card: what is paid by hand is between the two of them.
   const wait = taken && offer.outdated && cardHeld ? 'They have to look at what you corrected first.' : taken && ['processing', 'unavailable'].includes(payment?.state ?? '') ? payment?.line : null;
-  const said = standing(offer);
+  const unclear = kept?.reservation?.now?.state === 'checking';
+  const said = standing(offer, unclear);
+  // With a card held it changes hands on a page of its own, with every button there.
+  const handover = kept?.reservation?.now ?? null;
+  const reserved = taken && !handover ? kept?.reservation ?? null : null;
+  const letGo = async () => {
+    if (!(await askFirst({ title: 'Let this go?', description: `It’s on sale again, and ${name} is told.`, confirmLabel: 'Let it go', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
+    await act('letGo', () => dealItems.letGo(listingId, offer.id), `Done. It’s on sale again, and ${name} is told.`, (now) => now?.status !== 'accepted');
+  };
   return (
     <article className="space-y-4" data-testid="inbox.detail" data-status={offer.status}>
       <div>
@@ -164,8 +175,8 @@ function OfferDetail({ listingId, offer, others, onChanged, onPropose }: { listi
           {offer.buyer?.handle ? <Link href={`/${encodeURIComponent(offer.buyer.handle)}`} className={TEXT_BUTTON}>View profile</Link> : null}
         </div>
       </div>
-      {said ? <InfoCard tone={offer.status === 'countered' ? 'plain' : 'good'} title={said} testId="inbox.standing" /> : null}
-      {payment ? <InfoCard tone={cardHeld ? 'info' : payment.confirmed ? 'good' : 'warn'} title={payment.line} status testId="inbox.payment" /> : null}
+      {said ? <InfoCard tone={offer.status === 'countered' || unclear ? 'plain' : 'good'} title={said} testId="inbox.standing" /> : null}
+      {handover && kept ? <HandoverCard listingId={listingId} offer={kept} seller /> : reserved?.title ? <InfoCard tone="warn" title={reserved.title} line={reserved.line} testId="inbox.reserved" /> : payment ? <InfoCard tone={cardHeld ? 'info' : payment.confirmed ? 'good' : 'warn'} title={payment.line} status testId="inbox.payment" /> : null}
       {offer.lead || offer.line ? <InfoCard tone={offer.lead?.startsWith('Buyer') ? 'good' : 'plain'} title={offer.lead ?? String(offer.line)} line={offer.lead ? offer.line : undefined} testId="inbox.lead" /> : null}
       {offer.outdated ? (
         <InfoCard tone="warn" title={offer.outdated.line} status testId="inbox.outdated"><ul className="mt-1 text-[14px] leading-5 text-app-text">{offer.outdated.changes.map((one) => <li key={one.key}>{one.line}</li>)}</ul></InfoCard>
@@ -209,10 +220,10 @@ function OfferDetail({ listingId, offer, others, onChanged, onPropose }: { listi
           {taken ? (
             <>
               {chat ? <Link href={chat} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="inbox.chat">Message {name}</Link> : null}
-              <button type="button" onClick={() => { void (cardHeld ? ask() : finish(unpaid)); }} disabled={off || !!wait} aria-describedby={wait ? 'inbox-wait' : undefined} className={`w-full ${QUIET_BUTTON}`} data-testid="inbox.done">{busy === 'finish' ? 'Saving…' : cardHeld ? `Ask ${name} to confirm` : 'Mark it done'}</button>
-              {cardHeld && !wait ? <button type="button" onClick={() => { void finish(true); }} disabled={off} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="inbox.paidAnotherWay">They paid me another way</button> : null}
+              {handover ? null : <button type="button" onClick={() => { void (cardHeld ? ask() : finish(unpaid)); }} disabled={off || !!wait} aria-describedby={wait ? 'inbox-wait' : undefined} className={`w-full ${QUIET_BUTTON}`} data-testid="inbox.done">{busy === 'finish' ? 'Saving…' : cardHeld ? `Ask ${name} to confirm` : 'Mark it done'}</button>}
+              {cardHeld && !wait && !handover ? <button type="button" onClick={() => { void finish(true); }} disabled={off} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="inbox.paidAnotherWay">They paid me another way</button> : null}
               {wait ? <p id="inbox-wait" className="px-1 text-[15px] font-semibold leading-6 text-app-warning">{wait}</p> : null}
-              {offer.held_line ? <Note testId="inbox.held">{offer.held_line}</Note> : null}
+              {reserved ? <button type="button" onClick={() => { void letGo(); }} disabled={off} className={`w-full ${QUIET_BUTTON} border-red-300 text-red-600`} data-testid="inbox.letGo">{busy === 'letGo' ? 'Saving…' : 'Let it go'}</button> : offer.held_line ? <Note testId="inbox.held">{offer.held_line}</Note> : null}
               <Note>You share your exact address in Messages, when you’re ready.</Note>
             </>
           ) : null}
@@ -232,6 +243,9 @@ export default function InboxPage({ listingId, beside = null }: { listingId: str
   const allowed = useDealPage(useDealItems(), pathname, listing);
   const read = useInbox(listingId, allowed);
   const page = read.data;
+  // What is kept for a buyer, and how it changes hands, also for a moment after it ended.
+  const handing = useHandover(listingId, allowed);
+  const ended = handing.offer && !page?.offers.some((offer) => offer.id === handing.offer?.id) ? handing.offer : null;
   const named = beside ? null : decodeURIComponent(pathname.slice(offersPath(listingId).length + 1).replace(/\/$/, '')) || null;
   const shown = beside?.row ?? named;
   const refused = codeOf(read.error) === 'ITEMS_OFF';
@@ -239,6 +253,7 @@ export default function InboxPage({ listingId, beside = null }: { listingId: str
   const changed = async () => {
     void client.invalidateQueries({ queryKey: DEAL_KEY });
     needsYouChanged(client);
+    void handing.again();
     return client.fetchQuery({ queryKey: [...INBOX_KEY, listingId], queryFn: () => dealItems.getInbox(listingId), staleTime: 0 }).catch(() => null);
   };
 
@@ -308,12 +323,13 @@ export default function InboxPage({ listingId, beside = null }: { listingId: str
         <p className="break-words text-[15px] leading-6 text-app-text-secondary"><Link href={listing} className="font-semibold text-primary-600 hover:underline">{page.title}</Link>{page.asking_line ? ` · ${page.asking_line}` : ''}</p>
       </div>
       {page.empty ? <InfoCard tone="plain" title={page.empty.title} line={page.empty.line} testId="inbox.empty" /> : null}
+      {ended ? <HandoverCard listingId={listingId} offer={ended} seller /> : null}
       {page.no_pick ? <InfoCard tone="warn" title={page.no_pick} testId="inbox.noPick" /> : null}
       {offers.length ? (
         <ul className="space-y-3" aria-label={heading}>
           {offers.map((offer) => (
             <li key={offer.id} className="space-y-2">
-              <OfferRow listingId={listingId} offer={offer} open={offer.id === shown || (!!shown && shown === `talk:${offer.talk?.id}`)} pick={offer.id === pick?.id} wide={wide} inPlace={wide && !!shown} />
+              <OfferRow listingId={listingId} offer={offer} unclear={handing.offer?.id === offer.id && handing.offer.reservation?.now?.state === 'checking'} open={offer.id === shown || (!!shown && shown === `talk:${offer.talk?.id}`)} pick={offer.id === pick?.id} wide={wide} inPlace={wide && !!shown} />
               {!wide && offer.talk ? <TalkCard href={itemTalkPath(listingId, offer.talk.id)} state={offer.talk.state} line={offer.talk.status_line} testId="inbox.talk" /> : null}
               {offer.id === pick?.id && page.recommendation?.line ? <InfoCard title={page.recommendation.title} line={page.recommendation.line} testId="inbox.pick" /> : null}
             </li>
@@ -345,8 +361,8 @@ export default function InboxPage({ listingId, beside = null }: { listingId: str
       {!wide && pick ? <Link href={offerPath(listingId, pick.id)} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="inbox.review">Review {priceOf(pick)} offer</Link> : null}
     </div>
   );
-  const detail = beside ? beside.body : open ? <OfferDetail key={open.id} listingId={listingId} offer={open} others={offers.some((one) => one.id !== open.id && LIVE.includes(one.status)) || !!page?.talks.some((one) => one.state === 'open')} onChanged={changed} onPropose={() => { if (open.propose?.form) setProposing({ offer: open, start: { form: open.propose.form, about: { offer_id: open.id }, title: `Suggest a change to ${firstOf(open.buyer)}`, buyer: false, table: { label: `${firstOf(open.buyer)}’s offer`, value: open.title } } }); }} />
-    : page && named ? <div id="inbox-gone" tabIndex={-1} className="outline-none"><InfoCard tone="plain" title="This offer isn’t here any more." line={taken ? `${taken.accepted_by === 'pantopus' ? 'I' : 'You'} accepted ${firstOf(taken.buyer)}’s.` : 'It ran out, was taken back, or you passed on it.'} status testId="inbox.gone"><button type="button" onClick={() => router.replace(offersPath(listingId))} className={`${TEXT_BUTTON} lg:hidden`}>See the others</button></InfoCard></div>
+  const detail = beside ? beside.body : open ? <OfferDetail key={open.id} listingId={listingId} offer={open} kept={handing.query.data?.offers.find((one) => one.id === open.id) ?? null} others={offers.some((one) => one.id !== open.id && LIVE.includes(one.status)) || !!page?.talks.some((one) => one.state === 'open')} onChanged={changed} onPropose={() => { if (open.propose?.form) setProposing({ offer: open, start: { form: open.propose.form, about: { offer_id: open.id }, title: `Suggest a change to ${firstOf(open.buyer)}`, buyer: false, table: { label: `${firstOf(open.buyer)}’s offer`, value: open.title } } }); }} />
+    : page && named ? <div id="inbox-gone" tabIndex={-1} className="outline-none"><InfoCard tone="plain" title="This offer isn’t here any more." line={taken ? `${taken.accepted_by === 'pantopus' ? 'I' : 'You'} accepted ${firstOf(taken.buyer)}’s.` : 'It ran out, or one of you said no to it.'} status testId="inbox.gone"><button type="button" onClick={() => router.replace(offersPath(listingId))} className={`${TEXT_BUTTON} lg:hidden`}>See the others</button></InfoCard></div>
       : <p className="px-2 py-16 text-center text-[16px] text-app-text-secondary" data-testid="inbox.choose">Choose an offer to see everything it says.</p>;
   const sideBySide = offers.length > 0 || !!page?.talks.length || (!!beside && !!page);
   return (

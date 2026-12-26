@@ -15,9 +15,12 @@ import ClockNote from '../ClockNote';
 import { Caption, InfoCard, Lines, Note, SheetButtons, dollarsOf } from '../parts';
 import { momentText } from '../times';
 import { useHeld } from '../useHeld';
-import { NOT_CONFIRMED, OFFLINE_NOT_SENT, isRefusal, reasonOf } from '../words';
+import { NOT_CONFIRMED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf } from '../words';
+import { HandoverCard } from './HandoverPage';
 
 const RED = 'border-red-300 text-red-600';
+/** They were asked once more and said no: nothing happened, and nothing is said. */
+class NotNow extends Error {}
 /** Paid, or on its way: there is nothing to pay any more. */
 const PAID: Record<string, string> = { authorized: 'Your card is held. It’s charged only when you confirm that you have it.', paid: 'Paid.', processing: 'Your payment is going through.', refund_pending: 'Your payment is being given back.', refunded: 'Your payment was given back.' };
 export const wholeCents = (amount: number | null | undefined) => Math.round(Number(amount ?? 0) * 100);
@@ -77,6 +80,7 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
       toast.success(said);
       if (close) onClose();
     } catch (error) {
+      if (error instanceof NotNow) return;
       const now = isRefusal(error) ? null : await dealItems.getSeenOffers(listingId).then((list) => list.offers.find((one) => one.id === offer.id) ?? null, () => undefined);
       if (now !== undefined && !isRefusal(error) && went(now)) { toast.success(said); if (close) onClose(); } else setProblem(isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED);
     } finally {
@@ -85,11 +89,22 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
     }
   };
   const keep = () => act('keep', () => dealItems.reviewItemOffer(listingId, offer.id, { facts_version: Number(outdated?.facts_version), keep: true }), 'Your offer stays as it is.', { went: (now) => !!now && !now.view?.outdated });
+  // At the door the seller is asked first whether they still have it, so nothing is promised before their answer.
+  const asksFirst = accepted && !!view?.terms?.window && offer.reservation?.now?.problem?.enabled === true;
   const back = async () => {
-    if (!(await askFirst({ title: accepted ? 'Leave this sale?' : countered && !outdated ? `Say no to ${counter}?` : 'Take your offer back?', description: countered && !outdated && !accepted ? `Your own ${price ?? ''} offer is taken back with it. You can make a new one.` : accepted ? 'The item goes back on sale, and the seller is told.' : 'The seller can’t accept it any more. You can make a new one.', confirmLabel: countered && !outdated ? 'Say no' : 'Take it back', cancelLabel: countered && !outdated ? 'Not yet' : 'Keep it', variant: 'destructive' }))) return;
-    await act('back', () => (accepted ? dealItems.reviewItemOffer(listingId, offer.id, { facts_version: Number(outdated?.facts_version), keep: false }) : listings.withdrawOffer(listingId, offer.id)), 'Taken back.', { went: (now) => !!now && !['pending', 'countered', 'accepted'].includes(now.status) });
+    if (!(await askFirst({ title: accepted ? 'Leave this sale?' : countered && !outdated ? `Say no to ${counter}?` : 'Take your offer back?', description: countered && !outdated && !accepted ? `Your own ${price ?? ''} offer is taken back with it. You can make a new one.` : asksFirst ? 'We ask the seller whether they still have it. If they do, the hold on your card goes, and nothing is charged.' : accepted ? 'The item goes back on sale, and the seller is told.' : 'The seller can’t accept it any more. You can make a new one.', confirmLabel: countered && !outdated ? 'Say no' : 'Take it back', cancelLabel: countered && !outdated ? 'Not yet' : 'Keep it', variant: 'destructive' }))) return;
+    await act('back', () => (accepted ? dealItems.reviewItemOffer(listingId, offer.id, { facts_version: Number(outdated?.facts_version), keep: false }) : listings.withdrawOffer(listingId, offer.id)), asksFirst ? 'We asked the seller first. The listing says what happens next.' : 'Taken back.', { went: (now) => !!now && (!['pending', 'countered', 'accepted'].includes(now.status) || now.reservation?.now?.state === 'asked') });
   };
-  const agree = () => act('agree', () => listings.acceptOffer(listingId, offer.id), `You agreed on ${counter}.`, { close: false, went: (now) => now?.status === 'accepted' });
+  /** Over what they told Pantopus they'd pay: it is their own limit, so it is asked once and goes through. */
+  const yesTo = async () => {
+    const termsKey = view?.terms_key;
+    try { await listings.acceptOffer(listingId, offer.id, { termsKey }); } catch (error) {
+      if (codeOf(error) !== 'OVER_LIMIT') throw error;
+      if (!(await askFirst({ title: `Agree to ${counter}?`, description: `${reasonOf(error)} Your search keeps its limit.`, confirmLabel: `Agree to ${counter}`, cancelLabel: 'Not now' }))) throw new NotNow();
+      await listings.acceptOffer(listingId, offer.id, { termsKey, overLimit: true });
+    }
+  };
+  const agree = () => act('agree', yesTo, `You agreed on ${counter}.`, { close: false, went: (now) => now?.status === 'accepted' });
   const confirm = offer.checkout?.confirm ?? null;
   const finish = async () => {
     if (!(await askFirst(confirm ? { title: confirm.title, description: confirm.body, confirmLabel: confirm.yes, cancelLabel: confirm.no } : { title: 'Do you have it?', description: 'This ends the sale.', confirmLabel: 'I have it', cancelLabel: 'Not yet' }))) return;
@@ -97,6 +112,13 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
   };
   const heading = outdated ? 'Look at your offer again' : accepted ? (price ? `You agreed on ${price}` : 'It’s yours if you want it') : countered ? `They ask for ${counter}` : 'Waiting for the seller';
   const off = busy !== null || offline || held;
+  // With a card held it changes hands on a page of its own; without one it is kept for them, and can be let go for free.
+  const kept = accepted && !outdated ? offer.reservation ?? null : null;
+  const handover = kept?.now ?? null;
+  const letGo = async () => {
+    if (!(await askFirst({ title: 'Cancel this purchase?', description: 'It’s on sale again, and the seller is told.', confirmLabel: kept?.cancel?.label ?? 'Cancel for free', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
+    await act('letGo', () => dealItems.letGo(listingId, offer.id), 'Canceled. Nothing was charged.', { went: (now) => !!now && now.status !== 'accepted' });
+  };
   const chat = sellerId ? `/app/chat/conversation/${encodeURIComponent(sellerId)}` : null;
   const until = accepted && offer.accepted_until ? momentText(new Date(offer.accepted_until), zone).replace(' · ', ' at ') : null;
   return (
@@ -116,14 +138,15 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
             </>
           ) : null}
           {countered ? <InfoCard title={`The seller asks for ${counter}, all in.`} line={[offer.counter_message ? `“${offer.counter_message}”` : null, view?.terms?.delivery_cents ? `The delivery in it stays ${dollarsOf(view.terms.delivery_cents)}.` : null].filter(Boolean).join(' ') || undefined} testId="myOffer.counter" /> : null}
+          {handover ? <HandoverCard listingId={listingId} offer={offer} seller={false} /> : kept?.lead ? <InfoCard tone="good" title={kept.lead} line={kept.line} testId="myOffer.kept" /> : null}
           <Caption>Your offer</Caption>
           <Lines rows={view?.rows ?? [{ label: 'Payment total', value: price ?? 'Free' }]} testId="myOffer.rows" />
           <ClockNote zone={zone} where="where it is" />
           {offer.message ? <blockquote className="whitespace-pre-line break-words rounded-xl bg-app-surface-sunken p-3.5 text-[15px] leading-6 text-app-text dark:bg-app-surface-raised">{offer.message}</blockquote> : null}
           {accepted && !outdated ? (
             <>
-              {until ? <Note testId="myOffer.until">It’s held for you until {until}.</Note> : null}
-              {price ? <Note testId="myOffer.pay">{PAID[offer.checkout?.state ?? ''] ?? 'Payment is a separate step. You can pay by card in the Pantopus app, or agree on another way with the seller in Messages.'}</Note> : null}
+              {kept?.what_happens && !handover ? <div className="px-1"><h3 className="text-[15px] font-bold leading-6 text-app-text">{kept.what_happens.title}</h3><p className="text-[15px] leading-6 text-app-text-secondary">{kept.what_happens.line}</p></div> : until && !handover ? <Note testId="myOffer.until">It’s held for you until {until}.</Note> : null}
+              {price && !handover ? <Note testId="myOffer.pay">{PAID[offer.checkout?.state ?? ''] ?? 'Payment is a separate step. You can pay by card in the Pantopus app, or agree on another way with the seller in Messages.'}</Note> : null}
             </>
           ) : null}
           {outdated ? <Note>{accepted ? 'Keep it, and you go on as agreed. Until then your card isn’t charged. Take it back, and the item is on sale again.' : 'Keep it, and it stays as it is. Take it back, and it’s gone; you can make a new one.'}</Note> : null}
@@ -134,9 +157,11 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
               : countered ? <button type="button" onClick={() => { void agree(); }} disabled={off} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="myOffer.agree">{busy === 'agree' ? 'Saving…' : `Agree to ${counter}`}</button>
                 : accepted ? (
                   <>
-                    {confirm ? <button type="button" onClick={() => { void finish(); }} disabled={off} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="myOffer.have">{busy === 'finish' ? 'Saving…' : confirm.yes}</button> : null}
-                    {chat ? <Link href={chat} className={confirm ? `w-full ${QUIET_BUTTON}` : `min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="myOffer.chat">Message the seller</Link> : null}
-                    {confirm ? null : <button type="button" onClick={() => { void finish(); }} disabled={off} className={`w-full ${QUIET_BUTTON}`} data-testid="myOffer.have">{busy === 'finish' ? 'Saving…' : 'I have it'}</button>}
+                    {confirm && !handover ? <button type="button" onClick={() => { void finish(); }} disabled={off} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="myOffer.have">{busy === 'finish' ? 'Saving…' : confirm.yes}</button> : null}
+                    {chat ? <Link href={chat} className={confirm && !handover ? `w-full ${QUIET_BUTTON}` : `min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="myOffer.chat">Message the seller</Link> : null}
+                    {confirm || handover ? null : <button type="button" onClick={() => { void finish(); }} disabled={off} className={`w-full ${QUIET_BUTTON}`} data-testid="myOffer.have">{busy === 'finish' ? 'Saving…' : 'I have it'}</button>}
+                    {kept?.cancel && !handover ? <button type="button" onClick={() => { void letGo(); }} disabled={off} className={`w-full ${QUIET_BUTTON} ${RED}`} data-testid="myOffer.letGo">{busy === 'letGo' ? 'Saving…' : kept.cancel.label}</button> : null}
+                    {kept?.others_see && !handover ? <div className="px-1 pt-1"><h3 className="text-[15px] font-bold leading-6 text-app-text">{kept.others_see.title}</h3><p className="text-[15px] leading-6 text-app-text-secondary">{kept.others_see.line}</p></div> : null}
                   </>
                 ) : null}
             {outdated || !accepted ? <button type="button" onClick={() => { void back(); }} disabled={off} className={`w-full ${QUIET_BUTTON} ${RED}`} data-testid="myOffer.back">{busy === 'back' ? 'Saving…' : countered && !outdated ? `Say no to ${counter}` : 'Take it back'}</button> : null}

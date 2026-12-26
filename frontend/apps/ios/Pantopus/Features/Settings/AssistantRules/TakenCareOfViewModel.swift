@@ -371,7 +371,7 @@ final class TakenCareOfViewModel {
         case .takeBackRefund: try await api.request(OrderHelpEndpoints.takeBack(orderId: id))
         case .open, .tellGroup, .tableWithdraw, .tableLetGo: break
         // A deal is paused, changed and stopped on its own page.
-        case .dealOpen, .dealEdit, .dealPause, .dealResume, .dealEnd: break
+        case .dealOpen, .dealEdit, .dealPause, .dealResume, .dealEnd, .dealTalk: break
         }
     }
 

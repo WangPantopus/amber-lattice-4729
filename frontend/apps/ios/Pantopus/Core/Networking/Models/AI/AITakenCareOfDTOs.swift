@@ -111,6 +111,8 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
             case dealPause = "deal_pause"
             case dealResume = "deal_resume"
             case dealEnd = "deal_end"
+            /// "See the settled terms": opens the discussion, or the list of them.
+            case dealTalk = "deal_talk"
         }
 
         public let kind: String
@@ -134,7 +136,7 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
         /// Nil for one this app doesn't know, or that lacks what it is sent with.
         public var known: Kind? {
             guard let kind = Kind(rawValue: kind) else { return nil }
-            return (kind == .open || kind == .dealOpen ? link : targetId) == nil ? nil : kind
+            return ([.open, .dealOpen, .dealTalk].contains(kind) ? link : targetId) == nil ? nil : kind
         }
 
         private enum CodingKeys: String, CodingKey {
