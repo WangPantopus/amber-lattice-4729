@@ -159,7 +159,8 @@ public struct ListingDetailView: View {
             return
         }
         if viewModel.hasCheckoutAction {
-            if let offer = viewModel.ownOffer, offer.view?.outdated != nil {
+            // What holding the card means is read on their own offer first.
+            if let offer = viewModel.ownOffer, offer.view?.outdated != nil || offer.reservation?.pay != nil {
                 offering.showOwn(offer)
             } else {
                 Task { await pay() }

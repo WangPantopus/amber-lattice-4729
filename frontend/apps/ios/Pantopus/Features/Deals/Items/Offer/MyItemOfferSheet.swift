@@ -238,9 +238,9 @@ struct MyItemOfferSheet: View {
         }
     }
 
-    /// Without a card either of the two marks it done; one that is on its way is the server's to finish.
+    /// Without a card either of the two marks it done. Once a card was tried the server takes only the seller's word for another way.
     private var endsByHand: Bool {
-        ["", "ready", "retry", "pending", "not_payable"].contains(offer.checkout?.state ?? "")
+        ["", "ready", "not_payable"].contains(offer.checkout?.state ?? "")
     }
 }
 

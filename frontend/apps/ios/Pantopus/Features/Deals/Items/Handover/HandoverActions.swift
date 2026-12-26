@@ -38,7 +38,7 @@ struct HandoverActions: View {
         if let confirm = model.confirm { HandoverConfirm(model: model, confirm: confirm) }
         // The hold ended: the card once more.
         if let pay = offer.reservation?.pay, now.state == "hold_ended" {
-            HandoverHold(model: model, pay: pay)
+            HandoverHold(model: model, pay: pay, beforeHold: offer.reservation?.beforeHold)
         }
         if let ask = now.dontHave { wayOut(ask, .dontHave) }
         PlaceGroupSurface(horizontalPadding: Spacing.s4) {
@@ -74,6 +74,10 @@ struct HandoverActions: View {
     // MARK: The seller
 
     @ViewBuilder private var seller: some View {
+        // What they corrected waits for the buyer, who can't confirm before.
+        if let outdated = offer.view?.outdated {
+            DealCard(title: outdated.line, tone: .warning, identifier: "handover.corrected")
+        }
         if let ask = now.stillHave {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 if let line = now.wayOut { DealNote(text: line).accessibilityIdentifier("handover.wayOut") }
@@ -164,11 +168,14 @@ private struct HandoverButton: View {
 struct HandoverHold: View {
     let model: HandoverModel
     let pay: ItemReservation.Pay
+    /// "No time is agreed yet. If you cancel, we first ask the seller ..."
+    var beforeHold: String?
 
     var body: some View {
-        VStack(spacing: Spacing.s2) {
-            HandoverButton(model: model, title: pay.button, step: .hold) { Task { await model.run(.hold) } }
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            if let beforeHold { DealNote(text: beforeHold) }
             DealNote(text: pay.note)
+            HandoverButton(model: model, title: pay.button, step: .hold) { Task { await model.run(.hold) } }
         }
     }
 }

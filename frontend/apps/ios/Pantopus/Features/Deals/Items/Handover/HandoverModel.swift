@@ -130,9 +130,18 @@ final class HandoverModel {
         return nil
     }
 
-    /// The newest with something to say.
+    /// The newest with something to say. One that was canceled says so for two days, but not over another that goes on.
     static func underWay(in offers: [ListingOfferDTO]) -> ListingOfferDTO? {
-        offers.filter { $0.reservation?.now != nil }.max { ($0.updatedAt ?? "") < ($1.updatedAt ?? "") }
+        let shown = offers.filter { $0.reservation?.now != nil }
+        let live = shown.filter { $0.reservation?.now?.state != "canceled" }
+        return (live.isEmpty ? shown : live).max { ($0.updatedAt ?? "") < ($1.updatedAt ?? "") }
+    }
+
+    /// Without a name for one: what goes on, else whoever it is kept for, else what became of the last.
+    private static func chosen(in offers: [ListingOfferDTO]) -> ListingOfferDTO? {
+        let found = underWay(in: offers)
+        guard found == nil || found?.reservation?.now?.state == "canceled" else { return found }
+        return offers.first { $0.status == "accepted" } ?? found
     }
 
     private static func key(_ now: HandoverNow?) -> String? {
@@ -147,8 +156,7 @@ final class HandoverModel {
         do {
             let list: ListingOffersResponse = try await api.request(ListingOffersEndpoints.list(listingId: listingId))
             guard read == number else { return }
-            take(offerId.map { id in list.offers.first { $0.id == id } } ?? Self.underWay(in: list.offers)
-                ?? list.offers.first { $0.status == "accepted" })
+            take(offerId.map { id in list.offers.first { $0.id == id } } ?? Self.chosen(in: list.offers))
         } catch {
             guard read == number, !Task.isCancelled else { return }
             // What was there stays; its buttons ask the server anyway.
@@ -469,8 +477,12 @@ extension HandoverModel {
             (code, codeKey) = (fresh, wanted.key)
             KeptHandoverCodes.keep(fresh, for: wanted.key, listingId: listingId, offerId: id)
         } catch {
-            // A refusal takes the old one away; without a connection it stays.
-            if DealWords.refused(error) != nil { forgetCode() }
+            // Only a refusal of this code takes the old one away; without a connection, or asked too often, it stays.
+            switch error as? APIError {
+            case .forbidden, .notFound: forgetCode()
+            case let .clientError(status, _) where status == 409: forgetCode()
+            default: break
+            }
         }
     }
 
