@@ -75,6 +75,8 @@ final class MailCampaignComposerViewModel {
 
     // MARK: Format and words
 
+    /// What the business wants from it (a goal's key): it only chooses what is offered first.
+    var goal: String?
     /// `coupon`, `postcard` or `customer_note`.
     var format = "coupon"
     /// `percentage`, `fixed`, `free_item` or `bogo`.
@@ -99,7 +101,7 @@ final class MailCampaignComposerViewModel {
     var heroImageURL: String?
     var isUploadingPhoto = false
     var photoError: String?
-    /// A postcard's button: both empty for none.
+    /// A postcard's or a note's button: both empty for none.
     var ctaLabel = ""
     var ctaURL = ""
     /// What "Order on Pantopus" can open, the counter first; empty until read (or when the read failed).
@@ -131,6 +133,15 @@ final class MailCampaignComposerViewModel {
     var customBudgetText = ""
     var deliversNextRound = true
     var deliverDate: Date
+
+    // MARK: The server's help
+
+    var help: MailComposerHelpDTO?
+    /// What the saved draft is likely to do, and what to know before paying.
+    var forecast: MailForecastDTO?
+    var forecastFailed = false
+    /// This person may open the ordering settings from a check.
+    var setsOrdering = false
 
     // MARK: Run
 

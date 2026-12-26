@@ -20,6 +20,7 @@ struct MailComposerFormatStep: View {
 
     var body: some View {
         VStack(spacing: Spacing.s3) {
+            MailComposerGoals(viewModel: viewModel)
             card(
                 "coupon",
                 icon: .ticket,
@@ -41,6 +42,7 @@ struct MailComposerFormatStep: View {
                 detail: "Free \u{00B7} to your own customers and followers",
                 badge: "Free"
             )
+            MailComposerNotices(viewModel: viewModel)
         }
         if showsSample {
             MailComposerFormatSample(viewModel: viewModel)
@@ -132,7 +134,7 @@ struct MailComposerOfferStep: View {
         if viewModel.isCoupon { offerCard }
         wordsCard
         MailComposerPhotoCard(viewModel: viewModel)
-        if viewModel.format == "postcard" { MailComposerCTACard(viewModel: viewModel) }
+        if !viewModel.isCoupon { MailComposerCTACard(viewModel: viewModel) }
         if viewModel.isCoupon {
             rulesCard
             finePrintCard
