@@ -40,7 +40,7 @@ function Facts({ block, own }: { block: privateItems.PrivateBlock; own: boolean 
   if (!block.facts.length) return null;
   return (
     <section aria-labelledby="private-facts" className={CARD} data-testid="private.facts">
-      <h3 id="private-facts" className={TITLE}>{own ? 'What you confirmed' : 'About this item'}</h3>
+      <h3 id="private-facts" className={TITLE}>Confirmed details</h3>
       <ul className="mt-2 space-y-1.5">{block.facts.map((fact) => <li key={fact.key} className="flex items-start gap-2 text-[15px] leading-6 text-app-text"><Check aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-app-success" strokeWidth={2.5} /><span className="min-w-0 break-words">{fact.text}</span></li>)}</ul>
       {block.facts_note ? <p className="mt-2 text-[14px] leading-5 text-app-text-secondary">{block.facts_note}</p> : null}
     </section>
@@ -72,7 +72,7 @@ function AskOwner({ id, block, onChanged }: { id: string; block: privateItems.Pr
   };
   return (
     <section aria-labelledby="private-ask" className={CARD} data-testid="private.ask">
-      <h3 id="private-ask" ref={title} tabIndex={-1} className={TITLE}>What it doesn’t say</h3>
+      <h3 id="private-ask" ref={title} tabIndex={-1} className={TITLE}>Unanswered questions</h3>
       <ul className="mt-2 space-y-2">
         {block.missing.map((one) => (!one.asked
           ? <li key={one.key}><Choice on={ticked.includes(one.key)} disabled={!block.can_ask || (!ticked.includes(one.key) && ticked.length >= MOST)} title={one.question} onChange={(on) => setTicked(on ? [...ticked, one.key] : ticked.filter((key) => key !== one.key))} testId={`private.ask.${one.key}`} /></li>
@@ -109,7 +109,8 @@ function ChangeFacts({ id, headingId, block, category, onDone, onClose }: { id: 
   const corrects = (!!block.kind && facts?.kind !== block.kind) || Object.keys(changed).some((key) => block.facts.some((one) => one.key === key));
   const save = async () => {
     if (!facts?.kind || working || wrong) return;
-    if (corrects && block.ends_line && !(await askFirst({ title: 'Save the correction?', description: block.ends_line, confirmLabel: 'Save', cancelLabel: 'Not now', variant: 'destructive' }))) return;
+    // Which new answer is a drawback only the server knows, so with an offer on it every change asks.
+    if (block.ends_line && !(await askFirst({ title: corrects ? 'Save the correction?' : 'Save what you added?', description: block.ends_line, confirmLabel: 'Save', cancelLabel: 'Not now', variant: 'destructive' }))) return;
     setWorking(true); setProblem(null);
     try {
       await privateItems.savePrivateItem(id, { kind: facts.kind, facts: changed });
@@ -152,7 +153,7 @@ export default function PrivateFacts({ id, own, category, changeable }: { id: st
       <Facts block={block} own={own} />
       {own ? (changeable && category ? (
         <section aria-label="Facts" className={CARD} data-testid="private.own">
-          {missing.length ? <><h3 className={TITLE}>What it doesn’t say</h3><ul className="mt-1 list-inside list-disc text-[15px] leading-6 text-app-text-secondary">{missing.map((one) => <li key={one.key}>{one.question}</li>)}</ul></> : null}
+          {missing.length ? <><h3 className={TITLE}>Unanswered questions</h3><ul className="mt-1 list-inside list-disc text-[15px] leading-6 text-app-text-secondary">{missing.map((one) => <li key={one.key}>{one.question}</li>)}</ul></> : null}
           <button type="button" onClick={() => setChanging(true)} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="private.own.change">{block.facts.length ? 'Change facts' : 'Say what you know about it'}</button>
         </section>
       ) : null) : <AskOwner id={id} block={block} onChanged={changed} />}

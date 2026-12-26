@@ -99,6 +99,7 @@ enum SavedDrafts {
         GigDraftQueue.shared.keepOnly(stays)
         BidDraftStore.keepOnly(stays)
         UnfinishedInstructions.keepOnly(stays)
+        UnfinishedItem.keepOnly(stays)
     }
 }
 
@@ -136,6 +137,38 @@ enum UnfinishedInstructions {
 
     private static func save() {
         file.write(all.isEmpty ? nil : try? JSONEncoder().encode(all))
+    }
+}
+
+/// What a seller confirmed on a listing they are still writing, with the hours somebody is at home. Beside the form, which waits with
+/// its window, for the same reason as the instructions above.
+@MainActor
+enum UnfinishedItem {
+    private struct Kept: Codable {
+        let owner: String
+        let savedAt: Date
+        let draft: ListingItemDraft
+    }
+
+    private static let file = PhoneOnlyFile(name: "unfinished-item")
+    private static var kept: Kept? = file.read().flatMap { try? JSONDecoder().decode(Kept.self, from: $0) }
+
+    static var draft: ListingItemDraft? {
+        guard let kept, kept.owner == ScreenStore.accountKey, !SavedDrafts.isOver(kept.savedAt) else { return nil }
+        return kept.draft
+    }
+
+    static func keep(_ draft: ListingItemDraft?) {
+        let wanted = draft.flatMap { $0.isEmpty ? nil : $0 }
+        guard kept?.draft != wanted else { return }
+        kept = wanted.map { Kept(owner: ScreenStore.accountKey, savedAt: Date(), draft: $0) }
+        file.write(kept.flatMap { try? JSONEncoder().encode($0) })
+    }
+
+    static func keepOnly(_ stays: (String) -> Bool) {
+        guard let kept, !stays(kept.owner) || SavedDrafts.isOver(kept.savedAt) else { return }
+        self.kept = nil
+        file.write(nil)
     }
 }
 

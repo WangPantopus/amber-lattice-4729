@@ -6,6 +6,15 @@
 
 ## Changes
 
+- **December 25, 2026:** `asking` and `below_asking` on a private match and on its proposal, `photos` and `badge` on the proposal too, as on a public one (contract 07, "Changes"). `below_asking` is always `null`: there is nothing to negotiate.
+- **December 25, 2026, the founder's review ([17](./17-founder-review.md)). Every app has to do the first one.**
+  - **A private match never becomes public by itself.** `audiences[]` has `blocked` for a private one that isn't offered: `{ title, line, note, buttons: [{ kind, label }] }`, `kind` being `category`, `home`, `payouts` or `public`. When "Private match" was chosen it stays chosen, `blocked` stands under it, and nothing can be posted. `public` opens the whole form as a public one, with what was confirmed privately as suggestions only, and its own last button posts it. A kept draft keeps the choice too.
+  - `POST` and `PATCH /api/listings` know `audience`. `private` is always refused there, `409 PRIVATE_NOT_POSSIBLE` with the reason and `needs`, and nothing is written: before, an unknown field was dropped and the listing went up for everybody. Send `audience: "public"` from the public form.
+  - **Changing something that is up has its own switch,** `deal_audience_change`, off (section 2).
+  - `preview` has `sums: { price, least }`, what is left of each amount after the card fee, and a row "You receive". Both are the server's. Show them right under the two amounts, also while somebody types.
+  - "Negotiate for me" and "Say yes for me" aren't drawn for a private match, not even gray (section 8).
+  - "Take back your yes" reads "Withdraw acceptance".
+  - A private match has no count of questions anywhere, also not in a row of what Pantopus did or in a recap: its owner reads "Someone wants to know".
 - **December 25, 2026:** a private offer has `accepted_by` too, as an offer on a listing does since that day (contract 07): `"you"` once it was said yes to, before that `null`. It is never `"pantopus"`: the automatic yes isn't offered for something private.
 
 ## 1. In short
@@ -23,6 +32,7 @@
 
 - **Off:** everything of contract 07 as it is, to the field. What two people agreed on privately goes on at `pantopus://dispatch/{id}`, and a goal that rests on it goes on resting.
 - No switch ever changes who can see a thing. On again repeats nothing.
+- **`deal_audience_change`**, off, and only beside `deal_private`: changing something that is **up** between public and private (section 7, "Changing it later"). Off, "Change who can see it" isn't drawn, `audience/review` and every `replaces` answer `404 AUDIENCE_CHANGE_OFF`, and `note` says how else to do it. A change that was begun while it was on can still be finished with the same steps, and an old listing that became private goes on saying so to its seller.
 
 ## 3. "Find it for me"
 
@@ -66,7 +76,7 @@ On the page of a heads-up ("Pantopus is keeping an eye out"), with the switches 
 - `offers[]` has the fields of the inbox in contract 07, section 8, with three more: `audience`, `who_line` and `expires_at`. Show them in the order they come. `GET {inbox}` reads one thing alone, in the same fields.
 - **A private offer** has `buyer: null`. Show `who_line`: "A verified neighbor · about 2 mi", and once the pickup is booked "Jamie R." There is no profile to open, no message and no counter-offer, so `propose`, `accepted_until` and `held_line` are always `null`: `note` says until when they have to pay.
 - **Every button carries where its answer goes:** `controls[].send` is `{ method, path, body }`. Send it as it is, then read the inbox again. Never build that address yourself: the two kinds go to different services.
-- A yes to a private offer with a price is noted; the pickup is booked when they have paid, within a day, and only then is anyone else let go. `note` says so. "Take back your yes" (`offer_decline` on an accepted one) works until then.
+- A yes to a private offer with a price is noted; the pickup is booked when they have paid, within a day, and only then is anyone else let go. `note` says so. "Withdraw acceptance" (`offer_decline` on an accepted one) works until then.
 - A note for the pickup ("It's on the left of the porch") is added on the thing's own page, where today's "Approve" has it.
 - A seller is never told of offers under their lowest price. Don't say "others were turned away".
 - No new notice comes with this. Each offer tells once, from its own service, with the link it always had. Needs you keeps its items: `dispatch_item_offer` for a private thing, `deal_offers` for a listing.
@@ -107,6 +117,7 @@ The list of contract 07, section 3, for a private thing. It is kept with the thi
 3. To private: `POST …/private/preview` with `replaces: { listing_id, review_key }`, then its `steps`. To public: today's `POST /api/listings` with `replaces: { id, review_key }`.
 
 - **To public: `form.suggested` holds what was confirmed privately.** Show it as suggestions, as in contract 07, section 3.1. Nothing is sent as a fact that the seller didn't tap again.
+- What takes the place of a private match is for sale or given away. Anything else (wanted, a rental, a vehicle, a service) is refused before anything ends: `400 AUDIENCE_KIND`.
 - `409 AUDIENCE_CHANGED`: "Something changed since you looked. Read what ends once more." Go back to 1. `409 AUDIENCE_BLOCKED`, `STILL_PUBLIC`, `AUDIENCE_MOVING`, and `ALREADY_PUBLIC` with `listing_id`: as written.
 - Afterwards the old link opens nothing for anybody else. For its seller, `GET /api/listings/{id}` has `moved_to: { line, link }`: show "This is a private match now." with a button to it. Any other status for the old listing answers `409 PRIVATE_NOW` while the private match is up.
 - **Making an offer on a private thing** has two answers more, at its own address: `409 TERMS_CHANGED` ("The owner just changed something about it. Look at it again before you offer."), and `409 OFFER_TOO_SOON` also for a lower offer after one was taken back, and for two at once. Show the sentence; `details.retry_at` says when.
@@ -116,7 +127,7 @@ The list of contract 07, section 3, for a private thing. It is kept with the thi
 
 The calls of contract 07, section 8, with `subject: { type: "private", id }`; on the form, before it is up, `{ type: "listing_draft", audience: "private", … }`.
 
-- It compares and says which it would accept, by the same strategies. "Negotiate for me" and "Say yes for me" are not offered, and their `why` says it: "You answer the offers on a private match yourself."
+- It compares and says which it would accept, by the same strategies. "Negotiate for me" and "Say yes for me" are not offered: draw neither, also not gray. (`why` still says it for an older app.)
 - Its page has `ref`, `audience`, `best`, `recommendation`; `evidence` is `null` and `talks` empty. "Compare offers" opens the thing's page.
 - Its inbox (section 5) then has `recommendation`, `no_pick` and each offer's `why` and `note_line`.
 

@@ -25,6 +25,7 @@ Pantopus AI as each person's own agent for hiring, finding work, buying and sell
 | [16-learning-screens.html](./16-learning-screens.html) | Phase 6's screens the design describes but doesn't draw: what Pantopus may learn from, a suggestion, "Repeat this" and "Plan my weekend" (drawings 65 to 76) |
 | [17-founder-review.md](./17-founder-review.md) | **What the founder changed after reading all the drawings, December 25, 2026. It wins over every other page here** |
 | [17-review-screens.html](./17-review-screens.html) | The changed and new screens of that review (drawings 77 on) |
+| [18-badge-contract.md](./18-badge-contract.md) | One badge for every bid, discussion, offer, reservation, receipt and private match, from one place on the server |
 
 ## How it is built
 

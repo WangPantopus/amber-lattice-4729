@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { ai, dealItems, deals, gigs } from '@pantopus/api';
+import { ai, dealItems, deals, gigs, privateItems } from '@pantopus/api';
 import DecisionSheet from '@/components/decision/DecisionSheet';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { needsYouChanged } from '@/components/takenCareOf/keys';
@@ -53,7 +53,7 @@ async function readBack(dealId: string, role: DealRole): Promise<AnyPreview> {
   if (role === 'buyer' || role === 'seller') {
     const now = await dealItems.getItemDeal(dealId);
     const rule = { id: now.id, revision: now.revision };
-    return now.role === 'buyer' ? dealItems.previewFind(now.terms, rule) : dealItems.previewSell(now.listing_id, now.terms, rule);
+    return now.role === 'buyer' ? dealItems.previewFind(now.terms, rule) : now.ref ? privateItems.previewSellPrivate(now.ref.id, now.terms, rule) : dealItems.previewSell(now.listing_id, now.terms, rule);
   }
   const now = await deals.getDeal(dealId);
   const rule = { id: now.id, revision: now.revision };
@@ -131,13 +131,13 @@ export default function DealControls({ controls, dealId, revision, about, role, 
   const [working, setWorking] = useState<string | null>(null);
   const [resuming, setResuming] = useState(false);
   const [editing, setEditing] = useState<{ gigId: string; category: string | null; asked: Asked[] } | null>(null);
-  const [selling, setSelling] = useState<string | null>(null);
+  const [selling, setSelling] = useState<{ id: string; hidden: boolean } | null>(null);
   const edit = async () => {
     if (role === 'helper' || role === 'buyer') { router.push(`${dealPath(dealId)}/edit`); return; }
-    if (role === 'seller' && listingId) { setSelling(listingId); return; }
+    if (role === 'seller' && listingId) { setSelling({ id: listingId, hidden: false }); return; }
     setWorking('deal_edit');
     try {
-      if (role === 'seller') { const own = await dealItems.getItemDeal(dealId); if (own.role === 'seller') setSelling(own.listing_id); return; }
+      if (role === 'seller') { const own = await dealItems.getItemDeal(dealId); if (own.role === 'seller') setSelling(own.ref ? { id: own.ref.id, hidden: true } : { id: own.listing_id, hidden: false }); return; }
       const now = await deals.getDeal(dealId);
       const gigId = String(now.terms.gig_id);
       const gig = await gigs.getGigById(gigId) as unknown as { category?: string | null; requirements?: deals.RequirementRow[] };
@@ -187,7 +187,7 @@ export default function DealControls({ controls, dealId, revision, about, role, 
         return <button key={control.kind} type="button" onClick={() => { void run(control); }} disabled={working !== null || busy || offline} className={look} data-testid={`deal.control.${control.kind}`}>{inside}</button>;
       })}
       <DecisionSheet onClose={() => setResuming(false)} opened={resuming ? { kind: 'other', name: 'resume', body: (id) => <ResumeBody id={id} dealId={dealId} role={role} onStarted={changed} onClose={() => setResuming(false)} onEdit={() => { void edit(); }} /> } : null} />
-      {role === 'seller' ? <SellSheet listingId={selling ?? ''} ruleId={dealId} open={!!selling} onClose={() => setSelling(null)} onSaved={changed} /> : null}
+      {role === 'seller' ? <SellSheet listingId={selling?.id ?? ''} hidden={selling?.hidden ?? false} ruleId={dealId} open={!!selling} onClose={() => setSelling(null)} onSaved={changed} /> : null}
       {role !== 'poster' ? null : <TaskInstructions gigId={editing?.gigId ?? ''} category={editing?.category} asked={editing?.asked ?? []} open={!!editing} rule={{ id: dealId, revision }} onClose={() => setEditing(null)} onSaved={changed} />}
     </>
   );

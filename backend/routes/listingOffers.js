@@ -15,6 +15,7 @@ const { hydrateListingCreatorIdentities, serializeTaskPerson } = require('../uti
 const { itemsOn, itemsRoute } = require('../services/deals/switches');
 const dealItems = require('../services/deals/items/listing');
 const itemReserve = require('../services/deals/items/reserve');
+const badges = require('../services/deals/badge');
 const { itemReserveOn } = require('../services/deals/reserve');
 const handover = require('../services/marketplace/handover');
 
@@ -156,15 +157,15 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
         const reader = isSeller ? 'seller' : 'buyer';
         const name = reserving ? String(serializeTaskPerson(people[i][isSeller ? 'buyer' : 'seller'].creator)?.displayName || '').split(/\s+/)[0] || null : null;
         // With a card held: how it is handed over, and afterwards what became of it. Unread, the page says less, never something wrong.
-        const held = reserving && offer.status === 'accepted' && !offer.ending ? await handover.heldFor(offer).catch(() => null) : null;
-        const now = reserving ? handover.view(listing, offer, { reader, held, name }) : null;
+        const { held, ended } = reserving && offer.status === 'accepted' && !offer.ending ? await handover.holdOf(offer).catch(() => ({ held: null, ended: false })) : { held: null, ended: false };
+        const now = reserving ? handover.view(listing, offer, { reader, held, ended, name }) : null;
         // With an agreed time it opens half an hour before that. Without one it works as it always did.
         const opens = held && offer.terms?.window?.start ? handover.handoverFrom(offer, held) : null;
         if (held && checkout?.confirm) checkout.confirm = { ...checkout.confirm, opens_at: opens, enabled: !opens || Date.parse(opens) <= Date.now(), title: 'Have you received and looked at it?', checks: await handover.checksFor(req.user, listing), yes: `Confirm receipt and pay ${checkout.confirm.yes.split(' ').pop()}` };
         const kept = reserving ? itemReserve.view(listing, offer, { reader, state: isSeller ? views.get(offer.id).payment?.state : checkout?.state, name: isSeller ? name : String(serializeTaskPerson(people[i].buyer.creator)?.displayName || '').split(/\s+/)[0] || null }) : null;
         return {
         ...shownOffer(offer, userId),
-        ...(views ? { view: views.get(offer.id) } : {}),
+        ...(views ? { view: views.get(offer.id), badge: await badges.ofOffer(listing, offer, { reader, payment: isSeller ? views.get(offer.id).payment?.state : checkout?.state, held }) } : {}),
         ...(!isSeller ? { checkout } : {}),
         // The item is held for them: until when, and what happens then, for each side in its own words.
         ...(reserving ? { reservation: kept && !offer.ending ? { ...kept, ...(now && 'cancel' in kept ? { cancel: now.cancel && { label: now.cancel.label } } : {}), now } : now ? { now } : null } : {}),

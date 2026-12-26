@@ -18,6 +18,8 @@ const goodsViews = require('../../../dispatch/goods/views');
 const store = require('../../../dispatch/store');
 const { LIMITS, pickupDays } = require('../../../dispatch/goods/policy');
 const words = require('../../words');
+const badges = require('../../badge');
+const result = require('../result');
 const facts = require('../facts');
 const offers = require('../offers');
 const { privateOn, privateOnOrThrow } = require('../../switches');
@@ -235,7 +237,7 @@ function matchView(item, terms, now, { photos = [] } = {}) {
   // Only a thing whose owner chose a kind has a list to ask from.
   const listed = facts.kindOf(listing) === terms.kind;
   return {
-    ref: ref(row.id), audience: 'private', audience_line: 'Private match', listing_id: null, title: listing.title, photos, fit: item.fit, headline: offers.buyerTitle(packet, local), total_cents: item.total, rows: rowsOf(packet, local), condition: facts.conditionText(listing),
+    ref: ref(row.id), audience: 'private', audience_line: 'Private match', listing_id: null, title: listing.title, photos, asking: result.askingOf(listing), below_asking: null, fit: item.fit, headline: offers.buyerTitle(packet, local), total_cents: item.total, rows: rowsOf(packet, local), condition: facts.conditionText(listing),
     when_line: at ? `Pickup ${offers.dayIn(at[0], local)} ${words.fromTo(at[0], at[1])}` : null, place_line: item.distance, owner_line: 'From a verified neighbor',
     has: (item.said || []).filter((one) => one.answer === 'yes').map(({ must, own }) => ({ key: must.key, line: `${facts.mustText(terms.kind, must)}, ${own ? 'the owner told you' : 'confirmed by the owner'}` })), missing: listed ? open.map((fact) => ({ key: fact.key, question: fact.question })) : [], asked: Boolean(item.asked),
     why: item.fit !== 'ask' ? null : item.why === 'kind' ? 'The owner hasn’t said what kind of thing it is. Look at it first.' : item.asked ? 'Waiting for the owner to answer.' : `It doesn’t say: ${open.map((fact) => words.lower(fact.type === 'yes_no' ? fact.want.label : fact.label)).join(', ')}.`,
@@ -244,11 +246,11 @@ function matchView(item, terms, now, { photos = [] } = {}) {
   };
 }
 /** The one to look at first, when it is a private one (03B). */
-function proposalView(best, terms, now, { why = [] } = {}) {
-  const view = matchView(best, terms, now);
+function proposalView(best, terms, now, { why = [], photos = [] } = {}) {
+  const view = matchView(best, terms, now, { photos });
   const met = best.said.map(({ must }) => words.lower(facts.mustText(terms.kind, must)));
   return {
-    kind: 'match', ref: view.ref, audience: 'private', audience_line: view.audience_line, listing_id: null, title: view.headline, name: best.listing.title, needs_title: 'Matches your requirements',
+    kind: 'match', badge: badges.badge('approval'), photos, asking: view.asking, below_asking: null, ref: view.ref, audience: 'private', audience_line: view.audience_line, listing_id: null, title: view.headline, name: best.listing.title, needs_title: 'Matches your requirements',
     needs_line: [met.length ? `${words.capital(words.listed(met))}, confirmed by the owner.` : null, `${view.when_line}.`].filter(Boolean).join(' '), rows: view.rows.filter((row) => row.label !== 'Pickup'),
     why_title: 'Why this one', why: ['A private match: only people it fits can see it.', ...why].filter(Boolean).join(' '), note: `${best.total ? 'This is the owner’s own price. ' : ''}Nothing is sent until you send it. The address opens once a pickup is booked.`,
     button: 'Review offer', terms: null, offer: view.offer, talk: null, link: view.link,
@@ -260,7 +262,7 @@ function offerView({ id, ref: about, status, item, invite }, now) {
   const zone = item.scope_packet?.tz || now.zoneName;
   const packet = { total_cents: Number(invite.quote_cents) || 0, delivery_cents: 0, handoff: 'pickup', window: window?.start_at ? { start: window.start_at, end: window.end_at, zone } : null };
   const payBy = status === 'accepted' && invite.status === 'quoted' ? item.scope_packet.deal.pay_by : null;
-  return { id, ref: about, audience: 'private', audience_line: 'Private match', listing_id: null, title: item.scope_packet.item_specs.title, status, line: offers.buyerTitle(packet, now), note: payBy ? `Pay by ${words.shortWhen(words.at(payBy, now.zoneName), now)} to book the pickup.` : null, link: link(item.id) };
+  return { id, ref: about, audience: 'private', audience_line: 'Private match', listing_id: null, title: item.scope_packet.item_specs.title, status, badge: badges.forPrivate(invite.status === 'accepted' ? 'taken' : status === 'accepted' ? 'promised' : status === 'pending' ? 'waiting' : 'over', { owner: false, status: item.status, free: !packet.total_cents }), line: offers.buyerTitle(packet, now), note: payBy ? `Pay by ${words.shortWhen(words.at(payBy, now.zoneName), now)} to book the pickup.` : null, link: link(item.id) };
 }
 
 /** Which of these private things this person was told of already by a heads-up of their own: a Set of ids. */
