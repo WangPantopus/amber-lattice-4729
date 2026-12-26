@@ -538,7 +538,7 @@ export default function PostDetailPage() {
           {/* Safety alert banner */}
           {post.post_type === 'alert' && (
             <div className="flex items-center gap-2 px-5 py-2.5 bg-red-50 border-b border-red-100">
-              <span className="text-xs">🚨</span>
+              <Siren className="h-3.5 w-3.5 shrink-0 text-red-700" aria-hidden="true" />
               <span className="text-xs font-bold text-red-700 uppercase tracking-wide">
                 {newNames ? headsUpLine(post.safety_alert_kind) : `Safety Alert${post.safety_alert_kind ? ` · ${post.safety_alert_kind}` : ''}`}
               </span>
@@ -867,8 +867,8 @@ export default function PostDetailPage() {
                     onQuote={() => openQuoteComposer(post)}
                     onClose={() => setRepostChooserOpen(false)}
                     triggerRef={repostButtonRef}
-                    // Above the button, centred on it (the card clips what leaves it); on a phone it ends where the button does.
-                    positionClassName="right-0 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 bottom-full mb-1"
+                    // Above the button, centred on it (the card clips what leaves it).
+                    positionClassName="left-1/2 -translate-x-1/2 bottom-full mb-1"
                   />
                 )}
               </div>
