@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.deals.HandoverCodeDto
 import app.pantopus.android.data.api.models.deals.HandoverNowDto
 import app.pantopus.android.data.api.models.deals.KeptCheckoutDto
+import app.pantopus.android.data.api.models.deals.KeptConfirmDto
 import app.pantopus.android.data.api.models.deals.KeptOfferDto
 import app.pantopus.android.data.api.models.deals.KeptReservationDto
 import app.pantopus.android.data.api.models.listing_offers.ListingCheckoutSummaryDto
@@ -199,7 +200,7 @@ class HandoverViewModel
             return when {
                 agreed != null -> agreed
                 mine.any { it.status in WAITING } -> null
-                else -> mine.filter { it.reservation != null }.maxByOrNull { it.updatedAt.orEmpty() }
+                else -> mine.filter { it.reservation != null || it.receipt != null }.maxByOrNull { it.updatedAt.orEmpty() }
             }
         }
 
@@ -300,15 +301,18 @@ class HandoverViewModel
                     val now = read()
                     // Somebody was first, or only the answer got lost: then the page as it is now says it all.
                     val moved = now != null && now.mark != before
-                    val done = went == HandoverWent.Went || moved
-                    val said =
+                    val about = step as? HandoverStep.NewTime
+                    // A suggestion that is gone may have been answered or taken back: only the hour itself says which.
+                    val done = went == HandoverWent.Went || if (about != null) about.arrived(went, now) else moved
+                    val words =
                         when {
-                            went is HandoverWent.Refused && !moved -> HandoverSaid(what, went.words)
-                            !done -> HandoverSaid(what, DealWords.UNHEARD)
-                            now == null -> HandoverSaid(what, UNREAD)
+                            about != null && !done && moved -> about.missed(now, _ui.value.other, went)
+                            went is HandoverWent.Refused && !moved -> went.words
+                            !done -> DealWords.UNHEARD
+                            now == null -> UNREAD
                             else -> null
                         }
-                    _ui.update { it.copy(busy = null, said = said) }
+                    _ui.update { it.copy(busy = null, said = words?.let { line -> HandoverSaid(what, line) }) }
                     onDone(done)
                 }
             }
@@ -326,12 +330,18 @@ class HandoverViewModel
                 return "${seen.termsKey ?: return null}:${seen.totalCents}:$usedUp"
             }
 
+        private val KeptConfirmDto.about: String get() = "$termsKey:$totalCents"
+
         /** Fetched as soon as there is a hold, so that it is on the phone at a door without a connection. */
         private fun fetchCodeIfNew() {
             val key = _ui.value.offer.codeKey ?: return
             if (key == codeFor && _ui.value.code != null) return
-            if (!online.value || _ui.value.looksForCode) return
-            viewModelScope.launch { fetchCode() }
+            val seen = _ui.value.offer?.checkout?.confirm ?: return
+            viewModelScope.launch {
+                // One for a time that doesn't count any more is never shown at the door, also when the new one can't be fetched.
+                codes.forgetOlder(listingId, seen.about)
+                if (online.value && !_ui.value.looksForCode) fetchCode()
+            }
         }
 
         private suspend fun fetchCode() {
@@ -343,7 +353,7 @@ class HandoverViewModel
                     codeFor = key
                     _ui.update { it.copy(code = result.data) }
                     mayKeepOne = true
-                    codes.keep(listingId, result.data)
+                    codes.keep(listingId, result.data, seen.about)
                 }
                 // A refusal takes the old one away; without a connection it stays.
                 is NetworkResult.Failure ->
@@ -451,6 +461,12 @@ class HandoverViewModel
 internal val KeptOfferDto?.mark: String?
     get() = this?.let { "${it.status}:${it.reservation?.state}:${it.reservation?.now?.mark}:${it.view?.outdated != null}" }
 
+/** Its answer got lost, and the page has it. */
+private fun HandoverStep.NewTime.arrived(
+    went: HandoverWent,
+    now: KeptOfferDto?,
+): Boolean = went == HandoverWent.Unheard && stands(now)
+
 /** The bank was given the card, and the server still reads as if nothing had come of it. */
 private val KeptCheckoutDto?.waitsStill: Boolean
     get() = this != null && canContinue && state != "retry"
@@ -458,6 +474,7 @@ private val KeptCheckoutDto?.waitsStill: Boolean
 private const val SECOND = 1_000L
 private const val SECONDS_CHECKING = 4_000L
 private const val SECONDS_AT_DOOR = 6_000L
+private const val SECONDS_ASKED = 15_000L
 private const val MINUTE = 60_000L
 private const val A_MOMENT = 500L
 
@@ -474,10 +491,11 @@ internal fun HandoverUi.nextLook(at: Instant = Instant.now()): Long {
         when {
             now?.state == HandoverNowDto.CHECKING || waitsForBank -> SECONDS_CHECKING
             atDoor -> SECONDS_AT_DOOR
+            now?.time?.open != null -> SECONDS_ASKED
             else -> MINUTE
         }
     val next =
-        listOf(confirm?.opensAt, now?.cancel?.freeUntil, now?.code?.showFrom, code?.showFrom)
+        listOf(confirm?.opensAt, now?.cancel?.freeUntil, now?.code?.showFrom, code?.showFrom, now?.time?.open?.expiresAt)
             .mapNotNull { gigInstant(it)?.toEpochMilli()?.minus(at.toEpochMilli()) }
             .filter { it > 0 }
             .minOrNull()

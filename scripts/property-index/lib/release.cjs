@@ -64,9 +64,10 @@ function pageReport(records) {
 
 /**
  * Writes a release's blocks and manifest, key by key: records come in sorted, and all of one key stay in one block.
+ * @param {number} [blockBytes]  A block closes at the first new key past this many bytes of JSON
  * @returns {{ add: (key: string, json: string) => void, close: (records: number, fill: object) => object }}
  */
-function blockWriter(out, county) {
+function blockWriter(out, county, blockBytes = BLOCK_RAW_BYTES) {
   const dir = path.join(out, releasePath(county.fips, county.release));
   fs.mkdirSync(dir, { recursive: true });
   const keys = [];
@@ -90,7 +91,7 @@ function blockWriter(out, county) {
   return {
     add(key, json) {
       // A block closes only between keys: all of one street name and number stay together.
-      if (key !== previousKey && raw >= BLOCK_RAW_BYTES) flush();
+      if (key !== previousKey && raw >= blockBytes) flush();
       if (!current.length) keys.push(key);
       current.push(json);
       raw += json.length + 1;
@@ -138,8 +139,20 @@ function writeRelease(out, county, records) {
 // How far back from the file's date a release's list of sales goes: a year before the day its values are for, and a file can
 // be more than a year past that day before the next values reach it.
 const SALES_KEPT_YEARS = 3;
-// What a comparison with a sale reads (backend/services/propertyRecords/similarHomes.js `sold`), and nothing else.
-const SALE_FACTS = ['parcel_number', 'living_sqft', 'usable_sqft', 'lot_sqft', 'year_built', 'sale_date', 'sale_price'];
+// What a comparison with a sale reads (backend/services/propertyRecords/similarHomes.js `sold`), and nothing else: the seven a server
+// before December 26, 2026 knows, and the lines of a board's own worksheet that asks for sales side by side (Clark County's
+// Comparable Property Sales Worksheet), with where the house is. Never who owns it, what it is taxed or what the county values it at.
+const SALE_FACTS = [
+  'parcel_number', 'living_sqft', 'usable_sqft', 'lot_sqft', 'year_built', 'sale_date', 'sale_price',
+  'address_on_record', 'subdivision', 'lot_acres', 'zoning', 'effective_year_built', 'quality', 'condition', 'style', 'stories',
+  'basement_sqft', 'basement_finished_sqft', 'bedrooms', 'bathrooms', 'full_baths', 'three_quarter_baths', 'half_baths',
+  'garage', 'garage_sqft', 'carport_sqft', 'other_structures', 'pool', 'buildings_on_parcel', 'percent_complete',
+];
+
+// How much JSON a block of sales holds. The server reads the block a day falls in and one on each side (reader.js recordsNear), and a
+// comparison wants every sale of a neighborhood within a year of that day. Clark County's busiest neighborhood has under 200 sales a
+// year, and a sale takes about 700 bytes here.
+const SALES_BLOCK_BYTES = 8 * BLOCK_RAW_BYTES;
 
 // A price this far from the county's value of the home wasn't for the home as it stands: the bare lot before the house was
 // built, a token, a share, a slip. Of Clark County's market sales since 2024, 95 in 100 are at 0.9 of it or more.
@@ -171,7 +184,7 @@ function writeSales(out, county, records) {
   }
   if (!sales.size) return 0;
   const sorted = [...sales.values()].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  const writer = blockWriter(out, { fips: county.fips, release: `${county.release}/sales` });
+  const writer = blockWriter(out, { fips: county.fips, release: `${county.release}/sales` }, SALES_BLOCK_BYTES);
   for (const sale of sorted) writer.add(sale.key, JSON.stringify(sale));
   writer.close(sorted.length, {});
   return sorted.length;

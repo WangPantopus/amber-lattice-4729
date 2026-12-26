@@ -44,6 +44,8 @@ data class ListingDto(
     val latitude: Double? = null,
     val longitude: Double? = null,
     @Json(name = "location_name") val locationName: String? = null,
+    /** What others get of its point: `neighborhood_only` and `none` nothing, the others at most one near it. */
+    @Json(name = "location_precision") val locationPrecision: String? = null,
     @Json(name = "distance_meters") val distanceMeters: Double? = null,
     @Json(name = "created_at") val createdAt: String? = null,
     @Json(name = "userHasSaved") val userHasSaved: Boolean? = null,

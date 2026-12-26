@@ -58,6 +58,8 @@ internal object ListingComposeProjection {
             fulfillment = ListingComposeFulfillment.Pickup,
             locationKind = locationKind,
             locationLabel = locationLabel,
+            showsArea = listing.showsArea == true,
+            showedArea = listing.showsArea,
             // Preserve the real backend category so a PATCH
             // doesn't downgrade e.g. `furniture` to `other`.
             backendCategory = listing.category,

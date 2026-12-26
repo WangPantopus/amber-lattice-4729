@@ -33,6 +33,7 @@ const HOME = linkCards(
     { href: '/start', label: 'Look up an address' },
     { href: '/news', label: 'Local news' },
     { href: '/businesses', label: 'Local businesses' },
+    { href: '/crew-day', label: 'Crew Day on your street' },
     { href: '/home-safety', label: 'Home safety check' },
     { href: '/property-records', label: 'Property records' },
     { href: '/tax-check', label: 'Property tax check' },
