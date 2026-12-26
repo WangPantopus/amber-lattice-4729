@@ -51,12 +51,12 @@ struct GigStopReasons: View {
     /// "The $5 late fee is waived this time." Or it stays, and somebody can look at it first.
     private func lateFee(_ fee: GigStopChoice.Fee) -> some View {
         Section("Late fee") {
-            Text(fee.line).accessibilityIdentifier("gigStop.fee")
+            Text(fee.line.dotsStay).accessibilityIdentifier("gigStop.fee")
             if let ask = fee.ask {
                 Toggle(ask.label, isOn: $model.asksAboutFee)
                     .disabled(model.busy)
                     .accessibilityIdentifier("gigStop.fee.ask")
-                if model.asksAboutFee { Text(ask.line).accessibilityIdentifier("gigStop.fee.ask.line") }
+                if model.asksAboutFee { Text(ask.line.dotsStay).accessibilityIdentifier("gigStop.fee.ask.line") }
             }
         }
     }

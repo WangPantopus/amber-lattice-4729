@@ -103,7 +103,7 @@ struct HoldReceiptSheet: View {
             DealRowGroup(rows: rows(receipt), identifier: "hold.receipt.rows")
             DealOverline(text: "What you allowed")
             VStack(alignment: .leading, spacing: Spacing.s2) {
-                Text(receipt.allowed.text)
+                Text(receipt.allowed.text.dotsStay)
                     .scaledFont(15)
                     .foregroundStyle(Theme.Color.appText)
                 Text(proof(receipt.allowed).dotsStay)

@@ -320,7 +320,7 @@ private struct HoldWordsStep: View {
 
     var body: some View {
         WideColumns {
-            Text(words.text)
+            Text(words.text.dotsStay)
                 .scaledFont(16)
                 .foregroundStyle(Theme.Color.appText)
                 .lineSpacing(3)
