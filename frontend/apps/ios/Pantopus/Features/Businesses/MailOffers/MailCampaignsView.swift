@@ -192,7 +192,7 @@ struct MailCampaignsView: View {
         switch viewModel.state {
         case .loading: true
         case let .loaded(campaigns): campaigns.contains { !opensInComposer($0) }
-        case .empty, .error: false
+        case .empty, .notVerified, .error: false
         }
     }
 
@@ -283,6 +283,19 @@ struct MailCampaignsView: View {
             )
             .padding(.top, Spacing.s6)
             .accessibilityIdentifier("mailOffers.empty")
+        // Not "No mail sent yet": a business that lost its verification may have sent some.
+        case .notVerified:
+            EmptyState(
+                icon: .mail,
+                headline: access.manages ? "What you can send" : "Not verified yet",
+                subcopy: access.manages
+                    ? "Coupons and postcards to verified homes nearby, and free notes to the customers you already have."
+                    : "Mail goes out only from businesses Pantopus has verified, with a published page.",
+                tint: Theme.Color.businessBg,
+                accent: Theme.Color.business
+            )
+            .padding(.top, Spacing.s6)
+            .accessibilityIdentifier("mailOffers.notVerified")
         case let .error(message):
             ErrorState(headline: "Couldn\u{2019}t load your mail", message: message) {
                 await viewModel.refresh()

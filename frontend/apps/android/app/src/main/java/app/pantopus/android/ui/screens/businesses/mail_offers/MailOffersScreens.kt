@@ -142,6 +142,22 @@ fun MailOffersScreen(
                         accent = PantopusColors.business,
                         modifier = Modifier.testTag("mailOffers.error"),
                     )
+                // Not "Mail the verified homes near you" with its button: the server would refuse at the end.
+                MailOffersUiState.NotVerified ->
+                    EmptyState(
+                        icon = PantopusIcon.Mail,
+                        headline = "Mail goes out from verified businesses",
+                        subcopy =
+                            if (canManage) {
+                                "Finish verifying your business and publish its page. Then you can send a coupon or a postcard " +
+                                    "to verified homes nearby, or a free note to the customers you already have."
+                            } else {
+                                "This business isn't verified yet, or its page isn't published."
+                            },
+                        tint = PantopusColors.businessBg,
+                        accent = PantopusColors.business,
+                        modifier = Modifier.testTag("mailOffers.notVerified"),
+                    )
                 MailOffersUiState.Empty ->
                     EmptyState(
                         icon = PantopusIcon.Mail,

@@ -16,6 +16,8 @@ final class MailCampaignsViewModel {
         case loading
         case empty
         case loaded([MailCampaignDTO])
+        /// The server keeps the list from a business that isn't verified and published. Trying again wouldn't help.
+        case notVerified
         case error(message: String)
     }
 
@@ -57,7 +59,10 @@ final class MailCampaignsViewModel {
                 isUnavailable = true
                 return
             }
-            if case .loaded = state {
+            if failure.code == "business_not_verified" {
+                summary = nil
+                state = .notVerified
+            } else if case .loaded = state {
                 refreshError = failure.message
             } else {
                 state = .error(message: failure.message)
