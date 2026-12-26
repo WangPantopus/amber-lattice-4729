@@ -8,12 +8,17 @@
 
 import SwiftUI
 
-enum MemoryPage: Hashable, Sendable {
+public enum MemoryPage: Hashable, Sendable {
     case learning
     case preference(String)
 
     /// Beside the list a page is known by an id, as a fact is: this one is no fact's.
     static let learningId = "learning"
+
+    /// The last part of `pantopus://settings/memory/…`.
+    init?(link part: String) {
+        if part == Self.learningId { self = .learning } else if UUID(uuidString: part) != nil { self = .preference(part.lowercased()) } else { return nil }
+    }
 
     var memoryId: String {
         switch self {

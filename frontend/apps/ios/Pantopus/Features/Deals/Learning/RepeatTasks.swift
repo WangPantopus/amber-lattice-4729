@@ -173,21 +173,32 @@ struct RepeatTasksView: View {
     @State private var choosesKinds: Bool
     @State private var choosesHours = false
     @State private var seesRunning = false
+    private let isSheet: Bool
     private let onBack: @MainActor () -> Void
     /// It repeats now, with its id.
     private let onStarted: (String) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    init(model: RepeatTasksModel, onBack: @escaping @MainActor () -> Void, onStarted: @escaping (String) -> Void) {
+    init(
+        model: RepeatTasksModel,
+        isSheet: Bool = true,
+        onBack: @escaping @MainActor () -> Void,
+        onStarted: @escaping (String) -> Void
+    ) {
         _model = State(initialValue: model)
         _choosesKinds = State(initialValue: model.categories.isEmpty)
+        self.isSheet = isSheet
         self.onBack = onBack
         self.onStarted = onStarted
     }
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            DealSheetBar(title: "Repeat for new tasks", isBusy: model.reader.isSaving) { onBack() }
+            if isSheet {
+                DealSheetBar(title: "Repeat for new tasks", isBusy: model.reader.isSaving) { onBack() }
+            } else {
+                DealTopBar(title: "Repeat for new tasks", onBack: onBack)
+            }
             ScrollView {
                 Group {
                     switch model.stage {
