@@ -1690,6 +1690,15 @@ export interface InsightsRevenue {
   avg_order_cents: number | null;
   trend?: InsightsTrend;
   by_basis?: { pantopus_cents: number; own_cents: number } | null;
+  /** Orders paid at the counter: the business took this money itself, so it is in no payout figure above. */
+  pickup_cents?: number;
+  pickup_orders?: number;
+  /** Orders a gift card or a reward paid for in full: sales, but no new money (the card was sold before). */
+  covered_orders?: number;
+  /** Everything customers paid: gross + pickup. The Revenue tile. */
+  sales_cents?: number;
+  sales_count?: number;
+  sales_trend?: InsightsTrend;
 }
 
 export type LocalPotentialTier = 'forming' | 'ready';
@@ -1800,11 +1809,15 @@ export type BusinessPublicEvent =
 
 export type BusinessPublicEventSource = 'business_map' | 'business_page' | 'business_moment' | 'pulse_reply' | 'search' | 'global_search' | 'mail_coupon' | 'mcp_agent';
 
-/** Where a visit to a business's page came from (BusinessProfileView.source; the server's allowlist). */
-export type BusinessPageSource = 'business_map' | 'business_moment' | 'pulse_reply' | 'search' | 'global_search' | 'plan' | 'mail_coupon' | 'mcp_agent' | 'direct_link';
+/**
+ * Where a visit to a business's page came from (BusinessProfileView.source; the server's allowlist). `mail_offer` (an opened
+ * Local Offer) and `mail_note` (a customer note) are for counting only: an order says 'business_page' for them.
+ */
+export type BusinessPageSource = 'business_map' | 'business_moment' | 'pulse_reply' | 'search' | 'global_search' | 'plan' | 'mail_coupon' | 'mail_offer' | 'mail_note' | 'mcp_agent' | 'direct_link';
 
 export const BUSINESS_PAGE_SOURCES: readonly BusinessPageSource[] = [
-  'business_map', 'business_moment', 'pulse_reply', 'search', 'global_search', 'plan', 'mail_coupon', 'mcp_agent', 'direct_link',
+  'business_map', 'business_moment', 'pulse_reply', 'search', 'global_search', 'plan', 'mail_coupon', 'mail_offer', 'mail_note',
+  'mcp_agent', 'direct_link',
 ];
 
 export function isBusinessPageSource(value: unknown): value is BusinessPageSource {

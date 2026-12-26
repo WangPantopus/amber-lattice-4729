@@ -42,7 +42,7 @@ const logger = require('../utils/logger');
 const { financialWriteLimiter } = require('../middleware/rateLimiter');
 const { clientIpKey } = require('../utils/clientIpKey');
 const { isStripeFault } = require('../services/businessMoney/shared');
-const { checkBusinessPermission } = require('../utils/businessPermissions');
+const { checkBusinessPermission, getBusinessPrimaryOwnerId } = require('../utils/businessPermissions');
 const { actingForBusiness, audit } = require('../services/businessActing');
 const guestCheckout = require('../services/guestCheckout');
 const orders = require('../services/businessCommerce/orders');
@@ -167,7 +167,13 @@ businessRouter.get('/:businessId/pickup-slots', slotsLimiter, async (req, res) =
 
 businessRouter.post('/:businessId/orders/preview', privateAnswer, knownViewer, previewLimiter, giftCodeLimiter, async (req, res) => {
   try {
-    res.json(await orders.preview(req.params.businessId, req.body || {}, req.user ? { id: req.user.id } : null, { network: clientIpKey(req) }));
+    const answer = await orders.preview(req.params.businessId, req.body || {}, req.user ? { id: req.user.id } : null, { network: clientIpKey(req) });
+    res.json(answer);
+    // The order page was opened with something in the bag: counted, never waited for (mailCampaigns/activity).
+    void require('../services/mailCampaigns/activity').checkoutStarted({
+      businessUserId: req.params.businessId, viewerId: req.user?.id || null, viewerKey: `${clientIpKey(req)}:${req.get('user-agent') || ''}`,
+      via: 'order', subtotalCents: Number(answer?.subtotal_cents) || null, deliveryId: answer?.coupon?.applied ? answer.coupon.offer_delivery_id || null : null,
+    });
   } catch (err) {
     sendError(res, err, 'Order preview error');
   }
@@ -201,10 +207,12 @@ const has = async (req, permission) => (await checkBusinessPermission(req.params
 
 /** What this member of the team may see and do with orders and the ordering settings. */
 async function permsOf(req) {
-  const [manage, refund, finance, catalog] = await Promise.all([
+  const [manage, refund, finance, catalog, primaryOwner] = await Promise.all([
     has(req, 'orders.manage'), has(req, 'finance.manage'), has(req, 'finance.view'), has(req, 'catalog.manage'),
+    getBusinessPrimaryOwnerId(req.params.businessId).catch(() => null),
   ]);
-  return { manage, refund, finance, settings: { manage: catalog, money: refund, pause: manage } };
+  // `payouts`: may set up the business's payout account (requirePrimaryOwner, routes/businesses.js).
+  return { manage, refund, finance, payouts: refund && primaryOwner === req.user.id, settings: { manage: catalog, money: refund, pause: manage } };
 }
 
 async function teamOrder(req, res) {

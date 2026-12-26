@@ -295,6 +295,9 @@ async function verifyOptions({ homeId, user, platform = null, withId = false }) 
   const limitReads = new Map(claimish ? kindsOffered.map((id) => [id, settle(overLimit(userId, id))]) : []);
   const ceilingRead = claimish && kindsOffered.includes('phone') ? settle(phoneDailyCeilingReached()) : null;
   const documentRead = !proven && !nonResident ? settle(documentInReview(homeId, userId)) : null;
+  // Pantopus AI reads the bill: closed for this person, the upload is the one a person reviews (fastCheck/billCheck.js).
+  // eslint-disable-next-line global-require
+  const aiRead = claimish && kindsOffered.includes('document') ? settle(require('./pulse/aiSetting').openToAi(userId)) : null;
   const landlordRead = !proven && !nonResident ? settle(landlordDoor(homeId, userId)) : null;
   const provenRead = proven ? settle(provenBy(userId, [homeId])) : null;
   // eslint-disable-next-line global-require
@@ -334,7 +337,7 @@ async function verifyOptions({ homeId, user, platform = null, withId = false }) 
       // Today's document upload stays a way to verify whatever the fast read says; `fast` says whether a photo is
       // read at once (FASTVERIFY) or goes to a person only. A document already in review closes the row only when
       // nothing is read at once (today's "Document under review"); with the fast read a person can take another photo.
-      const fast = reason === null;
+      const fast = reason === null && await used(aiRead);
       reason = proven || nonResident ? 'UNAVAILABLE' : !fast && await used(documentRead) ? 'IN_REVIEW' : null;
       options.push({ id, available: reason === null, reason, fast });
       continue;

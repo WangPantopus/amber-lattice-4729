@@ -65,6 +65,8 @@ public struct TransactionalDetailShell: View {
     /// The dialogs or share list a glass chip, or the dock's second button, opens (`buttonDialogs`).
     private var glassDialogs: (@MainActor (PantopusIcon) -> AnyView?)?
     private var secondaryDialogs: (@MainActor () -> AnyView)?
+    /// Above the title: what has to be seen first (`leadsWith`).
+    private var lead: AnyView?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.isOpenedBesideList) private var isOpenedBesideList
     @Environment(\.appSceneID) private var sceneID
@@ -112,6 +114,13 @@ public struct TransactionalDetailShell: View {
         var copy = self
         copy.glassDialogs = glass
         copy.secondaryDialogs = secondary
+        return copy
+    }
+
+    /// Cards that stand above the item's title: something the reader has to look at before the rest.
+    func leadsWith(@ViewBuilder _ cards: () -> some View) -> Self {
+        var copy = self
+        copy.lead = AnyView(cards())
         return copy
     }
 
@@ -264,6 +273,11 @@ public struct TransactionalDetailShell: View {
         }
     }
 
+    /// What the page keeps free at its end, so that the dock covers nothing of it.
+    private static func room(over dock: ContentDetailDock) -> CGFloat {
+        dock.quiet == nil ? 110 : dock.quietNote == nil ? 154 : 194
+    }
+
     /// The item down one page, the facts in it and the dock pinned at the bottom, as on a phone.
     private func onePageFrame(_ content: ContentDetailContent) -> some View {
         ZStack(alignment: .bottom) {
@@ -275,9 +289,10 @@ public struct TransactionalDetailShell: View {
                     if content.cover == nil {
                         topNav(trailing: trailingOverflow(transparent: false), transparent: false)
                     }
+                    lead
                     contentBody(content)
                     scrollFooter
-                    Spacer(minLength: content.dock.quiet == nil ? 110 : 154)
+                    Spacer(minLength: Self.room(over: content.dock))
                 }
             }
             .scrollIndicators(.hidden)
@@ -312,13 +327,14 @@ public struct TransactionalDetailShell: View {
                             topNav(trailing: trailingOverflow(transparent: false), transparent: false)
                         }
                         VStack(spacing: Spacing.s0) {
+                            lead
                             contentBody(content, panelParts: !beside)
                             scrollFooter
                         }
                         // Beside the panel the item keeps a reading width, centred in a wide window.
                         .frame(maxWidth: beside ? TransactionalDetailPanel.itemReadingWidth : .infinity)
                         .frame(maxWidth: .infinity)
-                        Spacer(minLength: beside ? Spacing.s10 : 110)
+                        Spacer(minLength: beside ? Spacing.s10 : Self.room(over: content.dock))
                     }
                 }
                 .scrollIndicators(.hidden)
@@ -899,6 +915,26 @@ public struct TransactionalDetailShell: View {
                     .foregroundStyle(Theme.Color.appTextStrong)
                     .lineSpacing(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        case let .included(m):
+            sectionCard(title: m.title, icon: .listChecks) {
+                VStack(alignment: .leading, spacing: Spacing.s2) {
+                    ForEach(m.rows) { row in
+                        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+                            Icon(row.isPosters ? .home : .check, size: 13, strokeWidth: 2.4, color: Theme.Color.primaryInk)
+                                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+                                .accessibilityHidden(true)
+                            Text(row.label)
+                                .font(.system(size: 13.5))
+                                .foregroundStyle(Theme.Color.appTextStrong)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("gigDetail.included")
             }
         case let .detailRow(m):
             sectionCard(title: m.title, icon: m.sectionIcon) {
@@ -1485,6 +1521,15 @@ public struct TransactionalDetailShell: View {
                 .buttonStyle(.plain)
                 .disabled(!quiet.enabled)
                 .accessibilityIdentifier("contentDetailDockQuiet")
+            }
+            if let note = dock.quietNote {
+                Text(note)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("contentDetailDockQuietNote")
             }
         }
         // On a big screen the buttons keep a button row's width, centered under the page; half folded like a book,

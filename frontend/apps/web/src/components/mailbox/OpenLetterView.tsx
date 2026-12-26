@@ -30,6 +30,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { isMissingName } from '@/components/profile/NamePrompt';
 import { stillSignedIn } from '@/components/storefront/asMyself';
 import { launchFeatures } from '@/lib/featureFlags';
+import { toast } from '@/components/ui/toast-store';
 import CardLinkScene, { cardLinkStyles as table, type CardLinkSceneFront } from './cards/CardLinkScene';
 import CardDay from './cards/CardDay';
 import CardKeep from './cards/CardKeep';
@@ -392,11 +393,13 @@ function CodeSignIn({ letter, look, mailId, token, loginHref, onSignedIn, initia
  * so the sender's "arrived" notice and their Sent list say who has it instead of "They". Saved on the profile, as
  * the app's own name prompt does, which then doesn't ask again.
  */
-function NameStep({ letter, look, busy, onOpen }: {
+function NameStep({ letter, look, busy, onOpen, submitLabel }: {
   letter: LinkPageLetter;
   look: Pick<CodeLook, 'primary' | 'field' | 'line' | 'alert'>;
   busy: boolean;
   onOpen: () => void;
+  /** What they came to do, as the button they pressed said it ("Save to my mailbox"). */
+  submitLabel?: string;
 }) {
   const card = Boolean(letter.card);
   const [firstName, setFirstName] = useState('');
@@ -430,7 +433,7 @@ function NameStep({ letter, look, busy, onOpen }: {
         autoComplete="family-name" placeholder="Last name" aria-label="Last name" maxLength={255} data-testid="cardLinkLastName" />
       <button type="submit" className={look.primary} disabled={saving || busy} data-testid="cardLinkNameOpen">
         {saving || busy ? <Loader2 size={18} className="animate-spin" /> : null}
-        {card ? 'Open your card' : 'Read the letter'}
+        {submitLabel ?? (card ? 'Open your card' : 'Read the letter')}
       </button>
       {said ? <div role="alert" className={look.alert}>{said}</div> : null}
     </form>
@@ -453,6 +456,9 @@ function HomeStep({ letter, look, letterHref }: {
         Your {card ? 'card' : 'letter'} is in your Pantopus mailbox. If you like, add your home address too, so it’s
         easier to get digital cards, digital mail and digital coupons here later. All of it is digital: nothing physical
         is sent to your door.
+      </p>
+      <p className={look.line}>
+        On another device, sign in with the email you used here. The first time, press “Forgot password?” to choose a password.
       </p>
       <Link href={letterHref} className={look.primary} data-testid="cardLinkHomeSkip">{card ? 'Open your card' : 'Read the letter'}</Link>
       <Link href="/app/homes/new" className={look.secondary} data-testid="cardLinkHomeAdd">Add my home address</Link>
@@ -747,7 +753,7 @@ function GuestKeepSheet({
           </div>
         ) : signedIn === true && askName ? (
           <div className="flex flex-col gap-2.5">
-            <NameStep letter={letter} look={TABLE_LOOK} busy={claiming} onOpen={onNamed} />
+            <NameStep letter={letter} look={TABLE_LOOK} busy={claiming} onOpen={onNamed} submitLabel={words.cta} />
             {problem === 'MAIL_OWN_LETTER' && <div role="alert" className={table.alert}>{ownWords}</div>}
             {problem === 'FAILED' && <div role="alert" className={table.alert}>Couldn’t add the card to your mailbox. Check your connection and try again.</div>}
           </div>
@@ -1044,6 +1050,13 @@ export default function OpenLetterView({ mailId, token, isCard = false, day = nu
           setClaiming(false);
           return;
         }
+      }
+      // "Save to my mailbox" says it was kept, on the card's own page (no intent) as in the opened card; somebody whose
+      // account a code just made hears how to get back to it.
+      if (intent === 'save' || (!intent && state.phase === 'ready' && state.improved && state.letter.card)) {
+        toast.success(justNamed.current
+          ? 'Kept in your mailbox. On another device, sign in with the same email: “Forgot password?” lets you choose a password.'
+          : 'Kept in your mailbox.', justNamed.current ? 9000 : undefined);
       }
       router.push(targetHref);
     } catch (err: unknown) {

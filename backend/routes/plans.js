@@ -25,6 +25,7 @@ const planGames = require('../services/plans/planGames');
 const planPlaces = require('../services/plans/planPlaces');
 const planTell = require('../services/plans/planTell');
 const { suggestPlaces } = require('../services/ai/planPlaceSuggest');
+const { withoutAi } = require('../services/pulse/aiSetting');
 const { KINDS, ALL_KINDS, WINDOWS } = require('../services/plans/planRules');
 
 const router = express.Router();
@@ -246,6 +247,7 @@ router.post('/places/suggest', aiDraftLimiter, async (req, res) => {
         details,
       },
       ask: typeof input.ask === 'string' ? input.ask.slice(0, 120) : '',
+      withoutAi: withoutAi(req),
     });
     return res.status(result.loading ? 202 : 200).json(result);
   } catch (err) {

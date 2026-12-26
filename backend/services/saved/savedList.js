@@ -11,6 +11,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { inWords } = require('../../utils/inWords');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 const blockService = require('../blockService');
 const { searchWords } = require('../marketplace/savedSearchWords');
@@ -58,10 +59,6 @@ const dollars = (value) => {
   const n = Number(value);
   if (!Number.isFinite(n) || n <= 0) return null;
   return `$${n.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
-};
-const inWords = (key) => {
-  const words = String(key || '').replace(/[_-]+/g, ' ').trim();
-  return words ? words[0].toUpperCase() + words.slice(1) : null;
 };
 // Microseconds, as the database keeps them: two saves in one millisecond keep their order.
 const micros = (at) => {

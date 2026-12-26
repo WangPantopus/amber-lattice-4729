@@ -1,5 +1,5 @@
 const { timezoneFromCoordinates, validTimezone } = require('../utils/timezone');
-const { homeTimezone, resolveTrainTimezone, todayIn, trainToday } = require('../services/supportTrainZone');
+const { homeTimezone, resolveTrainTimezone, todayIn, trainToday, slotOverIn } = require('../services/supportTrainZone');
 const express = require('express');
 const { createHash, createHmac, randomBytes } = require('node:crypto');
 const Joi = require('joi');
@@ -214,9 +214,9 @@ function formatSupportTrainSlotDate(raw) {
   });
 }
 
-/** Whether a date (YYYY-MM-DD) is before today where the train is. */
+/** Whether a day is over where the train is: before today, or today once its hours have passed. */
 async function slotDateHasPassed(st, slot) {
-  return String(slot.slot_date) < (await trainToday(st));
+  return slotOverIn(await resolveTrainTimezone(st), slot);
 }
 
 function formatAddressLabel(address) {
@@ -850,7 +850,17 @@ router.get(
         .json({ error: 'INTERNAL', message: 'Failed to load nearby Support Trains.' });
     }
 
-    res.json({ support_trains: data || [] });
+    // Not the trains of somebody with a block between them and the reader, whichever of the two did the blocking.
+    let trains = data || [];
+    const blocked = trains.length > 0 ? [...await blockService.blockedUserIds(req.user.id)] : [];
+    if (blocked.length > 0) {
+      const { data: theirs, error: theirsError } = await supabaseAdmin.from('SupportTrain').select('id')
+        .in('id', trains.map((train) => train.support_train_id)).in('organizer_user_id', blocked);
+      if (theirsError) return supportTrainUnavailable(res);
+      const hidden = new Set(theirs.map((train) => train.id));
+      trains = trains.filter((train) => !hidden.has(train.support_train_id));
+    }
+    res.json({ support_trains: trains });
   })
 );
 
@@ -1357,13 +1367,13 @@ router.post(
     const end = new Date(end_date + 'T00:00:00Z');
     let sortOrder = 0;
     // A date that is over can't take a signup, so no slot is made for it.
-    const today = await trainToday(st);
+    const zone = await resolveTrainTimezone(st);
 
     for (let d = new Date(start); d <= end; d.setUTCDate(d.getUTCDate() + 1)) {
       const dow = d.getUTCDay(); // 0=Sun, 1=Mon, ..., 6=Sat
       if (config.days !== null && !config.days.includes(dow)) continue;
       const slotDate = d.toISOString().split('T')[0];
-      if (slotDate < today) continue;
+      if (slotOverIn(zone, { slot_date: slotDate, end_time: config.end })) continue;
 
       slots.push({
         support_train_id: st.id,
@@ -4881,7 +4891,8 @@ router.get(
     const today = todayIn(timezone);
     try {
       slots = (await normalizeSlotsWithActiveReservations(slots))
-        .map((slot) => ({ ...slot, is_past: String(slot.slot_date) < today }));
+        // An open one takes nobody once its hours are over; one that somebody took stays today's until the day is.
+        .map((slot) => ({ ...slot, is_past: slot.status === 'open' ? slotOverIn(timezone, slot) : String(slot.slot_date) < today }));
     } catch (error) {
       // The stored counts can be stale; open and full come from the signups themselves.
       logger.error('Support Train slot availability normalization failed', {

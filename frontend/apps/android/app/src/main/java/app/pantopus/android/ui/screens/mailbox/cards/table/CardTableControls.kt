@@ -212,7 +212,7 @@ private fun TopRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RoundButton(PantopusIcon.X, "Back to the Mailbox", "cardTableClose", enabled = !hidden, onClose)
+        RoundButton(PantopusIcon.X, "Close", "cardTableClose", enabled = !hidden, onClose)
         Row(modifier = Modifier.alpha(rightFade)) {
             val on = !hidden && state.showsTopRight
             if (canShare) RoundButton(PantopusIcon.Share, "Share this card", "cardTableShare", on, onShare)

@@ -457,6 +457,7 @@ public struct TasksTabRoot: View {
         // A gig link that replaces the open gig (a deep link while a detail is shown) must build a new
         // detail; without its own identity SwiftUI keeps the previous gig's view and model on screen.
         .id(gigId)
+        .pushedPage(gigId)
     }
 
     private func listingDetailDestination(listingId: String) -> some View {
@@ -498,6 +499,7 @@ public struct TasksTabRoot: View {
                 NeighborhoodDoorStore.shared.pendingSurface = .marketplace
             }
         )
+        .pushedPage(listingId)
     }
 
     private func chatDestination(_ dest: InboxConversationDestination) -> some View {
@@ -548,6 +550,7 @@ public struct TasksTabRoot: View {
                 }
             )
         )
+        .pushedPage(listingId)
     }
 
     private static func chatMode(for mode: InboxConversationDestination.Mode) -> ChatThreadMode {

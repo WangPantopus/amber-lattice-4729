@@ -50,6 +50,14 @@ public struct ListingOfferDTO: Decodable, Sendable, Hashable, Identifiable {
     public let buyer: ListingOfferUserDTO?
     public let seller: ListingOfferUserDTO?
     public let checkout: ListingCheckoutSummary?
+    /// What it says, in the reader's words; only while `deal_items` is on.
+    public let view: ItemOfferView?
+    /// Until when the item is held, once it was accepted.
+    public let acceptedUntil: String?
+    /// Where it stands, in the server's one word; only while `view` is there.
+    public let badge: DealBadge?
+    /// It is kept for its buyer, and how it changes hands; only while the server keeps things like that.
+    public let reservation: ItemReservation?
 
     public init(
         id: String,
@@ -69,7 +77,11 @@ public struct ListingOfferDTO: Decodable, Sendable, Hashable, Identifiable {
         updatedAt: String? = nil,
         buyer: ListingOfferUserDTO? = nil,
         seller: ListingOfferUserDTO? = nil,
-        checkout: ListingCheckoutSummary? = nil
+        checkout: ListingCheckoutSummary? = nil,
+        view: ItemOfferView? = nil,
+        acceptedUntil: String? = nil,
+        badge: DealBadge? = nil,
+        reservation: ItemReservation? = nil
     ) {
         self.id = id
         self.listingId = listingId
@@ -89,10 +101,15 @@ public struct ListingOfferDTO: Decodable, Sendable, Hashable, Identifiable {
         self.buyer = buyer
         self.seller = seller
         self.checkout = checkout
+        self.view = view
+        self.acceptedUntil = acceptedUntil
+        self.badge = badge
+        self.reservation = reservation
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, amount, message, status, buyer, seller, checkout
+        case id, amount, message, status, buyer, seller, checkout, view, badge, reservation
+        case acceptedUntil = "accepted_until"
         case listingId = "listing_id"
         case buyerId = "buyer_id"
         case sellerId = "seller_id"
@@ -178,9 +195,11 @@ public struct ListingCheckoutSummary: Decodable, Sendable, Hashable {
     public let state: String
     public let canContinue: Bool
     public let paymentStatus: String?
+    /// While the card is held: the question its owner is asked. Nil while they have to look at a correction first.
+    public var confirm: ListingConfirm?
 
     enum CodingKeys: String, CodingKey {
-        case state
+        case state, confirm
         case canContinue = "can_continue"
         case paymentStatus = "payment_status"
     }

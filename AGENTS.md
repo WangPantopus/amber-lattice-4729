@@ -44,10 +44,10 @@ PRs, screenshots and chat. Preserve unrelated local work.
     for their location only on a tap.
   - **Pulse, made simple:** steps 1 and 2 are approved. Post opens on the words
     as an Update, with the whole form behind "More options" (step 2, December 25).
-    A friend's question pinned on top, fewer reactions and changes to Close circle
-    each need the founder's yes.
+    A friend's question pinned on top, fewer reactions and changes to who Connections
+    shows (called Close circle until December 26) each need the founder's yes.
   - **Today** has At home | Around you behind the backend's `AROUND_YOU`
-    switch.
+    switch, and on iOS and Android the bell between `+` and the chat button.
   - **Chats:** Back from anything a card or a link in a chat opened returns to that chat. Opened from anywhere else, the
     same thing goes to its own tab.
   - **Cards:** "Send a card" is under `+`, and a day's cards come down when the
@@ -56,7 +56,10 @@ PRs, screenshots and chat. Preserve unrelated local work.
     Android; web keeps its sidebar and menu. A new row goes into Do, Activity,
     My places or More, never above Active now. To pay, My orders, Rewards,
     Orders & receipts and My bookings stay segments of Orders, bookings &
-    rewards and of Pay & Wallet, not rows.
+    rewards and of Pay & Wallet, not rows. A home's menu starts with `← Back to
+    Personal`, as a business's does. On the phones it opens from the home's own
+    page, which has the button while that home is chosen, and is Personal again
+    once its pages are left; on the web the person's own tabs stay above a home's rows.
   - **Saved:** everything a person saved is one list, by category and newest first, opened from the Record tab of their
     own profile; only they see it. Anything new that can be saved joins it (`backend/services/saved/savedList.js`).
   - **Business Mode** has Home · Orders · Catalog · Money · Customers, and a tab

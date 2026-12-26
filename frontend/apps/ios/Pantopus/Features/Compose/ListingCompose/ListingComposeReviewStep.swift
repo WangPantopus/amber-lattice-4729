@@ -14,6 +14,35 @@ struct ListingComposeReviewStep: View {
         HeadlineBlock("Review & list")
         SubcopyBlock("Take one last look — you can edit after listing.")
         ReviewSummaryBlock(rows)
+        if viewModel.offersToSell { selling }
+    }
+
+    /// What everyone sees stands above; this is the seller's alone.
+    private var selling: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            if let selling = viewModel.selling {
+                DealOverline(text: "Only you see this")
+                DealRowGroup(rows: selling.own, identifier: "listingCompose.selling.rows")
+                if let line = selling.shown.othersSee { DealNote(text: line) }
+                DealCard(
+                    title: selling.terms.auto == nil ? "You accept." : "I accept only what you allowed.",
+                    line: ["I\u{2019}ll start when you post it.", selling.shown.endsLine].compactMap(\.self).joined(separator: " "),
+                    tone: .info,
+                    identifier: "listingCompose.selling"
+                )
+                DealQuietButton(act: DealAct(title: "Change instructions", identifier: "listingCompose.selling.change") {
+                    viewModel.openSelling()
+                })
+                DealQuietButton(act: DealAct(title: "Post without Pantopus", identifier: "listingCompose.selling.forget") {
+                    viewModel.selling = nil
+                })
+            } else {
+                SellCard(deal: nil, onOpenDeal: { _ in }, onSell: { viewModel.openSelling() })
+            }
+        }
+        .sheet(item: $viewModel.sellModel) { model in
+            SellSheet(model: model, onChosen: { viewModel.choose($0) }, onClose: { viewModel.sellModel = nil })
+        }
     }
 
     private var rows: [ReviewSummaryRow] {
@@ -39,7 +68,13 @@ struct ListingComposeReviewStep: View {
             )
         )
         summary.append(ReviewSummaryRow(label: "Price", value: priceSummary))
-        summary.append(ReviewSummaryRow(label: "Fulfillment", value: viewModel.form.fulfillment.label))
+        if viewModel.asksItem {
+            let facts = viewModel.item.factsText
+            if !facts.isEmpty { summary.append(ReviewSummaryRow(label: "About it", value: facts.dotsStay)) }
+            summary.append(ReviewSummaryRow(label: "Pickup and delivery", value: viewModel.item.handoffText.dotsStay))
+        } else {
+            summary.append(ReviewSummaryRow(label: "Fulfillment", value: viewModel.form.fulfillment.label))
+        }
         summary.append(ReviewSummaryRow(label: "Location", value: locationSummary))
         return summary
     }
@@ -76,10 +111,29 @@ struct ListingComposeReviewStep: View {
 }
 
 struct ListingComposeSuccessStep: View {
+    /// What Pantopus does with its offers, where that was set up.
+    var sellingLine: String?
+    var isPrivate = false
+    /// It went up with a place.
+    var isFoundNearby = true
+
     var body: some View {
+        if isPrivate {
+            SuccessHeroBlock(
+                headline: "It\u{2019}s up",
+                subcopy: "Only verified neighbors it fits can see it. Pantopus tells you when someone wants it."
+            )
+        } else {
+            live
+        }
+    }
+
+    private var live: some View {
         SuccessHeroBlock(
             headline: "Your listing is live",
-            subcopy: "People near you can find it in Marketplace now. We'll notify you when an offer comes in."
+            subcopy: sellingLine ?? (isFoundNearby ? "People near you can find it in Marketplace now."
+                : "It\u{2019}s in Marketplace now. Without a place, searches nearby may not find it.")
+                + " We'll notify you when an offer comes in."
         )
     }
 }
