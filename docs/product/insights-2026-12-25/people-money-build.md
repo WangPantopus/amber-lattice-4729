@@ -64,5 +64,5 @@ tasks and My bids. "Your money" from Pay & Wallet.
 
 ## The database
 
-`20261227210000_people_insights.sql`: two empty columns on `Plan` (`host_came_count`, `host_came_at`), one event type, two indexes and three
+`20261227223000_people_insights.sql`: two empty columns on `Plan` (`host_came_count`, `host_came_at`), one event type, two indexes and three
 functions for the server alone. No new table.
