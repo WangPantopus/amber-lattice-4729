@@ -647,7 +647,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
           <div className="space-y-4">
             {trustLines.length > 0 && (
               <section aria-labelledby="business-trust-heading" data-testid="business-trust-card">
-                <h2 id="business-trust-heading" className="mb-2 text-xs font-semibold uppercase tracking-wide text-app-text-secondary">Licence, bond and insurance</h2>
+                <h2 id="business-trust-heading" className="mb-2 text-xs font-semibold uppercase tracking-wide text-app-text-secondary">License, bond and insurance</h2>
                 <TrustLinesList lines={trustLines} testId="business-trust-lines" />
               </section>
             )}
