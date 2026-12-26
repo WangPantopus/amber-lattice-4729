@@ -3303,7 +3303,7 @@ extension YouRoute {
         switch self {
         case .mailboxRoot, .mailboxMap, .mailDay, .mailItemDetail, .mailboxSearch, .vacationHold, .mailTask, .mailTaskList,
              .mailTranslation, .unboxing, .packageGig, .communityMail, .ceremonialMail, .ceremonialMailOpen, .mailRoutingQueue,
-             .mailSentCard, .mailParty, .christmasCards, .stamps, .homeRecords, .earn:
+             .mailSentCard, .mailParty, .stamps, .homeRecords, .earn:
             true
         default:
             false
