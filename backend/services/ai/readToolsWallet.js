@@ -27,7 +27,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const returnedRefunds = require('../returnedRefunds');
 const logger = require('../../utils/logger');
 const walletService = require('../walletService');
-const { publicGigFee, capturedFeeCents, paymentRowAmounts, isItemSale } = require('../../stripe/gigPaymentProof');
+const { publicGigFee, capturedFeeCents, paymentRowAmounts, isItemSale, statusForPayee } = require('../../stripe/gigPaymentProof');
 const { loadChatPeople } = require('../chatPeople');
 const {
   OTHERS_WORDS, isUuid, clip, zoneOr, whenLabel, dayLabel, firstNameOf,
@@ -759,7 +759,8 @@ async function findPayments(args, ctx) {
   if (error) throw new Error(`Payments read failed: ${error.message}`);
   // Fail closed: a row that isn't theirs is never shown, whatever the query returned.
   const rows = (data || []).map(withMetadata)
-    .filter((row) => String(row.payer_id) === String(userId) || String(row.payee_id) === String(userId));
+    .filter((row) => String(row.payer_id) === String(userId) || String(row.payee_id) === String(userId))
+    .map((row) => (String(row.payer_id) === String(userId) ? row : { ...row, payment_status: statusForPayee(row) }));
 
   const wanted = status ? new Set(STATUS_GROUPS[status]) : null;
   const purchaseMatches = (row) => !status || (status === 'refunded' ? row.revoked : status === 'completed' && !row.revoked);
