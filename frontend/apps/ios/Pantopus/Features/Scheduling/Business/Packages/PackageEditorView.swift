@@ -95,11 +95,10 @@ struct PackageEditorView: View {
                     PkgNote(
                         tone: .info,
                         icon: .info,
-                        text: "Changing the price creates a new Stripe price. Current buyers keep their terms."
+                        text: "A new price is for new buyers. Those who bought already keep theirs."
                     )
                     .schedulingSection(.trailing, order: 5, spacing: Spacing.s3)
                 }
-                expiryCard.schedulingSection(.trailing, order: 6, spacing: Spacing.s3)
                 activeCard.schedulingSection(.trailing, order: 7, spacing: Spacing.s3)
             }
             // Inline save failure keeps the form (and the user's edits)
@@ -125,16 +124,11 @@ struct PackageEditorView: View {
                 error: model.nameError,
                 helper: model.nameError ? "Give your package a name" : nil
             )
-            PkgMultilineField(
-                label: "Description",
-                placeholder: "What's included",
-                text: $model.packageDescription
-            )
         }
     }
 
     private var redeemCard: some View {
-        PkgCard(overline: "Redeems against") {
+        PkgCard(overline: "What it's good for") {
             if model.eventTypes.isEmpty {
                 Text("Credits apply to all of your services.")
                     .font(.system(size: 11.5)).foregroundStyle(Theme.Color.appTextSecondary)
@@ -181,7 +175,14 @@ struct PackageEditorView: View {
     private var priceCard: some View {
         PkgCard(overline: "Price") {
             HStack(alignment: .top, spacing: 8) {
-                PkgTextField(placeholder: "$0.00", text: $model.priceText, keyboard: .decimalPad)
+                PkgTextField(
+                    placeholder: "$0.00",
+                    text: $model.priceText,
+                    keyboard: .decimalPad,
+                    error: model.priceError,
+                    helper: model.priceError ? "Enter a price above $0." : nil,
+                    spoken: "Price"
+                )
                 Text("USD")
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundStyle(Theme.Color.appTextStrong)
@@ -193,20 +194,6 @@ struct PackageEditorView: View {
             Text("\(model.perSessionLabel) per session")
                 .font(.system(size: 11.5, weight: .bold))
                 .foregroundStyle(model.accent)
-        }
-    }
-
-    private var expiryCard: some View {
-        // Functional control → product sky (design `Segmented` selects in blue700),
-        // not the pillar accent. View-only until the expiry column lands.
-        PkgCard(overline: "Expiry") {
-            PkgSegmented(
-                options: PackageEditorViewModel.Expiry.allCases.map(\.label),
-                selectedIndex: PackageEditorViewModel.Expiry.allCases.firstIndex(of: model.expiry) ?? 1,
-                accent: Theme.Color.primary700
-            ) { idx in
-                model.expiry = PackageEditorViewModel.Expiry.allCases[idx]
-            }
         }
     }
 
@@ -253,50 +240,6 @@ struct PackageEditorView: View {
         }
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
-    }
-}
-
-// MARK: - Multiline field
-
-/// Multiline counterpart to the shared `PkgTextField`, matching the design's
-/// `TextInput … multiline` (1.5px border, radius 8, 48pt min height). Kept
-/// stream-local because `PkgTextField` is single-line; promote to the shared
-/// kit if another screen needs it.
-private struct PkgMultilineField: View {
-    var label: String?
-    let placeholder: String
-    @Binding var text: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let label {
-                Text(label).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.Color.appTextStrong)
-            }
-            ZStack(alignment: .topLeading) {
-                if text.isEmpty {
-                    Text(placeholder)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.Color.appTextMuted)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 9)
-                        .allowsHitTesting(false)
-                }
-                TextField("", text: $text, axis: .vertical)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.Color.appText)
-                    .lineLimit(2...5)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 9)
-            }
-            .frame(minHeight: 48, alignment: .topLeading)
-            .typesInFieldOnTap()
-            .background(Theme.Color.appSurface)
-            .overlay(
-                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                    .stroke(Theme.Color.appBorder, lineWidth: 1.5)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-        }
     }
 }
 
