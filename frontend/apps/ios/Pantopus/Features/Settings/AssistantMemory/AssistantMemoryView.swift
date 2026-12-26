@@ -155,10 +155,20 @@ struct AssistantMemoryView: View {
 
     @ViewBuilder private var pane: some View {
         if opensLearning {
-            MemoryPageView(page: .learning, onBack: { viewModel.openedId = nil }, onOpen: { viewModel.openedId = $0.memoryId })
+            MemoryPageView(
+                page: .learning,
+                onBack: { viewModel.openedId = nil },
+                onChanged: { Task { await viewModel.refresh() } },
+                onOpen: { viewModel.openedId = $0.memoryId }
+            )
         } else if let row = openedRow, row.isPreference {
-            MemoryPageView(page: .preference(row.id), onBack: closePreference, onOpen: { viewModel.openedId = $0.memoryId })
-                .id(row.id)
+            MemoryPageView(
+                page: .preference(row.id),
+                onBack: closePreference,
+                onChanged: { Task { await viewModel.refresh() } },
+                onOpen: { viewModel.openedId = $0.memoryId }
+            )
+            .id(row.id)
         } else if let row = openedRow {
             AssistantMemoryPane(
                 row: row,

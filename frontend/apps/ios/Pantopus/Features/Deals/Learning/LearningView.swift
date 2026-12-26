@@ -14,6 +14,8 @@ struct LearningView: View {
     /// The source that is about to go off, while its question is open.
     @State private var stopping: LearningSource?
     let onBack: @MainActor () -> Void
+    /// A source was turned on or off, or something was answered: a list beside it reads again.
+    var onChanged: () -> Void = {}
     /// One remembered preference, by its id.
     let onOpenPreference: (String) -> Void
     @Environment(\.isOpenedBesideList) private var isBeside
@@ -41,7 +43,7 @@ struct LearningView: View {
             isPresented: Binding(get: { stopping != nil }, set: { if !$0 { stopping = nil } }),
             presenting: stopping
         ) { source in
-            Button("Turn it off") { Task { await model.turn(source, on: false) } }
+            Button("Turn it off") { turn(source, on: false) }
             Button("Leave it on", role: .cancel) {}
         } message: { _ in
             Text("What came from it isn\u{2019}t used any more. You can keep or forget each one.")
@@ -87,7 +89,7 @@ struct LearningView: View {
             if let problem = model.problem { DealCard(title: problem, tone: .warning, identifier: "learning.problem") }
             ForEach(page.sources) { source in
                 LearningSourceCard(source: source, isBusy: model.busy == source.id, rests: model.busy != nil) { isOn in
-                    if isOn { Task { await model.turn(source, on: true) } } else { stopping = source }
+                    if isOn { turn(source, on: true) } else { stopping = source }
                 }
             }
             DealNote(text: page.never).accessibilityIdentifier("learning.never")
@@ -98,11 +100,12 @@ struct LearningView: View {
     @ViewBuilder
     private func known(_ page: LearningPageResponse) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            if !model.held.isEmpty {
+            let held = model.stillHeld
+            if !held.isEmpty {
                 DealOverline(text: "Not used any more")
                 PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-                    ForEach(model.held) { one in
-                        if one.id != model.held.first?.id { PlaceRowDivider() }
+                    ForEach(held) { one in
+                        if one.id != held.first?.id { PlaceRowDivider() }
                         LearningRow(title: one.title, line: "Keep or forget it", identifier: "learning.held") { onOpenPreference(one.id) }
                     }
                 }
@@ -111,6 +114,7 @@ struct LearningView: View {
             if let suggestion = page.suggestion {
                 SuggestionCard(suggestion: suggestion) { answer in
                     model.toast = ToastMessage(text: LearningWords.said(after: answer), kind: .success)
+                    onChanged()
                     Task { await model.read() }
                 } onStale: {
                     Task { await model.read() }
@@ -144,6 +148,13 @@ struct LearningView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("learning.declined")
+    }
+
+    private func turn(_ source: LearningSource, on: Bool) {
+        Task {
+            await model.turn(source, on: on)
+            onChanged()
+        }
     }
 
     private func open(_ link: String) {

@@ -80,7 +80,11 @@ public struct LearningTouched: Decodable, Sendable, Hashable, Identifiable {
 public struct LearningPageResponse: Decodable, Sendable, Hashable {
     public struct Remembered: Decodable, Sendable, Hashable, Identifiable {
         public let memoryId: String
+        /// What was suggested, as `LearningSuggestion.id` names it.
+        public let key: String?
         public let title: String
+        /// `in_use` or `held`.
+        public let state: String?
         public let stateLine: String?
 
         public var id: String {
@@ -88,7 +92,8 @@ public struct LearningPageResponse: Decodable, Sendable, Hashable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case title
+            case title, state
+            case key = "id"
             case memoryId = "memory_id"
             case stateLine = "state_line"
         }

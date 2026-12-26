@@ -113,12 +113,13 @@ struct TakenCareOfView: View {
             AssistantMemoryView { memory = nil }
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
+                .pushedPage("memory")
         }
         .askPantopus($askTopic)
         .repeats($repeating) { id in
             Task {
                 await viewModel.load()
-                if let row = viewModel.row("deal:\(id)") { over = WideLayout.mayBeBigScreen ? nil : page(of: row) }
+                if let row = viewModel.row("deal:\(id)") { show(page(of: row), isBeside: false) }
             }
         }
         .opens(pages) { Task { await viewModel.load() } }
@@ -215,7 +216,7 @@ struct TakenCareOfView: View {
                 bar.scrolling
                 if let page = viewModel.page {
                     if page.empty, page.learning == nil { empty } else { sections(page, isBeside: isBeside) }
-                    if page.empty, page.deals { findWork }
+                    if page.empty, page.learning == nil, page.deals { findWork }
                     if let row = page.awayRow { away(row) }
                 } else if viewModel.couldNotRead {
                     EmptyState(

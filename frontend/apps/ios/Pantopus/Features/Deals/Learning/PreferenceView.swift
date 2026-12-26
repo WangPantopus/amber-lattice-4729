@@ -15,16 +15,24 @@ struct PreferenceView: View {
     @State private var editing: String?
     @State private var asksToForget = false
     let onBack: @MainActor () -> Void
-    /// Kept, changed or forgotten: the list it came from reads again.
-    let onChanged: () -> Void
+    /// Kept, changed, or (true) forgotten: the list it came from reads again.
+    let onChanged: (Bool) -> Void
+    /// Where a search that uses it opens, by its id; nil: where its link leads.
+    let onOpenDeal: ((String) -> Void)?
     @Environment(\.isOpenedBesideList) private var isBeside
     @Environment(\.scenePhase) private var scenePhase
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
 
-    init(memoryId: String, onBack: @escaping @MainActor () -> Void, onChanged: @escaping () -> Void = {}) {
+    init(
+        memoryId: String,
+        onBack: @escaping @MainActor () -> Void,
+        onChanged: @escaping (Bool) -> Void = { _ in },
+        onOpenDeal: ((String) -> Void)? = nil
+    ) {
         _model = State(initialValue: PreferenceModel(memoryId: memoryId))
         self.onBack = onBack
         self.onChanged = onChanged
+        self.onOpenDeal = onOpenDeal
     }
 
     var body: some View {
@@ -44,7 +52,7 @@ struct PreferenceView: View {
         .onChange(of: scenePhase) { _, phase in if phase == .active, editing == nil { Task { await model.read() } } }
         .alert("Forget this preference?", isPresented: $asksToForget, presenting: model.page?.forget) { _ in
             Button(model.page?.label("forget") ?? "Forget preference", role: .destructive) {
-                Task { if await model.forget() { onChanged() } }
+                Task { if await model.forget() { onChanged(true) } }
             }
             Button("Keep it", role: .cancel) {}
         } message: { words in
@@ -78,7 +86,11 @@ struct PreferenceView: View {
     private var forgotten: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             DealHeading(text: "Forgotten")
-            if model.touched.isEmpty { DealNote(text: "Nothing else changed.") } else { TouchedList(touched: model.touched, onOpen: open) }
+            if !model.touched.isEmpty {
+                TouchedList(touched: model.touched, onOpen: open)
+            } else if !model.isTouchedUnknown {
+                DealNote(text: "Nothing else changed.")
+            }
             DealBottomBar(primary: DealAct(title: "Done", identifier: "preference.done", run: onBack), isInline: true)
         }
         .accessibilityElement(children: .contain)
@@ -186,10 +198,11 @@ struct PreferenceView: View {
 
     private func saved() {
         editing = nil
-        onChanged()
+        onChanged(false)
     }
 
     private func open(_ link: String) {
+        if let onOpenDeal, link.contains("://deals/"), let id = link.split(separator: "/").last { return onOpenDeal(String(id)) }
         if let tabs { tabs.openLink(link) } else { DeepLinkRouter.shared.handle(path: link) }
     }
 }

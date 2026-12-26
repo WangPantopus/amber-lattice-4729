@@ -144,21 +144,23 @@ final class ItemGoalReader<Terms: ItemGoalTerms> {
         guard !isRead(terms), !isSaving else { return }
         if seen != nil { try? await Task.sleep(for: .milliseconds(700)) }
         guard !Task.isCancelled else { return }
+        // What goes along beside the terms: an answer about another clock, or another owner, says nothing about this one.
+        let (clock, owner) = (repeats, shareHome)
         do {
             var asked = shown(terms)
             var fresh = try await preview(asked)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, clock == repeats, owner == shareHome else { return }
             seen = fresh
             // Other levels came with it, so other rows stand on the sheet.
             if asked != shown(terms) {
                 asked = shown(terms)
                 fresh = try await preview(asked)
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, clock == repeats, owner == shareHome else { return }
                 seen = fresh
             }
             readTerms = asked
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, clock == repeats, owner == shareHome else { return }
             forget()
             refuse(error, reading: true)
         }

@@ -143,7 +143,7 @@ final class FindWorkModel: Identifiable {
         ruleId = page.id
         revision = page.revision
         self.api = api
-        if let clock = page.repeats?.clock { repeating = RepeatDraft(clock) }
+        if let clock = RepeatDraft(page: page) { repeating = clock }
         if case let .helper(terms)? = page.terms {
             fill(terms)
             stage = .ready
@@ -221,7 +221,7 @@ final class FindWorkModel: Identifiable {
             if let ruleId {
                 let page: DealPageResponse = try await api.request(DealEndpoints.page(id: ruleId))
                 revision = page.revision
-                if let clock = page.repeats?.clock { repeating = RepeatDraft(clock) }
+                if let clock = RepeatDraft(page: page) { repeating = clock }
                 if case let .helper(given)? = page.terms { fill(given) }
             } else {
                 let seen = try await preview(asked ?? .blank)

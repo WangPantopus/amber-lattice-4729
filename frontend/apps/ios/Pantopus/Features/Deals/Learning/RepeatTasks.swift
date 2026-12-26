@@ -49,6 +49,8 @@ final class RepeatTasksModel: Identifiable {
     /// What is missing is said once they tried.
     private(set) var hasTried = false
     private(set) var changedElsewhere: String?
+    /// The first row that keeps it from starting, once it was tried.
+    private(set) var stoppedAt: DealProblemPlace?
     let reader: ItemGoalReader<PosterTerms>
     @ObservationIgnored private var opened: Asked?
     /// The task it begins from, for its kind of work.
@@ -75,8 +77,9 @@ final class RepeatTasksModel: Identifiable {
         self.api = api
         self.gigId = gigId
         reader = ItemGoalReader(role: "poster", api: api)
-        terms = PosterTerms(limitCents: given?.limitCents)
-        terms.priority = given?.priority ?? terms.priority
+        var first = PosterTerms(limitCents: given?.limitCents)
+        if let given { first.priority = given.priority }
+        terms = first
         repeating = RepeatDraft(clock ?? RepeatTerms())
         categories = clock?.categories ?? category.map { [$0] } ?? []
         limit = DealMoney.typed(cents: given?.limitCents)
@@ -85,11 +88,12 @@ final class RepeatTasksModel: Identifiable {
 
     /// One that repeats already, opened for a change.
     init?(changing page: DealPageResponse, api: APIClient = .shared) {
-        guard let clock = page.repeats?.clock, case let .poster(given)? = page.terms else { return nil }
+        guard let clock = page.repeats?.clock, let draft = RepeatDraft(page: page),
+              case let .poster(given)? = page.terms else { return nil }
         self.api = api
         reader = ItemGoalReader(role: "poster", api: api)
         terms = given
-        repeating = RepeatDraft(clock)
+        repeating = draft
         reader.rule = (page.id, page.revision)
         categories = clock.categories ?? []
         windows = clock.windows ?? []
@@ -163,10 +167,22 @@ final class RepeatTasksModel: Identifiable {
     /// Turns on what was read, and nothing else. Its id, once the server said so.
     func save() async -> String? {
         hasTried = true
-        guard reader.isRead(terms), reader.seen?.cardId != nil else { return nil }
+        guard reader.isRead(terms) else { return nil }
+        guard reader.seen?.cardId != nil else {
+            stop()
+            return nil
+        }
         let id = await reader.start(terms)
         if id != nil { opened = asked } else if reader.isStale { await readChanged(reader.refusal ?? DealWords.unsure) }
         return id
+    }
+
+    private func stop() {
+        guard let problem = reader.seen?.problems?.first(where: { $0.field != nil }), let field = problem.field else { return }
+        let ofTasks = ["repeat.categories", "repeat.windows", "limit_cents"]
+        let place = ofTasks.contains(field) ? "repeatTasks.at.\(field)" : field.hasPrefix("repeat.") ? RepeatFields.place : nil
+        guard let place else { return }
+        stoppedAt = DealProblemPlace(id: place, words: problem.line, tries: (stoppedAt?.tries ?? 0) + 1)
     }
 
     /// Changed or paused elsewhere: what it says now is read before anything is saved over it.
@@ -174,12 +190,12 @@ final class RepeatTasksModel: Identifiable {
         guard let id = reader.rule?.id else { return }
         stage = .reading
         guard let page: DealPageResponse = try? await api.request(DealEndpoints.page(id: id)),
-              let clock = page.repeats?.clock, case let .poster(given)? = page.terms else {
+              let clock = page.repeats?.clock, let draft = RepeatDraft(page: page), case let .poster(given)? = page.terms else {
             stage = .unread(DealWords.unread)
             return
         }
         reader.rule = (page.id, page.revision)
-        repeating = RepeatDraft(clock)
+        repeating = draft
         categories = clock.categories ?? []
         windows = clock.windows ?? []
         terms = given
@@ -233,6 +249,7 @@ struct RepeatTasksView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .bringsRefusalIntoSight(model.reader.refusal)
+            .bringsProblemIntoSight(model.stoppedAt)
         }
         .background(Theme.Color.appBg)
         .wideColumnsScreen()
@@ -281,6 +298,7 @@ struct RepeatTasksView: View {
                 ) { withAnimation(.easeInOut(duration: 0.2)) { choosesKinds.toggle() } }
                 if choosesKinds { kinds }
             }
+            .id("repeatTasks.at.repeat.categories")
             PlaceRowDivider()
             VStack(alignment: .leading, spacing: 0) {
                 DealRow(
@@ -293,6 +311,7 @@ struct RepeatTasksView: View {
                 ) { withAnimation(.easeInOut(duration: 0.2)) { choosesHours.toggle() } }
                 if choosesHours { hours }
             }
+            .id("repeatTasks.at.repeat.windows")
             PlaceRowDivider()
             DealAmountRow(
                 label: "Max total, with fees",
@@ -302,6 +321,7 @@ struct RepeatTasksView: View {
                 problem: model.problem("limit_cents"),
                 identifier: "repeatTasks.limit"
             )
+            .id("repeatTasks.at.limit_cents")
             FindItemHint(words: "For each task. Only you see it.")
         }
     }

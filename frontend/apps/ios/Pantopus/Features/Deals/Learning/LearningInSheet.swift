@@ -52,7 +52,8 @@ struct LearningInSheet: View {
     }
 
     var body: some View {
-        Group {
+        // Always there: the sheet over it stays when what was used is forgotten in it.
+        VStack(alignment: .leading, spacing: Spacing.s3) {
             ForEach(uses) { use in
                 VStack(alignment: .leading, spacing: Spacing.s1) {
                     DealCard(title: use.title, line: use.line, identifier: "learning.use")
@@ -71,6 +72,7 @@ struct LearningInSheet: View {
             }
             if let said { DealNote(text: said).accessibilityIdentifier("learning.said") }
         }
+        .padding(.top, uses.isEmpty && suggestion == nil && said == nil ? -Spacing.s3 : 0)
         .sheet(item: $looking) { one in
             PreferenceSheet(memoryId: one.id, onChanged: onChanged) { looking = nil }
         }
@@ -120,12 +122,12 @@ struct FindItemLearning: View {
 }
 
 extension FindItemModel {
-    /// Nil where nothing was said about it; "None" is an answer too.
+    /// What was picked here, or what was read back for these terms; "None" is an answer too. Nil where the server says nothing of it.
     var sameTotal: SameTotal? {
         get {
-            switch terms.rest["prefer"] {
+            switch terms.rest["prefer"] ?? reader.seen?.terms.rest["prefer"] {
             case let .string(way)?: SameTotal(rawValue: way)
-            case .null?: terms.rest["learned"] == nil ? nil : .neither
+            case .null?: .neither
             default: nil
             }
         }
@@ -143,17 +145,7 @@ extension FindItemModel {
 
     /// What is remembered may stand in again: a field that is left out is where it can.
     func readLearned() {
-        terms.rest["prefer"] = nil
-        terms.rest["learned"] = nil
-        Task { await takeLearned() }
-    }
-
-    private func takeLearned() async {
-        if let seen = try? await reader.preview(terms) {
-            terms.rest["prefer"] = seen.terms.rest["prefer"]
-            terms.rest["learned"] = seen.terms.rest["learned"]
-            reader.begin(seen)
-        }
+        terms.forgetSameTotal()
         readAnew()
     }
 
@@ -161,6 +153,13 @@ extension FindItemModel {
     private func readAnew() {
         reader.forget()
         Task { await reader.readBack(terms) }
+    }
+}
+
+extension BuyerTerms {
+    mutating func forgetSameTotal() {
+        rest["prefer"] = nil
+        rest["learned"] = nil
     }
 }
 

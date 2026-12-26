@@ -4969,9 +4969,9 @@ public struct HubTabRoot: View {
         case .notificationSettings:
             NotificationSettingsView { Task { @MainActor in pop() } }
         case .assistantMemory:
-            AssistantMemoryView { Task { @MainActor in pop() } }
+            AssistantMemoryView { Task { @MainActor in pop() } }.pushedPage("assistantMemory")
         case let .memoryPage(page):
-            MemoryPageView(page: page, onBack: { pop() }, onOpen: { push(.memoryPage($0)) }).pushedPage(page)
+            MemoryLinkScreen(page: page, onBack: { pop() }, onOpen: { push(.memoryPage($0)) }).pushedPage(page)
         case .assistantRules:
             AssistantRulesScreen { Task { @MainActor in pop() } }.pushedPage("assistantRules")
         case .dataExport:

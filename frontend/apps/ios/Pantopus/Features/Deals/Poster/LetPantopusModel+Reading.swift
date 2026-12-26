@@ -56,7 +56,7 @@ extension LetPantopusModel {
             isChange = ruleId != nil
             requirements = try await asked(of: detail.gig)
             opened = seen.terms
-            takeSameTime(from: seen.terms)
+            if !isChange { opened.forgetSameTime() }
             limit = DealMoney.typed(cents: seen.terms.limitCents)
             must = Set(seen.terms.must ?? requirements.map(\.id))
             hasTouchedMust = false
@@ -89,7 +89,6 @@ extension LetPantopusModel {
             let seen = try await Self.preview(terms, of: task, api: api)
             if let until = DealTimes.date(seen.terms.until), pickedUntil == nil { usualUntil = until }
             zone = seen.terms.zone.flatMap(TimeZone.init(identifier:)) ?? .current
-            takeSameTime(from: seen.terms)
             choices(in: seen)
             show((seen.problems ?? []).filter { $0.field != "target_cents" })
         } catch {
@@ -107,7 +106,7 @@ extension LetPantopusModel {
     /// The ways to be helped, and what such work usually costs.
     private func choices(in seen: Seen) {
         typical = seen.typical?.line
-        (uses, suggestion) = (seen.uses ?? [], seen.suggestion)
+        (uses, suggestion, readTime) = (seen.uses ?? [], seen.suggestion, seen.terms.rest["prefer_time"])
         suggested = seen.suggestion("target_cents")
         levels = DealLevelChoice.from(seen.levels, handles: true).compactMap { choice in
             // In gray only where the task is why, or where it is what was chosen; before there is a task, not at all.
@@ -220,7 +219,7 @@ extension LetPantopusModel {
 
     private func take(_ seen: Seen, for key: PosterTerms) {
         permission = DealPermission(seen)
-        (uses, suggestion) = (seen.uses ?? [], seen.suggestion)
+        (uses, suggestion, readTime) = (seen.uses ?? [], seen.suggestion, seen.terms.rest["prefer_time"])
         found = seen.problems ?? []
         cardId = seen.cardId
         readTerms = key

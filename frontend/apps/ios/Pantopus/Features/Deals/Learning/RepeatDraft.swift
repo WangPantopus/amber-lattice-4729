@@ -37,6 +37,14 @@ struct RepeatDraft: Equatable {
         was = terms
     }
 
+    /// With what is saved; nil for something that doesn't repeat. One that is over starts with a new end: its own has passed.
+    init?(page: DealPageResponse) {
+        guard let clock = page.repeats?.clock else { return nil }
+        self.init(clock)
+        guard page.state == "over", let until, until <= Date() else { return }
+        self.until = nil
+    }
+
     /// As it is sent; nil while it is off. A poster's also says which tasks it is for.
     func terms(categories: [String]? = nil, windows: [HelperTerms.Window]? = nil) -> RepeatTerms? {
         guard isOn else { return nil }

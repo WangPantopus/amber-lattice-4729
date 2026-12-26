@@ -155,8 +155,8 @@ final class FindItemModel: Identifiable {
         reader = ItemGoalReader(role: "buyer", api: api)
         reader.rule = (page.id, page.revision)
         if case let .buyer(given)? = page.terms { terms = given } else { terms = BuyerTerms() }
-        if let clock = page.repeats?.clock {
-            repeating = RepeatDraft(clock)
+        if let clock = RepeatDraft(page: page) {
+            repeating = clock
             reader.repeats = repeating.terms()
         }
     }
@@ -220,6 +220,8 @@ final class FindItemModel: Identifiable {
         if !isChange, !start.isKept || given.kind == nil { given.kind = terms.kind }
         // The level decides whether sellers are asked, until the switch is moved.
         if !isChange { given.ask = nil }
+        // Left out until someone picks one: what is remembered depends on what they look for.
+        if !isChange { given.forgetSameTotal() }
         limit = DealMoney.typed(cents: given.limitCents)
         target = DealMoney.typed(cents: given.targetCents)
         last = DealMoney.typed(cents: given.lastCents)
@@ -251,7 +253,7 @@ final class FindItemModel: Identifiable {
         reader.rule = (page.id, page.revision)
         reader.edited()
         terms = given
-        if let clock = page.repeats?.clock { repeating = RepeatDraft(clock) }
+        if let clock = RepeatDraft(page: page) { repeating = clock }
         await read()
         changedElsewhere = words
         stoppedAt = .changed(words, after: stoppedAt)

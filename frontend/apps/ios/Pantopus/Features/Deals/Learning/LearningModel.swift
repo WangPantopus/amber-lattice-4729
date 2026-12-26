@@ -59,6 +59,11 @@ final class LearningModel {
         self.api = api
     }
 
+    /// Of what was put aside just now, what nobody kept or forgot since.
+    var stillHeld: [LearningPageResponse.Held] {
+        held.filter { one in page?.preferences.contains { $0.memoryId == one.id && $0.state == "held" } == true }
+    }
+
     /// True once the page is as the server has it now.
     @discardableResult
     func read() async -> Bool {
@@ -148,6 +153,8 @@ final class PreferenceModel {
     private(set) var busy: Act?
     private(set) var problem: String?
     private(set) var touched: [LearningTouched] = []
+    /// Forgetting it was confirmed only by its being gone: what it touched isn't known.
+    private(set) var isTouchedUnknown = false
     @ObservationIgnored private let api: APIClient
     @ObservationIgnored private var number = 0
 
@@ -178,14 +185,17 @@ final class PreferenceModel {
 
     /// True once it is saved.
     func change(to value: String) async -> Bool {
-        await save(.edit, LearningEndpoints.change(preference: memoryId, value: value))
+        await save(.edit, LearningEndpoints.change(preference: memoryId, value: value)) { now in
+            !now.isHeld && now.edit?.choices.first { $0.chosen }?.value == value
+        }
     }
 
     func keep() async -> Bool {
-        await save(.keep, LearningEndpoints.keep(preference: memoryId))
+        await save(.keep, LearningEndpoints.keep(preference: memoryId)) { !$0.isHeld }
     }
 
-    private func save(_ act: Act, _ endpoint: Endpoint) async -> Bool {
+    /// `went`: whether the page as it is now says that it did, when only its answer got lost.
+    private func save(_ act: Act, _ endpoint: Endpoint, went: (LearningPreferenceResponse) -> Bool) async -> Bool {
         guard begins(act) else { return false }
         defer { busy = nil }
         do {
@@ -194,8 +204,23 @@ final class PreferenceModel {
             page = next
             touched = next.touched ?? []
             return true
+        } catch APIError.notFound {
+            // Forgotten on another device.
+            (page, stage) = (nil, .gone)
+            return false
         } catch {
-            problem = LearningWords.refusal(error) ?? LearningWords.nothingChanged
+            if let words = LearningWords.refusal(error) {
+                problem = words
+                return false
+            }
+            number += 1
+            guard let now: LearningPreferenceResponse = try? await api.request(LearningEndpoints.preference(id: memoryId)) else {
+                problem = DealWords.unsure
+                return false
+            }
+            page = now
+            if went(now) { return true }
+            problem = LearningWords.nothingChanged
             return false
         }
     }
@@ -208,8 +233,8 @@ final class PreferenceModel {
             let answer: LearningForgotResponse = try await api.request(LearningEndpoints.forget(memoryId: memoryId))
             touched = answer.touched ?? []
         } catch APIError.notFound {
-            // Gone already, on another device.
-            touched = []
+            // Gone already: on another device, or by this tap, whose first answer got lost.
+            (touched, isTouchedUnknown) = ([], true)
         } catch {
             problem = LearningWords.refusal(error) ?? LearningWords.checkMemory
             return false
@@ -229,6 +254,18 @@ final class PreferenceModel {
         busy = act
         problem = nil
         return true
+    }
+}
+
+private extension LearningPageResponse {
+    /// Whether an answer arrived. Another suggestion in its place proves nothing: only the newest one stands there.
+    func has(_ answer: LearningSuggestion.Answer, to suggestion: LearningSuggestion) -> Bool {
+        switch answer {
+        case .remember: preferences.contains { $0.key == suggestion.id }
+        case .no: declined.contains { $0.id == suggestion.id }
+        // Nothing is kept of this one, so nothing can be wrong with it either.
+        case .once: self.suggestion?.id != suggestion.id
+        }
     }
 }
 
@@ -274,8 +311,8 @@ final class SuggestionModel {
                 problem = LearningWords.checkMemory
                 return .failed
             }
-            guard now.suggestion?.id != suggestion.id else {
-                problem = LearningWords.nothingChanged
+            guard now.has(answer, to: suggestion) else {
+                problem = now.suggestion?.id == suggestion.id ? LearningWords.nothingChanged : LearningWords.checkMemory
                 return .failed
             }
             answered = suggestion.seen

@@ -24,40 +24,45 @@ enum SameTime: String, CaseIterable, Hashable {
     }
 }
 
+extension PosterTerms {
+    mutating func forgetSameTime() {
+        rest["prefer_time"] = nil
+        rest["learned"] = nil
+    }
+}
+
 extension LetPantopusModel {
-    /// Nil where the server says nothing about it.
+    /// What was picked here, or what was read back for these terms. Nil where the server says nothing of it.
     var preferredTime: SameTime? {
         get {
-            switch sameTime["prefer_time"] {
+            switch pickedTime ?? readTime {
             case let .string(part)?: SameTime(rawValue: part)
             case .null?: .neither
             default: nil
             }
         }
-        set { sameTime["prefer_time"] = newValue.map { $0 == .neither ? .null : .string($0.rawValue) } }
+        set { pickedTime = newValue.map { $0 == .neither ? .null : .string($0.rawValue) } }
     }
 
-    /// What the server filled in, or what stands in the instructions; what a draft says already stays.
-    func takeSameTime(from terms: PosterTerms) {
-        for name in ["prefer_time", "learned"] {
-            guard let value = opened.rest[name] ?? terms.rest[name] else { continue }
-            sameTime[name] = value
-            opened.rest[name] = value
-        }
-    }
-
-    /// "Just this time" sets it by hand; after "Remember" it is what stands there from now on as well.
+    /// "Just this time" sets it by hand; after "Remember" the preference stands in by itself.
     func took(_ suggestion: LearningSuggestion, _ answer: LearningSuggestion.Answer) {
         self.suggestion = nil
-        if answer != .no, sameTime["prefer_time"] != nil, let part = suggestion.id.split(separator: ":").last.map(String.init),
+        if answer == .once, readTime != nil, let part = suggestion.id.split(separator: ":").last.map(String.init),
            let time = SameTime(rawValue: part) {
             preferredTime = time
         }
-        readLearnedAgain()
+        if answer == .remember { readLearned() } else { readAnew() }
+    }
+
+    /// What is remembered may stand in again: a field that is left out is where it can.
+    func readLearned() {
+        opened.forgetSameTime()
+        pickedTime = nil
+        readAnew()
     }
 
     /// The terms are as they were, and what is said about them isn't.
-    func readLearnedAgain() {
+    private func readAnew() {
         readTerms = nil
         Task { await readBack() }
     }
@@ -95,7 +100,7 @@ struct LetPantopusLearning: View {
                 uses: model.uses,
                 suggestion: model.suggestion,
                 onAnswered: { model.took($0, $1) },
-                onChanged: { model.readLearnedAgain() }
+                onChanged: { model.readLearned() }
             )
             if repeats {
                 DealCard(
@@ -130,7 +135,7 @@ struct SellLearning: View {
                 uses: model.reader.seen?.uses ?? [],
                 suggestion: model.reader.seen?.suggestion,
                 onAnswered: { model.took($0, $1) },
-                onChanged: { model.readLearnedAgain() }
+                onChanged: { model.readLearned() }
             )
         }
     }
@@ -143,10 +148,24 @@ extension SellModel {
            ["buyer", "seller"].contains(who) {
             terms.loading = who
         }
-        readLearnedAgain()
+        readAnew()
     }
 
-    func readLearnedAgain() {
+    /// What stood there from memory was forgotten or changed: the row takes what the server fills in now.
+    func readLearned() {
+        guard reader.seen?.uses?.contains(where: { $0.field == "loading" }) == true else { return readAnew() }
+        var asked = terms
+        (asked.loading, asked.saysLoading) = (nil, false)
+        asked.rest["learned"] = nil
+        Task {
+            guard let seen = try? await reader.preview(asked) else { return readAnew() }
+            terms.loading = seen.terms.loading
+            terms.rest["learned"] = seen.terms.rest["learned"]
+            readAnew()
+        }
+    }
+
+    private func readAnew() {
         reader.forget()
         Task { await reader.readBack(terms) }
     }

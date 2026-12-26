@@ -21,12 +21,17 @@ struct GigIncludesPicker: View {
     }
 
     var body: some View {
-        if list.answer != nil {
-            rows
-        } else if list.couldNotRead {
-            DealUnread(retry: onRetry)
-        } else {
-            DealSkeleton()
+        VStack(spacing: 0) {
+            if list.answer != nil {
+                rows
+            } else if list.couldNotRead {
+                DealUnread(retry: onRetry)
+            } else {
+                DealSkeleton()
+            }
+        }
+        .sheet(item: $looking) { one in
+            PreferenceSheet(memoryId: one.id, onChanged: { Task { await list.readAgain() } }) { looking = nil }
         }
     }
 
@@ -63,9 +68,6 @@ struct GigIncludesPicker: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("gigIncludes")
-        .sheet(item: $looking) { one in
-            PreferenceSheet(memoryId: one.id, onChanged: { Task { await list.readAgain() } }) { looking = nil }
-        }
     }
 
     /// The row it named, for this task: the person sees it.
