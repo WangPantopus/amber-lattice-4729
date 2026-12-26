@@ -777,8 +777,11 @@ extension RootTabView {
         // "not in the app yet" placeholder for them instead.
         case .vacationHold, .mailDay,
              .stamps, .mailTask, .mailTranslation, .unboxing, .packageGig, .earn,
-             .mailbox, .mailItem, .mailSentCard, .mailCards:
+             .mailbox, .mailItem, .mailSentCard:
             model.selected = LaunchFeatures.mailbox ? .mail : .place
+        // Writing a card shows no mail, so it opens outside the Mail tab, which asks who's holding the phone.
+        case .mailCards:
+            model.selected = .place
         case .supportTrain, .supportTrainManage, .user, .beaconProfile,
              .connections, .beacons, .discoverHub,
              .homeDetail, .homeDashboard, .homeTask, .homeTasks, .homeMemberRequests, .homeResidency,
