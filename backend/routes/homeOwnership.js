@@ -2622,11 +2622,10 @@ async function mayRequestPostcard(homeId, userId) {
   if (residencyError) throw new Error('Residency claim could not be checked');
   if (residency) return true;
 
-  const { count, error: occupancyError } = await supabaseAdmin
+  const { count, error: occupancyError } = await onlyResidents(supabaseAdmin
     .from('HomeOccupancy')
     .select('id', { count: 'exact', head: true })
-    .eq('home_id', homeId)
-    .eq('is_active', true);
+    .eq('home_id', homeId));
 
   if (occupancyError || count == null) throw new Error('Postcard household could not be checked');
   return count === 0;
@@ -2635,6 +2634,7 @@ async function mayRequestPostcard(homeId, userId) {
 
 const postcardNoStore = (_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); };
 const postcardRequests = require('../services/homePostcardRequestService');
+const { onlyResidents } = require('../utils/homeMailAccess');
 const postalRecheckService = require('../services/addressValidation/postalRecheckService');
 // "This wasn't me" (FASTVERIFY): while Pantopus looks into a card this person asked for here and someone at the
 // address reported, and after it says the report was right, no other card goes to that address for them.
