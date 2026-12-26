@@ -86,6 +86,8 @@ data class ItemPreviewBody(
     @Json(name = "rule_id") val ruleId: String? = null,
     val revision: Int? = null,
     @Json(name = "device_time_zone") val deviceTimeZone: String,
+    /** The names of the terms that a card of the assistant's filled in from what they said. */
+    val said: List<String>? = null,
 ) {
     override fun toString(): String = "ItemPreviewBody($role)"
 }

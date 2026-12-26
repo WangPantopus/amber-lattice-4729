@@ -27,6 +27,7 @@ import app.pantopus.android.ui.screens.autopilot.DecisionButton
 import app.pantopus.android.ui.screens.autopilot.DecisionFact
 import app.pantopus.android.ui.screens.autopilot.DecisionSheet
 import app.pantopus.android.ui.screens.autopilot.DecisionUi
+import app.pantopus.android.ui.screens.deals.AskedInChat
 import app.pantopus.android.ui.screens.deals.DealSaved
 import app.pantopus.android.ui.screens.deals.DealSaver
 import app.pantopus.android.ui.screens.deals.DealWords
@@ -73,6 +74,17 @@ class HandleItViewModel
         private var ruleId: String? = null
         private var revision: Int? = null
 
+        init {
+            // "Adjust preferences" on a card of the assistant's: everything it had is kept, and what nobody said stays the server's.
+            AskedInChat.work(AskedInChat.handleIt(gigId))?.let { asked ->
+                val terms = HandleItTerms.from(asked.terms)
+                saved[TYPED] = (if (UNTIL in asked.said) terms else terms.copy(until = null)).toWords()
+                saved[SAID] = ArrayList(asked.said)
+            }
+        }
+
+        private val said: List<String>? = saved.get<ArrayList<String>>(SAID)
+
         /** The instructions there are, as they were read: an edit changes only what the sheet shows. */
         private var read: DealTermsDto? = null
         private val saver = DealSaver(deals)
@@ -80,7 +92,7 @@ class HandleItViewModel
             ReadBack<DealTermsDto, DealPreviewResponse>(
                 viewModelScope,
                 { it.level to it.auto },
-            ) { deals.preview(DealRole.Poster, it, gigId, ruleId, revision, asksAge = false) }
+            ) { deals.preview(DealRole.Poster, it, gigId, ruleId, revision, asksAge = false, said = said) }
 
         val online: StateFlow<Boolean> = network.isOnline
         private val _ui = MutableStateFlow(HandleItTaskUi())
@@ -177,7 +189,7 @@ class HandleItViewModel
                         loading = false,
                     )
                 }
-                follow(_ui.value.sheet)
+                readBack.anew(_ui.value.sheet?.let(::dto))
             }
         }
 
@@ -238,6 +250,8 @@ class HandleItViewModel
             const val GIG_KEY = "gigId"
             private const val NOT_FOUND = 404
             private const val TYPED = "handle.typed"
+            private const val SAID = "handle.said"
+            private const val UNTIL = "until"
         }
     }
 
