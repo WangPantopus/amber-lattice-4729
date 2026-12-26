@@ -6,6 +6,12 @@
 
 ## Changes
 
+- **December 25, 2026, what a result shows first** ([the founder's review](./17-founder-review.md), 2.2, drawing 80A). Four fields are added to a buyer's `GET /api/ai/deals/{id}`, on `proposal`, `matches[]` and `ask[]`, the same for a public listing and a private match:
+  - `photos`: up to three, `[{ id, url }]`, small ones where there are any; `[]` without. A public one had none until now.
+  - `asking`: `{ cents, text }`, the seller's own price for the thing alone as it stands now ("$260", "Free"), or `null` when none is named.
+  - `below_asking`: `{ cents, line: "$45 below asking" }` or `null`. Only on a `proposal` that somebody suggested or settled, when its total is under what this listing itself asks for the same way, both with delivery or both without. At the seller's own price it is `null`. Draw the `line` as it is, never "saved".
+  - `proposal.badge`: "Ready for approval" ([18](./18-badge-contract.md)). Rows have none. While an offer of theirs waits there is no proposal at a seller's own price, as before.
+  - Whoever follows a search of the home gets none of the four.
 - **December 25, 2026, levels:** `handle` is the third entry of `levels[]` for a seller, and exactly one is `chosen`. The whole rule is in the changes of [contract 09](./09-commitment-contract.md). `automatic` stays beside it until every app draws the three.
 - **December 25, 2026, the card fee** ([the founder's review](./17-founder-review.md), 1.5): when a person sells a thing, publicly or privately, 5% of what is paid by card and $2.50, once for each sale. It was 15%. A business keeps its own rate, and so do tasks and renting. **No app works a fee out**, and none has a percent to do it with: `money` on an offer has `fee_cents` and `you_receive_cents` beside its `rows`. $230 leaves the seller $216. `gross_cents` is the least whole-dollar price that leaves the minimum: $319 for $300, $372 for $350. A payment that was begun keeps the fee it was begun with, also when the card is held again for the same offer. When the fee can't be read, the answer is `503 FEE_UNAVAILABLE`, never a guess.
 - **December 25, 2026, two things in the sheet of "Find it for me"** (section 7).
