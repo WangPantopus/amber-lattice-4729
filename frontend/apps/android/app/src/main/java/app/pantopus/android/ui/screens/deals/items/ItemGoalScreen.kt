@@ -56,6 +56,7 @@ import app.pantopus.android.ui.screens.deals.ThingPhoto
 import app.pantopus.android.ui.screens.deals.bid.otherClockName
 import app.pantopus.android.ui.screens.deals.cardFrom
 import app.pantopus.android.ui.screens.deals.hold.SearchPermission
+import app.pantopus.android.ui.screens.deals.learning.StartedByRepeat
 import app.pantopus.android.ui.screens.deals.work.DealControls
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
@@ -80,6 +81,8 @@ class ItemGoalRoutes(
     val onFindAnother: () -> Unit,
     /** What Pantopus may reserve and hold for a search by itself. */
     val onPermission: (dealId: String) -> Unit,
+    /** The page of what started this one. */
+    val onRepeating: (dealId: String) -> Unit,
 )
 
 /** A search for an item (33), or what Pantopus does for somebody's sale. */
@@ -208,6 +211,7 @@ private fun GoalBody(
         }
         goal.terms.zone.otherClockName()?.let { DealNote("Times are ${if (goal.isBuyer) "at your home" else "where it is"}: $it.") }
     }
+    goal.repeat?.let { StartedByRepeat(it) { _ -> routes.onRepeating(it.dealId) } }
     if (goal.isBuyer) BuyerPart(goal, ui, online, routes, viewModel) else SellerPart(goal, routes)
     if (goal.talks.isNotEmpty()) {
         DealGroup(Modifier.testTag("goal.talks")) {
@@ -443,7 +447,7 @@ private fun SellerPart(
                 thing?.let { about ->
                     DealAction("Review ${best.price} offer", { routes.onOffer(about, best.id) }, tag = "goal.review")
                 },
-            lines = listOfNotNull(best.leaves),
+            leaves = best.leaves,
             why = best.money?.let { money -> { DealRows(money.rows) } },
         )
     }

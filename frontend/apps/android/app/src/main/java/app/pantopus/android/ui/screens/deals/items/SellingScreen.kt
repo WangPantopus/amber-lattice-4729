@@ -232,16 +232,15 @@ private fun SellingOffer(
     val card = offer.card ?: cardFrom(offer.title, offer.line)
     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         BigPrice(card.price, card.priceNote)
+        // What they receive stands right under what the buyer pays (17-founder-review.md, 1.5).
+        offer.leaves?.let { Said(it, PantopusColors.primary700, bold = true) }
         card.difference?.let { Said(it, PantopusColors.success, bold = true) }
         // The price above is theirs; what was asked back stands beside where that is.
-        offer.counterCents?.takeIf { offer.status == InboxOfferDto.COUNTERED }?.let {
-            Said("You asked for ${inDollars(it)}.", PantopusColors.appText, bold = true)
-        }
+        offer.askedInstead?.let { Said(it, PantopusColors.appText, bold = true) }
         DealBadge(offer.badge)
         (card.whenLine ?: offer.line)?.let { Said(it, PantopusColors.appText) }
         card.completeLine?.takeIf { it != offer.line }?.let { Said(it) }
         Said(offer.whoLine ?: offer.buyer?.name ?: "Someone")
-        offer.leaves?.let { Said(it) }
         if (offer.outdated != null) Said("They have to look at what you corrected first.", PantopusColors.warning, bold = true)
         offer.noteLine?.let { Said(it, PantopusColors.warning, bold = true) }
         (offer.note ?: offer.heldLine)?.takeIf { offer.isTaken }?.let { Said(it) }
