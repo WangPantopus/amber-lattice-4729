@@ -52,6 +52,9 @@ data class HandoverUi(
     val offer: KeptOfferDto? = null,
     /** The item's title. */
     val title: String? = null,
+    /** Its first picture, and what to draw without one. */
+    val photo: String? = null,
+    val category: String? = null,
     val isSeller: Boolean = false,
     val loading: Boolean = true,
     /** The offers were read at least once: without this one among them there is nothing here. */
@@ -78,6 +81,9 @@ data class HandoverUi(
     val other: String get() = if (isSeller) offer?.buyer?.first ?: "the buyer" else offer?.seller?.first ?: "the seller"
 
     val otherId: String? get() = if (isSeller) offer?.buyerId else offer?.sellerId
+
+    /** The seller said yes and no card is held yet: the one step that is missing leads the page (83A). */
+    val isToPay: Boolean get() = !isSeller && now == null && offer?.reservation?.pay != null && offer.view?.outdated == null
 
     override fun toString(): String = "HandoverUi(${now?.state})"
 }
@@ -139,8 +145,9 @@ class HandoverViewModel
 
         private fun readTitle() {
             viewModelScope.launch {
-                val title = (listings.detail(listingId) as? NetworkResult.Success)?.data?.listing?.title ?: return@launch
-                _ui.update { it.copy(title = title) }
+                val listing = (listings.detail(listingId) as? NetworkResult.Success)?.data?.listing ?: return@launch
+                val photo = listing.mediaUrls?.firstOrNull() ?: listing.firstImage
+                _ui.update { it.copy(title = listing.title, photo = photo, category = listing.category) }
             }
         }
 

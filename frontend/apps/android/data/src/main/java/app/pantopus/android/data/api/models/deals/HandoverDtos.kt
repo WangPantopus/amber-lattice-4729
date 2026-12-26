@@ -52,6 +52,8 @@ data class KeptPersonDto(
 
 @JsonClass(generateAdapter = true)
 data class KeptViewDto(
+    /** "$230 delivered Saturday" */
+    val title: String? = null,
     @Json(name = "total_cents") val totalCents: Int? = null,
     val rows: List<LabeledValueDto> = emptyList(),
     val terms: KeptTermsDto? = null,

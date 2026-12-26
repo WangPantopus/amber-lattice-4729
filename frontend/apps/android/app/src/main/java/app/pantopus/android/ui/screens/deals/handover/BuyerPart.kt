@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.deals.handover
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -11,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import app.pantopus.android.data.api.models.ai.AICareConfirmDto
 import app.pantopus.android.data.api.models.deals.HandoverNowDto
 import app.pantopus.android.data.api.models.deals.KeptConfirmDto
@@ -20,6 +22,7 @@ import app.pantopus.android.data.deals.HandoverStep
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.screens.deals.ChoiceKind
+import app.pantopus.android.ui.screens.deals.DealAction
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealChoice
 import app.pantopus.android.ui.screens.deals.DealGroup
@@ -28,6 +31,9 @@ import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealRow
 import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealTone
+import app.pantopus.android.ui.screens.deals.ResultCard
+import app.pantopus.android.ui.screens.deals.ThingPhoto
+import app.pantopus.android.ui.screens.deals.cardFrom
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
 import java.time.Instant
@@ -38,32 +44,46 @@ private const val PROBLEM = "problem"
 private const val DONT_HAVE = "dontHave"
 private const val RECEIVED = "received"
 
+/** Where a buyer's page leads. */
+internal class BuyerRoutes(
+    val onListing: () -> Unit,
+    val onCode: () -> Unit,
+    val onMessage: (() -> Unit)?,
+)
+
+/** No card is held: not yet, or not any more, because the bank ended the hold or it couldn't be charged. Then it can be held again. */
+internal val HandoverUi.isBeforeTheHold: Boolean get() = now == null || now?.state == HandoverNowDto.HOLD_ENDED
+
 /** What the buyer can do, in the order somebody needs it. */
 @Composable
 internal fun BuyerPart(
     ui: HandoverUi,
     online: Boolean,
     viewModel: HandoverViewModel,
-    onListing: () -> Unit,
-    onCode: () -> Unit,
+    routes: BuyerRoutes,
 ) {
     val offer = ui.offer ?: return
     val kept = offer.reservation ?: return
     val free = online && ui.busy == null && !ui.rests
     offer.view?.outdated?.let {
-        DealCard("Look at your offer again", it.line, Modifier.testTag("handover.outdated"), tone = DealTone.Warn, onClick = onListing)
+        DealCard(
+            "Look at your offer again",
+            it.line,
+            Modifier.testTag("handover.outdated"),
+            tone = DealTone.Warn,
+            onClick = routes.onListing,
+        )
     }
     val now = kept.now
-    // The bank ended the hold, or the card couldn't be charged: it can be held again, as at first.
-    if (now == null || now.state == HandoverNowDto.HOLD_ENDED) {
-        BeforeTheHold(ui, kept, free, viewModel)
+    if (now == null || ui.isBeforeTheHold) {
+        BeforeTheHold(ui, kept, free, viewModel, routes.onMessage)
     } else {
         offer.checkout?.confirm?.let { confirm ->
             Confirm(confirm, waitsUntil = now.problem?.why ?: now.code?.why, free = free, busy = ui.busy == YES) {
                 viewModel.send(YES, HandoverStep.Confirm(confirm))
             }
         }
-        AtTheDoor(ui, now, free, viewModel, onCode)
+        AtTheDoor(ui, now, free, viewModel, routes.onCode)
     }
 }
 
@@ -214,18 +234,49 @@ internal fun Ask(
     )
 }
 
-/** Before a card is held (83A): the one step that is missing is the button, everything else is a quiet row. */
+/** The seller said yes (83A): the thing, its whole price, until when, and the one button. */
+@Composable
+internal fun HoldFirst(
+    ui: HandoverUi,
+    online: Boolean,
+    viewModel: HandoverViewModel,
+) {
+    val offer = ui.offer ?: return
+    val pay = offer.reservation?.pay ?: return
+    ResultCard(
+        card = cardFrom(offer.view?.title ?: dollars(offer.cents), pay.line),
+        badge = offer.badge,
+        modifier = Modifier.testTag("handover.first"),
+        photo = { ThingPhoto(ui.photo, Modifier.fillMaxWidth().height(PHOTO.dp), ui.category) },
+        action =
+            DealAction(
+                pay.button,
+                viewModel::holdCard,
+                enabled = online && ui.busy == null && !ui.rests,
+                busy = ui.busy == HandoverViewModel.HOLD,
+                tag = "handover.hold",
+            ).takeIf { ui.canHold },
+    )
+}
+
+private const val PHOTO = 170
+
+/** The card's form can be opened: the bank isn't being asked, and the server says that this one can be paid. */
+private val HandoverUi.canHold: Boolean get() = !waitsForBank && offer?.checkout?.canContinue != false
+
+/** Before a card is held: the one step that is missing is the button, everything else is a quiet row. */
 @Composable
 private fun BeforeTheHold(
     ui: HandoverUi,
     kept: KeptReservationDto,
     free: Boolean,
     viewModel: HandoverViewModel,
+    onMessage: (() -> Unit)?,
 ) {
     var asks by rememberSaveable { mutableStateOf<String?>(null) }
     kept.pay?.let { HoldStep(ui, it, kept.beforeHold, free, viewModel::holdCard) }
     kept.whatHappens?.takeIf { kept.pay == null }?.let { DealCard(it.title, it.line) }
-    if (kept.state != "checking") OtherWays(ui, kept, free) { asks = it }
+    OtherWays(ui, kept, free, onMessage) { asks = it }
     when (asks) {
         RECEIVED ->
             Ask(
@@ -256,17 +307,17 @@ private fun HoldStep(
     free: Boolean,
     onHold: () -> Unit,
 ) = DealGroup(Modifier.testTag("handover.pay")) {
-    beforeHold?.let { DealNote(it, Modifier.testTag("handover.beforeHold")) }
-    val can = ui.offer?.checkout?.canContinue == true
     when {
         ui.waitsForBank -> DealCard(STILL_CHECKING, null, Modifier.testTag("handover.waits"), tone = DealTone.Info, live = true)
-        !can && ui.offer?.checkout != null ->
+        !ui.canHold ->
             DealCard(
                 "We can’t open the card form right now. Try again in a moment.",
                 null,
                 Modifier.testTag("handover.cant"),
                 live = true,
             )
+        // On the card at the top already (83A).
+        ui.isToPay -> Unit
         else ->
             CareButton(
                 pay.button,
@@ -278,33 +329,49 @@ private fun HoldStep(
             )
     }
     DealNote(pay.note, Modifier.fillMaxWidth(), align = TextAlign.Center)
+    beforeHold?.let { DealNote(it, Modifier.testTag("handover.beforeHold")) }
 }
 
+/** The quiet rows: the chat, any other way to pay with what is missing then, and calling it off. */
 @Composable
 private fun OtherWays(
     ui: HandoverUi,
     kept: KeptReservationDto,
     free: Boolean,
+    onMessage: (() -> Unit)?,
     onAsk: (String) -> Unit,
 ) = DealGroup {
     var open by rememberSaveable { mutableStateOf(false) }
     val other = kept.pay?.other
-    if (other != null) {
-        DealRowsCard(
-            rows =
-                listOf {
+    val asksBank = kept.state == "checking"
+    val rows =
+        listOfNotNull<@Composable () -> Unit>(
+            onMessage?.let {
+                {
                     DealRow(
-                        other.label,
+                        "Message the seller",
+                        "",
+                        Modifier.testTag("handover.chat"),
+                        onClick = it,
+                        does = "Open the chat",
+                    )
+                }
+            },
+            other?.let {
+                {
+                    DealRow(
+                        it.label,
                         "",
                         Modifier.testTag("handover.other"),
                         onClick = { open = !open },
                         does = if (open) "Close" else "Open",
                     )
-                },
+                }
+            },
         )
-        if (open) DealNote(other.line, Modifier.testTag("handover.other.line"))
-    }
-    if (open || other == null) {
+    if (rows.isNotEmpty()) DealRowsCard(rows = rows)
+    if (other != null && open) DealNote(other.line, Modifier.testTag("handover.other.line"))
+    if (!asksBank && (open || other == null)) {
         CareButton(
             "I have it",
             { onAsk(RECEIVED) },
@@ -314,7 +381,7 @@ private fun OtherWays(
             busy = ui.busy == RECEIVED,
         )
     }
-    kept.cancel?.let {
+    kept.cancel?.takeIf { !asksBank }?.let {
         CareButton(
             it.label,
             { onAsk(CANCEL) },

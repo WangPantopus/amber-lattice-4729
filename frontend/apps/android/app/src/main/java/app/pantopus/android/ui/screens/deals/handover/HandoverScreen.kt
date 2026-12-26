@@ -137,18 +137,24 @@ private fun Kept(
     routes: HandoverRoutes,
     onCode: () -> Unit,
 ) {
-    Top(ui, offer)
-    Said(ui, online)
+    val onMessage = ui.otherId?.let { person -> { routes.onMessage(person, offer.otherName(ui.isSeller), ui.title.orEmpty()) } }
+    if (ui.isToPay) {
+        Said(ui, online)
+        HoldFirst(ui, online, viewModel)
+    } else {
+        Top(ui, offer)
+        Said(ui, online)
+    }
     What(ui, offer)
     if (ui.isSeller) {
         SellerPart(ui, online, viewModel)
     } else {
-        BuyerPart(ui, online, viewModel, onListing = routes.onListing, onCode = onCode)
+        BuyerPart(ui, online, viewModel, BuyerRoutes(onListing = routes.onListing, onCode = onCode, onMessage = onMessage))
     }
-    ui.otherId?.let { person ->
+    if (onMessage != null && (ui.isSeller || !ui.isBeforeTheHold)) {
         CareTextAction(
             if (ui.isSeller) "Message ${ui.other}" else "Message the seller",
-            { routes.onMessage(person, offer.otherName(ui.isSeller), ui.title.orEmpty()) },
+            onMessage,
             Modifier.fillMaxWidth().testTag("handover.chat"),
         )
     }
