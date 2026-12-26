@@ -77,8 +77,8 @@ async function fromSavedSearch(userId, id) {
 }
 
 const kindText = (terms) => terms.query?.toLowerCase() || KINDS[terms.kind]?.label.toLowerCase() || (terms.category ? words.lower(terms.category.replace(/_/g, ' ')) : 'item');
-/** "One standing desk" */
-const buyerTitle = (terms) => `One ${kindText(terms)}`;
+/** "One standing desk", and "Furniture" for a search that names only a category, as a shared search is called (household.js). */
+const buyerTitle = (terms) => (!terms.query && !terms.kind && terms.category ? words.capital(kindText(terms)) : `One ${kindText(terms)}`);
 
 /** The buyer's goal: { terms, problems, summary, … }. */
 function forBuyer(home, given, now, { negotiation = false, saved = null, live = null } = {}) {
