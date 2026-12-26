@@ -56,6 +56,7 @@ class AiNoticeViewModel
 fun AiNoticeHost(viewModel: AiNoticeViewModel = hiltViewModel()) {
     val notice = viewModel.notice
     val asking by notice.asking.collectAsStateWithLifecycle()
+    val why by notice.why.collectAsStateWithLifecycle()
     DisposableEffect(notice) {
         notice.attach()
         onDispose { notice.detach() }
@@ -68,12 +69,15 @@ fun AiNoticeHost(viewModel: AiNoticeViewModel = hiltViewModel()) {
         containerColor = PantopusColors.appSurface,
         modifier = Modifier.testTag("aiNotice"),
     ) {
-        AiNoticeContent(onAnswer = notice::answer)
+        AiNoticeContent(why = why, onAnswer = notice::answer)
     }
 }
 
 @Composable
-internal fun AiNoticeContent(onAnswer: (Boolean) -> Unit) {
+internal fun AiNoticeContent(
+    why: String? = null,
+    onAnswer: (Boolean) -> Unit,
+) {
     val links = LocalUriHandler.current
     Column(
         modifier =
@@ -93,7 +97,7 @@ internal fun AiNoticeContent(onAnswer: (Boolean) -> Unit) {
                 modifier = Modifier.semantics { heading() },
             )
         }
-        listOf(AiNoticeCopy.RUNS_ON, AiNoticeCopy.SENDS, AiNoticeCopy.TRAINING).forEach {
+        listOfNotNull(why, AiNoticeCopy.RUNS_ON, AiNoticeCopy.SENDS, AiNoticeCopy.TRAINING).forEach {
             Text(it, style = PantopusTextStyle.body, color = PantopusColors.appText)
         }
         TextButton(

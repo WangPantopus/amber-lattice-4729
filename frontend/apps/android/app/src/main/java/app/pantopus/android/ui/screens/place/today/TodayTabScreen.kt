@@ -273,7 +273,14 @@ fun TodayTabScreen(
     }
     // The Today tab (the side menu marks it), for the guidance cards: card 3, its third line only with the switch.
     if (onOpenMenu != null) {
-        GuidanceSpot(GuidanceSpotFacts(GuidanceScreen.Today, ready = state != TodayTabUiState.Loading, showsAroundYou = aroundPage != null))
+        GuidanceSpot(
+            GuidanceSpotFacts(
+                GuidanceScreen.Today,
+                ready = state != TodayTabUiState.Loading,
+                showsAroundYou = aroundPage != null,
+                withoutPlace = state !is TodayTabUiState.Loaded,
+            ),
+        )
     }
     LaunchedEffect(scrollToTop, ideas?.today) {
         scrollToTop?.collect {

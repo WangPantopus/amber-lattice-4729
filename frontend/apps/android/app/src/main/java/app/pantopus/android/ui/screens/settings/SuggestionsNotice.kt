@@ -33,6 +33,9 @@ import app.pantopus.android.data.hub.NotificationPreferencesRepository
 import app.pantopus.android.ui.screens.homes.HomeCopyLifecycle
 import app.pantopus.android.ui.screens.homes.claim_review.HomeClaimSessionScope
 import app.pantopus.android.ui.screens.homes.claim_review.HomeClaimSessionScopeFactory
+import app.pantopus.android.ui.screens.shared.grouped_list.GroupedListGroup
+import app.pantopus.android.ui.screens.shared.grouped_list.GroupedListRow
+import app.pantopus.android.ui.screens.shared.grouped_list.RowControl
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -103,6 +106,85 @@ fun SuggestionsNotice(
     )
 }
 
+/**
+ * Settings → Notifications: Suggestions from Pantopus (AI assistant phase 2 contract §3.4), on a server that has them. The
+ * switch, and while it is on, "Reset 'Fewer like this'" with how many kinds are muted, or what they wait for (mirrors iOS).
+ */
+internal fun suggestionsGroup(
+    prefs: NotificationPreferences,
+    standing: AiNotice.Standing?,
+): GroupedListGroup? {
+    if (!prefs.supportsSuggestions) return null
+    val on = prefs.suggestionsEnabled == true
+    return GroupedListGroup(
+        id = NotificationSettingsViewModel.GroupId.SUGGESTIONS,
+        overline = "Suggestions",
+        rows =
+            listOfNotNull(
+                GroupedListRow(
+                    id = NotificationSettingsViewModel.RowId.SUGGESTIONS,
+                    label = SUGGESTIONS_TITLE,
+                    subtext = SUGGESTIONS_CAPTION,
+                    control = RowControl.Toggle(on),
+                ),
+                if (on) suggestionsWaitRow(standing) ?: suggestionsResetRow(prefs.activeSuggestionMutes()) else null,
+            ),
+    )
+}
+
+private fun suggestionsResetRow(muted: Int): GroupedListRow =
+    GroupedListRow(
+        id = NotificationSettingsViewModel.RowId.SUGGESTIONS_RESET,
+        label = "Reset “Fewer like this”",
+        subtext = if (muted == 0) "Nothing is muted right now" else "Bring back the suggestions you asked to see less of",
+        control =
+            RowControl.ChipStatus(
+                label = if (muted == 0) "None" else "$muted muted",
+                tone = if (muted == 0) RowControl.ChipTone.Neutral else RowControl.ChipTone.Info,
+                includesChevron = false,
+            ),
+    )
+
+/** In place of the reset row while the switch is on and nothing is written: why, and the way on. */
+private fun suggestionsWaitRow(standing: AiNotice.Standing?): GroupedListRow? {
+    val (label, subtext) =
+        when (standing) {
+            AiNotice.Standing.WaitsForOk ->
+                "Waiting for your OK" to
+                    "Pantopus AI writes suggestions. Until you say yes, your morning briefing comes without them."
+            AiNotice.Standing.Off ->
+                "Turn on Pantopus AI" to
+                    "It writes suggestions, and it’s off. Until it’s on, your morning briefing comes without them."
+            AiNotice.Standing.Ready, null -> return null
+        }
+    return GroupedListRow(
+        id = NotificationSettingsViewModel.RowId.SUGGESTIONS_WAIT,
+        label = label,
+        subtext = subtext,
+        control = RowControl.Chevron,
+    )
+}
+
+/**
+ * The Pantopus AI notice ([AiNotice]), once by itself, for somebody whose Suggestions were on before the app asked who may
+ * run them: their morning brief is the plain one until they answer, and nothing else tells them why. On Today, while
+ * nothing else is up ([quiet]). "Not now" is an answer too, and Settings → Notifications keeps the way back.
+ */
+@Composable
+internal fun SuggestionsWaitForOk(
+    quiet: Boolean,
+    settle: suspend () -> Unit,
+    viewModel: SuggestionsNoticeViewModel = hiltViewModel(),
+) {
+    val owed by viewModel.owesAiNotice.collectAsStateWithLifecycle()
+    // The notice itself ends the quiet: it is asked for in the view model's own scope.
+    LaunchedEffect(quiet, owed) {
+        if (!quiet || !owed || BriefingNoticeLaunch.shown) return@LaunchedEffect
+        settle()
+        viewModel.askAboutAi()
+    }
+}
+
 @HiltViewModel
 class SuggestionsNoticeViewModel
     @Inject
@@ -124,6 +206,17 @@ class SuggestionsNoticeViewModel
         val saving = _saving.asStateFlow()
         private val _error = MutableStateFlow<String?>(null)
         val error = _error.asStateFlow()
+        private val _owesAiNotice = MutableStateFlow(false)
+
+        /** Suggestions are on, and this person hasn't been asked about Pantopus AI. */
+        val owesAiNotice = _owesAiNotice.asStateFlow()
+
+        fun askAboutAi() {
+            if (!_owesAiNotice.value) return
+            _owesAiNotice.value = false
+            // Asked meanwhile, by a use of Pantopus AI: then not again.
+            viewModelScope.launch { if (aiNotice?.mayComeByItself() == true) aiNotice.allows(AiNoticeCopy.SUGGESTIONS_WAIT) }
+        }
 
         fun enter() {
             active = true
@@ -139,7 +232,9 @@ class SuggestionsNoticeViewModel
                 if (!scope.confirmCurrent()) return@launch
                 val response = repository.preferences()
                 if (!active || !scope.confirmCurrent()) return@launch
-                if (response is NetworkResult.Success) _preferences.value = response.data.takeIf(::asks)
+                if (response !is NetworkResult.Success) return@launch
+                _preferences.value = response.data.takeIf(::asks)
+                _owesAiNotice.value = response.data.suggestionsEnabled == true && aiNotice?.mayComeByItself() == true
             }
         }
 
@@ -147,6 +242,7 @@ class SuggestionsNoticeViewModel
             active = false
             entryScope?.cancel()
             _preferences.value = null
+            _owesAiNotice.value = false
             _saving.value = false
         }
 

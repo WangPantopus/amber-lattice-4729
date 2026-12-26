@@ -672,6 +672,7 @@ import app.pantopus.android.ui.screens.settings.PrivacySettingsScreen
 import app.pantopus.android.ui.screens.settings.SettingsIndexScreen
 import app.pantopus.android.ui.screens.settings.SettingsRoute
 import app.pantopus.android.ui.screens.settings.SuggestionsNotice
+import app.pantopus.android.ui.screens.settings.SuggestionsWaitForOk
 import app.pantopus.android.ui.screens.settings.about.AboutScreen
 import app.pantopus.android.ui.screens.settings.blocks.BlockedUsersScreen
 import app.pantopus.android.ui.screens.settings.data_export.DataExportScreen
@@ -3688,9 +3689,25 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     )
     val briefingNoticeShowing by briefingNotice.preferences.collectAsStateWithLifecycle()
     SuggestionsNotice(waiting = briefingNoticeShowing != null || !noticesMayShow)
+    val briefingNoticeChecked by briefingNotice.checked.collectAsStateWithLifecycle()
+    val questionOpen by OpenQuestions.open.collectAsStateWithLifecycle()
+    SuggestionsWaitForOk(
+        quiet =
+            guidance?.todayIsQuiet == true &&
+                pastFirstMinutes &&
+                topRoute == PantopusRoute.Today.path &&
+                joinedForCard == 0 &&
+                questionOpen == 0 &&
+                briefingNoticeChecked &&
+                briefingNoticeShowing == null &&
+                !namePromptDeciding &&
+                namePromptForm == null &&
+                !firstPlanDeciding &&
+                firstPlanId == null,
+        settle = { guidance?.settle() },
+    )
     // Guidance cards (founder 2026-11-16) wait while the side menu is open, and on Place and Today until the briefings
     // notice has decided and closed, and while the name question is deciding or open.
-    val briefingNoticeChecked by briefingNotice.checked.collectAsStateWithLifecycle()
     val guidanceNoticesBusy =
         joinedForCard > 0 ||
             (topRoute in NOTICE_ROUTES && firstVisitHolds) ||

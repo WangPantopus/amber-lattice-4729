@@ -123,6 +123,8 @@ struct GuidanceVariants: Equatable {
     var joinedByInvite = false
     /// Card 3: the At home | Around you switch is on the screen.
     var aroundYouSwitch = true
+    /// Today has no place to speak of yet: its page asks where the person is, or couldn't load.
+    var withoutPlace = false
     /// Card 4: writing letters is switched on (the pencil shows).
     var writesLetters = LaunchFeatures.mailExtras
     /// Card 2: Place's root is an address the person saved.

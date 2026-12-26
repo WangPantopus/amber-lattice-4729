@@ -34,6 +34,9 @@ object AiNoticeCopy {
     const val TRAINING = "Anthropic doesn\u2019t use it to train its models."
     const val REFUSED = "Nothing was sent to Pantopus AI."
 
+    /** First, where the notice comes by itself: Suggestions were on before the app asked. */
+    const val SUGGESTIONS_WAIT = "Suggestions from Pantopus are on, and Pantopus AI writes them. They wait for your OK."
+
     /** Under "Suggestions from Pantopus", which the AI writes without being asked each time. */
     const val SUGGESTIONS =
         "Pantopus AI writes them. It runs on Claude, an AI model made by Anthropic: we send Anthropic what it needs to write them, " +
@@ -68,6 +71,11 @@ class AiNotice
         /** The notice is on screen, waiting for its answer. */
         val asking: StateFlow<Boolean> = _asking.asStateFlow()
 
+        private val _why = MutableStateFlow<String?>(null)
+
+        /** Why the notice came, first on it, where the person didn't just use Pantopus AI. */
+        val why: StateFlow<String?> = _why.asStateFlow()
+
         @Volatile
         private var answer: CompletableDeferred<Boolean>? = null
 
@@ -93,7 +101,7 @@ class AiNotice
 
         /** Whether the person agreed; asks when they haven't been asked. One notice at a time: others wait for its answer. */
         @Suppress("ReturnCount") // one per way the answer is already known
-        suspend fun allows(): Boolean {
+        suspend fun allows(why: String? = null): Boolean {
             // Signed out, the server refuses by itself.
             val id = account() ?: return true
             if (prefs.getBoolean(id, false)) return true
@@ -104,6 +112,8 @@ class AiNotice
                     prefs.edit().putBoolean(id, true).apply()
                     return@withLock true
                 }
+                if (hosts > 0) prefs.edit().putBoolean(SHOWN + id, true).apply()
+                _why.value = why
                 val agreed = ask() && account() == id
                 if (agreed) agreed() else synchronized(saidNotNow) { saidNotNow += id }
                 agreed
@@ -116,8 +126,40 @@ class AiNotice
          */
         suspend fun isAgreed(): Boolean {
             val id = account() ?: return false
-            quietly { api.get().notice().agreed }?.let { prefs.edit().putBoolean(id, it).apply() }
+            standing()
             return prefs.getBoolean(id, false)
+        }
+
+        /** Whether Pantopus AI may write what this person switched on, such as Suggestions. */
+        enum class Standing {
+            Ready,
+
+            /** They haven't pressed "Continue". */
+            WaitsForOk,
+
+            /** Their own Pantopus AI switch is off. */
+            Off,
+        }
+
+        /** The server's word on it; null when it can't be asked. */
+        suspend fun standing(): Standing? {
+            val id = account() ?: return null
+            val kept = quietly { api.get().notice() } ?: return null
+            prefs.edit().putBoolean(id, kept.agreed).apply()
+            return when {
+                kept.on == false -> Standing.Off
+                kept.agreed -> Standing.Ready
+                else -> Standing.WaitsForOk
+            }
+        }
+
+        /**
+         * Whether the notice may come without a use of Pantopus AI: once, to somebody who never saw it on this phone and
+         * has no answer kept. Somebody who switched Pantopus AI off has decided, and isn't asked.
+         */
+        suspend fun mayComeByItself(): Boolean {
+            val id = account() ?: return false
+            return !prefs.getBoolean(SHOWN + id, false) && standing() == Standing.WaitsForOk
         }
 
         /**
@@ -177,6 +219,7 @@ class AiNotice
 
         private companion object {
             const val TOLD = "comesFirst."
+            const val SHOWN = "shown."
         }
     }
 

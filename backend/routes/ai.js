@@ -705,8 +705,11 @@ const noticeRoute = (run) => asyncHandler(async (req, res) => {
   }
 });
 
-/** GET /api/ai/notice — { agreed }: whether this person pressed Continue, on any phone. */
-router.get('/notice', verifyToken, noticeRoute(async (userId) => ({ agreed: await aiSetting.noticeAgreed(userId) })));
+/** GET /api/ai/notice — { agreed, on }: whether this person pressed Continue, on any phone, and their Pantopus AI switch. */
+router.get('/notice', verifyToken, noticeRoute(async (userId) => {
+  const [agreed, on] = await Promise.all([aiSetting.noticeAgreed(userId), aiSetting.aiOnOrThrow(userId)]);
+  return { agreed, on };
+}));
 
 /** POST /api/ai/notice/first — their app asks before the first use, so until they press Continue nothing starts by itself. */
 router.post('/notice/first', verifyToken, noticeRoute(async (userId) => {

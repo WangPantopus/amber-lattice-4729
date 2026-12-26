@@ -17,15 +17,17 @@ import Foundation
 /// `GET` and `POST /api/ai/notice`.
 struct AINoticeDTO: Decodable {
     let agreed: Bool
+    /// The person's own Pantopus AI switch; only the `GET` says it, and an older server doesn't.
+    let on: Bool?
 }
 
 @MainActor
 final class AINotice {
     static let shared = AINotice()
 
-    /// Shows the notice and answers whether "Continue" was pressed. The app's root installs it (`AINoticePrompter`);
-    /// without it (unit tests) nothing waits here.
-    var ask: (@MainActor () async -> Bool)?
+    /// Shows the notice, with why it came where the person didn't just use Pantopus AI, and answers whether "Continue" was
+    /// pressed. The app's root installs it (`AINoticePrompter`); without it (unit tests) nothing waits here.
+    var ask: (@MainActor (_ why: String?) async -> Bool)?
 
     private var asking: Task<Bool, Never>?
     /// "Not now" during this run, by account: a search isn't interrupted a second time.
@@ -33,6 +35,7 @@ final class AINotice {
 
     private nonisolated static let agreedKey = "pantopus.aiNotice.agreed."
     private nonisolated static let toldKey = "pantopus.aiNotice.comesFirst."
+    private nonisolated static let shownKey = "pantopus.aiNotice.shown."
     private nonisolated static let withoutAI = ["X-Pantopus-AI": "off"]
 
     /// Requests that carry what the person wrote, photographed or keeps in Pantopus to the AI.
@@ -76,7 +79,7 @@ final class AINotice {
     }
 
     /// Whether the person agreed; asks when they haven't been asked. One notice at a time: others wait for its answer.
-    func allows() async -> Bool {
+    func allows(why: String? = nil) async -> Bool {
         guard let ask, let id = account else { return true }
         if UserDefaults.standard.bool(forKey: Self.agreedKey + id) { return true }
         if let asking { return await asking.value }
@@ -86,7 +89,8 @@ final class AINotice {
                 UserDefaults.standard.set(true, forKey: Self.agreedKey + id)
                 return true
             }
-            guard await ask(), account == id else {
+            UserDefaults.standard.set(true, forKey: Self.shownKey + id)
+            guard await ask(why), account == id else {
                 saidNotNow.insert(id)
                 return false
             }
@@ -102,10 +106,33 @@ final class AINotice {
     /// this phone knows, and nothing known counts as not asked yet.
     func isAgreed() async -> Bool {
         guard let id = account else { return false }
-        if let kept = try? await APIClient.shared.request(AIEndpoints.notice, as: AINoticeDTO.self) {
-            UserDefaults.standard.set(kept.agreed, forKey: Self.agreedKey + id)
-        }
+        _ = await standing()
         return UserDefaults.standard.bool(forKey: Self.agreedKey + id)
+    }
+
+    /// Whether Pantopus AI may write what this person switched on, such as Suggestions.
+    enum Standing {
+        case ready
+        /// They haven't pressed "Continue".
+        case waitsForOK
+        /// Their own Pantopus AI switch is off.
+        case off
+    }
+
+    /// The server's word on it; nil when it can't be asked.
+    func standing() async -> Standing? {
+        guard let id = account,
+              let kept = try? await APIClient.shared.request(AIEndpoints.notice, as: AINoticeDTO.self) else { return nil }
+        UserDefaults.standard.set(kept.agreed, forKey: Self.agreedKey + id)
+        if kept.on == false { return .off }
+        return kept.agreed ? .ready : .waitsForOK
+    }
+
+    /// Whether the notice may come without a use of Pantopus AI: once, to somebody who never saw it on this phone and has
+    /// no answer kept. Somebody who switched Pantopus AI off has decided, and isn't asked.
+    func mayComeByItself() async -> Bool {
+        guard let id = account, !UserDefaults.standard.bool(forKey: Self.shownKey + id) else { return false }
+        return await standing() == .waitsForOK
     }
 
     /// Signed in: tells the server once per account that this app asks first. Until "Continue", the server starts nothing
@@ -154,6 +181,8 @@ enum AINoticeCopy {
             + "For the short note above a letter you open, that is the letter\u{2019}s text."
     static let training = "Anthropic doesn\u{2019}t use it to train its models."
     static let refused = "Nothing was sent to Pantopus AI."
+    /// First, where the notice comes by itself: Suggestions were on before the app asked.
+    static let suggestionsWait = "Suggestions from Pantopus are on, and Pantopus AI writes them. They wait for your OK."
     /// Under "Suggestions from Pantopus", which the AI writes without being asked each time.
     static let suggestions =
         "Pantopus AI writes them. It runs on Claude, an AI model made by Anthropic: we send Anthropic what it needs to write them, "

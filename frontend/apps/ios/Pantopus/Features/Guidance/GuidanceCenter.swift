@@ -279,6 +279,14 @@ final class GuidanceCenter {
         screens.last { $0.entry.isInWindowInUse }?.entry
     }
 
+    /// Today itself is on screen, past its first question, and nothing is open, being typed or moving: something may come
+    /// up by itself without lying over what the person is doing (`BriefingNoticeView`, the Pantopus AI notice).
+    var todayIsQuiet: Bool {
+        guard presentation == nil, let entry = currentScreen, entry.screen == .today, entry.ready, !entry.variants.withoutPlace
+        else { return false }
+        return GuidanceBlockers.reason(center: self) == nil
+    }
+
     // MARK: - Anchors
 
     func anchorMoved(_ view: GuidanceAnchorView) {

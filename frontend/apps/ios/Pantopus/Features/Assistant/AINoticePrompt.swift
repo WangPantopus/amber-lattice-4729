@@ -17,12 +17,12 @@ final class AINoticePrompter {
     private var window: UIWindow?
     private var continuation: CheckedContinuation<Bool, Never>?
 
-    /// True for "Continue"; false for "Not now", or with no window to show it in.
-    func ask() async -> Bool {
+    /// True for "Continue"; false for "Not now", or with no window to show it in. `why` leads where it comes by itself.
+    func ask(why: String?) async -> Bool {
         guard continuation == nil, let scene = AppScenes.current else { return false }
         return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             self.continuation = continuation
-            let host = UIHostingController(rootView: AINoticeCard { [weak self] agreed in self?.finish(agreed) })
+            let host = UIHostingController(rootView: AINoticeCard(why: why) { [weak self] agreed in self?.finish(agreed) })
             host.view.backgroundColor = .clear
             host.view.accessibilityViewIsModal = true
             let notice = UIWindow(windowScene: scene)
@@ -47,6 +47,7 @@ final class AINoticePrompter {
 
 /// The notice itself, a card over whatever is on screen.
 struct AINoticeCard: View {
+    var why: String?
     let onAnswer: @MainActor (Bool) -> Void
 
     @Environment(\.openURL) private var openURL
@@ -82,7 +83,7 @@ struct AINoticeCard: View {
                     .accessibilityAddTraits(.isHeader)
             }
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                ForEach([AINoticeCopy.runsOn, AINoticeCopy.sends, AINoticeCopy.training], id: \.self) { line in
+                ForEach([why, AINoticeCopy.runsOn, AINoticeCopy.sends, AINoticeCopy.training].compactMap(\.self), id: \.self) { line in
                     Text(line)
                         .pantopusTextStyle(.body)
                         .foregroundStyle(Theme.Color.appText)
@@ -115,4 +116,8 @@ struct AINoticeCard: View {
 
 #Preview("Before the first use") {
     AINoticeCard { _ in }
+}
+
+#Preview("Suggestions wait") {
+    AINoticeCard(why: AINoticeCopy.suggestionsWait) { _ in }
 }

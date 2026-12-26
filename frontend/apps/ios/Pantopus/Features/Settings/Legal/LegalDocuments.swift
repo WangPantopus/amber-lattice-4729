@@ -367,7 +367,8 @@ extension LegalDocs {
         .paragraph("Some things start by themselves. Turning Pantopus AI off in Settings stops them:"),
         .bullets([
             "The note above your mail: the first time you open a letter, bill or notice, its text is sent so " +
-                "that AI can write the short note above it. Christmas cards are not sent.",
+                "that AI can write the short note above it. Mail to your whole household counts from the first time any of " +
+                "you opens it. Christmas cards are not sent.",
             "Your morning brief, if you turned Suggestions on: what's on your day, such as your plans and what's " +
                 "due at home, is sent so that AI can write it.",
             "Lost and found: the words of lost, found and missing-pet posts near each other are compared, so " +

@@ -53,10 +53,14 @@ struct BriefingNoticeView: View {
     @State private var acknowledged = false
     @State private var error: String?
     @State private var suggestionsError: String?
+    /// Suggestions were on before the app asked who may run them, and this person hasn't been asked: the Pantopus AI
+    /// notice comes once by itself.
+    @State private var owesAINotice = false
 
     var body: some View {
         Color.clear.frame(width: 0, height: 0)
             .task { await load() }
+            .task(id: owesAINotice) { if owesAINotice { await askAboutAI() } }
             // No guidance card while this sheet is deciding or up (GUIDE spec §2).
             .onChange(of: notice == nil) { _, _ in noteGuidanceWait() }
             .onChange(of: mayShow, initial: true) { _, _ in noteFirstMinutes() }
@@ -191,6 +195,9 @@ struct BriefingNoticeView: View {
             try scope.requireCurrent()
             // Until "Continue" has asked this phone, for an account that saw the notice elsewhere.
             let askHere = needsPermission && !UserDefaults.standard.bool(forKey: Self.askedHereKey)
+            if prefs.suggestionsEnabled == true, prefs.dailyBriefingPromptedAt != nil, !askHere, !Self.briefingShownThisLaunch {
+                owesAINotice = await AINotice.shared.mayComeByItself()
+            }
             guard await mayOpenByItself() else { return }
             try scope.requireCurrent()
             if prefs.dailyBriefingPromptedAt == nil || askHere {
@@ -200,6 +207,25 @@ struct BriefingNoticeView: View {
                 notice = Notice(kind: .suggestions, preferences: prefs)
             }
         } catch { /* Try again on the next app entry; never block sign-in. */ }
+    }
+
+    /// Their morning brief is the plain one until they answer, and nothing else tells them why. On Today, in a moment
+    /// with nothing else going on; "Not now" is an answer too, and Settings → Notifications keeps the way back.
+    @MainActor
+    private func askAboutAI() async {
+        while !Task.isCancelled {
+            if pastFirstMinutes, GuidanceCenter.shared.todayIsQuiet {
+                // Asked meanwhile, by a use of Pantopus AI.
+                guard await AINotice.shared.mayComeByItself() else { return }
+                if GuidanceCenter.shared.todayIsQuiet {
+                    GuidanceCenter.shared.briefingNoticeBusy = true
+                    defer { noteGuidanceWait() }
+                    _ = await AINotice.shared.allows(why: AINoticeCopy.suggestionsWait)
+                    return
+                }
+            }
+            try? await Task.sleep(for: .seconds(1))
+        }
     }
 
     /// With the simpler Today nothing lies over its first question: both notices wait for the second visit, and then for
