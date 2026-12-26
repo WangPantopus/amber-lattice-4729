@@ -4192,7 +4192,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 // Business Mode (NAV-6): a business the person works in opens in its mode, on the tab and sub-tab the
                 // link's section names; anything else opens as it always has.
                 // Tapped on Today: only that page, over Today, so the first Back returns there.
-                val section = if (overPage) businessSectionRoute(pending.businessId, pending.section) else null
+                val section = if (overPage) businessSectionRoute(pending.businessId, pending.section, pending.opens) else null
                 if (section != null) {
                     navController.navigate(section)
                     DeepLinkRouter.consume()
@@ -4202,7 +4202,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 val landing = inMode?.let { bizLanding(pending.section) }
                 if (inMode != null && landing != null && bizLinks.open != null) {
                     bizLinks.open?.invoke(inMode, landing.tab, landing.sub, null)
-                    landing.over?.let { over -> overRouteFor(pending.businessId, over, inMode.title)?.let { navController.navigate(it) } }
+                    landing.over?.let { over ->
+                        overRouteFor(pending.businessId, over, inMode.title, pending.opens)?.let { navController.navigate(it) }
+                    }
+                    if (pending.section == "catalog" && pending.opens != null) {
+                        navController.navigate(ChildRoutes.businessCatalog(pending.businessId, pending.opens))
+                    }
                     DeepLinkRouter.consume()
                     return@LaunchedEffect
                 }
@@ -4215,7 +4220,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     "legal" -> navController.navigate(ChildRoutes.businessLegal(pending.businessId))
                     "file" -> navController.navigate(ChildRoutes.businessFile(pending.businessId))
                     "loyalty" -> navController.navigate(ChildRoutes.businessLoyalty(pending.businessId))
-                    else -> businessSectionRoute(pending.businessId, pending.section)?.let { navController.navigate(it) }
+                    else -> businessSectionRoute(pending.businessId, pending.section, pending.opens)?.let { navController.navigate(it) }
                 }
                 DeepLinkRouter.consume()
             }
@@ -11528,16 +11533,17 @@ private fun launchCutFeatureLabel(destination: DeepLinkRouter.Destination): Stri
 private fun businessSectionRoute(
     businessId: String,
     section: String?,
+    opens: String? = null,
 ): String? =
     when (section) {
         "insights" -> ChildRoutes.businessOwnerSection(businessId, OwnerSection.Insights)
         "reviews" -> ChildRoutes.businessOwnerSection(businessId, OwnerSection.Reviews)
         "customers" -> ChildRoutes.businessCustomers(businessId)
-        "mail-offers", "mail", "mail_offers" -> MailOffersRoutes.businessMailOffers(businessId, "")
+        "mail-offers", "mail", "mail_offers" -> MailOffersRoutes.businessMailOffers(businessId, "", opens)
         "money" -> ChildRoutes.businessMoney(businessId)
         "statement" -> ChildRoutes.businessStatement(businessId)
         "quotes" -> ChildRoutes.businessQuotes(businessId)
-        "catalog" -> ChildRoutes.businessCatalog(businessId)
+        "catalog" -> ChildRoutes.businessCatalog(businessId, opens)
         "orders" -> ChildRoutes.businessOrders(businessId)
         "team" -> ChildRoutes.businessTeam(businessId)
         "locations" -> ChildRoutes.businessLocations(businessId)
@@ -12015,10 +12021,11 @@ private fun overRouteFor(
     businessId: String,
     over: String,
     name: String,
+    opens: String? = null,
 ): String? =
     when (over) {
         "statement" -> ChildRoutes.businessStatement(businessId)
-        "mail" -> MailOffersRoutes.businessMailOffers(businessId, name)
+        "mail" -> MailOffersRoutes.businessMailOffers(businessId, name, opens)
         "legal" -> ChildRoutes.businessLegal(businessId)
         "file" -> ChildRoutes.businessFile(businessId)
         "team" -> ChildRoutes.businessTeam(businessId)

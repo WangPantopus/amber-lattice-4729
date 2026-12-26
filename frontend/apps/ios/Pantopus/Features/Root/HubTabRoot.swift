@@ -1848,7 +1848,11 @@ public struct HubTabRoot: View {
     }
 
     /// The screens a business notice's section opens, the last one on top.
-    static func businessSectionRoutes(_ section: DeepLinkRouter.BusinessOwnerSection, businessId: String) -> [HubRoute] {
+    static func businessSectionRoutes(
+        _ section: DeepLinkRouter.BusinessOwnerSection,
+        businessId: String,
+        opens: String? = nil
+    ) -> [HubRoute] {
         let owner = HubRoute.businessOwner(businessId: businessId)
         return switch section {
         case .payments: [owner, .businessPaymentsOwner(businessId: businessId)]
@@ -1857,12 +1861,13 @@ public struct HubTabRoot: View {
         case .money: [owner, .businessMoney(businessId: businessId)]
         case .quotes: [owner, .businessQuotes(businessId: businessId)]
         case .file: [owner, .businessFile(businessId: businessId)]
+        case .mail where opens != nil: [owner, .businessMailOffers(businessId: businessId, starts: opens)]
         case .mail: [.businessOwnerAt(businessId: businessId, opening: .mailOffers)]
         case .reviews: [.businessOwnerAt(businessId: businessId, opening: .reviews)]
         // The web dashboard's other tabs (2026-12-20): their screen over the owner view.
         case .bookings: [owner, .scheduling(.bookingsInbox(owner: .business(id: businessId)))]
         case .inbox: [owner, .businessInbox(businessId: businessId)]
-        case .catalog: [owner, .businessCatalog(businessId: businessId)]
+        case .catalog: [owner, .businessCatalog(businessId: businessId, itemId: opens)]
         case .customers: [owner, .businessCustomers(businessId: businessId, filter: "all")]
         case .loyalty: [owner, .businessPunchCard(businessId: businessId)]
         case .insights: [.businessOwnerAt(businessId: businessId, opening: .insights)]
@@ -2193,11 +2198,11 @@ public struct HubTabRoot: View {
         case let .businessOwner(businessId):
             path.append(.businessOwner(businessId: businessId))
             _ = router.consume()
-        case let .businessOwnerSection(businessId, section):
+        case let .businessOwnerSection(businessId, section, opens):
             // A payment, invoice or verification notice: the owner view underneath, so Back lands on the
             // business, then the section the notice is about (the web opens that dashboard tab). Mail & Offers and
             // the reviews are part of the owner view, which opens on them.
-            for route in Self.businessSectionRoutes(section, businessId: businessId) {
+            for route in Self.businessSectionRoutes(section, businessId: businessId, opens: opens) {
                 path.append(route)
             }
             _ = router.consume()

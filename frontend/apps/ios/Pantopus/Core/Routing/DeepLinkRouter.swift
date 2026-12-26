@@ -241,8 +241,9 @@ final class DeepLinkRouter {
         case businessConversation(businessId: String, roomId: String)
         /// `/app/businesses/:id/dashboard?tab=payments|invoices|legal|mail|reviews` — a business's payment, invoice,
         /// verification, mail campaign or review notice. Opens the owner view, then that section, as the web opens
-        /// that tab.
-        case businessOwnerSection(businessId: String, section: BusinessOwnerSection)
+        /// that tab. `opens`, from the owner's letter: a new mailer of that kind over Mail & Offers (`view=new`), or one
+        /// catalog item's editor (`item=`).
+        case businessOwnerSection(businessId: String, section: BusinessOwnerSection, opens: String? = nil)
         /// `pantopus://identity/preview` — A18.5 "View as" identity preview.
         case viewAs
         /// `/order/:id` (`pantopus://order/:id`, an order notice to its buyer) — a storefront order's pass (Wave D).
@@ -1247,9 +1248,19 @@ final class DeepLinkRouter {
         if trailing.isEmpty || trailing == ["dashboard"],
            let tab = query?.first(where: { $0.name == "tab" })?.value,
            let section = BusinessOwnerSection(rawValue: tab.lowercased()) {
-            return .businessOwnerSection(businessId: id, section: section)
+            return .businessOwnerSection(businessId: id, section: section, opens: businessOpens(section, query: query ?? []))
         }
         return .businessOwner(businessId: id)
+    }
+
+    /// What a business link opens over its section, or nil for the section alone.
+    private func businessOpens(_ section: BusinessOwnerSection, query: [URLQueryItem]) -> String? {
+        let value = { (name: String) in query.first { $0.name == name }?.value?.lowercased() }
+        switch section {
+        case .mail: return value("view") == "new" ? (value("format") == "customer_note" ? "customer_note" : "coupon") : nil
+        case .catalog: return value("item").flatMap { UUID(uuidString: $0) == nil ? nil : $0 }
+        default: return nil
+        }
     }
 
     /// The hub's segment for the old list's `view=` (web's W1a): upcoming → Active, receipts → Receipts, all and quotes →
