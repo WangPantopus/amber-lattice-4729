@@ -109,10 +109,12 @@ async function winning(listing) {
   const [won] = (data || []).filter((offer) => listing.status !== 'sold' || Date.parse(offer.completed_at) === Date.parse(listing.sold_at));
   return Promise.all([won].filter(Boolean).map(async (offer) => { const payment = await paymentOf(listing, offer); return { offer, said: offers.termsOf(offer), payment, badge: await badges.ofOffer(listing, offer, { reader: 'seller', payment: payment?.state }) }; }));
 }
+// Read late: that service reads this one too.
+const sales = () => require('../../marketplace/listingOfferService');
 async function paymentOf(listing, offer) {
-  if (offer.status === 'completed') return offer.payment_evidence === 'confirmed' ? offers.paymentView({ state: { refunded: 'refunded', part_refunded: 'partially_refunded', disputed: 'disputed' }[offer.reversal] || 'paid' }) : null;
+  if (offer.status === 'completed') return offer.payment_evidence === 'confirmed' ? offers.paymentView({ state: { refunded: offer.reversal === 'refunded' && await sales().isGoingBack(offer).catch(() => false) ? 'refund_pending' : 'refunded', part_refunded: 'partially_refunded', disputed: 'disputed' }[offer.reversal] || 'paid' }) : null;
   if (offers.isFree(listing) || !offers.termsOf(offer).total_cents) return null;
-  return offers.paymentView(await require('../../marketplace/listingOfferService').buyerCheckoutSummary({ offer, listing, buyerId: offer.buyer_id }));
+  return offers.paymentView(await sales().buyerCheckoutSummary({ offer, listing, buyerId: offer.buyer_id }));
 }
 
 async function buyersOf(list) {
@@ -169,7 +171,7 @@ async function page(listing, { deal = null, on = true, at = new Date(), prices: 
       // Who said yes to it: the seller, or the one automatic yes they had allowed.
       accepted_by: ['accepted', 'completed'].includes(one.offer.status) ? (byRule.has(one.offer.id) ? 'pantopus' : 'you') : null,
       // Until when the item is held for them, once it was accepted.
-      accepted_until: one.offer.status === 'accepted' ? one.offer.accepted_until : null, held_line: one.offer.status === 'accepted' && one.offer.accepted_until ? `It’s held for them until ${words.near(words.at(one.offer.accepted_until, zone), now)}.` : null,
+      accepted_until: one.offer.status === 'accepted' ? one.offer.accepted_until : null, held_line: one.offer.status === 'accepted' && one.offer.accepted_until && !(one.payment?.state === 'authorized' && Date.parse(one.offer.accepted_until) <= at.getTime()) ? `It’s held for them until ${words.near(words.at(one.offer.accepted_until, zone), now)}.` : null,
       ...offers.view(listing, one.offer, { reader: 'seller', at, money: money[i], why: found?.best?.offer.id === one.offer.id ? why : null, payment: one.payment || null }),
       talk: talking.get(one.offer.buyer_id) || null, propose: proposals.get(one.offer.id) || null,
       note_line: !terms || one.offer.status !== 'pending' ? null : !one.reaches ? `Under your ${words.dollars(terms.min_net_cents)} minimum${one.offer.terms?.delivery_cents ? ' for the item, the delivery aside' : ' after fees'}.` : !one.inTime ? 'Later than you want it gone.' : null,

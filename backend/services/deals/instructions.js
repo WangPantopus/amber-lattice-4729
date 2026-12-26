@@ -546,7 +546,7 @@ async function pageOf(user, id, at, { all }) {
     // Under the list, whether or not something fits yet.
     matches_note: found && !found.noHome && !found.adult ? `I’ll keep looking until ${until.toFormat('ccc, LLL d')}.${negotiating || config.auto ? '' : ' You choose which bids to send.'}` : null,
     none: found && !count ? {
-      title: found.noHome ? 'Add your home to search near it.' : found.adult ? found.adult.error : 'Nothing fits yet.', code: found.adult?.code || null, line: `I’ll keep looking until ${until.toFormat('ccc, LLL d')}.`, actions: ['Change search', 'Stop'],
+      title: found.noHome ? 'Add your home to search near it.' : found.adult ? found.adult.error : yeses.length ? 'Nothing else fits yet.' : 'Nothing fits yet.', code: found.adult?.code || null, line: `I’ll keep looking until ${until.toFormat('ccc, LLL d')}.`, actions: ['Change search', 'Stop'],
     } : null,
     // 10B, for a weekend plan: what is paid, booked and only suggested, each by itself.
     ...(config.plan ? { schedule: found?.schedule ? require('./learn/weekend').view(found.schedule, config, now) : null } : {}),
