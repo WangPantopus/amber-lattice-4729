@@ -744,7 +744,7 @@ public struct YouTabRoot: View {
              .documentDetail, .packageDetail, .helpCenter, .publicProfile, .pulsePost,
              .legalContent, .privacySettings, .knownBusinesses, .dataExport, .legal, .settings, .paymentsSettings,
              .mailItemDetail, .gigDetail, .listingDetail, .businessProfile, .businessItem, .editBusinessPage,
-             .gigsFeed, .marketplace, .searchItems, .findItem, .audienceProfile, .supportTrainDetail, .manageTrain,
+             .gigsFeed, .marketplace, .searchItems, .findItem, .selling, .audienceProfile, .supportTrainDetail, .manageTrain,
              .chatConversation, .explore, .ceremonialMailOpen, .mailboxMap, .vacationHold,
              .stamps, .mailTask, .mailTaskList, .mailTranslation, .packageGig, .earn,
              .businessOwner, .viewAs, .membershipDetail, .identityCenter, .blockedUsers,
