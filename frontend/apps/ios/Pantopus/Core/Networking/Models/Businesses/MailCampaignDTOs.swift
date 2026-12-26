@@ -93,6 +93,12 @@ public struct MailReachEstimateDTO: Decodable, Sendable, Hashable {
     public struct Digital: Decodable, Sendable, Hashable {
         public let pricePerReadCents: Int
         public let maxBudgetText: String
+        /// What it costs if every home reads it; nil from a server from before the area's own budgets.
+        public let maxBudgetCents: Int?
+        /// The least a campaign to this area can be funded with.
+        public let minBudgetCents: Int?
+        /// The budgets to offer for this area, smallest first.
+        public let budgetChoicesCents: [Int]?
         public let budgetCents: Int
         public let budgetReads: Int
         public let savingsPct: Int
@@ -100,6 +106,9 @@ public struct MailReachEstimateDTO: Decodable, Sendable, Hashable {
         private enum CodingKeys: String, CodingKey {
             case pricePerReadCents = "price_per_read_cents"
             case maxBudgetText = "max_budget_text"
+            case maxBudgetCents = "max_budget_cents"
+            case minBudgetCents = "min_budget_cents"
+            case budgetChoicesCents = "budget_choices_cents"
             case budgetCents = "budget_cents"
             case budgetReads = "budget_reads"
             case savingsPct = "savings_pct"
@@ -109,6 +118,9 @@ public struct MailReachEstimateDTO: Decodable, Sendable, Hashable {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             pricePerReadCents = try (c.decodeIfPresent(Int.self, forKey: .pricePerReadCents)) ?? 20
             maxBudgetText = try (c.decodeIfPresent(String.self, forKey: .maxBudgetText)) ?? ""
+            maxBudgetCents = try c.decodeIfPresent(Int.self, forKey: .maxBudgetCents)
+            minBudgetCents = try c.decodeIfPresent(Int.self, forKey: .minBudgetCents)
+            budgetChoicesCents = try c.decodeIfPresent([Int].self, forKey: .budgetChoicesCents)
             budgetCents = try (c.decodeIfPresent(Int.self, forKey: .budgetCents)) ?? 0
             budgetReads = try (c.decodeIfPresent(Int.self, forKey: .budgetReads)) ?? 0
             savingsPct = try Int((c.decodeIfPresent(Double.self, forKey: .savingsPct)) ?? 0)
