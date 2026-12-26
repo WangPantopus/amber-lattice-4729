@@ -24,12 +24,12 @@ data class KeptOfferDto(
     val status: String? = null,
     val amount: Double? = null,
     @Json(name = "updated_at") val updatedAt: String? = null,
-    val badge: KeptBadgeDto? = null,
+    val badge: DealBadgeDto? = null,
     val view: KeptViewDto? = null,
     /** The buyer's own: where their payment stands. */
     val checkout: KeptCheckoutDto? = null,
     /** With `deal_reserve`; absent without it. */
-    val reservation: ReservationDto? = null,
+    val reservation: KeptReservationDto? = null,
     val buyer: KeptPersonDto? = null,
     val seller: KeptPersonDto? = null,
 ) {
@@ -41,16 +41,6 @@ data class KeptOfferDto(
         private const val CENTS = 100
     }
 }
-
-/** Where it stands in one word: "Card held · $230". */
-@JsonClass(generateAdapter = true)
-data class KeptBadgeDto(
-    val key: String = "",
-    val label: String = "",
-    /** gray, blue, amber or green. */
-    val tone: String = "gray",
-    val line: String? = null,
-)
 
 @JsonClass(generateAdapter = true)
 data class KeptPersonDto(
@@ -113,15 +103,9 @@ data class KeyedLabelDto(
     val label: String,
 )
 
-@JsonClass(generateAdapter = true)
-data class TitledLineDto(
-    val title: String = "",
-    val line: String = "",
-)
-
 /** Kept for a buyer: until when, and what happens then. After it ended only [now] is left. */
 @JsonClass(generateAdapter = true)
-data class ReservationDto(
+data class KeptReservationDto(
     /** reserved, held or checking. */
     val state: String? = null,
     val until: String? = null,
@@ -298,17 +282,6 @@ data class LetGoBody(
 data class ProblemBody(
     val what: String,
     @Json(name = "has_it") val hasIt: Boolean,
-)
-
-/**
- * The sale is done. The buyer's yes to being charged carries the total and the terms their page showed; without a held card
- * nothing is charged. A seller who was paid another way says so.
- */
-@JsonClass(generateAdapter = true)
-data class CompleteBody(
-    @Json(name = "total_cents") val totalCents: Int? = null,
-    @Json(name = "terms_key") val termsKey: String? = null,
-    @Json(name = "paid_another_way") val paidAnotherWay: Boolean? = null,
 )
 
 /** What the page showed: the total and the terms this code is for. */

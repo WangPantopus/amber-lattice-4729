@@ -144,9 +144,9 @@ internal fun MyTalkNotice(
     item: TalkItemDto,
     deals: GigDealRoutes,
 ) = TalkLink(
-    live = item.isLive,
-    strong = item.line.takeIf { item.isLive },
     line = item.statusLine.orEmpty(),
+    badge = item.badge,
+    strong = item.line.takeIf { item.isLive },
     onOpen = { deals.onTalk(item.id) },
     modifier = Modifier.padding(horizontal = Spacing.s5).padding(bottom = Spacing.s3).testTag("gigDetail.talk"),
 )

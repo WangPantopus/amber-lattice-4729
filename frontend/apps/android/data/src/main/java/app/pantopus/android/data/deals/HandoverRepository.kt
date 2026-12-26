@@ -1,6 +1,5 @@
 package app.pantopus.android.data.deals
 
-import app.pantopus.android.data.api.models.deals.CompleteBody
 import app.pantopus.android.data.api.models.deals.HandoverCodeDto
 import app.pantopus.android.data.api.models.deals.KeptConfirmDto
 import app.pantopus.android.data.api.models.deals.KeptOfferDto
@@ -8,6 +7,7 @@ import app.pantopus.android.data.api.models.deals.LetGoBody
 import app.pantopus.android.data.api.models.deals.ProblemBody
 import app.pantopus.android.data.api.models.deals.SeenTotalBody
 import app.pantopus.android.data.api.models.deals.TypedCodeBody
+import app.pantopus.android.data.api.models.listing_offers.CompleteListingOfferBody
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
@@ -81,9 +81,9 @@ class HandoverRepository
                         is HandoverStep.LetGo -> api.letGo(listingId, offerId, LetGoBody(step.reason))
                         is HandoverStep.Problem -> api.problem(listingId, offerId, ProblemBody(step.what, step.hasIt))
                         is HandoverStep.Confirm ->
-                            api.complete(listingId, offerId, CompleteBody(step.seen.totalCents, step.seen.termsKey))
-                        HandoverStep.Received -> api.complete(listingId, offerId, CompleteBody())
-                        HandoverStep.PaidAnotherWay -> api.complete(listingId, offerId, CompleteBody(paidAnotherWay = true))
+                            api.complete(listingId, offerId, CompleteListingOfferBody(step.seen.totalCents, step.seen.termsKey))
+                        HandoverStep.Received -> api.complete(listingId, offerId, CompleteListingOfferBody())
+                        HandoverStep.PaidAnotherWay -> api.complete(listingId, offerId, CompleteListingOfferBody(paidAnotherWay = true))
                         is HandoverStep.Code -> api.confirmCode(listingId, offerId, TypedCodeBody(step.digits))
                         HandoverStep.DontHave -> api.say(listingId, offerId, "dont-have")
                         HandoverStep.StillHave -> api.say(listingId, offerId, "still-have")

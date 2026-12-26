@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.deals.HandoverCodeDto
 import app.pantopus.android.data.api.models.deals.HandoverNowDto
+import app.pantopus.android.data.api.models.deals.KeptCheckoutDto
 import app.pantopus.android.data.api.models.deals.KeptOfferDto
 import app.pantopus.android.data.api.models.listing_offers.ListingCheckoutSummaryDto
 import app.pantopus.android.data.api.models.listing_offers.ListingOfferDto
@@ -26,6 +27,8 @@ import app.pantopus.android.ui.screens.deals.bid.otherClockName
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.Instant
+import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -37,8 +40,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.time.Instant
-import javax.inject.Inject
 
 /** Why a step didn't happen, and which: a wrong code is said at its field. */
 data class HandoverSaid(
@@ -98,7 +99,10 @@ class HandoverViewModel
         saved: SavedStateHandle,
     ) : ViewModel() {
         val listingId: String = checkNotNull(saved[LISTING_KEY])
-        val offerId: String = checkNotNull(saved[OFFER_KEY])
+
+        /** Null on the buyer's own page of a listing: theirs is the one that counts. */
+        private val givenId: String? = saved[OFFER_KEY]
+        private val offerId: String get() = givenId ?: _ui.value.offer?.id.orEmpty()
 
         val online: StateFlow<Boolean> = network.isOnline
 
@@ -139,7 +143,7 @@ class HandoverViewModel
         private suspend fun read(): KeptOfferDto? =
             when (val result = handover.offers(listingId)) {
                 is NetworkResult.Success -> {
-                    val offer = result.data.firstOrNull { it.id == offerId }
+                    val offer = result.data.theOne()
                     draw(offer)
                     offer
                 }
@@ -149,6 +153,13 @@ class HandoverViewModel
                     if (gone) draw(null) else _ui.update { it.copy(loading = false, failed = !it.isRead) }
                     null
                 }
+            }
+
+        private fun List<KeptOfferDto>.theOne(): KeptOfferDto? =
+            if (givenId != null) {
+                firstOrNull { it.id == givenId }
+            } else {
+                filter { it.buyerId == me && it.reservation != null }.maxByOrNull { it.updatedAt.orEmpty() }
             }
 
         private fun draw(offer: KeptOfferDto?) {
@@ -362,7 +373,7 @@ internal val KeptOfferDto?.mark: String?
     get() = this?.let { "${it.status}:${it.reservation?.state}:${it.reservation?.now?.mark}:${it.view?.outdated != null}" }
 
 /** The bank was given the card, and the server still reads as if nothing had come of it. */
-private val app.pantopus.android.data.api.models.deals.KeptCheckoutDto?.waitsStill: Boolean
+private val KeptCheckoutDto?.waitsStill: Boolean
     get() = this != null && canContinue && state != "retry"
 
 private const val SECONDS_CHECKING = 4_000L

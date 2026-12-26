@@ -2,13 +2,13 @@
 
 package app.pantopus.android.data.api.services
 
-import app.pantopus.android.data.api.models.deals.CompleteBody
 import app.pantopus.android.data.api.models.deals.HandoverCodeDto
 import app.pantopus.android.data.api.models.deals.KeptOffersResponse
 import app.pantopus.android.data.api.models.deals.LetGoBody
 import app.pantopus.android.data.api.models.deals.ProblemBody
 import app.pantopus.android.data.api.models.deals.SeenTotalBody
 import app.pantopus.android.data.api.models.deals.TypedCodeBody
+import app.pantopus.android.data.api.models.listing_offers.CompleteListingOfferBody
 import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.GET
@@ -53,7 +53,7 @@ interface HandoverApi {
     suspend fun complete(
         @Path("listingId") listingId: String,
         @Path("offerId") offerId: String,
-        @Body body: CompleteBody,
+        @Body body: CompleteListingOfferBody,
     ): ResponseBody
 
     @POST("api/listings/{listingId}/offers/{offerId}/code")

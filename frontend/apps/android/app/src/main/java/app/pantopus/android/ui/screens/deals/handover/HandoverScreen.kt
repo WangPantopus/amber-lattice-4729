@@ -38,6 +38,7 @@ import app.pantopus.android.data.api.models.deals.KeptOfferDto
 import app.pantopus.android.data.api.models.deals.LabeledValueDto
 import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.components.CareTextAction
+import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealCouldntLoad
 import app.pantopus.android.ui.screens.deals.DealGroup
@@ -197,7 +198,7 @@ private fun Top(
                 .testTag("handover.top"),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        offer.badge?.let { KeptBadge(it) }
+        DealBadge(offer.badge)
         Text(
             title.orEmpty(),
             fontSize = 21.sp,
@@ -210,7 +211,7 @@ private fun Top(
         if (line.isNotBlank()) {
             Text(line, fontSize = 16.sp, lineHeight = 22.sp, color = PantopusColors.appText, modifier = Modifier.testTag("handover.line"))
         }
-        listOfNotNull(now?.note, offer.badge?.line).forEach { DealNote(it) }
+        now?.note?.let { DealNote(it) }
     }
     now?.warning?.let { DealCard(it, null, Modifier.testTag("handover.warning"), tone = DealTone.Warn) }
 }

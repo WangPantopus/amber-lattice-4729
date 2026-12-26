@@ -15,7 +15,7 @@ import app.pantopus.android.data.api.models.ai.AICareConfirmDto
 import app.pantopus.android.data.api.models.deals.HandoverNowDto
 import app.pantopus.android.data.api.models.deals.KeptConfirmDto
 import app.pantopus.android.data.api.models.deals.KeptPayDto
-import app.pantopus.android.data.api.models.deals.ReservationDto
+import app.pantopus.android.data.api.models.deals.KeptReservationDto
 import app.pantopus.android.data.deals.HandoverStep
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
@@ -28,8 +28,8 @@ import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealRow
 import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealTone
-import app.pantopus.android.ui.screens.settings.rules.CareQuestion
 import app.pantopus.android.ui.screens.gigs.gigInstant
+import app.pantopus.android.ui.screens.settings.rules.CareQuestion
 import java.time.Instant
 
 private const val YES = "yes"
@@ -203,7 +203,7 @@ internal fun Ask(
 @Composable
 private fun BeforeTheHold(
     ui: HandoverUi,
-    kept: ReservationDto,
+    kept: KeptReservationDto,
     free: Boolean,
     viewModel: HandoverViewModel,
 ) {
@@ -262,7 +262,7 @@ private fun HoldStep(
 @Composable
 private fun OtherWays(
     ui: HandoverUi,
-    kept: ReservationDto,
+    kept: KeptReservationDto,
     free: Boolean,
     onAsk: (String) -> Unit,
 ) = DealGroup {

@@ -26,6 +26,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +74,7 @@ import app.pantopus.android.ui.components.largestText
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
+import kotlinx.coroutines.delay
 
 /*
  * The few shapes the deal agent's pages share (docs/product/deal-agent/design-revision-2.html): a heading, a small label, a
@@ -89,13 +92,12 @@ object DealWords {
     const val UNHEARD = "I couldn’t confirm that. Check before you try again."
     const val NOT_SENT = "We couldn’t send this. Try again."
     const val NOT_CHECKED = "We couldn’t check this. Try again."
-    const val FOR_DISCUSSION = "For discussion"
     const val ONLY_YOU = "Only you see this"
     const val HANDLE_IT = "Let Pantopus handle it"
     const val HANDLE_IT_LINE = "Set a limit and choose when to ask you."
     const val ASSIST = "Assist me"
     const val NEGOTIATE = "Negotiate for me"
-    private const val ASSIST_LINE = "Compare bids and draft replies."
+    private const val ASSIST_LINE = "I compare bids and draft replies."
     const val PROMISE = "I’ll look for the best fit within your rules. You can see what I did and stop new actions at any time."
 
     private val NUMBERS = listOf("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
@@ -104,7 +106,7 @@ object DealWords {
     fun atTheTask(clock: String): String = "Times are at the task: $clock."
 
     /** On a posted price there are no bids, and nothing to counter. */
-    fun assistLine(offers: Boolean): String = if (offers) "Compare the people who say yes." else ASSIST_LINE
+    fun assistLine(offers: Boolean): String = if (offers) "I compare the people who say yes." else ASSIST_LINE
 
     /** Numbers to ten as words. */
     fun number(count: Int): String = NUMBERS.getOrNull(count) ?: count.toString()
@@ -170,11 +172,15 @@ fun DealNoteAction(
     modifier: Modifier = Modifier,
     /** What a screen reader says in place of it all. */
     saidAs: String? = null,
+    /** It opens something; without it the tap does what it says right here. */
+    arrow: Boolean = true,
 ) {
     val words =
         buildAnnotatedString {
             text?.let { append("$it ") }
-            withStyle(SpanStyle(color = PantopusColors.primary600, fontWeight = FontWeight.SemiBold)) { append("$action ›") }
+            withStyle(
+                SpanStyle(color = PantopusColors.primary600, fontWeight = FontWeight.SemiBold),
+            ) { append(if (arrow) "$action ›" else action) }
         }
     val said = saidAs ?: listOfNotNull(text, action).joinToString(" ")
     Text(
@@ -261,6 +267,8 @@ fun DealChoice(
     modifier: Modifier = Modifier,
     kind: ChoiceKind = ChoiceKind.OneOf,
     enabled: Boolean = true,
+    /** A circle, filled when it is the chosen one, in place of the tick. */
+    radio: Boolean = false,
     /** Under the words, with taps of its own: "I have them". */
     below: (@Composable () -> Unit)? = null,
 ) {
@@ -296,11 +304,28 @@ fun DealChoice(
                 )
                 line?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary) }
             }
-            if (chosen) PantopusIconImage(PantopusIcon.Check, null, size = 20.dp, strokeWidth = 2.6f, tint = PantopusColors.primary600)
+            if (radio) {
+                RadioMark(chosen)
+            } else if (chosen) {
+                PantopusIconImage(PantopusIcon.Check, null, size = 20.dp, strokeWidth = 2.6f, tint = PantopusColors.primary600)
+            }
         }
         below?.invoke()
     }
 }
+
+/** Which of a few is chosen; the row itself says so to a screen reader. */
+@Composable
+private fun RadioMark(chosen: Boolean) =
+    Box(
+        modifier =
+            Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(if (chosen) PantopusColors.primary600 else Color.Transparent)
+                .border(1.5.dp, if (chosen) PantopusColors.primary600 else PantopusColors.appTextMuted, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { if (chosen) Box(Modifier.size(8.dp).clip(CircleShape).background(PantopusColors.appSurface)) }
 
 /** A name and its value: beside each other, or one under the other at the largest text. */
 @Composable
@@ -391,7 +416,17 @@ fun DealRows(
     modifier: Modifier = Modifier,
 ) {
     if (rows.isEmpty()) return
-    DealRowsCard(modifier, rows.map { row -> { DealRow(row.label, row.value, strong = row.strong) } })
+    DealRowsCard(
+        modifier,
+        rows.map { row ->
+            {
+                Column {
+                    DealRow(row.label, row.value, strong = row.strong)
+                    row.note?.takeIf { it.isNotBlank() }?.let { SumLine(it, settled = true) }
+                }
+            }
+        },
+    )
 }
 
 /** Rows of any kind on one card, with a line between them. */
@@ -406,10 +441,29 @@ fun DealRowsCard(
     }
 }
 
+/** Longer than a typed letter needs to come back, in milliseconds. */
+private const val ECHO = 250L
+
 /** A row that can't be typed in just now. */
 private const val WAITS = 0.45f
 
-/** A row whose value is typed in its place: "Total limit, with fees   $ 90". */
+/**
+ * What stands in the box, with the cursor after what is there already. What was typed comes back a frame later, and that echo
+ * never writes over what was typed since: only a value that stays another one counts, as when a letter isn't allowed or an
+ * amount is filled in.
+ */
+@Composable
+private fun rememberTyped(value: String): MutableState<TextFieldValue> {
+    val typed = remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    LaunchedEffect(typed.value.text, value) {
+        if (typed.value.text == value) return@LaunchedEffect
+        delay(ECHO)
+        typed.value = TextFieldValue(value, TextRange(value.length))
+    }
+    return typed
+}
+
+/** A row whose value is typed in its place: "Max total, with fees   $ 90". */
 @Composable
 @Suppress("LongParameterList", "CyclomaticComplexMethod")
 fun DealNumberRow(
@@ -429,9 +483,7 @@ fun DealNumberRow(
 ) {
     val field = remember { FocusRequester() }
     var typing by remember { mutableStateOf(false) }
-    // The cursor stands after what is there already.
-    var typed by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
-    if (typed.text != value) typed = TextFieldValue(value, TextRange(value.length))
+    var typed by rememberTyped(value)
     val ink = if (strong) PantopusColors.primary700 else PantopusColors.appText
     val size = if (strong) 17.sp else 16.sp
     val weight = if (strong) FontWeight.Bold else FontWeight.Normal
@@ -580,56 +632,90 @@ data class DealAction(
     val tag: String = "",
 )
 
-/** The bar under a page: one filled button, one quiet one, and why the first can't be pressed just now. */
+/**
+ * The bar under a page: one filled button, the ways beside it, and why the first can't be pressed just now. A page that gives a
+ * permission has [DealButtons] at its end instead, so that nobody allows what they haven't scrolled past.
+ */
 @Composable
 fun DealFooter(
     primary: DealAction?,
     quiet: DealAction? = null,
     why: String? = null,
+    /** Another way on, outlined under the first. */
+    second: DealAction? = null,
+    /** [second] ends something, and is red. */
+    secondEnds: Boolean = false,
 ) {
-    if (primary == null && quiet == null) return
+    if (primary == null && quiet == null && second == null) return
     Column(modifier = Modifier.fillMaxWidth().background(PantopusColors.appSurface)) {
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorder))
-        Column(
-            modifier =
-                Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .widthIn(max = PAGE_WIDTH.dp)
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            primary?.let { action ->
-                CareButton(
-                    action.label,
-                    action.onClick,
-                    Modifier.fillMaxWidth().testTag(action.tag),
-                    kind = CareButtonKind.Filled,
-                    enabled = action.enabled,
-                    busy = action.busy,
-                )
-            }
-            why?.let {
-                Text(
-                    it,
-                    fontSize = 14.sp,
-                    lineHeight = 19.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = PantopusColors.warning,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
-            quiet?.let { action ->
-                CareTextAction(
-                    action.label,
-                    action.onClick,
-                    Modifier.fillMaxWidth().testTag(action.tag),
-                    enabled = action.enabled && !action.busy,
-                )
-            }
-        }
+        DealButtons(
+            primary,
+            Modifier
+                .align(Alignment.CenterHorizontally)
+                .widthIn(max = PAGE_WIDTH.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            quiet,
+            why,
+            second,
+            secondEnds,
+        )
+    }
+}
+
+/** The same buttons as the last thing on a page. */
+@Composable
+@Suppress("LongParameterList")
+fun DealButtons(
+    primary: DealAction?,
+    modifier: Modifier = Modifier,
+    quiet: DealAction? = null,
+    why: String? = null,
+    second: DealAction? = null,
+    secondEnds: Boolean = false,
+) = Column(
+    modifier = modifier.fillMaxWidth(),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(2.dp),
+) {
+    primary?.let { action ->
+        CareButton(
+            action.label,
+            action.onClick,
+            Modifier.fillMaxWidth().testTag(action.tag),
+            kind = CareButtonKind.Filled,
+            enabled = action.enabled,
+            busy = action.busy,
+        )
+    }
+    why?.let {
+        Text(
+            it,
+            fontSize = 14.sp,
+            lineHeight = 19.sp,
+            fontWeight = FontWeight.Medium,
+            color = PantopusColors.warning,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
+    second?.let { action ->
+        CareButton(
+            action.label,
+            action.onClick,
+            Modifier.fillMaxWidth().padding(top = 6.dp).testTag(action.tag),
+            kind = if (secondEnds) CareButtonKind.Destructive else CareButtonKind.Outlined,
+            enabled = action.enabled,
+            busy = action.busy,
+        )
+    }
+    quiet?.let { action ->
+        CareTextAction(
+            action.label,
+            action.onClick,
+            Modifier.fillMaxWidth().testTag(action.tag),
+            enabled = action.enabled && !action.busy,
+        )
     }
 }
 
