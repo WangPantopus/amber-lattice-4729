@@ -35,7 +35,8 @@ final class PrivateFactsModel {
             if case APIError.notFound = error { await DealPrivateFlags.shared.recheck() }
             return
         }
-        guard isMine, let page: ItemQuestions = try? await api.request(ListingItemEndpoints.questions(listingId: ref.address)) else { return }
+        let endpoint = ListingItemEndpoints.questions(listingId: ref.address)
+        guard isMine, let page: ItemQuestions = try? await api.request(endpoint) else { return }
         questions = page.questions
     }
 }

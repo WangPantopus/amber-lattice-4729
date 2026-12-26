@@ -60,8 +60,9 @@ final class DealPageModel {
     /// Asks a seller what their listing doesn't say about what this search needs. Who asked is never said.
     func ask(about match: ItemMatch) async {
         let keys = match.missing.map(\.key)
-        let endpoint = match.privateId.map { ListingItemEndpoints.ask(listingId: ItemRef.privately($0).address, keys: keys) }
-            ?? match.listingId.map { ListingItemEndpoints.ask(listingId: $0, keys: keys) }
+        // A private thing has the same call, under its own address.
+        let endpoint = (match.privateId.map { ItemRef.privately($0).address } ?? match.listingId)
+            .map { ListingItemEndpoints.ask(listingId: $0, keys: keys) }
         guard askingAbout == nil, let endpoint, !keys.isEmpty else { return }
         askingAbout = match.id
         defer { askingAbout = nil }

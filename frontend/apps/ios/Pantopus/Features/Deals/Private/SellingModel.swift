@@ -87,7 +87,9 @@ final class SellingModel {
     func ask(_ control: ItemOfferView.Control, about offer: ItemInboxOffer) {
         let isFree = offer.view.totalCents == 0
         let isYes = control.kind == "offer_accept"
-        let title: String, body: String, no: String
+        let title: String
+        let body: String
+        let no: String
         switch (isYes, offer.status) {
         case (true, _) where isFree:
             (title, body, no) = ("Give it to them?", "That books the pickup.", "Not yet")
@@ -95,7 +97,8 @@ final class SellingModel {
             title = "Accept the \(ItemOffersModel.price(offer)) offer?"
             (body, no) = ("They have a day to pay. Any other offer stays until then.", "Not yet")
         case (false, "accepted"):
-            (title, body, no) = ("Withdraw acceptance?", "They\u{2019}re told, and can\u{2019}t pay for it any more. Nothing was charged.", "Keep it")
+            title = "Withdraw acceptance?"
+            (body, no) = ("They\u{2019}re told, and can\u{2019}t pay for it any more. Nothing was charged.", "Keep it")
         default:
             (title, body, no) = ("Pass on this offer?", "They\u{2019}re told that you passed, not why.", "Not yet")
         }
