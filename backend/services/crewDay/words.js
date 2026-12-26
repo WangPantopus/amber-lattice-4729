@@ -122,6 +122,9 @@ function householdActions(b, day, { near = false, taking = false, reportable = f
   return out;
 }
 
+/** The crew set this price itself, for this home (not from its list). */
+const isOwnQuote = (b) => (b.line_items || []).some((item) => item.kind === 'quote');
+
 /** A home on the crew's list: its group, its chip and one line. */
 function crewHome(b, day, { needsReply = false } = {}) {
   const at = (iso) => rules.formatDeadline(iso, day.timezone);
@@ -131,7 +134,7 @@ function crewHome(b, day, { needsReply = false } = {}) {
     case 'question': return state(needsReply ? 'needs_reply' : 'waiting', needsReply ? 'Question' : 'Answered', needsReply ? 'warn' : 'neutral', needsReply ? 'Asked a question. No price or spot yet.' : 'Hasn\'t asked for a price.');
     case 'waitlisted': return state('waitlist', 'Waitlist', 'neutral', 'Gets a price if a spot opens.');
     case 'price_pending': return state('needs_reply', 'Needs a quote', 'warn', b.reply_late_at ? 'Your time to answer has passed.' : `Answer by ${at(b.reply_due_at)}`, b.reply_due_at);
-    case 'price_offered': return state(needsReply ? 'needs_reply' : 'waiting', needsReply ? 'Question' : 'Quote sent', needsReply ? 'warn' : 'info', `${m(b.price_cents)}, good until ${at(b.quote_expires_at)}`, b.quote_expires_at);
+    case 'price_offered': return state(needsReply ? 'needs_reply' : 'waiting', needsReply ? 'Question' : isOwnQuote(b) ? 'Quote sent' : 'Has its price', needsReply ? 'warn' : 'info', `${m(b.price_cents)}, good until ${at(b.quote_expires_at)}`, b.quote_expires_at);
     case 'new_dates': return state('waiting', 'Picking a date', 'warn', `Answers by ${at(b.proposal?.deadline_at)}`, b.proposal?.deadline_at);
     case 'booked':
       if (b.missed_at) return state('needs_reply', b.cant_get_in_at ? 'Blocked' : 'Missed', 'warn', 'Offer a new time, or release this home.');
@@ -201,7 +204,11 @@ function crewDay(day, rows) {
     const more = Math.max(0, day.min_homes - committed);
     return state('forming', 'Forming', 'info', `${committed} of ${day.min_homes} homes committed`, `${count(more, 'more home')} needed by ${at(day.decide_by)}. Confirm early at the same prices, or wait. If it falls short, nobody pays.`);
   }
-  if (day.status === 'in_progress') return state('in_progress', 'Today', 'good', 'You\'re on the route', `${count(rows.filter((b) => rules.ON_ROUTE.includes(b.status) && !b.missed_at).length, 'home')} still to do.`);
+  if (day.status === 'in_progress') {
+    const todo = rows.filter((b) => rules.ON_ROUTE.includes(b.status) && !b.missed_at).length;
+    return todo ? state('in_progress', 'Under way', 'good', 'You\'re on the route', `${count(todo, 'home')} still to do.`)
+      : state('wrapping_up', 'Work done', 'good', 'Every home is reported done', 'Each household has 24 hours to look before its card is charged.');
+  }
   const left = day.capacity - committed;
   return state('open', 'Confirmed', 'good', committed ? `Confirmed with ${count(committed, 'home')}` : 'You\'re committed to this day',
     left > 0 ? `${count(left, 'spot')} open. Every reservation stands, whoever else joins.` : 'The route is full. New homes join a waitlist.');
@@ -237,4 +244,4 @@ function threadLine(event, day, side) {
   }
 }
 
-module.exports = { household, householdActions, crewHome, crewActions, crewDay, threadLine, visitText, count, endedText };
+module.exports = { household, householdActions, crewHome, crewActions, crewDay, threadLine, visitText, count, endedText, isOwnQuote };

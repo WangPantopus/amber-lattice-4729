@@ -37,7 +37,7 @@ const privateLimiter = limiter('private', 60 * 1000, 120);
 
 router.get('/public/:code', previewLimiter, optionalAuth, answer('invitation', (req) => reads.invitation(req.params.code, req.user)));
 router.post('/public/:code/opened', previewLimiter, answer('opened', async (req) => { await reads.countOpening(req.params.code); return { ok: true }; }));
-router.post('/public/:code/quote', previewLimiter, answer('quote', (req) => bookings.quote(req.params.code, req.body)));
+router.post('/public/:code/quote', previewLimiter, optionalAuth, answer('quote', (req) => bookings.quote(req.params.code, req.body, req.user)));
 // The open days a crew chose to be found by, on its page.
 router.get('/public/business/:businessId', previewLimiter, optionalAuth, answer('business_days', async (req) => ({ days: await reads.forBusiness(req.params.businessId, req.user?.id) })));
 

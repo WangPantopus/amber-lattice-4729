@@ -133,12 +133,14 @@ function pointOf(body) {
 }
 
 /** POST /public/:code/quote: the price for this home, and whether the day reaches it. Anyone may ask; nothing is kept. */
-async function quote(code, body = {}) {
+async function quote(code, body = {}, user = null) {
   const day = await liveDayByCode(code);
-  const point = pointOf(body);
+  // One of the signed-in person's own homes is known by its id: its point never leaves the server.
+  const own = body.home_id && user ? (await store.myHomes(user.id)).find((h) => String(h.id) === String(body.home_id)) : null;
+  const point = own?.point || pointOf(body);
   const price = priceFor(day, body.option_id, body.add_on_ids || []);
   const reaches = rules.inArea(day, point);
-  const line = text(body.address_line, 120) || 'this address';
+  const line = own?.line || text(body.address_line, 120) || 'this address';
   return {
     in_area: reaches,
     price_cents: price.price_cents,
@@ -404,7 +406,8 @@ async function requestPhotos(bookingId, who, paths) {
 // ── The crew answers ───────────────────────────────────────────
 
 function detailsLabel(booking) {
-  return (booking.line_items || []).map((item, i) => (i ? item.label.toLowerCase() : item.label)).join(', ') || 'This visit';
+  const lower = (label) => label.charAt(0).toLowerCase() + label.slice(1);
+  return (booking.line_items || []).filter((item) => item.kind !== 'credit').map((item, i) => (i ? lower(item.label) : item.label)).join(', ') || 'This visit';
 }
 
 /** POST /bookings/:id/quote { total_cents, scope }: the crew's own price for one home, tax included. */

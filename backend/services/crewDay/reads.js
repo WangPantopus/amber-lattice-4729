@@ -291,7 +291,8 @@ function worksRoute(day, userId, canEdit) {
 /** An address is open while the crew prices that home, and from the evening before its visit to the end of that day. */
 function addressOpen(booking, day, { onRoute, canEdit }, now = new Date()) {
   if (!booking.address_line) return false;
-  if (rules.ASKING.includes(booking.status)) return canEdit;
+  // A listed price needs no look at the home, so its address stays closed until the visit.
+  if (rules.ASKING.includes(booking.status)) return canEdit && (booking.status === 'price_pending' || words.isOwnQuote(booking));
   if (!onRoute || !isCommitted(booking) || booking.status === 'new_dates') return false;
   const date = DateTime.fromISO(booking.service_date, { zone: day.timezone });
   const at = DateTime.fromJSDate(now);

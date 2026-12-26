@@ -193,7 +193,7 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
   if (conditional) {
     const latest = startsAt.minus({ hours: rules.DECIDE_BEFORE_HOURS });
     const raw = input.decide_by !== undefined ? input.decide_by : (input.service_date !== undefined || input.window_start !== undefined ? null : base.decide_by);
-    decideBy = raw ? DateTime.fromISO(String(raw)).toUTC() : DateTime.max(startsAt.minus({ days: 7 }), DateTime.min(latest, DateTime.fromJSDate(now).plus({ days: 1 }))).toUTC();
+    decideBy = raw ? DateTime.fromISO(String(raw)).toUTC() : DateTime.max(startsAt.minus({ days: 7 }).set({ hour: 18, minute: 0 }), DateTime.min(latest, DateTime.fromJSDate(now).plus({ days: 1 }))).toUTC();
     if (!decideBy.isValid) throw invalid('Pick the date you decide by.', 'decide_by');
     if (decideBy > latest.toUTC()) throw invalid('Decide at least two days before the visit, so homes can plan and cards can be held.', 'decide_by');
     if (decideBy > closesAt) throw invalid('Decide before booking closes.', 'decide_by');
