@@ -88,7 +88,9 @@ class RecentlyShreddedViewModel
             viewModelScope.launch {
                 when (repository.restore(item.id)) {
                     is NetworkResult.Success ->
-                        _state.update { now -> now.copy(bringing = null, broughtBack = true, mail = now.mail.filterNot { it.id == item.id }) }
+                        _state.update { now ->
+                            now.copy(bringing = null, broughtBack = true, mail = now.mail.filterNot { it.id == item.id })
+                        }
                     is NetworkResult.Failure ->
                         _state.update { it.copy(bringing = null, error = "Couldn't bring it back. Check your connection and try again.") }
                 }
