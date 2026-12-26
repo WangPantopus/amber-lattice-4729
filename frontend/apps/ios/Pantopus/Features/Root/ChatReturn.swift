@@ -36,7 +36,13 @@ extension RootTabModel {
     /// A card or a link tapped in a chat, by its web path. `sheetRoomId`: the chat's room, where it was in a sheet.
     func openFromChat(_ path: String, sheetRoomId: String?) {
         let router = DeepLinkRouter.shared
-        if let opensIn = URL(string: DeepLinkRouter.normalizeIncoming(path)).flatMap({ router.resolve(url: $0).tabFromChat }) {
+        let destination = URL(string: DeepLinkRouter.normalizeIncoming(path)).map { router.resolve(url: $0) }
+        if case let .planNew(agreed)? = destination, agreed != nil {
+            // "Make it a plan": the form comes over Plans, and closed it is back in the chat. A chat on Plans' own stack
+            // is under the form anyway.
+            cardOpensOnTop = nil
+            if selected != .plans || sheetRoomId != nil { comesBackToChat(from: .plans, sheetRoomId: sheetRoomId) }
+        } else if let opensIn = destination.flatMap(\.tabFromChat) {
             cardOpensOnTop = opensIn == selected && sheetRoomId == nil ? opensIn : nil
             if cardOpensOnTop == nil { comesBackToChat(from: opensIn, sheetRoomId: sheetRoomId) }
         }
@@ -88,6 +94,11 @@ extension RootTabModel {
         } else if let depth = back.depth, kept <= depth, old.count > depth {
             chatReturn = nil
         }
+    }
+
+    /// The form a chat's card opened over `tab` was closed, with nothing made of it.
+    func leftChatForm(in tab: RootTab) {
+        if chatReturn?.depth == nil { leftChatCard(in: tab) }
     }
 
     /// Back from the screen a chat's card opened in `tab`.
