@@ -35,7 +35,7 @@
  * the session was paid (`confirm`), so the owner can download the packet again. The row keeps the packet's own figures
  * (`keep`), so what was bought stays the same, and stays there, when the county's next file comes or the county is switched
  * off. Since the worksheet those figures hold the sold homes' street addresses, which the note in the migration that made the column
- * (20261229010000) still says they never do: the table is the server's alone, and only the PDF shows them. A refund or dispute takes it away. Paying twice for one packet gives the second payment back by itself.
+ * (20261229030000) still says they never do: the table is the server's alone, and only the PDF shows them. A refund or dispute takes it away. Paying twice for one packet gives the second payment back by itself.
  * It is sold only where this server's Stripe key is a live one, or a test one on a server that says it is a sandbox
  * (APPEAL_PACKET_SANDBOX=true): a production server still on Stripe's test mode sells nothing.
  */
