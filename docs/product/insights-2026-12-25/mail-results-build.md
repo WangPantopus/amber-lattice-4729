@@ -130,4 +130,4 @@ Then, on all of them
 ## Merging
 
 - The founder took the hold off on December 26: it merges into `dev` once its checks are green, and goes out with the next update.
-- The migration is `20261226100000_mail_results.sql`. Its date must be after the newest one on `dev` at that moment, or staging refuses it.
+- The migration is `20261227231500_mail_results.sql`. Its date must be after the newest one on `dev` at that moment, or staging refuses it.
