@@ -5,6 +5,7 @@ import { ArrowUp, ArrowDown, Wallet, Star, Undo2, Settings, X, BarChart3 } from 
 import { wallet as walletApi } from '@pantopus/api';
 import { WALLET_TX_TYPE_CONFIG } from '@pantopus/ui-utils';
 import { chosenUsername } from '@pantopus/utils';
+import { useEarnSummary } from './EarnWalletSection';
 
 interface WalletTransaction {
   id: string;
@@ -33,6 +34,8 @@ const FILTER_OPTIONS = [
   { value: '', label: 'All' },
   { value: 'gig_income', label: 'Earnings' },
   { value: 'tip_income', label: 'Tips Received' },
+  // Only where reading local offers pays: EarnWalletSection reads the same answer.
+  { value: 'earn_ad_income', label: 'Local offers' },
   { value: 'withdrawal', label: 'Withdrawals' },
   { value: 'refund', label: 'Refunds' },
 ];
@@ -46,6 +49,7 @@ export default function WalletTransactionList({ refreshKey = 0 }: { refreshKey?:
   const limit = 20;
 
   const [error, setError] = useState<string | null>(null);
+  const earns = useEarnSummary() !== null;
 
   const loadTransactions = useCallback(async () => {
     setLoading(true);
@@ -105,7 +109,7 @@ export default function WalletTransactionList({ refreshKey = 0 }: { refreshKey?:
           aria-label="Filter transactions"
           className="text-sm bg-app-surface border border-app-border rounded-lg px-3 py-1.5 text-app-text-secondary focus:ring-2 focus:ring-emerald-500 outline-none"
         >
-          {FILTER_OPTIONS.map((opt) => (
+          {FILTER_OPTIONS.filter((opt) => opt.value !== 'earn_ad_income' || earns).map((opt) => (
             <option key={opt.value} value={opt.value}>{opt.label}</option>
           ))}
         </select>

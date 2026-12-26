@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import * as api from '@pantopus/api';
+import InsightsLink from '@/components/insights/InsightsLink';
 import UserAvatarLink from '@/components/user/UserAvatarLink';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
 import { personColor, personInitials } from '@/lib/personColor';
@@ -465,6 +466,10 @@ function PostCard({
           </button>
           {menuOpen && (
             <div className="absolute right-0 top-full mt-1 w-40 bg-surface rounded-xl shadow-xl border border-app py-1 z-20">
+              {(isOwn || madeUpByMe) && (
+                <InsightsLink path={`${isPlanPost ? 'plan' : 'post'}/${post.id}`} icon={false} onClick={() => setMenuOpen(false)}
+                  className="block w-full text-left px-3 py-2 text-xs font-semibold text-app hover-bg-app" />
+              )}
               {isOwn && isPlanPost && (
                 <Link
                   href={`/plans/${post.id}`}

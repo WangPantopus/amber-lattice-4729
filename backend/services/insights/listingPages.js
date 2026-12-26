@@ -134,7 +134,7 @@ async function sellerPage(userId, key = '30', { now = new Date() } = {}) {
         rows: [usual !== null && P.line('Usually sells in', usual === 0 ? 'A day' : P.plural(usual, 'day'), last.length === 1 ? 'From your one sale' : `From your last ${P.num(last.length)} sales`)],
         note: paidFor.length > 0 ? 'Before any fees or refunds.' : null,
         actions: mine.length === 0 ? [{ kind: 'new_listing', label: 'List something' }] : [] }),
-      forSale.length > 0 && P.card('for_sale', { column: 'trailing', kicker: 'For sale', note: forSale.length > LISTED ? `The newest ${LISTED} of ${P.num(forSale.length)}.` : null,
+      forSale.length > 0 && P.card('for_sale', { kicker: 'For sale', note: forSale.length > LISTED ? `The newest ${LISTED} of ${P.num(forSale.length)}.` : null,
         rows: forSale.slice(0, LISTED).map((l) => row(l, `${priceText(l)} · ${daysText(periods.daysBetween(l.created_at, now, zone)).toLowerCase()}`)) }),
       sold.length > 0 && P.card('sold', { column: 'trailing', kicker: 'Sold', note: sold.length > LISTED ? `The newest ${LISTED} of ${P.num(sold.length)}.` : null,
         rows: sold.slice(0, LISTED).map((l) => row(l, `${amounts.get(l.id) > 0 ? P.short(amounts.get(l.id)) : 'Free'} · ${inDays(periods.daysBetween(l.created_at, l.sold_at, zone))}`)) }),
