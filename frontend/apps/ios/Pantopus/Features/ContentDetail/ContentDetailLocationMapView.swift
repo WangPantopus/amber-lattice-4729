@@ -2,7 +2,7 @@
 //  ContentDetailLocationMapView.swift
 //  Pantopus
 //
-//  Mini map for gig/task detail — privacy-aware pin or ~500m circle,
+//  Mini map for a task or a listing — privacy-aware pin or ~500m circle,
 //  tappable to open a full-screen interactive explorer, which on a big
 //  screen says beside the map what it shows, with directions to an exact spot.
 //
@@ -50,7 +50,7 @@ struct ContentDetailLocationMapView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("contentDetailLocationMapPreview")
-            .accessibilityLabel(map.isApproximate ? "Approximate task location map" : "Task location map")
+            .accessibilityLabel(map.spokenName)
             .accessibilityHint("Opens an interactive map")
 
             Text(map.footnote)
@@ -122,7 +122,7 @@ struct ContentDetailLocationMapView: View {
                         .pantopusTextStyle(.body)
                         .fontWeight(.semibold)
                         .foregroundStyle(Theme.Color.appText)
-                    Text(map.isApproximate ? "The circle covers about 500 m around the actual location." : map.category.label)
+                    Text(map.isApproximate ? map.areaWords : map.category.label)
                         .pantopusTextStyle(.small)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)

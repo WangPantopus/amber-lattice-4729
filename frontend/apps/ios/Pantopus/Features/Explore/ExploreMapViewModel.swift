@@ -496,7 +496,8 @@ public final class ExploreMapViewModel {
                 city: listing.locationName ?? listing.approxLocation?.label,
                 sourceId: listing.id,
                 verified: false,
-                openNow: true
+                openNow: true,
+                isArea: listing.isNearPoint
             ))
         }
         out.append(contentsOf: projectMarkers(markers, anchor: anchor))

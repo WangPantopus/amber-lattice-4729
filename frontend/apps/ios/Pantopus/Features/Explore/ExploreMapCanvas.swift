@@ -37,6 +37,11 @@ struct ExploreMapCanvas: View {
                 ForEach(loaded.markers) { marker in
                     switch marker {
                     case let .entity(entity):
+                        if entity.isArea {
+                            MapCircle(center: entity.coordinate, radius: 500)
+                                .foregroundStyle(entity.kind.color.opacity(loaded.selectedId == entity.id ? 0.16 : 0.08))
+                                .stroke(entity.kind.color.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                        }
                         Annotation("", coordinate: entity.coordinate, anchor: .center) {
                             Button {
                                 onPin(entity)

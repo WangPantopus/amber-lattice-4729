@@ -3,8 +3,9 @@
 //  Pantopus
 //
 //  Where a listing is, so that a search nearby can find it. Its seller's point goes along as `neighborhood_only`: nobody else gets a pin,
-//  a coordinate or an address; a match of "Find it for me" tells whole miles. The home itself is never named: the server gives that back
-//  to everybody.
+//  a coordinate or an address; a match of "Find it for me" tells whole miles. With "Show about where it is on the map" it goes along as
+//  `approx_area`: the server moves the point, the same way for everybody and for all that is sold there, and the app never does. The home
+//  itself is never named: the server gives that back to everybody.
 //
 
 import SwiftUI
@@ -32,14 +33,32 @@ enum ListingHomePlace: Equatable {
     case at(ListingComposePoint)
 }
 
+/// Where one that is up already is, and what others are shown of that.
+struct ListingListedPlace: Equatable {
+    var point: ListingComposePoint?
+    /// Others see a pin.
+    var isOnMap = false
+    /// A search nearby finds it.
+    var isFindable = false
+
+    init() {}
+
+    init(_ listing: ListingDTO) {
+        point = ListingComposePoint(latitude: listing.latitude, longitude: listing.longitude)
+        isOnMap = listing.isOnMapForOthers
+        isFindable = point != nil && listing.locationPrecision != "none"
+    }
+}
+
 extension ListingComposeWizardViewModel {
-    /// Only for one that goes up now, or whose place was changed here.
+    /// Only for one that goes up now, whose place was changed here, or that is to be on the map and has no place yet.
     private var sendsPlace: Bool {
-        !isPrivate && (!isEditMode || hasChangedPlace)
+        !isPrivate && (!isEditMode || hasChangedPlace || form.showsOnMap && listed.point == nil)
     }
 
+    /// Also to know whether one that is up without a place could be on the map.
     var needsHomePoint: Bool {
-        sendsPlace && form.locationKind == .savedAddress
+        form.locationKind == .savedAddress && (sendsPlace || isEditMode && listed.point == nil)
     }
 
     /// The point of the home they open Pantopus on: the one they chose, where they have several.
@@ -65,7 +84,7 @@ extension ListingComposeWizardViewModel {
 
     /// Before it goes up: what is still being read, or couldn't be.
     func finishHomePoint() async {
-        if homeReading != nil || homePlace == .unread { await findHomePoint() }
+        if sendsPlace, homeReading != nil || homePlace == .unread { await findHomePoint() }
     }
 
     /// What goes along with the listing.
@@ -81,8 +100,39 @@ extension ListingComposeWizardViewModel {
     }
 
     var sentPrecision: String? {
-        sentPoint == nil ? nil : "neighborhood_only"
+        // Only the choice was changed: the place that is up stays as it is.
+        guard sentPoint != nil || keepsListedPoint && hasChosenPin else { return nil }
+        return form.showsOnMap ? "approx_area" : "neighborhood_only"
     }
+
+    private var keepsListedPoint: Bool {
+        isEditMode && !hasChangedPlace && listed.point != nil
+    }
+
+    /// Whether there is a place that could be on the map. Never for a private match.
+    var asksPin: Bool {
+        guard !isPrivate, let kind = form.locationKind else { return false }
+        if keepsListedPoint { return true }
+        switch kind {
+        case .savedAddress:
+            if case .at = homePlace { return true }
+            return false
+        case .meetPoint: return form.meetPoint != nil
+        }
+    }
+
+    /// Others will see a pin.
+    var hasPin: Bool {
+        form.showsOnMap && asksPin
+    }
+
+    /// What the choice means, under it.
+    var pinWords: String {
+        form.locationKind == .meetPoint
+            ? "Buyers see a pin near the meet point, not at it."
+            : "Buyers see a pin near your home, not at it. Never your address."
+    }
+
 
     /// The meet point's name, not one that was typed before the saved address was chosen. Empty takes back the one that is up.
     var sentLocationName: String? {
@@ -97,26 +147,69 @@ extension ListingComposeWizardViewModel {
 
     /// What buyers get to know, under each of the two choices.
     func placeWords(_ kind: ListingComposeLocationKind) -> String {
-        guard !isEditMode || hasChangedPlace else { return kind.subtitle }
+        let keeps = keepsListedPoint && listed.isFindable && kind == form.locationKind
+        guard !isEditMode || hasChangedPlace || keeps || hasPin else { return kind.subtitle }
+        let pin = hasPin && kind == form.locationKind
         switch kind {
         case .savedAddress:
-            if homePlace == .missing || homePlace == .unread { return Self.hardToFind }
+            if !keeps, homePlace == .missing || homePlace == .unread { return Self.hardToFind }
             // Only where there are several is it said which.
-            return (homeName.map { "\($0). " } ?? "")
-                + "Buyers nearby can find it. They may see about how many miles away it is, but not where. "
-                + "You share your address yourself, after you say yes."
+            return (homeName.map { "\($0). " } ?? "") + homeWords(pin: pin) + "You share your address yourself, after you say yes."
         case .meetPoint:
-            if form.meetPoint != nil {
-                // The server keeps back a part of a name that has a number in it: it could be a street address.
-                return form.locationLabel.contains(where: \.isNumber)
-                    ? "Buyers nearby can find it. They may see only the town."
-                    : "Buyers see its name, and those nearby can find it."
-            }
+            if form.meetPoint != nil || keeps { return meetWords(pin: pin) }
             return form.locationLabel.isEmpty ? kind.subtitle : Self.hardToFind
         }
     }
 
+    private func homeWords(pin: Bool) -> String {
+        pin
+            ? "Buyers nearby can find it and see a pin near your home, not at it. "
+            : "Buyers nearby can find it. They may see about how many miles away it is, but not where. "
+    }
+
+    private func meetWords(pin: Bool) -> String {
+        let seen = pin ? " and a pin near it" : ""
+        // The server keeps back a part of a name that has a number in it: it could be a street address.
+        return form.locationLabel.contains(where: \.isNumber)
+            ? "Buyers nearby can find it. They may see only the town\(seen)."
+            : "Buyers see its name\(seen), and those nearby can find it."
+    }
+
     private static let hardToFind = "Buyers searching nearby may not find it."
+}
+
+/// "Show about where it is on the map": the seller's choice, wherever there is a place to show.
+struct ListingPinChoice: View {
+    @Bindable var viewModel: ListingComposeWizardViewModel
+    /// Inside a card that has its own edge, with that card's smaller words.
+    var isInCard = false
+
+    var body: some View {
+        if viewModel.asksPin {
+            Toggle(isOn: Binding(get: { viewModel.form.showsOnMap }, set: { viewModel.setShowsOnMap($0) })) {
+                VStack(alignment: .leading, spacing: isInCard ? 2 : Spacing.s1) {
+                    Text("Show about where it is on the map")
+                        .scaledFont(isInCard ? 13 : PantopusTextStyle.body.size, weight: isInCard ? .semibold : .regular)
+                        .foregroundStyle(Theme.Color.appText)
+                    Text(viewModel.pinWords)
+                        .scaledFont(isInCard ? 11 : PantopusTextStyle.caption.size)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .tint(Theme.Color.primarySolid)
+            .padding(Spacing.s3)
+            .background(Theme.Color.appSurface, in: shape)
+            .overlay(shape.stroke(Theme.Color.appBorder, lineWidth: isInCard ? 0 : 1))
+            .accessibilityIdentifier("listingCompose_showsOnMap")
+        }
+    }
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: isInCard ? 0 : Radii.md, style: .continuous)
+    }
 }
 
 /// "Pick a meet point": a name, with places from the map under it. One that is only typed goes up without a place.

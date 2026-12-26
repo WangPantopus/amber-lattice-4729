@@ -41,7 +41,7 @@ extension ListingDetailViewModel {
             ),
             statStrip: [],
             counterparty: counterparty(for: listing, isViewerOwner: isViewerOwner),
-            modules: modules(for: listing),
+            modules: modules(for: listing, isViewerOwner: isViewerOwner),
             trustCapsules: [],
             dock: sold ? soldDock : dock(
                 isViewerOwner: isViewerOwner,
@@ -119,7 +119,7 @@ extension ListingDetailViewModel {
         )
     }
 
-    private static func modules(for listing: ListingDTO) -> [ContentDetailModule] {
+    private static func modules(for listing: ListingDTO, isViewerOwner: Bool) -> [ContentDetailModule] {
         var modules: [ContentDetailModule] = []
         if let body = listing.description, !body.isEmpty {
             modules.append(.description(ContentDetailDescription(
@@ -136,10 +136,29 @@ extension ListingDetailViewModel {
         if let where_ = listing.locationName, !where_.isEmpty {
             detailRows.append(ContentDetailDetailsGrid.Row(key: "Location", value: where_))
         }
+        // Its seller gets the point as it is, so a map would show their home: what buyers see is said instead.
+        if isViewerOwner, listing.isOnMapForOthers {
+            detailRows.append(ContentDetailDetailsGrid.Row(key: "On the map", value: "Buyers see a pin near it"))
+        }
         if !detailRows.isEmpty {
             modules.append(.detailsGrid(ContentDetailDetailsGrid(title: "Details", icon: .info, rows: detailRows)))
         }
+        if !isViewerOwner, let map = map(for: listing) { modules.append(.locationMap(map)) }
         return modules
+    }
+
+    /// About where it is, while its seller lets others see that.
+    private static func map(for listing: ListingDTO) -> ContentDetailLocationMap? {
+        guard !isSold(listing), listing.isNearPoint, let latitude = listing.latitude, let longitude = listing.longitude else { return nil }
+        let near = "About where it is, not the exact spot."
+        return ContentDetailLocationMap(
+            latitude: latitude,
+            longitude: longitude,
+            isApproximate: true,
+            footnote: listing.listingType == "wanted_request" ? near : "\(near) The seller shares the address after saying yes.",
+            category: GigsCategory.from(backendKey: listing.category),
+            subject: .listing
+        )
     }
 
     private static let soldDock = ContentDetailDock(

@@ -268,5 +268,6 @@ struct ListingComposeLocationStep: View {
                 ListingMeetPointField(viewModel: viewModel, identifier: "listingCompose_locationLabel")
             }
         }
+        ListingPinChoice(viewModel: viewModel)
     }
 }

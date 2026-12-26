@@ -144,28 +144,48 @@ public struct ContentDetailTwoStop: Sendable, Hashable {
     }
 }
 
-/// Interactive mini map for task location — tap to open a full-screen
-/// explorer with pan and zoom (mirrors the RN / web gig detail map).
+/// Interactive mini map for where a task or something for sale is — tap to
+/// open a full-screen explorer with pan and zoom (mirrors the RN / web gig
+/// detail map).
 public struct ContentDetailLocationMap: Sendable, Hashable {
+    public enum Subject: Sendable, Hashable {
+        case task, listing
+    }
+
     public let latitude: Double
     public let longitude: Double
     /// When true, render a ~500m privacy circle instead of an exact pin.
     public let isApproximate: Bool
     public let footnote: String
     public let category: GigsCategory
+    public let subject: Subject
 
     public init(
         latitude: Double,
         longitude: Double,
         isApproximate: Bool,
         footnote: String,
-        category: GigsCategory
+        category: GigsCategory,
+        subject: Subject = .task
     ) {
         self.latitude = latitude
         self.longitude = longitude
         self.isApproximate = isApproximate
         self.footnote = footnote
         self.category = category
+        self.subject = subject
+    }
+
+    /// Under "Approximate area". The server can move a point by more than the circle, so a listing's only says "near".
+    var areaWords: String {
+        subject == .task
+            ? "The circle covers about 500 m around the actual location."
+            : "It\u{2019}s somewhere near here, not at this exact spot."
+    }
+
+    var spokenName: String {
+        if subject == .listing { return "Map of about where it is" }
+        return isApproximate ? "Approximate task location map" : "Task location map"
     }
 }
 
