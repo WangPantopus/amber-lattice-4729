@@ -1,6 +1,7 @@
 // @ts-nocheck
 'use client';
 
+import InsightsLink from '@/components/insights/InsightsLink';
 import { useBusinessGigAccess } from '@/hooks/useBusinessGigAccess';
 import { usePaymentRedirectCleanup } from '@/hooks/usePaymentRedirectCleanup';
 
@@ -528,6 +529,7 @@ export default function GigDetailsPage() {
                   initialSaved={Boolean(gig?.viewer_has_saved)}
                 />
               </div>
+              {launchFeatures.openGigs && (isPoster || iAmWorker) ? <InsightsLink path={isPoster ? `task/${gigId}` : 'tasks?view=did'} /> : null}
               <div className="flex items-center gap-2 text-sm text-app-text-secondary">
                 <span>Posted {gigCreatedAt ? timeAgo(gigCreatedAt) : 'recently'}</span>
                 <span>•</span>
