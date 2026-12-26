@@ -258,6 +258,8 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
       {itemDeals ? <Row look={kindLook('deal_buy')} title="Buy with Pantopus" line="Say what you’re looking for. You confirm before anything is bought." href={FIND_ITEM_PATH} testId="takenCareOf.findItem" /> : null}
     </>
   );
+  /** What Pantopus is at now, in the server's order: a row that needs a decision has a badge, and stands first. */
+  const working = (row: ai.TakenCareRow) => !!row.progress || !!row.badge;
   const away = page.away_row && awayHref ? <Row look={LOOKS.home} title={page.away_row.title} line={page.away_row.line} href={awayHref} testId="takenCareOf.away" /> : null;
   if (page.empty) {
     return (
@@ -280,7 +282,7 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
           <ResumeButton controls={controls} />
         </div>
       ) : null}
-      {[{ title: 'Working for you', testId: 'takenCareOf.working', rows: page.coming_up.filter((row) => row.progress) }, { title: 'Coming up', testId: 'takenCareOf.comingUp', rows: page.coming_up.filter((row) => !row.progress) }].map((part) => (part.rows.length ? (
+      {[{ title: 'Working for you', testId: 'takenCareOf.working', rows: page.coming_up.filter(working) }, { title: 'Coming up', testId: 'takenCareOf.comingUp', rows: page.coming_up.filter((row) => !working(row)) }].map((part) => (part.rows.length ? (
         <Section key={part.title} title={part.title} testId={part.testId}>
           <RowList>
             {part.rows.map((row) => <Row key={row.id} look={row.state === 'paused' ? restingLook(row) : rowLook(row)} title={row.progress?.headline ?? row.title} line={<>{row.progress?.facts.length ? <span data-testid="takenCareOf.progress">{factsOf(row.progress)}</span> : row.line}<Badge badge={row.badge} className="mt-1 !flex" />{row.often ? <span className="mt-0.5 flex items-center gap-1.5 text-[13px] font-semibold"><Repeat aria-hidden className="h-3.5 w-3.5 shrink-0" />{row.often}</span> : null}{row.home_line ? <><br /><span className="font-semibold text-primary-700">{row.home_line}</span></> : null}</>} href={tablePage(row) ?? hrefOf(row.id)} current={row.id === openId} testId={`takenCareOf.row.${row.kind}`}
