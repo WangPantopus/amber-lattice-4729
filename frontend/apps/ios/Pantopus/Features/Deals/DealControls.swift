@@ -83,7 +83,8 @@ struct DealAmountRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                     if !text.isEmpty || isTyping, !prefix.isEmpty { words(prefix) }
                     // A placeholder keeps its own width under a shorter number, so it goes once one is there.
-                    TextField(text.isEmpty ? placeholder : "", text: $text)
+                    // While it is typed in, the sign stands before it already.
+                    TextField(text.isEmpty ? isTyping ? "0" : placeholder : "", text: $text)
                         .keyboardType(wholeOnly ? .numberPad : .decimalPad)
                         .scaledFont(isStrong ? 17 : 15, weight: isStrong ? .bold : .semibold)
                         .foregroundStyle(isStrong ? Theme.Color.primaryInkStrong : Theme.Color.appText)
@@ -91,11 +92,17 @@ struct DealAmountRow: View {
                         .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
                         .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
                         .focused($isTyping)
+                        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
+                            // An amount is typed over, not into: a tap left of its digits would put "80" in front of "70".
+                            guard !text.isEmpty, let field = note.object as? UITextField, field.text == text,
+                                  [.numberPad, .decimalPad].contains(field.keyboardType) else { return }
+                            Task { @MainActor in field.selectAll(nil) }
+                        }
                         .onChange(of: text) { _, now in
                             let clean = DealMoney.clean(String(now.prefix(9)), wholeOnly: wholeOnly)
                             if clean != now { text = clean }
                         }
-                        .accessibilityLabel(unit.map { "\(label), \($0)" } ?? label)
+                        .accessibilityLabel(unit.map { label.contains("hour") ? label : "\(label)\($0)" } ?? label)
                         .accessibilityIdentifier(identifier)
                     if !text.isEmpty || isTyping, let unit { words(unit).padding(.leading, 2) }
                     // It can be typed in, as a chevron says that a row opens.
@@ -171,6 +178,8 @@ struct DealSegments<Choice: Hashable>: View {
     let choices: [Choice]
     @Binding var chosen: Choice
     let identifier: String
+    /// What it is a choice of, read out with each of them, where more than one row has the same choices.
+    var about: String?
     let label: (Choice) -> String
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -199,6 +208,7 @@ struct DealSegments<Choice: Hashable>: View {
                         .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel([about, label(choice)].compactMap(\.self).joined(separator: ": "))
                 .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
             }
         }

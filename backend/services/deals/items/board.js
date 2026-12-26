@@ -7,11 +7,14 @@
 
 const supabaseAdmin = require('../../../config/supabaseAdmin');
 const logger = require('../../../utils/logger');
+const stripeService = require('../../../stripe/stripeService');
 const pauses = require('../../ai/pauses');
 const standing = require('../../ai/rules');
 const { clip } = require('../../ai/assistantKit');
 const store = require('../store');
+const levels = require('../levels');
 const words = require('../words');
+const badges = require('../badge');
 const { itemsOn, itemDealsOn, privateOn, privateOnOrThrow } = require('../switches');
 const facts = require('./facts');
 const offers = require('./offers');
@@ -142,7 +145,7 @@ function view(row, read, { now: at, paused }) {
     control('deal_end', buyer ? 'Stop looking' : 'Stop comparing', { style: 'destructive', id: row.id, confirm: { title: buyer ? 'Stop looking?' : 'Stop comparing?', body: buyer ? 'Pantopus stops this search. Offers you made stay.' : config.private_id ? 'The offers stay. You can still compare them yourself.' : 'The offers stay on your listing. You can still compare them yourself.', yes: 'Stop', no: 'Keep it' } }),
   ];
   return {
-    id: `deal:${row.id}`, kind: buyer ? 'deal_buy' : 'deal_sell', title, line, state, next_at: state === 'on' ? until.toUTC().toISO() : null, why: state === 'off' ? over || (row.paused_reason === 'review' ? 'review' : 'you') : null, level: config.level, deal_id: row.id, revision: row.revision, link: dealLink(row),
+    id: `deal:${row.id}`, kind: buyer ? 'deal_buy' : 'deal_sell', title, line, state, next_at: state === 'on' ? until.toUTC().toISO() : null, why: state === 'off' ? over || (row.paused_reason === 'review' ? 'review' : 'you') : null, level: config.level, chosen_level: levels.chosenOf(config), deal_id: row.id, revision: row.revision, link: dealLink(row),
     detail: {
       sentence: said ? said.sentence : 'The item this was about is gone.', next: state === 'on' && until > now ? `Ends ${words.shortWhen(until, now)}` : null,
       note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : buyer ? 'You approve before anything is bought. Nobody sees your limit.' : `${config.auto ? 'I accept only what you allowed.' : 'You accept.'} Nobody sees your minimum.`,
@@ -191,7 +194,13 @@ async function page(user, row, { at, history, all = false }) {
   const over = store.isOver(row) || ['ended', 'fulfilled', 'closed'].includes(shown.why);
   const listing = buyer ? null : read.listingOf.get(thingId(config)) || null;
   const live = row.enabled && !paused && !over;
-  const said = buyer ? goals.buyerWords(config, now) : listing ? goals.sellerWords(listing, config, now) : null;
+  // What each amount leaves the seller, by their real fee. Unread, the amounts stand alone.
+  const rate = buyer ? null : await stripeService.itemRate(row.user_id).catch(() => null);
+  const sum = rate ? (cents) => offers.sumFor(cents, rate) : null;
+  const said = buyer ? goals.buyerWords(config, now) : listing ? goals.sellerWords(listing, config, now, { sum }) : null;
+  // When it really ended, which can be before the day it was set to end on.
+  const ended = words.at(Date.parse(row.ends_at) <= now.toMillis() ? row.ends_at : row.updated_at, config.zone);
+  if (said && over) said.summary = said.summary.map((item) => (item.label === 'Stop looking' ? { label: 'Search ended', value: goals.whenText(ended, now) } : item));
   const state = over ? 'over' : shown.state === 'paused' ? 'paused' : store.stateOf(row);
   const rest = buyer ? await buyerPart(row, { now, at, live, all }) : await (config.private_id ? privateSellerPart : sellerPart)(row, listing, { user, at, live });
   // The line at the top counts what the list below it shows.
@@ -206,9 +215,9 @@ async function page(user, row, { at, history, all = false }) {
   // What they let Pantopus agree to by itself, for the people of that switch alone (deals/spend).
   const permission = buyer && live && !settled?.bought && !agreedOn ? await require('../spend/permission').forPage(user, row) : null;
   // The asking price is the listing's, as it is now. The rest is what the seller confirmed.
-  if (said && listing && !config.private_id) said.summary = said.summary.map((item) => (item.label === 'Asking price' ? { ...item, value: listing.price ? words.dollars(Math.round(Number(listing.price) * 100)) : 'Not said' } : item));
+  if (said && listing && !config.private_id) said.summary = said.summary.map((item) => (item.label === 'Asking price' ? { label: item.label, value: listing.price ? words.dollars(Math.round(Number(listing.price) * 100)) : 'Not said', ...(sum && listing.price ? { note: sum(Math.round(Number(listing.price) * 100)).line } : {}) } : item));
   return {
-    id: row.id, role: config.role, level: config.level, state, revision: row.revision, title: shown.title, status_line: buyer && state === 'on' && (bought || agreedOn) ? (bought ? 'BOUGHT' : 'YOU AGREED ON ONE') : !buyer && state === 'on' && accepted ? 'OFFER ACCEPTED' : negotiating ? 'NEGOTIATING FOR YOU' : STATUS[config.role][state], line: bought ? 'You bought one. I stopped looking.' : shown.line, sentence: said ? said.sentence : shown.detail.sentence,
+    id: row.id, role: config.role, level: config.level, chosen_level: permission?.take_back ? levels.HANDLE : levels.chosenOf(config), state, revision: row.revision, title: shown.title, status_line: buyer && state === 'on' && (bought || agreedOn) ? (bought ? 'BOUGHT' : 'YOU AGREED ON ONE') : !buyer && state === 'on' && accepted ? 'OFFER ACCEPTED' : negotiating ? 'NEGOTIATING FOR YOU' : STATUS[config.role][state], line: bought ? 'You bought one. I stopped looking.' : shown.line, sentence: said ? said.sentence : shown.detail.sentence,
     rows: said ? said.summary : [], promise: over ? null : buyer ? (permission?.take_back ? 'I agree only to what you allowed.' : 'You approve before I buy.') : `${config.auto ? 'I accept only what you allowed.' : 'You accept.'} Your minimum stays private.`, terms: { ...config, ...OWN_NOTES }, summary: said ? said.summary : [],
     controls: shown.controls, history, talks, ...rest, ...(permission ? { permission } : {}),
   };
@@ -258,6 +267,7 @@ async function buyerPart(row, { now, at, live, all }) {
   const ask = found ? [...found.ask, ...(draws ? found.private.ask : [])] : [];
   const photos = draws ? await privately().picturesOf([...shown, ...ask].filter((item) => item.private)) : null;
   // Which of the two a match is: only for an app that asked.
+  const stands = new Map(await Promise.all((found?.mine || []).map(async (offer) => [offer.id, await badges.ofOffer(offer.listing, offer, { reader: 'buyer', now: at.getTime() })])));
   const drawn = (item) => (item.private ? privately().matchView(item, config, now, { photos: photos.get(item.row.id) }) : { ...(draws ? { ref: { type: 'listing', id: item.listing.id }, audience: 'public', audience_line: null } : {}), ...find.matchView(item, config, now) });
   const outside = found ? [...found.outside, ...(draws ? found.private.outside : [])] : [];
   const prefer = found ? find.decidedIn(found, config, { all: Boolean(draws) }) : null;
@@ -266,7 +276,7 @@ async function buyerPart(row, { now, at, live, all }) {
     proposal: talked || (best && !waits ? proposed() : null), matches: shown.map(drawn), ask: ask.map(drawn),
     matches_line: shown.length ? `${words.numberWord(shown.length)} ${words.plural(shown.length, 'fits', 'fit')}` : null, matches_note: waits ? 'You’ve made an offer. I’ll suggest the next one if it isn’t accepted.' : best ? keep : null,
     none: found && !best && !agreed && !talked ? { title: found.noHome ? 'Add your home to search near it.' : unseen ? 'Nothing public fits yet.' : 'Nothing fits yet.', line: keep, actions: ['Change search', 'Stop'] } : null,
-    offers: [...(found?.mine || []).map((offer) => ({ ...(draws ? { ref: { type: 'listing', id: offer.listing_id }, audience: 'public', audience_line: null } : {}), id: offer.id, listing_id: offer.listing_id, title: offer.listing.title, status: offer.status, line: offers.buyerTitle(offers.termsOf(offer), now), link: `pantopus://listings/${offer.listing_id}` })),
+    offers: [...(found?.mine || []).map((offer) => ({ ...(draws ? { ref: { type: 'listing', id: offer.listing_id }, audience: 'public', audience_line: null } : {}), id: offer.id, listing_id: offer.listing_id, title: offer.listing.title, status: offer.status, badge: stands.get(offer.id), line: offers.buyerTitle(offers.termsOf(offer), now), link: `pantopus://listings/${offer.listing_id}` })),
       ...(draws ? found.private.mine.map((offer) => privately().offerView(offer, now)) : [])],
     evidence: prices, link: null, settled: { agreed, bought: Boolean(found && find.agreedIn(found, ['completed'])) }, ...(all && found?.private ? { private_line: found.private.line } : {}),
   };

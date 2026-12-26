@@ -15,6 +15,7 @@ const { hydrateListingCreatorIdentities, serializeTaskPerson } = require('../uti
 const { itemsOn, itemsRoute } = require('../services/deals/switches');
 const dealItems = require('../services/deals/items/listing');
 const itemReserve = require('../services/deals/items/reserve');
+const badges = require('../services/deals/badge');
 const { itemReserveOn } = require('../services/deals/reserve');
 const handover = require('../services/marketplace/handover');
 
@@ -49,6 +50,10 @@ function shownOffer(offer, userId) {
   if (!offer) return offer;
   // How it ended, and what was tried at the door, is said in words (`reservation.now`): who was late, or that somebody blocked somebody, is in here.
   const { final_fee_cents: fee, ending: _ending, ending_at: _at, ending_note: _note, handover: _handover, sent_by_rule: _rule, sent_by_revision: _revision, ...shown } = offer;
+  // Who ended an accepted one isn't told by its status or its time either: a block reads as a cancellation by the other side.
+  const over = ['letting_go', 'let_go', 'closed'].includes(offer.ending) && offer.status !== 'completed';
+  if (over && offer.ending_note?.by === 'block') shown.status = offer.seller_id === userId ? 'withdrawn' : 'declined';
+  if (over) shown.responded_at = offer.ending_at;
   return offer.seller_id === userId ? { ...shown, final_fee_cents: fee } : shown;
 }
 
@@ -156,15 +161,15 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
         const reader = isSeller ? 'seller' : 'buyer';
         const name = reserving ? String(serializeTaskPerson(people[i][isSeller ? 'buyer' : 'seller'].creator)?.displayName || '').split(/\s+/)[0] || null : null;
         // With a card held: how it is handed over, and afterwards what became of it. Unread, the page says less, never something wrong.
-        const held = reserving && offer.status === 'accepted' && !offer.ending ? await handover.heldFor(offer).catch(() => null) : null;
-        const now = reserving ? handover.view(listing, offer, { reader, held, name }) : null;
+        const { held, ended } = reserving && offer.status === 'accepted' && !offer.ending ? await handover.holdOf(offer).catch(() => ({ held: null, ended: false })) : { held: null, ended: false };
+        const now = reserving ? handover.view(listing, offer, { reader, held, ended, name }) : null;
         // With an agreed time it opens half an hour before that. Without one it works as it always did.
         const opens = held && offer.terms?.window?.start ? handover.handoverFrom(offer, held) : null;
         if (held && checkout?.confirm) checkout.confirm = { ...checkout.confirm, opens_at: opens, enabled: !opens || Date.parse(opens) <= Date.now(), title: 'Have you received and looked at it?', checks: await handover.checksFor(req.user, listing), yes: `Confirm receipt and pay ${checkout.confirm.yes.split(' ').pop()}` };
         const kept = reserving ? itemReserve.view(listing, offer, { reader, state: isSeller ? views.get(offer.id).payment?.state : checkout?.state, name: isSeller ? name : String(serializeTaskPerson(people[i].buyer.creator)?.displayName || '').split(/\s+/)[0] || null }) : null;
         return {
         ...shownOffer(offer, userId),
-        ...(views ? { view: views.get(offer.id) } : {}),
+        ...(views ? { view: views.get(offer.id), badge: await badges.ofOffer(listing, offer, { reader, payment: isSeller ? views.get(offer.id).payment?.state : checkout?.state, held }) } : {}),
         ...(!isSeller ? { checkout } : {}),
         // The item is held for them: until when, and what happens then, for each side in its own words.
         ...(reserving ? { reservation: kept && !offer.ending ? { ...kept, ...(now && 'cancel' in kept ? { cancel: now.cancel && { label: now.cancel.label } } : {}), now } : now ? { now } : null } : {}),
@@ -257,7 +262,7 @@ const handoverRoute = (what, handler) => async (req, res) => {
     return res.status(err.status || 500).json({ ...refused(err, 'Something went wrong. Try again.'), ...(err.status && err.details ? err.details : {}) });
   }
 };
-router.post('/:listingId/offers/:offerId/let-go', verifyToken, verifyOfferBelongsToListing, validate(Joi.object({ reason: Joi.string().valid(...new Set(Object.values(handover.REASON_KEYS).flat())).allow(null) })), handoverRoute('Cancel', async (req) => {
+router.post('/:listingId/offers/:offerId/let-go', verifyToken, verifyOfferBelongsToListing, validate(Joi.object({ reason: Joi.string().valid(...new Set(Object.values(handover.REASON_KEYS).flat())).allow(null) }), { hide: ['reason'] }), handoverRoute('Cancel', async (req) => {
   const { offer, problem = false, asked = false } = await listingOfferService.cancelOffer({ offerId: req.params.offerId, userId: req.user.id, reason: req.body?.reason || null });
   return { offer: shownOffer(offer, req.user.id), asked, problem };
 }));

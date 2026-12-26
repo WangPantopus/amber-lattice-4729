@@ -68,8 +68,7 @@ struct GigDealPriceStep: View {
         let isOn = viewModel.form.instructions != nil
         DealCard(
             title: isOn ? "Your instructions" : "Let Pantopus handle it",
-            line: isOn ? "Assist me. \(DealWords.assist(isOffers: viewModel.priceStyle == .setPrice))"
-                : "Set a limit and choose when to ask you.",
+            line: isOn ? viewModel.instructionsLine : "Set a limit and choose when to ask you.",
             tone: .info,
             opens: true,
             identifier: "gigPrice.letPantopus"
@@ -167,8 +166,9 @@ struct GigDealReviewStep: View {
     @ViewBuilder private var mine: some View {
         DealOverline(text: "Only you see this")
         DealCard(
-            title: "Assist me",
-            line: DealWords.assist(isOffers: viewModel.priceStyle == .setPrice),
+            title: viewModel.letsNegotiate ? "Negotiate for me" : "Assist me",
+            line: viewModel.letsNegotiate ? "I make offers for discussion. You approve the hire."
+                : DealWords.assist(isOffers: viewModel.priceStyle == .setPrice),
             tone: .info,
             opens: true,
             identifier: "gigReview.instructions"
@@ -182,7 +182,8 @@ struct GigInstructionsNote: View {
     let viewModel: GigComposeViewModel
 
     private var compares: String {
-        "I\u{2019}ll compare the \(viewModel.priceStyle == .setPrice ? "offers" : "bids") as they come in."
+        viewModel.letsNegotiate ? "I\u{2019}ll compare the bids and suggest terms as they come in."
+            : "I\u{2019}ll compare the \(viewModel.priceStyle == .setPrice ? "offers" : "bids") as they come in."
     }
 
     var body: some View {

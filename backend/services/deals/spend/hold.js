@@ -191,14 +191,17 @@ async function finish(offer, attempt, said) {
 /** The payment as any held card for an item has one, so that everything after knows it. One for each of Stripe's, whoever writes it first. */
 async function record(attempt, intent) {
   const { seller_id: payee, card, title } = attempt.terms_snapshot;
-  const fees = stripeService.calculateFees(attempt.reserved_cents, await stripeService.getEffectiveFeeRate(payee));
+  // The fee of a thing that somebody sells, as with a payment by hand (stripeService.itemRate).
+  const rate = await stripeService.itemRate(payee);
+  const fee = stripeService.itemFee(attempt.reserved_cents, rate);
+  const fees = stripeService.calculateFees(attempt.reserved_cents, 0);
   const end = await itemHold.endsAt(intent);
   const now = new Date().toISOString();
   const { data, error } = await supabaseAdmin.from('Payment').insert({
     payer_id: attempt.user_id, payee_id: payee, gig_id: null, stripe_payment_intent_id: intent.id, stripe_customer_id: card.customer_id, stripe_payment_method_id: card.stripe_id, stripe_charge_id: end.charge_id,
-    amount_total: attempt.reserved_cents, amount_subtotal: attempt.reserved_cents, amount_platform_fee: fees.platformFee, amount_to_payee: fees.amountToPayee, amount_processing_fee: fees.estimatedStripeFee, currency: 'USD',
+    amount_total: attempt.reserved_cents, amount_subtotal: attempt.reserved_cents, amount_platform_fee: fee.fee_cents, amount_to_payee: fee.you_receive_cents, amount_processing_fee: fees.estimatedStripeFee, currency: 'USD',
     payment_status: PAYMENT_STATES.AUTHORIZED, payment_type: 'gig_payment', is_escrowed: true, authorization_expires_at: end.at, payment_attempted_at: attempt.reserved_at, payment_succeeded_at: now,
-    description: `Pantopus listing: ${title}`, metadata: itemHold.metadataOf(attempt),
+    description: `Pantopus listing: ${title}`, metadata: { ...itemHold.metadataOf(attempt), fee_rate: `${rate.pct}%+${rate.fixed_cents}` },
   }).select('*').single();
   if (!error) return data;
   if (error.code !== '23505') throw failed('Payment not recorded', error);

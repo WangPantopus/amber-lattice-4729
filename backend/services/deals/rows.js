@@ -10,6 +10,7 @@ const { isUuid, clip } = require('../ai/assistantKit');
 const logger = require('../../utils/logger');
 const store = require('./store');
 const terms = require('./terms');
+const levels = require('./levels');
 const words = require('./words');
 const places = require('./places');
 const scope = require('./scope');
@@ -46,7 +47,11 @@ async function readFor(rows, known = null) {
     || await hasPermission(gig.user_id, owners.get(gig.id), 'gigs.manage').catch(() => false) ? gig : null)))).filter(Boolean);
   const names = await require('../../utils/identityProfiles').localDisplayNames([...new Set(seen.map((gig) => gig.accepted_by).filter(Boolean))]).catch(() => new Map());
   const live = (gigId) => (bids.data || []).filter((bid) => bid.gig_id === gigId && ['pending', 'countered'].includes(bid.status) && !(Date.parse(bid.expires_at) <= Date.now()));
+  const picking = new Set(rows.filter((row) => row.config.role === 'poster' && row.config.auto && row.enabled).map((row) => row.config.gig_id));
+  const reserved = await require('./reserve').linesFor(seen.filter((gig) => picking.has(gig.id)));
   return {
+    // Whom Pantopus reserved for a poster who let it, in a sentence.
+    reserved,
     gigOf: new Map(seen.map((gig) => [gig.id, gig])),
     waiting: (gigId) => live(gigId).length,
     // When the first of them lapses, in ms, or null.
@@ -98,6 +103,8 @@ function view(row, read, { now: at, paused }) {
   if (over) line = offLine(row, over, { gig, name: read.hiredName(gig), now });
   else if (withAll) line = 'Paused with everything else';
   else if (!row.enabled) line = row.paused_reason !== 'review' ? 'You paused it.' : store.REVIEW_LINE[config.review_why] ? store.REVIEW_LINE[config.review_why] : gig && compare.changedSince(config, gig) ? 'The task changed. Review it to start again.' : 'Paused. Review it to start again.';
+  else if (!helper && read.reserved.get(config.gig_id)) line = read.reserved.get(config.gig_id);
+  else if (!helper && config.auto && until <= now) line = 'Choosing who to reserve. You pay to book.';
   else if (talking.settled) line = `Terms settled with ${talking.name}. ${talking.sent ? (helper ? 'They pick and pay next' : 'Their bid is in: you pick and pay') : helper ? 'Send your bid' : 'They send the bid next'}. Nothing is booked.`;
   else if (talking.open) line = `Discussing terms with ${words.numberWord(talking.open).toLowerCase()} ${helper ? words.plural(talking.open, 'poster') : words.plural(talking.open, 'helper')}. Ends ${words.shortWhen(until, now)}.${helper ? '' : ' You pick and pay.'}`;
   else if (yeses.length) line = `I said yes to ${words.numberWord(yeses.length).toLowerCase()} ${words.plural(yeses.length, 'job')}. ${yeses.length === 1 ? 'The poster picks' : 'The posters pick'}.${booked ? ` ${booked} booked.` : ''}`;
@@ -108,7 +115,7 @@ function view(row, read, { now: at, paused }) {
     line = config.found ? `${words.numberWord(config.found)} ${words.plural(config.found, 'job fits', 'jobs fit')} within ${miles}.${booked ? ` ${booked} booked.` : ''}`
       : `Looking for ${terms.jobWords(config)} within ${miles}. ${booked ? `${booked} booked.` : 'No bookings yet.'}`;
   } else if (!count) line = `No ${word}s yet. Ends ${words.shortWhen(until, now)}.`;
-  else line = `${count === 1 ? `One ${word} so far` : `Comparing ${words.numberWord(count).toLowerCase()} ${word}s`}. Ends ${words.shortWhen(until, now)}. You pick and pay.`;
+  else line = `${count === 1 ? `One ${word} so far` : `Comparing ${words.numberWord(count).toLowerCase()} ${word}s`}. Ends ${words.shortWhen(until, now)}. ${config.auto ? 'Then I reserve the best one, and you pay to book.' : 'You pick and pay.'}`;
   const said = helper ? terms.helperWords(config, now) : gig ? terms.posterWords(gig, config, now) : null;
   const noun = config.plan ? 'plan' : helper ? 'search' : config.level === 'negotiate' ? 'negotiation' : 'comparison';
   const controls = over ? [
@@ -118,14 +125,14 @@ function view(row, read, { now: at, paused }) {
     ...(talking.settled ? [control('deal_talk', 'See the settled terms', { link: `pantopus://gigs/${talking.settled.subject_id}/talks/${talking.settled.id}`, on_row: true })] : talking.open ? [control('deal_talk', 'See the discussions', { link: link(row) })] : []),
     ...(row.enabled ? [control('deal_pause', `Pause this ${noun}`, { style: 'filled', id: row.id })] : withAll ? [] : [control('deal_resume', 'Review and start again', { style: 'filled', id: row.id, on_row: true })]),
     control('deal_edit', config.plan ? 'Change preferences' : helper ? 'Change search' : 'Change instructions', { id: row.id }),
-    control('deal_end', helper ? 'Stop looking' : 'Stop comparing', { style: 'destructive', id: row.id, confirm: { title: helper ? 'Stop looking?' : 'Stop comparing?', body: helper ? 'Pantopus stops this search. Bids you sent stay.' : `The ${word}s stay on your task. You can still compare them yourself.`, yes: 'Stop', no: 'Keep it' } }),
+    control('deal_end', helper ? 'Stop looking' : 'Stop comparing', { style: 'destructive', id: row.id, confirm: { title: helper ? 'Stop looking?' : 'Stop comparing?', body: helper ? `Pantopus stops this search. Bids you sent stay.${yeses.length ? ` So ${yeses.length === 1 ? 'does my yes to one job' : `do my yeses to ${words.numberWord(yeses.length).toLowerCase()} jobs`}: a poster can still book you until you withdraw ${yeses.length === 1 ? 'it' : 'them'}.` : ''}` : `The ${word}s stay on your task. You can still compare them yourself.`, yes: 'Stop', no: 'Keep it' } }),
   ];
   return {
     id: `deal:${row.id}`, kind: helper ? 'deal_work' : 'deal_bids', title, line, state,
-    next_at: state === 'on' ? until.toUTC().toISO() : null, why: state === 'off' ? over || (row.paused_reason === 'review' ? 'review' : 'you') : null, level: config.level || 'assist', deal_id: row.id, revision: row.revision, link: link(row),
+    next_at: state === 'on' && until > now ? until.toUTC().toISO() : null, why: state === 'off' ? over || (row.paused_reason === 'review' ? 'review' : 'you') : null, level: config.level || 'assist', chosen_level: levels.chosenOf(config), deal_id: row.id, revision: row.revision, link: link(row),
     detail: {
       sentence: said ? said.sentence : 'The task this was about is gone.',
-      next: state === 'on' ? `Ends ${words.shortWhen(until, now)}` : null,
+      next: state === 'on' && until > now ? `Ends ${words.shortWhen(until, now)}` : null,
       note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : helper && config.auto ? 'I say yes only inside what you allowed. Nobody sees your minimum or your travel numbers.' : config.level === 'negotiate' ? (helper ? 'You send every bid yourself. Nobody sees your minimum or your aim.' : 'You pick and pay. Nobody sees your limit.') : helper ? 'You choose which bids to send. Nobody sees your minimum or your travel numbers.' : 'You pick and pay. Only you see your limit.',
     },
     lately: [], controls,

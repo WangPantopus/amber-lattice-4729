@@ -11,6 +11,7 @@ const { hydrateTaskPeople, serializeTaskPerson } = require('../../../utils/listi
 const homes = require('../../dispatch/homes');
 const gigPriceRules = require('../../gigPriceRules');
 const words = require('../words');
+const badges = require('../badge');
 const scope = require('../scope');
 const places = require('../places');
 const compare = require('../compare');
@@ -260,7 +261,7 @@ async function page({ gig, thread, steps, role, userId, agent, why = [], on = tr
   const { first: _first, ...card } = them;
   const sends = live && role === 'helper' && agreed && !bid;
   return {
-    id: thread.id, gig_id: gig.id, title: gig.title, you: role, with: card, state: live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', revision: thread.revision,
+    id: thread.id, gig_id: gig.id, badge: badgeOf(gig, thread, steps, { role, bid, on, live, at }), title: gig.title, you: role, with: card, state: live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', revision: thread.revision,
     status: standing(gig, thread, steps, { role, name, now, bid, on }), waiting_on: turn,
     answer_by: live ? new Date(thread.state === 'agreed' ? thread.expires_at : steps[steps.length - 1].expires_at).toISOString() : null,
     steps: stepViews(gig, thread, steps, { role, name, now }), on_table: table.revision,
@@ -277,6 +278,13 @@ async function page({ gig, thread, steps, role, userId, agent, why = [], on = tr
   };
 }
 
+/** Where a discussion stands: once a bid came of it, that bid's own badge. */
+function badgeOf(gig, thread, steps, { role, bid, on, live, at }) {
+  const now = new Date(at).getTime();
+  const booked = thread.state === 'committed' && badges.forBid(gig, { status: stillBooked(gig, thread, steps) ? 'accepted' : gig.status === 'cancelled' ? 'accepted' : 'withdrawn' }, { reader: role, now });
+  return badges.forTalk(live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', { turn: turnOf(thread, steps, role, { live, on }), first: role === 'helper', next: booked || (bid && thread.state === 'agreed' && live ? badges.forBid(gig, bid, { reader: role, now }) : null) });
+}
+
 /** One line for a list: who, the newest offer, whose turn. */
 function listItem(gig, thread, steps, { role, them, bid = null, on = true, at }) {
   const now = words.at(at, places.gigZone(gig));
@@ -285,7 +293,7 @@ function listItem(gig, thread, steps, { role, them, bid = null, on = true, at })
   const said = standing(gig, thread, steps, { role, name: first, now, bid, on });
   const live = isLive(thread, now);
   return {
-    id: thread.id, gig_id: gig.id, with: card, state: live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', revision: thread.revision, waiting_on: turnOf(thread, steps, role, { live, on }),
+    id: thread.id, gig_id: gig.id, badge: badgeOf(gig, thread, steps, { role, bid, on, live, at }), with: card, state: live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', revision: thread.revision, waiting_on: turnOf(thread, steps, role, { live, on }),
     line: `${words.dollars(table.terms.total_cents)} ${thread.state === 'agreed' ? 'settled' : 'on the table'}`, status_line: said.line, link: link(thread),
   };
 }

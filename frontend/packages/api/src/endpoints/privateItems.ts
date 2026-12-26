@@ -144,7 +144,9 @@ export async function sendAnswer<T = unknown>({ method, path, body }: Send): Pro
 // ─── Who can see it ─────────────────────────────────────────────────────────
 
 export type Audience = 'public' | 'private';
-export interface AudienceChoice { value: Audience; label: string; line: string; offered: boolean; why: string | null; /** What to do about it: "home", "payouts", "age", "category" or "free". */ needs: string | null }
+/** Under "Private match" when it was chosen and can't be had: it stays chosen. `kind`: "category", "home", "payouts" or "public". */
+export interface AudienceBlocked { title: string; line: string; note: string; buttons: { kind: string; label: string }[] }
+export interface AudienceChoice { blocked?: AudienceBlocked | null; value: Audience; label: string; line: string; offered: boolean; why: string | null; /** What to do about it: "home", "payouts", "age", "category" or "free". */ needs: string | null }
 export async function getAudiences(category: string | null, free: boolean): Promise<{ title: string; suggested: Audience; note: string; audiences: AudienceChoice[] }> {
   return get('/api/listings/audiences', { ...(category ? { category } : {}), free: free ? 1 : 0 }, QUIET);
 }
@@ -169,6 +171,8 @@ export interface PrivateReview {
   title: string;
   problems: { field: string | null; line: string; needs: string | null }[];
   rows: { label: string; value: string }[];
+  /** What is left of each amount after the card fee, by the server. */
+  sums?: { price: string | null; least: string | null };
   facts: { key: string; label: string; text: string }[];
   others_see: string;
   runner_note: string | null;

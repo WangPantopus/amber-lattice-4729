@@ -32,6 +32,8 @@ import MyOffer, { EndedOffer, LookAgainCard, endedWords } from '@/components/dea
 import ItemTalkWay from '@/components/deals/items/ItemTalkWay';
 import { offersPath } from '@/components/deals/items/paths';
 import { InfoCard } from '@/components/deals/parts';
+import ChangeAudience from '@/components/deals/private/ChangeAudience';
+import { webPathForAppLink } from '@/lib/appLinks';
 import { toast } from '@/components/ui/toast-store';
 
 export default function ListingDetailPage() {
@@ -142,6 +144,7 @@ export default function ListingDetailPage() {
   const images: string[] = listing.media_urls || [];
   // What its seller confirmed, and its hours: null while the server has none of it.
   const item = itemOf(listing);
+  const movedTo = (listing as { moved_to?: { line: string; link: string } } | null)?.moved_to ?? null;
 
   return (
     <div className="min-h-[calc(100vh-64px)]">
@@ -161,15 +164,19 @@ export default function ListingDetailPage() {
         {existingOffer && !isOwner && !existingOffer.view?.outdated && !handover ? <HaveIt listingId={listingId} offer={existingOffer} onChanged={refreshOffer} /> : null}
         {item && existingOffer && (existingOffer.view?.outdated || !handover) ? <LookAgainCard offer={existingOffer} onPress={() => setShowOfferModal(true)} /> : null}
         {item && !isOwner && !existingOffer && !handover && lastOffer ? <EndedOffer offer={lastOffer} forSale={item.can_offer} sellerId={listing.user_id || listing.creator?.id || null} /> : null}
-        {item && isOwner && listing.status === 'sold' ? <div className="mb-6"><InfoCard tone="plain" title="Sold" line="See the offer you accepted." href={offersPath(listingId)} testId="item.soldTo" /></div> : null}
+        {item && isOwner && listing.status === 'sold' && !handover ? <div className="mb-6"><InfoCard tone="plain" title="Sold" line="See the offer you accepted." href={offersPath(listingId)} testId="item.soldTo" /></div> : null}
+
+        {/* It became a private match: for everyone else this address is "not found" (08-private-matches-contract.md, section 7). */}
+        {isOwner && movedTo ? <div className="mb-6"><InfoCard title={movedTo.line} line="See the private match." href={webPathForAppLink(movedTo.link)} testId="listing.movedTo" /></div> : null}
 
         <ListingGallery images={images} title={listing.title} />
 
         <ListingInfo listing={listing} />
 
-        {item && isOwner && !listing.is_wanted && !listing.is_free ? <SellCard listingId={listingId} className="mb-6" /> : null}
+        {item && isOwner && !movedTo && !listing.is_wanted && !listing.is_free ? <SellCard listingId={listingId} className="mb-6" /> : null}
         {item && isOwner && listing.status === 'active' ? <WaitingQuestions listingId={listingId} /> : null}
-        {item ? <FactsCard item={item} listingId={listingId} own={isOwner} /> : null}
+        {item && isOwner && listing.status === 'active' && !listing.is_wanted && (!listing.layer || listing.layer === 'goods') ? <ChangeAudience from={{ type: 'listing', id: listingId }} className="mb-6" /> : null}
+        {item ? <FactsCard item={item} listingId={listingId} own={isOwner && !movedTo} /> : null}
         {item && !isOwner ? <AskCard listingId={listingId} item={item} onChanged={refreshOffer} /> : null}
 
         <PriceContext
@@ -182,7 +189,8 @@ export default function ListingDetailPage() {
           isFree={listing.is_free}
         />
 
-        <ListingActions
+        {/* Nothing here changes it any more, and its link opens for nobody else. */}
+        {isOwner && movedTo ? null : <ListingActions
           listing={listing}
           listingId={listingId}
           isOwner={isOwner}
@@ -201,13 +209,13 @@ export default function ListingDetailPage() {
           canOffer={item?.can_offer}
           listingIsFree={listing.is_free}
           hasExistingOffer={!!existingOffer}
-        />
+        />}
 
         {item && user && !isOwner ? <ItemTalkWay listingId={listingId} className="mb-6" /> : null}
 
         <SellerSection listing={listing} />
 
-        {item?.handoff || (item && isOwner && !listing.is_wanted) ? <HandoffCard item={item} listingId={listingId} own={isOwner} meetup={listing.meetup_preference} shown={listing.location_precision === 'exact_place'} /> : null}
+        {item?.handoff || (item && isOwner && !listing.is_wanted) ? <HandoffCard item={item} listingId={listingId} own={isOwner && !movedTo} meetup={listing.meetup_preference} shown={listing.location_precision === 'exact_place'} /> : null}
         {item?.handoff ? null : (
           <MeetupDeliveryCard
             meetupPreference={listing.meetup_preference}
@@ -234,7 +242,7 @@ export default function ListingDetailPage() {
           </div>
         )}
 
-        <QASection
+        {isOwner && movedTo ? null : <QASection
           listing={listing}
           user={user}
           isOwner={isOwner}
@@ -247,7 +255,7 @@ export default function ListingDetailPage() {
           onUpvote={handleUpvote}
           onPin={handlePin}
           onDeleteQuestion={handleDeleteQuestion}
-        />
+        />}
 
         <SimilarListings listingId={listingId} />
       </main>

@@ -23,6 +23,9 @@ Pantopus AI as each person's own agent for hiring, finding work, buying and sell
 | [14-private-and-home-screens.html](./14-private-and-home-screens.html) | The screens of private matches and of the home's search (drawings 37 to 51) |
 | [15-promise-screens.html](./15-promise-screens.html) | Phase 5's screens the design and [the spending drawings](./13-spending-design.html) don't draw: a helper's "Handle everything", reserving, and what lies around the handover (drawings 52 to 64) |
 | [16-learning-screens.html](./16-learning-screens.html) | Phase 6's screens the design describes but doesn't draw: what Pantopus may learn from, a suggestion, "Repeat this" and "Plan my weekend" (drawings 65 to 76) |
+| [17-founder-review.md](./17-founder-review.md) | **What the founder changed after reading all the drawings, December 25, 2026. It wins over every other page here** |
+| [17-review-screens.html](./17-review-screens.html) | The changed and new screens of that review (drawings 77 on) |
+| [18-badge-contract.md](./18-badge-contract.md) | One badge for every bid, discussion, offer, reservation, receipt and private match, from one place on the server |
 
 ## How it is built
 
@@ -167,14 +170,17 @@ Where the design left something open, or the app already does it another way.
 | 129 | An offer after the seller’s day is shown and never recommended | "Subject to a collection deadline" (2) |
 | 130 | "Best value" for a task counts what the poster said more work is worth, then the fewest things left unsaid | "Allow only explicit trade-offs" (11) |
 | 131 | An offer that only names a price, from an app that knows no facts, is told of a correction and stands | That app has no way to look at it again and keep it |
-| 132 | Pantopus sends an offer by itself only for settled terms, or at a full price that is no more than the buyer aims for. One at a time, never where an offer of theirs was turned down | Anything else is a choice between things, and that is the buyer's |
-| 133 | Any doubt but the hours and the card's reach ends the permission, and the buyer is asked | One that was refused on Monday would else go through on Friday, when nobody thinks of it any more |
-| 134 | A hold that Stripe never answered for is looked up, sent again under the same key for ten minutes, and then its key is used up by a request that asks no card. A key that was used and left nothing is believed only two minutes later | After that nothing can arrive late, and the money can count as free |
-| 135 | The second look judges by the moment a hold was sent, and shares no code with what places one | One mistake can't hide in both |
-| 136 | A seller reads that a card is held, and never a search, a limit or the buyer's hours. A yes that came at night is held somewhere in the first twenty minutes of those hours | The exact minute would say when they begin |
-| 137 | Whatever is missing in a permission or in the trial's own numbers refuses the hold, first of all | In the database the smallest of several numbers skips one that isn't there, so a gap would be the widest limit |
-| 138 | Switching it off, or taking somebody off the list, ends every permission that wasn't used | It would else wake up with the switch |
-| 139 | Stamps, appeal packets and memberships don't count toward the month, and the words the buyer agrees to say so | They are paid without a record that can be counted here |
+| 132 | The founder’s review of the drawings: three exclusive levels, one list of statuses, no "Reserve" for a person, the real card fee everywhere, a private match that never turns public by itself, the short sheet, other words ([17](./17-founder-review.md)) | The founder, December 25, 2026. What the lead decided inside it is marked there |
+| 133 | A card held by hand without an agreed hour: canceling and "I didn’t take it" ask the seller from the first minute | The buyer can already be at the door. The 30 minutes without a question are for an hour that is still ahead |
+| 134 | The card fee when a person sells a thing: 5% + $2.50, public and private, in place of 15% ([17](./17-founder-review.md), 1.5) | The founder, December 25, 2026. At 5% alone Pantopus would lose on most sales under about $137, by Stripe’s prices for the card, the payout and the account |
+| 135 | Pantopus sends an offer by itself only for settled terms, or at a full price that is no more than the buyer aims for. One at a time, never where an offer of theirs was turned down | Anything else is a choice between things, and that is the buyer's |
+| 136 | Any doubt but the hours and the card's reach ends the permission, and the buyer is asked | One that was refused on Monday would else go through on Friday, when nobody thinks of it any more |
+| 137 | A hold that Stripe never answered for is looked up, sent again under the same key for ten minutes, and then its key is used up by a request that asks no card. A key that was used and left nothing is believed only two minutes later | After that nothing can arrive late, and the money can count as free |
+| 138 | The second look judges by the moment a hold was sent, and shares no code with what places one | One mistake can't hide in both |
+| 139 | A seller reads that a card is held, and never a search, a limit or the buyer's hours. A yes that came at night is held somewhere in the first twenty minutes of those hours | The exact minute would say when they begin |
+| 140 | Whatever is missing in a permission or in the trial's own numbers refuses the hold, first of all | In the database the smallest of several numbers skips one that isn't there, so a gap would be the widest limit |
+| 141 | Switching it off, or taking somebody off the list, ends every permission that wasn't used | It would else wake up with the switch |
+| 142 | Stamps, appeal packets and memberships don't count toward the month, and the words the buyer agrees to say so | They are paid without a record that can be counted here |
 
 ## Kept for later phases
 

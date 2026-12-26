@@ -291,9 +291,11 @@ public struct GigCompareResponse: Decodable, Sendable, Hashable {
     public let profilesLabel: String?
     public let empty: Words?
     public let deal: Deal?
+    /// People who suggested terms and have no bid yet.
+    public let talks: [GigTalkItem]?
 
     private enum CodingKeys: String, CodingKey {
-        case title, bids, recommendation, empty, deal
+        case title, bids, recommendation, empty, deal, talks
         case gigId = "gig_id"
         case countLine = "count_line"
         case subjectLine = "subject_line"
@@ -306,6 +308,8 @@ public struct GigCompareResponse: Decodable, Sendable, Hashable {
 
 public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
     public struct Person: Decodable, Sendable, Hashable {
+        /// Their account, in a discussion; a bid says it itself.
+        public let userId: String?
         public let name: String
         public let handle: String?
         public let photoUrl: String?
@@ -317,6 +321,7 @@ public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
 
         private enum CodingKeys: String, CodingKey {
             case name, handle, initials, badges
+            case userId = "user_id"
             case photoUrl = "photo_url"
             case ratingLine = "rating_line"
             case ratingShort = "rating_short"
@@ -355,6 +360,38 @@ public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
         public let label: String
     }
 
+    /// "Suggest a change": an offer for discussion, in place of `counter` (`05-negotiation-contract.md`, section 6).
+    public struct Propose: Decodable, Sendable, Hashable {
+        public let label: String
+        public let form: GigTalkForm?
+        /// What this bid leaves open.
+        public let canAsk: [GigTalkPoint]?
+
+        private enum CodingKeys: String, CodingKey {
+            case label, form
+            case canAsk = "can_ask"
+        }
+    }
+
+    /// The discussion this bid is in.
+    public struct Talk: Decodable, Sendable, Hashable {
+        public let id: String
+        public let state: String
+        /// `you`, `them` or nil.
+        public let waitingOn: String?
+        /// "Waiting for Alex. Open until Sat at 4 PM."
+        public let line: String
+
+        public var isLive: Bool {
+            GigTalkState.isLive(state)
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case id, state, line
+            case waitingOn = "waiting_on"
+        }
+    }
+
     public let id: String
     public let userId: String?
     /// These two go back with the yes, so nothing is booked that the poster didn't see.
@@ -380,6 +417,8 @@ public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
     /// What came of one: "Alex said no to $80."
     public let counterLine: String?
     public let status: String?
+    public let propose: Propose?
+    public let talk: Talk?
 
     /// Its payment was begun and not finished: "Finish $85 booking".
     public var isBeingPaid: Bool {
@@ -392,7 +431,7 @@ public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, person, rows, extras, message, review, counter, status
+        case id, person, rows, extras, message, review, counter, status, propose, talk
         case userId = "user_id"
         case updatedAt = "updated_at"
         case amountCents = "amount_cents"

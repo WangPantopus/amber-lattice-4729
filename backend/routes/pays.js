@@ -259,7 +259,7 @@ function checkoutIdempotencyKey({ payerId, checkout, letGo = 0 }) {
     return `payment-intent:gig:${checkout.gigId}:${payerId}:${checkout.amount}`;
   }
   // Stripe answers the same key with the same intent: after a hold was let go, the next try needs one of its own.
-  return `payment-intent:listing-offer:${checkout.listingId}:${checkout.offerId}:${payerId}:${checkout.amount}${letGo ? `:${letGo}` : ''}`;
+  return `payment-intent:listing-offer:${checkout.listingId}:${checkout.offerId}:${payerId}:${checkout.amount}:${checkout.itemRate?.pct}+${checkout.itemRate?.fixed_cents}${letGo ? `:${letGo}` : ''}`;
 }
 
 async function resolveAcceptedGigBid({ gigId, acceptedBy }) {
@@ -398,6 +398,7 @@ async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
     description: `Pantopus listing: ${listing.title || listingId}`,
     orderMetadata,
     metadata: { ...orderMetadata },
+    itemRate: await stripeService.itemRate(offer.seller_id),
     // The parts of the price, for the page that charges it. They always add up to `amount` (keep_listing_offer_terms).
     breakdown: offer.terms ? { item_cents: offer.terms.item_cents, delivery_cents: offer.terms.delivery_cents, total_cents: amount } : null,
   };
@@ -456,7 +457,8 @@ async function resolveExistingCheckoutIntent({ payerId, checkout }) {
   }
 
   const payment = activePayments.find((candidate) => paymentHasSameTerms(candidate, { payerId, checkout }));
-  if (!payment) return checkout.listingId && existingPayments.length ? { letGo: existingPayments.length } : null;
+  // One that was begun before keeps the fee it was begun with, also on a new hold for the same offer.
+  if (!payment) return checkout.listingId && existingPayments.length ? { letGo: existingPayments.length, feeAsBefore: existingPayments.some((one) => !one.metadata?.fee_rate) } : null;
 
   const status = paymentStatus(payment);
   if (BLOCKING_CHECKOUT_PAYMENT_STATUSES.has(status)) {
@@ -684,6 +686,7 @@ router.post('/intent', verifyToken, validate(createPaymentSchema), async (req, r
       existingPaymentId: existingIntent?.existingPaymentId,
       metadata: checkout.metadata,
       description: checkout.description,
+      itemRate: checkout.itemRate && !existingIntent?.feeAsBefore ? checkout.itemRate : null,
       idempotencyKey: existingIntent?.existingPaymentId ? undefined : checkoutIdempotencyKey({ payerId, checkout, letGo: existingIntent?.letGo }),
     });
 
