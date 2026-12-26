@@ -141,6 +141,7 @@ private fun Kept(
     onCode: () -> Unit,
 ) {
     val onMessage = ui.otherId?.let { person -> { routes.onMessage(person, offer.otherName(ui.isSeller), ui.title.orEmpty()) } }
+    ui.now?.time?.open?.let { SuggestedTime(ui, it, online, viewModel) }
     if (ui.isToPay) {
         Said(ui, online)
         HoldFirst(ui, online, viewModel)
