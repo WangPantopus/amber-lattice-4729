@@ -91,14 +91,15 @@ async function readIn(ids, read, what) {
 // ---------- what was saved: { kind, id, category, saved_at, row } ----------
 
 async function postKeys(userId) {
-  const rows = await readAll(() => supabaseAdmin.from('PostSave').select('post_id, created_at').eq('user_id', userId)
+  const rows = await readAll(() => supabaseAdmin.from('PostSave').select('id, post_id, created_at').eq('user_id', userId)
     .order('created_at', { ascending: false }).order('id'), 'posts');
   // A plan lives on its post, so saving one saves its post.
   const plans = new Set((await readIn(rows.map((row) => row.post_id), (some) => supabaseAdmin.from('Plan').select('post_id').in('post_id', some), 'plans'))
     .map((plan) => plan.post_id));
+  // A deleted post leaves its save without one: a line under the save's own id, which names nothing else.
   return rows.map((row) => (plans.has(row.post_id)
     ? { kind: 'plan', category: 'plans', id: row.post_id, saved_at: row.created_at }
-    : { kind: 'post', category: 'posts', id: row.post_id, saved_at: row.created_at }));
+    : { kind: 'post', category: 'posts', id: row.post_id || row.id, saved_at: row.created_at }));
 }
 
 async function taskKeys(userId) {
@@ -567,6 +568,8 @@ async function remove(user, kind, id) {
       if (table === 'OfferRedemption') return own.is('campaign_id', null).eq('redemption_type', 'save').eq('status', 'pending');
       return table === 'PostAnswer' ? own.eq('kind', 'collect') : own;
     });
+    // The line of a deleted post goes by the save's own id (postKeys).
+    if (kind === 'post' && !taken.length) await take('PostSave', (query) => query.eq('id', id).is('post_id', null));
   }
   if (taken.some(({ table }) => table === 'SavedPlace')) placesChanged(user.id);
   return { removed: true, undo: undoToken(user.id, taken) };
