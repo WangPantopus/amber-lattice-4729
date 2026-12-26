@@ -35,7 +35,6 @@ import app.pantopus.android.ui.screens.place.components.placeSurface
 import app.pantopus.android.ui.screens.place.detail.TodayHairline
 import app.pantopus.android.ui.screens.place.detail.TodayHouseCard
 import app.pantopus.android.ui.screens.place.detail.TodayTextAction
-import app.pantopus.android.ui.screens.place.detail.needsYouShown
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -96,21 +95,20 @@ class NeedsYouViewModel
 
 /**
  * The card: "Needs you", then up to three rows, each opening its screen with the deep-link router; "Show all (N)"
- * expands it in place. A task row whose task "Coming up at home" lists on the same screen ([agendaTaskIds]) is left
- * out, and N counts what the card shows. Nothing shows when nothing waits.
+ * expands it in place, and N counts what the card shows. A task here is left out of "Coming up at home". Nothing shows
+ * when nothing waits.
  */
 @Composable
 fun NeedsYouCard(
     items: List<AINeedsYouItemDto>?,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
-    agendaTaskIds: Set<String> = emptySet(),
     /** Space above the title: a section's under the sky, none at the top of the screen. */
     topGap: Dp = 24.dp,
     /** Live order, bill, booking and business rows, first (nav simplification spec 2.1); each only while above zero. */
     live: List<NeedsYouLiveRow> = emptyList(),
 ) {
-    val shown = needsYouShown(items, agendaTaskIds)
+    val shown = items.orEmpty()
     if (shown.isEmpty() && live.isEmpty()) return
     NeedsYouRows(live.map { NeedsYouLine.of(it) }, shown.map { item -> NeedsYouLine.of(item, onOpen) }, modifier, topGap)
 }
@@ -154,7 +152,7 @@ fun TodayHouseNeedsYouCard(
         page.pickup?.let { (kinds, open) ->
             NeedsYouLine(PantopusIcon.Trash2, PlaceTileTone.HOME, "Pickup is tomorrow", kinds, "today.house.pickupRow", open)
         }
-    val listed = needsYouShown(items, page.agendaTaskIds).map { NeedsYouLine.of(it, onOpen) }
+    val listed = items.orEmpty().map { NeedsYouLine.of(it, onOpen) }
     val rows = listOfNotNull(mail) + listed + listOfNotNull(pickup)
     when {
         rows.isNotEmpty() || live.isNotEmpty() -> NeedsYouRows(live.map { NeedsYouLine.of(it) }, rows, modifier, topGap = 16.dp)

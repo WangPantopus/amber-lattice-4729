@@ -460,6 +460,9 @@ class EventTypeListViewModel
             return SchedulingRoutes.eventTypeEditor(id)
         }
 
+        /** Who waits for a seat in this one. */
+        fun waitlistRoute(id: String): String = SchedulingRoutes.waitlist(owner.routeKind, owner.ownerRouteId, id)
+
         // ─── Helpers ────────────────────────────────────────────────────────────
 
         private fun shareUrlFor(id: String): String? {
@@ -490,6 +493,7 @@ class EventTypeListViewModel
                 priceLabel = if (showPrice) MoneyAndFlag.formatPrice(priceCents, currency) else null,
                 slug = slug,
                 hostsBadge = hostsBadge(),
+                hasSeats = (seatCap ?: 1) > 1,
             )
         }
 

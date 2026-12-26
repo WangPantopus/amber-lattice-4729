@@ -90,7 +90,7 @@ function whereKinds(kinds) {
 }
 
 const END_LINES = {
-  close: 'Caught up on your circle. Keep exploring?',
+  close: 'Caught up on your connections. Keep exploring?',
   around: 'Caught up around you. Keep exploring?',
 };
 // The map's box (CONTRACT 11a): the last page's words, and how many posts the map draws at most (its own cap, map.js).
@@ -533,9 +533,9 @@ async function listPage(userId, {
   reach = 'around', miles = MAX_MILES, chip = 'all', latitude = null, longitude = null, cursor = null, limit = 20, circle = null,
   filters = null, box = null, noPlace: noPlaceAsked = false, order: orderAsked = null,
 }) {
-  if (!REACHES.includes(reach)) throw fail(400, 'LIST_INVALID', 'Choose Close circle or Around me.');
+  if (!REACHES.includes(reach)) throw fail(400, 'LIST_INVALID', 'Choose Connections or Around me.');
   if (!CHIP_NAMES.includes(chip)) throw fail(400, 'LIST_INVALID', 'Choose one of the chips.');
-  if (circle && reach !== 'close') throw fail(400, 'LIST_INVALID', 'A circle goes with Close circle.');
+  if (circle && reach !== 'close') throw fail(400, 'LIST_INVALID', 'A circle goes with Connections.');
   if (box && reach !== 'around') throw fail(400, 'LIST_INVALID', "The map's area goes with Around me.");
   // Without a place (CONTRACT 11b): Close circle already lists them by time, so there it changes nothing.
   const noPlace = Boolean(noPlaceAsked) && reach === 'around';

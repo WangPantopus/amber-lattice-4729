@@ -208,6 +208,7 @@ export default function MyBidsPage() {
           title={<span className="inline-flex items-center gap-2">My bids{session.active && <ProBadge />}</span>}
           subtitle={loadFailedMessage ? undefined : `${stats.pending} pending${stats.countered ? ` · ${stats.countered} countered` : ''} · $${totalEarnings} potential earnings`}
           primaryAction={{ label: 'Browse tasks', onClick: () => router.push('/app/gigs') }}
+          secondaryActions={[{ label: 'Insights', onClick: () => router.push('/app/insights/tasks?view=did') }]}
           headerFilters={
             <SearchInput
               value={search}

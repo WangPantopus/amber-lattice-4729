@@ -12,9 +12,21 @@ import Observation
 
 public struct PulseHomeTargetOption: Sendable, Hashable, Identifiable {
     public let id: String
+    /// Its town, which the post goes by.
     public let label: String
+    /// What the household calls it.
+    public let name: String
     public let latitude: Double
     public let longitude: Double
+}
+
+extension [PulseHomeTargetOption] {
+    /// "my home", "my home in Camas, WA" beside another town's, or the home's name beside another in the same town.
+    func called(_ id: String?) -> String {
+        guard count > 1, let home = first(where: { $0.id == id }) else { return "my home" }
+        let sameTown = contains { $0.id != home.id && $0.label == home.label }
+        return sameTown && !home.name.isEmpty ? home.name : "my home in \(home.label)"
+    }
 }
 
 public enum PulsePostTargetPickerState: Sendable, Equatable {
@@ -62,6 +74,7 @@ public final class PulsePostTargetPickerViewModel {
                 return PulseHomeTargetOption(
                     id: row.id,
                     label: row.areaLabel,
+                    name: row.home.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
                     latitude: loc.latitude,
                     longitude: loc.longitude
                 )

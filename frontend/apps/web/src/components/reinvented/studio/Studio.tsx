@@ -77,6 +77,7 @@ import StampLayer, { STAMP_TINT, StampIcon } from '../stamps/StampLayer';
 import { MAX_PLAY, PLAY_MAKERS, PlayEditLayer, PlayMaker, playWire, swatchBox, type PlayStart } from '../play/PlayEdit';
 import { suggestPlay } from './suggest';
 import { StudioPostThis, StudioWriteChip, useStudioWrite } from './StudioWriteWithAI';
+import { StudioTown, type StudioTownPick } from './StudioTown';
 import type { PlayItem, PlayKind } from '../play/playTypes';
 import { SoundPanel } from '../sound/SoundPanel';
 import { timedWords, uploadSound, type Recording } from '../sound/record';
@@ -132,7 +133,8 @@ const pens = [0.006, 0.012, 0.024];
 const HOME_NOTE_KEY = 'pantopus.studio.homeAreaNoteSeen';
 // The step deck's note to its author, said once (CONTRACT 7g): "Readers can save your steps' words."
 const DECK_NOTE_KEY = 'pantopus.studio.deckNoteSeen';
-type Placement = 'exact' | 'area' | 'place' | 'none';
+// 'town' (founder 2026-12-26): a card of words only, for a town typed by someone who shares no location and has no connections.
+type Placement = 'exact' | 'area' | 'place' | 'none' | 'town';
 type PostAs = 'personal' | 'pen_name';
 /** What one of several pictures picked together keeps while another shows (PHASE-5 A5). */
 interface KeptPicture {
@@ -319,6 +321,7 @@ export default function Studio({
     // wouldn't sign went out with their name and picture.
     [postAs, setPostAs] = useState<PostAs>(startWith?.penName ? 'pen_name' : 'personal'),
     [placement, setPlacement] = useState<Placement>('exact');
+  const [town, setTown] = useState<StudioTownPick | null>(null);
   const [fix, setFix] = useState<DeviceFix | null>(null),
     [meta, setMeta] = useState<CaptureMetadata | null>(null),
     [reading, setReading] = useState(false);
@@ -615,7 +618,7 @@ export default function Studio({
   const fromAlbum =
     file && capture?.file !== file && meta?.capturedAt && meta.latitude != null && meta.longitude != null ? meta : null;
   const point =
-    placement === 'none'
+    placement === 'none' || placement === 'town'
       ? null
       : fromAlbum
         ? { latitude: fromAlbum.latitude!, longitude: fromAlbum.longitude! }
@@ -722,7 +725,8 @@ export default function Studio({
     retry: false,
     staleTime: 60000,
   });
-  const area = placement === 'area' || !!(p?.sky && p.at_home),
+  const inTown = placement === 'town',
+    area = placement === 'area' || inTown || !!(p?.sky && p.at_home),
     noPlace = placement === 'none';
   const attested = !!p?.adult_confirmed || adult;
   const live = !underPenName && marked && !p?.at_home && !area && !noPlace;
@@ -783,6 +787,13 @@ export default function Studio({
     !retakeOf && !eyesOnFor && !pinboardOf && (underPenName ? mode === 'text' : (mode === 'media' && !!file && !isVideo && files.length === 1) || mode === 'text');
   const kindChoices = underPenName ? MADE_UP_NAME_KINDS : OWN_NAME_KINDS;
   const postKind = kindsOffered && kind && kindChoices.includes(kind) ? kind : null;
+  // Without a location and without connections a card of words had nowhere to go: it may name a town. Photos can't.
+  const townOffered = mode === 'text' && !postKind && !underPenName && !fix && p?.has_connections === false;
+  const townFits = mode === 'text' && !postKind && !underPenName;
+  useEffect(() => {
+    // A photo, a post or a location found after all: it goes where it was taken, or where the person is.
+    if (inTown && (!townFits || fix)) setPlacement('exact');
+  }, [inTown, townFits, fix]);
   useEffect(() => {
     if (begun && !begun.over) begun.kind = postKind ? 'post' : 'moment';
   }, [begun, postKind]);
@@ -1413,7 +1424,8 @@ export default function Studio({
         return;
       }
       if (!p || !attested) throw new Error('Confirm you are 18 or older to post.');
-      if (!noPlace && !point) throw new Error('Choose Use my location, or select No location.');
+      if (inTown && !town) throw new Error('Choose a town from the list.');
+      if (!noPlace && !inTown && !point) throw new Error('Choose Use my location, or select No location.');
       if (noPlace && p.has_connections === false) throw new Error('A Moment without a location needs a connection.');
       if (homeWarning && !homeAck) throw new Error('Confirm the pin at your home, or choose Show area.');
       if (underPenName && penCheck.data && !penCheck.data.allowed)
@@ -1447,7 +1459,7 @@ export default function Studio({
       if (deckOn && prepared.length > 1)
         throw new Error(`A step's video can be up to ${limits.data?.video.max_seconds || fallback.max_seconds} seconds. Choose a shorter one.`);
       let gps = fix;
-      if (!noPlace && !fromAlbum && gps && !recentFix(gps.timestamp)) {
+      if (!noPlace && !inTown && !fromAlbum && gps && !recentFix(gps.timestamp)) {
         setBusy('Updating your location…');
         const newFix = await deviceFix(0, controller.signal);
         controller.signal.throwIfAborted();
@@ -1463,6 +1475,8 @@ export default function Studio({
       }
       const loc: Location = noPlace
         ? { source: 'none' }
+        : inTown
+          ? { source: 'town', town_id: town!.id }
         : fromAlbum
           ? { source: 'capture', latitude: fromAlbum.latitude!, longitude: fromAlbum.longitude!, taken_at: fromAlbum.capturedAt! }
           : gpsLocation(gps!);
@@ -1489,7 +1503,7 @@ export default function Studio({
             client_request_id: crypto.randomUUID(),
             kind,
             hours,
-            audience: noPlace ? 'connections' : underPenName ? 'nearby' : audience,
+            audience: noPlace ? 'connections' : underPenName || inTown ? 'nearby' : audience,
             location: loc,
             ...(underPenName ? { post_as: 'pen_name' as const } : {}),
             ...(canGuess && guessSpot ? { guess: true as const } : {}),
@@ -1786,8 +1800,9 @@ export default function Studio({
       : null;
   const sentPlace = (() => {
     if (pinnedPlace) return pinnedPlace;
-    const town = p?.area?.label || p?.area_label;
-    const name = (p?.at_home || area || underPenName || p?.places?.[0]?.key === 'street' ? town : p?.place_label)?.trim();
+    if (inTown) return town?.label ?? null;
+    const townHere = p?.area?.label || p?.area_label;
+    const name = (p?.at_home || area || underPenName || p?.places?.[0]?.key === 'street' ? townHere : p?.place_label)?.trim();
     return name && !/\d/.test(name) && !/^(nearby|near you|this area|your (home|location)|selected location|finding place…?)$/i.test(name) ? name : null;
   })();
   // "Write it with AI" (today's composer card, in the Studio; StudioWriteWithAI.tsx): the caption, a text card's words,
@@ -1822,8 +1837,10 @@ export default function Studio({
   // out without a word, the Moment went out unsealed, for everyone to see at once.
   const phoneDigits = phone.replace(/\D/g, '').length;
   const [needs, blocker]: [Refusal, string] =
-    (postKind ? postPlaced : !noPlace) && !point
-      ? ['place', 'Choose Use my location, or select No location.']
+    inTown && !town
+      ? ['place', 'Choose a town from the list.']
+      : (postKind ? postPlaced : !noPlace) && !inTown && !point
+      ? ['place', townOffered ? 'Choose Use my location, or A town.' : 'Choose Use my location, or select No location.']
       : !postKind && noPlace && p?.has_connections === false
         ? ['place', 'A Moment without a location needs a connection.']
         : !postKind && homeWarning && !homeAck
@@ -2059,6 +2076,10 @@ export default function Studio({
   // under it every time; the area reads "Area · <town>".
   const placeLine = noPlace
     ? 'No location · friends only'
+    : inTown
+      ? town
+        ? `Area · ${town.label}`
+        : 'Choose a town'
     : !point
       ? 'Choose your location'
       : homeWarning
@@ -2089,7 +2110,7 @@ export default function Studio({
         .replace(/\s?AM$/, ' am')
         .replace(/\s?PM$/, ' pm')
     : `Fades in ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
-  const who = underPenName ? 'pen' : noPlace || audience === 'connections' ? 'friends' : 'nearby';
+  const who = underPenName ? 'pen' : noPlace || (audience === 'connections' && !inTown) ? 'friends' : 'nearby';
   // The details in one line (PHASE-5 A4), e.g. "Fallen Leaf Lake Park · Fades in 24 hours · Everyone nearby".
   // Without a place the place line already says "friends only", so who sees it isn't said twice.
   const summary = [
@@ -2290,6 +2311,18 @@ export default function Studio({
                 No location
               </Chip>
             )}
+            {(townOffered || inTown) && (
+              <Chip
+                on={inTown}
+                onClick={() => {
+                  setPlacement('town');
+                  setVenue('');
+                  setHomeAck(false);
+                }}
+              >
+                A town
+              </Chip>
+            )}
           </div>
           {!noPlace && (
             <div className="st-where">
@@ -2320,7 +2353,8 @@ export default function Studio({
               )}
             </div>
           )}
-          {!noPlace && locError && <small role="status">{locError}</small>}
+          {!noPlace && !inTown && locError && <small role="status">{locError}</small>}
+          {inTown && <StudioTown town={town} onPick={setTown} />}
           {point && p && shownPoint && (
             <div className="st-map">
               <PlacePreview point={shownPoint} radius={area ? p.area?.radius_m : undefined} />
@@ -2329,7 +2363,9 @@ export default function Studio({
           {noPlace && (
             <p className="st-note">
               {p?.has_connections === false
-                ? 'Add a connection to share without a location.'
+                ? townOffered
+                  ? 'Add a connection to share without a location, or choose A town.'
+                  : 'Add a connection to share without a location.'
                 : 'Only your friends see it. It won’t appear on the map.'}
             </p>
           )}
