@@ -762,15 +762,15 @@ extension RootTabView {
         case .supportTrain, .supportTrainManage, .user, .beaconProfile,
              .connections, .beacons, .discoverHub,
              .homeDetail, .homeDashboard, .homeTask, .homeTasks, .homeMemberRequests, .homeResidency,
-             .homeMembers, .homeOwners, .homeClaimReview,
-             .homeOwnersTransfer,
+             .homeMembers, .homeOwners, .homeClaimReview, .homeOwnersTransfer, .gigTalk,
              .verifyLandlord, .postcardVerification, .homeRecord, .homeClaimOwnership, .homeVerifyResidency,
              .notifications, .createBusiness, .businessProfile, .businessListing, .businessPage,
-             .editBusinessPage, .wallet, .paymentsSettings, .securityDevices, .notificationSettings, .assistantMemory, .assistantRules,
-             .businessOwner, .businessOwnerSection, .businessConversation, .viewAs, .waitingRoom, .homeOwnerNotice, .neighborMessage,
-             .bookingDetail, .myBookings, .myPackages, .order, .myOrders, .activityHub, .businessOrders, .crewDays, .crewDayAsk,
-             .businessCrewDay, .invoiceDetail, .dispatch, .businessDispatch, .table, .businessTables, .cards, .crewDayInvitation,
-             .crewDayVisit:
+             .editBusinessPage, .findItem, .listingPart, .homeSearch, .dealRecap, .wallet, .paymentsSettings, .securityDevices,
+             .notificationSettings, .assistantMemory, .memoryPage, .assistantRules, .businessOwner, .businessOwnerSection,
+             .businessConversation, .viewAs, .waitingRoom, .homeOwnerNotice, .neighborMessage, .bookingDetail, .myBookings,
+             .myPackages, .order, .myOrders, .activityHub, .businessOrders, .invoiceDetail, .dispatch, .businessDispatch, .table,
+             .businessTables, .cards, .gigBids, .deal, .findWork, .dealStart, .crewDays, .crewDayAsk, .businessCrewDay,
+             .crewDayInvitation, .crewDayVisit:
             model.selected = .place
         // Morning/Evening Briefing push — the Today tab consumes it.
         case .hubToday, .todayTab, .yourWeek, .homeAway, .todayStory:

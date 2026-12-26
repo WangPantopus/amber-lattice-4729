@@ -17,6 +17,8 @@ import SwiftUI
 struct GigViewerOfferPanel: View {
     let viewModel: GigDetailViewModel
     let note: String
+    /// Opens the bid form instead, where a yes answers what the job includes (`gig_scope`).
+    var onAnswer: (@MainActor (BidFormTarget.Kind) -> Void)?
     /// `(message, isError)` — routed to the host's toast.
     let onToast: @MainActor (String, Bool) -> Void
 
@@ -24,24 +26,65 @@ struct GigViewerOfferPanel: View {
     @State private var failure = EditBidFailure()
 
     var body: some View {
-        GigNoteCard(title: "Your offer", text: note, identifier: "gigDetail.yourOffer") {
+        GigNoteCard(title: "Your offer", text: byLine == nil ? words : "", identifier: "gigDetail.yourOffer") {
+            if let byLine {
+                // Who speaks stands first: "I said yes to $70."
+                VStack(alignment: .leading, spacing: 3) {
+                    WrittenByPantopus(line: byLine)
+                    Text(words)
+                        .scaledFont(13.5)
+                        .foregroundStyle(Theme.Color.appTextStrong)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("gigDetail.yourOffer.text")
+                }
+            }
+            DealBadgeLabel(badge: viewModel.viewerBid?.badge)
+            GigNotBooked(viewModel: viewModel)
+            if viewModel.viewerBidIsOutdated, let onAnswer {
+                GigNoteButton(title: "Check your offer", identifier: "gigDetail.yourOffer.check") {
+                    onAnswer(viewModel.viewerBid?.isSuggestedPrice == true ? .suggest : .yes)
+                }
+            }
             if viewModel.canTakePostedPrice, let price = viewModel.rawGig?.price {
                 GigNoteButton(
                     title: "Do it for \(GigOwnerBidsPanel.amountLabel(price)) instead",
                     identifier: "gigDetail.yourOffer.postedPrice"
-                ) { takePostedPrice(price) }
+                ) { if viewModel.usesScope, let onAnswer { onAnswer(.yes) } else { takePostedPrice(price) } }
             }
             if viewModel.canTakeBackOffer {
-                GigNoteButton(title: "Take it back", isQuiet: true, identifier: "gigDetail.yourOffer.takeBack") {
+                GigNoteButton(
+                    title: viewModel.usesScope ? "Withdraw offer" : "Take it back",
+                    isQuiet: true,
+                    identifier: "gigDetail.yourOffer.takeBack"
+                ) {
                     confirmsTakingBack = true
                 }
             }
         }
         .disabled(viewModel.viewerBidActionInFlight)
-        .confirmationDialog("Take back your offer?", isPresented: $confirmsTakingBack, titleVisibility: .visible) {
-            Button("Take it back", role: .destructive) { takeBack() }
+        .task { await GigRoom.hearReservations { await viewModel.refreshSilently() } }
+        .confirmationDialog(
+            viewModel.usesScope ? "Withdraw your offer?" : "Take back your offer?",
+            isPresented: $confirmsTakingBack,
+            titleVisibility: .visible
+        ) {
+            Button(viewModel.usesScope ? "Withdraw offer" : "Take it back", role: .destructive) { takeBack() }
             Button("Keep it", role: .cancel) {}
+        } message: {
+            if isReserved { Text("You\u{2019}re reserved. Withdrawing ends that, and they\u{2019}re told. It\u{2019}s free.") }
         }
+    }
+
+    private var byLine: String? {
+        viewModel.viewerBid?.byLine
+    }
+
+    private var isReserved: Bool {
+        viewModel.viewerReservation != nil
+    }
+
+    private var words: String {
+        viewModel.viewerBidIsOutdated ? "The task changed. Check your offer.\n\(note)" : note
     }
 
     private func takePostedPrice(_ price: Double) {
@@ -60,7 +103,7 @@ struct GigViewerOfferPanel: View {
             if let error = await viewModel.withdrawViewerBid() {
                 onToast(error, true)
             } else {
-                onToast("You took back your offer.", false)
+                onToast(viewModel.usesScope ? "Offer withdrawn." : "You took back your offer.", false)
             }
         }
     }

@@ -4,6 +4,7 @@
 import { useState, useEffect, useCallback, useMemo, useReducer, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
+import FindWorkCard from '@/components/deals/FindWorkCard';
 import * as api from '@pantopus/api';
 import { askingAdult } from '@/lib/askingAdult';
 import { getAuthToken } from '@pantopus/api';
@@ -306,6 +307,8 @@ export default function GigsBrowseV2Page() {
             </button>
           )}
         </div>
+
+        <FindWorkCard className="mb-3" />
 
         {/* Category chips */}
         <div className="mb-3">

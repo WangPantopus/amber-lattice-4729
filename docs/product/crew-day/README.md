@@ -13,7 +13,7 @@ street arranged by hand (`backend/services/businessMoney/crewDayLinks.js`).
 
 | Part | Place |
 |---|---|
-| Tables | `supabase/migrations/20261228010000_crew_day.sql`: `CrewDay`, `CrewDayBooking`, `CrewDayEvent`, and `BusinessInvoice.crew_day_booking_id` |
+| Tables | `supabase/migrations/20261229000700_crew_day.sql`: `CrewDay`, `CrewDayBooking`, `CrewDayEvent`, and `BusinessInvoice.crew_day_booking_id` |
 | Server | `backend/services/crewDay/` (each file says what it does), `backend/routes/crewDays.js`, `backend/routes/adminCrewDays.js`, `backend/jobs/crewDayJobs.js` |
 | Words | `backend/services/crewDay/words.js` writes every state, who acts next and the deadline once. The web, iPhone and Android show them as they come and never write their own |
 | Web | the invitation `/crew-day/<code>`, a guest's private link `/crew-day/visit/<token>`, Your Crew Days `/app/crew-days`, the crew's days under Orders, Pantopus's page `/app/admin/crew-days` |

@@ -22,6 +22,9 @@ const { hasFoundingCap, reducedFeeVerified } = require('../services/businessEnti
 const { isInternalBusinessEmail, businessContactEmail } = require('../services/businessClaim/internalEmail');
 
 const DEFAULT_PLATFORM_FEE_PCT = 15;
+// When a person sells a thing, to anybody or privately (the founder, December 25, 2026): 5% of what is paid by card and $2.50, once for each sale. Not for tasks,
+// for renting something out or for a business, which keep their own rate.
+const PERSON_ITEM_RATE = Object.freeze({ pct: 5, fixed_cents: 250 });
 
 // The email Stripe gets for an account: a business made with its owner's own email has an internal account address
 // that nothing is mailed to, so Stripe gets the business's public email instead (or none).
@@ -824,6 +827,26 @@ class StripeService {
     return DEFAULT_PLATFORM_FEE_PCT;
   }
 
+  /** What a thing that this person or business sells costs them: { pct, fixed_cents }. Throws when nobody can say: a fee is never guessed. */
+  async itemRate(sellerId) {
+    const { data, error } = await supabaseAdmin.from('User').select('account_type').eq('id', sellerId).maybeSingle();
+    if (error || !data) throw Object.assign(new Error('We couldn’t work out the fee. Please try again.'), { status: 503, statusCode: 503, code: 'FEE_UNAVAILABLE' });
+    return data.account_type === 'business' ? { pct: await this.getEffectiveFeeRate(sellerId), fixed_cents: 0 } : PERSON_ITEM_RATE;
+  }
+
+  /** The fee for a thing sold at this price and what its seller receives, by itemRate's answer. Rounded down to the cent, never more than the price. Pure. */
+  itemFee(amountCents, { pct, fixed_cents: fixed = 0 }) {
+    const fee = amountCents > 0 ? Math.min(amountCents, percentOfCents(amountCents, pct) + fixed) : 0;
+    return { fee_cents: fee, you_receive_cents: amountCents - fee };
+  }
+
+  /** Whether a thing sold at this price can be paid by card: not when the fee would take all of it and leave its seller nothing. Throws when nobody can say. */
+  async cardPays(sellerId, amountCents) {
+    const left = (rate) => this.itemFee(amountCents, rate).you_receive_cents > 0;
+    // Nobody pays more than a person does: whose thing it is matters only for the smallest amounts.
+    return left(PERSON_ITEM_RATE) || left(await this.itemRate(sellerId));
+  }
+
   /**
    * What the card company is expected to charge for a card payment of this amount: 2.9% rounded to the cent, plus 30
    * cents. The fee it really took is read from the charge once captured (cardFeeOfCharge); this is shown before then.
@@ -883,7 +906,7 @@ class StripeService {
    *   cardFeeBorneBy: 'pantopus'|'business', amountToPayeeCents: number, cardFeeEstimateCents: number|null,
    *   chargeCents: number, businessCardFeeCents: number, tipCardFeeCents: number }>}
    */
-  async priceSale({ businessUserId, soldType, amountCents, basis = 'pantopus', tipCents = 0, taxCents = 0 }) {
+  async priceSale({ businessUserId, soldType, amountCents, basis = 'pantopus', tipCents = 0, taxCents = 0, itemRate = null }) {
     if (!Number.isSafeInteger(amountCents) || amountCents < 0) throw new Error('priceSale: amountCents must be whole cents');
     if (!Number.isSafeInteger(tipCents) || tipCents < 0) throw new Error('priceSale: tipCents must be whole cents');
     if (!Number.isSafeInteger(taxCents) || taxCents < 0) throw new Error('priceSale: taxCents must be whole cents');
@@ -894,7 +917,11 @@ class StripeService {
 
     let feePct;
     let cardFeeBorneBy = 'business';
-    if (tipKind) {
+    if (itemRate) {
+      // A thing that somebody sells (itemRate). A fee with a fixed part has no percent that it could be worked out from again: none is stored.
+      feePct = itemRate.fixed_cents ? null : itemRate.pct;
+      cardFeeBorneBy = 'pantopus';
+    } else if (tipKind) {
       feePct = 0;
     } else {
       const businessRate = await this.getEffectiveFeeRate(businessUserId);
@@ -903,7 +930,7 @@ class StripeService {
     }
 
     const chargeCents = amountCents + taxCents + tipCents;
-    const platformFeeCents = percentOfCents(amountCents, feePct);
+    const platformFeeCents = itemRate ? this.itemFee(amountCents, itemRate).fee_cents : percentOfCents(amountCents, feePct);
     const wholeCardFeeCents = this.estimateCardFeeCents(chargeCents);
     const tipCardFeeCents = tipCents > 0 && chargeCents > 0 ? Math.round((wholeCardFeeCents * tipCents) / chargeCents) : 0;
     const businessCardFeeCents = cardFeeBorneBy === 'business' ? wholeCardFeeCents : tipCardFeeCents;
@@ -1161,6 +1188,8 @@ class StripeService {
     // payoutAfter }. The payment is then priced by priceSale for feeRateSubjectId (or the payee); without it, as before.
     // `amount` is the whole charge: the sale plus its tax plus its tip.
     sale,
+    // A thing that somebody sells: itemRate's answer. Its payment is priced by it, and says so (metadata.fee_rate).
+    itemRate = null,
     // The Payment row's payment_type: 'gig_payment' unless a caller names its own (a paid plan spot is 'plan_payment').
     paymentType = 'gig_payment',
     // The end of the payer's card statement line ("PANTOPUS* <suffix>"), for a business's own payments.
@@ -1197,7 +1226,7 @@ class StripeService {
         const tipCents = sale.tipCents || 0;
         const taxCents = sale.taxCents || 0;
         const priced = await this.priceSale({ businessUserId: feeRateSubjectId || payeeId, soldType: sale.soldType,
-          amountCents: amount - tipCents - taxCents, basis: sale.basis, tipCents, taxCents });
+          amountCents: amount - tipCents - taxCents, basis: sale.basis, tipCents, taxCents, itemRate });
         fees = {
           platformFee: priced.platformFeeCents,
           amountToPayee: priced.amountToPayeeCents,
@@ -1219,12 +1248,16 @@ class StripeService {
           payout_after: sale.payoutAfter || null,
         };
       } else {
-        const feeRate = await this.getEffectiveFeeRate(feeRateSubjectId || payeeId);
-        fees = this.calculateFees(amount, feeRate);
+        fees = this.calculateFees(amount, itemRate ? 0 : await this.getEffectiveFeeRate(feeRateSubjectId || payeeId));
+        if (itemRate) {
+          const { fee_cents: platformFee, you_receive_cents: amountToPayee } = this.itemFee(amount, itemRate);
+          fees = { ...fees, platformFee, amountToPayee };
+        }
       }
 
       // Build PaymentIntent params — Separate Charges and Transfers
       // No transfer_data, no application_fee_amount
+      if (itemRate) metadata = { ...metadata, fee_rate: `${itemRate.pct}%+${itemRate.fixed_cents}` };
       const piMetadata = {
         payer_id: guest ? `guest:${guest.ref}` : payerId,
         payee_id: payeeId,

@@ -861,6 +861,8 @@ async function handlePaymentIntentSucceeded(paymentIntent) {
 
   }
 
+  // A Marketplace sale that waited for this answer ("Checking payment") has it now. The others are told apart there.
+  await require('../services/marketplace/listingOfferService').onPaymentEvent(payment);
 }
 
 async function handlePaymentIntentFailed(paymentIntent, req) {
@@ -993,6 +995,8 @@ async function handlePaymentIntentCanceled(paymentIntent, req) {
   // A gift card (Phase C1) whose payment was let go before it was charged was never issued and never can be: the
   // code it would have had is erased.
   if (isGiftCardPayment(payment)) await require('../services/businessCommerce/giftCards').onPaymentCanceled(payment);
+  // A Marketplace item's hold is gone: a sale that waited for that answer is settled, and a hold the bank ended by itself is said.
+  await require('../services/marketplace/listingOfferService').onPaymentEvent(payment);
 }
 
 async function handlePaymentIntentRequiresAction(paymentIntent, req) {
