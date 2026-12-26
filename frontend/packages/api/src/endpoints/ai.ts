@@ -632,6 +632,8 @@ export interface TakenCareReceipt {
 }
 
 export interface TakenCareOf {
+  /** In the month after, once something was completed in it. One quiet row, without a dot or a count. */
+  recap?: { title: string; link: string } | null;
   as_of: string;
   time_zone: string;
   paused: { since: string; line: string } | null;

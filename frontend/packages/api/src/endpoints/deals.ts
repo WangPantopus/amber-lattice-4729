@@ -613,3 +613,16 @@ export interface PausePreview { title: string; cards: { tone: string; title: str
 export async function getPausePreview(): Promise<PausePreview> {
   return get<PausePreview>('/api/ai/taken-care-of/pause-preview', deviceZone(), QUIET);
 }
+
+// ─── The recap (19-short-sheet-contract.md, section 4) ───
+
+export interface Recap {
+  title: string;
+  note: string;
+  facts: { key: string; text: string }[];
+  happened: { at: string; kind: string; badge?: Badge | null; title: string; line: string | null; link: string }[];
+}
+/** What was completed in a week or a month, for this person alone. Worked out each time and kept nowhere. `of`: any day in it. null: nothing was. */
+export async function getRecap(period: 'week' | 'month', of?: string | null): Promise<{ period: string; of: string; recap: Recap | null }> {
+  return get('/api/ai/deals/recap', { period, ...(of ? { of } : {}), ...deviceZone() }, QUIET);
+}

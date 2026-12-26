@@ -313,7 +313,7 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
           </RowList>
         </Section>
       ) : null}
-      <RowList>{page.deals ? findWork : null}<Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" />{alsoLast}{away}
+      <RowList>{page.deals ? findWork : null}<Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" />{page.recap && webPathForAppLink(page.recap.link) ? <Row look={EARLIER_LOOK} title={page.recap.title} href={webPathForAppLink(page.recap.link)} testId="takenCareOf.recap" /> : null}{alsoLast}{away}
         {/* With the deal agent on it has its own row, by the design's name (06A). */}
         {page.deals && page.has_earlier ? <Row look={EARLIER_LOOK} title="View earlier activity" href={`${TAKEN_CARE_OF_PATH}/${EARLIER}`} testId="takenCareOf.earlier" /> : null}</RowList>
     </>
