@@ -3,6 +3,8 @@
 package app.pantopus.android.ui.screens.deals.learning
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -11,6 +13,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.SavedStateHandle
@@ -49,6 +54,7 @@ import app.pantopus.android.ui.screens.deals.work.DealViewModel
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
+import app.pantopus.android.ui.theme.PantopusColors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -220,12 +226,21 @@ private fun RepeatingBody(
     page: RepeatPageResponse,
     onOpenLink: (String) -> Unit,
 ) {
-    val on = page.state == DealPageResponse.ON
     // Paused with everything else: nothing on this page starts it again.
     val withAll = page.state == DealPageResponse.PAUSED && page.controls.none { it.kind == "repeat_resume" }
     DealGroup {
         page.statusLine?.let { DealLabel(it.lowercase().replaceFirstChar { c -> c.uppercase() }, Modifier.testTag("deal.status")) }
-        page.line?.let { DealCard(it, page.often, Modifier.testTag("deal.line"), tone = if (on) DealTone.Info else DealTone.Plain) }
+        page.line?.let {
+            Text(
+                it,
+                fontSize = 17.sp,
+                lineHeight = 23.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = PantopusColors.appText,
+                modifier = Modifier.padding(horizontal = 2.dp).testTag("deal.line"),
+            )
+        }
+        page.often?.let { DealNote(it, Modifier.testTag("deal.often")) }
         if (withAll) DealNote("Resume in Taken care of.")
     }
     if (page.now.isNotEmpty()) {
