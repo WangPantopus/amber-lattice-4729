@@ -94,7 +94,7 @@ enum RepeatSheet: Identifiable {
         switch again.role {
         case "buyer": self = .item(FindItemModel(again: again))
         case "helper": self = .work(FindWorkModel(again: again))
-        case "poster": self = .tasks(RepeatTasksModel(category: nil, clock: again.clock.read(RepeatTerms.self)))
+        case "poster": self = .tasks(RepeatTasksModel(clock: again.clock.read(RepeatTerms.self)))
         default: return nil
         }
     }

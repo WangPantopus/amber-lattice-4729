@@ -85,6 +85,11 @@ final class LetPantopusModel: Identifiable {
     var isAdjusting = false
     /// What Pantopus may do with the terms that were read last.
     var permission: DealPermission?
+    /// What a remembered preference decides here, and one that could be remembered.
+    var uses: [LearningUse] = []
+    var suggestion: LearningSuggestion?
+    /// "At the same price", as it was read or chosen here, with where it came from.
+    var sameTime: [String: JSONValue] = [:]
     /// Those terms, what is wrong with them, and what turns them on.
     var readTerms: PosterTerms?
     @ObservationIgnored var found: [DealPreviewResponse<PosterTerms>.Problem] = []
@@ -231,6 +236,9 @@ final class LetPantopusModel: Identifiable {
         }
         terms.until = pickedUntil.map(DealTimes.iso) ?? (subject == .draft ? nil : terms.until)
         terms.priority = priority
+        for (name, value) in sameTime {
+            terms.rest[name] = value
+        }
         negotiation.fill(&terms, asked: requirements, must: must)
         return terms
     }

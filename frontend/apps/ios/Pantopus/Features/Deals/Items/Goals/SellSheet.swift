@@ -85,6 +85,7 @@ struct SellSheet: View {
                 isOpen: $model.isAdjusting,
                 identifier: "sell"
             ) { SellPreferences(model: model) }
+            SellLearning(model: model)
             permission
             buttons
         }

@@ -464,7 +464,7 @@ private extension DealPageView {
 
     func repeatTasks(_ page: DealPageResponse) {
         guard case let .poster(terms)? = page.terms else { return }
-        repeating = .tasks(RepeatTasksModel(category: nil, limitCents: terms.limitCents))
+        repeating = .tasks(RepeatTasksModel(gigId: page.gigId, from: terms))
     }
 
     func overline(_ page: DealPageResponse) -> String {

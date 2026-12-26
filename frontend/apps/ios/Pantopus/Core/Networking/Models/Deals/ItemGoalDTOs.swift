@@ -174,6 +174,8 @@ public struct SellerTerms: Codable, Sendable, Hashable {
     public var by: String?
     /// `buyer`, `seller` or nil for left open.
     public var loading: String?
+    /// Left out, what is remembered may stand in; once the sheet has shown it, "Leave open" is an answer too.
+    var saysLoading = false
     /// `fast`, `balanced` or `top`.
     public var strategy: String
     public var until: String?
@@ -221,7 +223,7 @@ public struct SellerTerms: Codable, Sendable, Hashable {
         try box.encode(level, forKey: .level)
         try box.encodeIfPresent(minNetCents, forKey: .minNetCents)
         try box.encodeIfPresent(by, forKey: .by)
-        try box.encodeIfPresent(loading, forKey: .loading)
+        if saysLoading { try box.encode(loading, forKey: .loading) } else { try box.encodeIfPresent(loading, forKey: .loading) }
         try box.encode(strategy, forKey: .strategy)
         try box.encodeIfPresent(until, forKey: .until)
         try box.encodeIfPresent(auto, forKey: .auto)

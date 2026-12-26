@@ -43,7 +43,7 @@ struct DealStartScreen: View {
             case .planWeekend: PlanWeekendView(model: PlanWeekendModel(), onBack: onBack) { started = $0 }
             case .repeatItem: FindItemView(model: .repeating(), onBack: onBack) { started = $0 }
             case .repeatWork: FindWorkView(model: .repeating(), onBack: onBack) { started = $0 }
-            case .repeatTasks: RepeatTasksView(model: RepeatTasksModel(category: nil), isSheet: false, onBack: onBack) { started = $0 }
+            case .repeatTasks: RepeatTasksView(model: RepeatTasksModel(), isSheet: false, onBack: onBack) { started = $0 }
             }
         }
     }

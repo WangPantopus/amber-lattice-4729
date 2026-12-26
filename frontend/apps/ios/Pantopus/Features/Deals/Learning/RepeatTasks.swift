@@ -51,6 +51,8 @@ final class RepeatTasksModel: Identifiable {
     private(set) var changedElsewhere: String?
     let reader: ItemGoalReader<PosterTerms>
     @ObservationIgnored private var opened: Asked?
+    /// The task it begins from, for its kind of work.
+    @ObservationIgnored private var gigId: String?
     @ObservationIgnored private let api: APIClient
 
     struct Asked: Equatable {
@@ -62,14 +64,16 @@ final class RepeatTasksModel: Identifiable {
         ObjectIdentifier(self)
     }
 
-    /// From one task: its kind of work, and its limit where there is one. Nothing starts.
-    init(category: String?, limitCents: Int? = nil, clock: RepeatTerms? = nil, api: APIClient = .shared) {
+    /// From one task: its kind of work, its limit where there is one, and what matters most. Nothing starts.
+    init(category: String? = nil, gigId: String? = nil, from given: PosterTerms? = nil, clock: RepeatTerms? = nil, api: APIClient = .shared) {
         self.api = api
+        self.gigId = gigId
         reader = ItemGoalReader(role: "poster", api: api)
-        terms = PosterTerms(limitCents: limitCents)
+        terms = PosterTerms(limitCents: given?.limitCents)
+        terms.priority = given?.priority ?? terms.priority
         repeating = RepeatDraft(clock ?? RepeatTerms())
         categories = clock?.categories ?? category.map { [$0] } ?? []
-        limit = DealMoney.typed(cents: limitCents)
+        limit = DealMoney.typed(cents: given?.limitCents)
         reader.repeats = asked.repeats
     }
 
@@ -124,6 +128,12 @@ final class RepeatTasksModel: Identifiable {
         guard stage != .ready else { return }
         stage = .reading
         do {
+            // Unread, it is chosen by hand.
+            if let gigId, categories.isEmpty,
+               let detail: GigDetailResponse = try? await api.request(GigsEndpoints.detail(id: gigId)),
+               let kind = detail.gig.category, GigComposeCategory.allCases.contains(where: { $0 != .other && $0.backendLabel == kind }) {
+                categories = [kind]
+            }
             let seen = try await reader.preview(terms)
             terms = seen.terms
             limit = DealMoney.typed(cents: seen.terms.limitCents)
@@ -170,7 +180,7 @@ final class RepeatTasksModel: Identifiable {
 
 struct RepeatTasksView: View {
     @State private var model: RepeatTasksModel
-    @State private var choosesKinds: Bool
+    @State private var choosesKinds = false
     @State private var choosesHours = false
     @State private var seesRunning = false
     private let isSheet: Bool
@@ -186,7 +196,6 @@ struct RepeatTasksView: View {
         onStarted: @escaping (String) -> Void
     ) {
         _model = State(initialValue: model)
-        _choosesKinds = State(initialValue: model.categories.isEmpty)
         self.isSheet = isSheet
         self.onBack = onBack
         self.onStarted = onStarted
@@ -218,7 +227,10 @@ struct RepeatTasksView: View {
         .background(Theme.Color.appBg)
         .wideColumnsScreen()
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-        .task { await model.read() }
+        .task {
+            await model.read()
+            choosesKinds = model.categories.isEmpty
+        }
         .task(id: model.stage == .ready ? model.asked : nil) {
             if model.stage == .ready { await model.reader.readBack(model.terms) }
         }
