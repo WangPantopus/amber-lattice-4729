@@ -64,6 +64,8 @@ async function lastInvoiceWords(businessId, rows) {
   return out;
 }
 
+const visitsOf = (c) => Number(c.visit_count ?? c.paid_count ?? 0);
+
 function rowView(c, names, lastWords = null) {
   return {
     user_id: c.user_id,
@@ -73,12 +75,13 @@ function rowView(c, names, lastWords = null) {
     way_in: c.first_way_in || null,
     way_text: WAY_WORDS[c.first_way_in] || null,
     brought_by: c.first_basis === 'pantopus' ? 'pantopus' : 'own',
-    paid_count: c.paid_count || 0,
-    paid_cents: Number(c.paid_cents || 0),
-    paid_text: shared.money(Number(c.paid_cents || 0)),
+    // How many times they bought and what they paid, however they paid it: at pickup too, not only by card.
+    paid_count: visitsOf(c),
+    paid_cents: Number(c.visit_cents ?? c.paid_cents ?? 0),
+    paid_text: shared.money(Number(c.visit_cents ?? c.paid_cents ?? 0)),
     last_activity: c.last_activity_at ? String(c.last_activity_at).slice(0, 10) : null,
     last_feature: c.last_feature,
-    last_text: `${c.paid_count > 1 ? 'last ' : ''}${lastWords?.get(c.user_id) || FEATURE_WORDS[c.last_feature] || 'a sale'}, ${c.last_activity_at
+    last_text: `${visitsOf(c) > 1 ? 'last ' : ''}${lastWords?.get(c.user_id) || FEATURE_WORDS[c.last_feature] || 'a sale'}, ${c.last_activity_at
       ? new Date(c.last_activity_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : ''}`.trim(),
     can_invoice: true,
     // The team's own tags and private note (Wave F, decision F2): never shown to the person, wiped when they hide or
@@ -223,7 +226,7 @@ async function listCustomers(businessId, { q = '', filter = 'all', cursor = null
     if (wantedTag) x = x.neq('tags', '{}');
     if (filter === 'pantopus') x = x.eq('first_basis', 'pantopus');
     if (filter === 'own') x = x.eq('first_basis', 'own');
-    if (filter === 'repeat') x = x.gte('paid_count', 2);
+    if (filter === 'repeat') x = x.gte('visit_count', 2);
     if (filter === 'new') x = x.gte('first_met_at', monthStart());
     return x;
   };
@@ -300,7 +303,7 @@ async function customerSummary(businessId, blocked) {
   let data;
   try {
     data = await shared.readAllRows((from, to) => supabaseAdmin.from('BusinessCustomer')
-      .select('user_id, first_basis, paid_count, first_met_at, tags', { count: 'exact' })
+      .select('user_id, first_basis, visit_count, first_met_at, tags', { count: 'exact' })
       .eq('business_user_id', businessId).is('hidden_at', null).order('user_id').range(from, to));
   } catch (err) {
     throw new Error(`Failed to count customers: ${err.message}`);
@@ -321,7 +324,7 @@ async function customerSummary(businessId, blocked) {
       new: rows.filter((r) => r.first_met_at >= since).length,
       pantopus: rows.filter((r) => r.first_basis === 'pantopus').length,
       own: rows.filter((r) => r.first_basis === 'own').length,
-      repeat: rows.filter((r) => (r.paid_count || 0) >= 2).length,
+      repeat: rows.filter((r) => visitsOf(r) >= 2).length,
     },
     tagsUsed: [...tagUse.values()].sort((a, b) => b.n - a.n || a.tag.localeCompare(b.tag)).slice(0, 20).map((x) => x.tag),
   };
@@ -436,7 +439,7 @@ async function myBusinessesOn(userId, businessIds) {
 /** Every business that keeps a record of this person, hidden ones included (marked). */
 async function myBusinesses(userId) {
   const { data, error } = await supabaseAdmin.from('BusinessCustomer')
-    .select('business_user_id, first_met_at, paid_count, hidden_at, business:business_user_id(id, name, username, profile_picture_url)')
+    .select('business_user_id, first_met_at, visit_count, hidden_at, business:business_user_id(id, name, username, profile_picture_url)')
     .eq('user_id', userId).order('last_activity_at', { ascending: false }).limit(500);
   if (error) throw new Error(`Failed to read your businesses: ${error.message}`);
   const rows = data || [];
@@ -449,7 +452,7 @@ async function myBusinesses(userId) {
       username: r.business?.username || null,
       logo_url: r.business?.profile_picture_url || null,
       first_met: monthOf(r.first_met_at),
-      paid_count: r.paid_count || 0,
+      paid_count: visitsOf(r),
       hidden_at: r.hidden_at,
       knows_you_as: me?.first || null,
     })),

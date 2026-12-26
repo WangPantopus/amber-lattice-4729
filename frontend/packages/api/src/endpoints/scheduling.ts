@@ -466,6 +466,8 @@ export interface BookingListParams {
   from?: string;
   to?: string;
   q?: string;
+  /** For a report: every booking of the window (never the newest 200), with only when, what and how it ended. */
+  report?: "1";
 }
 
 export function listBookings(
