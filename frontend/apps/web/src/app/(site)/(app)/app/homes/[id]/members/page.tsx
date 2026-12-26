@@ -246,7 +246,9 @@ function MembersContent() {
     const name = member.display_name || chosenUsername(member.user?.username || member.username) || 'this member';
     const confirmation = confirmStore.open({
       title: 'Confirm they live here',
-      description: `Confirm that ${name} lives here? They'll see the home's codes, documents, bills and emergency info again. You can still remove them later.`,
+      // Somebody nobody answered never saw more than the overview; a claim that stepped back had its role's rights before.
+      description: `Confirm that ${name} lives here? ${member.claim_review.reason === 'unanswered'
+        ? 'They can then open what everybody who lives here can.' : 'What their role opens is open to them again.'} You can still remove them later.`,
       confirmLabel: 'Yes, they live here',
       variant: 'primary',
     });
