@@ -11,6 +11,7 @@ import app.pantopus.android.data.api.models.mailoffers.CouponRedeemedDto
 import app.pantopus.android.data.api.models.mailoffers.CouponRefusalDto
 import app.pantopus.android.data.api.models.mailoffers.CouponScanRequest
 import app.pantopus.android.data.api.models.mailoffers.MailCampaignDto
+import app.pantopus.android.data.api.models.mailoffers.MailSummaryCardDto
 import app.pantopus.android.data.api.models.mailoffers.ScannedCouponDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
@@ -66,6 +67,8 @@ sealed interface MailOffersUiState {
 
     data class Loaded(
         val campaigns: List<MailCampaignDto>,
+        /** The last 90 days; null while nothing arrived in them, and from an older server. */
+        val card: MailSummaryCardDto? = null,
     ) : MailOffersUiState
 
     data object Empty : MailOffersUiState
@@ -94,7 +97,11 @@ class MailOffersViewModel
                 _state.value =
                     when (val result = offers.campaigns(businessId)) {
                         is NetworkResult.Success ->
-                            if (result.data.isEmpty()) MailOffersUiState.Empty else MailOffersUiState.Loaded(result.data)
+                            if (result.data.campaigns.isEmpty()) {
+                                MailOffersUiState.Empty
+                            } else {
+                                MailOffersUiState.Loaded(result.data.campaigns, result.data.card)
+                            }
                         is NetworkResult.Failure ->
                             MailOffersUiState.Error(mailOffersMessage(result.error, "Couldn't load your mail campaigns."))
                     }
@@ -109,7 +116,7 @@ sealed interface CampaignDashboardUiState {
 
     data class Loaded(
         val metrics: CampaignMetricsDto,
-        /** `pause`, `resume`, `end`, a suggestion's draft or a comparison while it is being asked. */
+        /** `pause`, `resume`, `end`, a suggestion's draft or reminder, a comparison or the profit answer while it is being asked. */
         val working: String? = null,
         /** The last answer is on screen and a newer one couldn't be read: when it came, in words. */
         val staleSince: String? = null,
@@ -217,6 +224,42 @@ class CampaignDashboardViewModel
             }
         }
 
+        /** "Remind me in 3 weeks", in place of sending the same mail again now. The page is read again: it says so. */
+        fun remindLater() =
+            asking(REMIND) {
+                when (val result = offers.remindLater(businessId, campaignId)) {
+                    is NetworkResult.Success -> {
+                        _notice.emit(result.data.text to false)
+                        read()
+                    }
+                    is NetworkResult.Failure ->
+                        _notice.emit(mailOffersMessage(result.error, "Couldn't set that reminder just now. Please try again.") to true)
+                }
+            }
+
+        /** What the business keeps of a full-price sale; null forgets it. Every number under it is the server's, so it is read again. */
+        fun saveMargin(percent: Int?) =
+            asking(MARGIN) {
+                when (val result = offers.saveMargin(businessId, percent)) {
+                    is NetworkResult.Success -> read()
+                    is NetworkResult.Failure ->
+                        _notice.emit(mailOffersMessage(result.error, "Couldn't save that just now. Please try again.") to true)
+                }
+            }
+
+        private fun asking(
+            what: String,
+            block: suspend () -> Unit,
+        ) {
+            val shown = _state.value as? CampaignDashboardUiState.Loaded ?: return
+            if (shown.working != null) return
+            _state.value = shown.copy(working = what)
+            viewModelScope.launch {
+                block()
+                atRest()
+            }
+        }
+
         private fun atRest() {
             _state.update { if (it is CampaignDashboardUiState.Loaded) it.copy(working = null) else it }
         }
@@ -320,6 +363,11 @@ class CampaignDashboardViewModel
             const val FUND = "fund"
             const val COMPARE = "compare"
             const val DRAFT = "draft"
+            const val REMIND = "remind"
+            const val MARGIN = "margin"
+
+            /** What a suggestion's button does: it waits on that button. */
+            val SUGGESTED = setOf(DRAFT, REMIND)
             private val CLOCK = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 
             /** Saved but never paid: the page offers to pay now. */

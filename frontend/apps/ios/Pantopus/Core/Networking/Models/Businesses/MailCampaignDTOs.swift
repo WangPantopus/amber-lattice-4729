@@ -164,6 +164,10 @@ public struct MailReachEstimateDTO: Decodable, Sendable, Hashable {
 /// `POST` / `PATCH …/mail-campaigns` body. Left-out fields keep what the draft has.
 public struct MailCampaignInput: Encodable, Sendable {
     public var name: String?
+    /// What the business wants from it (`MailComposerHelpDTO.Goal.key`).
+    public var goal: String?
+    /// Sends the goal even when there is none, so one taken back is forgotten. Only to a server that has goals.
+    public var sendsGoal = false
     /// `coupon`, `postcard` or `customer_note`.
     public var format: String
     /// `radius`, `zipcodes`, or `own_customers` (with `customer_note`, and only with it).
@@ -290,7 +294,7 @@ public struct MailCampaignInput: Encodable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case name, format, zipcodes, creative, offer
+        case name, goal, format, zipcodes, creative, offer
         case audienceMode = "audience_mode"
         case businessLocationId = "business_location_id"
         case radiusMiles = "radius_miles"
@@ -306,6 +310,7 @@ public struct MailCampaignInput: Encodable, Sendable {
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(name, forKey: .name)
+        if sendsGoal || goal != nil { try c.encode(goal, forKey: .goal) }
         try c.encode(format, forKey: .format)
         try c.encode(audienceMode, forKey: .audienceMode)
         try c.encodeIfPresent(businessLocationId, forKey: .businessLocationId)
@@ -322,6 +327,7 @@ public struct MailCampaignInput: Encodable, Sendable {
 
     public init(
         name: String? = nil,
+        goal: String? = nil,
         format: String,
         audienceMode: String,
         businessLocationId: String? = nil,
@@ -336,6 +342,7 @@ public struct MailCampaignInput: Encodable, Sendable {
         offer: Offer? = nil
     ) {
         self.name = name
+        self.goal = goal
         self.format = format
         self.audienceMode = audienceMode
         self.businessLocationId = businessLocationId
@@ -377,6 +384,8 @@ public struct MailCampaignDTO: Decodable, Sendable, Hashable, Identifiable {
     public let composer: MailCampaignComposerDTO?
     /// The order target as it stands now (`GET …/mail-campaigns/:id` only).
     public let orderTarget: MailOrderTargetOptionDTO?
+    /// Its line in the list, in the server's words (the list only).
+    public let results: MailCampaignLineDTO?
 
     public struct Creative: Decodable, Sendable, Hashable {
         public let headline: String?
@@ -420,12 +429,13 @@ public struct MailCampaignDTO: Decodable, Sendable, Hashable, Identifiable {
         case reachEstimate = "reach_estimate"
         case canLaunch = "can_launch"
         case deliveredCount = "delivered_count"
-        case composer
+        case composer, results
         case orderTarget = "order_target"
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        results = try c.decodeIfPresent(MailCampaignLineDTO.self, forKey: .results)
         id = try c.decode(String.self, forKey: .id)
         name = try (c.decodeIfPresent(String.self, forKey: .name)) ?? "Campaign"
         status = try (c.decodeIfPresent(String.self, forKey: .status)) ?? "draft"
@@ -448,9 +458,11 @@ public struct MailCampaignDTO: Decodable, Sendable, Hashable, Identifiable {
     }
 }
 
-/// `GET …/mail-campaigns` → `{ campaigns, total }`, newest first.
+/// `GET …/mail-campaigns` → `{ campaigns, total, card }`, newest first.
 public struct MailCampaignListResponse: Decodable, Sendable, Hashable {
     public let campaigns: [MailCampaignDTO]
+    /// The last 90 days; nil until something arrived in them.
+    public let card: MailSummaryCardDTO?
 }
 
 /// `POST` / `PATCH …/mail-campaigns` → `{ campaign }`; `send-note` adds `recipients` and `sends_left`.

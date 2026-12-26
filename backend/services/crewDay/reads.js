@@ -157,7 +157,8 @@ function quoteView(booking, day) {
 
 async function receiptOf(booking) {
   if (!['paid', 'refunded'].includes(booking.status) || !booking.invoice_id) return null;
-  if (!cards.paysAsGuest(booking)) return { path: `/app/invoice/${booking.invoice_id}`, invoice_id: booking.invoice_id };
+  // A visit booked as a guest and saved to an account since: its receipt goes there with it.
+  if (!cards.paysAsGuest(booking) || await require('./guests').keepReceipt(booking)) return { path: `/app/invoice/${booking.invoice_id}`, invoice_id: booking.invoice_id };
   const { token } = await require('../guestCheckout').receiptTokenFor('invoice', booking.invoice_id, booking.id);
   // Opened as a PDF at /api/public/receipts with this token in a header, as every guest's receipt is.
   return { path: null, invoice_id: booking.invoice_id, token };
