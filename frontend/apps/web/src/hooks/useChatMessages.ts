@@ -827,7 +827,7 @@ export function useChatMessages(opts: UseChatMessagesOptions): UseChatMessagesRe
           setDirectChatPeer(null);
           setResolvedRoomId(null);
           // Say why, instead of letting a typed message vanish on Send (e.g. 403
-          // "Unable to message this user" when the other person blocked you).
+          // "You can't message this person" when the other person blocked you).
           const reason = sendFailureReason(err) || "We couldn't start this conversation. Try again later.";
           setDirectChatError(reason);
           setError(reason);

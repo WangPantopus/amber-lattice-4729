@@ -1799,7 +1799,7 @@ private fun copiedBring(
 }
 
 /** The draft with these times offered, and its own time the earliest of them (as the server sets it). */
-private fun HostDraft.withDateOptions(options: List<DateOptionDraft>): HostDraft {
+internal fun HostDraft.withDateOptions(options: List<DateOptionDraft>): HostDraft {
     val first = options.minByOrNull { it.start } ?: return copy(dateOptions = options)
     return copy(dateOptions = options.sortedBy { it.start }, start = first.start, end = first.end)
 }
