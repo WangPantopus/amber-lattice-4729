@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -571,10 +572,12 @@ class ItemViewModel
         }
     }
 
-/** "4:15 PM", on the phone's clock, where a refusal says when it can be tried again. */
+/** "4:15 PM", or "Saturday at 11:15 AM" on another day, on the phone's clock, where a refusal says when it can be tried again. */
 private val NetworkError.retryAt: String?
     get() =
         runCatching {
             val at = JSONObject((this as NetworkError.ClientError).body.orEmpty()).getJSONObject("details").getString("retry_at")
-            OffsetDateTime.parse(at).atZoneSameInstant(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("h:mm a", Locale.US))
+            val then = OffsetDateTime.parse(at).atZoneSameInstant(ZoneId.systemDefault())
+            val isToday = then.toLocalDate() == LocalDate.now()
+            then.format(DateTimeFormatter.ofPattern(if (isToday) "h:mm a" else "EEEE 'at' h:mm a", Locale.US))
         }.getOrNull()
