@@ -54,7 +54,10 @@ class DealFields(private val fields: Map<String, Any?> = emptyMap()) {
         /** What [toRaw] wrote. */
         fun from(json: String): DealFields = DealFields(JSONObject(json).asMap())
 
-        private fun JSONObject.asMap(): Map<String, Any?> = keys().asSequence().associateWith { valueOf(get(it)) }
+        private fun JSONObject.asMap(): Map<String, Any?> {
+            val names = keys().asSequence().map { it.toString() }
+            return names.associateWith { valueOf(get(it)) }
+        }
 
         private fun valueOf(one: Any?): Any? =
             when (one) {

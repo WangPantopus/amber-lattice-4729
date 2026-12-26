@@ -22,6 +22,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -40,13 +42,25 @@ class GoalKindViewModel
         private val _kind = MutableStateFlow(saved.get<String>(KIND)?.let(GoalKind::valueOf) ?: GoalKind.Unknown)
         val kind: StateFlow<GoalKind> = _kind.asStateFlow()
 
+        /** Taken for a task's page without asking. */
+        private var guessed = false
+
         init {
             if (_kind.value == GoalKind.Unknown) load()
+            // The app was opened by a link: the switches come a moment later, and only then the server is asked which page it is.
+            viewModelScope.launch {
+                combine(switches.itemDealsOn, learning.on) { items, repeats -> items || repeats }.first { it }
+                if (guessed) load()
+            }
         }
 
         fun load() {
             // Without the items' goals and what repeats there is only one kind, and nothing to ask.
-            if (!switches.itemDealsOn.value && !learning.on.value) return settle(GoalKind.Task)
+            guessed = !switches.itemDealsOn.value && !learning.on.value
+            if (guessed) {
+                _kind.value = GoalKind.Task
+                return
+            }
             _kind.value = GoalKind.Unknown
             viewModelScope.launch {
                 when (val answer = items.goalRole(checkNotNull(saved[ItemGoalViewModel.DEAL_KEY]))) {

@@ -130,7 +130,7 @@ internal fun rememberPreferenceTrip(
         }
     }
     return onPreference?.let { open ->
-        { id ->
+        { id: String ->
             away = true
             open(id)
         }

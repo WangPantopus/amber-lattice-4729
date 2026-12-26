@@ -175,11 +175,59 @@ task that were posted, with exactly the instructions that had been read; a card 
 - A chat request could name at most 20 kinds of cards; a phone with everything switched on names 21, and was refused every message to
   the assistant. The server takes 40 now. It has to be on the server before the switches go on.
 
+## Where a listing changes hands
+
+The listing form sends the place now, so that a search nearby finds the listing. Seen on December 25, 2026, late in the evening: posted by one
+person, then found and read as another person and signed out.
+
+| What | Seen |
+|---|---|
+| "Use my saved address" | It goes up with the home's point, as `neighborhood_only`, without the address and without the home. "Find it for me" finds it at once |
+| What others can read of it | No latitude, no longitude, no address and no home, in the listing's page, the lists nearby and by distance, the search, the carousel, the seller's list, the questions and the deal agent's result. The seller sees their own |
+| "Pick a meet point" | Suggestions while typing, above the keyboard also at 200% text on 360 by 640 dp. A picked one sends its point, and others read its name and nothing more. Its name changed afterwards is another place: the point goes |
+| A name that is only typed | It goes up without a point, and the form says "Buyers searching nearby may not find it." |
+| An edit | Of the price only: the place stays as it was. To the saved address: the new point, and the old name goes. To a name that is only typed: the old point goes |
+
+Found there and repaired: the seller's public list gave strangers the approximate point of a `neighborhood_only` listing (on the server, for the
+website and both phones); after the camera the page said both "Use my saved address" and "Pickup location not specified"; the last page promised
+that people nearby find a listing that has no point; and the form promised that Pantopus shares the address, which nothing does: "You share your
+address yourself, after you say yes."
+
+The place search was a stand-in with two made-up places: there is no key for the real one here.
+
 ## Not checked, and still weak
 
 - The assistant writing a card itself: there is no AI key here, so the server's own card was put into the conversation.
 - "$45 below asking" on a buyer's result: the app draws the server's line, but no terms under the asking price were settled here since it exists.
 - Stripe's own form, a push over Google's service, a physical phone, TalkBack on the new pages.
-- A listing that was posted from the phone's form has no location, so no search finds it; the table above was given one by hand. The same
-  on the iPhone, by its code, and older than the deal agent. The lead has it.
 - The assistant's older cards and links still open over their own tab, not over the chat. Only the new card returns to it.
+
+# Phase 6 on Android: learning, "Repeat this" and the weekend
+
+From [the contract](./10-learning-contract.md) and [the drawings](./16-learning-screens.html) 65 to 76, seen in the emulator on December 25 and
+26, 2026, signed in as one of three people against a local backend, whose jobs were run by hand. Everything is behind `deal_learning`, off.
+
+| Line | Where on Android | Seen as |
+|---|---|---|
+| 02.5, 69 | "Repeat this" on "Buy with Pantopus" and "Find work with Pantopus", and for a poster's next tasks from "Let Pantopus handle it": how often, until when, how many, how much in all, and quiet hours that can be none | buyer, helper, poster |
+| 22.4, 70 | The page of something that repeats: what runs now, what it started, change, pause, "Review and start again", and the question before it stops; its row in Taken care of | buyer, helper, poster |
+| 15.2, 65 | "What I can learn from": three sources, off at first; turning one off asks first when something rests on it | buyer |
+| 15.3, 15.6, 26.2, 66 | One preference: why it was used, where it is used, edited, forgotten, and what that touched; "Forget everything" | buyer |
+| 22.2, 67 | The suggestion with "Remember", "Just this time" and "No thanks", in Taken care of and inside a sheet | buyer |
+| 68 | "At the same price" with "Remembered", and "See this preference" | buyer |
+| 22.1, 71 | "Would you choose this again?" with its reasons; closing it answers nothing | buyer |
+| 22.4, 72 | The seven days behind, in one card | buyer |
+| 22.5, 28.1, 74 to 76 | "Plan my weekend" with what is missing said beside its field, and the schedule: $315 of work, $205 of it booked, $110 that could still come, $95 to go, each with its breakdown and the way to the task; paid, done, a problem, waiting, and a job without an hour | helper |
+
+Also seen: the answer to "Remember" lost on the way (it is looked up before anything is said), the phone offline, the app started again,
+the switch off, and the largest text on the smallest phone (360 by 640 dp).
+
+## Decided on Android
+
+| Decision | Why |
+|---|---|
+| "Repeat this" opens the same form with its clock on, and what was filled in goes along in memory for fifteen seconds | A limit may be in it: never an address, never storage |
+| A poster's "Repeat this" is a page of its own, not a part of the short sheet | It is for tasks that aren't there yet; the sheet is for this one |
+| What became of a suggestion stands in its place until the page is left | A card that disappears leaves the question whether the tap counted |
+| An end that has passed isn't kept when something is started again: twelve weeks on, until they say another day | The old day would be refused |
+| Quiet hours that were turned off are sent as "none", not left out | Left out, the usual hours would come back |
