@@ -235,6 +235,14 @@ Later the same morning: that a reservation is over, read by both sides after the
 Played once more, about 7 AM, against the servers' newest parts (42683a34ac, 64fd4461c0): allowing a hold from the first tap to taking it back, what is missing said by the server at its field, the words they allowed
 to be read again, the receipt from the buyer's own offer during and after the handover, the new time, the late cancellation, the late fee with its new sentence, and an admin who can't decide about a task of their own.
 
+And about 9 AM against 8322e6d124 and b8744471e7, where a pause no longer cancels what a seller has said yes to:
+
+- While an offer of Pantopus' waits, "Pause this search" asks first and says that the $230 offer is taken back. "Keep looking" changes nothing; "Pause" withdraws it.
+- After the seller's yes, while no card is held yet, "Take this back" stays on the search's page. A pause says that the yes stays, and it does; "Take this back" and "Stop looking" say that it is canceled, and it is, and the seller hears it.
+- Changing the search at that moment says that the yes stays and that they decide about it themselves, and leads back to the search instead of the page to allow another.
+- After the pause the buyer is asked once, though the job ran twice. The notice leads to the item, where it can be reserved by hand or released. It was released; nothing was charged.
+- A search that a repeating one started has the line instead of the buttons, and "Pause all" names each offer that is taken back.
+
 ## What a fresh look found
 
 Somebody who hadn't built it read the code against the servers' and found 13 points. All are repaired; the first six were played as they were found, in Chrome.
