@@ -8,8 +8,10 @@ import app.pantopus.android.data.api.models.listings.ListingDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.ItemsRepository
 import app.pantopus.android.data.moments.serverCode
+import app.pantopus.android.ui.screens.deals.bid.dollarsToCents
 import app.pantopus.android.ui.screens.deals.items.ItemChange
 import app.pantopus.android.ui.screens.deals.items.ItemDraft
+import app.pantopus.android.ui.screens.deals.items.SellerSum
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +57,14 @@ internal class ListingComposeItem(
             combine(on, state, again) { isOn, now, count -> if (isOn) askedOf(now.form, count) else null }
                 .distinctUntilChanged()
                 .collectLatest(::readFor)
+        }
+        // For something small the fee is a lot: it is read before the listing is up, not after the sale.
+        val sum = SellerSum(scope, items::youReceive)
+        scope.launch {
+            combine(on, state) { isOn, now ->
+                dollarsToCents(now.form.priceAmount)?.takeIf { isOn && now.asksItem && !now.form.isFree && it > 0 }
+            }.distinctUntilChanged()
+                .collect { cents -> sum.of(cents) { line -> state.update { it.copy(leaves = line) } } }
         }
     }
 

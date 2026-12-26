@@ -27,6 +27,7 @@ import retrofit2.http.Query
  * What a job includes, Compare bids and the deal agent (docs/product/deal-agent/02-pilot-contract.md). Every route here
  * answers 404 while its switch is off (`gig_scope` for the tasks' own, `deal_agent` for the deals').
  */
+@Suppress("TooManyFunctions") // One address each.
 interface DealsApi {
     /** `POST /api/gigs/requirements` (`backend/routes/gigs.js`): the category's list; the rows the task's words name come back picked. */
     @POST("api/gigs/requirements")

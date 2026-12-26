@@ -96,6 +96,7 @@ import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.items.FactFields
 import app.pantopus.android.ui.screens.deals.items.HandoffFields
 import app.pantopus.android.ui.screens.deals.items.lines
@@ -2016,6 +2017,7 @@ private fun PriceStep(
             keyboardType = KeyboardType.Decimal,
             fieldTestTag = "listingCompose_priceAmount",
         )
+        state.leaves?.let { DealNote(it, Modifier.testTag("listingCompose.leaves")) }
     }
     if (state.asksItem) {
         ItemHandoff(state, vm)

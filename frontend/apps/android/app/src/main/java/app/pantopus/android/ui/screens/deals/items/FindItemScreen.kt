@@ -186,7 +186,8 @@ private fun FindItemUi.wrongInside(asksFirst: Boolean): Boolean =
         problem("last_cents"),
         draft.sameDayProblem,
         problem("same_day_cents"),
-        (draft.aimProblem ?: problem(AIM)).takeIf { !asksFirst },
+        // One that was just filled in is still missing in the reading before it.
+        (draft.aimProblem ?: problem(AIM).takeIf { reading.settled }).takeIf { !asksFirst },
     ).isNotEmpty()
 
 private val PRIORITIES = listOf(FindItemDraft.BEST_VALUE to "Best value", "soonest" to "Soonest", "lowest_cost" to "Lowest cost")

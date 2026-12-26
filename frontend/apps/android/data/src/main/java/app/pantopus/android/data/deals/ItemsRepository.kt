@@ -18,6 +18,7 @@ import app.pantopus.android.data.api.models.deals.OfferPreviewBody
 import app.pantopus.android.data.api.models.deals.OfferReviewDto
 import app.pantopus.android.data.api.models.deals.ReviewItemOfferBody
 import app.pantopus.android.data.api.models.deals.SendItemOfferBody
+import app.pantopus.android.data.api.models.deals.YouReceiveBody
 import app.pantopus.android.data.api.models.listing_offers.ListingOfferDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
@@ -55,6 +56,10 @@ class ItemsRepository
             kind: String?,
             text: String,
         ): NetworkResult<FactListDto> = safeApiCall { api.factList(category, kind, text.trim().take(MOST_WORDS).ifEmpty { null }) }
+
+        /** What an amount leaves its seller, in the server's words; null when it can't be read. No app works a fee out. */
+        suspend fun youReceive(cents: Int): String? =
+            (safeApiCall { api.youReceive(YouReceiveBody(listOf(cents))) } as? NetworkResult.Success)?.data?.sums?.firstOrNull()?.line
 
         suspend fun item(listingId: String): NetworkResult<ItemBlockDto> = safeApiCall { api.item(listingId) }
 

@@ -158,7 +158,8 @@ private fun FindWorkUi.wrongInside(asksFirst: Boolean): Boolean =
     listOfNotNull(
         problem("last_cents_per_hour"),
         problem("other_minutes"),
-        problem(WorkTerms.AIM).takeIf { !asksFirst },
+        // One that was just filled in is still missing in the reading before it.
+        problem(WorkTerms.AIM).takeIf { !asksFirst && reading.settled },
     ).isNotEmpty()
 
 /** "Yard work on Saturday", and under it when and how far: one line, which opens what it says. */

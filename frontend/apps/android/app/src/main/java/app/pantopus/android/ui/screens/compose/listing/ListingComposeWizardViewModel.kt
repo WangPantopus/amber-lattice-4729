@@ -65,6 +65,8 @@ data class ListingComposeUiState(
     val factList: FactListDto? = null,
     val factListFailed: Boolean = false,
     val sell: ListingSell = ListingSell(),
+    /** Under the price: "You receive $187.50 after the card fee". */
+    val leaves: String? = null,
     /** The form was filled in from what was put aside: its photos are added again. */
     val fromDraft: Boolean = false,
 )

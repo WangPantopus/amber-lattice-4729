@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -446,6 +447,22 @@ private const val ECHO = 250L
 /** A row that can't be typed in just now. */
 private const val WAITS = 0.45f
 
+/**
+ * What stands in the box, with the cursor after what is there already. What was typed comes back a frame later, and that echo
+ * never writes over what was typed since: only a value that stays another one counts, as when a letter isn't allowed or an
+ * amount is filled in.
+ */
+@Composable
+private fun rememberTyped(value: String): MutableState<TextFieldValue> {
+    val typed = remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    LaunchedEffect(typed.value.text, value) {
+        if (typed.value.text == value) return@LaunchedEffect
+        delay(ECHO)
+        typed.value = TextFieldValue(value, TextRange(value.length))
+    }
+    return typed
+}
+
 /** A row whose value is typed in its place: "Total limit, with fees   $ 90". */
 @Composable
 @Suppress("LongParameterList", "CyclomaticComplexMethod")
@@ -466,15 +483,7 @@ fun DealNumberRow(
 ) {
     val field = remember { FocusRequester() }
     var typing by remember { mutableStateOf(false) }
-    // The cursor stands after what is there already.
-    var typed by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
-    // What was typed comes back a frame later. That echo never writes over what was typed since: only a value that stays another one
-    // counts, as when a letter isn't allowed or an amount is filled in.
-    LaunchedEffect(typed.text, value) {
-        if (typed.text == value) return@LaunchedEffect
-        delay(ECHO)
-        typed = TextFieldValue(value, TextRange(value.length))
-    }
+    var typed by rememberTyped(value)
     val ink = if (strong) PantopusColors.primary700 else PantopusColors.appText
     val size = if (strong) 17.sp else 16.sp
     val weight = if (strong) FontWeight.Bold else FontWeight.Normal

@@ -110,7 +110,7 @@ internal fun SellFields(
     SellRules(form, asksFirst, onChange)
     val wrong =
         listOf(draft.lastProblem, form.problem(SellForm.LAST), form.problem(SellForm.UNTIL)).any { it != null } ||
-            (!asksFirst && (draft.aimProblem ?: form.problem(SellForm.AIM)) != null)
+            (!asksFirst && (draft.aimProblem ?: form.problem(SellForm.AIM).takeIf { settled }) != null)
     AdjustRow(read?.adjustLine, wrong, "sell.adjust") { SellAdjust(form, asksFirst, onChange) }
     WhatYouGet(read?.get.orEmpty(), settled)
     when {
