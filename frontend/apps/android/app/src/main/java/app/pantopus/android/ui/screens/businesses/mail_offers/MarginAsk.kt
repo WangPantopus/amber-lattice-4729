@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,10 +33,12 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,7 +73,7 @@ internal fun MarginAsk(
             answered = answered,
             wrong = wrong,
             enabled = !saving,
-            onType = { typed = it.filter(Char::isDigit).take(3) },
+            onType = { typed = it },
             onLeave = { if (answered) save() },
             onDone = {
                 // Leaving the field saves an answer that is being changed; a first one is saved here.
@@ -134,6 +137,10 @@ private fun PercentField(
     onDone: () -> Unit,
 ) {
     var inIt by remember { mutableStateOf(false) }
+    var value by remember { mutableStateOf(TextFieldValue(typed)) }
+    if (value.text != typed) value = TextFieldValue(typed, TextRange(typed.length))
+    // Tapping the number picks all of it, so what is typed takes its place.
+    LaunchedEffect(inIt) { if (inIt) value = value.copy(selection = TextRange(0, value.text.length)) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -156,8 +163,12 @@ private fun PercentField(
     ) {
         if (!answered) Sign("$")
         BasicTextField(
-            value = typed,
-            onValueChange = onType,
+            value = value,
+            onValueChange = { new ->
+                val digits = new.text.filter(Char::isDigit).take(MOST_DIGITS)
+                value = if (digits == new.text) new else TextFieldValue(digits, TextRange(digits.length))
+                onType(digits)
+            },
             enabled = enabled,
             singleLine = true,
             textStyle =
@@ -191,3 +202,6 @@ private fun Sign(text: String) {
 
 /** Every cent of the sale. */
 private const val ALL_OF_IT = 100
+
+/** "100". */
+private const val MOST_DIGITS = 3
