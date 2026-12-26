@@ -115,7 +115,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
           : canPrice ? <button type="button" className={primaryButton} onClick={() => go('price')}>{isOpen ? 'Check my price' : 'Join the waitlist'}<ArrowRight className="h-4 w-4" aria-hidden /></button> : null}
       {canPrice && !crewSide && !mine && <p className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">{day.book_by_line && <strong className="block font-semibold text-app-text">{day.book_by_line}</strong>}No account or card to ask. Pay after the work.</p>}
       <div className="flex flex-wrap justify-center gap-x-1 [&>button]:px-2">
-        {!crewSide && !mine && <button type="button" className={quietButton} onClick={() => go('ask')}><MessageCircle className="h-4 w-4" aria-hidden />Ask {crewName}</button>}
+        {!crewSide && !mine && !['cancelled', 'fell_through'].includes(day.availability) && <button type="button" className={quietButton} onClick={() => go('ask')}><MessageCircle className="h-4 w-4" aria-hidden />Ask {crewName}</button>}
         {canPrice && <button type="button" className={quietButton} onClick={() => void shareInvitation(day)}><Share2 className="h-4 w-4" aria-hidden />Share with a neighbor</button>}
       </div>
     </div>
