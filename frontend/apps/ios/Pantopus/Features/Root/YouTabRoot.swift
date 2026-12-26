@@ -2593,6 +2593,7 @@ public struct YouTabRoot: View {
                     }
                 )
             )
+            .pushedPage("myListings")
         case .myBusinesses:
             MyBusinessesView(
                 viewModel: MyBusinessesViewModel(

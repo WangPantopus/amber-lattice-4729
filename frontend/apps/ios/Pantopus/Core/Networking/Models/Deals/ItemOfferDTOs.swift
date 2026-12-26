@@ -222,6 +222,8 @@ public struct ItemOfferView: Decodable, Sendable, Hashable {
         public let style: String?
         public let enabled: Bool
         public let why: String?
+        /// In the list of everything they sell: where this answer goes.
+        public let send: OfferSend?
     }
 
     /// What the seller is left with. Theirs alone.

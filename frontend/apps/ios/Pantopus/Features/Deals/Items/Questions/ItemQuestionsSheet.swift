@@ -79,7 +79,9 @@ struct ItemQuestionsSheet: View {
                 tone: model.done > 0 ? .good : .plain,
                 identifier: "itemQuestions.none"
             )
-            DecisionButton(act: Decision.Act(id: "listing", title: "See your listing", style: .outlined), action: onClose)
+            DecisionButton(
+                act: Decision.Act(id: "listing", title: model.isPrivate ? "Close" : "See your listing", style: .outlined), action: onClose
+            )
                 .accessibilityIdentifier("itemQuestions.listing")
         }
     }
@@ -158,6 +160,9 @@ struct ItemQuestionsSheet: View {
                 }
             }
             .dealBox(isChosen: model.publishes)
+            if model.publishes, let line = publish.ends?[model.choice] {
+                DealCard(title: line, tone: .warning, identifier: "itemQuestions.ends")
+            }
             if model.adds, let line = publish.whatTheySee?[model.choice] {
                 DealCard(title: "What they\u{2019}ll see", line: line, tone: .info, identifier: "itemQuestions.theySee")
             }

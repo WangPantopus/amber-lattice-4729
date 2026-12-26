@@ -22,6 +22,7 @@ final class ItemQuestionsModel: Identifiable {
 
     static let unsure = "unsure"
 
+    /// A listing's id, or a private thing's address.
     let listingId: String
     private(set) var stage = Stage.reading
     private(set) var page: ItemQuestions?
@@ -48,6 +49,10 @@ final class ItemQuestionsModel: Identifiable {
         self.listingId = listingId
         self.first = first
         self.api = api
+    }
+
+    var isPrivate: Bool {
+        listingId.hasPrefix("private/")
     }
 
     var question: ItemQuestion? {

@@ -220,6 +220,7 @@ public struct ListingItemBlock: Decodable, Sendable, Hashable {
         }
     }
 
+    /// 0 for a private thing, which has none.
     public let factsVersion: Int
     public let kind: String?
     public let kindLabel: String?
@@ -230,6 +231,8 @@ public struct ListingItemBlock: Decodable, Sendable, Hashable {
     public let canAsk: Bool?
     public let handoff: Handoff?
     public let canOffer: Bool?
+    /// For a private thing's owner: which offers a correction ends. Read before it is saved.
+    public let endsLine: String?
 
     /// What it says now, by the key a later change is named with.
     public var said: [String: String] {
@@ -246,6 +249,21 @@ public struct ListingItemBlock: Decodable, Sendable, Hashable {
         case factsNote = "facts_note"
         case canAsk = "can_ask"
         case canOffer = "can_offer"
+        case endsLine = "ends_line"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        factsVersion = try box.decodeIfPresent(Int.self, forKey: .factsVersion) ?? 0
+        kind = try box.decodeIfPresent(String.self, forKey: .kind)
+        kindLabel = try box.decodeIfPresent(String.self, forKey: .kindLabel)
+        facts = try box.decodeIfPresent([Fact].self, forKey: .facts) ?? []
+        factsNote = try box.decodeIfPresent(String.self, forKey: .factsNote)
+        missing = try box.decodeIfPresent([Missing].self, forKey: .missing) ?? []
+        canAsk = try box.decodeIfPresent(Bool.self, forKey: .canAsk)
+        handoff = try box.decodeIfPresent(Handoff.self, forKey: .handoff)
+        canOffer = try box.decodeIfPresent(Bool.self, forKey: .canOffer)
+        endsLine = try box.decodeIfPresent(String.self, forKey: .endsLine)
     }
 }
 

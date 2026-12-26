@@ -303,6 +303,18 @@ final class ListingItemModel {
         return ItemChangesBody(item: item, handoff: handoff == opened.handoff ? .same : .now(handoff), factsVersion: opened.version)
     }
 
+    /// All of a private thing's facts, as they are sent for one.
+    var privateBody: PrivateFactsBody? {
+        (list?.kind ?? opened?.kind).map { PrivateFactsBody(kind: $0, facts: answers) }
+    }
+
+    /// Something said before is said otherwise now, or taken back: that changes what people offered on.
+    var isCorrection: Bool {
+        guard let opened else { return false }
+        let now = answers
+        return list?.kind != opened.kind && !opened.facts.isEmpty || opened.facts.contains { now[$0.key] != $0.value }
+    }
+
     static func typed(_ inches: Double) -> String {
         inches.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(inches))" : String(format: "%.1f", inches)
     }

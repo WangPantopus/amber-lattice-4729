@@ -72,7 +72,10 @@ final class ItemAskModel {
 
 struct ItemAskSection: View {
     let block: ListingItemBlock
+    /// A listing's id, or a private thing's address.
     let listingId: String
+    /// "seller", or "owner" of a private thing.
+    var who = "seller"
     let model: ItemAskModel
     let onAsked: () async -> Void
 
@@ -123,7 +126,7 @@ struct ItemAskSection: View {
     /// Asked, answered to them alone, or the seller isn't sure.
     private func answered(_ fact: ListingItemBlock.Missing, state: String) -> some View {
         let isAnswer = ["answered", "known"].contains(state)
-        let line = state == "asked" ? "Asked. You\u{2019}ll hear when the seller answers." : model.told[fact.key]?.line ?? fact.heard
+        let line = state == "asked" ? "Asked. You\u{2019}ll hear when the \(who) answers." : model.told[fact.key]?.line ?? fact.heard
         return VStack(alignment: .leading, spacing: 2) {
             Text(fact.question)
                 .scaledFont(15)
@@ -134,7 +137,7 @@ struct ItemAskSection: View {
                     .foregroundStyle(isAnswer ? Theme.Color.appText : Theme.Color.appTextSecondary)
             }
             if state == "answered" {
-                Text("The seller told you this. It isn\u{2019}t on the listing.")
+                Text(who == "seller" ? "The seller told you this. It isn\u{2019}t on the listing." : "The owner told only you this.")
                     .scaledFont(13)
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
@@ -150,7 +153,7 @@ struct ItemAskSection: View {
         let count = model.ticked.count
         return DecisionButton(act: Decision.Act(
             id: "ask",
-            title: count > 1 ? "Ask the seller \(count) things" : "Ask the seller",
+            title: count > 1 ? "Ask the \(who) \(count) things" : "Ask the \(who)",
             style: .outlined,
             isBusy: model.isAsking,
             isEnabled: count > 0

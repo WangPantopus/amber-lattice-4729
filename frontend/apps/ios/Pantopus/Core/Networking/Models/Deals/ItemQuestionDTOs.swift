@@ -26,9 +26,10 @@ public struct ItemAskResponse: Decodable, Sendable, Hashable {
 
 /// `GET /api/listings/:id/ask`, for its seller: what waits for an answer, the longest waiting first.
 public struct ItemQuestions: Decodable, Sendable, Hashable {
-    public let listingId: String
+    /// Nil for a private thing.
+    public let listingId: String?
     public let title: String
-    public let factsVersion: Int
+    public let factsVersion: Int?
     public let questions: [ItemQuestion]
 
     private enum CodingKeys: String, CodingKey {
@@ -50,11 +51,13 @@ public struct ItemQuestion: Decodable, Sendable, Hashable, Identifiable {
         public let whatTheySee: [String: String]?
         /// In place of both, for a number or a size.
         public let line: String?
+        /// On a private thing: that adding it ends the offers on it, by answer.
+        public let ends: [String: String]?
         /// "Save fact and reply".
         public let button: String
 
         private enum CodingKeys: String, CodingKey {
-            case label, checked, sees, line, button
+            case label, checked, sees, line, ends, button
             case whatTheySee = "what_they_see"
         }
     }

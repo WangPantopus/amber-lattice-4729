@@ -100,13 +100,18 @@ public struct ItemInboxOffer: Decodable, Sendable, Hashable, Identifiable {
     public let why: String?
     public let talk: ItemTalkItem?
     public let propose: Propose?
+    /// `public` or `private`, in the list of everything they sell.
+    public let audience: String?
+    /// "A verified neighbor · about 2 mi": no name before a pickup is booked.
+    public let whoLine: String?
     /// Where it stands, in the server's one word.
     public let badge: DealBadge?
     /// Its title, rows, money and buttons.
     public let view: ItemOfferView
 
     private enum CodingKeys: String, CodingKey {
-        case id, status, buyer, message, why, talk, propose, badge
+        case id, status, buyer, message, why, talk, propose, badge, audience
+        case whoLine = "who_line"
         case counterCents = "counter_cents"
         case updatedAt = "updated_at"
         case expiresAt = "expires_at"
@@ -130,6 +135,8 @@ public struct ItemInboxOffer: Decodable, Sendable, Hashable, Identifiable {
         why = try box.decodeIfPresent(String.self, forKey: .why)
         talk = try box.decodeIfPresent(ItemTalkItem.self, forKey: .talk)
         propose = try box.decodeIfPresent(Propose.self, forKey: .propose)
+        audience = try box.decodeIfPresent(String.self, forKey: .audience)
+        whoLine = try box.decodeIfPresent(String.self, forKey: .whoLine)
         badge = try box.decodeIfPresent(DealBadge.self, forKey: .badge)
         view = try ItemOfferView(from: decoder)
     }

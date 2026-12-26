@@ -77,6 +77,25 @@ final class MyListingsViewModel: ListOfRowsDataSource {
 
     private(set) var state: ListOfRowsState = .loading
 
+    /// "Selling" is open over the list.
+    var showsSelling = false
+
+    /// With private matches on, both kinds and every offer stand in one place of their own.
+    var banner: BannerConfig? {
+        guard DealPrivateFlags.shared.isOn else { return nil }
+        return BannerConfig(
+            icon: .handCoins,
+            title: "Everything you sell, in one place",
+            subtitle: "Public listings, private matches and every offer",
+            onTap: { [weak self] in Task { @MainActor in self?.showsSelling = true } }
+        )
+    }
+
+    /// "Sell something", from there.
+    func sell() {
+        onCompose()
+    }
+
     private let api: APIClient
     private let onOpenListing: (String) -> Void
     private let onCompose: @Sendable () -> Void

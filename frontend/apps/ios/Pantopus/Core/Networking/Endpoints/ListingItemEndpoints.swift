@@ -8,6 +8,7 @@
 
 import Foundation
 
+/// `listingId` may be a private thing's `ItemRef.address`: the two kinds have the same calls, each under its own address.
 public enum ListingItemEndpoints {
     /// `GET /api/listings/item-facts` — what a seller of this category can confirm; the listing's own words suggest the kind and
     /// some answers. Route `backend/routes/listingItems.js:34`.
@@ -65,5 +66,17 @@ public enum ListingItemEndpoints {
     /// `POST /api/listings/:id/ask/:key/skip` — it isn't asked again, and nobody is told.
     public static func skip(listingId: String, key: String) -> Endpoint {
         Endpoint(method: .post, path: "/api/listings/\(listingId)/ask/\(key)/skip")
+    }
+
+    /// `PUT /api/listings/private/:id/item` — all its owner confirms. A correction ends the offers on it, as `ends_line` said.
+    /// Route `backend/routes/privateItems.js`.
+    public static func savePrivate(id: String, body: PrivateFactsBody) -> Endpoint {
+        Endpoint(method: .put, path: "/api/listings/private/\(id)/item", body: body)
+    }
+
+    /// `GET /api/listings/selling` — everything a person sells or gives away, both kinds in one list.
+    /// Route `backend/routes/privateItems.js`.
+    public static func selling() -> Endpoint {
+        Endpoint(method: .get, path: "/api/listings/selling")
     }
 }

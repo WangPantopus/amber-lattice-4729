@@ -53,6 +53,9 @@ struct GoodsItemSection: View {
             if !room.isBeside, let specs = goods?.item?.itemSpecs {
                 GoodsItemPanel(dispatch: dispatch, specs: specs, room: room.width)
             }
+            if goods?.item?.side != "want", goods?.item != nil, DealPrivateFlags.shared.isOn {
+                PrivateFacts(dispatchId: dispatch.id, isMine: dispatch.role == "requester", category: goods?.item?.itemSpecs?.category)
+            }
             if goods?.item?.side == "want" { wantPanel }
             if dispatch.role == "requester", !(goods?.offers ?? []).isEmpty { offersPanel }
             if dispatch.role != "requester", goods?.item?.side != "want" { prospectPanel }

@@ -2673,6 +2673,7 @@ public struct HubTabRoot: View {
                     onCompose: { Task { @MainActor in push(.composeListing) } }
                 )
             )
+            .pushedPage("myListings")
         case .myClaims:
             MyClaimsListView(
                 viewModel: MyClaimsListViewModel(
