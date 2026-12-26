@@ -339,7 +339,6 @@ private extension GoodsItemSection {
                 }
                 .accessibilityIdentifier("goods.watch")
             }
-            if watching, goods?.item?.itemWant?.isToKeep == true { WatchHandled(watchId: dispatch.id) }
         }
     }
 
