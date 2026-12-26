@@ -14,8 +14,8 @@ struct HandoverSheet: View {
 
     private var heading: String {
         switch sheet {
-        case .problem: model.now?.problem?.label ?? "Something is wrong"
-        case .cancel: model.isSeller ? "Cancel this sale" : "Cancel this purchase"
+        case .problem: model.title ?? model.now?.problem?.label ?? "Something is wrong"
+        case .cancel: model.title ?? (model.isSeller ? "Cancel this sale" : "Cancel this purchase")
         case .code: "Your code"
         }
     }
@@ -43,6 +43,22 @@ struct HandoverSheet: View {
     }
 }
 
+/// What happens next, in the server's words: its first sentence leads.
+private struct HandoverFollows: View {
+    let words: String
+    let identifier: String
+
+    var body: some View {
+        let end = words.range(of: ". ")
+        DealCard(
+            title: end.map { String(words[..<$0.lowerBound]) } ?? words,
+            line: end.map { String(words[$0.upperBound...]) },
+            tone: .info,
+            identifier: identifier
+        )
+    }
+}
+
 /// Two short questions, and what follows the second.
 private struct HandoverProblem: View {
     let model: HandoverModel
@@ -63,6 +79,13 @@ private struct HandoverProblem: View {
         return (asks && hasIt == true ? problem.hasIt.yesLine : problem.hasIt.noLine) ?? problem.line
     }
 
+    /// What the gray button waits for.
+    private var why: String? {
+        if !NetworkMonitor.shared.isOnline { return DealWords.offline }
+        if what == nil { return "Choose what\u{2019}s wrong first." }
+        return follows == nil ? "Say whether you have it." : nil
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
@@ -78,7 +101,7 @@ private struct HandoverProblem: View {
                     DealCard(title: problem.hasIt.yes, isChosen: hasIt == true, identifier: "handover.hasIt.yes") { hasIt = true }
                     DealCard(title: problem.hasIt.no, isChosen: hasIt == false, identifier: "handover.hasIt.no") { hasIt = false }
                 }
-                if let follows { DealCard(title: follows, tone: .info, identifier: "handover.problem.follows") }
+                if let follows { HandoverFollows(words: follows, identifier: "handover.problem.follows") }
                 DealBottomBar(
                     primary: DealAct(
                         title: "Send",
@@ -87,7 +110,8 @@ private struct HandoverProblem: View {
                         identifier: "handover.problem.send"
                     ) { send() },
                     quiet: DealAct(title: "Not now", identifier: "handover.problem.notNow", run: onClose),
-                    why: NetworkMonitor.shared.isOnline ? nil : DealWords.offline,
+                    why: why,
+                    isNextStep: NetworkMonitor.shared.isOnline,
                     // What follows is read before it is sent.
                     isInline: true
                 )
@@ -136,7 +160,7 @@ private struct HandoverCancel: View {
                             .accessibilityIdentifier("handover.reads")
                     }
                     if let safety = reason?.safety { HandoverSafety(safety: safety, person: model.partner) }
-                    DealCard(title: cancel.line, tone: .info, identifier: "handover.cancel.line")
+                    HandoverFollows(words: cancel.line, identifier: "handover.cancel.line")
                     if let late = cancel.lateLine { DealCard(title: late, tone: .warning, identifier: "handover.cancel.late") }
                     if typeSize.isAccessibilitySize { buttons(isInline: true) }
                 }
@@ -167,7 +191,8 @@ private struct HandoverCancel: View {
                 identifier: "handover.cancel.send"
             ) { if let reason { Task { await model.cancel(because: reason.key) } } },
             quiet: DealAct(title: "Keep it", identifier: "handover.cancel.keep", run: onClose),
-            why: NetworkMonitor.shared.isOnline ? nil : DealWords.offline,
+            why: !NetworkMonitor.shared.isOnline ? DealWords.offline : reason == nil ? "Choose a reason first." : nil,
+            isNextStep: NetworkMonitor.shared.isOnline,
             isInline: isInline
         )
     }

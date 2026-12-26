@@ -430,7 +430,7 @@ private extension ListingDetailView {
             }
         } else if DealItemsFlags.shared.isOn, let listing = viewModel.rawListing {
             if let handover = viewModel.handover, let now = handover.reservation?.now {
-                HandoverCard(now: now, isSeller: true) { offering.handover = handover.id }
+                HandoverCard(now: now, badge: handover.badge, isSeller: true) { offering.handover = handover.id }
                     .padding(.horizontal, Spacing.s5)
                     .padding(.top, Spacing.s4)
             }
