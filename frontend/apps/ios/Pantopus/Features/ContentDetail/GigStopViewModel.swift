@@ -13,17 +13,23 @@ final class GigStopViewModel: Identifiable {
 
     nonisolated let id = UUID()
     let action: GigStopAction
-    /// The reason the screen opens on. Kept here because a sheet's content can still hold the page's previous state.
-    @ObservationIgnored var openingReason = GigStopReason.changedPlans
+    /// The reason the screen opens on, if any. Kept here because a sheet's content can still hold the page's previous state.
+    @ObservationIgnored var openingReason: GigStopReason?
+    /// Why (`GigStopViewModel+Reasons.swift`). Nothing is chosen for them.
+    var choice: GigStopChoice?
+    /// The late fee stays, and somebody looks at it before it is charged.
+    var asksAboutFee = false
+    /// The reason `preview` was read for: one that changes the late fee has terms of its own.
+    @ObservationIgnored var previewReason: GigStopReason?
     private(set) var busy = false
     private(set) var error: String?
-    private var preview: GigStopPreview?
-    private var attempt: GigStopRequest?
+    private(set) var preview: GigStopPreview?
+    private(set) var attempt: GigStopRequest?
     private var progress: GigStopProgress?
     private var retryAllowed = false
     private var retired = false
     private var serverSession: String?
-    private let recoveryOnly: Bool
+    let recoveryOnly: Bool
     private let gig: String
     private let actor: String
     private let api: APIClient
@@ -150,7 +156,7 @@ final class GigStopViewModel: Identifiable {
                     let result: GigStopProgress = try await api.request(GigStopEndpoints.status(gig: gig, request: saved.requestId))
                     try accept(result, request: saved.requestId, expected: saved)
                 } catch APIError.notFound {
-                    let next = try await readPreview(action: saved.action)
+                    let next = try await readPreview(action: saved.action, reason: saved.reason)
                     retryAllowed = saved.actorId == actor && (next.activeRequestId != nil
                         || (next.eligible && next.terms == saved.terms && next.financialAction == saved.financialAction))
                     error = "The original request is not confirmed. Check again or explicitly retry the same request when available."
@@ -161,7 +167,7 @@ final class GigStopViewModel: Identifiable {
                 error = "The saved request is unavailable. Reopen the task's current actions to continue."
                 return
             }
-            let next = try await readPreview(action: action)
+            let next = try await readPreview(action: action, reason: previewReason)
             if let activeId = next.activeRequestId {
                 let result: GigStopProgress = try await api.request(GigStopEndpoints.status(gig: gig, request: activeId))
                 try accept(result, request: activeId)
@@ -172,7 +178,7 @@ final class GigStopViewModel: Identifiable {
         }
     }
 
-    func submit(reason: GigStopReason) async {
+    func submit(reason: GigStopReason?, asksAboutFee: Bool = false) async {
         guard maySubmit, let preview else { return }
         let request = GigStopRequest(
             requestId: UUID().uuidString.lowercased(),
@@ -182,7 +188,8 @@ final class GigStopViewModel: Identifiable {
             terms: preview.terms,
             reason: reason,
             rollbackMode: nil,
-            financialAction: preview.financialAction
+            financialAction: preview.financialAction,
+            askAboutFee: asksAboutFee ? true : nil
         )
         await send(request)
     }
@@ -224,13 +231,14 @@ final class GigStopViewModel: Identifiable {
         }
     }
 
-    private func readPreview(action: GigStopAction) async throws -> GigStopPreview {
+    func readPreview(action: GigStopAction, reason: GigStopReason?) async throws -> GigStopPreview {
         try requireCurrent()
-        let next: GigStopPreview = try await api.request(GigStopEndpoints.preview(gig: gig, action: action))
+        let next: GigStopPreview = try await api.request(GigStopEndpoints.preview(gig: gig, action: action, reason: reason))
         try requireCurrent()
         try verifySession(actor: next.actorId, session: next.sessionScope)
         guard next.isValid(gig: gig, action: action) else { throw APIError.invalidResponse }
         preview = next
+        previewReason = reason
         return next
     }
 
@@ -243,9 +251,9 @@ final class GigStopViewModel: Identifiable {
         } else if result.request.actorId == actor {
             let saved = try storedRequest()
             guard saved == nil || saved == result.request else { throw APIError.invalidResponse }
-            try store.save(result.request, scope: scope)
+            try store.save(result.request.asking(as: expected ?? saved), scope: scope)
         }
-        attempt = result.request
+        attempt = result.request.asking(as: expected)
         progress = result
         retryAllowed = result.status != "completed" && result.canRetry && result.request.actorId == actor
     }
@@ -281,7 +289,7 @@ final class GigStopViewModel: Identifiable {
         return saved
     }
 
-    private func retireIfDenied(_ error: any Error) {
+    func retireIfDenied(_ error: any Error) {
         guard let error = error as? APIError else { return }
         switch error {
         case .unauthorized, .forbidden, .notFound: retire()
@@ -298,7 +306,7 @@ final class GigStopViewModel: Identifiable {
         serverSession = session
     }
 
-    private func begin() -> Bool {
+    func begin() -> Bool {
         guard isCurrent else { retire()
             return false
         }
@@ -309,7 +317,7 @@ final class GigStopViewModel: Identifiable {
         return true
     }
 
-    private func finish() {
+    func finish() {
         busy = false
         Self.active.remove(scope)
     }
@@ -320,7 +328,7 @@ final class GigStopViewModel: Identifiable {
         }
     }
 
-    private func fail(_ message: String) {
+    func fail(_ message: String) {
         error = isCurrent ? message : "Your session changed. Reopen task actions to continue."
     }
 }
