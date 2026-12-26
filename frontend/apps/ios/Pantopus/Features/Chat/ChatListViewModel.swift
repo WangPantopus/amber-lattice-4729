@@ -215,14 +215,28 @@ public final class ChatListViewModel {
         refreshTask = nil
     }
 
-    /// Swipe action — remove the conversation from the list until new unread arrives.
+    /// Swipe action — remove the conversation from the list until new unread arrives. A chat with a person is hidden by
+    /// the server, so on every device; a group's, and one the server couldn't be told of, only on this one.
     public func hideConversation(storageKey: String) {
         guard storageKey != aiRow.storageKey else { return }
-        let unreadBaseline = allRows.first { $0.storageKey == storageKey }?.unread ?? 0
-        preferences.hide(storageKey, unreadBaseline: unreadBaseline)
+        let row = allRows.first { $0.storageKey == storageKey }
+        preferences.hide(storageKey, unreadBaseline: row?.unread ?? 0)
         hiddenKeys.insert(storageKey)
         applyFilter()
         publishBadgeCount()
+        guard let row, storageKey == "person:\(row.id)" else { return }
+        let session = AuthManager.shared.requestSessionGeneration
+        Task { [self] in
+            guard await HiddenChats.shared.hide(otherUserId: row.id, api: api),
+                  session == AuthManager.shared.requestSessionGeneration else { return }
+            // The server leaves it out from here on, and brings it back with the next message.
+            allRows.removeAll { $0.storageKey == storageKey }
+            preferences.unhide([storageKey])
+            hiddenKeys.remove(storageKey)
+            applyFilter()
+            await fetch(force: true)
+            await ChatBadgeStore.shared.refresh()
+        }
     }
 
     /// Mute is confirmed by the server so other devices and push agree.
