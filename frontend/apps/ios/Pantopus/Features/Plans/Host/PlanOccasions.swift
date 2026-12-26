@@ -23,7 +23,7 @@ struct PlanComingUpSection: View {
             LazyVGrid(columns: columns, spacing: Spacing.s2) {
                 ForEach(occasions) { tile($0) }
             }
-            Text("Each one starts a plan with the usual things filled in: a headcount with kids, a bring list, the right words.")
+            Text("Each one starts a plan with its own words, and with a bring list or kids welcome where that is usual.")
                 .planFont(.small)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)

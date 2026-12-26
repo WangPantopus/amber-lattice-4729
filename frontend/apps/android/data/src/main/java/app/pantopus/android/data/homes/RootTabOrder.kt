@@ -20,14 +20,15 @@ import javax.inject.Singleton
  * The answer is kept on this phone per account each time the home list is read ([note], from
  * [HomesRepository.myHomesStored]), and the tabs read it once, when they are made ([todayFirst]). So the bar is drawn in
  * its order from the first frame, with no request (the stored home list itself is read off the main thread and comes
- * later), and never moves while the app is in use: a home set up now shows Today first the next time the app opens. An
- * account new to this phone has no answer yet and gets Place first for that one launch. As on iPhone (`RootTabOrder`).
+ * later), and never moves while the app is in use: a home set up now shows Today first the next time the app opens. For
+ * an account new to this phone the tabs wait for the list's first answer (at most [ORDER_WAIT_MILLIS]), so its first
+ * look is the same as every later one. As on iPhone (`RootTabOrder`).
  *
  * Pulse goes first instead (founder decision 2026-11-30) for an account with no Home while "Pulse, reinvented" is on
  * for it, as this phone last read both ([pulseFirst]): a newcomer lands on the living map and its list, and Place asks
  * for the home when it pays off. An address typed at the signed-out front door that still waits to be saved keeps
  * Place first, where it is offered. Sign-up marks the new account as having no Home ([markNewAccount]), and its first
- * launch waits for the switch's first answer (at most [SWITCH_WAIT_MILLIS]) before the tabs are made ([waitsForSwitch]),
+ * launch waits for the switch's first answer (at most [ORDER_WAIT_MILLIS]) before the tabs are made ([waitsForOrder]),
  * so a newcomer's very first launch already opens on Pulse.
  */
 @Singleton
@@ -51,16 +52,22 @@ class RootTabOrder
         /** The signed-in account has no Home, as its last home list on this phone (or its sign-up) says. */
         fun knownNoHome(): Boolean = accountId()?.let(::knownNoHome) ?: false
 
-        /** An account with no Home on this phone's word whose switch this phone has never read: the tabs wait for it. */
-        fun waitsForSwitch(): Boolean {
+        /** This phone has read the signed-in account's homes (or it signed up here): it knows whether there is a Home. */
+        fun knowsHomes(): Boolean = accountId()?.let { knownNoHome(it) || prefs.contains(key(it)) } ?: true
+
+        /**
+         * This phone can't tell the order yet: it has never read the account's homes, or it knows there is no Home but
+         * has never read the switch. The tabs wait for the first answers.
+         */
+        fun waitsForOrder(): Boolean {
             val id = accountId() ?: return false
-            return knownNoHome(id) && pulseReinvented.get().kept(id) == null
+            return !knowsHomes() || (knownNoHome(id) && pulseReinvented.get().kept(id) == null)
         }
 
-        /** Waits for the signed-in account's first switch answer, at most [SWITCH_WAIT_MILLIS]. */
+        /** Waits for the signed-in account's first switch answer, at most [ORDER_WAIT_MILLIS]. */
         suspend fun awaitSwitch() {
             val id = accountId() ?: return
-            pulseReinvented.get().awaitAnswer(id, SWITCH_WAIT_MILLIS)
+            pulseReinvented.get().awaitAnswer(id, ORDER_WAIT_MILLIS)
         }
 
         /** The home list was read for the signed-in account: its answer is kept for the next launch. */
@@ -82,8 +89,8 @@ class RootTabOrder
         private fun accountId(): String? = (auth.get().state.value as? AuthRepository.State.SignedIn)?.user?.id
 
         companion object {
-            /** How long the first launch of an account with no Home waits for the switch before the tabs are made. */
-            const val SWITCH_WAIT_MILLIS = 2_000L
+            /** How long an account's first launch on this phone waits for what the order needs before the tabs are made. */
+            const val ORDER_WAIT_MILLIS = 2_000L
 
             /** The account just made on this phone (sign-up), not yet kept as having no Home. */
             @Volatile private var newAccount: String? = null
