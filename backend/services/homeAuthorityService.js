@@ -10,6 +10,10 @@ const MESSAGES = {
   OWNERSHIP_FLOW_REQUIRED: 'Use the ownership flow to change an owner.',
   TRANSFER_REQUIRED: 'Primary owners must transfer ownership before leaving.',
   ACCESS_WINDOW_CHANGE_FORBIDDEN: 'Changing a role cannot change existing access dates.',
+  OWN_ACCESS_END_FORBIDDEN: 'You cannot change when your own access ends. You can leave the home instead.',
+  ACCESS_END_INVALID: 'Choose a day from today on. To end their access now, remove them.',
+  LONGER_ACCESS_FORBIDDEN: 'They may do things here that you may not, so only an owner can give them longer access.',
+  MEMBER_ACCESS_NOT_CURRENT: 'Their access has already ended or has not been approved. Invite them again instead.',
   HOME_NOT_FOUND: 'Home not found.', MEMBER_NOT_FOUND: 'Member not found.',
   MEMBER_ROLE_UNKNOWN: 'This member needs an authority review before their role can change.',
   INVALID_AUTHORITY_REQUEST: 'Check the member change and try again.',
@@ -54,6 +58,18 @@ async function mutateMember({ homeId, actorId, targetId, action, payload = {} })
   if (action === 'remove' && result.changed === true && String(targetId).toLowerCase() !== String(actorId).toLowerCase()) {
     await notifyRemovedMember({ homeId, targetId, occupancyId: result.occupancy_id, completedAt: result.completed_at });
   }
+  return result;
+}
+
+/** The moment a member's access ends, or null for no end. A role change never carries it. */
+async function setMemberAccessEnd({ homeId, actorId, targetId, endsAt }) {
+  // An exact instant only: the page knows which local day was meant, the server doesn't.
+  if (endsAt !== null && !(typeof endsAt === 'string' && /T\d{2}:\d{2}.*(Z|[+-]\d{2}:\d{2})$/.test(endsAt)
+    && Number.isFinite(Date.parse(endsAt)))) throw fail('ACCESS_END_INVALID', 400);
+  const result = await rpc('set_home_member_access_end', {
+    p_home_id: homeId, p_actor_id: actorId, p_target_id: targetId, p_ends_at: endsAt,
+  });
+  if (result.ok !== true) throw fail(result.code, [400, 403, 404, 409].includes(result.status) ? result.status : 503);
   return result;
 }
 
@@ -250,5 +266,5 @@ function throwDeleteResult(result) {
 }
 
 module.exports = {
-  mutateMember, notifyRemovedMember, deleteEligibility, eligibilityAnswer, deleteHome, retireHomeForDeletedAccount,
+  mutateMember, setMemberAccessEnd, notifyRemovedMember, deleteEligibility, eligibilityAnswer, deleteHome, retireHomeForDeletedAccount,
 };
