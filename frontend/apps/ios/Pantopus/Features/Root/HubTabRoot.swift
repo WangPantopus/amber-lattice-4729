@@ -967,6 +967,17 @@ public struct HubTabRoot: View {
         }
     }
 
+    private func privatePostedHandler(
+        push: @escaping @MainActor @Sendable (HubRoute) -> Void
+    ) -> @Sendable (String) -> Void {
+        { id in
+            Task { @MainActor in
+                pop()
+                push(.dispatchDetail(id: id, businessId: nil))
+            }
+        }
+    }
+
     private func handleListingUpdated(_: String) {
         // Pop the wizard — the listing-detail (or offers) screen
         // underneath refreshes on next `.task`.
@@ -3895,7 +3906,8 @@ public struct HubTabRoot: View {
             .pushedPage(listingId)
         case .composeListing:
             ListingComposeWizardView(
-                onOpenListingDetail: listingCreatedHandler(push: push)
+                onOpenListingDetail: listingCreatedHandler(push: push),
+                onOpenPrivate: privatePostedHandler(push: push)
             )
         case let .editListing(listingId, jumpToStep):
             ListingComposeWizardView(

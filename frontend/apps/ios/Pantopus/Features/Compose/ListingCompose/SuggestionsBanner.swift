@@ -35,6 +35,7 @@ struct ListingComposeSnapReviewStep: View {
         ) {
             showsPhotosPicker = true
         }
+        .id("listing.at.photos")
         .photosPicker(
             isPresented: $showsPhotosPicker,
             selection: $photosPickerSelection,
@@ -50,7 +51,7 @@ struct ListingComposeSnapReviewStep: View {
             basis: viewModel.form.priceSuggestion?.basis
         )
         SuggestedTitleField(viewModel: viewModel)
-        SuggestedCategoryField(viewModel: viewModel)
+        SuggestedCategoryField(viewModel: viewModel).id("listing.at.category")
         if viewModel.asksItemKind {
             SuggestedItemKindField(viewModel: viewModel)
         }
@@ -58,11 +59,17 @@ struct ListingComposeSnapReviewStep: View {
             FoodIngredientsField(viewModel: viewModel)
             FoodBestByField(viewModel: viewModel)
         }
-        SuggestedPriceField(viewModel: viewModel)
+        SuggestedPriceField(viewModel: viewModel).id("listing.at.price")
+        ListingPrivateSum(viewModel: viewModel)
         SuggestedConditionControl(viewModel: viewModel)
+        if viewModel.asksAudience { WhoCanSee(viewModel: viewModel).id("listing.at.audience") }
         if viewModel.asksItem { ListingFactFields(model: viewModel.item) }
-        PickupDeliveryPanel(viewModel: viewModel)
-        if viewModel.asksItem { ListingHandoffFields(model: viewModel.item) }
+        if viewModel.isPrivate {
+            PrivateTermsFields(viewModel: viewModel)
+        } else {
+            PickupDeliveryPanel(viewModel: viewModel)
+            if viewModel.asksItem { ListingHandoffFields(model: viewModel.item) }
+        }
     }
 
     private func handleLibraryPicks(_ items: [PhotosPickerItem]) {

@@ -61,6 +61,12 @@ public struct OfferSend: Decodable, Sendable, Hashable {
     public let path: String
     public let body: JSONValue?
 
+    /// Where an address needs the id that the step before it answered with (`{{response.dispatch.id}}`).
+    public func endpoint(for id: String?) -> Endpoint? {
+        let filled = id.map { path.replacingOccurrences(of: "{{response.dispatch.id}}", with: $0) } ?? path
+        return OfferSend(method: method, path: filled, body: body).endpoint
+    }
+
     /// Nil for anything but an address of our own.
     public var endpoint: Endpoint? {
         let isOurs = path.hasPrefix("/api/") && path.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "/-_".contains($0)) }

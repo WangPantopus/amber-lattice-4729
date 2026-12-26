@@ -79,4 +79,17 @@ public enum ListingItemEndpoints {
     public static func selling() -> Endpoint {
         Endpoint(method: .get, path: "/api/listings/selling")
     }
+
+    /// `GET /api/listings/audiences` — who can see something for sale, and what is missing for each.
+    /// Route `backend/routes/privateItems.js`.
+    public static func audiences(category: String?, isFree: Bool) -> Endpoint {
+        let query = ["category": category, "free": isFree ? "1" : "0"]
+        return Endpoint(method: .get, path: "/api/listings/audiences", query: query.compactMapValues { $0 })
+    }
+
+    /// `POST /api/listings/private/preview` — reads a private match back before it goes up; nothing is stored.
+    /// Route `backend/routes/privateItems.js`.
+    public static func previewPrivate(_ body: PrivateFormBody) -> Endpoint {
+        Endpoint(method: .post, path: "/api/listings/private/preview", body: body)
+    }
 }

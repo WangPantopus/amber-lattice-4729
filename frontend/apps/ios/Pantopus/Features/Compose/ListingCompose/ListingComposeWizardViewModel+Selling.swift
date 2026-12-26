@@ -11,7 +11,8 @@ import Foundation
 extension ListingComposeWizardViewModel {
     /// Something new to sell at a price: something free has no minimum to keep.
     var offersToSell: Bool {
-        ItemDealsFlags.shared.isOn && !isEditMode && asksItem && form.priceKind != .free && form.category != .free && parsedPrice != nil
+        ItemDealsFlags.shared.isOn && !isEditMode && !isPrivate && asksItem
+            && form.priceKind != .free && form.category != .free && parsedPrice != nil
     }
 
     func openSelling() {

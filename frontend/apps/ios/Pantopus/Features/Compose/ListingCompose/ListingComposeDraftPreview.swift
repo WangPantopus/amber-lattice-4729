@@ -21,6 +21,8 @@ struct ListingComposeDraftPreview: View {
     let isLoading: Bool
     /// The listing is up (the last step): it no longer changes as the person fills it in.
     let isListed: Bool
+    /// Only people it fits see it: the picture is of what they see, and it never stands in the Marketplace.
+    var isPrivate = false
 
     /// The draft's first photo, decoded once when it changes (not on every keystroke) and scaled down for the card.
     @State private var heroPhoto: Image?
@@ -42,11 +44,7 @@ struct ListingComposeDraftPreview: View {
                 .allowsHitTesting(false)
                 .accessibilityElement(children: .combine)
                 .accessibilityHidden(isLoading)
-            Text(
-                isListed
-                    ? "The card people see in the Marketplace."
-                    : "The card people see in the Marketplace. It updates as you fill it in."
-            )
+            Text(caption)
             .font(.system(size: 12))
             .foregroundStyle(Theme.Color.appTextSecondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -64,6 +62,13 @@ struct ListingComposeDraftPreview: View {
             guard !Task.isCancelled, let image else { return }
             heroPhoto = Image(uiImage: image)
         }
+    }
+
+    private var caption: String {
+        if isPrivate { return "A private match: only verified neighbors it fits see it, never the Marketplace." }
+        return isListed
+            ? "The card people see in the Marketplace."
+            : "The card people see in the Marketplace. It updates as you fill it in."
     }
 
     private var content: MarketplaceCardContent {

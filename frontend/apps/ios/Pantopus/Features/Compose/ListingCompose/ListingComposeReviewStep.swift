@@ -113,8 +113,20 @@ struct ListingComposeReviewStep: View {
 struct ListingComposeSuccessStep: View {
     /// What Pantopus does with its offers, where that was set up.
     var sellingLine: String?
+    var isPrivate = false
 
     var body: some View {
+        if isPrivate {
+            SuccessHeroBlock(
+                headline: "It\u{2019}s up",
+                subcopy: "Only verified neighbors it fits can see it. Pantopus tells you when someone wants it."
+            )
+        } else {
+            live
+        }
+    }
+
+    private var live: some View {
         SuccessHeroBlock(
             headline: "Your listing is live",
             subcopy: sellingLine ?? "People near you can find it in Marketplace now. We'll notify you when an offer comes in."

@@ -31,9 +31,13 @@ struct ListingItemDraft: Codable, Equatable {
     /// As typed; empty is free.
     var price = ""
     var loading: String?
+    /// A private match alone: the least they want to be left with, as typed, and whether they hand it over themselves.
+    var least: String?
+    var handsOver: Bool?
 
     var isEmpty: Bool {
         kind == nil && choices.isEmpty && typed.values.allSatisfy(\.isEmpty) && !picksUp && !delivers && loading == nil
+            && (least ?? "").isEmpty && handsOver == nil && pickup.map(\.window) == ListingItemDraft().pickup.map(\.window)
     }
 }
 
@@ -69,6 +73,10 @@ final class ListingItemModel {
 
     /// Something free can't have a price for delivery.
     var isFree = false
+    /// Only people it fits will see it: it is collected, and its hours have to be there.
+    var isPrivate = false
+    /// What was confirmed while it was a private match, once it isn't one any more: proposed again, never taken along.
+    private var carried: [String: ItemFactValue] = [:]
 
     private(set) var list: ItemFactList?
     /// The list couldn't be read: the listing can still go out without it.
@@ -186,6 +194,27 @@ final class ListingItemModel {
         }
     }
 
+    func suggested(for fact: ItemFactList.Fact) -> ItemFactValue? {
+        carried[fact.key] ?? fact.suggested
+    }
+
+    func use(_ value: ItemFactValue, for fact: ItemFactList.Fact) {
+        switch value {
+        case let .choice(choice): draft.choices[fact.key] = choice
+        case let .count(number): draft.typed[fact.key] = "\(number)"
+        case let .size(size):
+            draft.typed["\(fact.key).w"] = Self.typed(size.wide)
+            draft.typed["\(fact.key).d"] = Self.typed(size.deep)
+            draft.typed["\(fact.key).h"] = Self.typed(size.tall)
+        }
+    }
+
+    func proposeAgain() {
+        carried.merge(answers) { _, now in now }
+        draft.choices = [:]
+        draft.typed = [:]
+    }
+
     func takeBack(_ fact: ItemFactList.Fact) {
         draft.choices[fact.key] = nil
         draft.typed[fact.key] = nil
@@ -229,10 +258,10 @@ final class ListingItemModel {
         for fact in facts {
             if case let .failure(problem) = value(of: fact) { found.append((fact.key, problem.words)) }
         }
-        if draft.picksUp, let words = Self.problem(in: draft.pickup, none: "Say when it can be picked up.") {
+        if draft.picksUp || isPrivate, let words = Self.problem(in: draft.pickup, none: "Say when it can be picked up.") {
             found.append(("pickup", words))
         }
-        if draft.delivers {
+        if draft.delivers, !isPrivate {
             if let words = Self.problem(in: draft.delivery, none: "Say when you can bring it.") { found.append(("delivery", words)) }
             if !isFree, (DealMoney.cents(typed: draft.price) ?? 0) > 100_000 { found.append(("price", "Up to $1,000.")) }
         }

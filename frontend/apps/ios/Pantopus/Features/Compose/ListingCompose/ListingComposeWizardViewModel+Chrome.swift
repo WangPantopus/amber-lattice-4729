@@ -18,7 +18,7 @@ extension ListingComposeWizardViewModel {
             primaryCTALabel: primaryCTALabel(for: step),
             primaryCTAEnabled: primaryEnabled(for: step) && !isSubmitting && !isLoadingExisting && !isAnalyzing && !isAddingPhotos,
             secondaryCTA: secondaryCTA(for: step),
-            isSubmitting: isSubmitting,
+            isSubmitting: isSubmitting || privately.isSending,
             dirty: dirtyForCloseConfirm,
             showsProgressBar: step != .success
         )
@@ -105,7 +105,11 @@ extension ListingComposeWizardViewModel {
     var isDescriptionValid: Bool {
         let length = trimmedDescription.count
         return length >= ListingComposeFormState.descriptionMinLength
-            && length <= ListingComposeFormState.descriptionMaxLength
+            && length <= descriptionMost
+    }
+
+    var descriptionMost: Int {
+        isPrivate ? ListingComposeFormState.privateDescriptionMaxLength : ListingComposeFormState.descriptionMaxLength
     }
 
     /// Condition is mandatory unless the category is Wanted, which is a
@@ -129,10 +133,13 @@ extension ListingComposeWizardViewModel {
         if !isEditMode && form.entryMode == .snap && (step == .photos || step == .titleCategory) {
             return .stepOf(current: 1, total: 3)
         }
-        if let stepNumber = step.stepNumber {
-            return .stepOf(current: stepNumber, total: ListingComposeStep.progressTotal)
+        guard let stepNumber = step.stepNumber else { return .hidden }
+        if isPrivate {
+            // Without a step for where it is.
+            if form.entryMode == .snap { return .stepOf(current: 3, total: 3) }
+            return .stepOf(current: min(stepNumber, 5), total: 5)
         }
-        return .hidden
+        return .stepOf(current: stepNumber, total: ListingComposeStep.progressTotal)
     }
 
     private func progressFraction(for step: ListingComposeStep) -> Double? {
@@ -140,16 +147,26 @@ extension ListingComposeWizardViewModel {
             return 1.0 / 3.0
         }
         guard let stepNumber = step.stepNumber else { return nil }
+        if isPrivate { return form.entryMode == .snap ? 1 : Double(min(stepNumber, 5)) / 5 }
         return Double(stepNumber) / Double(ListingComposeStep.progressTotal)
     }
 
     private func primaryCTALabel(for step: ListingComposeStep) -> String {
-        switch step {
+        if isPrivate, step != .photos { return privateCTALabel(for: step) }
+        return switch step {
         case .photos: isCameraCaptureStep ? "Review suggestions" : "Continue"
         case .titleCategory: isSnapReviewStep ? "Post listing" : "Continue"
         case .conditionDescription, .price, .location: "Continue"
         case .review: isEditMode ? "Save changes" : "List it"
         case .success: isEditMode ? "Back to listing" : "View listing"
+        }
+    }
+
+    private func privateCTALabel(for step: ListingComposeStep) -> String {
+        switch step {
+        case .review: privately.review?.button ?? "Put it up privately"
+        case .success: "See it"
+        default: isSnapReviewStep ? "Review it" : "Continue"
         }
     }
 
@@ -168,7 +185,7 @@ extension ListingComposeWizardViewModel {
             )
         }
         return WizardSecondaryCTA(
-            label: "Back to Marketplace",
+            label: isPrivate ? "Done" : "Back to Marketplace",
             identifier: "listingComposeBackToMarketplace"
         )
     }
@@ -185,20 +202,20 @@ extension ListingComposeWizardViewModel {
                     && foodDetailsSatisfied
                     && conditionSatisfied
                     && isPriceValid
-                    && form.locationKind != nil
+                    && (isPrivate ? privateBlocked == nil : form.locationKind != nil)
             } else {
                 isTitleValid && form.category != nil && foodDetailsSatisfied
             }
         case .conditionDescription:
-            isDescriptionValid && conditionSatisfied
+            isDescriptionValid && conditionSatisfied && privateBlocked == nil
         case .price:
-            isPriceValid
+            isPriceValid && privateBlocked == nil
         case .location:
             form.locationKind != nil
         case .review:
-            true
+            !isPrivate || privately.canPutUp && privateBlocked == nil
         case .success:
-            createdListingId != nil
+            createdListingId != nil || privateId != nil
         }
     }
 
