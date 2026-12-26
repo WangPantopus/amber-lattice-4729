@@ -11,6 +11,7 @@ const pauses = require('../../ai/pauses');
 const standing = require('../../ai/rules');
 const { clip } = require('../../ai/assistantKit');
 const store = require('../store');
+const levels = require('../levels');
 const words = require('../words');
 const badges = require('../badge');
 const progress = require('../progress');
@@ -145,7 +146,7 @@ function view(row, read, { now: at, paused }) {
   ];
   return {
     id: `deal:${row.id}`, kind: buyer ? 'deal_buy' : 'deal_sell', title, line, state, next_at: state === 'on' ? until.toUTC().toISO() : null,
-    progress: state !== 'on' ? null : buyer ? (config.agreed ? null : progress.forBuyer(row, { title, open })) : listing && read.far.has(row.id) ? progress.forSeller(listing, { ...read.far.get(row.id), waiting: waiting.length, open, now: now.toMillis() }) : null, why: state === 'off' ? over || (row.paused_reason === 'review' ? 'review' : 'you') : null, level: config.level, deal_id: row.id, revision: row.revision, link: dealLink(row),
+    progress: state !== 'on' ? null : buyer ? (config.agreed ? null : progress.forBuyer(row, { title, open })) : listing && read.far.has(row.id) ? progress.forSeller(listing, { ...read.far.get(row.id), waiting: waiting.length, open, now: now.toMillis() }) : null, why: state === 'off' ? over || (row.paused_reason === 'review' ? 'review' : 'you') : null, level: config.level, chosen_level: levels.chosenOf(config), deal_id: row.id, revision: row.revision, link: dealLink(row),
     detail: {
       sentence: said ? said.sentence : 'The item this was about is gone.', next: state === 'on' && until > now ? `Ends ${words.shortWhen(until, now)}` : null,
       note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : buyer ? 'You approve before anything is bought. Nobody sees your limit.' : `${config.auto ? 'I accept only what you allowed.' : 'You accept.'} Nobody sees your minimum.`,
@@ -209,7 +210,7 @@ async function page(user, row, { at, history, all = false }) {
   // The asking price is the listing's, as it is now. The rest is what the seller confirmed.
   if (said && listing && !config.private_id) said.summary = said.summary.map((item) => (item.label === 'Asking price' ? { ...item, value: listing.price ? words.dollars(Math.round(Number(listing.price) * 100)) : 'Not said' } : item));
   return {
-    id: row.id, role: config.role, level: config.level, state, revision: row.revision, title: shown.title, status_line: buyer && state === 'on' && (bought || agreedOn) ? (bought ? 'BOUGHT' : 'YOU AGREED ON ONE') : !buyer && state === 'on' && accepted ? 'WAITING FOR THE SALE' : negotiating ? 'NEGOTIATING FOR YOU' : STATUS[config.role][state], line: bought ? 'You bought one. I stopped looking.' : shown.line, progress: bought ? null : shown.progress, sentence: said ? said.sentence : shown.detail.sentence,
+    id: row.id, role: config.role, level: config.level, chosen_level: levels.chosenOf(config), state, revision: row.revision, title: shown.title, status_line: buyer && state === 'on' && (bought || agreedOn) ? (bought ? 'BOUGHT' : 'YOU AGREED ON ONE') : !buyer && state === 'on' && accepted ? 'WAITING FOR THE SALE' : negotiating ? 'NEGOTIATING FOR YOU' : STATUS[config.role][state], line: bought ? 'You bought one. I stopped looking.' : shown.line, progress: bought ? null : shown.progress, sentence: said ? said.sentence : shown.detail.sentence,
     rows: said ? said.summary : [], promise: over ? null : buyer ? 'You approve before I buy.' : `${config.auto ? 'I accept only what you allowed.' : 'You accept.'} Your minimum stays private.`, terms: { ...config, ...OWN_NOTES }, summary: said ? said.summary : [],
     controls: shown.controls, history, talks, ...rest,
   };

@@ -11,6 +11,7 @@ const { DateTime } = require('luxon');
 const { GIG_CATEGORIES } = require('./categories');
 const { canonicalGigCategory } = require('../magicTaskService');
 const gigPriceRules = require('../gigPriceRules');
+const levels = require('./levels');
 const words = require('./words');
 const scope = require('./scope');
 const places = require('./places');
@@ -45,7 +46,8 @@ const posterSchema = Joi.object({
   priority: Joi.string().valid(...compare.PRIORITIES).default('best_value'),
 });
 const helperSchema = Joi.object({
-  level: Joi.string().valid(...LEVELS).default('assist'),
+  // `handle` is stored as a level and `auto` (levels.js).
+  level: Joi.string().valid(...LEVELS, levels.HANDLE).default('assist'),
   target_cents_per_hour: MONEY.max(100000).allow(null).default(null),
   last_cents_per_hour: MONEY.max(100000).allow(null).default(null),
   covers: Joi.array().items(Joi.string().max(40)).max(60).unique().default([]),
@@ -65,7 +67,7 @@ const helperSchema = Joi.object({
   until: Joi.date().iso().allow(null).default(null),
   // "Handle everything": how many jobs it may say yes to by itself, on a switch of its own (accept.js).
   auto: Joi.object({ most_jobs: Joi.number().integer().min(1).max(5).required() }).allow(null).default(null),
-});
+}).custom(levels.read('target_cents_per_hour', { most_jobs: 1 }));
 
 /** 4 PM the day before the job; an hour before it when that is less than three hours away; two days from now without a day. */
 function defaultUntil(gig, zone, now) {
@@ -145,7 +147,7 @@ function forPoster(gig, given, now, { negotiation = false, live = null } = {}) {
   if (until.toMillis() <= local.toMillis()) problems.push({ field: 'until', line: 'That time has passed. Choose a later one.' });
   else if (from && until > from) problems.push({ field: 'until', line: `The task starts ${words.shortWhen(from, local)}. Choose an earlier time.` });
   else if (Number.isFinite(deadline) && until.toMillis() > deadline) problems.push({ field: 'until', line: `The task closes ${words.shortWhen(words.at(deadline, zone), local)}. Choose an earlier time.` });
-  const levels = posterLevels(gig, negotiation);
+  const choices = posterLevels(gig, negotiation, given);
   // Only what the task still asks for can be traded.
   const trades = (given.trades || []).filter((trade) => asked.some((item) => item.key === trade.key && (trade.kind === 'supply' ? item.kind === 'supply' : !must.includes(item.key))));
   const terms = {
@@ -156,23 +158,15 @@ function forPoster(gig, given, now, { negotiation = false, live = null } = {}) {
     // What they let Pantopus remember (services/deals/learn), where the task's own hours leave a choice.
     ...(live ? use().time(words.taskTimes(gig, zone), given, live) : {}),
   };
-  problems.push(...(given.level === 'negotiate' && !levels[1].offered && levels[1].why ? [{ field: 'level', line: levels[1].why }] : []), ...posterPriceProblems(terms));
-  return { terms, problems, levels, title: gig.title, ends: until, local, ...posterWords(gig, terms, local) };
+  problems.push(...(given.level === 'negotiate' && !choices[1].offered ? [{ field: 'level', line: choices[1].why }] : []), ...posterPriceProblems(terms));
+  return { terms, problems, levels: choices, title: gig.title, ends: until, local, ...posterWords(gig, terms, local) };
 }
 
-/** The two ways to be helped, for the sheet. `offered: false` with `why` null: this app shouldn't show it at all. */
-function posterLevels(gig, negotiation) {
+/** How much Pantopus does for a poster (levels.js). */
+function posterLevels(gig, negotiation, chosen) {
   const fixed = ['set_price', 'need_now'].includes(gigPriceRules.priceStyle(gig));
-  return [
-    { id: 'assist', title: 'Assist me', line: 'Compare bids and draft replies.', offered: true, why: null },
-    { id: 'negotiate', title: 'Negotiate for me', line: 'Ask about supplies and send proposals. You approve the hire.', offered: negotiation && !fixed, why: !negotiation ? 'This isn’t available right now.' : fixed ? 'This task has a set price, so there’s nothing to negotiate.' : null },
-  ];
+  return levels.list('poster', chosen, { negotiate: !negotiation ? levels.OFF_LINE : fixed ? 'This task has a set price, so there’s nothing to negotiate.' : null, handle: levels.OFF_LINE });
 }
-/** With "Handle everything" on (`auto`), neither of them leaves every yes to the helper. */
-const helperLevels = (negotiation, auto = false) => [
-  { id: 'assist', title: 'Find jobs for me', line: auto ? 'I’ll find matches, and say yes to those inside what you allow.' : 'I’ll find matches. You choose which bids to send.', offered: true, why: null },
-  { id: 'negotiate', title: 'Negotiate for me', line: auto ? 'Suggest terms for jobs that fit, answer offers, and say yes inside what you allow.' : 'Suggest terms for jobs that fit and answer offers. You send every bid.', offered: negotiation, why: negotiation ? null : 'This isn’t available right now.' },
-];
 
 /** The numbers of an instruction have to fit each other, so that nothing it may offer can ever pass the limit. */
 function posterPriceProblems(terms) {
@@ -297,7 +291,8 @@ function forHelper(home, given, now, { adult = null, negotiation = false, automa
   }
   const more = { target_cents_per_hour: target ?? null, last_cents_per_hour: last ?? null, covers, other_minutes: given.other_minutes ?? 0, start_talks: given.start_talks ?? true, per_day: given.per_day ?? 3 };
   const terms = { role: 'helper', level, ...more, categories, radius_miles: radius, windows, min_net_cents_per_hour: rate, trip_minutes: trip, cents_per_mile: perMile, buffer_minutes: buffer, until: until.toUTC().toISO(), zone, auto: given.auto ? { most_jobs: given.auto.most_jobs } : null, ...(live ? { learned: filled.learned } : {}), ...(planned ? { plan: planned.plan } : {}) };
-  return { terms, problems, levels: helperLevels(negotiation, Boolean(terms.auto)), automatic: { title: 'Handle everything', line: 'Say yes to jobs that fit, as many as you choose. The poster still picks and pays.', offered: automatic && !planned, why: planned ? ASKS_FIRST : automatic ? null : 'This isn’t available right now.', most: 5 }, covers_options: options, title: helperTitle(terms), ends: until, local, ...helperWords(terms, local) };
+  const byItself = planned ? ASKS_FIRST : automatic ? null : levels.OFF_LINE;
+  return { terms, problems, levels: levels.list('helper', terms, { negotiate: negotiation ? null : levels.OFF_LINE, handle: byItself, also: terms.auto && level === 'negotiate' && target ? `I also negotiate, starting at ${words.dollars(target)} an hour.` : null }), automatic: { title: 'Handle everything', line: 'I say yes to matching jobs within your rules. The poster still picks and pays.', offered: !byItself, why: byItself, most: 5 }, covers_options: options, title: helperTitle(terms), ends: until, local, ...helperWords(terms, local) };
 }
 
 /** What a helper can say they do and bring, for the kinds of work they chose: [{ category, items: [{ key, label }] }]. */
@@ -316,7 +311,7 @@ function automaticWords(terms, until) {
     ],
     never: ['Take a Need now, licensed or open-ended job, or look after a child', 'Promise work you haven’t said you do', 'Charge or pay anyone', 'Share your minimum, your address or your travel numbers'],
     others_see: 'The poster sees your yes, marked as from Pantopus for you, and picks. Nobody sees your minimum or your travel numbers.',
-    ends_line: `I’ll look until ${until.toFormat('LLL d')} and say yes to up to ${jobsText(terms.auto.most_jobs)}. You hear of each at once, and can take it back until they pick.`,
+    ends_line: `I’ll look until ${until.toFormat('LLL d')} and say yes to up to ${jobsText(terms.auto.most_jobs)}. You hear of each at once, and can withdraw it until they pick.`,
   };
 }
 
@@ -335,7 +330,7 @@ function helperWords(terms, now) {
       { label: 'Cost per mile', value: words.dollars(terms.cents_per_mile, { always: true }) },
       { label: 'Time between jobs', value: words.minutesText(terms.buffer_minutes) },
       { label: 'Search ends', value: words.shortDay(until, now) },
-      ...(terms.auto ? [{ label: 'Say yes for me', value: `Up to ${jobsText(terms.auto.most_jobs)}` }, ...(terms.level === 'negotiate' ? [] : [{ label: 'What you do and bring', value: coversText(terms.covers) }])] : []),
+      ...(terms.auto ? [{ label: 'Handle everything', value: `Up to ${jobsText(terms.auto.most_jobs)}` }, ...(terms.level === 'negotiate' ? [] : [{ label: 'What you do and bring', value: coversText(terms.covers) }])] : []),
       ...(terms.level === 'negotiate' ? [
         { label: 'Aim for', value: terms.target_cents_per_hour ? `${words.dollars(terms.target_cents_per_hour)} / hour` : 'Not said' },
         { label: 'Last offer', value: terms.last_cents_per_hour ? `${words.dollars(terms.last_cents_per_hour)} / hour` : 'None' },

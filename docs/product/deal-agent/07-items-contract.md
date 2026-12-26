@@ -6,6 +6,7 @@
 
 ## Changes
 
+- **December 25, 2026, levels:** `handle` is the third entry of `levels[]` for a seller, and exactly one is `chosen`. The whole rule is in the changes of [contract 09](./09-commitment-contract.md). `automatic` stays beside it until every app draws the three.
 - **December 25, 2026, the card fee** ([the founder's review](./17-founder-review.md), 1.5): when a person sells a thing, publicly or privately, 5% of what is paid by card and $2.50, once for each sale. It was 15%. A business keeps its own rate, and so do tasks and renting. **No app works a fee out**, and none has a percent to do it with: `money` on an offer has `fee_cents` and `you_receive_cents` beside its `rows`. $230 leaves the seller $216. `gross_cents` is the least whole-dollar price that leaves the minimum: $319 for $300, $372 for $350. A payment that was begun keeps the fee it was begun with, also when the card is held again for the same offer. When the fee can't be read, the answer is `503 FEE_UNAVAILABLE`, never a guess.
 - **December 25, 2026, two things in the sheet of "Find it for me"** (section 7).
   - **"Ask sellers what their listing doesn’t say" starts off on "Assist me"**, and on with "Negotiate for me" as before. **Leave `ask` out until the person moves the switch:** the level decides, and the preview's `terms.ask` says what the switch shows. Sent always, it would stay as it was when they change the level. On "Assist me" each question under `missing` has its own quiet button, "Ask the seller" (section 6), for one thing at a time.

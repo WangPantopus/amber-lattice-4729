@@ -10,6 +10,7 @@ const { isUuid, clip } = require('../ai/assistantKit');
 const logger = require('../../utils/logger');
 const store = require('./store');
 const terms = require('./terms');
+const levels = require('./levels');
 const words = require('./words');
 const progress = require('./progress');
 const places = require('./places');
@@ -126,7 +127,7 @@ function view(row, read, { now: at, paused }) {
   ];
   return {
     id: `deal:${row.id}`, kind: helper ? 'deal_work' : 'deal_bids', title, line, state,
-    next_at: state === 'on' ? until.toUTC().toISO() : null, progress: state !== 'on' ? null : helper ? progress.forHelper(row, { open: talking.open, yeses: yeses.length }) : read.far?.has(row.id) && gig ? progress.forPoster(gig, { ...read.far.get(row.id), open: talking.open, now: now.toMillis() }) : null, why: state === 'off' ? over || (row.paused_reason === 'review' ? 'review' : 'you') : null, level: config.level || 'assist', deal_id: row.id, revision: row.revision, link: link(row),
+    next_at: state === 'on' ? until.toUTC().toISO() : null, progress: state !== 'on' ? null : helper ? progress.forHelper(row, { open: talking.open, yeses: yeses.length }) : read.far?.has(row.id) && gig ? progress.forPoster(gig, { ...read.far.get(row.id), open: talking.open, now: now.toMillis() }) : null, why: state === 'off' ? over || (row.paused_reason === 'review' ? 'review' : 'you') : null, level: config.level || 'assist', chosen_level: levels.chosenOf(config), deal_id: row.id, revision: row.revision, link: link(row),
     detail: {
       sentence: said ? said.sentence : 'The task this was about is gone.',
       next: state === 'on' ? `Ends ${words.shortWhen(until, now)}` : null,

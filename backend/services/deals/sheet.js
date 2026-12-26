@@ -15,12 +15,16 @@ const stripeService = require('../../stripe/stripeService');
 const compare = require('./compare');
 const takeHome = require('./takeHome');
 const words = require('./words');
+const { HANDLE } = require('./levels');
 const evidence = require('./items/evidence');
 const facts = require('./items/facts');
 const handoff = require('./items/handoff');
 
 const LABEL = { said: 'You said so', preference: 'You prefer it', typical: 'Typical here' };
 const from = (source, value, line = null) => ({ value, from: source, label: LABEL[source], line });
+
+/** Whether "Handle everything" is the level that is chosen, also while something it needs is still missing (levels.js). */
+const handles = (read) => Boolean(read.terms.auto) || (read.levels || []).some((one) => one.id === HANDLE && one.chosen);
 
 // ─── Where a value could come from ─────────────────────────────────────────
 
@@ -30,8 +34,6 @@ const from = (source, value, line = null) => ({ value, from: source, label: LABE
  */
 async function typicalFor(read, userId) {
   const { terms } = read;
-  // Pantopus says yes to posted prices there, and negotiates only once its owner names a first offer.
-  if (terms.auto) return null;
   if (terms.role === 'poster') {
     if (!read.gig || !(Number(read.gig.estimated_duration) > 0)) return null;
     const typical = await compare.typicalPrice(read.gig);
@@ -78,7 +80,8 @@ async function suggested(read, { said = [], uses = [], userId = null } = {}) {
   uses.forEach((one) => { if (terms[one.field] != null) out[one.field] = from('preference', terms[one.field], one.line); });
   said.forEach((field) => { if (field in terms && terms[field] != null) out[field] = from('said', terms[field]); });
   const first = terms.role === 'helper' ? 'target_cents_per_hour' : 'target_cents';
-  if (terms.level === 'negotiate' && !out[first]) out[first] = await typicalFor(read, userId);
+  // "Handle everything" negotiates only once its owner names a first offer, so none is put to them there.
+  if (terms.level === 'negotiate' && !handles(read) && !out[first]) out[first] = await typicalFor(read, userId);
   return out;
 }
 
@@ -103,23 +106,23 @@ function adjustLine(terms) {
 // ─── What they get ─────────────────────────────────────────────────────────
 
 /** Three check marks: a summary, never the permission. They change with the level. */
-function get(terms, { times = null } = {}) {
+function get(terms, { handle = Boolean(terms.auto) } = {}) {
   const negotiates = terms.level === 'negotiate';
   const { auto } = terms;
   return {
-    poster: () => ['Every bid compared by the same list', negotiates ? 'Questions and offers written for you' : 'Changes drafted for you to send', auto ? 'One helper reserved for you to book' : negotiates ? 'The best one, ready for you to approve' : 'The one I’d pick, and why'],
+    poster: () => ['Every bid compared by the same list', negotiates ? 'Questions and offers written for you' : 'Changes drafted for you to send', handle ? 'One helper reserved for you to book' : negotiates ? 'The best one, ready for you to approve' : 'The one I’d pick, and why'],
     helper: () => (auto
-      ? [`Up to ${words.numberWord(auto.most_jobs).toLowerCase()} ${words.plural(auto.most_jobs, 'job')}${times ? ` ${times}` : ''}, asked for you`, `At least ${words.dollars(terms.min_net_cents_per_hour)} an hour after the fee and your travel`, 'A notice for each, and time to withdraw']
+      ? [`Up to ${words.numberWord(auto.most_jobs).toLowerCase()} ${words.plural(auto.most_jobs, 'job')}, asked for you`, `At least ${words.dollars(terms.min_net_cents_per_hour)} an hour after the fee and your travel`, 'A notice for each, and time to withdraw']
       : negotiates ? ['Jobs that fit your hours and distance', 'Terms suggested and offers answered for you', 'Settled ones, ready for you to send'] : ['Jobs that fit your hours and distance', 'What each leaves you by the hour', 'Quiet until something fits']),
     buyer: () => ['The ones that fit, best first', negotiates ? 'Offers made and answered inside your total' : terms.ask ? 'Answers a listing doesn’t give' : 'What a listing leaves open, for you to ask', negotiates ? 'The best terms, ready for you to confirm' : 'Quiet until something fits'],
-    seller: () => ['Every offer compared by what you receive', auto ? 'One offer inside your rules, accepted for you' : negotiates ? 'Offers answered inside your minimum' : 'The one I’d accept, and why', 'Buyers’ questions answered from what you confirmed'],
+    seller: () => ['Every offer compared by what you receive', handle ? 'One offer inside your rules, accepted for you' : negotiates ? 'Offers answered inside your minimum' : 'The one I’d accept, and why', 'Buyers’ questions answered from what you confirmed'],
   }[terms.role]();
 }
 
 /** All of it for a preview. A price that can't be read leaves the field to be asked, never the sheet unread. */
 async function of(read, given = {}) {
   const found = await suggested(read, given).catch((err) => { require('../../utils/logger').warn('deals.suggested_unread', { role: read.terms.role, error: err.message }); return {}; });
-  return { suggested: found, adjust_line: adjustLine(read.terms), get: get(read.terms) };
+  return { suggested: found, adjust_line: adjustLine(read.terms), get: get(read.terms, { handle: handles(read) }) };
 }
 
 module.exports = { of, adjustLine, get };
