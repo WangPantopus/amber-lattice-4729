@@ -26,12 +26,25 @@ data class CompareBidsResponse(
     /** The moment [reviewLine] names: the page is read again when it has passed. */
     @Json(name = "review_by") val reviewBy: String? = null,
     @Json(name = "profiles_label") val profilesLabel: String? = null,
+    /** Somebody is booked: it stands where the recommendation stood. */
+    val booked: BookedBidDto? = null,
     /** Nobody has bid yet. */
     val empty: CompareEmptyDto? = null,
     /** The poster's own instructions for this task, or null: none yet. */
     val deal: DealRefDto? = null,
     /** People who suggested terms and have no bid yet, under the bids. */
     val talks: List<TalkItemDto> = emptyList(),
+)
+
+/** "You booked Jamie · Sat, Jan 2 · 9–10 AM, $80" */
+@JsonClass(generateAdapter = true)
+data class BookedBidDto(
+    @Json(name = "bid_id") val bidId: String? = null,
+    val badge: DealBadgeDto? = null,
+    val title: String = "",
+    val line: String? = null,
+    val link: String? = null,
+    val button: String = "",
 )
 
 @JsonClass(generateAdapter = true)
@@ -65,6 +78,7 @@ data class ComparedBidDto(
     /** `pending`, `countered` or `pending_payment`. */
     val status: String? = null,
     val badge: DealBadgeDto? = null,
+    val card: DealCardDto? = null,
     @Json(name = "updated_at") val updatedAt: String? = null,
     @Json(name = "amount_cents") val amountCents: Int = 0,
     val person: ComparedPersonDto = ComparedPersonDto(),

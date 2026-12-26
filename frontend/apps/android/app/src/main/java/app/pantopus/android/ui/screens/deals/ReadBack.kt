@@ -4,7 +4,9 @@ package app.pantopus.android.ui.screens.deals
 
 import app.pantopus.android.data.api.models.deals.DealPreviewResponse
 import app.pantopus.android.data.api.models.deals.ReadPermission
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.deals.dealCode
 import app.pantopus.android.data.deals.dealId
 import app.pantopus.android.data.deals.standing
 import kotlinx.coroutines.CoroutineScope
@@ -26,6 +28,8 @@ data class ReadingOf<out P : ReadPermission>(
     val failed: String? = null,
     /** The instructions there are already, where that is why. */
     val existing: String? = null,
+    /** Five run already: one of them has to be stopped first, and trying again doesn't help. */
+    val full: Boolean = false,
     /** What was understood last, also after a reading that failed: what the words mean and what can be chosen, never a permission. */
     val understood: P? = null,
 ) {
@@ -74,6 +78,7 @@ class ReadBack<T : Any, P : ReadPermission>(
                             ReadingOf(
                                 failed = result.error.standing ?: DealWords.COULDNT_LOAD,
                                 existing = result.error.dealId,
+                                full = result.error.isFull,
                                 understood = _reading.value.understood,
                             )
                     }
@@ -92,3 +97,18 @@ class ReadBack<T : Any, P : ReadPermission>(
         const val PAUSE = 700L
     }
 }
+
+/** "Pantopus can handle 5 at a time. Stop one first." */
+internal val NetworkError.isFull: Boolean get() = dealCode == "DEAL_LIMIT"
+
+/** What helps when terms can't be read back: where one can be stopped, or another try. Null: nothing here does. */
+internal fun ReadingOf<*>.way(
+    onAgain: () -> Unit,
+    /** Null where leaving the page would lose what is being written. */
+    onTakenCareOf: (() -> Unit)?,
+): DealAction? =
+    when {
+        !full -> DealAction(DealWords.TRY_AGAIN, onAgain, tag = "deal.again")
+        onTakenCareOf != null -> DealAction("See what runs now", onTakenCareOf, tag = "deal.full")
+        else -> null
+    }

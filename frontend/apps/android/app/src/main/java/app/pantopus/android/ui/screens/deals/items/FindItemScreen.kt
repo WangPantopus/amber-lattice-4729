@@ -63,6 +63,7 @@ import app.pantopus.android.ui.screens.deals.bid.digits
 import app.pantopus.android.ui.screens.deals.bid.otherClock
 import app.pantopus.android.ui.screens.deals.handle.untilWords
 import app.pantopus.android.ui.screens.deals.rememberAsksFirst
+import app.pantopus.android.ui.screens.deals.way
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -188,7 +189,7 @@ private fun FindItemUi.wrongInside(asksFirst: Boolean): Boolean =
         (draft.aimProblem ?: problem(AIM)).takeIf { !asksFirst },
     ).isNotEmpty()
 
-private val PRIORITIES = listOf("best_value" to "Best value", "soonest" to "Soonest", "lowest_cost" to "Lowest cost")
+private val PRIORITIES = listOf(FindItemDraft.BEST_VALUE to "Best value", "soonest" to "Soonest", "lowest_cost" to "Lowest cost")
 private val CONDITIONS =
     listOf(
         null to "Any",
@@ -219,7 +220,7 @@ private fun FindGoal(
             PantopusTextField(
                 label = "One of these",
                 value = draft.query,
-                onValueChange = { viewModel.change(draft.copy(query = it.take(MOST_WORDS))) },
+                onValueChange = { viewModel.change(draft.asking(it.take(MOST_WORDS))) },
                 placeholder = "Standing desk",
                 fieldTestTag = "findItem.query",
                 namesTheField = true,
@@ -254,12 +255,12 @@ private fun WhatAndWhere(
                         listOf<Pair<String?, String>>(null to "Any") + ListingCategory.entries.map { it.key to it.label },
                         ui.category,
                         "findItem.category",
-                    ) { viewModel.change(draft.copy(category = it, kind = null)) }
+                    ) { viewModel.change(draft.copy(category = it, kind = null, byHand = it != null)) }
                 }
                 if (kinds.isNotEmpty()) {
                     add {
                         ChoiceRow("Kind", kinds.map { it.kind to it.label }, ui.kind, "findItem.kind") {
-                            viewModel.change(draft.copy(kind = it, category = ui.category))
+                            viewModel.change(draft.copy(kind = it, category = ui.category, byHand = true))
                         }
                     }
                 }
@@ -354,7 +355,7 @@ private fun MustSheet(
                 icon = PantopusIcon.Check,
                 tone = CareTone.Sky,
                 title = "Must have",
-                subtitle = "Only what a seller confirmed counts." + if (ui.draft.ask) " What a listing doesn’t say, I ask." else "",
+                subtitle = "Only what a seller confirmed counts." + if (ui.asks) " What a listing doesn’t say, I ask." else "",
                 primary = DecisionButton("Done", "done", enabled = !wrong),
             ),
         onButton = {
@@ -446,6 +447,7 @@ private fun FindAdjust(
                 }
             },
     )
+    if (draft.asksWorth) WorthToYou(ui, viewModel)
     if (draft.negotiates) {
         DealChoice(
             "I can load it",
@@ -459,11 +461,45 @@ private fun FindAdjust(
     DealChoice(
         "Ask sellers what their listing doesn’t say",
         "A seller reads the question, never who asked it.",
-        draft.ask,
-        { viewModel.change(draft.copy(ask = !draft.ask)) },
+        ui.asks,
+        { viewModel.change(draft.copy(ask = !ui.asks)) },
         Modifier.testTag("findItem.ask"),
         kind = ChoiceKind.Toggle,
     )
+}
+
+/** What brings one thing before another that costs less: theirs alone, and never an offer. */
+@Composable
+private fun WorthToYou(
+    ui: FindItemUi,
+    viewModel: FindItemViewModel,
+) {
+    val draft = ui.draft
+    DealLabel("Worth to you")
+    DealRowsCard(
+        rows =
+            buildList<@Composable () -> Unit> {
+                if (draft.asksWorthDelivery) {
+                    add {
+                        DollarsRow(
+                            "More for delivery",
+                            draft.worthDelivery,
+                            draft.worthDeliveryProblem ?: ui.problem("worth_delivery_cents"),
+                            "findItem.worthDelivery",
+                        ) { viewModel.change(draft.copy(worthDelivery = it)) }
+                    }
+                }
+                add {
+                    DollarsRow(
+                        "More for having it today",
+                        draft.worthToday,
+                        draft.worthTodayProblem ?: ui.problem("worth_today_cents"),
+                        "findItem.worthToday",
+                    ) { viewModel.change(draft.copy(worthToday = it)) }
+                }
+            },
+    )
+    DealNote("Only you see this. Nothing over your total is shown.")
 }
 
 private fun offersOfItsOwn(
@@ -507,9 +543,21 @@ private fun FindPermission(
     viewModel: FindItemViewModel,
     routes: FindItemRoutes,
 ) {
-    val read = ui.read
+    val (draft, read) = (ui.draft to ui.read)
     when {
-        read != null -> WhatYouAllow(read, ui.reading.settled, listOfNotNull(read.linkedLine, read.endsLine).joinToString(" "))
+        read != null ->
+            WhatYouAllow(
+                read,
+                ui.reading.settled,
+                listOfNotNull(read.linkedLine, read.endsLine).joinToString(" "),
+                also = read.privateLine,
+            )
+        ui.waitsForFacts && ui.factsFailed ->
+            DealSaid(
+                DealWords.COULDNT_LOAD,
+                Modifier.testTag("findItem.noFacts"),
+                DealAction(DealWords.TRY_AGAIN, viewModel::readFactsAgain, tag = "findItem.factsAgain"),
+            )
         ui.reading.failed != null -> {
             val existing = ui.reading.existing
             DealSaid(
@@ -518,11 +566,11 @@ private fun FindPermission(
                 if (existing != null) {
                     DealAction("Open it", { routes.onDeal(existing) }, tag = "findItem.existing")
                 } else {
-                    DealAction(DealWords.TRY_AGAIN, viewModel::readAgain, tag = "findItem.again")
+                    ui.reading.way(viewModel::readAgain, routes.onTakenCareOf)
                 },
             )
         }
-        else -> DealNote("Reading it back…")
+        else -> DealNote(if (ui.waitsForFacts || draft.isReadable(ui.facts)) "Reading it back…" else "Check what is marked above first.")
     }
     read?.problems.orEmpty().filter { FindItemUi.isElsewhere(it.field) && it.field != "limit_cents" }.forEach { DealSaid(it.line) }
     ui.warning?.let { words ->

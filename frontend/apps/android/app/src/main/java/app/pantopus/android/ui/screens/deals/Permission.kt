@@ -53,6 +53,9 @@ val POSTER_LEVELS =
         DealLevelDto(DealLevelDto.NEGOTIATE, DealWords.NEGOTIATE, "I ask and send proposals. You approve the hire."),
     )
 
+/** The third one, where the server offers it. */
+val POSTER_HANDLES = DealLevelDto(DealLevelDto.HANDLE, "Handle everything", "I reserve one helper within your rules. You pay to book.")
+
 /** A helper's. */
 val HELPER_LEVELS =
     listOf(

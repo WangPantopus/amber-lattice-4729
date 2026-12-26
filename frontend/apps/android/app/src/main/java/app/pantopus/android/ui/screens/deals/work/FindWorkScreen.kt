@@ -42,6 +42,7 @@ class FindWorkRoutes(
     /** The search's own page, in place of this one. */
     val onDeal: (id: String) -> Unit,
     val onAddHome: () -> Unit,
+    val onTakenCareOf: () -> Unit,
 )
 
 /** "Find work for me" (09A). */
@@ -126,7 +127,7 @@ private fun FindWorkForm(
 ) {
     val terms = ui.terms
     val read = ui.reading.read
-    val asksFirst = rememberAsksFirst(ui.reading.settled, ui.negotiates, read?.suggested?.get(WorkTerms.AIM))
+    val asksFirst = rememberAsksFirst(ui.reading.settled, terms.level == DealLevelDto.NEGOTIATE, read?.suggested?.get(WorkTerms.AIM))
     ui.warning?.let { words ->
         DealSaid(
             words,
@@ -139,16 +140,13 @@ private fun FindWorkForm(
     }
     WorkGoal(ui, viewModel, onCategories, onAvailability)
     if (ui.canNegotiate) {
-        // Saying yes to posted prices by itself isn't built on Android yet: the web has it, and here it isn't offered.
-        val levels = ui.reading.understood?.levels.orEmpty().filter { it.id != DealLevelDto.HANDLE }.ifEmpty { HELPER_LEVELS }
-        LevelChoices(levels, if (terms.negotiates) DealLevelDto.NEGOTIATE else DealLevelDto.ASSIST, {
-            viewModel.change(terms.copy(negotiates = it == DealLevelDto.NEGOTIATE))
-        }, tag = "findWork.level")
+        val levels = ui.reading.understood?.levels.orEmpty().ifEmpty { HELPER_LEVELS }
+        LevelChoices(levels, terms.level, { viewModel.change(terms.at(it)) }, tag = "findWork.level")
     }
     WorkRules(ui, asksFirst, viewModel::change)
     AdjustRow(read?.adjustLine, ui.wrongInside(asksFirst), "findWork.adjust") { WorkAdjust(ui, asksFirst, viewModel::change) }
     WhatYouGet(read?.get.orEmpty(), ui.reading.settled)
-    HelperPermission(ui, viewModel::readAgain)
+    HelperPermission(ui, viewModel::readAgain, routes.onTakenCareOf)
 }
 
 private const val RADIUS = "radius_miles"

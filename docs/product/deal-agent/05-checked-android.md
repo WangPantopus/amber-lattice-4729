@@ -121,3 +121,26 @@ stand-in for Stripe. Behind `deal_items`, with `deal_agent`, `deal_negotiation` 
 | 16.4 | "Prices around here" in the server's words | ✓ ("Not enough local evidence.") |
 | 20.4 | "Handle everything": one yes by the job, not at once and not over terms settled with somebody else; "I accepted $205", "Reserved · Payment needed" | ✓ |
 | 31.1 to 31.3 | Discussions by hand from both sides, from an offer and before one, settled, sent and accepted; and Pantopus beginning one for a buyer, marked for both, its reason for one | ✓ |
+
+Also seen: an offer that waits when the phone goes offline and comes back; the seller's yes given to exactly the offer that was read;
+a withdrawn offer; a search paused, changed and started again; the largest text; and the switch off, which is today's listing page,
+offers page and "Taken care of".
+
+## Decided on Android
+
+| Decision | Why |
+|---|---|
+| "Find it for me" and "Sell with Pantopus" are pages, not sheets | They scroll as one, and the button that gives the permission stands after it |
+| Under what a buyer looks for stands one line, "Within 10 miles, by Sat · 6 PM", which opens what it says. It is open while nothing was typed | The review's short sheet has room for the goal in one line only |
+| What the words were understood as (the kind, the title, the levels) stays while the terms can't be read | A moment without a connection made the musts disappear, and the next reading left them out |
+| Discussions stand under the best result, not above it | The outcome comes first (review, 2.2) |
+| Among the others of a search the one that is proposed isn't repeated at the seller's full price | $245 settled and $255 for the same desk read as two |
+| Each thing a listing doesn't say has its own "Ask the seller" | With "Assist me" nobody is asked before a tap |
+| "Handle everything" isn't offered for work and hiring on Android yet | Its pages are phase 5's. Here a level that can't be followed would be a promise without a page |
+
+## Not checked, and still weak
+
+- Not checked: the card checkout itself and real Stripe, a listing from photos (no AI key), a push over Google's service, a physical
+  phone, tablets and folding phones.
+- A fact or an hour of a listing that is up is corrected in the listing's own form: Continue through its steps, then save.
+- When something can't be sent from the listing's page, the reason is only a short message at the bottom.

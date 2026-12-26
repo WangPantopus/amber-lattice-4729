@@ -461,7 +461,7 @@ private fun AITakenCareResponse.toUi(
     paused = paused?.line,
     comingUp =
         comingUp.map {
-            CareRowUi(it.id, careIcon(it.kind, it.weather), careTone(it.kind), it.title, it.line, muted = it.state == "paused")
+            CareRowUi(it.id, careIcon(it.kind, it.weather), careTone(it.kind), it.heading, it.doing, muted = it.state == "paused")
         },
     doneToday = doneToday.map { it.toUi() },
     doneProblem = doneProblem,
@@ -553,3 +553,8 @@ internal fun careTone(kind: String): CareTone =
         "pickup_reminder", "home_ask", "plan_alert" -> CareTone.Home
         else -> CareTone.Sky
     }
+
+/** A deal that is on says what was really done so far; and under it what comes next. */
+private val AICareRowDto.heading: String get() = progress?.headline?.takeIf { it.isNotBlank() } ?: title
+private val AICareRowDto.doing: String?
+    get() = listOfNotNull(progress?.line, line).filter { it.isNotBlank() }.joinToString("\n").ifEmpty { null }

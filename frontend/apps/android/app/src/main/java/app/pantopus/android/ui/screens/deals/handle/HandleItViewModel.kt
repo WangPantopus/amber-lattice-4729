@@ -33,6 +33,7 @@ import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.ReadBack
 import app.pantopus.android.ui.screens.deals.asksOnlyAge
 import app.pantopus.android.ui.screens.deals.bid.zone
+import app.pantopus.android.ui.screens.deals.isFull
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.NonCancellable
@@ -49,6 +50,8 @@ data class HandleItTaskUi(
     val failed: Boolean = false,
     /** Refused with a reason that a second try doesn't change: "Pantopus can handle 5 at a time. Stop one first." */
     val refused: String? = null,
+    /** Five run already: the way to them helps, not another try. */
+    val full: Boolean = false,
     val loading: Boolean = true,
     /** Saved, or nothing to do here any more. */
     val done: Boolean = false,
@@ -116,13 +119,14 @@ class HandleItViewModel
                 val first = deals.preview(DealRole.Poster, DealTermsDto(), gigId, asksAge = false)
                 val opening = (first as? NetworkResult.Success)?.data
                 val gig = (gigs.detail(gigId) as? NetworkResult.Success)?.data?.gig
-                val running = opening?.ruleId?.let { (deals.page(it) as? NetworkResult.Success)?.data }
-                // Instructions that are there and can't be read are never written over with the first ones.
-                val unread = opening?.ruleId != null && running == null
+                val before = opening?.ruleId?.let { deals.page(it) }
+                val running = (before as? NetworkResult.Success)?.data
+                // Instructions that are there and can't be read are never written over with the first ones; emptied ones are gone.
+                val unread = (before as? NetworkResult.Failure)?.error?.let { it.code != NOT_FOUND } == true
                 if (opening == null || gig == null || unread) {
                     val error = (first as? NetworkResult.Failure)?.error
                     if (error?.code == NOT_FOUND) switches.refresh()
-                    _ui.update { it.copy(loading = false, failed = true, refused = error?.standing) }
+                    _ui.update { it.copy(loading = false, failed = true, refused = error?.standing, full = error?.isFull == true) }
                     return@launch
                 }
                 ruleId = running?.id
@@ -143,8 +147,7 @@ class HandleItViewModel
                 // A way that isn't offered may be the switch, gone off since the phone last read it: then there is only the first
                 // way, as before. A reason that lies in the task stays, in gray.
                 if (opening.levels.any { !it.offered }) switches.checkAgain(DealSwitches.Need.Deals)
-                // Reserving one helper by itself isn't built on Android yet: the web has it, and here it isn't offered.
-                val levels = opening.levels.takeIf { switches.talksOn.value }.orEmpty().filter { it.id != DealLevelDto.HANDLE }
+                val levels = opening.levels.takeIf { switches.talksOn.value }.orEmpty()
                 val terms = HandleItTerms.fromWords(saved.get<ArrayList<String>>(TYPED)) ?: startingFrom(running, opening.terms)
                 _ui.update {
                     HandleItTaskUi(
@@ -174,7 +177,10 @@ class HandleItViewModel
             first: DealTermsDto,
         ): HandleItTerms {
             val terms = HandleItTerms.from(running?.terms ?: first)
-            return if (running == null || running.state == DealPageResponse.OVER) terms.copy(until = null) else terms
+            if (running != null && running.state != DealPageResponse.OVER) return terms
+            // One yes by itself was for the instruction that is over: a new one asks for it anew.
+            val level = terms.negotiate.level.takeIf { it != DealLevelDto.HANDLE } ?: running?.terms?.level ?: DealLevelDto.ASSIST
+            return terms.copy(until = null, negotiate = terms.negotiate.at(level))
         }
 
         fun change(terms: HandleItTerms) {
@@ -225,10 +231,13 @@ class HandleItViewModel
         }
     }
 
+private const val FULL = "full"
+
 /** The sheet over whatever it was opened from. */
 @Composable
 fun HandleItTaskSheet(
     onClose: () -> Unit,
+    onTakenCareOf: () -> Unit,
     viewModel: HandleItViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -243,6 +252,7 @@ fun HandleItTaskSheet(
             onManual = onClose,
             onClose = onClose,
             onAgain = viewModel::readAgain,
+            onTakenCareOf = onTakenCareOf,
         )
     } else {
         // Its place while it is read, with the way back when it can't be.
@@ -255,11 +265,21 @@ fun HandleItTaskSheet(
                     subtitle = "One moment…".takeIf { ui.loading },
                     warning = DecisionFact(PantopusIcon.AlertCircle, ui.refused ?: DealWords.COULDNT_LOAD).takeIf { ui.failed },
                     primary =
-                        DecisionButton(DealWords.TRY_AGAIN, "again", busy = ui.loading, enabled = !ui.loading)
-                            .takeIf { ui.failed && ui.refused == null },
+                        when {
+                            !ui.failed -> null
+                            ui.full -> DecisionButton("See what runs now", FULL)
+                            ui.refused != null -> null
+                            else -> DecisionButton(DealWords.TRY_AGAIN, "again", busy = ui.loading, enabled = !ui.loading)
+                        },
                     quiet = listOf(DecisionButton("Not now", "close")),
                 ),
-            onButton = { if (it.key == "again") viewModel.load() else onClose() },
+            onButton = {
+                when (it.key) {
+                    "again" -> viewModel.load()
+                    FULL -> onTakenCareOf()
+                    else -> onClose()
+                }
+            },
             onClose = onClose,
         )
     }

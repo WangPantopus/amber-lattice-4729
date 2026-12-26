@@ -125,10 +125,13 @@ class SellViewModel
             viewModelScope.launch {
                 val first = items.previewSell(listingId, SellDraft.NOTHING, null)
                 val opening = (first as? NetworkResult.Success)?.data
-                val own = opening?.ruleId?.let { (items.goal(it) as? NetworkResult.Success)?.data }?.takeIf { !it.isOver && !it.isBuyer }
+                val before = opening?.ruleId?.let { items.goal(it) }
+                val there = (before as? NetworkResult.Success)?.data?.takeIf { !it.isBuyer }
+                // What was stopped or has ended is started again with its own terms, but not with its own end.
+                val own = there?.takeIf { !it.isOver }
                 val error = (first as? NetworkResult.Failure)?.error
                 // Instructions that run and can't be read aren't "none": a new set would write over them.
-                val lost = opening == null || (opening.ruleId != null && own == null)
+                val lost = opening == null || (before as? NetworkResult.Failure)?.error?.let { it != NetworkError.NotFound } == true
                 if (error == NetworkError.NotFound) switches.refresh()
                 if (lost) {
                     _ui.update { it.copy(loading = false, failed = true, refused = error?.standing) }
@@ -139,7 +142,7 @@ class SellViewModel
                 val draft =
                     SellDraft.fromJson(saved[DRAFT])
                         ?: SellHandOver.take(listingId)
-                        ?: own?.let { SellDraft.from(it.terms, saved = true) }
+                        ?: there?.let { SellDraft.from(it.terms, saved = !it.isOver) }
                         ?: opening?.let { SellDraft.from(it.terms, saved = false) }
                         ?: SellDraft()
                 _ui.update {
@@ -179,7 +182,7 @@ class SellViewModel
             // An older reading's card may have run out: read once more, and only the same permission counts.
             val fresh = if (read.isFresh) read else (read(draft) as? NetworkResult.Success)?.data
             val card = fresh?.cardId
-            if (card == null || fresh.permission != read.permission) {
+            if (card == null || fresh.permission != read.permission || fresh.endsLine != read.endsLine) {
                 readBack.again()
                 _ui.update { it.copy(working = false, warning = if (fresh == null) DealWords.NOT_CHECKED else CHANGED) }
                 return

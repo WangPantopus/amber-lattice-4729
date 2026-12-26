@@ -30,7 +30,8 @@ enum class AskAbout(
  * text, so it can't end up in a log or a report.
  */
 data class NegotiateTerms(
-    val on: Boolean = false,
+    /** How much Pantopus does. "Handle everything" is never chosen at first, and not carried into a new instruction. */
+    val level: String = DealLevelDto.ASSIST,
     /** The first offer, and the second and last one; whole dollars or with cents. */
     val aim: FirstOffer = FirstOffer(),
     val last: String = "",
@@ -40,6 +41,13 @@ data class NegotiateTerms(
     val provide: Set<String> = emptySet(),
     val questions: Set<String> = AskAbout.entries.map { it.wire }.toSet(),
 ) {
+    /** It may make offers of its own; with "Handle everything" only once a first one is named. */
+    val on: Boolean get() = level != DealLevelDto.ASSIST
+    val handles: Boolean get() = level == DealLevelDto.HANDLE
+
+    /** Another level. A first offer that wasn't typed is never carried into "Handle everything". */
+    fun at(level: String): NegotiateTerms = copy(level = level, aim = if (aim.own) aim else FirstOffer())
+
     val aimCents: Int? get() = dollarsToCents(aim.typed)?.takeIf { it > 0 }
     val lastCents: Int? get() = dollarsToCents(last)?.takeIf { it > 0 }
 
@@ -51,11 +59,13 @@ data class NegotiateTerms(
         asked: List<MustRow>,
         must: Set<String>?,
     ): DealTermsDto {
-        if (!on) return terms.copy(level = DealLevelDto.ASSIST)
+        // Nothing is offered then: numbers of before would go along unseen, and could stand in the way of a lower limit.
+        if (!on) return terms.copy(level = DealLevelDto.ASSIST, targetCents = null, lastCents = null, trades = emptyList(), auto = null)
         val supplies = asked.filter { it.supply && it.key in provide }
         val extra = asked.tradeable(must).filterNot { it in supplies }
         return terms.copy(
-            level = DealLevelDto.NEGOTIATE,
+            level = level,
+            auto = null,
             targetCents = aimCents,
             lastCents = lastCents,
             trades =
@@ -79,6 +89,7 @@ data class NegotiateTerms(
         val limit = limitCents?.let { "$${typedDollars(it / CENTS)}" }
         val wrong =
             when {
+                aims == null && handles -> null
                 aims == null -> AIM to "Say your first offer. It’s what I’d start with."
                 limitCents != null && aims > limitCents -> AIM to "That’s over your $limit limit."
                 lasts != null && lasts < aims -> LAST to "Your last offer can’t be less than your first."
@@ -92,7 +103,7 @@ data class NegotiateTerms(
 
     /** With the first offer the server suggests, while they haven't typed their own. */
     fun withFirst(now: Reading): NegotiateTerms =
-        if (on && now.settled && now.read != null) copy(aim = aim.following(now.read.suggested[AIM])) else this
+        if (level == DealLevelDto.NEGOTIATE && now.settled && now.read != null) copy(aim = aim.following(now.read.suggested[AIM])) else this
 
     // ---- What its rows say ----
 
@@ -115,7 +126,7 @@ data class NegotiateTerms(
 
     fun toJson(): String =
         JSONObject()
-            .put("on", on)
+            .put("level", level)
             .put("aim", aim.toJson())
             .put("last", last)
             .put("more", JSONObject(more))
@@ -137,7 +148,7 @@ data class NegotiateTerms(
                     val json = JSONObject(it)
                     val more = json.getJSONObject("more")
                     NegotiateTerms(
-                        on = json.getBoolean("on"),
+                        level = json.getString("level"),
                         aim = FirstOffer.fromJson(json.getJSONObject("aim")),
                         last = json.getString("last"),
                         more = more.keys().asSequence().map { key -> key.toString() }.associateWith(more::getString),
@@ -151,7 +162,7 @@ data class NegotiateTerms(
 
         fun from(terms: DealTermsDto): NegotiateTerms =
             NegotiateTerms(
-                on = terms.level == DealLevelDto.NEGOTIATE,
+                level = if (terms.auto != null) DealLevelDto.HANDLE else terms.level ?: DealLevelDto.ASSIST,
                 aim = FirstOffer.saved(terms.targetCents),
                 last = terms.lastCents.typed(),
                 more =

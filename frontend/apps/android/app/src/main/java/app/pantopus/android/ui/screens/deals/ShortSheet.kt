@@ -187,6 +187,8 @@ fun WhatYouAllow(
     settled: Boolean,
     /** What the page itself knows, and until when it counts. */
     ends: String?,
+    /** What belongs to what others see: "This includes private matches near you." */
+    also: String? = null,
     /** A line that promises something without another tap stands out. */
     promises: (String) -> Boolean = { false },
 ) = DealGroup(Modifier.alpha(if (settled) 1f else OLDER).testTag("deal.permission")) {
@@ -204,9 +206,10 @@ fun WhatYouAllow(
         words.allowed.forEach { PermissionLine(it, may = true, stands = promises(it)) }
         AllowHead("Never")
         words.never.forEach { PermissionLine(it, may = false) }
-        words.othersSee?.takeIf { it.isNotBlank() }?.let {
+        val others = listOfNotNull(words.othersSee, also).filter { it.isNotBlank() }
+        if (others.isNotEmpty()) {
             AllowHead("What others see")
-            AllowText(it, "deal.permission.others")
+            others.forEach { AllowText(it, "deal.permission.others") }
         }
         ends?.takeIf { it.isNotBlank() }?.let { AllowText(it, "deal.permission.ends") }
     }

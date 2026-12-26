@@ -18,6 +18,7 @@ import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.work.DealControls
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +38,8 @@ data class ItemGoalUi(
     /** What is being saved: a control's kind, or [ItemGoalViewModel.ASK]. */
     val working: String? = null,
     val said: String? = null,
+    /** What was asked from this page, as `listing:thing`: its button is gone, and the answer comes with a notice. */
+    val asked: Set<String> = emptySet(),
 ) {
     override fun toString(): String = "ItemGoalUi"
 }
@@ -60,9 +63,12 @@ class ItemGoalViewModel
         private val _ui = MutableStateFlow(ItemGoalUi())
         val ui: StateFlow<ItemGoalUi> = _ui.asStateFlow()
 
+        private var reading: Job? = null
+
         fun load() {
+            reading?.cancel()
             _ui.update { it.copy(loading = true) }
-            viewModelScope.launch { read() }
+            reading = viewModelScope.launch { read() }
         }
 
         private suspend fun read() {
@@ -81,7 +87,9 @@ class ItemGoalViewModel
 
         fun run(control: AICareControlDto) {
             if (_ui.value.working != null) return
-            _ui.update { it.copy(working = control.kind, said = null) }
+            // A read from before this step would show it as it was.
+            reading?.cancel()
+            _ui.update { it.copy(working = control.kind, said = null, loading = false) }
             viewModelScope.launch {
                 withContext(NonCancellable) {
                     val answer: NetworkResult<Any>? =
@@ -99,19 +107,24 @@ class ItemGoalViewModel
             }
         }
 
-        /** What a listing doesn't say, asked of its seller with one tap. */
-        fun ask(match: ItemMatchDto) {
+        /** One thing the listing doesn't say, asked of its seller for them. */
+        fun ask(
+            match: ItemMatchDto,
+            key: String,
+        ) {
             if (_ui.value.working != null) return
             _ui.update { it.copy(working = ASK, said = null) }
             viewModelScope.launch {
-                val answer = items.ask(match.listingId, match.missing.map { it.key })
+                val answer = items.ask(match.listingId, listOf(key))
                 read()
-                val said =
-                    when (answer) {
-                        is NetworkResult.Success -> answer.data.singleOrNull()?.line ?: "Asked. You’ll hear when the seller answers."
-                        is NetworkResult.Failure -> wordsFor(answer.error)
-                    }
-                _ui.update { it.copy(working = null, said = said) }
+                val refused = (answer as? NetworkResult.Failure)?.error?.let(::wordsFor)
+                _ui.update {
+                    it.copy(
+                        working = null,
+                        said = refused,
+                        asked = if (refused == null) it.asked + "${match.listingId}:$key" else it.asked,
+                    )
+                }
             }
         }
 

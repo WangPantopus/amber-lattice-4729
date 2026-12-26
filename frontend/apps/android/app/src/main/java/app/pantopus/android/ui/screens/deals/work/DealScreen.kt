@@ -228,7 +228,7 @@ private fun DealBody(
     WhoseClock(page)
     if (page.history.isNotEmpty()) {
         DealGroup {
-            DealLabel("Lately")
+            DealLabel("What happened")
             DealRowsCard(Modifier.testTag("deal.history"), page.history.map { run -> { DealRow(run.day, run.line.orEmpty()) } })
         }
     }
@@ -256,6 +256,7 @@ private fun Standing(
     DealGroup {
         page.statusLine?.let { DealLabel(it.lowercase().replaceFirstChar { c -> c.uppercase() }, Modifier.testTag("deal.status")) }
         page.sentence?.let { DealHeading(it) }
+        page.progress?.line?.takeIf { it.isNotBlank() }?.let { DealNote(it, Modifier.testTag("deal.progress")) }
         page.line?.let {
             DealCard(
                 it,

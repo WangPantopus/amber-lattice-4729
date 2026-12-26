@@ -133,7 +133,7 @@ class MyItemOfferViewModel
         private fun takeBack() {
             val offer = _ui.value.offer ?: return
             val version = offer.view?.outdated?.factsVersion
-            step(MyOfferStep.TakeBack, "Taken back.", went = { it != null && !it.stands }) {
+            step(MyOfferStep.TakeBack, "Withdrawn.", went = { it != null && !it.stands }) {
                 if (offer.isAccepted && version != null) {
                     items.reviewOffer(listingId, offer.id, version, keep = false)
                 } else {

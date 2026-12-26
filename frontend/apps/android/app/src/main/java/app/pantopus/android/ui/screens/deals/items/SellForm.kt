@@ -138,7 +138,10 @@ private fun SellGoal(form: SellForm) =
         ThingPhoto(form.photo, Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             DealHeading(form.title.ifBlank { "Your item" }, Modifier.testTag("sell.title"))
-            form.reading.understood?.terms?.askCents?.let { DealNote("You ask ${inDollars(it)}") }
+            form.reading.understood?.let { read ->
+                read.terms.askCents?.let { DealNote("You ask ${inDollars(it)}") }
+                read.sums["ask"]?.line?.let { DealNote(it, Modifier.testTag("sell.askSum")) }
+            }
         }
     }
 
@@ -159,14 +162,17 @@ private fun SellRules(
                 add { LeastRow(form, onChange) }
                 if (draft.handles) {
                     add {
-                        DollarsRow(
-                            "Accept from",
-                            draft.autoFrom,
-                            draft.autoProblem ?: form.problem(SellForm.AUTO),
-                            "sell.autoFrom",
-                            note = form.help(SellForm.AUTO),
-                            placeholder = "$",
-                        ) { onChange(draft.copy(autoFrom = it)) }
+                        Column {
+                            DollarsRow(
+                                "Accept from",
+                                draft.autoFrom,
+                                draft.autoProblem ?: form.problem(SellForm.AUTO),
+                                "sell.autoFrom",
+                                note = form.help(SellForm.AUTO),
+                                placeholder = "$",
+                            ) { onChange(draft.copy(autoFrom = it)) }
+                            SumUnder(form, "from", draft.autoFrom, "sell.autoFrom.sum")
+                        }
                     }
                 }
                 if (asksFirst) add { SellFirst(form, onChange) }
@@ -188,33 +194,42 @@ private fun SellRules(
     )
 }
 
-/** The least after fees, and right under it what that means before them: the server's sum, never one made here. */
+/** What a typed amount leaves them, or takes, right under it: the server's sum, pale while it is about the amount before. */
+@Composable
+private fun SumUnder(
+    form: SellForm,
+    of: String,
+    typed: String,
+    tag: String,
+) {
+    val sum = form.read?.sums?.get(of)
+    if (typed.isNotBlank() && sum != null && sum.line.isNotBlank()) {
+        SumLine(sum.line, form.reading.settled, Modifier.testTag(tag))
+    }
+}
+
+/** The least after fees, and right under it what that means before them. */
 @Composable
 private fun LeastRow(
     form: SellForm,
     onChange: (SellDraft) -> Unit,
 ) = Column {
-    val (draft, read) = (form.draft to form.read)
+    val draft = form.draft
     DollarsRow("Minimum after fees", draft.min, draft.minProblem ?: form.problem("min_net_cents"), "sell.min") {
         onChange(draft.copy(min = it))
     }
-    val least = read?.terms?.minNetCents
-    val gross = read?.grossCents
-    if (least != null && gross != null && draft.min.isNotBlank()) {
-        SumLine(
-            "At least ${inDollars(gross)}, so that you receive ${inDollars(least)}",
-            form.reading.settled,
-            Modifier.testTag("sell.gross"),
-        )
-    }
+    SumUnder(form, "least", draft.min, "sell.gross")
 }
 
 @Composable
 private fun SellFirst(
     form: SellForm,
     onChange: (SellDraft) -> Unit,
-) = FirstOfferRow(form.draft.aim, form.draft.aimProblem ?: form.problem(SellForm.AIM), "sell.aim", form.draft.handles) {
-    onChange(form.draft.copy(aim = it))
+) = Column {
+    FirstOfferRow(form.draft.aim, form.draft.aimProblem ?: form.problem(SellForm.AIM), "sell.aim", form.draft.handles) {
+        onChange(form.draft.copy(aim = it))
+    }
+    SumUnder(form, "target", form.draft.aim.typed, "sell.aim.sum")
 }
 
 /** What can stay closed: who loads, the offers of its own, and until when to compare. */
@@ -231,13 +246,16 @@ private fun SellAdjust(
                 if (draft.negotiates) {
                     if (!asksFirst) add { SellFirst(form, onChange) }
                     add {
-                        DollarsRow(
-                            "Last offer",
-                            draft.last,
-                            draft.lastProblem ?: form.problem(SellForm.LAST),
-                            "sell.last",
-                            note = "It can stay empty.",
-                        ) { onChange(draft.copy(last = it)) }
+                        Column {
+                            DollarsRow(
+                                "Last offer",
+                                draft.last,
+                                draft.lastProblem ?: form.problem(SellForm.LAST),
+                                "sell.last",
+                                note = "It can stay empty.".takeIf { draft.last.isBlank() },
+                            ) { onChange(draft.copy(last = it)) }
+                            SumUnder(form, "last", draft.last, "sell.last.sum")
+                        }
                     }
                 }
                 add {
@@ -254,9 +272,12 @@ private fun SellAdjust(
             },
     )
     DealLabel("Loading")
+    // Who loads can be a part of the listing itself: then it isn't open, and the terms follow it.
+    val said = form.reading.understood?.terms?.loading
+    val choices = listOf<Pair<String?, String>>("buyer" to "Buyer handles it", "seller" to "I help")
     DealSegments(
-        listOf("buyer" to "Buyer handles it", "seller" to "I help", null to "Leave open"),
-        draft.loading,
+        if (draft.loading == null && said != null) choices else choices + (null to "Leave open"),
+        draft.loading ?: said,
         { onChange(draft.copy(loading = it)) },
         "sell.loading",
     )

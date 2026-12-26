@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.deals.items
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,7 +29,9 @@ import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.SumLine
 import app.pantopus.android.ui.screens.deals.bid.cleanDollars
+import app.pantopus.android.ui.screens.deals.cardFrom
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
@@ -83,7 +86,8 @@ private fun OfferBody(
 ) {
     DealGroup {
         OfferPerson(offer, size = 56)
-        BigPrice(offer.title, Modifier.testTag("offer.title"))
+        val card = offer.card ?: cardFrom(offer.title, null)
+        BigPrice(card.price, card.priceNote, Modifier.testTag("offer.title"))
         DealBadge(offer.badge)
         offer.buyer?.handle?.let { handle ->
             DealNoteAction(null, "View profile", { routes.onProfile(handle) }, Modifier.testTag("offer.profile"))
@@ -110,7 +114,7 @@ private fun OfferBody(
     offer.why?.let { DealCard("Why I’d accept", it, Modifier.testTag("offer.why"), tone = DealTone.Info) }
     offer.noteLine?.let { DealCard(it, null, tone = DealTone.Warn) }
     offer.note?.let { DealNote(it, Modifier.testTag("offer.note")) }
-    ui.counter?.let { CounterFields(offer, it, viewModel) }
+    ui.counter?.let { CounterFields(offer, it, ui.leaves, viewModel) }
     ui.problem?.let { DealSaid(it, Modifier.testTag("offer.problem")) }
 }
 
@@ -219,21 +223,26 @@ internal fun InboxOfferDto.messages(routes: OfferInboxRoutes): (() -> Unit)? =
 private fun CounterFields(
     offer: InboxOfferDto,
     typed: String,
+    /** "You receive $344.25 after the card fee" */
+    leaves: String?,
     viewModel: OfferInboxViewModel,
 ) = DealGroup {
     DealLabel("Ask for another price")
     DealRowsCard(
         rows =
             listOf {
-                DealNumberRow(
-                    "Ask for, all in",
-                    typed,
-                    { viewModel.setCounter(cleanDollars(it)) },
-                    before = "$",
-                    placeholder = "$",
-                    decimal = true,
-                    tag = "offer.counterAmount",
-                )
+                Column {
+                    DealNumberRow(
+                        "Ask for, all in",
+                        typed,
+                        { viewModel.setCounter(cleanDollars(it)) },
+                        before = "$",
+                        placeholder = "$",
+                        decimal = true,
+                        tag = "offer.counterAmount",
+                    )
+                    leaves?.let { SumLine(it, settled = true, Modifier.testTag("offer.counterSum")) }
+                }
             },
     )
     offer.terms?.deliveryCents?.takeIf { it > 0 }?.let { DealNote("The delivery in it stays ${inDollars(it)}.") }
@@ -338,11 +347,13 @@ private fun questionOf(
 ): Question {
     val name = offer.name
     val paid = offer.totalCents > 0
+    val released = if (offer.isCardHeld) "We’ll release the hold on their card, and nobody is charged." else "Nothing was paid in Pantopus."
     return when (asking) {
         InboxAsk.Accept ->
             Question(
                 if (paid) "Accept $name’s ${offer.price} offer?" else "Give it to $name?",
                 listOfNotNull(
+                    listOfNotNull(offer.card?.whenLine, offer.card?.priceNote).joinToString(", ").ifEmpty { null }?.let { "$it." },
                     "Everyone else is told.".takeIf { others },
                     if (paid) "$name still has to pay." else "$name is told that it’s theirs.",
                 ).joinToString(" "),
@@ -352,8 +363,7 @@ private fun questionOf(
         InboxAsk.PaidAnotherWay ->
             Question(
                 "Were you paid another way?",
-                (if (offer.isCardHeld) "The hold on their card is let go, and nobody is charged." else "Nothing was paid in Pantopus.") +
-                    " Mark it done only if $name has it and you have your ${offer.price}.",
+                "$released Mark it done only if $name has it and you have your ${offer.price}.",
                 "Yes, mark it done",
             )
         InboxAsk.HandedOver -> Question("Did $name get it?", "This ends the sale.", "Mark it done")

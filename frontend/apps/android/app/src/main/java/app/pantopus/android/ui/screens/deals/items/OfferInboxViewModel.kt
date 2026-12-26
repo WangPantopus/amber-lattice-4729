@@ -52,6 +52,8 @@ data class OfferInboxUi(
     val openTalk: String? = null,
     /** "Ask for another price", as it is typed; null while it is closed. */
     val counter: String? = null,
+    /** What that price leaves them. */
+    val leaves: String? = null,
 ) {
     val isFree: Boolean get() = busy == null && !held
     val counterCents: Int? get() = counter?.let(::dollarsToCents)?.takeIf { it > 0 }
@@ -63,6 +65,10 @@ enum class InboxStep { Accept, Pass, Counter, Finish }
 
 /** "$365", or "Free" */
 internal val InboxOfferDto.price: String get() = if (totalCents > 0) inDollars(totalCents) else "Free"
+
+/** "You receive $192.25", as the server's own last row says it, or of what the seller asked for instead. */
+internal val InboxOfferDto.leaves: String?
+    get() = money?.counter?.line?.takeIf { it.isNotBlank() } ?: money?.rows?.firstOrNull { it.strong }?.let { "${it.label} ${it.value}" }
 
 internal fun inDollars(cents: Int): String = "$" + typedDollars(cents / 100.0)
 
@@ -90,6 +96,7 @@ class OfferInboxViewModel
         val online: StateFlow<Boolean> = network.isOnline
 
         private val _ui = MutableStateFlow(OfferInboxUi(counter = saved[COUNTER]))
+        private val sum = SellerSum(viewModelScope, talks::youReceive)
         val ui: StateFlow<OfferInboxUi> = _ui.asStateFlow()
 
         private val _toast = MutableStateFlow<ToastMessage?>(null)
@@ -146,6 +153,7 @@ class OfferInboxViewModel
             when (val answer = items.inbox(listingId)) {
                 is NetworkResult.Success -> {
                     _ui.update { it.copy(loading = false, failed = false, hidden = false, inbox = answer.data) }
+                    dropStaleQuestion()
                     // The app was put away with "Suggest a change" open.
                     current()?.takeIf { beginner.writer.waiting == ItemTalkBeginner.OFFER + it.id }?.let(::propose)
                     answer.data
@@ -166,8 +174,21 @@ class OfferInboxViewModel
         /** Somebody else is waiting for an answer too. */
         val othersWait: Boolean get() = _ui.value.inbox?.offers.orEmpty().any { it.id != offerId && it.isWaiting }
 
+        /** The offer as it stood when its question opened: another one under an open question was read by nobody. */
+        private var askedAbout: String? = null
+
         fun ask(what: InboxAsk) {
-            if (_ui.value.isFree) _ui.update { it.copy(asking = what, problem = null) }
+            if (!_ui.value.isFree) return
+            askedAbout = current()?.asRead
+            _ui.update { it.copy(asking = what, problem = null) }
+        }
+
+        private val InboxOfferDto.asRead: String get() = listOf(status, termsKey, totalCents, updatedAt, payment?.state).joinToString("|")
+
+        /** A newer offer came under the open question: it closes, and nothing is sent. */
+        private fun dropStaleQuestion() {
+            if (_ui.value.asking == null || current()?.asRead == askedAbout) return
+            _ui.update { it.copy(asking = null, problem = "This offer has changed. Look at it first.") }
         }
 
         fun dontAsk() = _ui.update { it.copy(asking = null) }
@@ -224,6 +245,7 @@ class OfferInboxViewModel
         fun setCounter(typed: String?) {
             saved[COUNTER] = typed
             _ui.update { it.copy(counter = typed, problem = null) }
+            sum.of(_ui.value.counterCents) { line -> _ui.update { it.copy(leaves = line) } }
         }
 
         /** It goes out at once and can't be taken back: no more than they offered is hardly what is meant. */

@@ -38,9 +38,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.deals.BookedBidDto
 import app.pantopus.android.data.api.models.deals.CompareBidsResponse
 import app.pantopus.android.data.api.models.deals.ComparedBidDto
 import app.pantopus.android.data.api.models.deals.ComparedPersonDto
+import app.pantopus.android.data.api.models.deals.DealCardDto
 import app.pantopus.android.ui.components.CareCard
 import app.pantopus.android.ui.components.CareRow
 import app.pantopus.android.ui.components.CareRowsPlaceholder
@@ -49,6 +51,7 @@ import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.largestText
 import app.pantopus.android.ui.screens.deals.DealAction
+import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealCouldntLoad
 import app.pantopus.android.ui.screens.deals.DealFace
@@ -158,6 +161,7 @@ private fun ComparedBids(
     routes: CompareRoutes,
 ) {
     DealHeading(page.title, Modifier.testTag("compare.title"))
+    page.booked?.let { BookedBid(it, routes) }
     best?.let { BestBid(it, page, review, routes) }
     val others = page.bids.filter { it.id != best?.id }
     if (others.isNotEmpty()) {
@@ -180,6 +184,13 @@ private fun ComparedBids(
     TalksWithoutBid(page, routes)
 }
 
+/** Somebody is booked: it stands where the recommendation stood. */
+@Composable
+private fun BookedBid(
+    booked: BookedBidDto,
+    routes: CompareRoutes,
+) = DealCard(booked.title, booked.line, Modifier.testTag("compare.booked"), onClick = routes.onTask) { DealBadge(booked.badge) }
+
 @Composable
 private fun BestBid(
     bid: ComparedBidDto,
@@ -188,14 +199,19 @@ private fun BestBid(
     routes: CompareRoutes,
 ) = DealGroup(Modifier.testTag("compare.bid")) {
     ResultCard(
-        price = bid.totalLine,
+        card =
+            bid.card ?: DealCardDto(
+                bid.totalLine,
+                whenLine = bid.timeLine,
+                completeLine = bid.scopeLine,
+                why = page.recommendation?.line,
+            ),
         badge = bid.badge,
-        lines = listOfNotNull(bid.timeLine, bid.scopeLine, bid.counterLine, bid.review.why?.takeUnless { bid.review.enabled }),
+        lines = listOfNotNull(bid.counterLine, bid.review.why?.takeUnless { bid.review.enabled }),
         modifier = Modifier.testTag("compare.best"),
         who = { BidPerson(bid.person, onClick = bid.userId?.let { id -> { routes.onProfile(id) } }, large = true) },
         action = review,
         why = {
-            page.recommendation?.line?.let { DealNote(it, Modifier.testTag("compare.why")) }
             DealNoteAction(null, "Everything it includes", { routes.onBid(bid.id) }, Modifier.testTag("compare.bidCard"))
         },
     )
@@ -207,11 +223,11 @@ private fun OtherBid(
     bid: ComparedBidDto,
     routes: CompareRoutes,
 ) = ResultRow(
-    price = bid.totalLine,
+    card = bid.card ?: DealCardDto(bid.totalLine),
     lines =
         listOfNotNull(
             listOfNotNull(bid.person.name, bid.person.ratingShort).joinToString(" · "),
-            listOfNotNull(bid.timeLine, bid.scopeLine).joinToString(" · "),
+            listOfNotNull(bid.card?.whenLine ?: bid.timeLine, bid.card?.completeLine ?: bid.scopeLine).joinToString(" · "),
             bid.counterLine,
             // What stands in its way is said here too, not only on its own page; a task that changed is in the line above.
             bid.review.why?.takeUnless { bid.review.enabled || TASK_CHANGED in bid.scopeLine.orEmpty() },

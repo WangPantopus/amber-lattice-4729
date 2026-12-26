@@ -52,6 +52,7 @@ import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealNoteAction
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
+import app.pantopus.android.ui.screens.deals.cardFrom
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
 import app.pantopus.android.ui.theme.PantopusColors
@@ -230,9 +231,11 @@ private fun OfferRow(
     verticalArrangement = Arrangement.spacedBy(5.dp),
 ) {
     OfferPerson(offer, size = 44)
-    BigPrice(offer.title)
+    val card = offer.card ?: cardFrom(offer.title, listOfNotNull(offer.line, offer.lead).joinToString(" "))
+    BigPrice(card.price, card.priceNote)
     DealBadge(offer.badge)
-    listOfNotNull(offer.line, offer.lead).filter { it.isNotBlank() }.forEach { Quiet(it) }
+    offer.leaves?.let { Said(it, PantopusColors.primary700) }
+    listOfNotNull(card.whenLine, card.completeLine).filter { it.isNotBlank() }.forEach { Quiet(it) }
     offer.message?.takeIf { it.isNotBlank() }?.let { Quiet("“$it”", maxLines = 1) }
     offer.noteLine?.let { Said(it, PantopusColors.warning) }
     if (offer.outdated != null) Said("They have to look at what you corrected first.", PantopusColors.warning)

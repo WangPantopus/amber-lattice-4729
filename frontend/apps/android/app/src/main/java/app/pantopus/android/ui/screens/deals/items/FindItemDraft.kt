@@ -22,6 +22,8 @@ data class FindItemDraft(
     val category: String? = null,
     /** Null: what the words mean. */
     val kind: String? = null,
+    /** They chose the category or the kind in its row: other words don't change it. */
+    val byHand: Boolean = false,
     /** What it must have, typed as a listing's own facts are: "yes", at least "3", or at most a size. */
     val must: ItemDraft = ItemDraft(),
     val condition: String? = null,
@@ -32,9 +34,12 @@ data class FindItemDraft(
     val limit: String = "",
     /** "Stop looking"; null is as the server fills it in. */
     val until: String? = null,
-    val priority: String = "best_value",
-    /** Sellers are asked what their listing doesn't say. */
-    val ask: Boolean = true,
+    val priority: String = BEST_VALUE,
+    /** Whether Pantopus asks sellers what their listing doesn't say; null until they moved the switch: the level decides. */
+    val ask: Boolean? = null,
+    /** "Worth to you": only what comes first among what fits. Nobody else reads it, and no offer is made from it. */
+    val worthDelivery: String = "",
+    val worthToday: String = "",
     val negotiates: Boolean = false,
     val aim: FirstOffer = FirstOffer(),
     val last: String = "",
@@ -48,6 +53,16 @@ data class FindItemDraft(
     val aimProblem: String? get() = amountProblem(aim.typed).takeIf { negotiates }
     val lastProblem: String? get() = amountProblem(last).takeIf { negotiates }
     val sameDayProblem: String? get() = amountProblem(sameDay).takeIf { negotiates }
+
+    /** It changes something only while the best value comes first, and delivery only where both ways are fine. */
+    val asksWorth: Boolean get() = priority == BEST_VALUE
+    val asksWorthDelivery: Boolean get() = asksWorth && way == EITHER
+    val worthDeliveryProblem: String? get() = amountProblem(worthDelivery).takeIf { asksWorthDelivery }
+    val worthTodayProblem: String? get() = amountProblem(worthToday).takeIf { asksWorth }
+
+    /** Other words are another thing, unless they said by hand what kind it is. */
+    fun asking(words: String): FindItemDraft =
+        if (byHand || words == query) copy(query = words) else copy(query = words, category = null, kind = null)
 
     /** Nothing says yet what they look for. */
     val isEmpty: Boolean get() = query.isBlank() && kind == null && category == null && searchId == null
@@ -66,7 +81,8 @@ data class FindItemDraft(
         }
 
     fun isReadable(facts: List<FactRowDto>): Boolean =
-        listOf(radiusProblem, limitProblem, aimProblem, lastProblem, sameDayProblem).all { it == null } &&
+        listOf(radiusProblem, limitProblem, aimProblem, lastProblem, sameDayProblem, worthDeliveryProblem, worthTodayProblem)
+            .all { it == null } &&
             facts.all { mustProblem(it) == null }
 
     /** The musts of the kind that is shown: what was said about another kind isn't sent. */
@@ -106,7 +122,9 @@ data class FindItemDraft(
                 .put("limit_cents", amountJson(limit))
                 .put("priority", priority)
                 .put("until", until ?: none)
-                .put("ask", ask)
+                .put("worth_delivery_cents", if (asksWorthDelivery) amountJson(worthDelivery) else none)
+                .put("worth_today_cents", if (asksWorth) amountJson(worthToday) else none)
+        ask?.let { json.put("ask", it) }
         if (negotiates) {
             json
                 .put("target_cents", amountJson(aim.typed))
@@ -124,6 +142,7 @@ data class FindItemDraft(
             .put("query", query)
             .put("category", category ?: JSONObject.NULL)
             .put("kind", kind ?: JSONObject.NULL)
+            .put("byHand", byHand)
             .put("must", must.toJson())
             .put("condition", condition ?: JSONObject.NULL)
             .put("way", way)
@@ -132,7 +151,9 @@ data class FindItemDraft(
             .put("limit", limit)
             .put("until", until ?: JSONObject.NULL)
             .put("priority", priority)
-            .put("ask", ask)
+            .put("ask", ask ?: JSONObject.NULL)
+            .put("worthDelivery", worthDelivery)
+            .put("worthToday", worthToday)
             .put("negotiates", negotiates)
             .put("aim", aim.toJson())
             .put("last", last)
@@ -147,6 +168,7 @@ data class FindItemDraft(
         const val DELIVERY = "delivery"
         const val PICKUP = "pickup"
         const val EITHER = "either"
+        const val BEST_VALUE = "best_value"
         const val MOST_PER_DAY = 5
         private const val RADIUS = "10"
         private const val PER_DAY = 3
@@ -172,10 +194,14 @@ data class FindItemDraft(
         fun from(
             terms: ItemGoalTermsDto,
             saved: Boolean,
+            /** The Marketplace's own, chosen there. */
+            category: String? = null,
         ) = FindItemDraft(
             searchId = terms.savedSearchId,
             query = terms.query.orEmpty(),
-            category = terms.category,
+            // What was only understood from the words isn't theirs: with other words it is another one.
+            category = terms.category.takeIf { saved || category != null || terms.savedSearchId != null },
+            byHand = !saved && category != null,
             kind = terms.kind.takeIf { saved },
             must = ItemDraft(answers = terms.must.associate { it.key to it.typed() }),
             condition = terms.condition,
@@ -184,8 +210,11 @@ data class FindItemDraft(
             radius = terms.radiusMiles?.toString() ?: RADIUS,
             limit = terms.limitCents.asTyped(),
             until = terms.until.takeIf { saved },
-            priority = terms.priority ?: "best_value",
-            ask = terms.ask ?: true,
+            priority = terms.priority ?: BEST_VALUE,
+            // The level decides until they moved the switch: only another answer than its own was theirs.
+            ask = terms.ask.takeIf { saved && it != (terms.level == DealLevelDto.NEGOTIATE) },
+            worthDelivery = terms.worthDeliveryCents.asTyped(),
+            worthToday = terms.worthTodayCents.asTyped(),
             negotiates = terms.level == DealLevelDto.NEGOTIATE,
             aim = FirstOffer.saved(terms.targetCents),
             last = terms.lastCents.asTyped(),
@@ -206,6 +235,7 @@ data class FindItemDraft(
                         query = kept.getString("query"),
                         category = said("category"),
                         kind = said("kind"),
+                        byHand = kept.optBoolean("byHand"),
                         must = ItemDraft.fromJson(kept.getString("must")) ?: ItemDraft(),
                         condition = said("condition"),
                         way = kept.getString("way"),
@@ -214,7 +244,9 @@ data class FindItemDraft(
                         limit = kept.getString("limit"),
                         until = said("until"),
                         priority = kept.getString("priority"),
-                        ask = kept.getBoolean("ask"),
+                        ask = if (kept.isNull("ask")) null else kept.getBoolean("ask"),
+                        worthDelivery = kept.optString("worthDelivery"),
+                        worthToday = kept.optString("worthToday"),
                         negotiates = kept.getBoolean("negotiates"),
                         aim = FirstOffer.fromJson(kept.getJSONObject("aim")),
                         last = kept.getString("last"),

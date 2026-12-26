@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.deals.items
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +26,7 @@ import app.pantopus.android.ui.screens.deals.DealProblem
 import app.pantopus.android.ui.screens.deals.DealRow
 import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealSegments
+import app.pantopus.android.ui.screens.deals.SumLine
 import app.pantopus.android.ui.screens.deals.bid.cleanDollars
 import app.pantopus.android.ui.screens.deals.bid.otherClock
 import app.pantopus.android.ui.screens.deals.bid.rangeWords
@@ -55,6 +57,8 @@ internal fun ItemTermsFields(
     asking: String?,
     anyTime: Boolean,
     buyer: Boolean,
+    /** A seller's: "You receive $344.25 after the card fee". */
+    leaves: String? = null,
     /** Whether it can be brought to them hangs on where they live. */
     onAddHome: (() -> Unit)? = null,
 ) {
@@ -63,15 +67,18 @@ internal fun ItemTermsFields(
             DealRowsCard(
                 rows =
                     listOf {
-                        DealNumberRow(
-                            "Price for the item",
-                            draft.price,
-                            { onChange(draft.copy(price = cleanDollars(it))) },
-                            before = "$",
-                            placeholder = "$",
-                            decimal = true,
-                            tag = "itemTerms.price",
-                        )
+                        Column {
+                            DealNumberRow(
+                                "Price for the item",
+                                draft.price,
+                                { onChange(draft.copy(price = cleanDollars(it))) },
+                                before = "$",
+                                placeholder = "$",
+                                decimal = true,
+                                tag = "itemTerms.price",
+                            )
+                            leaves?.let { SumLine(it, settled = true, Modifier.testTag("itemTerms.sum")) }
+                        }
                     },
             )
             asking?.let { DealNote(it) }

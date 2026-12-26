@@ -190,6 +190,8 @@ data class OfferWindowDto(
 @JsonClass(generateAdapter = true)
 data class OfferMoneyDto(
     val rows: List<LabeledValueDto> = emptyList(),
+    /** What the seller asked for instead, and what that leaves them. */
+    val counter: DealSumDto? = null,
 ) {
     override fun toString(): String = "OfferMoney"
 }
@@ -221,6 +223,7 @@ data class InboxOfferDto(
     val id: String,
     val status: String,
     val badge: DealBadgeDto? = null,
+    val card: DealCardDto? = null,
     val buyer: OfferBuyerDto? = null,
     val message: String? = null,
     @Json(name = "counter_cents") val counterCents: Int? = null,

@@ -51,6 +51,9 @@ data class ItemGoalTermsDto(
     /** `best_value`, `soonest` or `lowest_cost`. */
     val priority: String? = null,
     val ask: Boolean? = null,
+    /** "Worth to you": only what comes first, never an offer. */
+    @Json(name = "worth_delivery_cents") val worthDeliveryCents: Int? = null,
+    @Json(name = "worth_today_cents") val worthTodayCents: Int? = null,
     @Json(name = "same_day_cents") val sameDayCents: Int? = null,
     @Json(name = "can_load") val canLoad: Boolean? = null,
     @Json(name = "per_day") val perDay: Int? = null,
@@ -109,6 +112,8 @@ data class ItemPreviewResponse(
     @Json(name = "gross_cents") val grossCents: Int? = null,
     /** By the name of a term; null for one the sheet has to ask. */
     val suggested: Map<String, SuggestedDto?> = emptyMap(),
+    /** A seller's: what each amount leaves them, by `ask`, `target`, `last`, `from` and `least`. */
+    val sums: Map<String, DealSumDto?> = emptyMap(),
     /** What is in the closed row "Adjust negotiation preferences". */
     @Json(name = "adjust_line") val adjustLine: String? = null,
     /** "What you get": a summary, never the permission. */
@@ -131,7 +136,7 @@ data class ItemMatchDto(
     val fit: String = "",
     /** "$230 delivered Saturday" */
     val headline: String? = null,
-    @Json(name = "photo_url") val photoUrl: String? = null,
+    val card: DealCardDto? = null,
     @Json(name = "total_cents") val totalCents: Int? = null,
     val condition: String? = null,
     @Json(name = "when_line") val whenLine: String? = null,
@@ -161,7 +166,7 @@ data class ItemProposalDto(
     val kind: String = "",
     val badge: DealBadgeDto? = null,
     @Json(name = "listing_id") val listingId: String,
-    @Json(name = "photo_url") val photoUrl: String? = null,
+    val card: DealCardDto? = null,
     val title: String = "",
     val name: String = "",
     @Json(name = "needs_title") val needsTitle: String = "",
@@ -191,7 +196,9 @@ data class GoalOfferDto(
     val status: String = "",
     val badge: DealBadgeDto? = null,
     val line: String = "",
-)
+) {
+    override fun toString(): String = "GoalOffer($id)"
+}
 
 /** Only what kind of goal it is: the page for it reads the rest. */
 @JsonClass(generateAdapter = true)
@@ -211,6 +218,7 @@ data class ItemGoalDto(
     val revision: Int = 1,
     val title: String = "",
     @Json(name = "status_line") val statusLine: String? = null,
+    val progress: DealProgressDto? = null,
     val line: String? = null,
     val rows: List<LabeledValueDto> = emptyList(),
     val promise: String? = null,

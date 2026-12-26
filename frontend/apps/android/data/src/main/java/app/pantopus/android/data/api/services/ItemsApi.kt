@@ -19,6 +19,8 @@ import app.pantopus.android.data.api.models.deals.OfferReviewDto
 import app.pantopus.android.data.api.models.deals.QuestionDoneDto
 import app.pantopus.android.data.api.models.deals.ReviewItemOfferBody
 import app.pantopus.android.data.api.models.deals.SendItemOfferBody
+import app.pantopus.android.data.api.models.deals.YouReceiveBody
+import app.pantopus.android.data.api.models.deals.YouReceiveResponse
 import app.pantopus.android.data.api.models.listing_offers.ListingOfferResponseEnvelope
 import retrofit2.http.Body
 import retrofit2.http.GET
@@ -133,4 +135,10 @@ interface ItemsApi {
     suspend fun goalRole(
         @Path("id") id: String,
     ): GoalRoleDto
+
+    /** What amounts leave the seller, while they type. Route `backend/routes/listings.js`, `POST /you-receive`. */
+    @POST("api/listings/you-receive")
+    suspend fun youReceive(
+        @Body body: YouReceiveBody,
+    ): YouReceiveResponse
 }

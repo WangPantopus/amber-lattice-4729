@@ -413,7 +413,17 @@ fun DealRows(
     modifier: Modifier = Modifier,
 ) {
     if (rows.isEmpty()) return
-    DealRowsCard(modifier, rows.map { row -> { DealRow(row.label, row.value, strong = row.strong) } })
+    DealRowsCard(
+        modifier,
+        rows.map { row ->
+            {
+                Column {
+                    DealRow(row.label, row.value, strong = row.strong)
+                    row.note?.takeIf { it.isNotBlank() }?.let { SumLine(it, settled = true) }
+                }
+            }
+        },
+    )
 }
 
 /** Rows of any kind on one card, with a line between them. */

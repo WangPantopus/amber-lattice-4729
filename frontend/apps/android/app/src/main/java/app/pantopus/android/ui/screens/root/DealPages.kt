@@ -251,7 +251,7 @@ fun NavGraphBuilder.dealPages(nav: NavHostController) {
     }
     sheetOver(DealPages.HANDLE_IT, textArguments(HandleItViewModel.GIG_KEY)) {
         val close: () -> Unit = { nav.popBackStack(DealPages.HANDLE_IT, inclusive = true) }
-        WhileDealing(Need.Deals, onOff = close) { HandleItTaskSheet(close) }
+        WhileDealing(Need.Deals, onOff = close) { HandleItTaskSheet(close, onTakenCareOf = { nav.openLink("pantopus://settings/rules") }) }
     }
     composable(
         route = DealPages.DEAL_PAGE,
@@ -291,7 +291,15 @@ fun NavGraphBuilder.dealPages(nav: NavHostController) {
             ),
     ) {
         val back: () -> Unit = { nav.popBackStack() }
-        val routes = remember(nav) { FindWorkRoutes(back, onDeal = nav::toSearch, onAddHome = { nav.openOnce(addHomeRoute()) }) }
+        val routes =
+            remember(nav) {
+                FindWorkRoutes(
+                    back,
+                    onDeal = nav::toSearch,
+                    onAddHome = { nav.openOnce(addHomeRoute()) },
+                    onTakenCareOf = { nav.openLink("pantopus://settings/rules") },
+                )
+            }
         WhileDealing(Need.Deals, onOff = { nav.popBackStack(DealPages.FIND_WORK, inclusive = true) }) { FindWorkScreen(routes) }
     }
 }

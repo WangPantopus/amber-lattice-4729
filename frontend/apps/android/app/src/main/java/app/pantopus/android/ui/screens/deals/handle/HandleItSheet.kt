@@ -22,7 +22,6 @@ import app.pantopus.android.ui.screens.autopilot.DecisionUi
 import app.pantopus.android.ui.screens.deals.AdjustRow
 import app.pantopus.android.ui.screens.deals.ChoiceKind
 import app.pantopus.android.ui.screens.deals.ChoiceRow
-import app.pantopus.android.ui.screens.deals.DealAction
 import app.pantopus.android.ui.screens.deals.DealChoice
 import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealLabel
@@ -42,6 +41,7 @@ import app.pantopus.android.ui.screens.deals.WhatYouGet
 import app.pantopus.android.ui.screens.deals.bid.otherClock
 import app.pantopus.android.ui.screens.deals.found
 import app.pantopus.android.ui.screens.deals.rememberAsksFirst
+import app.pantopus.android.ui.screens.deals.way
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.theme.PantopusIcon
 import java.time.Duration
@@ -157,8 +157,11 @@ data class HandleItTerms(
 /** A problem the server found, by the field it is about. */
 data class TermsProblem(
     val field: String?,
+    /** It can name a private limit, so it is never written as text. */
     val line: String,
-)
+) {
+    override fun toString(): String = "TermsProblem($field)"
+}
 
 data class HandleItUi(
     val terms: HandleItTerms,
@@ -184,7 +187,10 @@ data class HandleItUi(
     /** "Use these instructions" was tapped: now also what is missing is said. */
     val tried: Boolean = false,
 ) {
-    val negotiates: Boolean get() = terms.negotiate.on && levels.any { it.id == DealLevelDto.NEGOTIATE && it.offered }
+    /** The level that counts: one that isn't offered here is the first one. */
+    val level: String
+        get() = terms.negotiate.level.takeIf { chosen -> levels.any { it.id == chosen && it.offered } } ?: DealLevelDto.ASSIST
+    val negotiates: Boolean get() = level != DealLevelDto.ASSIST
 
     /** Nothing is turned on that wasn't read back first. Before the post there is only something to read back while it negotiates. */
     val needsReading: Boolean get() = posted || negotiates
@@ -213,6 +219,8 @@ fun HandleItSheet(
     onClose: () -> Unit,
     /** The permission couldn't be read: once more. */
     onAgain: () -> Unit = {},
+    /** Where one of five can be stopped; null in the composer. */
+    onTakenCareOf: (() -> Unit)? = null,
 ) = DecisionSheet(
     ui =
         DecisionUi(
@@ -233,11 +241,9 @@ fun HandleItSheet(
         DealGroup {
             // Only one way there is nothing to choose: then it says what that is.
             if (ui.levels.size < 2) DealNote(DealWords.assistLine(ui.offers))
-            LevelChoices(ui.levels, if (ui.negotiates) DealLevelDto.NEGOTIATE else DealLevelDto.ASSIST, {
-                onTerms(ui.terms.copy(negotiate = ui.terms.negotiate.copy(on = it == DealLevelDto.NEGOTIATE)))
-            }, tag = "handleIt")
+            LevelChoices(ui.levels, ui.level, { onTerms(ui.terms.copy(negotiate = ui.terms.negotiate.at(it))) }, tag = "handleIt")
             HandleItRules(ui, onTerms)
-            HandleItPermission(ui, onAgain)
+            HandleItPermission(ui, onAgain, onTakenCareOf)
             ui.problemOf(null)?.let { DealProblem(it) }
         }
     },
@@ -251,7 +257,7 @@ private fun HandleItRules(
 ) {
     var open by rememberSaveable { mutableStateOf<OpenRow?>(null) }
     val read = ui.reading.read
-    val asksFirst = rememberAsksFirst(ui.reading.settled, ui.negotiates, read?.suggested?.get(NegotiateTerms.AIM))
+    val asksFirst = rememberAsksFirst(ui.reading.settled, ui.level == DealLevelDto.NEGOTIATE, read?.suggested?.get(NegotiateTerms.AIM))
     val rows =
         listOfNotNull(
             SheetRow { LimitRow(ui, onTerms) },
@@ -336,7 +342,7 @@ private fun LimitRow(
 private fun FirstRow(
     ui: HandleItUi,
     onTerms: (HandleItTerms) -> Unit,
-) = FirstOfferRow(ui.terms.negotiate.aim, ui.problemOf(NegotiateTerms.AIM), "handleIt.aim") {
+) = FirstOfferRow(ui.terms.negotiate.aim, ui.problemOf(NegotiateTerms.AIM), "handleIt.aim", ui.terms.negotiate.handles) {
     onTerms(ui.terms.copy(negotiate = ui.terms.negotiate.copy(aim = it)))
 }
 
@@ -388,6 +394,7 @@ private val HandleItUi.canUse: Boolean
 private fun HandleItPermission(
     ui: HandleItUi,
     onAgain: () -> Unit,
+    onTakenCareOf: (() -> Unit)?,
 ) {
     val reading = ui.reading
     val read = reading.read
@@ -398,7 +405,7 @@ private fun HandleItPermission(
             WhatYouAllow(read, reading.settled, listOfNotNull(starts, read.endsLine).joinToString(" "))
         }
         !ui.needsReading -> DealNote("Only you see this limit. Helpers see the task and the time window. You’ll pick and pay. $starts")
-        reading.failed != null -> DealSaid(reading.failed, Modifier.testTag("handleIt.unread"), DealAction(DealWords.TRY_AGAIN, onAgain))
+        reading.failed != null -> DealSaid(reading.failed, Modifier.testTag("handleIt.unread"), reading.way(onAgain, onTakenCareOf))
         else -> DealNote("One moment…")
     }
 }

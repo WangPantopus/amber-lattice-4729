@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
+import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.DealPlaceDto
 import app.pantopus.android.data.api.models.deals.DealPreviewResponse
 import app.pantopus.android.data.api.models.deals.DealSubjectDto
@@ -414,7 +415,7 @@ open class GigComposeViewModel
             viewModelScope.launch {
                 withContext(NonCancellable) {
                     val negotiates = terms.negotiate.on && state.offersToNegotiate
-                    val asIs = if (negotiates) terms else terms.copy(negotiate = terms.negotiate.copy(on = false))
+                    val asIs = if (negotiates) terms else terms.copy(negotiate = terms.negotiate.at(DealLevelDto.ASSIST))
                     // What was read on the sheet, word for word: anything else is read once more first.
                     val agreed = savedStateHandle.get<ArrayList<String>>(KEY_AGREED)?.toList().takeIf { negotiates }
                     val saved = by.save(DealRole.Poster, asIs.toDto(state.askedOfHelpers()), gigId, agreed = agreed)

@@ -61,6 +61,9 @@ data class FindItemUi(
     val openDeal: String? = null,
     /** Kept as an alert, and nothing else: the page says this. */
     val savedOnly: String? = null,
+    /** The category and the kind that [list] was read for. */
+    val factsFor: String? = null,
+    val factsFailed: Boolean = false,
 ) {
     val read: ItemPreviewResponse? get() = reading.read
 
@@ -71,7 +74,14 @@ data class FindItemUi(
     /** The kind and the category it is about: as chosen, or as the words were understood. */
     val kind: String? get() = draft.kind ?: understood?.terms?.kind
     val category: String? get() = draft.category ?: understood?.terms?.category
+    internal val factsWanted: String get() = "$category|$kind"
+
+    /** What it must have can't be sent, or said, before the list for this kind is here: it would silently be nothing. */
+    val waitsForFacts: Boolean get() = draft.must.answers.isNotEmpty() && category != null && factsFor != factsWanted
     val facts: List<FactRowDto> get() = list?.takeIf { it.kind == kind }?.facts.orEmpty()
+
+    /** The switch as they moved it, or as the level sets it. */
+    val asks: Boolean get() = draft.ask ?: understood?.terms?.ask ?: false
 
     /** Without a home there is nowhere to count the distance from. */
     val noHome: Boolean get() = read?.problems.orEmpty().any { it.field == RADIUS }
@@ -92,7 +102,18 @@ data class FindItemUi(
     companion object {
         const val RADIUS = "radius_miles"
         private val OWN_ROWS =
-            setOf("query", RADIUS, "by", "until", "must", "target_cents", "last_cents", "same_day_cents")
+            setOf(
+                "query",
+                RADIUS,
+                "by",
+                "until",
+                "must",
+                "target_cents",
+                "last_cents",
+                "same_day_cents",
+                "worth_delivery_cents",
+                "worth_today_cents",
+            )
 
         internal fun isElsewhere(field: String?): Boolean = field !in OWN_ROWS
     }
@@ -150,7 +171,13 @@ class FindItemViewModel
 
         init {
             load()
-            viewModelScope.launch { online.collect { if (it) readBack.afterOffline() } }
+            viewModelScope.launch {
+                online.collect {
+                    if (!it) return@collect
+                    if (_ui.value.factsFailed) readFactsAgain()
+                    readBack.afterOffline()
+                }
+            }
             viewModelScope.launch {
                 readBack.reading.collect { now ->
                     _ui.update { it.copy(reading = now) }
@@ -174,7 +201,7 @@ class FindItemViewModel
                     _ui.update { it.copy(loading = false, failed = true, refused = error?.standing, existing = error?.dealId) }
                     return@launch
                 }
-                val draft = typed ?: FindItemDraft.from(terms, saved = own != null)
+                val draft = typed ?: FindItemDraft.from(terms, saved = own != null, category = saved[CATEGORY_KEY])
                 _ui.update { it.copy(loading = false, draft = draft, warning = warning) }
                 follow()
             }
@@ -185,7 +212,7 @@ class FindItemViewModel
 
         private fun follow() {
             val now = _ui.value
-            readBack.follow(now.draft.takeIf { it.isReadable(now.facts) }?.terms(now.facts))
+            readBack.follow(now.draft.takeIf { !now.waitsForFacts && it.isReadable(now.facts) }?.terms(now.facts))
         }
 
         /** The typical price as the first offer, where the server has one and they haven't typed theirs. */
@@ -196,14 +223,28 @@ class FindItemViewModel
             if (filled != draft) change(filled)
         }
 
+        private var readingFacts: String? = null
+
+        fun readFactsAgain() {
+            _ui.update { it.copy(factsFailed = false) }
+            readFacts()
+        }
+
         /** What a thing of this kind can have, once the server says which kind the words mean. */
         private fun readFacts() {
             val now = _ui.value
             val category = now.category ?: return
-            if (now.list?.category == category && (now.list.kind == now.kind || now.kind == null)) return
+            val wanted = now.factsWanted
+            if (now.factsFor == wanted || readingFacts == wanted) return
+            readingFacts = wanted
+            if (now.waitsForFacts) follow()
             viewModelScope.launch {
-                val list = (items.factList(category, now.kind, "") as? NetworkResult.Success)?.data ?: return@launch
-                _ui.update { it.copy(list = list) }
+                val list = (items.factList(category, now.kind, "") as? NetworkResult.Success)?.data
+                readingFacts = null
+                _ui.update {
+                    if (list == null) it.copy(factsFailed = true) else it.copy(list = list, factsFor = wanted, factsFailed = false)
+                }
+                if (list == null) return@launch
                 // The musts of a search that is changed count from here on.
                 follow()
             }
@@ -238,7 +279,7 @@ class FindItemViewModel
             val terms = now.draft.terms(now.facts)
             val fresh = if (read.isFresh) read else (items.previewFind(terms, rule) as? NetworkResult.Success)?.data
             val card = fresh?.cardId
-            if (card == null || fresh.permission != read.permission) {
+            if (card == null || fresh.permission != read.permission || fresh.endsLine != read.endsLine) {
                 readBack.again()
                 _ui.update { it.copy(working = false, warning = if (fresh == null) DealWords.NOT_CHECKED else CHANGED) }
                 return

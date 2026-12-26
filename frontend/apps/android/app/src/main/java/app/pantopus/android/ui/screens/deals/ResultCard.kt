@@ -39,8 +39,10 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.deals.DealBadgeDto
+import app.pantopus.android.data.api.models.deals.DealCardDto
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
+import app.pantopus.android.ui.screens.discoverhub.DiscoverHubViewModel.Companion.iconForListingCategory
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -53,25 +55,36 @@ import coil.compose.AsyncImage
 
 private val CARD = RoundedCornerShape(14.dp)
 
-/** "$230 delivered Saturday": the amount large, what it is for beside it. */
+/** "$230 delivered": the amount is the largest thing on the card, and what it is for stands beside it. */
 @Composable
 fun BigPrice(
-    line: String,
+    price: String,
+    note: String?,
     modifier: Modifier = Modifier,
-) {
-    val (price, rest) = if (line.startsWith("$")) line.substringBefore(' ') to line.substringAfter(' ', "") else line to ""
-    Text(
-        buildAnnotatedString {
-            withStyle(SpanStyle(fontSize = if (rest.isEmpty() && !price.startsWith("$")) 21.sp else 28.sp, letterSpacing = (-0.6).sp)) {
-                append(price)
-            }
-            if (rest.isNotEmpty()) append(" $rest")
-        },
-        fontSize = 17.sp,
-        lineHeight = 33.sp,
-        fontWeight = FontWeight.Bold,
-        color = PantopusColors.appText,
-        modifier = modifier.semantics { heading() },
+) = Text(
+    buildAnnotatedString {
+        withStyle(SpanStyle(fontSize = 28.sp, letterSpacing = (-0.6).sp)) { append(price) }
+        note?.takeIf { it.isNotBlank() }?.let { append(" $it") }
+    },
+    fontSize = 17.sp,
+    lineHeight = 33.sp,
+    fontWeight = FontWeight.Bold,
+    color = PantopusColors.appText,
+    modifier = modifier.semantics { heading() },
+)
+
+/** What a card shows from an older sentence, "$230 delivered Saturday", where the server sends no card yet. */
+internal fun cardFrom(
+    title: String,
+    line: String?,
+    why: String? = null,
+): DealCardDto {
+    val isAmount = title.startsWith("$")
+    return DealCardDto(
+        price = if (isAmount) title.substringBefore(' ') else title,
+        priceNote = title.substringAfter(' ', "").takeIf { isAmount },
+        completeLine = line,
+        why = why,
     )
 }
 
@@ -81,9 +94,10 @@ fun ThingPhoto(
     /** An address, or the picture itself. */
     photo: Any?,
     modifier: Modifier = Modifier,
-    icon: PantopusIcon = PantopusIcon.Package,
+    /** What to draw without one. */
+    category: String? = null,
 ) = Box(modifier = modifier.background(PantopusColors.primary50), contentAlignment = Alignment.Center) {
-    PantopusIconImage(icon, null, size = 26.dp, tint = PantopusColors.primary300)
+    PantopusIconImage(category?.let(::iconForListingCategory) ?: PantopusIcon.Package, null, size = 30.dp, tint = PantopusColors.primary300)
     if (photo != null) {
         AsyncImage(model = photo, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
     }
@@ -94,19 +108,17 @@ fun ThingPhoto(
 @Composable
 @Suppress("LongParameterList")
 fun ResultCard(
-    /** "$230 delivered Saturday" */
-    price: String,
+    card: DealCardDto,
     badge: DealBadgeDto?,
-    /** When, and whether everything asked for is confirmed. */
-    lines: List<String>,
     modifier: Modifier = Modifier,
     /** A photo from edge to edge. */
     photo: (@Composable () -> Unit)? = null,
     /** What it is called, or who. */
     who: (@Composable () -> Unit)? = null,
-    /** "$45 below asking": only what is on record. */
-    difference: String? = null,
+    /** What else has to be read before the button. */
+    lines: List<String> = emptyList(),
     action: DealAction? = null,
+    /** Under "Why I chose this one", after the reason. */
     why: (@Composable ColumnScope.() -> Unit)? = null,
 ) = Column(
     modifier =
@@ -127,16 +139,24 @@ fun ResultCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.Start),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            BigPrice(price)
+            BigPrice(card.price, card.priceNote)
             DealBadge(badge, Modifier.align(Alignment.CenterVertically))
         }
-        difference?.takeIf { it.isNotBlank() }?.let {
+        card.difference?.takeIf { it.isNotBlank() }?.let {
             Text(it, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.success)
         }
-        lines.filter { it.isNotBlank() }.forEach {
-            Text(it, fontSize = 15.sp, lineHeight = 21.sp, color = PantopusColors.appText)
+        card.whenLine?.takeIf { it.isNotBlank() }?.let {
+            Text(it, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
         }
-        why?.let { WhyThisOne(it) }
+        (listOf(card.completeLine) + lines).filterNot { it.isNullOrBlank() }.forEach {
+            Text(it.orEmpty(), fontSize = 15.sp, lineHeight = 21.sp, color = PantopusColors.appText)
+        }
+        if (card.why != null || why != null) {
+            WhyThisOne {
+                card.why?.let { DealNote(it, Modifier.testTag("result.why.line")) }
+                why?.invoke(this)
+            }
+        }
         action?.let {
             CareButton(
                 it.label,
@@ -186,7 +206,7 @@ private fun WhyThisOne(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 @Suppress("LongParameterList")
 fun ResultRow(
-    price: String,
+    card: DealCardDto,
     lines: List<String>,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
@@ -206,7 +226,13 @@ fun ResultRow(
 ) {
     Box(modifier = Modifier.align(Alignment.Top).size(56.dp).clip(RoundedCornerShape(10.dp))) { picture() }
     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(price, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
+        Text(
+            listOfNotNull(card.price, card.priceNote).joinToString(" "),
+            fontSize = 17.sp,
+            lineHeight = 22.sp,
+            fontWeight = FontWeight.Bold,
+            color = PantopusColors.appText,
+        )
         lines.filter { it.isNotBlank() }.forEach {
             Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary)
         }

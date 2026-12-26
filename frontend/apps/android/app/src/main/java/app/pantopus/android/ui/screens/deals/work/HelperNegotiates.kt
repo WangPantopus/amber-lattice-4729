@@ -14,7 +14,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.pantopus.android.data.api.models.deals.DealCoversDto
 import app.pantopus.android.ui.screens.deals.ChoiceKind
-import app.pantopus.android.ui.screens.deals.DealAction
 import app.pantopus.android.ui.screens.deals.DealChoice
 import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealLabel
@@ -31,8 +30,10 @@ import app.pantopus.android.ui.screens.deals.WhatYouAllow
 import app.pantopus.android.ui.screens.deals.bid.CountRow
 import app.pantopus.android.ui.screens.deals.bid.cleanDollars
 import app.pantopus.android.ui.screens.deals.bid.digits
+import app.pantopus.android.ui.screens.deals.way
 
 private val PER_DAY = 1..5
+private val MOST_JOBS = 1..5
 private const val MINUTES = 3
 
 /** "Your rules": the least by the hour, a first offer where none could be suggested, and what they do and bring, written out. */
@@ -62,6 +63,9 @@ internal fun WorkRules(
                     )
                 }
                 if (asksFirst) add { FirstByTheHour(ui, onTerms) }
+                if (ui.negotiates && terms.handles) {
+                    add { CountRow("Jobs, at most", terms.mostJobs, MOST_JOBS, "findWork.mostJobs") { onTerms(terms.copy(mostJobs = it)) } }
+                }
                 if (ui.negotiates) {
                     add {
                         Column {
@@ -88,7 +92,7 @@ internal fun WorkRules(
 private fun FirstByTheHour(
     ui: FindWorkUi,
     onTerms: (WorkTerms) -> Unit,
-) = FirstOfferRow(ui.terms.aim, ui.problem(WorkTerms.AIM), "findWork.aim", label = "First offer, by the hour") {
+) = FirstOfferRow(ui.terms.aim, ui.problem(WorkTerms.AIM), "findWork.aim", ui.terms.handles, label = "First offer, by the hour") {
     onTerms(ui.terms.copy(aim = it))
 }
 
@@ -247,6 +251,7 @@ private fun Covers(
 internal fun HelperPermission(
     ui: FindWorkUi,
     onAgain: () -> Unit,
+    onTakenCareOf: () -> Unit,
 ) {
     val read = ui.reading.read
     when {
@@ -255,7 +260,7 @@ internal fun HelperPermission(
             DealSaid(
                 ui.reading.failed,
                 Modifier.testTag("findWork.unread"),
-                DealAction(DealWords.TRY_AGAIN, onAgain),
+                ui.reading.way(onAgain, onTakenCareOf),
             )
         else -> DealNote("One moment…")
     }

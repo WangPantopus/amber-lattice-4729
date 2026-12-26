@@ -293,7 +293,7 @@ class CompareBidsViewModel
             _ui.update { it.copy(takingBack = id) }
             viewModelScope.launch {
                 when (val result = owner.withdrawCounterOffer(gigId, id)) {
-                    is NetworkResult.Success -> say("You took it back.", ToastKind.Success)
+                    is NetworkResult.Success -> say("Withdrawn.", ToastKind.Success)
                     is NetworkResult.Failure -> say(wordsFor(result.error), ToastKind.Error)
                 }
                 read()

@@ -8,10 +8,12 @@ import app.pantopus.android.data.api.models.deals.ItemTalkRefusalDto
 import app.pantopus.android.data.api.models.deals.ItemTalkSendDto
 import app.pantopus.android.data.api.models.deals.ItemTalkStepBody
 import app.pantopus.android.data.api.models.deals.ItemTermsDto
+import app.pantopus.android.data.api.models.deals.YouReceiveBody
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.ItemTalksApi
+import app.pantopus.android.data.api.services.ItemsApi
 import app.pantopus.android.data.moments.serverCode
 import com.squareup.moshi.Moshi
 import javax.inject.Inject
@@ -46,8 +48,13 @@ class ItemTalksRepository
     @Inject
     constructor(
         private val api: ItemTalksApi,
+        private val items: ItemsApi,
         moshi: Moshi,
     ) {
+        /** What an amount leaves its seller, in the server's words; null when it can't be read. No app works a fee out. */
+        suspend fun youReceive(cents: Int): String? =
+            (safeApiCall { items.youReceive(YouReceiveBody(listOf(cents))) } as? NetworkResult.Success)?.data?.sums?.firstOrNull()?.line
+
         private val refusals = moshi.adapter(ItemTalkRefusalDto::class.java)
 
         suspend fun list(listingId: String): NetworkResult<ItemTalkListDto> = safeApiCall { api.list(listingId) }

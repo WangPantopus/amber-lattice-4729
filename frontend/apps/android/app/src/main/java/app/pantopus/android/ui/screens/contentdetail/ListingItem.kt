@@ -118,6 +118,7 @@ private fun OwnOfferCard(
                 Modifier.testTag("listingDetail.agreed"),
                 onClick = onOpen,
             ) { DealBadge(offer.badge) }
+        offer.isCanceled -> DealCard(CANCELED, null, Modifier.testTag("listingDetail.canceled")) { DealBadge(offer.badge) }
         offer.status == "completed" ->
             DealCard(
                 "It’s yours",
@@ -127,6 +128,10 @@ private fun OwnOfferCard(
         !offer.stands && offer.status != "withdrawn" && offer.isRecent -> EndedOfferCard(offer, forSale)
     }
 }
+
+/** Whoever called it off and why reads the same, and money that went back isn't a sale that is done. */
+private const val CANCELED = "This was canceled."
+private val ListingOfferDto.isCanceled: Boolean get() = badge?.key == "canceled" && isRecent
 
 /** What became of an offer that is over. Who else there was is never said. */
 @Composable

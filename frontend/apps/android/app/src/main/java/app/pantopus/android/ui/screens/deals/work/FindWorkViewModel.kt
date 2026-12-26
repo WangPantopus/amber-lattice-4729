@@ -141,9 +141,11 @@ class FindWorkViewModel
             viewModelScope.launch {
                 val terms: DealTermsDto?
                 var refused: String? = null
+                var over = false
                 if (dealId != null) {
                     val page = (deals.page(dealId) as? NetworkResult.Success)?.data?.takeIf { it.role == DealPageResponse.ROLE_HELPER }
                     revision = page?.revision
+                    over = page?.state == DealPageResponse.OVER
                     read = page?.terms
                     terms = page?.terms
                 } else {
@@ -156,7 +158,7 @@ class FindWorkViewModel
                 _ui.update { ui ->
                     val typed = WorkTerms.fromJson(saved[TERMS])
                     ui.copy(
-                        terms = typed ?: terms?.let { WorkTerms.from(it).copy(until = if (dealId == null) null else it.until) } ?: ui.terms,
+                        terms = typed ?: terms?.let { WorkTerms.from(it).starting(over || dealId == null) } ?: ui.terms,
                         untilShown = terms?.until,
                         loading = false,
                         failed = terms == null,

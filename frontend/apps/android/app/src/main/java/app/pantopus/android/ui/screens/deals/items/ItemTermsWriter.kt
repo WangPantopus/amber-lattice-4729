@@ -26,6 +26,7 @@ import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealRow
 import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.bid.dollarsToCents
 import app.pantopus.android.ui.theme.PantopusIcon
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -55,6 +56,8 @@ internal data class ItemWriterUi(
     val draft: ItemTermsDraft = ItemTermsDraft(),
     /** The preview that was read is what is sent: exactly these terms. */
     val seen: Pair<ItemTermsDto, ItemTalkPreviewDto>? = null,
+    /** A seller's: what the amount leaves them. */
+    val leaves: String? = null,
     val problem: String? = null,
     val working: Boolean = false,
     val held: Boolean = false,
@@ -78,21 +81,36 @@ internal class ItemTermsWriter(
     private val send: suspend (ItemWriting, ItemTermsDto) -> ItemTalkWent,
     private val onSent: (ItemWriting, ItemTalkWent) -> Unit,
     private val onStale: (String) -> Unit,
+    /** Whether the page behind the sheet is still the one it was opened on, and the words when it isn't. */
+    private val outdated: () -> String? = { null },
 ) {
     private val _ui = MutableStateFlow(ItemWriterUi())
     val ui: StateFlow<ItemWriterUi> = _ui.asStateFlow()
+
+    private val sum = SellerSum(scope, talks::youReceive)
+
+    /** What was typed into a sheet that was put away by hand: there again while this page is open, for the same [ItemWriting.key]. */
+    private var away: ArrayList<String>? = null
 
     /** What was being written when the app was put away, by its [ItemWriting.key]; null when nothing was. */
     val waiting: String? get() = saved.get<ArrayList<String>>(SAVED)?.firstOrNull()
 
     fun open(writing: ItemWriting) {
-        val kept = saved.get<ArrayList<String>>(SAVED)?.takeIf { it.firstOrNull() == writing.key }
+        val kept = listOfNotNull(saved.get<ArrayList<String>>(SAVED), away).firstOrNull { it.firstOrNull() == writing.key }
         _ui.value = ItemWriterUi(writing, ItemTermsDraft.fromJson(kept?.getOrNull(1)) ?: ItemTermsDraft.from(writing.form))
         keep()
     }
 
     fun close() {
-        if (!_ui.value.working) forget()
+        if (_ui.value.working) return
+        away = saved[SAVED]
+        forget()
+    }
+
+    /** The page has moved on: the sheet goes, and nothing of it is sent. */
+    private fun leave(words: String) {
+        forget()
+        onStale(words)
     }
 
     private fun forget() {
@@ -102,7 +120,12 @@ internal class ItemTermsWriter(
 
     private fun keep() {
         val now = _ui.value
-        now.writing?.let { saved[SAVED] = arrayListOf(it.key, now.draft.toJson()) }
+        val writing = now.writing ?: return
+        saved[SAVED] = arrayListOf(writing.key, now.draft.toJson())
+        if (writing.buyer) return
+        val item = dollarsToCents(now.draft.price)?.takeIf { it > 0 }
+        val delivery = writing.form.way(ItemTermsDto.DELIVERY)?.priceCents?.takeIf { now.draft.way == ItemTermsDto.DELIVERY } ?: 0
+        sum.of(item?.plus(delivery)) { line -> _ui.update { it.copy(leaves = line) } }
     }
 
     fun change(draft: ItemTermsDraft) {
@@ -128,15 +151,18 @@ internal class ItemTermsWriter(
         val terms = now.draft.terms(writing.form, free = false)
         _ui.update { it.copy(working = true, problem = null) }
         scope.launch {
-            when (val answer = talks.preview(listingId(), terms, writing.talkId, writing.offerId)) {
-                is NetworkResult.Success -> {
+            val answer = talks.preview(listingId(), terms, writing.talkId, writing.offerId)
+            val moved = outdated()
+            when {
+                // A newer page came under the sheet meanwhile: this offer would answer something nobody has read.
+                moved != null -> leave(moved)
+                answer is NetworkResult.Success -> {
                     _ui.update { it.copy(working = false, seen = terms to answer.data) }
                     hold()
                 }
-                is NetworkResult.Failure ->
+                answer is NetworkResult.Failure ->
                     if (answer.error.code == CONFLICT) {
-                        forget()
-                        onStale(answer.error.message)
+                        leave(answer.error.message)
                     } else {
                         val words = if (answer.error.isUnheard) DealWords.NOT_CHECKED else answer.error.message
                         _ui.update { it.copy(working = false, problem = words) }
@@ -157,13 +183,11 @@ internal class ItemTermsWriter(
             val went = withContext(NonCancellable) { send(writing, terms) }
             when {
                 went.sent || went.other != null -> {
+                    away = null
                     forget()
                     onSent(writing, went)
                 }
-                went.stale -> {
-                    forget()
-                    onStale(went.said)
-                }
+                went.stale -> leave(went.said)
                 else ->
                     _ui.update {
                         // What was refused is changed in the form; what may only have got lost is sent again from here.
@@ -251,7 +275,16 @@ internal fun ItemTermsSheet(
                 writing.table?.let { (label, value) ->
                     DealRowsCard(Modifier.testTag("itemTalk.table"), listOf { DealRow(label, value) })
                 }
-                ItemTermsFields(writing.form, ui.draft, writer::change, free = false, asking = null, anyTime = false, buyer = writing.buyer)
+                ItemTermsFields(
+                    writing.form,
+                    ui.draft,
+                    writer::change,
+                    free = false,
+                    asking = null,
+                    anyTime = false,
+                    buyer = writing.buyer,
+                    leaves = ui.leaves,
+                )
             }
         },
     )

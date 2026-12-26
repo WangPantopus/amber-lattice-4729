@@ -99,9 +99,17 @@ class ItemTalkViewModel
                 talks,
                 saved,
                 viewModelScope,
-                send = { _, terms -> go(ItemTalkStep.Offer, terms) },
+                send = { _, terms ->
+                    val moved = outdatedSheet()
+                    if (moved == null) {
+                        go(ItemTalkStep.Offer, terms)
+                    } else {
+                        ItemTalkWent(TalkWent.Outcome.NotSent, words = moved, stale = true)
+                    }
+                },
                 onSent = { _, went -> say("Sent to ${went.talk?.with?.firstName ?: "them"}.") },
                 onStale = ::notice,
+                outdated = ::outdatedSheet,
             )
 
         init {
@@ -150,13 +158,26 @@ class ItemTalkViewModel
             if (before != null && before != talk.revision) hold()
             val waiting = writer.waiting
             when {
+                // While the sheet is being read back or sent, it notices by itself when that comes back.
                 writer.ui.value.writing != null ->
-                    if (openedOn != talk.revision && !writer.ui.value.working) {
-                        writer.close()
-                        notice("There’s a newer answer. Look at it first.")
+                    if (!writer.ui.value.working) {
+                        outdatedSheet()?.let { words ->
+                            writer.close()
+                            notice(words)
+                        }
                     }
                 // The app was put away with the sheet open: it opens again, on the same page only.
                 waiting != null -> if (waiting == keyFor(talk)) edit(talk) else writer.close()
+            }
+        }
+
+        /** An offer from a sheet is about the page the sheet was opened on: why it can't go any more, or null while that is still the page. */
+        private fun outdatedSheet(): String? {
+            val now = _ui.value.talk ?: return null
+            return when {
+                now.revision == openedOn -> null
+                now.isLive -> "There’s a newer answer. Look at it first."
+                else -> "Nothing was sent: this has ended."
             }
         }
 

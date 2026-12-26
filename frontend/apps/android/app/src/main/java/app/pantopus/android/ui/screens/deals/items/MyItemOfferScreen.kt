@@ -8,7 +8,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -33,6 +36,7 @@ import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealHeading
 import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
+import app.pantopus.android.ui.screens.deals.DealNoteAction
 import app.pantopus.android.ui.screens.deals.DealRows
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
@@ -178,11 +182,23 @@ private fun AcceptedNotes(
     offer.acceptedUntil.zoned(zone)?.let {
         DealNote("It’s held for you until ${dayWords(it)} at ${hourWords(it)}.", Modifier.testTag("myOffer.until"))
     }
-    if (offer.price != null) DealNote(PAID[offer.checkout?.state] ?: PAY_LATER, Modifier.testTag("myOffer.pay"))
+    if (offer.price == null) return@DealGroup
+    val paid = PAID[offer.checkout?.state]
+    DealNote(paid ?: PAY_LATER, Modifier.testTag("myOffer.pay"))
+    if (paid == null) OtherWays()
 }
 
-private const val PAY_LATER =
-    "Payment is a separate step. You can pay by card on the listing, or agree on another way with the seller in Messages."
+private const val PAY_LATER = "Payment is a separate step. You pay by card on the listing."
+
+/** A quiet row that says what is missing then, before anybody chooses it. */
+@Composable
+private fun OtherWays() {
+    var open by rememberSaveable { mutableStateOf(false) }
+    DealNoteAction(null, "Other ways to pay", { open = !open }, Modifier.testTag("myOffer.otherWays"), arrow = !open)
+    if (open) {
+        DealNote("You can agree on one in Messages. Then nothing is held for you, and Pantopus can’t help when something is wrong.")
+    }
+}
 
 /** Paid, or on its way: there is nothing to pay any more. */
 private val PAID =
