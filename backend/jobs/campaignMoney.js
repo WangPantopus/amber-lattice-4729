@@ -36,6 +36,7 @@ const JOBS = {
     ...(await require('../services/campaignMoney/funding').sweepFunding()),
     ...(await require('../services/campaignMoney/settlement').sweepLifecycle()),
     ...(await require('../services/coupons/couponReminders').sendExpiryReminders()),
+    reminded: await require('../services/mailCampaigns/campaigns').remindDue(),
   })),
   settleCampaigns: job('settlement', () => require('../services/campaignMoney/settlement').sweepSettlements()),
   reconcileCampaignBudgets: job('reconciliation', async () => {
