@@ -27,6 +27,9 @@ const OPEN_INVOICE = new Set(['sent', 'viewed', 'overdue']);
 
 const same = (a, b) => Boolean(a) && Boolean(b) && String(a).toLowerCase() === String(b).toLowerCase();
 
+/** A quote's two sides: the business reads its customer's whole name (utils/shownNames.js), as the customer does. */
+const peopleOf = (row) => chatPeopleFrom(row.users || [], row.profiles || [], { because: 'madeWithABusiness' });
+
 /** Everything these quotes' cards show: Map quote id → row (business_quote_cards). Throws on a read error. */
 async function readRows(quoteIds, actorUserId) {
   const ids = [...new Set((quoteIds || []).filter((id) => UUID.test(String(id || ''))).map((id) => String(id).toLowerCase()))];
@@ -130,7 +133,7 @@ function cancelTextFor(row, role) {
   const left = heldCents(row);
   if (left <= 0) return null;
   if (role === 'customer') return `You get ${money(left)} back.`;
-  const people = chatPeopleFrom(row.users || [], row.profiles || []);
+  const people = peopleOf(row);
   const accounts = new Map((row.users || []).map((user) => [String(user.id), user]));
   const first = String(moneyCards.partyOf(row.quote.customer_user_id, people, accounts).name || '').trim().split(/\s+/)[0];
   return `${first || 'The customer'} gets ${money(left)} back.`;
@@ -239,7 +242,7 @@ function visitTextFor(row, role, zone) {
   const day = dayText(deadline, zone);
   const held = money(heldCents(row));
   if (role === 'customer') return `Your visit was unscheduled. The job is still on. If no new time is booked by ${day}, your ${held} deposit will automatically be refunded.`;
-  const people = chatPeopleFrom(row.users || [], row.profiles || []);
+  const people = peopleOf(row);
   const accounts = new Map((row.users || []).map((user) => [String(user.id), user]));
   const first = String(moneyCards.partyOf(row.quote.customer_user_id, people, accounts).name || '').trim().split(/\s+/)[0] || 'the customer';
   return `No new time is booked yet. Pick a new visit by ${day}, or ${first}'s ${held} deposit will automatically be refunded.`;
@@ -254,7 +257,7 @@ function cardFromRow(row, role, now = Date.now()) {
   const left = leftOf(row, state);
   const balanceState = balanceStateOf(row, state);
   const words = wordsFor(row, role, state, zone);
-  const people = chatPeopleFrom(row.users || [], row.profiles || []);
+  const people = peopleOf(row);
   const accounts = new Map((row.users || []).map((user) => [String(user.id), user]));
   const business = moneyCards.partyOf(quote.business_user_id, people, accounts);
   const customer = moneyCards.partyOf(quote.customer_user_id, people, accounts);

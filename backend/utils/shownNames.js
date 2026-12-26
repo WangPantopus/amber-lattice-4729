@@ -36,10 +36,12 @@ const kept = new Map(); // looker's id → { at, people: Promise<Set<string>> }
 
 const tidy = (value) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
 
-/** "Lena Hart" → "Lena H."; one word stays. */
+/** "Lena Hart" and "Lena Hart Jr." → "Lena H."; one word, or one with a single letter after it, stays. */
 function shortName(name) {
   const words = tidy(name).split(' ');
+  while (words.length > 2 && /^(jr|sr|ii|iii|iv)\.?$/i.test(words[words.length - 1])) words.pop();
   if (words.length < 2) return words[0] || '';
+  if (words.length === 2 && Array.from(words[1]).length === 1) return words.join(' ');
   const last = words[words.length - 1].replace(/[^\p{L}\p{N}]/gu, '');
   return last ? `${words[0]} ${Array.from(last)[0].toUpperCase()}.` : words[0];
 }

@@ -53,7 +53,7 @@ const groupChats = require('../services/groupChats');
 // A reply to a Moment carries the Moment's quote (services/moments/momentChat.js).
 const { momentQuotes, momentField, lastMessageMoments } = require('../services/moments/momentChat');
 const { markChatRead, applyDirectReadReceipts, timestampMicros, mayReadFrom } = require('../services/chatReadState');
-const { parseSyncCursor, chatSyncSnapshot, chatChanges, chatReadReceipts, readChatRoomBatches, readChatParticipants, buildReactionSummary } = require('../services/chatSync');
+const { parseSyncCursor, chatSyncSnapshot, chatChanges, chatReadReceipts, readChatRoomBatches, readChatParticipants, reactionUser, buildReactionSummary } = require('../services/chatSync');
 const chatRealtime = require('../services/chatRealtime');
 const syncChangedService = require('../services/syncChangedService');
 const { incCounter, recordHistogram, getSnapshot } = require('../services/chatMetrics');
@@ -150,7 +150,7 @@ async function matchingInboxPeople(userId, query) {
     if (error || !Array.isArray(candidates)) throw error || new Error('Inbox search unavailable');
     if (!candidates.length) break;
     const { data: users, error: usersError } = await supabaseAdmin.from('User')
-      .select('id, username, name, first_name, middle_name, last_name, profile_picture_url')
+      .select('id, username, name, first_name, middle_name, last_name, profile_picture_url, account_type')
       .in('id', candidates.map((candidate) => candidate.user_id));
     if (usersError || !Array.isArray(users)) throw usersError || new Error('Inbox identity unavailable');
     const identities = await loadLocalIdentityMapForUsers(users, { requireProfiles: true, toCompare: true });
@@ -692,10 +692,7 @@ async function inEachReadersNames({ sender, reactions = [] }) {
     ...(payload.sender ? { sender: asRead(payload.sender, readerId) } : {}),
     ...(payload.reactions ? { reactions: payload.reactions.map((reaction) => ({
       ...reaction,
-      users: reaction.users.map((user) => {
-        const identity = asRead(user.identity, readerId);
-        return identity ? { ...user, identity, name: identity.displayName } : user;
-      }),
+      users: reaction.users.map((user) => (user.identity ? reactionUser(user.id, asRead(user.identity, readerId)) : user)),
     })) } : {}),
   });
 }
@@ -1261,7 +1258,7 @@ async function roomInboxPage(query, userId, actorId = userId) {
 
 async function roomPagePeople(roomIds, viewerId, activeOnly = false) {
   const people = await readChatParticipants(roomIds,
-    'is_active, user:user_id(id, username, name, first_name, middle_name, last_name, profile_picture_url)',
+    'is_active, user:user_id(id, username, name, first_name, middle_name, last_name, profile_picture_url, account_type)',
     { activeOnly, excludeUserId: viewerId }).catch(() => { throw chatAccessUnavailable(); });
   // Prefer current members after reading every page. Sorting by activity in
   // PostgREST alone truncated historical counterparts behind large groups.
@@ -1616,7 +1613,7 @@ router.get('/rooms/:roomId', verifyToken, async (req, res) => {
     // Embedded membership reads inherit the row cap independently of the room.
     // Preserve the existing member fields while reading every membership page.
     const membersPage = await readChatParticipants([roomId],
-      'user_id, role, unread_count, last_read_at, joined_at, is_active, left_at, user:user_id(id, username, name, first_name, last_name, profile_picture_url)',
+      'user_id, role, unread_count, last_read_at, joined_at, is_active, left_at, user:user_id(id, username, name, first_name, last_name, profile_picture_url, account_type)',
       { activeOnly: false }).catch(() => { throw chatAccessUnavailable(); });
     room.participants = membersPage.map(({ id, room_id, ...member }) => member);
 
@@ -3245,7 +3242,7 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
     const groupWriters = page.entries.filter((entry) => entry.room?.type === 'group').map((entry) => entry.last_message?.user_id).filter(Boolean);
     const [identities, planStates, trains, lastMoments, writers, blocks] = await Promise.all([
       loadLocalIdentityMapForIds(peopleIds, peopleIds.length ? supabaseAdmin.from('User')
-        .select('id, username, name, first_name, middle_name, last_name, profile_picture_url').in('id', peopleIds) : { data: [] }),
+        .select('id, username, name, first_name, middle_name, last_name, profile_picture_url, account_type').in('id', peopleIds) : { data: [] }),
       loadPlanChatStates(visibleRooms),
       trainIds.length ? supabaseAdmin.from('SupportTrain').select('id, Activity(title)').in('id', trainIds) : { data: [] },
       // A last message that replies to a Moment brings its quote (CONTRACT "Chat": last_message_moment).

@@ -603,9 +603,9 @@ router.get(
 );
 
 // A lease's tenant goes by the name and handle they show neighbors (services/chatPeople.js), in the keys the lease
-// row already has.
+// row already has, whole: the landlord decides about them (utils/shownNames.js).
 async function namedResidents(leases) {
-  const people = await loadChatPeople(leases.map(lease => lease.primary_resident?.id));
+  const people = await loadChatPeople(leases.map(lease => lease.primary_resident?.id), { because: 'askingForAHome' });
   return leases.map((lease) => {
     if (!lease.primary_resident) return lease;
     const { username, name } = chatPersonRow(lease.primary_resident, people);

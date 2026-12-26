@@ -51,7 +51,7 @@ BEGIN
    AND btrim(lp.display_name)!~'^user_([0-9a-f]{12}|[0-9a-f]{20})$'
    AND btrim(lp.display_name) IS DISTINCT FROM btrim(u.name) THEN btrim(lp.display_name) END,
   CASE WHEN u.account_type IS DISTINCT FROM 'business' AND btrim(u.name)~'\s'
-   THEN regexp_replace(btrim(u.name),'\s.*$','')||' '||upper(left(regexp_replace(btrim(u.name),'^.*\s',''),1))||'.' END,
+   THEN regexp_replace(btrim(u.name),'\s.*$','')||' '||upper(left(regexp_replace(regexp_replace(btrim(u.name),'\s+(jr|sr|ii|iii|iv)\.?$','','i'),'^.*\s',''),1))||'.' END,
   nullif(btrim(u.name),''),nullif(u.username,''),'The worker')
  INTO worker_name FROM public."User" u LEFT JOIN public."LocalProfile" lp ON lp.user_id=u.id WHERE u.id=p_actor_id;
  FOR recipient IN

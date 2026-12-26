@@ -155,7 +155,7 @@ async function listRequests(homeId,actorId,status='pending') {
   // Someone the reviewer blocked, or who blocked them, isn't listed for that reviewer.
   const blocked = result.requests.length ? await blockedAround(actorId) : new Set();
   const requests = result.requests.filter((request) => !blocked.has(request?.requester_user_id));
-  const people = await loadChatPeople(requests.map((request) => request?.requester?.id));
+  const people = await loadChatPeople(requests.map((request) => request?.requester?.id), { because: 'askingForAHome' });
   return requests.map((request) => (request?.requester ? { ...request, requester: reviewerRow(request.requester, people) } : request));
 }
 // Everyone on either side of a block with this person. Unreadable blocks stop the request rather than look like none.

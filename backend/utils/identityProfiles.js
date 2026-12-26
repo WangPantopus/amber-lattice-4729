@@ -167,21 +167,21 @@ function displayNameFromUser(user) {
  * @param {string[]} userIds
  * @returns {Promise<Map<string, string>>} user id → name
  */
-async function localDisplayNames(userIds) {
+async function localDisplayNames(userIds, { because = null } = {}) {
   const ids = [...new Set((userIds || []).filter(Boolean).map(String))];
   if (ids.length === 0) return new Map();
   const [users, profiles] = await Promise.all([
-    supabaseAdmin.from('User').select('id, username, name, first_name, middle_name, last_name').in('id', ids),
+    supabaseAdmin.from('User').select('id, username, name, first_name, middle_name, last_name, account_type').in('id', ids),
     supabaseAdmin.from('LocalProfile').select('user_id, display_name').in('user_id', ids),
   ]);
   if (users.error) throw users.error;
   if (profiles.error) throw profiles.error;
-  return localDisplayNamesFrom(users.data, profiles.data);
+  return localDisplayNamesFrom(users.data, profiles.data, { because });
 }
 
-/** localDisplayNames from rows already read: the accounts (id, username, name, first/middle/last name) and their
- * Local Profiles (user_id, display_name). */
-function localDisplayNamesFrom(users, profiles) {
+/** localDisplayNames from rows already read: the accounts (id, username, name, first/middle/last name, account_type) and
+ * their Local Profiles (user_id, display_name). `because`: shownNames.WHOLE_ANYWAY. */
+function localDisplayNamesFrom(users, profiles, { because = null } = {}) {
   const names = new Map();
   const profileNames = new Map((profiles || []).map((row) => [String(row.user_id), nameText(row.display_name)]));
   for (const user of users || []) {
@@ -192,7 +192,8 @@ function localDisplayNamesFrom(users, profiles) {
       || chosenUsernameOrNull(user.username);
     // Whole for their connections and household; "Lena H." for anybody else, unless they wrote the name themself.
     const written = profileNames.get(String(user.id));
-    if (name) names.set(String(user.id), shownName(user.id, name, { chosen: Boolean(written) && written !== displayNameFromUser(user) }));
+    const chosen = user.account_type === 'business' || (Boolean(written) && written !== displayNameFromUser(user));
+    if (name) names.set(String(user.id), shownName(user.id, name, { chosen, because }));
   }
   return names;
 }

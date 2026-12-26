@@ -437,7 +437,8 @@ async function businessRows(invoices) {
   const otherIds = (invoices || []).filter((inv) => invoicePayments.wayOf(inv) !== 'invoice' && inv.recipient_user_id).map((inv) => inv.recipient_user_id);
   const [{ data: accounts }, people, short] = await Promise.all([
     namedIds.length ? supabaseAdmin.from('User').select('id, name, username, profile_picture_url').in('id', namedIds) : { data: [] },
-    loadChatPeople(namedIds),
+    // An invoice made out to somebody by name (utils/shownNames.js).
+    loadChatPeople(namedIds, { because: 'madeWithABusiness' }),
     shared.personNames(otherIds),
   ]);
   const accountOf = new Map((accounts || []).map((u) => [u.id, u]));
