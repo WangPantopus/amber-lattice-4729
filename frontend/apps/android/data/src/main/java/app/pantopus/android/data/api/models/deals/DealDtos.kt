@@ -360,4 +360,6 @@ data class PauseCardDto(
     val title: String = "",
     val line: String? = null,
     val link: String? = null,
+    /** What the way to it is called: "See the sale", "Pay or release". */
+    val button: String? = null,
 )

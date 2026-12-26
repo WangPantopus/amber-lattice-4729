@@ -35,6 +35,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.DealCard
+import app.pantopus.android.ui.screens.deals.DealTone
+import app.pantopus.android.ui.screens.deals.compare.ByPantopus
 import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -98,6 +100,7 @@ fun GigViewerBidPanel(
                     .testTag("gigDetail.yourBid.card"),
             verticalArrangement = Arrangement.spacedBy(Spacing.s2),
         ) {
+            ByPantopus(row.byLine)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -117,6 +120,8 @@ fun GigViewerBidPanel(
                     it.title,
                     it.line,
                     Modifier.testTag("gigDetail.yourBid.reserved"),
+                    // Amber, never green: nobody is booked (81B).
+                    tone = DealTone.Warn,
                 )
             }
             row.message?.takeIf { it.isNotEmpty() }?.let { message ->
@@ -215,7 +220,16 @@ fun GigViewerBidPanel(
         AlertDialog(
             onDismissRequest = { confirmWithdraw = false },
             title = { Text("Withdraw your $word?") },
-            text = { Text("The poster is notified and $amount is removed from this task.") },
+            text = {
+                val reserved = row.reservation?.title?.isNotBlank() == true
+                Text(
+                    if (reserved) {
+                        "It ends the reservation, for free, and the poster is told."
+                    } else {
+                        "The poster is notified and $amount is removed from this task."
+                    },
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {

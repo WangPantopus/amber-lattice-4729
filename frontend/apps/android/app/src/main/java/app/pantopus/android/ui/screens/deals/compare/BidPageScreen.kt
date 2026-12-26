@@ -126,6 +126,7 @@ private fun BidBody(
             DealRows(bid.extras, Modifier.testTag("bid.extras"))
         }
     }
+    ReceiptLink(bid.id, bid.person.firstName, ui)
     DealGroup {
         bid.feeLine?.let { fee -> DealRowsCard(Modifier.testTag("bid.total"), listOf({ DealRow(fee.label, fee.value, strong = true) })) }
         bid.counterLine?.let { DealNote(it, Modifier.testTag("bid.counterLine")) }
