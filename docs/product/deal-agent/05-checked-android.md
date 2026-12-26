@@ -285,6 +285,10 @@ device under an open form ("Show what’s saved"), the phone offline, the system
 repeating form, the largest text on the smallest phone (360 by 640 dp), and the switch going off under an open form: it turns into the
 ordinary one, links lead to the ordinary form or away, and what is remembered are ordinary lines that can be deleted.
 
+Seen again with private matches and the search of the whole home beside it: "Repeat this" under "Adjust negotiation preferences", whose closed
+row then says "Repeats every week"; "Whose search is it?" leaves a search that repeats, and nothing is shared; a kind of work forgotten from
+an open form for work and for the weekend; the listing's form with "Who can see it" and a remembered loading, forgotten from there.
+
 ## Decided on Android
 
 | Decision | Why |
@@ -296,6 +300,7 @@ ordinary one, links lead to the ordinary form or away, and what is remembered ar
 | Forgotten from an open form, what a preference had filled in goes from that form; what somebody chose or typed stays | It was never their own word |
 | An end that has passed isn't kept when something is started again: twelve weeks on, until they say another day. One still ahead is | The old day would be refused |
 | Quiet hours that were turned off, and "Nothing first", are sent as "none", not left out | Left out, the usual hours or the preference would come back |
+| A search that repeats isn't shared with the home, also where "Our home’s" was chosen before "Repeat this" | The server refuses it: each time is a search of its own |
 
 ## What a fresh look found
 
