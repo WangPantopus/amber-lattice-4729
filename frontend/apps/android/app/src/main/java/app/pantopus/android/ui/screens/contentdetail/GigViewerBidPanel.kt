@@ -35,6 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.DealCard
+import app.pantopus.android.ui.screens.deals.DealRow
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.compare.ByPantopus
 import app.pantopus.android.ui.screens.gigs.offerWord
@@ -123,6 +124,7 @@ fun GigViewerBidPanel(
                     // Amber, never green: nobody is booked (81B).
                     tone = DealTone.Warn,
                 )
+                it.rows.forEach { line -> DealRow(line.label, line.value) }
             }
             row.message?.takeIf { it.isNotEmpty() }?.let { message ->
                 Text(
