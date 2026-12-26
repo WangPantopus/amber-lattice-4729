@@ -1,7 +1,7 @@
 'use client';
 
 // Everything a person sells, public listings and private matches together (drawing 40; contract 08, section 5), in the server's order: what waits for an answer
-// comes first. No list has a yes in it. A private offer opens over the list; a public one opens its own page, as it always did.
+// comes first. An offer shows its price first, then where it stands (17-founder-review.md, 2.2). No list has a yes in it. A private offer opens over the list; a public one opens its own page, as it always did.
 
 import { useState } from 'react';
 import { usePathname } from 'next/navigation';
@@ -16,6 +16,8 @@ import { useDealPrivate } from '@/lib/takenCareOf';
 import { useDealPage } from '../guard';
 import { listingPath, offerPath, offersPath } from '../items/paths';
 import { InfoCard } from '../parts';
+import Badge from '../Badge';
+import { Picture, WhyThisOne, priceOf } from '../ResultCard';
 import { NOT_LOADED, codeOf } from '../words';
 import { privatePath } from './handOffer';
 import PrivateLabel from './PrivateLabel';
@@ -24,23 +26,31 @@ import { useSelling } from './usePrivate';
 
 const isPrivate = (item: privateItems.SellingItem) => item.ref.type === 'private';
 
+/** One offer: the price largest, then who and when, where it stands, and the way in. Nothing here says yes. */
 function OfferLine({ item, offer, onOpen }: { item: privateItems.SellingItem; offer: privateItems.SellingOffer; onOpen: () => void }) {
   const pick = item.recommendation?.offer_id === offer.id;
-  const look = `flex w-full flex-wrap items-center justify-between gap-x-3 rounded-xl border-2 p-3 text-left transition hover:bg-app-hover ${pick ? 'border-primary-600' : 'border-app-border'} ${FOCUS}`;
+  const [price, rest] = offer.card?.price ? [offer.card.price, offer.card.price_note ?? ''] : priceOf(offer.title);
+  const look = `flex w-full items-start justify-between gap-x-3 rounded-xl border-2 p-3 text-left transition hover:bg-app-hover ${pick ? 'border-primary-600' : 'border-app-border'} ${FOCUS}`;
   const inside = (
     <>
-      <span className="min-w-0 flex-1 basis-48">
-        <span className="block break-words text-[16px] font-bold leading-6 text-app-text">{offer.title}</span>
-        {offer.who_line ? <span className="block break-words text-[14px] leading-5 text-app-text-secondary">{offer.who_line}</span> : null}
-        {offer.note_line ? <span className="block text-[14px] font-semibold leading-5 text-app-warning">{offer.note_line}</span> : null}
-        {offer.status === 'accepted' && offer.note ? <span className="block text-[14px] font-semibold leading-5 text-app-warning">{offer.note}</span> : null}
-        {offer.held_line ? <span className="block text-[14px] font-semibold leading-5 text-app-success">{offer.held_line}</span> : null}
+      <span className="min-w-0 flex-1">
+        <span className="block text-[22px] font-bold leading-7 text-app-text [overflow-wrap:anywhere]">{price}{rest ? <span className="text-[15px] font-semibold text-app-text-secondary"> {rest}</span> : null}</span>
+        {offer.card?.when ? <span className="block break-words text-[15px] leading-6 text-app-text">{offer.card.when}</span> : null}
+        {offer.who_line ? <span className="block text-[14px] leading-5 text-app-text-secondary [overflow-wrap:anywhere]">{offer.who_line}</span> : null}
+        <Badge badge={offer.badge} className="mt-1.5" />
+        {offer.note_line ? <span className="mt-1 block text-[14px] font-semibold leading-5 text-app-warning">{offer.note_line}</span> : null}
+        {offer.status === 'accepted' && (offer.note || offer.held_line) ? <span className="mt-1 block text-[14px] leading-5 text-app-text-secondary">{offer.note || offer.held_line}</span> : null}
       </span>
-      <span className="text-[14px] font-semibold text-primary-600">{offer.status === 'pending' ? 'Review' : 'Look'}<span aria-hidden> ›</span></span>
+      <span className="shrink-0 pt-1 text-[14px] font-semibold text-primary-600">{offer.status === 'pending' ? 'Review' : 'Look'}<span aria-hidden> ›</span></span>
     </>
   );
-  return isPrivate(item) ? <button type="button" onClick={onOpen} className={look} data-testid="selling.offer" data-kind="private">{inside}</button>
-    : <Link href={offerPath(item.ref.id, offer.id)} className={look} data-testid="selling.offer" data-kind="public">{inside}</Link>;
+  return (
+    <>
+      {isPrivate(item) ? <button type="button" onClick={onOpen} className={look} data-testid="selling.offer" data-kind="private">{inside}</button>
+        : <Link href={offerPath(item.ref.id, offer.id)} className={look} data-testid="selling.offer" data-kind="public">{inside}</Link>}
+      {pick && item.recommendation?.line ? <div className="px-1"><WhyThisOne testId="selling.why"><p>{item.recommendation.line}</p></WhyThisOne></div> : null}
+    </>
+  );
 }
 
 function Item({ item, onOpen }: { item: privateItems.SellingItem; onOpen: (offerId: string) => void }) {
@@ -48,15 +58,13 @@ function Item({ item, onOpen }: { item: privateItems.SellingItem; onOpen: (offer
   return (
     <li className="space-y-2.5 rounded-2xl border border-app-border bg-app-surface p-3.5" data-testid="selling.item" data-kind={item.ref.type}>
       <Link href={href} className={`flex items-start gap-3 rounded-lg ${FOCUS}`}>
-        {/* eslint-disable-next-line @next/next/no-img-element -- a private one is signed for a few minutes, never kept */}
-        {item.photo ? <img src={item.photo} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover" /> : <span aria-hidden className="h-14 w-14 shrink-0 rounded-lg bg-app-surface-sunken" />}
+        <Picture url={item.photo} thing={item.offers[0]?.card?.thing} />
         <span className="min-w-0 flex-1">
           {isPrivate(item) ? <PrivateLabel>{item.audience_line}</PrivateLabel> : <span className="mb-1 inline-block rounded-full bg-app-surface-sunken px-2 py-0.5 text-[13px] font-semibold leading-5 text-app-text-secondary">{item.audience_line}</span>}
           <span className="block break-words text-[17px] font-bold leading-6 text-app-text">{item.title}<span aria-hidden> ›</span></span>
           <span className="block break-words text-[14px] leading-5 text-app-text-secondary">{[item.asking_line, item.status_line].filter(Boolean).join(' · ')}</span>
         </span>
       </Link>
-      {item.recommendation?.line ? <InfoCard title={item.recommendation.title} line={item.recommendation.line} /> : null}
       {item.no_pick ? <InfoCard tone="warn" title={item.no_pick} /> : null}
       {item.offers.length ? <ul className="space-y-2">{item.offers.map((offer) => <li key={offer.id}><OfferLine item={item} offer={offer} onOpen={() => onOpen(offer.id)} /></li>)}</ul> : null}
     </li>
