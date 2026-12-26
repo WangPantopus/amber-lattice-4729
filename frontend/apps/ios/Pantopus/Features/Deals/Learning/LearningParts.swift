@@ -22,8 +22,11 @@ struct LearningButton: View {
                 .scaledFont(15, weight: .semibold)
                 .foregroundStyle(isChosen ? Theme.Color.primaryInkStrong : Theme.Color.primaryInk)
                 .multilineTextAlignment(.center)
+                // A single word is never broken: three of these share a column of the open Duo.
+                .lineLimit(title.contains(" ") ? nil : 1)
+                .minimumScaleFactor(0.8)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, Spacing.s3)
+                .padding(.horizontal, Spacing.s2)
                 .padding(.vertical, Spacing.s2)
                 .frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity)
                 .background(isChosen ? Theme.Color.primary50 : Theme.Color.appSurface, in: shape)
