@@ -339,13 +339,8 @@ private extension DealPageView {
 
     @ViewBuilder
     func found(_ page: DealPageResponse, _ item: ItemGoalPage) -> some View {
-        if !item.talks.isEmpty {
-            DealOverline(text: "Terms for discussion")
-            ForEach(item.talks) { talk in
-                ItemTalkRow(item: talk) { if let id = talk.listingId { over = .item(.talk(listingId: id, id: talk.id)) } }
-            }
-        }
         if page.isBuyers {
+            discussed(item)
             BuyerGoalSections(
                 page: page,
                 item: item,
@@ -356,7 +351,19 @@ private extension DealPageView {
                 onAsk: { match in Task { await model.ask(about: match) } }
             )
         } else {
+            // The offer to decide on comes before what is only discussed (drawing 31A).
             SellerGoalSections(page: page, item: item) { over = .item($0) }
+            discussed(item)
+        }
+    }
+
+    @ViewBuilder
+    private func discussed(_ item: ItemGoalPage) -> some View {
+        if !item.talks.isEmpty {
+            DealOverline(text: "Terms for discussion")
+            ForEach(item.talks) { talk in
+                ItemTalkRow(item: talk) { if let id = talk.listingId { over = .item(.talk(listingId: id, id: talk.id)) } }
+            }
         }
     }
 

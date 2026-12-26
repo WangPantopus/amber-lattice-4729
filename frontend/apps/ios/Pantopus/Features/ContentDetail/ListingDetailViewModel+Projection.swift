@@ -102,7 +102,10 @@ extension ListingDetailViewModel {
         } else if listing.isFree ?? false {
             pills.append(ContentDetailPill(label: "Free", icon: .heart, tone: .success))
         } else {
-            pills.append(ContentDetailPill(label: "Pickup", icon: .hand, tone: .neutral))
+            // What the listing says of it, where it says it.
+            let handoff = listing.item?.handoff
+            if handoff == nil || handoff?.pickup != nil { pills.append(ContentDetailPill(label: "Pickup", icon: .hand, tone: .neutral)) }
+            if handoff?.delivery != nil { pills.append(ContentDetailPill(label: "Delivery", icon: .truck, tone: .neutral)) }
         }
         if let distance = distanceLabel(listing.distanceMeters) {
             pills.append(ContentDetailPill(label: distance, icon: nil, tone: .neutral))

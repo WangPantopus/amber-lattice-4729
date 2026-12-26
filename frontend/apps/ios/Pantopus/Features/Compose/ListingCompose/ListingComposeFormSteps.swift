@@ -249,7 +249,9 @@ struct ListingComposeLocationStep: View {
     var body: some View {
         HeadlineBlock("Where will the handoff happen?")
         SubcopyBlock(
-            "Your exact address is only shared with the buyer after both sides commit."
+            viewModel.asksItem
+                ? "Your exact address isn\u{2019}t shown. You share it yourself, after you say yes."
+                : "Your exact address is only shared with the buyer after both sides commit."
         )
         ListingOptions {
             ForEach(ListingComposeLocationKind.allCases, id: \.self) { kind in

@@ -18,6 +18,7 @@ struct DealRecapView: View {
     @State private var stage = Stage.reading
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
     @Environment(\.isOpenedBesideList) private var isBeside
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(_ period: DealRecapPeriod = DealRecapPeriod(), onBack: @escaping @MainActor () -> Void) {
         _shown = State(initialValue: period)
@@ -63,7 +64,7 @@ struct DealRecapView: View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             DealHeading(text: recap.title)
             // One thing is one line and no grid.
-            FittingColumns(minimum: 140, most: recap.facts.count == 1 ? 1 : 2, spacing: Spacing.s2) {
+            LazyVGrid(columns: columns(recap.facts.count), spacing: Spacing.s2) {
                 ForEach(recap.facts) { RecapTile(words: $0.text) }
             }
             .accessibilityElement(children: .contain)
@@ -81,6 +82,11 @@ struct DealRecapView: View {
             }
             if let note = recap.note { DealNote(text: note) }
         }
+    }
+
+    private func columns(_ count: Int) -> [GridItem] {
+        let across = count == 1 || typeSize.isAccessibilitySize ? 1 : 2
+        return Array(repeating: GridItem(.flexible(), spacing: Spacing.s2, alignment: .top), count: across)
     }
 
     private func open(_ link: String) {
