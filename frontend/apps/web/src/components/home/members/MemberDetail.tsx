@@ -12,6 +12,8 @@ import ErrorState from '@/components/ui/ErrorState';
 import { failureMessage } from '../share/shareFailure';
 import { useHomePermissions } from '../useHomePermissions';
 import { assignableRolesFor, mayRemoveMember } from './memberRoles';
+import { toast } from '@/components/ui/toast-store';
+import { accessEndLabel, homeInviteDates, lastAccessDay } from '@/lib/homeInviteDates';
 import { chosenUsername, usernameHandle } from '@pantopus/utils';
 import { launchFeatures } from '@/lib/featureFlags';
 
@@ -106,6 +108,7 @@ interface MemberData {
   created_at?: string;
   start_at?: string | null;
   end_at?: string | null;
+  access_end_at?: string | null;
   user?: {
     id?: string;
     name?: string;
@@ -149,6 +152,8 @@ export default function MemberDetail({
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showTransfer, setShowTransfer] = useState(false);
   const [transferConfirmText, setTransferConfirmText] = useState('');
+  // When their access ends as saved, and the last day chosen in the field.
+  const [accessEndsAt, setAccessEndsAt] = useState<string | null>(null);
   const [expiryDate, setExpiryDate] = useState('');
   const expiryInputId = useId();
 
@@ -193,7 +198,8 @@ export default function MemberDetail({
     setShowAdvanced(false);
     setShowTransfer(false);
     setTransferConfirmText('');
-    setExpiryDate(member?.end_at?.split('T')[0] || '');
+    setAccessEndsAt(member?.access_end_at || null);
+    setExpiryDate(lastAccessDay(member?.access_end_at));
     if (open && member) void loadPermissions(revision);
     return () => { generation.current++; };
   }, [open, member, homeId, isOwner, loadPermissions]);
@@ -204,10 +210,8 @@ export default function MemberDetail({
     setSaving(true);
     setError('');
     try {
-      // A role change never carries access dates: the server refuses any
-      // role request whose end_at differs from the stored schedule
-      // (ACCESS_WINDOW_CHANGE_FORBIDDEN), so a date typed in the expiry
-      // field below must not block the role change.
+      // A role change never carries access dates (ACCESS_WINDOW_CHANGE_FORBIDDEN):
+      // the field below has its own request.
       await api.homeIam.updateMemberRole(homeId, member.user_id, {
         role_base: newRole,
       });
@@ -263,19 +267,21 @@ export default function MemberDetail({
     }
   };
 
-  const handleSetExpiry = async () => {
+  const saveAccessEnd = async (endsAt: string | null) => {
     if (!member || saving || loading || readError) return;
     const revision = generation.current;
     setSaving(true);
     setError('');
     try {
-      await api.homeIam.updateMemberRole(homeId, member.user_id, {
-        role_base: roleBase,
-        end_at: expiryDate || undefined,
-      });
-      if (revision === generation.current) onUpdate();
+      const saved = await api.homeIam.setMemberAccessEnd(homeId, member.user_id, endsAt);
+      if (revision !== generation.current) return;
+      setAccessEndsAt(saved.access_end_at);
+      setExpiryDate(lastAccessDay(saved.access_end_at));
+      // The page loads again after a change and this panel closes with it, so say what is saved.
+      toast.success(saved.access_end_at ? `${memberName} has access ${accessEndLabel(saved.access_end_at)}` : `${memberName} keeps access: no end day`);
+      onUpdate();
     } catch (err: unknown) {
-      if (revision === generation.current) setError(failureMessage(err, 'Failed to update expiry'));
+      if (revision === generation.current) setError(failureMessage(err, 'Failed to update when their access ends'));
     } finally {
       if (revision === generation.current) setSaving(false);
     }
@@ -336,9 +342,9 @@ export default function MemberDetail({
                     Joined {new Date(joinedDate).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}
                   </p>
                 )}
-                {member?.end_at && (
+                {accessEndsAt && (
                   <p className="text-[10px] text-orange-600 mt-0.5">
-                    Access expires {new Date(member.end_at).toLocaleDateString()}
+                    Has access {accessEndLabel(accessEndsAt)}
                   </p>
                 )}
               </div>
@@ -397,26 +403,33 @@ export default function MemberDetail({
                 </div>}
 
                 {/* Access Expiry */}
-                {isOwner && <div>
-                  <label htmlFor={expiryInputId} className="block text-xs font-medium text-app-text-secondary mb-1">Access Expiry Date</label>
+                {canChange && <div>
+                  <label htmlFor={expiryInputId} className="block text-xs font-medium text-app-text-secondary mb-1">Last day with access</label>
                   <div className="flex items-center gap-2">
                     <input
                       id={expiryInputId}
                       type="date"
                       value={expiryDate}
+                      min={lastAccessDay(new Date().toISOString())}
                       onChange={(e) => setExpiryDate(e.target.value)}
                       className="flex-1 rounded-lg border border-app-border px-3 py-2 text-sm"
                     />
+                    {/* The chosen day counts in full, as in an invitation. */}
                     <button
-                      onClick={handleSetExpiry}
-                      disabled={saving}
+                      onClick={() => saveAccessEnd(homeInviteDates('', expiryDate).end_at!)}
+                      disabled={saving || !expiryDate || expiryDate === lastAccessDay(accessEndsAt)}
                       className="px-3 py-2 rounded-lg bg-gray-900 text-white text-xs font-medium hover:bg-gray-800 disabled:opacity-50 transition"
                     >
                       Set
                     </button>
                   </div>
                   <p className="text-[10px] text-app-text-muted mt-0.5">
-                    {expiryDate ? `Expires ${new Date(expiryDate + 'T00:00:00').toLocaleDateString()}` : 'No expiry set — permanent access'}
+                    {!accessEndsAt && 'No end day: they keep access until somebody changes it.'}
+                    {accessEndsAt && (
+                      <button onClick={() => saveAccessEnd(null)} disabled={saving} className="font-medium text-blue-600 hover:text-blue-700 disabled:opacity-50">
+                        Remove the end day
+                      </button>
+                    )}
                   </p>
                 </div>}
 
