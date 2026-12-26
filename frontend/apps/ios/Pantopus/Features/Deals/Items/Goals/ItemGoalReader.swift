@@ -31,6 +31,17 @@ final class ItemGoalReader<Terms: Codable & Sendable & Hashable> {
     var subject: Subject?
     /// What a request in words filled in, for the first reading.
     @ObservationIgnored var said: [String]?
+    /// "Our home's" or "Just mine", once it was tapped: the server reads it back like any other change.
+    var shareHome: Bool? {
+        didSet {
+            guard shareHome != oldValue else { return }
+            edited()
+            forget()
+        }
+    }
+
+    /// "Our home's" was chosen, and it couldn't be shared.
+    private(set) var staysMine = false
     /// What was read is about these terms.
     private var readTerms: Terms?
     @ObservationIgnored private let role: String
@@ -67,7 +78,8 @@ final class ItemGoalReader<Terms: Codable & Sendable & Hashable> {
             deviceTimeZone: TimeZone.current.identifier,
             ruleId: rule?.id,
             revision: rule?.revision,
-            said: said
+            said: said,
+            shareHome: shareHome
         ))
         let seen: Seen = try await api.request(endpoint)
         guard seen.needsAdultAnswer, try await GigAdultAsk.confirm(seen.problems?.first?.line, api: api) else { return seen }
@@ -108,6 +120,7 @@ final class ItemGoalReader<Terms: Codable & Sendable & Hashable> {
         defer { isSaving = false }
         do {
             let saved: DealRuleResponse = try await api.request(DealEndpoints.confirm(cardId: card))
+            staysMine = shareHome == true && saved.rule.homeShared == false
             return saved.rule.id
         } catch {
             refuse(error, reading: false)

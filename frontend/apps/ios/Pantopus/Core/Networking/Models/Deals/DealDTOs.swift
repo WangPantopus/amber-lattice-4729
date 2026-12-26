@@ -104,9 +104,12 @@ public struct DealPreviewBody<Terms: Encodable & Sendable>: Encodable, Sendable 
     public let revision: Int?
     /// The names of the terms that a request in words filled in. Never the words.
     public var said: [String]?
+    /// "Our home's" or "Just mine", once it was tapped. Left out it stays as it is.
+    public var shareHome: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case role, subject, terms, revision, said
+        case shareHome = "share_home"
         case deviceTimeZone = "device_time_zone"
         case ruleId = "rule_id"
     }
@@ -189,9 +192,11 @@ public struct DealPreviewResponse<Terms: Decodable & Sendable & Hashable>: Decod
     public let linkedLine: String?
     /// By the term's name; nil for one the sheet has to ask.
     public let suggested: [String: DealSuggestion?]?
+    /// Whose search it is. Without it, nothing is said about the home.
+    public let household: DealHousehold?
 
     private enum CodingKeys: String, CodingKey {
-        case revision, title, terms, summary, allowed, never, problems, levels, typical, strategies, automatic, get, suggested
+        case revision, title, terms, summary, allowed, never, problems, levels, typical, strategies, automatic, get, suggested, household
         case adjustLine = "adjust_line"
         case privateLine = "private_line"
         case linkedLine = "linked_line"
@@ -219,6 +224,13 @@ public struct DealRuleResponse: Decodable, Sendable, Hashable {
         public let revision: Int?
         public let enabled: Bool?
         public let state: String?
+        /// How it stands after "Our home's": false when it couldn't be shared.
+        public let homeShared: Bool?
+
+        private enum CodingKeys: String, CodingKey {
+            case id, revision, enabled, state
+            case homeShared = "home_shared"
+        }
     }
 
     public let rule: Rule
@@ -332,6 +344,8 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
     public let item: ItemGoalPage?
     /// What it did so far, from what is on record.
     public let progress: DealProgress?
+    /// Whose search it is, for its owner.
+    public let household: DealHousehold?
 
     public var isHelpers: Bool {
         role == "helper"
@@ -372,7 +386,7 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case id, role, state, revision, title, sentence, line, rows, summary, promise, matches, none, terms, controls, history, link, talks
-        case progress
+        case progress, household
         case wouldOffer = "would_offer"
         case statusLine = "status_line"
         case matchesLine = "matches_line"
@@ -411,6 +425,7 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
         talks = isWork ? try container.decodeIfPresent([GigTalkItem].self, forKey: .talks) ?? [] : []
         wouldOffer = isWork ? try container.decodeIfPresent([WouldOffer].self, forKey: .wouldOffer) ?? [] : []
         progress = try container.decodeIfPresent(DealProgress.self, forKey: .progress)
+        household = try container.decodeIfPresent(DealHousehold.self, forKey: .household)
         gigId = try? container.nestedContainer(keyedBy: TermsKeys.self, forKey: .terms).decodeIfPresent(String.self, forKey: .gigId)
         terms = switch role {
         case "helper": try container.decodeIfPresent(HelperTerms.self, forKey: .terms).map(Terms.helper)

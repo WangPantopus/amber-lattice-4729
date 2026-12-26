@@ -590,6 +590,7 @@ public enum HubRoute: Hashable {
     case compareBids(gigId: String, bidId: String?)
     case gigTalk(gigId: String, talkId: String)
     case deal(id: String)
+    case homeSearch(id: String)
     case findWork
     /// "Find it for me", and a part of an item's page (`pantopus://listings/:id/offers`).
     case findItem(FindItemStart)
@@ -1514,7 +1515,7 @@ public struct HubTabRoot: View {
              .walletActivityList, .stamps, .mailTask, .mailTaskList, .mailTranslation,
              .packageGig, .earn, .businessOwner, .businessOwnerAt, .businessCatalog, .businessInbox, .businessMailOffers, .viewAs,
              .businessOrders, .order, .businessPunchCard, .dispatchDetail, .table, .businessTables,
-             .compareBids, .gigTalk, .deal, .findWork, .findItem, .listingPart,
+             .compareBids, .gigTalk, .deal, .homeSearch, .findWork, .findItem, .listingPart,
              .cancelClaim, .propertyCorrection,
              .quickPostGig, .editGig, .transferOwnership, .mailRoutingQueue, .mailDay,
              .homeClaimReview, .christmasCards, .cardSheet, .cardPage, .mailSentCard, .businessMap, .businessMapAt:
@@ -2308,6 +2309,9 @@ public struct HubTabRoot: View {
             _ = router.consume()
         case let .gigTalk(gigId, talkId):
             path.append(.gigTalk(gigId: gigId, talkId: talkId))
+            _ = router.consume()
+        case let .homeSearch(id):
+            path.append(.homeSearch(id: id))
             _ = router.consume()
         case let .deal(id):
             path.append(.deal(id: id))
@@ -4884,6 +4888,8 @@ public struct HubTabRoot: View {
                 .pushedPage(talkId)
         case let .deal(id):
             DealPageView(id: id) { pop() }.id(id).pushedPage(id)
+        case let .homeSearch(id):
+            HomeSearchPage(id: id) { pop() }.id(id).pushedPage(id)
         case .findWork:
             FindWorkScreen { pop() }.pushedPage("work")
         case let .findItem(start):
@@ -5461,7 +5467,8 @@ extension HubRoute {
         case .professionalProfile:
             LaunchFeatures.personas && LaunchFeatures.openGigs
         // Launch cut #3 (Marketplace).
-        case .myListings, .selling, .marketplace, .listingDetail, .composeListing, .editListing, .listingOffers, .findItem, .listingPart:
+        case .myListings, .selling, .marketplace, .listingDetail, .composeListing, .editListing, .listingOffers, .findItem, .listingPart,
+             .homeSearch:
             LaunchFeatures.marketplace
         case .deal:
             LaunchFeatures.openGigs || LaunchFeatures.marketplace

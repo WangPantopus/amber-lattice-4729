@@ -113,6 +113,9 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
             case dealEnd = "deal_end"
             /// "See the settled terms": opens the discussion, or the list of them.
             case dealTalk = "deal_talk"
+            /// A search of the home this person joined (`docs/product/deal-agent/11-household-search-contract.md`): `targetId` is it.
+            case homeOpen = "home_open"
+            case homeLeave = "home_leave"
         }
 
         public let kind: String
@@ -136,7 +139,7 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
         /// Nil for one this app doesn't know, or that lacks what it is sent with.
         public var known: Kind? {
             guard let kind = Kind(rawValue: kind) else { return nil }
-            return ([.open, .dealOpen, .dealTalk].contains(kind) ? link : targetId) == nil ? nil : kind
+            return ([.open, .dealOpen, .dealTalk, .homeOpen].contains(kind) ? link : targetId) == nil ? nil : kind
         }
 
         private enum CodingKeys: String, CodingKey {
@@ -149,7 +152,7 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
 
     public let id: String
     /// `weekly_plan`, `pickup_reminder`, `repeating_plan`, `check_back`, `plan_alert`, `home_ask`, `refund_ask`,
-    /// `plan_weather`, `table`, `deal_work`, `deal_bids`, `deal_buy` or `deal_sell`.
+    /// `plan_weather`, `table`, `deal_work`, `deal_bids`, `deal_buy`, `deal_sell` or `deal_home`.
     public let kind: String
     public let title: String
     /// What happens next, or why it is off.
@@ -168,9 +171,12 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
     public let weather: String?
     /// What a deal did so far, from what is on record.
     public let progress: DealProgress?
+    /// "Shared with your home", on its owner's own row.
+    public let homeLine: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, kind, title, line, state, detail, lately, controls, weather, revision, progress
+        case homeLine = "home_line"
         case dealId = "deal_id"
     }
 
@@ -180,6 +186,12 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
         let link = controls?.first { $0.known == .open }?.link.flatMap(URL.init(string:))?.lastPathComponent
         let target = controls?.first { $0.known == .tableWithdraw || $0.known == .tableLetGo }?.targetId
         return [link, target].compactMap { $0.flatMap(UUID.init(uuidString:))?.uuidString.lowercased() }.first
+    }
+
+    /// A search of the home that this person joined has a page of its own too.
+    public var homeSearchId: String? {
+        guard kind == "deal_home" else { return nil }
+        return controls?.first { $0.known == .homeOpen || $0.known == .homeLeave }?.targetId
     }
 
     /// The buttons this app has, in the server's order.

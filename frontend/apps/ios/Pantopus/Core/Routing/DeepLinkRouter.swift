@@ -273,6 +273,8 @@ final class DeepLinkRouter {
         case gigTalk(gigId: String, talkId: String)
         /// `/deals/:id` (`pantopus://deals/:id`): what Pantopus does for the person about one task or search.
         case deal(id: String)
+        /// A search of the home that this person joined.
+        case homeSearch(id: String)
         /// `pantopus://deals/new?role=helper` (web `/app/deals/find-work`): "Find work for me".
         case findWork
         /// `pantopus://deals/new?role=buyer` (web `/app/deals/find-item`): "Find it for me".
@@ -869,6 +871,9 @@ final class DeepLinkRouter {
             }
             guard UUID(uuidString: segments[1]) != nil else { return .unknown(url) }
             return .deal(id: segments[1].lowercased())
+        case "home-searches":
+            guard segments.count == 2, UUID(uuidString: segments[1]) != nil else { return .unknown(url) }
+            return .homeSearch(id: segments[1].lowercased())
         case "tables":
             guard segments.count == 2, UUID(uuidString: segments[1]) != nil else { return .unknown(url) }
             return .table(id: segments[1].lowercased())
@@ -1496,7 +1501,7 @@ extension DeepLinkRouter.Destination {
         case .viewAs:
             LaunchFeatures.personas
         // Launch cut #3 (Marketplace).
-        case .listing, .listingPart, .findItem:
+        case .listing, .listingPart, .findItem, .homeSearch:
             LaunchFeatures.marketplace
         // Launch cut #4 (Open gigs): `/gigs/new` is the public composer. A
         // task's own detail stays (the lifecycle of a task you are part of).

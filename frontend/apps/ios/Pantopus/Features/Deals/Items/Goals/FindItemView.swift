@@ -14,12 +14,24 @@ struct FindItemScreen: View {
     let start: FindItemStart
     let onBack: @MainActor () -> Void
     @State private var found: String?
+    /// Said over the search it started.
+    @State private var says: String?
+    /// The home's own search, joined in its place.
+    @State private var joined: String?
 
     var body: some View {
         if let found {
-            DealPageView(id: found, onBack: onBack)
+            DealPageView(id: found, says: says, onBack: onBack)
+        } else if let joined {
+            HomeSearchPage(id: joined, onBack: onBack)
         } else {
-            FindItemView(model: FindItemModel(start: start), onBack: onBack) { found = $0 }
+            FindItemView(
+                model: FindItemModel(start: start),
+                onBack: onBack,
+                onJoined: { joined = $0 },
+                onSays: { says = $0 },
+                onFound: { found = $0 }
+            )
         }
     }
 }
@@ -28,22 +40,31 @@ struct FindItemView: View {
     @State private var model: FindItemModel
     private let isSheet: Bool
     private let onBack: @MainActor () -> Void
+    /// The home's own is followed in its place; without a place for it, its page opens by its link.
+    private let onJoined: ((String) -> Void)?
+    /// What to say about it once it is on.
+    private let onSays: (String) -> Void
     /// The search is on, with its id.
     private let onFound: (String) -> Void
     @State private var seesRunning = false
     /// It stays an alert: said in place of the buttons.
     @State private var savedOnly: String?
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
+    @Environment(\.appSceneID) private var scene
 
     init(
         model: FindItemModel,
         isSheet: Bool = false,
         onBack: @escaping @MainActor () -> Void,
+        onJoined: ((String) -> Void)? = nil,
+        onSays: @escaping (String) -> Void = { _ in },
         onFound: @escaping (String) -> Void
     ) {
         _model = State(initialValue: model)
         self.isSheet = isSheet
         self.onBack = onBack
+        self.onJoined = onJoined
+        self.onSays = onSays
         self.onFound = onFound
     }
 
@@ -60,7 +81,7 @@ struct FindItemView: View {
                     case .reading, .exists: DealSkeleton(rows: 6)
                     case let .unread(words): DealUnread(words: words) { await model.read() }.padding(.top, Spacing.s10)
                     case let .full(words): DealUnread(words: words, isFull: true) { await model.read() }.padding(.top, Spacing.s10)
-                    case .ready: form
+                    case .ready: if let asking = model.asking { alreadyLooking(asking) } else { form }
                     }
                 }
                 .wideColumnsMargins()
@@ -76,9 +97,11 @@ struct FindItemView: View {
         .wideColumnsScreen()
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await model.read() }
-        .task(id: model.stage == .ready ? model.terms : nil) {
+        .task(id: model.asked) {
             if model.stage == .ready { await model.reader.readBack(model.terms) }
         }
+        .onChange(of: model.existingAtHome?.id) { if !TextEditingState.shared.isEditing(in: scene) { model.askAboutHome() } }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in model.askAboutHome() }
         .task(id: model.neededList) { await model.readList() }
         .onChange(of: model.suggestedTarget) { model.fillSuggested() }
         .onChange(of: model.stage) { _, stage in if case let .exists(id) = stage { onFound(id) } }
@@ -93,6 +116,11 @@ struct FindItemView: View {
                     DealCard(title: changed, tone: .warning, identifier: "findItem.changed").id(DealProblemPlace.changedElsewhere)
                 }
                 if model.needsHome { noHome }
+                if let joined = model.joinedAtHome {
+                    DealCard(title: joined.title, line: joined.line, tone: .info, opens: true, identifier: "findItem.joinedAtHome") {
+                        open(joined.id)
+                    }
+                }
                 DealGoal(
                     title: heading,
                     line: model.isGoalOpen ? nil : model.goalLine,
@@ -146,10 +174,29 @@ struct FindItemView: View {
         .id("findItem.at.radius_miles")
     }
 
+    private func alreadyLooking(_ found: DealHousehold.Existing) -> some View {
+        AlreadyLooking(found: found, onJoined: open, onSeparate: { model.separate() }, onClose: { onBack() })
+    }
+
+    private func open(_ homeSearch: String) {
+        if let onJoined {
+            onJoined(homeSearch)
+        } else {
+            onBack()
+            DeepLinkRouter.shared.handle(path: "/home-searches/\(homeSearch)")
+        }
+    }
+
     // MARK: What Pantopus may do
 
     private var permission: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
+            if let household = model.reader.seen?.household {
+                WhoseSearch(options: household.options, chosen: model.whose) { choice in
+                    Keyboard.close()
+                    model.reader.shareHome = choice == "home"
+                }
+            }
             if let seen = model.reader.seen {
                 DealAllows(words: DealPermission(seen), isFresh: model.reader.isRead(model.terms), identifier: "findItem")
                 if DealPrivateFlags.shared.isOn {
@@ -193,7 +240,14 @@ struct FindItemView: View {
                     identifier: "findItem.start"
                 ) {
                     Keyboard.close()
-                    Task { if let id = await model.save() { onFound(id) } }
+                    if model.existingAtHome != nil { return model.askAboutHome() }
+                    Task {
+                        guard let id = await model.save() else { return }
+                        if model.reader.staysMine {
+                            onSays("I\u{2019}m looking. This is just yours: nobody else lives at this home on Pantopus.")
+                        }
+                        onFound(id)
+                    }
                 },
                 quiet: model.isChange ? nil : DealAct(
                     title: model.start.watchId == nil ? "Save search only" : "Not now",

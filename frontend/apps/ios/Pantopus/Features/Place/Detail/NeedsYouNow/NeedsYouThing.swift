@@ -369,6 +369,7 @@ struct NeedsYouLook: Equatable {
         "deal_bids": sky(.copy),
         "deal_talk": sky(.messageSquare),
         "deal_buy": sky(.search),
+        "deal_home": sky(.home),
         "deal_items": sky(.search),
         "deal_sell": sky(.tag),
         "deal_offers": sky(.handCoins),

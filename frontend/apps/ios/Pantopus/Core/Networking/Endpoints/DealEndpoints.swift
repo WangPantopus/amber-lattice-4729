@@ -129,6 +129,27 @@ public enum DealEndpoints {
         Endpoint(method: .get, path: "/api/ai/deals/\(id)", query: withPrivate ? ["private": "1"] : [:])
     }
 
+    /// `PUT /api/ai/deals/:id/home` — a buyer's search shared with their home, or taken back, at once.
+    /// Route `backend/routes/ai.js`.
+    public static func shareAtHome(id: String, shared: Bool) -> Endpoint {
+        Endpoint(method: .put, path: "/api/ai/deals/\(id)/home", body: HomeShareBody(shared: shared))
+    }
+
+    /// `GET /api/ai/home-searches/:id` — a search of the home, for somebody who joined it. Route `backend/routes/ai.js`.
+    public static func homeSearch(id: String) -> Endpoint {
+        Endpoint(method: .get, path: "/api/ai/home-searches/\(id)")
+    }
+
+    /// `POST /api/ai/home-searches/:id/join` — answers its page. Its owner sees who joined. Route `backend/routes/ai.js`.
+    public static func joinHomeSearch(id: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/ai/home-searches/\(id)/join")
+    }
+
+    /// `DELETE /api/ai/home-searches/:id` — it isn't followed any more. Route `backend/routes/ai.js`.
+    public static func leaveHomeSearch(id: String) -> Endpoint {
+        Endpoint(method: .delete, path: "/api/ai/home-searches/\(id)")
+    }
+
     /// `POST /api/ai/deals/:id/end` — over for good; it stands in Off for a month. Route `backend/routes/ai.js:890`.
     public static func end(id: String) -> Endpoint {
         Endpoint(method: .post, path: "/api/ai/deals/\(id)/end")

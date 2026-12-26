@@ -31,6 +31,8 @@ struct TakenCareOfView: View {
         case thing(String)
         /// A table's own page, by its request.
         case table(String)
+        /// A search of the home they joined, by its id.
+        case homeSearch(String)
         case earlier
     }
 
@@ -143,7 +145,7 @@ struct TakenCareOfView: View {
     }
 
     private func page(of row: AITakenCareRowDTO) -> Page {
-        row.tableId.map(Page.table) ?? .thing(row.id)
+        row.tableId.map(Page.table) ?? row.homeSearchId.map(Page.homeSearch) ?? .thing(row.id)
     }
 
     private func open(_ page: Page?) {
@@ -168,6 +170,7 @@ struct TakenCareOfView: View {
                 TakenCareThingView(viewModel: viewModel, id: id, onBack: onBack)
             }
         case let .table(id): TablePage(id: id, onBack: onBack).id(id)
+        case let .homeSearch(id): HomeSearchPage(id: id, onBack: onBack) { Task { await viewModel.load() } }.id(id)
         case .earlier: TakenCareEarlierView(viewModel: viewModel, onBack: onBack)
         }
     }
@@ -306,7 +309,8 @@ struct TakenCareOfView: View {
                     look: isOff ? (isOver(row) ? .over : .off) : .of(row),
                     // What it really did, as the server says it; without that, what happens next.
                     title: row.progress?.headline ?? row.title,
-                    line: row.progress.map { $0.facts.isEmpty ? row.line : $0.line.dotsStay } ?? row.line,
+                    line: [row.progress.map { $0.facts.isEmpty ? row.line : $0.line } ?? row.line, row.homeLine]
+                        .compactMap(\.self).joined(separator: " \u{00B7} ").dotsStay,
                     isOpen: isBeside && openPage == page(of: row),
                     button: onRow.map { control in
                         TakenCareRow.RowButton(

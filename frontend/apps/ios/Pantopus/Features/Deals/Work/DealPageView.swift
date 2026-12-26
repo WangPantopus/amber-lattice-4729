@@ -41,8 +41,17 @@ struct DealPageView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
 
-    init(id: String, known: String = "", onBack: @escaping @MainActor () -> Void, onChanged: @escaping @MainActor () -> Void = {}) {
-        _model = State(initialValue: DealPageModel(id: id))
+    /// `says`: what to say over it as it opens.
+    init(
+        id: String,
+        known: String = "",
+        says: String? = nil,
+        onBack: @escaping @MainActor () -> Void,
+        onChanged: @escaping @MainActor () -> Void = {}
+    ) {
+        let model = DealPageModel(id: id)
+        model.toast = says.map { ToastMessage(text: $0, kind: .neutral) }
+        _model = State(initialValue: model)
         self.known = known
         self.onBack = onBack
         self.onChanged = onChanged
@@ -354,6 +363,13 @@ private extension DealPageView {
             DealOverline(text: overline(page))
             DealRowGroup(rows: rows(page), identifier: "deal.terms")
             if let words = clock(page) { DealNote(text: words).accessibilityIdentifier("deal.clock") }
+            if page.isBuyers, page.state != "over", let household = page.household {
+                HomeShare(dealId: page.id, household: household) { words in
+                    if let words { model.toast = ToastMessage(text: words, kind: .success) }
+                    onChanged()
+                    Task { await model.read() }
+                }
+            }
             if page.isHelpers, page.state == "on", page.level == .assist {
                 DealNote(text: "I never widen the distance or lower your minimum by myself.")
             }

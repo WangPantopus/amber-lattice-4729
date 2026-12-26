@@ -88,6 +88,9 @@ final class FindItemModel: Identifiable {
         didSet { if worthToday != oldValue { terms.worthTodayCents = DealMoney.cents(typed: worthToday) } }
     }
 
+    /// Somebody at home looks for the same thing: the step that asks about it, and that it was answered.
+    var asking: DealHousehold.Existing?
+    var keepsSeparate = false
     var open: Row?
     /// What it is, by when and how far, under the goal's own line.
     var isGoalOpen: Bool
@@ -421,6 +424,44 @@ final class FindItemModel: Identifiable {
             return nil
         }
         return "Search saved. We\u{2019}ll tell you when a match is posted."
+    }
+}
+
+/// A search of the whole home (`docs/product/deal-agent/11-household-search-contract.md`, section 3).
+extension FindItemModel {
+    /// What has to be read back before it can start: the terms, and whose search it is.
+    struct Asked: Equatable {
+        let terms: BuyerTerms
+        let shareHome: Bool?
+    }
+
+    var asked: Asked? {
+        stage == .ready ? Asked(terms: terms, shareHome: reader.shareHome) : nil
+    }
+
+    var whose: String {
+        reader.shareHome.map { $0 ? "home" : "me" } ?? reader.seen?.household?.choice ?? "me"
+    }
+
+    /// Somebody at home shared one like it: asked once, before anything starts.
+    var existingAtHome: DealHousehold.Existing? {
+        guard !isChange, !keepsSeparate, let one = reader.seen?.household?.existing, !one.joined, !one.options.isEmpty else { return nil }
+        return one
+    }
+
+    /// They follow it already.
+    var joinedAtHome: DealHousehold.Existing? {
+        reader.seen?.household?.existing.flatMap { !isChange && $0.joined ? $0 : nil }
+    }
+
+    func separate() {
+        keepsSeparate = true
+        asking = nil
+    }
+
+    /// Not while somebody types: the step takes the place of the terms.
+    func askAboutHome() {
+        if reader.isRead(terms) { asking = existingAtHome }
     }
 }
 
