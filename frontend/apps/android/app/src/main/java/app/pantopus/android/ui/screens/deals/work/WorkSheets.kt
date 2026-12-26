@@ -241,7 +241,7 @@ private val LAST_HOUR: LocalTime = LocalTime.of(21, 0)
 private val CLOCK = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 
 @Composable
-private fun WindowEditor(
+internal fun WindowEditor(
     index: Int,
     window: DealWindowDto,
     canRemove: Boolean,
