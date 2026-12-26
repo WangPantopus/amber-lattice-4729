@@ -31,8 +31,16 @@ struct GigIncludesPicker: View {
             }
         }
         .sheet(item: $looking) { one in
-            PreferenceSheet(memoryId: one.id, onChanged: { Task { await list.readAgain() } }) { looking = nil }
+            PreferenceSheet(memoryId: one.id, onChanged: { Task { await memoryChanged() } }) { looking = nil }
         }
+    }
+
+    /// What was ticked only because it was remembered comes off once that is forgotten.
+    private func memoryChanged() async {
+        let ticked = Set(list.items.filter { $0.fromMemory != nil }.map(\.key))
+        await list.readAgain()
+        let still = Set(list.picked.map(\.key))
+        chosen.removeAll { ticked.contains($0.key) && !still.contains($0.key) }
     }
 
     private var rows: some View {
