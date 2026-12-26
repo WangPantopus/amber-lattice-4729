@@ -123,6 +123,25 @@ function similarTo(own, basis, query) {
 /** A home's parcel number as the PDF lists it, or null. */
 const parcelOf = (facts) => (typeof facts.parcel_number === 'string' && facts.parcel_number.trim() ? facts.parcel_number.trim() : null);
 
+/** The county's value of this home by itself, with nothing beside it: its own numbers only. */
+const ownFigures = (own, basis, state) => ({
+  state,
+  basis: basis.value,
+  value_year: own.facts.value_year || null,
+  yours_per_sqft: Math.round(own.facts[basis.value] / own.facts[basis.size]),
+  lots: Boolean(positive(own.facts.lot_sqft)),
+  yours: Math.round(own.facts[basis.value]),
+});
+
+/**
+ * The same with no street to set it beside, for what houses like it sold for: a board that goes by sales doesn't ask how many
+ * neighbors a home has. `homes: 0` and no `stance`, so nothing is said about its street.
+ */
+function withoutStreet(own, state) {
+  const basis = own.kind === 'property' && own.facts ? basisOf(own.facts, state) : null;
+  return basis ? { ...ownFigures(own, basis, state), homes: 0, pct: null, stance: null } : null;
+}
+
 /**
  * @param {object} own      This home's record in the release
  * @param {object[]} street The release's records on its street
@@ -151,19 +170,14 @@ function compare(own, street, query, state, { list = false } = {}) {
   if (pct > NEAR_PCT) stance = 'above';
   else if (pct < -NEAR_PCT) stance = 'below';
   return {
-    state,
-    basis: basis.value,
-    value_year: own.facts.value_year || null,
+    ...ownFigures(own, basis, state),
     homes: homes.length,
-    yours_per_sqft: Math.round(yours),
     typical_per_sqft: Math.round(typical),
-    lots: Boolean(positive(own.facts.lot_sqft)),
     low_per_sqft: Math.round(perSqft[0]),
     high_per_sqft: Math.round(perSqft[perSqft.length - 1]),
     pct,
     stance,
-    // The county's value of this home, and what the typical figure comes to for a home its size: this home's own numbers, no neighbor's.
-    yours: Math.round(own.facts[basis.value]),
+    // What the typical figure comes to for a home its size: a number about this home, no neighbor's.
     at_typical: Math.round(typical * own.facts[basis.size]),
     ...(list ? {
       list: homes.map(({ facts }) => ({
@@ -362,7 +376,7 @@ async function read(home, copy, options) {
     .map((record) => (withheld && record.facts ? { ...record, facts: Object.fromEntries(Object.entries(record.facts).filter(([name]) => !withheld.has(name))) } : record));
   const shown = showable(street);
   const mine = shown.find((record) => record.id === own.id);
-  const found = mine ? compare(mine, shown, query, state, options) : null;
+  const found = mine ? compare(mine, shown, query, state, options) || (options?.sales ? withoutStreet(mine, state) : null) : null;
   if (!found) return null;
   // The day the county's value is for, which says when it could be questioned (data/appealPrograms.js filingDate).
   const valueDate = found.value_year ? valueDateOf(mine.facts, fips, county.as_of) : null;
@@ -381,7 +395,8 @@ async function read(home, copy, options) {
  * @param {object} home  The Home's row: address, address2, city, state, zipcode
  * @param {object|null} copy  Its served copy
  * @param {object} [options]  For the appeal packet only (see the note at the top)
- * @param {boolean} [options.sales]   also `sales`, what houses like it sold for; null where none did
+ * @param {boolean} [options.sales]   also `sales`, what houses like it sold for; null where none did. Then a home with too few like it
+ *                                    on its street has an answer too, with `homes: 0` and no `stance`
  * @param {boolean} [options.list]    also the houses and the sales themselves, for its PDF
  * @param {number} [options.waitMs]   how long its own page and PDF wait
  * @returns {Promise<object|null>}

@@ -122,10 +122,7 @@ const saleCloseness = (found) => (found.sales.close
   ? `close to yours in living area (within 15%)${found.lots ? ', lot size (within 50%)' : ''}, age (within 10 years) and quality, in the same condition and with as many stories`
   : closeness(found));
 // Why a home whose county value is above what similar homes sold for gets no packet: what is missing, never that they have no case.
-const NO_PACKET = {
-  sales_not_lower: 'The three sales most like your home aren\'t strong enough evidence by themselves, so we don\'t sell a packet for this home. The steps below are free.',
-  not_above: 'We don\'t sell a packet for this home. The steps below are free.',
-};
+const NOT_ENOUGH = 'The three sales most like your home aren\'t strong enough evidence by themselves, so we don\'t sell a packet for this home. The steps below are free.';
 
 /** Beside the county's own values of similar homes on the street: what counts in Texas, and background elsewhere. */
 function streetCard({ found, copy, packet, counts }) {
@@ -151,7 +148,7 @@ function streetCard({ found, copy, packet, counts }) {
 function salesCard({ found, copy, packet, stateName }) {
   const { sales } = found;
   const near = longDay(sales?.value_date || found.value_date);
-  const street = `Beside ${found.homes} similar homes on your street, the county's value is ${howFar(found.pct)} their typical value. ${stateName}'s boards don't count that.`;
+  const street = found.homes ? `Beside ${found.homes} similar homes on your street, the county's value is ${howFar(found.pct)} their typical value. ${stateName}'s boards don't count that.` : null;
   const base = { id: 'comparison', source: homeRecords.provenanceOf(copy).label };
   if (!sales?.enough) {
     const how = sales ? `only ${sales.homes === 1 ? 'one' : sales.homes}` : 'none';
@@ -185,7 +182,7 @@ function salesCard({ found, copy, packet, stateName }) {
   return card({
     ...base, title: 'The county\'s value is above what similar homes sold for', chip: { tone: 'warning', text: `${sales.pct}% above recent sales` },
     lead: `Per square foot, the county's ${found.value_year} value for your home is ${sales.pct}% above the typical price of ${sales.homes} similar homes nearby that sold within a year of ${near}. ${stateName}'s boards go by sales like these.${whatNow(packet.filing)}`,
-    rows, notes: [picked, street, NO_PACKET[packet.reason] || null],
+    rows, notes: [picked, street, packet.reason === 'sales_not_lower' ? NOT_ENOUGH : null],
   });
 }
 

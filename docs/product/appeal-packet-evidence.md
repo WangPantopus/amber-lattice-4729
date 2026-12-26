@@ -20,8 +20,9 @@ The packet is offered only when all of these are true:
 4. At least two of the three are of the home's grade or better. A plainer house selling for less proves nothing.
 5. All the close sales together (up to ten) put the county's value more than 5% too high.
 6. The home's own sale near that day, if there was one, wasn't at the county's value or more.
-7. The county values it above similar homes on its street. Boards in Washington don't count this. It was in the rule before, and whether to
-   keep it is the founder's to decide.
+
+What the county says about the street has no part in it. Until December 26, 2026 a home also had to be valued above similar homes on its
+street, but Washington's boards don't count that, and the founder dropped it that day.
 
 ## What it was measured on
 
@@ -32,8 +33,8 @@ house really sold for.
 | Houses that sold | How many | Sold for less than the county's value | 5% less or more |
 |---|---|---|---|
 | All of them | 15,994 | 19% | 8% |
-| Offered by the rule until December 26 (typical price of ten sales, 5%), without the street | 1,791 | 30% | 13% |
-| Offered by the rule above, without the street | 43 | 63% | 49% |
+| Offered by the sales check in force before (typical price of ten sales, 5%) | 1,791 | 30% | 13% |
+| Offered by the rule above | 43 | 63% | 49% |
 
 So the old rule was only a little better than chance. The new one is right far more often, but not always, and 43 houses is a small number:
 the 63% could be anything from about half to three quarters. A higher bar than 5% didn't do better. The words must never say that an owner
@@ -46,8 +47,7 @@ Of 156,113 houses, with the county's 2026 values:
 | | With sales until June 20 | With the whole year's sales |
 |---|---|---|
 | Have three close sales | 67,075 | 74,114 |
-| The sales are strong evidence (1 to 6) | 366 | 545 |
-| Also above their street (7): offered today | 83 | 127 |
+| Offered the packet | 366 | 545 |
 
 ## Do it again
 

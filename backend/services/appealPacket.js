@@ -21,10 +21,10 @@
  *     from their typical price;
  *   - the owner's own home is named in full (address, parcel number): it is their document about their home.
  *
- * Who gets it: the Home's confirmed owner, in a county on the switch file's `appeal_packet` list (router.js), for a
- * home the county values above similar homes, in a state whose own pages say what its boards go by. Where they go by sales,
- * only a home whose sales are evidence enough (similarHomes.js `strongEvidence`): the rest would be paying for too little, or for
- * evidence against themselves. Off everywhere until the founder switches a county on. Every word a person reads is in this file, Tax appeal's
+ * Who gets it: the Home's confirmed owner, in a county on the switch file's `appeal_packet` list (router.js), in a state whose own
+ * pages say what its boards go by. Where they go by the county's values, a home the county values above similar homes. Where they go by
+ * sales, a home whose sales are evidence enough (similarHomes.js `strongEvidence`), whatever its street says, since those boards don't
+ * count that (the founder's decision of December 26, 2026). The rest would be paying for too little, or for evidence against themselves. Off everywhere until the founder switches a county on. Every word a person reads is in this file, Tax appeal's
  * (services/taxAppeal.js) and the appeal table, for one read by a lawyer.
  *
  * When: only while its value can still be questioned. Once the state's printed date for that value has passed, it is sold only
@@ -134,7 +134,7 @@ async function facts(home, { list = false, waitMs, copy: read, noticeDate } = {}
   if (restsOnSales(packet) && !packet.found.sales) return { ...packet, ok: false, reason: 'no_sales' };
   // No worksheet to follow, or an older release whose sales don't have its lines.
   if (restsOnSales(packet) && !(appeal.filing && packet.found.sales.close)) return { ...packet, ok: false, reason: 'no_worksheet' };
-  if (packet.found.stance !== 'above') return { ...packet, ok: false, reason: 'not_above' };
+  if (!restsOnSales(packet) && packet.found.stance !== 'above') return { ...packet, ok: false, reason: 'not_above' };
   if (restsOnSales(packet) && !packet.found.sales.points_lower) return { ...packet, ok: false, reason: 'sales_not_lower' };
   if (taxedLower(packet)) return { ...packet, ok: false, reason: 'taxed_lower' };
   return packet;
