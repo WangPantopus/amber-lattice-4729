@@ -102,11 +102,11 @@ function fromWeekly(windows) {
 
 /** The least they'd take as Dispatch keeps it: a price under which an offer is turned away. From what they want to be left with, by the real fee. */
 async function floorOf(user, { price_cents: price, floor_cents: floor = null, min_net_cents: least = null }) {
-  if (!price) return { floor: null, gross: null };
+  if (!price) return { floor: null, gross: null, sum: () => null };
   const rate = await stripeService.itemRate(user.id);
   const gross = least ? Math.max(offers.grossFor(least, rate), LIMITS.min_price_cents) : null;
   // Both said: the higher one is what they'd really take.
-  return { floor: gross && floor ? Math.max(gross, floor) : gross ?? floor, gross, rate };
+  return { floor: gross && floor ? Math.max(gross, floor) : gross ?? floor, gross, sum: (cents) => offers.sumFor(cents, rate) };
 }
 
 /**
@@ -128,11 +128,8 @@ async function preview(user, form, at = new Date()) {
   if (!photos.length) say('photo_file_ids', 'Add at least one photo.');
   let kept = null;
   try { kept = item ? facts.clean(item, { category }) : null; } catch (err) { if (!(err instanceof DealError)) throw err; say('item', err.message); }
-  const { floor, gross } = await floorOf(user, { ...form, price_cents: price });
-  // What is left of each amount, by the real fee for this seller: never worked out by an app.
-  const [atPrice, atFloor] = await Promise.all([price, floor].map((cents) => (cents ? goodsMoney.payeeGets('item_sale', cents, user.id) : null)));
-  const left = (one) => `You receive ${words.dollars(one.payee_gets_cents)} after the card fee`;
-  if (floor && floor > price) say(gross === floor ? 'min_net_cents' : 'floor_cents', gross === floor ? `At ${words.dollars(price)} you’d be left with less than that after fees.` : `That’s more than the ${words.dollars(price)} you ask.`);
+  const { floor, gross, sum } = await floorOf(user, { ...form, price_cents: price });
+  if (floor && floor > price) say(gross === floor ? 'min_net_cents' : 'floor_cents', gross === floor ? `You ask ${words.dollars(price)}. ${sum(price).line}. ${offers.leastLine(gross, form.min_net_cents)}` : `That’s more than the ${words.dollars(price)} you ask.`);
   else if (floor && floor < LIMITS.min_price_cents) say('floor_cents', `The lowest is ${words.dollars(LIMITS.min_price_cents)}.`);
   if (replaces && !(await audienceChangeOn(user))) throw OFF.audience();
   const leaving = replaces ? await reviewPublic(user, replaces.listing_id, at) : null;
@@ -147,11 +144,12 @@ async function preview(user, form, at = new Date()) {
     audience: 'private', audience_line: LABEL.private, title: title || 'Your item', problems,
     rows: [
       { label: 'Who can see it', value: LABEL.private }, { label: 'Asking price', value: free ? 'Free' : price ? words.dollars(price) : 'Not said' },
-      ...(atPrice ? [{ label: 'You receive', value: `${words.dollars(atPrice.payee_gets_cents)} after the card fee` }] : []),
+      ...(price ? [{ label: 'You receive', value: `${words.dollars(sum(price).you_receive_cents)} after the card fee` }] : []),
       ...(free ? [] : [{ label: 'Minimum after fees', value: form.min_net_cents ? words.dollars(form.min_net_cents) : 'None' }, { label: 'Turn away offers under', value: floor ? words.dollars(floor) : price ? `${words.dollars(price)}, what you ask` : 'What you ask' }]),
       { label: 'Pickup', value: cleanWindows(weekly) ? handoff.windowsText({ windows }) : 'Not said' }, { label: 'Who collects it', value: runner ? 'The buyer, or someone nearby they ask' : 'Only the buyer' }, { label: 'Up until', value: now.plus({ days: LIMITS.open_item_days }).toFormat('ccc, LLL d') },
     ],
-    sums: { price: atPrice ? `A buyer pays ${words.dollars(price)} → ${left(atPrice)}` : null, least: atFloor ? `A buyer offers ${words.dollars(floor)} → ${left(atFloor)}` : null },
+    // The same form as in a listing's own sheet (goals.forSeller). `floor`: the lowest offer that isn't turned away.
+    sums: { ask: sum(price), floor: sum(floor), least: gross ? { amount_cents: gross, line: offers.leastLine(gross, form.min_net_cents) } : null },
     facts: kept ? facts.rows({ item_facts: kept }).map(({ key, label, text }) => ({ key, label, text })) : [],
     others_see: `Verified neighbors it fits see it, its price${kept && Object.keys(kept.facts).length ? ', what you confirmed' : ''} and about how far it is. Nobody sees your name or address before a pickup is booked${free ? '' : ', or the least you’d take'}.`,
     runner_note: runner ? 'Someone nearby may collect it for the buyer as a favor, without pay. They read your address only while they’re on their way.' : null,
