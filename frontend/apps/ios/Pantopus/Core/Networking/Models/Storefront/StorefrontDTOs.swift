@@ -225,6 +225,10 @@ public struct CommerceSettingsDTO: Decodable, Sendable, Hashable {
     public let itemsToTurnOn: Int?
     /// Items whose sizes or colors have to be added first.
     public let itemsNeedingChoices: Int?
+    /// Customers don't see the street (a business that works from a home). Nil from an older server.
+    public let addressPrivate: Bool?
+    /// What somebody must have confirmed to pay at pickup: `home` or `phone_or_home`. Nil from an older server.
+    public let payAtPickupNeeds: String?
 
     private enum CodingKeys: String, CodingKey {
         case orderingEnabled = "ordering_enabled"
@@ -248,6 +252,8 @@ public struct CommerceSettingsDTO: Decodable, Sendable, Hashable {
         case orderableItems = "orderable_items"
         case itemsToTurnOn = "items_to_turn_on"
         case itemsNeedingChoices = "items_needing_choices"
+        case addressPrivate = "address_private"
+        case payAtPickupNeeds = "pay_at_pickup_needs"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -274,6 +280,8 @@ public struct CommerceSettingsDTO: Decodable, Sendable, Hashable {
         orderableItems = c.lenient(Int.self, forKey: .orderableItems)
         itemsToTurnOn = c.lenient(Int.self, forKey: .itemsToTurnOn)
         itemsNeedingChoices = c.lenient(Int.self, forKey: .itemsNeedingChoices)
+        addressPrivate = c.lenient(Bool.self, forKey: .addressPrivate)
+        payAtPickupNeeds = c.lenient(String.self, forKey: .payAtPickupNeeds)
     }
 
     /// Orders are paused right now: when they come back, or nil when they aren't paused.

@@ -136,39 +136,12 @@ struct AvailabilityScheduleListView: View {
                         menuDialog: actionsDialog(for: row.id)
                     )
                 }
-                if rows.count == 1 {
-                    scheduleNote(
-                        "With one schedule, this list is skipped — opening Availability drops you straight into the editor."
-                    )
-                }
             }
             .wideColumnsMargins(14)
             .padding(.top, Spacing.s1)
             .padding(.bottom, Spacing.s6)
         }
         .refreshable { await viewModel.refresh() }
-    }
-
-    /// Raised bordered card with a leading 14pt info icon (single-schedule note).
-    private func scheduleNote(_ text: String) -> some View {
-        HStack(alignment: .top, spacing: 7) {
-            Icon(.info, size: 14, strokeWidth: 2, color: Theme.Color.appTextMuted)
-                .padding(.top, 1)
-            Text(text)
-                .font(.system(size: 11))
-                .lineSpacing(2)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-        }
-        .padding(.horizontal, Spacing.s3)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.appSurfaceRaised)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
-        .accessibilityIdentifier("scheduling.availability.singleScheduleNote")
     }
 
     // MARK: Loading
