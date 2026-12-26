@@ -235,6 +235,14 @@ What it found is repaired:
 - A seller's list has one large offer with the button on it, and the others as rows. What they receive stands right under every price they read,
   with "after the card fee"; a sum for a price they asked for instead stands by that price.
 - A listing from the camera can go up without a description, when the photos gave none.
+- On the page of something that is kept for its buyer, "Pickup pending" stood beside the server's "Card held · $205". Only the server's badge stands
+  there now, for the seller and the buyer. A stranger, who has no badge, still reads "Pickup pending".
+
+**A task that couldn't be canceled from a phone any more** (live code, not the deal agent's). A request that never reached the server was kept, and
+once the task's terms changed there was no way on. Seen with an app from before put into that state and the new one installed over it: the request is
+forgotten, the new terms and the reasons are there, and nothing is sent before another tap. Also seen: terms that change between reading and
+confirming (the free hour ends, and $5 is due), a request that is retried after a restart, one whose answer got lost, and one the server knows, which
+stays with its state although a retry is refused.
 
 ## Where a listing changes hands
 
