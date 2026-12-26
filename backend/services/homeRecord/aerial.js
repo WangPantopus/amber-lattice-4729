@@ -157,7 +157,6 @@ async function planetarySurveys(cell) {
     }))
     // Newest first; in one year (a state line, where two states' surveys overlap), the sharper one.
     .sort((a, b) => b.year - a.year || (a.gsd || 9) - (b.gsd || 9) || b.date.localeCompare(a.date));
-  return found;
 }
 
 const monthYear = (date) => `${MONTHS[Number(date.slice(5, 7)) - 1]} ${date.slice(0, 4)}`;

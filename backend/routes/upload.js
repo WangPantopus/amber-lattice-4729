@@ -1276,7 +1276,7 @@ router.post('/comment-media/:commentId', uploadLimiter, verifyToken, authorizeCo
           attachments.push(committed);
           continue;
         }
-        logger.error('Comment media save error', { error: saveErr.message, commentId });
+        logger.error('Comment media save error', { error: saveErr.message, commentId: comment.id });
         return res.status(503).json({ error: 'Comment image could not be confirmed. Please retry.' });
       }
       attachments.push(saved);
