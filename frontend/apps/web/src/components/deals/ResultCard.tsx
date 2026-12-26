@@ -38,7 +38,8 @@ export default function ResultCard({ photo, name, href, title, badge, difference
   const [price, rest] = priceOf(title);
   return (
     <section aria-labelledby="deal-proposal" className="space-y-3 rounded-2xl border-2 border-primary-600 bg-app-surface p-4" data-testid="deal.proposal" data-kind={kind}>
-      <Link href={href} className={`block rounded-xl ${FOCUS}`}><Picture url={photo} large /><span className="sr-only">{name}</span></Link>
+      {/* Its name right under it is the link that is read out. */}
+      <Link href={href} tabIndex={-1} aria-hidden className="block rounded-xl"><Picture url={photo} large /></Link>
       <div>
         {label}
         <Link href={href} className={`break-words text-[16px] font-semibold leading-6 text-app-text hover:underline ${FOCUS}`}>{name}<span aria-hidden> ›</span></Link>
