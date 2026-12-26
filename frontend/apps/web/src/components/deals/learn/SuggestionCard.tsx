@@ -34,10 +34,12 @@ export default function SuggestionCard({ suggestion, onAnswered, onStale }: {
     try {
       await dealLearning.answerSuggestion({ id: suggestion.id, seen: suggestion.seen, answer: choice }).catch(async (error) => {
         if (isRefusal(error)) throw error;
-        // Only the answer may have got lost: what is remembered now says whether it went.
+        // Only the answer may have got lost: the lists say whether it went. What is suggested there can be about something else, so
+        // its absence says nothing; "Just this time" keeps nothing either way.
         const now = await dealLearning.getLearning().catch(() => null);
         if (!now) throw new Lost();
-        if (now.suggestion?.id === suggestion.id) throw error;
+        const went = choice === 'remember' ? now.preferences.some((one) => one.id === suggestion.id) : choice === 'no' ? now.declined.some((one) => one.id === suggestion.id) : now.suggestion?.id !== suggestion.id;
+        if (!went) throw error;
       });
       toast.success(choice === 'remember' ? REMEMBERED : choice === 'no' ? NOT_AGAIN : 'Just this time. Nothing was kept.');
       setGone(suggestion.seen);
