@@ -152,9 +152,9 @@ async function fastCheckedElsewhere(userId, homeId) {
 
 /**
  * How and when a proven occupancy was proven, for "by mail · {date}": a postcard code (when it was entered), a
- * landlord (the lease), or a document a person reviewed (when it was approved). The latest proof wins. Read for many
- * homes at once: Map homeId → { by, at }. A home with none of them (legacy proof) is left out; callers fall back to
- * 'mail' and the occupancy's verified_at.
+ * landlord (the lease), or a document a person reviewed, a renter's or an owner's (when it was approved). The latest
+ * proof wins. Read for many homes at once: Map homeId → { by, at }. A home with none of them (older proof) is left
+ * out: callers name no way then, only the occupancy's verified_at.
  */
 async function provenBy(userId, homeIds) {
   const ids = [...new Set((homeIds || []).filter((id) => UUID.test(id || '')))];
@@ -164,8 +164,8 @@ async function provenBy(userId, homeIds) {
     db.from('HomePostcardCode').select('home_id, verified_at, updated_at').eq('user_id', userId).eq('status', 'verified').in('home_id', ids),
     db.from('HomeLease').select('home_id, start_at, updated_at, created_at').eq('primary_resident_user_id', userId).eq('state', 'active').in('home_id', ids),
     // An owner whose ID matched the owner of record (VERIFY2) was proven by that; only home_verify_v2 ever writes 'confirmed'.
-    db.from('HomeOwnershipClaim').select('home_id, claim_type, state, claim_phase_v2, reviewed_at, updated_at').eq('claimant_user_id', userId)
-      .or('claim_type.eq.resident,owner_check_state.eq.confirmed').in('home_id', ids),
+    db.from('HomeOwnershipClaim').select('home_id, claim_type, method, state, claim_phase_v2, owner_check_state, reviewed_at, updated_at')
+      .eq('claimant_user_id', userId).in('home_id', ids),
   ]);
   const rows = (read) => (read && !read.error ? read.data || [] : []);
   const offer = (homeId, kind, at) => {
@@ -177,7 +177,9 @@ async function provenBy(userId, homeIds) {
   for (const row of rows(cards)) offer(row.home_id, 'mail', row.verified_at || row.updated_at);
   for (const row of rows(leases)) offer(row.home_id, 'landlord', row.start_at || row.updated_at || row.created_at);
   for (const row of rows(claims)) {
-    if (row.state === 'approved' || row.claim_phase_v2 === 'verified') offer(row.home_id, row.claim_type === 'owner' ? 'id' : 'document', row.reviewed_at || row.updated_at);
+    if (row.state !== 'approved' && row.claim_phase_v2 !== 'verified') continue;
+    const kind = row.owner_check_state === 'confirmed' ? 'id' : row.claim_type === 'resident' || row.method === 'doc_upload' ? 'document' : null;
+    if (kind) offer(row.home_id, kind, row.reviewed_at || row.updated_at);
   }
   return by;
 }
@@ -293,6 +295,9 @@ async function verifyOptions({ homeId, user, platform = null, withId = false }) 
   const limitReads = new Map(claimish ? kindsOffered.map((id) => [id, settle(overLimit(userId, id))]) : []);
   const ceilingRead = claimish && kindsOffered.includes('phone') ? settle(phoneDailyCeilingReached()) : null;
   const documentRead = !proven && !nonResident ? settle(documentInReview(homeId, userId)) : null;
+  // Pantopus AI reads the bill: closed for this person, the upload is the one a person reviews (fastCheck/billCheck.js).
+  // eslint-disable-next-line global-require
+  const aiRead = claimish && kindsOffered.includes('document') ? settle(require('./pulse/aiSetting').openToAi(userId)) : null;
   const landlordRead = !proven && !nonResident ? settle(landlordDoor(homeId, userId)) : null;
   const provenRead = proven ? settle(provenBy(userId, [homeId])) : null;
   // eslint-disable-next-line global-require
@@ -332,7 +337,7 @@ async function verifyOptions({ homeId, user, platform = null, withId = false }) 
       // Today's document upload stays a way to verify whatever the fast read says; `fast` says whether a photo is
       // read at once (FASTVERIFY) or goes to a person only. A document already in review closes the row only when
       // nothing is read at once (today's "Document under review"); with the fast read a person can take another photo.
-      const fast = reason === null;
+      const fast = reason === null && await used(aiRead);
       reason = proven || nonResident ? 'UNAVAILABLE' : !fast && await used(documentRead) ? 'IN_REVIEW' : null;
       options.push({ id, available: reason === null, reason, fast });
       continue;
@@ -350,7 +355,7 @@ async function verifyOptions({ homeId, user, platform = null, withId = false }) 
   let verifiedAt = null;
   if (proven) {
     const how = (await used(provenRead)).get(homeId);
-    verifiedBy = how ? how.by : 'mail';
+    verifiedBy = how ? how.by : null;
     verifiedAt = how ? how.at : occupancy?.verified_at || null;
   } else if (fast) {
     verifiedBy = FAST_BY[occupancy.fast_check_kind];

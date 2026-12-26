@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.data.ai.AiNotice
 import app.pantopus.android.data.api.models.hub.NotificationPreferences
 import app.pantopus.android.data.api.models.hub.NotificationPreferencesPatch
 import app.pantopus.android.data.api.models.hub.QuietHoursPatch
@@ -13,6 +14,7 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.hub.NotificationPreferencesRepository
 import app.pantopus.android.data.moments.MomentsFeature
+import app.pantopus.android.data.moments.fieldcard.MomentFieldCardRepository
 import app.pantopus.android.data.plans.PlansFeature
 import app.pantopus.android.data.plans.PlansRepository
 import app.pantopus.android.data.profile.ProfileRepository
@@ -73,6 +75,10 @@ class NotificationSettingsViewModel
         private val profile: ProfileRepository? = null,
         /** Moments' flag: "Moments from your connections" shows only while it is on (none in tests). */
         private val momentsFeature: MomentsFeature? = null,
+        /** Who runs Pantopus AI, told before Suggestions start (none in tests). */
+        private val aiNotice: AiNotice? = null,
+        /** The person's own Pantopus AI switch, where Suggestions wait for it (none in tests). */
+        private val fieldCards: MomentFieldCardRepository? = null,
     ) : ViewModel() {
         val title: String = "Notifications"
         private var canChooseTeams = false
@@ -110,6 +116,9 @@ class NotificationSettingsViewModel
          */
         private var accountPush: Boolean? = null
 
+        /** What Suggestions wait for while they are on: the person's OK, or their Pantopus AI switch. Null: nothing known. */
+        private var suggestionsStanding: AiNotice.Standing? = null
+
         /** What the server last confirmed: where a failed save goes back to. */
         private var confirmedAccountPush: Boolean? = null
 
@@ -141,6 +150,7 @@ class NotificationSettingsViewModel
                 }
                 fetch(force = false)
                 fetchAccountPush(force = asksServer)
+                readSuggestionsStanding()
             }
         }
 
@@ -152,6 +162,7 @@ class NotificationSettingsViewModel
                 try {
                     fetch(force = true)
                     fetchAccountPush(force = true)
+                    readSuggestionsStanding()
                 } finally {
                     _refreshing.value = false
                 }
@@ -224,17 +235,53 @@ class NotificationSettingsViewModel
                     )
                 RowId.QUIET_HOURS -> setQuietHours(current, isOn)
                 RowId.SUGGESTIONS ->
-                    applyLocally(
-                        current.copy(suggestionsEnabled = isOn),
-                        NotificationPreferencesPatch(suggestionsEnabled = isOn),
-                    )
+                    if (isOn && aiNotice != null) {
+                        viewModelScope.launch {
+                            if (!aiNotice.allows()) return@launch
+                            setSuggestions(true)
+                            readSuggestionsStanding()
+                        }
+                    } else {
+                        setSuggestions(isOn)
+                    }
                 else -> Unit
             }
+        }
+
+        /** Pantopus AI writes them: turning them on asks who runs it first, and "Not now" leaves them off. */
+        private fun setSuggestions(isOn: Boolean) {
+            val current = preferences ?: return
+            applyLocally(
+                current.copy(suggestionsEnabled = isOn),
+                NotificationPreferencesPatch(suggestionsEnabled = isOn),
+            )
+        }
+
+        private suspend fun readSuggestionsStanding() {
+            if (preferences?.suggestionsEnabled != true) return
+            suggestionsStanding = aiNotice?.standing() ?: return
+            preferences?.let(::publish)
+        }
+
+        /** The row under the switch while Suggestions wait: the notice, and Pantopus AI on again where it was off. */
+        private suspend fun letSuggestionsStart() {
+            if (aiNotice?.allows() != true) return
+            val turnedOn = suggestionsStanding != AiNotice.Standing.Off || fieldCards?.setPantopusAi(true) is NetworkResult.Success
+            if (!turnedOn) {
+                _toast.value = ToastMessage("Couldn’t turn on Pantopus AI. Try again.", ToastKind.Error)
+                return
+            }
+            suggestionsStanding = AiNotice.Standing.Ready
+            preferences?.let(::publish)
         }
 
         /** "Reset 'Fewer like this'": every muted kind of suggestion comes back. */
         fun onTapRow(rowId: String) {
             val current = preferences ?: return
+            if (rowId == RowId.SUGGESTIONS_WAIT) {
+                viewModelScope.launch { letSuggestionsStart() }
+                return
+            }
             if (rowId != RowId.SUGGESTIONS_RESET) return
             if (current.activeSuggestionMutes() == 0) {
                 _toast.value = ToastMessage("Nothing is muted", ToastKind.Neutral)
@@ -472,7 +519,7 @@ class NotificationSettingsViewModel
             listOfNotNull(
                 accountPush?.let(::pushGroup),
                 briefingsGroup(prefs),
-                suggestionsGroup(prefs),
+                suggestionsGroup(prefs, suggestionsStanding),
                 GroupedListGroup(
                     id = "plans",
                     overline = "Plans",
@@ -505,41 +552,6 @@ class NotificationSettingsViewModel
                         ),
                     ),
             )
-
-        /**
-         * Suggestions from Pantopus (AI assistant phase 2 contract §3.4), on a server that has them: the switch, and
-         * while it is on, "Reset 'Fewer like this'" with how many kinds are muted (mirrors iOS).
-         */
-        private fun suggestionsGroup(prefs: NotificationPreferences): GroupedListGroup? {
-            if (!prefs.supportsSuggestions) return null
-            val on = prefs.suggestionsEnabled == true
-            val muted = prefs.activeSuggestionMutes()
-            return GroupedListGroup(
-                id = GroupId.SUGGESTIONS,
-                overline = "Suggestions",
-                rows =
-                    listOfNotNull(
-                        GroupedListRow(
-                            id = RowId.SUGGESTIONS,
-                            label = SUGGESTIONS_TITLE,
-                            subtext = SUGGESTIONS_CAPTION,
-                            control = RowControl.Toggle(on),
-                        ),
-                        GroupedListRow(
-                            id = RowId.SUGGESTIONS_RESET,
-                            label = "Reset “Fewer like this”",
-                            subtext =
-                                if (muted == 0) "Nothing is muted right now" else "Bring back the suggestions you asked to see less of",
-                            control =
-                                RowControl.ChipStatus(
-                                    label = if (muted == 0) "None" else "$muted muted",
-                                    tone = if (muted == 0) RowControl.ChipTone.Neutral else RowControl.ChipTone.Info,
-                                    includesChevron = false,
-                                ),
-                        ).takeIf { on },
-                    ),
-            )
-        }
 
         private fun briefingsGroup(prefs: NotificationPreferences): GroupedListGroup =
             GroupedListGroup(
@@ -590,6 +602,7 @@ class NotificationSettingsViewModel
             GroupedListGroup(
                 id = GroupId.ALERTS,
                 overline = "Alert preferences",
+                helper = "A payment that fails or needs you, and decisions about your home, are never turned off here.",
                 rows =
                     listOfNotNull(
                         GroupedListRow(
@@ -619,7 +632,7 @@ class NotificationSettingsViewModel
                         GroupedListRow(
                             id = RowId.GIG_UPDATES,
                             label = "Gig Updates",
-                            subtext = "Active gig status changes",
+                            subtext = "Offers, questions, progress and payouts on your gigs",
                             control = RowControl.Toggle(prefs.gigUpdatesEnabled),
                         ),
                         // Reviews of a business (Wave C): only once the server has the switch.
@@ -747,6 +760,7 @@ class NotificationSettingsViewModel
             const val PUSH_NOTIFICATIONS = "push.enabled"
             const val SUGGESTIONS = "suggestions.enabled"
             const val SUGGESTIONS_RESET = "suggestions.resetFewer"
+            const val SUGGESTIONS_WAIT = "suggestions.wait"
             const val MORNING_BRIEFING = "briefings.morning"
             const val MORNING_TIME = "briefings.morningTime"
             const val EVENING_BRIEFING = "briefings.evening"

@@ -250,9 +250,10 @@ class CeremonialMailViewModel
                     }
                     is NetworkResult.Failure -> {
                         _isSubmitting.value = false
-                        // A refusal says why in the server's words ("You can't send mail to this person."):
-                        // trying again won't help.
+                        // A refusal says why in the server's words ("You can't send mail to this person.", the day's
+                        // limit): trying again won't help.
                         _submitError.value = (result.error as? NetworkError.Forbidden)?.reason
+                            ?: (result.error as? NetworkError.ClientError)?.message
                             ?: "Couldn't send your letter. Try again."
                     }
                 }

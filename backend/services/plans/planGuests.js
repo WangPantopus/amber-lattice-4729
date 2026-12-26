@@ -681,11 +681,11 @@ async function saveEmailed(row, key, stamp, { inThree = true } = {}) {
  * Send one email to a guest (You're in, the reminder, a change, a cancellation). Each email that carries the guest's
  * link carries a key of its own, which joins the guest's keys once the email went; none replaces another (K3).
  * Answers whether it went. `stamp`: the row's column to stamp ('address_sent_at' or 'reminded_at'). `inThree`: it
- * counts as one of the plan's three (a cancellation and a move to a home never do); `capped`: the three hold it back
+ * counts as one of the plan's three (a cancellation, a removal and a move to a home never do); `capped`: the three hold it back
  * once they are used (as a rule the same; "You're in" after the host's own yes never is held, 6.6).
  */
 async function sendGuestEmail(plan, row, kind, {
-  words = {}, stamp = null, inThree = !['cancelled', 'moved_home'].includes(kind), capped = inThree,
+  words = {}, stamp = null, inThree = !['cancelled', 'moved_home', 'removed'].includes(kind), capped = inThree,
 } = {}) {
   const held = await guestEmailHeld(row, { inThree: capped });
   if (held) {
@@ -700,7 +700,7 @@ async function sendGuestEmail(plan, row, kind, {
       toEmail: row.email,
       kind,
       words: { ...(await guestEmailWords(plan, row)), ...words },
-      link: kind === 'cancelled' ? null : guestUrl(plan.post_id, key),
+      link: ['cancelled', 'removed'].includes(kind) ? null : guestUrl(plan.post_id, key),
       unsubscribeLink: invites().unsubscribeUrl(key),
       oneClickUnsubscribeLink: invites().oneClickUnsubscribeUrl(key),
     });
@@ -1052,6 +1052,9 @@ async function removeGuest(plan, row) {
   if (data && data.length) {
     await require('./planBring').clearClaims(plan.post_id, 'guest', row.id);
     await require('./planGift').onLeave(plan.post_id, require('./planExtras').guestKey(row.id));
+    // Whoever said they come, or waits for the host's yes, hears it, as somebody with an account does. An invitation
+    // nobody answered goes quietly.
+    if (row.status === 'accepted' && row.email && rules.planState(plan, plan.post.event_date, plan.post.event_end_date) !== 'ended') await sendGuestEmail(plan, row, 'removed');
   }
   if (data && data.length && row.status === 'accepted') {
     const fresh = await planService.loadPlanRow(plan.post_id);
@@ -1218,9 +1221,9 @@ async function guestsIn(postId) {
 
 /**
  * The time or the place changed: guests who are in see it on their page, and get one email about a change (the
- * first), with their link. Nothing ends a guest's keys but their removal (K3).
+ * first), with their link and, for a new time, what it was (`before`: the plan as it was). Nothing ends a guest's keys but their removal (K3).
  */
-async function planChanged(plan, { timeMoved, placeChanged }) {
+async function planChanged(plan, { timeMoved, placeChanged, before = null }) {
   if (!takesAnswers(plan) || (!timeMoved && !placeChanged)) return;
   const reason = timeMoved && placeChanged ? 'both' : timeMoved ? 'time' : 'place';
   const hostFirst = await actions().hostFirstOf(plan);
@@ -1235,7 +1238,7 @@ async function planChanged(plan, { timeMoved, placeChanged }) {
       if (row.needs_host_ok) continue;
       if (firstChange) {
         const newPlace = (await placeFor(plan, hostFirst)).name;
-        await sendGuestEmail(plan, row, 'changed', { words: { changed: reason, newPlace, when: invites().dateText(plan) } });
+        await sendGuestEmail(plan, row, 'changed', { words: { changed: reason, newPlace, when: invites().dateText(plan), was: timeMoved && before ? invites().dateText(before) : null } });
       }
     } catch (err) {
       logger.warn('plans.guests.change_failed', { inviteId: row.id, error: err.message });

@@ -25,7 +25,7 @@ import { toast } from '../ui/toast-store';
 import { launchFeatures } from '@/lib/featureFlags';
 import { usernameHandle } from '@pantopus/utils';
 import { fetchMe, peekMe } from '@/lib/me';
-import { navigateChatPath } from '@/hooks/useChatOfflineShell';
+import { leaveChat } from '@/lib/chatReturn';
 import { readCachedChatAccountId, type ChatDraftCommit } from './chatStorage';
 import { queryKeys } from '@/lib/query-keys';
 import { NavIcons } from '@/lib/icons';
@@ -318,7 +318,7 @@ export default function ConversationView({
       <div className="bg-surface border-b border-app flex-shrink-0 z-20">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center h-14 gap-1.5 sm:gap-3">
-            <button onClick={() => navigateChatPath(returnTo, router.push)} className="text-app-text-secondary hover:text-app p-1" aria-label="Back">
+            <button onClick={() => leaveChat(returnTo, router)} className="text-app-text-secondary hover:text-app p-1" aria-label="Back">
               <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
               </svg>
@@ -431,6 +431,7 @@ export default function ConversationView({
           onReply={chat.directChatError || chat.sendRefusal ? undefined : chat.beginReply}
           onRefresh={() => { void chat.refresh(); }}
           onOpenMessage={openMessage}
+          closedText={chat.directChatError ? 'You can’t message this person.' : undefined}
         />
       </div>
 
@@ -458,7 +459,7 @@ export default function ConversationView({
         typingPeerCount={chat.typingPeerCount}
         onTypingChange={chat.onTypingChange}
         disabled={!!chat.directChatError}
-        placeholder={chat.directChatError ? "You can't send messages in this conversation." : 'Message'}
+        placeholder={chat.directChatError ? 'You can’t message this person.' : 'Message'}
         attachments={attach.entries}
         replyingTo={chat.replyingTo}
         onCancelReply={chat.cancelReply}

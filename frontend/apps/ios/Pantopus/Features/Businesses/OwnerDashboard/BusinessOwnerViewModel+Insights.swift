@@ -70,15 +70,16 @@ extension BusinessOwnerViewModel {
         }
         if let revenue = insights.visibleRevenue {
             let money = BusinessInsightsFormat.money(revenue.grossCents)
-            let payments = revenue.paidTransactions.map { BusinessInsightsFormat.count($0, "payment") }
-            let paid = [money + " paid by customers in " + week.phrase, payments].compactMap { $0 }.joined(separator: ", ")
+            let back = (revenue.refundedCents ?? 0) > 0 ? "\(BusinessInsightsFormat.money(revenue.refundedCents ?? 0)) given back" : nil
+            let payments = [revenue.paidTransactions.map { BusinessInsightsFormat.count($0, "payment") }, back].compactMap { $0 }
+            let paid = ([money + " paid by customers in " + week.phrase] + payments).joined(separator: ", ")
             tiles.append(OwnerInsightTile(
                 id: "revenue",
                 icon: .dollarSign,
                 value: money,
-                label: "Revenue",
+                label: "Paid by customers",
                 trend: BusinessTrendPill(revenue.trend),
-                note: payments,
+                note: payments.isEmpty ? nil : payments.joined(separator: " \u{00B7} "),
                 spoken: tileSpoken(paid, revenue.trend)
             ))
         }

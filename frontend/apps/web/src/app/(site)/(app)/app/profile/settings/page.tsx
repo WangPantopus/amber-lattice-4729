@@ -374,7 +374,7 @@ export default function SettingsPage() {
                   onClick={() => router.push('/app/business/new')}
                   className="text-primary-600 hover:text-primary-700 font-medium"
                 >
-                  Upgrade
+                  List a business
                 </button>
               </div>
             </div>
@@ -404,6 +404,25 @@ export default function SettingsPage() {
           {/* Storage & data: what this browser keeps (contract §7) */}
           <StorageDataSection />
 
+          {/* A copy of what Pantopus keeps about the person, as both phones offer it */}
+          <div className="bg-surface rounded-xl border border-app p-6">
+            <h2 className="text-lg font-semibold text-app mb-2">Your data</h2>
+            <p className="text-sm text-app-secondary mb-4">Ask for a copy of what Pantopus keeps about you.</p>
+            <button
+              onClick={() => router.push('/app/profile/settings/data')}
+              data-testid="settings-data"
+              className="w-full flex items-center justify-between px-4 py-3 border border-app rounded-lg hover-bg-app transition group"
+            >
+              <div className="flex items-center gap-3">
+                <span className="text-xl">📦</span>
+                <span className="font-medium text-app group-hover:text-primary-600">Get a copy of your data</span>
+              </div>
+              <svg className="w-5 h-5 text-app-muted group-hover:text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+          </div>
+
           {/* Legal */}
           <div className="bg-surface rounded-xl border border-app p-6">
             <h2 className="text-lg font-semibold text-app mb-4">Legal</h2>
@@ -418,11 +437,6 @@ export default function SettingsPage() {
                 <span className="text-sm font-medium text-app">Privacy Policy</span>
                 <svg className="w-4 h-4 text-app-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" /></svg>
               </a>
-              <a href="https://pantopus.com/licenses" target="_blank" rel="noopener noreferrer"
-                className="flex items-center justify-between px-4 py-3 rounded-lg hover-bg-app transition">
-                <span className="text-sm font-medium text-app">Licenses</span>
-                <svg className="w-4 h-4 text-app-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" /></svg>
-              </a>
             </div>
           </div>
 
@@ -432,14 +446,14 @@ export default function SettingsPage() {
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="font-medium text-app">Log Out</p>
+                  <p className="font-medium text-app">Sign out</p>
                   <p className="text-sm text-app-secondary">Sign out of your account</p>
                 </div>
                 <button
                   onClick={handleLogout}
                   className="px-6 py-2 border border-app-strong text-app-strong rounded-lg hover-bg-app font-medium"
                 >
-                  Log Out
+                  Sign out
                 </button>
               </div>
               <div className="flex items-center justify-between">

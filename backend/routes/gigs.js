@@ -472,6 +472,18 @@ const PRIVATE_TASK_FIELDS = ['access_notes', 'pickup_address', 'dropoff_address'
 const ASSIGNED_TASK_FIELDS = ['care_details', 'special_instructions', 'logistics_details', 'event_details'];
 const TASK_LIFECYCLE_TIMES = ['accepted_at', 'started_at', 'worker_completed_at', 'owner_confirmed_at', 'cancelled_at', 'updated_at'];
 const ASSIGNED_WORKER_HIDDEN = 'assigned';
+// Where a task was entered from and whom its poster had in mind stay with the people of the task, taken or not. So does
+// what they told the assistant: the draft repeats places in its own words, and only its price range is shown.
+const TASK_ORIGIN_FIELDS = ['origin_home_id', 'origin_user_place_id', 'origin_place_id', 'preferred_helper_id',
+  'geocode_provider', 'geocode_mode', 'geocode_accuracy', 'geocode_place_id', 'geocode_source_flow', 'geocode_created_at'];
+function hideTaskOrigin(shown) {
+  for (const key of TASK_ORIGIN_FIELDS) delete shown[key];
+  if (!shown.locationUnlocked) delete shown.exact_zip;
+  if (shown.ai_draft_json) shown.ai_draft_json = shown.ai_draft_json.budget_range ? { budget_range: shown.ai_draft_json.budget_range } : null;
+}
+// Who took a task, for a list: the poster and the helper read the account, everyone else only that somebody did.
+const takenBy = (gig, viewerId) => (!gig.accepted_by || (viewerId && [gig.user_id, gig.accepted_by].some((id) => String(id) === String(viewerId)))
+  ? gig.accepted_by : ASSIGNED_WORKER_HIDDEN);
 
 // The calendar day in the app's default timezone, sent as that day's 19:00Z (midday Pacific) so
 // every U.S. timezone shows the same date and no time of day leaves the server.
@@ -491,6 +503,7 @@ function listedGig(gig, viewerId) {
   const shown = redactGigTracking(gig, partOfIt, viewerId);
   if (partOfIt) return shown;
   for (const key of PRIVATE_TASK_FIELDS) delete shown[key];
+  hideTaskOrigin(shown);
   if (shown.accepted_by) {
     for (const key of ASSIGNED_TASK_FIELDS) delete shown[key];
     shown.accepted_by = ASSIGNED_WORKER_HIDDEN;
@@ -506,6 +519,7 @@ function serializeGigForViewer(gig, { canViewPrivateWork = false, viewerId = nul
     for (const key of ['completion_note', 'completion_photos', 'completion_checklist',
       'owner_confirmation_note', 'owner_satisfaction', 'payment_id', 'payment_status', 'cancellation_fee',
       ...PRIVATE_TASK_FIELDS]) delete safe[key];
+    hideTaskOrigin(safe);
     if (safe.accepted_by) {
       for (const key of ASSIGNED_TASK_FIELDS) delete safe[key];
       for (const key of TASK_LIFECYCLE_TIMES) if (safe[key]) safe[key] = taskDay(safe[key]);
@@ -2269,7 +2283,7 @@ router.get('/search', verifyToken, async (req, res) => {
       estimated_duration: g.estimated_duration,
       user_id: g.user_id,
       status: g.status,
-      accepted_by: g.accepted_by,
+      accepted_by: takenBy(g, req.user.id),
       created_at: g.created_at,
       ...posterFields(g),
       bidsCount: bidCountsByGigId[String(g.id)] || 0,
@@ -2575,7 +2589,7 @@ router.get('/', optionalAuth, async (req, res) => {
           estimated_duration: g.estimated_duration,
           user_id: g.user_id,
           status: g.status,
-          accepted_by: g.accepted_by,
+          accepted_by: takenBy(g, currentUserId),
           created_at: g.created_at,
           ...posterFields(g),
           bid_count: bidCountsByGigId[String(g.id)] || 0,
@@ -3819,6 +3833,11 @@ router.get('/:id', optionalAuth, async (req, res) => {
       hydrateListingCreatorIdentities(gig),
       canViewPrivateWork && hydrateTaskPeople([gig], ['acceptedBy']),
     ]);
+    // Who looked is counted, once a person, for the poster's own insights (services/insights/taskPages); the page never waits for it.
+    if (currentUserId && !canViewPrivateWork) {
+      supabaseAdmin.rpc('record_gig_look', { p_gig_id: gig.id, p_user_id: currentUserId })
+        .then(({ error: lookError }) => { if (lookError) logger.warn('gig.look_not_counted', { gigId: gig.id, error: lookError.message }); }, () => {});
+    }
     res.json({ gig: serializeGigForViewer(gig, { canViewPrivateWork, viewerId: currentUserId }) });
   } catch (err) {
     logger.error('Gig fetch error', { error: err.message, gigId: req.params.id });

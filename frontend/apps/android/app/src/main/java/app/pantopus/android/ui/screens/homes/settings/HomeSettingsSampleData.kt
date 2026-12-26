@@ -115,9 +115,10 @@ object HomeSettingsSampleData {
                         rows =
                             listOf(
                                 GroupedListRow("people", "People", subtext = "4 members · 1 pending", control = RowControl.Chevron),
+                                GroupedListRow("invite", "Invite someone", subtext = "To live here with you", control = RowControl.Chevron),
                                 GroupedListRow(
-                                    "inviteLink",
-                                    "Invite link",
+                                    "guestPasses",
+                                    "Guest passes",
                                     subtext = "Active · expires in 12 days",
                                     control = RowControl.Chevron,
                                 ),
@@ -180,9 +181,10 @@ object HomeSettingsSampleData {
                         rows =
                             listOf(
                                 GroupedListRow("people", "People", subtext = "Just you", control = RowControl.Chevron),
+                                GroupedListRow("invite", "Invite someone", subtext = "To live here with you", control = RowControl.Chevron),
                                 GroupedListRow(
-                                    "inviteLink",
-                                    "Invite link",
+                                    "guestPasses",
+                                    "Guest passes",
                                     subtext = "Available after verification",
                                     control = RowControl.Chevron,
                                 ),

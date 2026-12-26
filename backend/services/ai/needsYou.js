@@ -132,24 +132,46 @@ async function openTasks(ctx) {
     .map((task) => ({ home, task })));
 }
 
+/**
+ * What tells a row of another home than the one on screen apart, by home id: its name, else its town when that differs,
+ * else "Your other home". Never a street: these rows are also read to the assistant. Empty with one home.
+ */
+async function otherHomes(ctx) {
+  const { homes, defaultHomeId } = await ctx.homes();
+  const labels = new Map();
+  if (homes.length < 2) return labels;
+  const shown = homes.find((home) => home.id === (ctx.homeId || defaultHomeId)) || homes[0];
+  const { data, error } = await supabaseAdmin.from('Home').select('id, name').in('id', homes.map((home) => home.id));
+  if (error) logger.warn('needs_you.home_names_failed', { error: error.message });
+  const names = new Map((data || []).map((row) => [row.id, clip(row.name || '', 40)]));
+  for (const home of homes) {
+    if (home.id === shown.id) continue;
+    labels.set(home.id, names.get(home.id) || (home.city && home.city !== shown.city ? clip(home.city, 40) : 'Your other home'));
+  }
+  return labels;
+}
+
 async function taskItems(ctx) {
   const now = Date.now();
   const soon = now + ASSIGNED_WITHIN_DAYS * 24 * 60 * 60 * 1000;
   const open = await openTasks(ctx);
-  const names = await namesOf(open.map(({ task }) => task.assigned_to));
+  const [names, elsewhere] = await Promise.all([namesOf(open.map(({ task }) => task.assigned_to)), otherHomes(ctx)]);
   const items = [];
   for (const { home, task } of open) {
     const due = Date.parse(task.due_at);
     const mineToDo = String(task.assigned_to || '') === String(ctx.userId);
     const can = task.capabilities || {};
-    const overdue = Number.isFinite(due) && due < now && (can.can_edit || can.can_complete);
+    // Given only a day, it is kept at 9:00 that morning and is due until the day is over (as needsYouToday).
+    const local = Number.isFinite(due) ? DateTime.fromMillis(due, { zone: zoneOr(ctx.timeZone) }) : null;
+    const until = local && local.hour === 9 && local.minute === 0 ? local.endOf('day').toMillis() : due;
+    const overdue = Number.isFinite(due) && until < now && (can.can_edit || can.can_complete);
     const assigned = !overdue && mineToDo && (!Number.isFinite(due) || due <= soon);
     if (!overdue && !assigned) continue;
     const who = task.assigned_to ? (mineToDo ? 'For you' : `For ${names.get(String(task.assigned_to)) || 'someone at home'}`) : null;
     items.push({
       id: `task:${task.id}`, type: overdue ? 'task_overdue' : 'task_assigned',
       title: overdue ? `Overdue: ${clip(task.title, 60)}` : clip(task.title, 70),
-      subtitle: joined(task.due_at ? `Due ${day(task.due_at, ctx.timeZone)}` : 'No due date', who),
+      subtitle: joined(task.due_at ? `Due ${day(task.due_at, ctx.timeZone)}` : 'No due date', who, elsewhere.get(home.id)),
       due_at: task.due_at || null,
       link: `pantopus://homes/${home.id}/tasks/${task.id}`, subject: { type: 'task', id: task.id, home_id: home.id },
     });
@@ -360,5 +382,5 @@ async function runNeedsYou(ctx) {
 module.exports = {
   needsYou, needsYouDefinition, runNeedsYou, ORDER,
   // For the simpler Today's own view (needsYouToday.js), which reads the same sources.
-  sources: { myPlans, planItems, openTasks, inviteItems, householdRequestItems, connectionItems, openNudges, questionItems }, withinTime,
+  sources: { myPlans, planItems, openTasks, otherHomes, inviteItems, householdRequestItems, connectionItems, openNudges, questionItems }, withinTime,
 };
