@@ -177,6 +177,8 @@ public struct CreateListingRequest: Encodable, Sendable {
     public let longitude: Double?
     public let locationName: String?
     public let locationAddress: String?
+    /// `neighborhood_only`: a search nearby finds it, and nobody but its seller gets the point.
+    public let locationPrecision: String?
     public let meetupPreference: String?
     public let deliveryAvailable: Bool
     public let isWanted: Bool
@@ -203,6 +205,7 @@ public struct CreateListingRequest: Encodable, Sendable {
         longitude: Double?,
         locationName: String?,
         locationAddress: String?,
+        locationPrecision: String? = nil,
         meetupPreference: String?,
         deliveryAvailable: Bool,
         isWanted: Bool,
@@ -225,6 +228,7 @@ public struct CreateListingRequest: Encodable, Sendable {
         self.longitude = longitude
         self.locationName = locationName
         self.locationAddress = locationAddress
+        self.locationPrecision = locationPrecision
         self.meetupPreference = meetupPreference
         self.deliveryAvailable = deliveryAvailable
         self.isWanted = isWanted
@@ -245,10 +249,12 @@ public struct CreateListingRequest: Encodable, Sendable {
         case latitude, longitude
         case locationName
         case locationAddress
+        case locationPrecision
         case meetupPreference
         case deliveryAvailable
         case isWanted
-        case ingredients, bestByDate, item, handoff
+        /// `audience` too: the server refuses "private" here, so that nothing private goes up for everybody.
+        case ingredients, bestByDate, item, handoff, audience
     }
 }
 
@@ -272,7 +278,11 @@ public struct UpdateListingRequest: Encodable, Sendable {
     public let mediaUrls: [String]?
     public let layer: String?
     public let listingType: String?
+    /// The place, only where it was changed.
+    public let latitude: Double?
+    public let longitude: Double?
     public let locationName: String?
+    public let locationPrecision: String?
     public let meetupPreference: String?
     public let deliveryAvailable: Bool?
     public let isWanted: Bool?
@@ -281,6 +291,9 @@ public struct UpdateListingRequest: Encodable, Sendable {
     /// Only where the category changed with them: otherwise they go by themselves (`ListingItemEndpoints.save`).
     public let item: ItemFactsBody?
     public let handoff: ItemHandoff?
+
+    /// Its place was changed to one without a point.
+    public var clearsPoint = false
 
     public init(
         title: String? = nil,
@@ -292,7 +305,10 @@ public struct UpdateListingRequest: Encodable, Sendable {
         mediaUrls: [String]? = nil,
         layer: String? = nil,
         listingType: String? = nil,
+        latitude: Double? = nil,
+        longitude: Double? = nil,
         locationName: String? = nil,
+        locationPrecision: String? = nil,
         meetupPreference: String? = nil,
         deliveryAvailable: Bool? = nil,
         isWanted: Bool? = nil,
@@ -310,7 +326,10 @@ public struct UpdateListingRequest: Encodable, Sendable {
         self.mediaUrls = mediaUrls
         self.layer = layer
         self.listingType = listingType
+        self.latitude = latitude
+        self.longitude = longitude
         self.locationName = locationName
+        self.locationPrecision = locationPrecision
         self.meetupPreference = meetupPreference
         self.deliveryAvailable = deliveryAvailable
         self.isWanted = isWanted
@@ -331,7 +350,16 @@ public struct UpdateListingRequest: Encodable, Sendable {
         try container.encodeIfPresent(mediaUrls, forKey: .mediaUrls)
         try container.encodeIfPresent(layer, forKey: .layer)
         try container.encodeIfPresent(listingType, forKey: .listingType)
+        if clearsPoint {
+            // Moved to somewhere without a point: the older one goes, or searches would still find it there.
+            try container.encodeNil(forKey: .latitude)
+            try container.encodeNil(forKey: .longitude)
+        } else {
+            try container.encodeIfPresent(latitude, forKey: .latitude)
+            try container.encodeIfPresent(longitude, forKey: .longitude)
+        }
         try container.encodeIfPresent(locationName, forKey: .locationName)
+        try container.encodeIfPresent(locationPrecision, forKey: .locationPrecision)
         try container.encodeIfPresent(meetupPreference, forKey: .meetupPreference)
         try container.encodeIfPresent(deliveryAvailable, forKey: .deliveryAvailable)
         try container.encodeIfPresent(isWanted, forKey: .isWanted)
@@ -348,7 +376,9 @@ public struct UpdateListingRequest: Encodable, Sendable {
         case mediaUrls
         case layer
         case listingType
+        case latitude, longitude
         case locationName
+        case locationPrecision
         case meetupPreference
         case deliveryAvailable
         case isWanted

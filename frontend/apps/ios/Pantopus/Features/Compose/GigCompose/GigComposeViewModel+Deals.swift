@@ -182,16 +182,32 @@ extension GigComposeViewModel {
         form.instructions?.level == DealLevel.negotiate.rawValue && !priceStyle.hasPostersPrice
     }
 
+    /// "Handle everything" was chosen: it reserves one helper by itself, also on a price the poster set.
+    var letsHandle: Bool {
+        form.instructions?.level == DealLevel.handle.rawValue
+    }
+
     /// The instructions for the price step as it is now.
     private var instructions: PosterTerms? {
         guard var terms = form.instructions else { return nil }
-        if !letsNegotiate { NegotiateDraft().fill(&terms, asked: [], must: []) }
+        if letsNegotiate || letsHandle && !priceStyle.hasPostersPrice { return terms }
+        var plain = NegotiateDraft()
+        plain.level = letsHandle ? .handle : .assist
+        plain.fill(&terms, asked: [], must: [])
         return terms
+    }
+
+    /// The level's own title and line, as on the sheet.
+    var instructionsLevel: (title: String, line: String) {
+        if letsHandle { return (DealLevelChoice.reserve.title, DealLevelChoice.reserve.line) }
+        if letsNegotiate { return (DealLevelChoice.negotiate.title, DealLevelChoice.negotiate.line) }
+        return ("Assist me", DealWords.assist(isOffers: priceStyle == .setPrice))
     }
 
     /// "Assist me. I compare bids and draft replies."
     var instructionsLine: String {
-        letsNegotiate ? "Negotiate for me." : "Assist me. \(DealWords.assist(isOffers: priceStyle == .setPrice))"
+        letsHandle ? "Handle everything." : letsNegotiate ? "Negotiate for me."
+            : "Assist me. \(DealWords.assist(isOffers: priceStyle == .setPrice))"
     }
 
     func openInstructions() {
@@ -200,7 +216,10 @@ extension GigComposeViewModel {
         )
     }
 
-    func useInstructions(_ terms: PosterTerms?, from sheet: LetPantopusModel) {
+    func useInstructions(_ given: PosterTerms?, from sheet: LetPantopusModel) {
+        var terms = given
+        // What it may do by itself names the end, so the one that was read stays.
+        if terms?.level == DealLevel.handle.rawValue, terms?.until == nil { terms?.until = DealTimes.iso(sheet.until) }
         updateForm { form in
             form.instructions = terms
             form.instructionsRead = terms == nil ? nil : sheet.permission?.read

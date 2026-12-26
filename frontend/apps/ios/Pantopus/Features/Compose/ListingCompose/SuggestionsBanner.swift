@@ -604,13 +604,15 @@ private struct PickupDeliveryPanel: View {
                         }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(locationTitle)
-                                .font(.system(size: 13, weight: .semibold))
+                                .scaledFont(13, weight: .semibold)
                                 .foregroundStyle(Theme.Color.appText)
-                            Text("Shown as approximate location to buyers")
-                                .font(.system(size: 11))
+                            Text(viewModel.placeWords(viewModel.form.locationKind ?? .savedAddress))
+                                .scaledFont(11)
                                 .foregroundStyle(Theme.Color.appTextSecondary)
                         }
-                        Spacer()
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: Spacing.s0)
                         Icon(.chevronRight, size: 14, color: Theme.Color.appTextMuted)
                     }
                     .padding(Spacing.s3)
@@ -619,17 +621,9 @@ private struct PickupDeliveryPanel: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("listingComposeSnapLocation")
                 if viewModel.form.locationKind == .meetPoint {
-                    PantopusTextField(
-                        "Meet point name",
-                        text: Binding(
-                            get: { viewModel.form.locationLabel },
-                            set: { viewModel.setLocationLabel($0) }
-                        ),
-                        placeholder: "Lincoln Park bandshell",
-                        identifier: "listingComposeSnapLocationLabel"
-                    )
-                    .padding(.horizontal, Spacing.s3)
-                    .padding(.bottom, Spacing.s3)
+                    ListingMeetPointField(viewModel: viewModel, identifier: "listingComposeSnapLocationLabel")
+                        .padding(.horizontal, Spacing.s3)
+                        .padding(.bottom, Spacing.s3)
                 }
                 if !viewModel.asksItem { toggles }
             }

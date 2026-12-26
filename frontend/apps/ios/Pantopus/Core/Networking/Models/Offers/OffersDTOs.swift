@@ -93,6 +93,10 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
     public let counterInclude: [GigCounterInclude]?
     /// What the poster wrote with a counter-offer.
     public let counterMessage: String?
+    /// "Pantopus, for you": it said yes for this helper, who hasn't changed it since.
+    public var byLine: String?
+    /// Where it stands, in the server's one word; nil on a task from before the list of what it includes.
+    public var badge: DealBadge?
 
     public init(
         id: String,
@@ -164,7 +168,7 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, message, status, gig, bidder, shortlisted
+        case id, message, status, gig, bidder, shortlisted, badge
         case gigId = "gig_id"
         case userId = "user_id"
         case bidAmount = "bid_amount"
@@ -188,6 +192,7 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
         case scopeOutdated = "scope_outdated"
         case counterInclude = "counter_include"
         case counterMessage = "counter_message"
+        case byLine = "by_line"
     }
 }
 

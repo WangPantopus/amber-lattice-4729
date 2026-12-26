@@ -106,7 +106,7 @@ struct DealReviewSheet: View {
         let negotiates = model.page?.level == .negotiate
         return switch model.page?.role {
         case "helper": negotiates ? "You send every bid yourself." : "I\u{2019}ll find matches. You choose which bids to send."
-        case "buyer": negotiates ? "You approve before I buy." : "You make every offer."
+        case "buyer": negotiates ? "You confirm every purchase." : "You make every offer."
         case "seller": "You accept."
         default: "You\u{2019}ll pick and pay."
         }

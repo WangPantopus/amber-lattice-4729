@@ -33,7 +33,7 @@ struct TakenCareOverview: View {
 
 /// What can be begun here.
 enum TakenCareBeginning: Hashable {
-    case work, item
+    case work, item, weekend
 }
 
 /// "Find work for me" and "Find it for me", under what runs.
@@ -45,15 +45,20 @@ struct TakenCareFindWork: View {
             if DealAgentFlags.shared.isOn { row(TakenCareSentences.findWork, "takenCare.findWork", .work) }
             if DealAgentFlags.shared.isOn, ItemDealsFlags.shared.isOn { PlaceRowDivider() }
             if ItemDealsFlags.shared.isOn { row(TakenCareSentences.findItem, "takenCare.findItem", .item) }
+            if DealAgentFlags.shared.isOn, DealLearningFlags.shared.isOn {
+                PlaceRowDivider()
+                row(TakenCareSentences.planWeekend, "takenCare.planWeekend", .weekend, line: TakenCareSentences.planWeekendLine)
+            }
         }
         .padding(.top, Spacing.s5)
     }
 
-    private func row(_ title: String, _ identifier: String, _ begins: TakenCareBeginning) -> some View {
+    private func row(_ title: String, _ identifier: String, _ begins: TakenCareBeginning, line: String? = nil) -> some View {
         TakenCareRow(
             // A way to begin, not one that runs: those have pictures of their own.
             look: NeedsYouLook(.plus, Theme.Color.primaryInk, Theme.Color.primary100),
             title: title,
+            line: line,
             identifier: identifier
         ) { onOpen(begins) }
     }
@@ -90,6 +95,7 @@ struct TakenCareDealPages: ViewModifier {
                     switch begins {
                     case .work: FindWorkScreen { work = nil }
                     case .item: FindItemScreen(start: FindItemStart()) { work = nil }
+                    case .weekend: PlanWeekendScreen { work = nil }
                     }
                 }
                 .readableColumn()

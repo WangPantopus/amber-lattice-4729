@@ -14,13 +14,21 @@ struct ListingOfferCards: View {
     /// Over, bought or not.
     let ended: ListingOfferDTO?
     let isForSale: Bool
+    /// The one whose handover is under way, or ended a moment ago.
+    var handover: ListingOfferDTO?
+    var onHandover: (ListingOfferDTO) -> Void = { _ in }
     let onOpen: () -> Void
     let onMessage: () -> Void
 
     var body: some View {
-        if let offer, let card = card(offer) {
+        // One that was canceled doesn't stand over a new one.
+        if let handover, offer == nil || offer?.id == handover.id, let now = handover.reservation?.now {
+            place(HandoverCard(now: now, kept: handover.reservation, badge: handover.badge, isSeller: false) { onHandover(handover) })
+        }
+        // What the seller corrected is looked at first; else the handover says where it stands.
+        if let offer, handover?.id != offer.id || offer.view?.outdated != nil, let card = card(offer) {
             place(card)
-        } else if offer == nil, let ended {
+        } else if offer == nil, let ended, handover?.id != ended.id {
             over(ended)
         }
     }
@@ -43,7 +51,7 @@ struct ListingOfferCards: View {
         if isAccepted {
             return DealCard(
                 title: total.map { "You agreed on \($0)" } ?? "The seller said yes",
-                line: "See the day, the hour and what comes next.",
+                line: offer.reservation?.pay?.line ?? "See the day, the hour and what comes next.",
                 // Green is for what is paid or done: where it stands says the rest.
                 tone: .info,
                 badge: offer.badge,
@@ -65,7 +73,16 @@ struct ListingOfferCards: View {
 
     @ViewBuilder
     private func over(_ offer: ListingOfferDTO) -> some View {
-        if offer.status == "completed" {
+        if offer.status == "completed", let badge = offer.badge, !["paid", "completed"].contains(badge.key) {
+            // The money went back, or somebody looks at it: it isn't simply theirs.
+            place(DealCard(
+                title: price(offer).map { "You agreed on \($0)" } ?? "This sale is over",
+                badge: badge,
+                opens: true,
+                identifier: "listing.undone",
+                action: onMessage
+            ))
+        } else if offer.status == "completed" {
             place(DealCard(
                 title: "It\u{2019}s yours",
                 line: price(offer).map { "You agreed on \($0). This sale is done." } ?? "This one is done.",
@@ -94,7 +111,7 @@ struct ListingOfferCards: View {
         (offer.view?.totalCents).flatMap { $0 > 0 ? DealMoney.text(cents: $0) : nil }
     }
 
-    private func place(_ card: DealCard) -> some View {
+    private func place(_ card: some View) -> some View {
         card
             .padding(.horizontal, Spacing.s5)
             .padding(.top, Spacing.s4)
