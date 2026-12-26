@@ -1215,8 +1215,8 @@ class SendCardViewModel
             // A card on its way isn't a draft any more: the server's today's card shows it.
             val step = if (form.step == SendCardStep.Sent) SendCardStep.To else form.step
             saved[KEY_STEP] = step.name
-            saved[KEY_BY_EMAIL] = form.byEmail
-            saved[KEY_EMAIL] = form.email
+            saved[KEY_BY_EMAIL] = form.byEmail.takeIf { form.step != SendCardStep.Sent }
+            saved[KEY_EMAIL] = form.email.takeIf { form.step != SendCardStep.Sent }
             saved[KEY_TO_USER] = (form.to as? CardRecipient.Person)?.userId
             saved[KEY_TO_NAME] = (form.to as? CardRecipient.Person)?.name
             saved[KEY_TO_EMAIL] = (form.to as? CardRecipient.Email)?.email

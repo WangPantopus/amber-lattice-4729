@@ -3221,7 +3221,11 @@ private val MAIL_UNDER_A_CARD = setOf(PantopusRoute.Mail.path, ChildRoutes.MAILB
  * it stays one of Mail's pages, so a card that took long to write doesn't make Mail ask on the way back. Today's card,
  * already sent, asks by itself (`SendCardScreen`).
  */
-private fun NavHostController.writesCardInMail(): Boolean = previousBackStackEntry?.destination?.route in MAIL_UNDER_A_CARD
+private fun NavHostController.writesCardInMail(): Boolean {
+    val under = previousBackStackEntry?.destination?.route
+    // Mail's own + opens the cards first, and the card over them.
+    return under in MAIL_UNDER_A_CARD || (under == ChildRoutes.CARD_SHEET && isOnBackStack(PantopusRoute.Mail.path))
+}
 
 /**
  * [tab] at its root, with [route] on top so Back lands on the root: the tab selected (another tab's screens kept for

@@ -228,6 +228,8 @@ fun SendCardScreen(
         viewModel.startAnotherCard(samePicture = true)
         if (photoCard) studioOpen = true
     }
+    // A question kept from a card that is gone meanwhile doesn't come up over a later one.
+    LaunchedEffect(page) { if (page == SendCardPage.Steps) confirmTakeBack = false }
     val takeBackQuestion: @Composable () -> Unit = {
         if (confirmTakeBack) {
             // By link it took no stamp: none comes back, and it was never the day's card.
@@ -489,8 +491,8 @@ fun SendCardScreen(
                 onKeep = { listTakeBack = null },
             )
         }
-        // Over today's card it is asked behind the lock, with the card.
-        if (page != SendCardPage.Today) takeBackQuestion()
+        // Over a card just sent, and over the table; over today's card it is asked behind the lock, with the card.
+        if (page == SendCardPage.Sent) takeBackQuestion()
     }
     // "Where does it start?" (travelling card plan Part 2): asked once, for a travelling card from someone with no town.
     val askTown by viewModel.town.askTown.collectAsStateWithLifecycle()
