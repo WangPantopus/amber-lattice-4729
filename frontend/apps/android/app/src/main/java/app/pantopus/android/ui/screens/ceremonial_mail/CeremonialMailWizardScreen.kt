@@ -707,19 +707,22 @@ internal fun CommitStep(
             ReviewLine("Seal", form.seal.title)
             if (voiceUploaded) ReviewLine("Voice postscript", "Attached")
         }
-        Text(
-            text = form.bodyText.trim(),
-            fontSize = 14.sp,
-            color = PantopusColors.appText,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(Radii.lg))
-                    .background(PantopusColors.appSurface)
-                    .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
-                    .padding(14.dp)
-                    .testTag("ceremonialReviewLetter"),
-        )
+        // A letter with only a voice postscript has no words to show.
+        if (form.bodyText.isNotBlank()) {
+            Text(
+                text = form.bodyText.trim(),
+                fontSize = 14.sp,
+                color = PantopusColors.appText,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(Radii.lg))
+                        .background(PantopusColors.appSurface)
+                        .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
+                        .padding(14.dp)
+                        .testTag("ceremonialReviewLetter"),
+            )
+        }
         Overline("WHEN TO DELIVER")
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             listOf(CeremonialMailSendTiming.Now).forEach { timing ->

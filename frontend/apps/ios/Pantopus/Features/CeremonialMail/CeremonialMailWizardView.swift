@@ -565,17 +565,20 @@ public struct CeremonialMailWizardView: View {
         }
     }
 
-    /// The letter itself, to read once more before it is sealed.
-    private var reviewLetter: some View {
-        Text(viewModel.bodyText.trimmingCharacters(in: .whitespacesAndNewlines))
-            .pantopusTextStyle(.body)
-            .foregroundStyle(Theme.Color.appText)
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.Color.appSurface)
-            .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-            .accessibilityIdentifier("ceremonialReviewLetter")
+    /// The letter itself, to read once more before it is sealed. One with only a voice postscript has no words to show.
+    @ViewBuilder private var reviewLetter: some View {
+        let words = viewModel.bodyText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !words.isEmpty {
+            Text(words)
+                .pantopusTextStyle(.body)
+                .foregroundStyle(Theme.Color.appText)
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.Color.appSurface)
+                .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .accessibilityIdentifier("ceremonialReviewLetter")
+        }
     }
 
     private var reviewCard: some View {
