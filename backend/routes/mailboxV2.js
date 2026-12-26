@@ -38,7 +38,7 @@ const mailObjects = require('../services/mailObjectStorage');
 const mailPrivateMedia = require('../services/mailPrivateMedia');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
 // Other people are named the way neighbors see them: by their Local Profile (a business by the business).
-const { loadChatPeople } = require('../services/chatPeople');
+const { loadChatPeople, nameFor } = require('../services/chatPeople');
 const { localDisplayNames } = require('../utils/identityProfiles');
 // A letter sent as a business names the business to everyone it reaches, never the person who sent it.
 const { presentMailSender, nameMailSender, nameMailSenders } = require('../utils/mailSenderView');
@@ -1116,8 +1116,7 @@ router.post('/package/:mailId/share-eta', verifyToken, async (req, res) => {
       // Pantopus user named as neighbors see them (their Local Profile); it is
       // not a verified business message. The mailbox names them again from
       // sender_user_id whenever the notice is read.
-      const sharer = (await loadChatPeople([userId])).get(String(userId));
-      const sharerName = (sharer?.displayName || 'A household member').trim();
+      const sharerName = (await nameFor(otherResidents.map((resident) => resident.user_id), userId, 'A household member')).trim();
       // A package arriving soon can't wait for tomorrow's round: the notice is time-sensitive, a special delivery.
       const mailRows = await mailDelivery.withDelivery(otherResidents.map((resident) => ({
         recipient_user_id: resident.user_id,

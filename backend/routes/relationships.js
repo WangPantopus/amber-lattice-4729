@@ -24,7 +24,8 @@ const logger = require('../utils/logger');
 const notificationService = require('../services/notificationService');
 const blockService = require('../services/blockService');
 const { pendingReceived } = require('../services/connectionRequests');
-const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
+const { loadChatPeople, chatPersonRow, nameFor } = require('../services/chatPeople');
+const { forgetKnown } = require('../utils/shownNames');
 const { isBlocked, getRelationshipStatus } = require('../utils/visibilityPolicy');
 const { invalidateFilterCache } = require('../services/feedService');
 const marketplaceService = require('../services/marketplace/marketplaceService');
@@ -210,17 +211,9 @@ function listedPerson(user, { people, areas }) {
 function invalidateBlockFilters(userId, otherUserId) {
   for (const id of [userId, otherUserId]) {
     invalidateFilterCache(id);
+    forgetKnown(id); // whose whole name they read (utils/shownNames.js)
     marketplaceService.invalidateFilterCache(id);
   }
-}
-
-/**
- * The name a connection notice gives the person who acted, as neighbors see them on posts and in chats: a person by
- * their Local Profile's name, a business (or anyone without a Local Profile) by the account. The metadata keeps the
- * account id.
- */
-async function getUserDisplayName(userId) {
-  return (await loadChatPeople([userId])).get(String(userId))?.displayName || 'Someone';
 }
 
 // ============ ROUTES ============
@@ -330,7 +323,7 @@ router.post('/requests', verifyToken, connectionRequestLimiter, validate(request
           ]);
 
           // Notify both parties
-          const requesterName = await getUserDisplayName(requesterId);
+          const requesterName = await nameFor(addressee_id, requesterId);
           // Opens their profile, or Connections when that profile won't open for the other person.
           notificationService.notifyConnectionAccepted({
             requesterUserId: addressee_id,
@@ -380,7 +373,7 @@ router.post('/requests', verifyToken, connectionRequestLimiter, validate(request
     }
 
     // Notify addressee
-    const requesterName = await getUserDisplayName(requesterId);
+    const requesterName = await nameFor(addressee_id, requesterId);
     notificationService.createNotification({
       userId: addressee_id,
       type: 'connection_request',
@@ -489,7 +482,7 @@ router.post('/:id/accept', verifyToken, async (req, res) => {
     ]);
 
     // Notify the requester
-    const accepterName = await getUserDisplayName(userId);
+    const accepterName = await nameFor(rel.requester_id, userId);
     // Opens the accepter's profile, or Connections when that profile won't open for the requester.
     notificationService.notifyConnectionAccepted({
       requesterUserId: rel.requester_id,

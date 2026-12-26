@@ -1000,7 +1000,7 @@ async function sendThankYou(mail, readerId, now = new Date()) {
     const { data: sender, error } = await supabaseAdmin.from('User').select('id, account_type').eq('id', mail.sender_user_id).maybeSingle();
     if (error || !sender || sender.account_type === 'business') return null;
     // eslint-disable-next-line global-require
-    const people = await require('./chatPeople').loadChatPeople([mail.sender_user_id]);
+    const people = await require('./chatPeople').loadChatPeople([mail.sender_user_id], { because: 'signedMail' });
     return { label: THANK_YOU.entry,
       to: { user_id: mail.sender_user_id, name: people.get(String(mail.sender_user_id))?.displayName || mail.sender_display || null } };
   } catch (_) {

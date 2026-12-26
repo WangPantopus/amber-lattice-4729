@@ -36,7 +36,7 @@ const { isBlocked } = require('../services/blockService');
 const cardNotice = require('../services/cardNotice');
 const { skipForLaunchCut, areLaunchFeaturesEnabled, cardImprovementsOn, cardEverydayOn, cardGuestOpenEnabled, cardGuestSendEnabled, cardGuestPhotoEnabled, cardMediaFreeLimit } = require('../utils/featureFlags');
 // Other people are named the way neighbors see them: by their Local Profile (a business by the business).
-const { loadChatPeople } = require('../services/chatPeople');
+const { loadChatPeople, nameFor } = require('../services/chatPeople');
 const { localDisplayNames } = require('../utils/identityProfiles');
 const { maskContact } = require('../jobs/mailEscrowExpiry');
 // Christmas cards (launch key holiday_cards): the season's pictures, arrivals and the sealed note.
@@ -454,13 +454,19 @@ function cardLinkFront(card, sealed = card?.arrival === 'sealed_christmas') {
     paper: design.paper, table: design.table || null, mood: design.mood || null };
 }
 
+// The name on a card or a letter for the one it goes to (null: an address, or a whole home): the one its sender signs with
+// (utils/shownNames.js signedMail).
+function signedName(senderId, readerId) {
+  return nameFor(readerId, senderId, 'Someone', { because: 'signedMail' });
+}
+
 // Who a letter a person sent in their own name is from on its link's page (GET /claim/:mailId), and on a card's look
 // before it's sent (POST /cards/preview): the name neighbors see (their Local Profile) and whether they still have a
 // verified home.
 async function claimPagePerson(senderUserId, storedDisplay) {
   // No account behind it: a card made before signing up, or one whose sender's account is gone.
   if (!senderUserId) return { senderName: storedDisplay || 'Someone nearby', senderVerified: false };
-  const person = (await loadChatPeople([senderUserId])).get(String(senderUserId));
+  const person = (await loadChatPeople([senderUserId], { because: 'signedMail' })).get(String(senderUserId));
   return {
     senderName: person?.displayName || storedDisplay || 'Someone nearby',
     // A personal letter needs a verified home to be sent (POST /send); this says whether the sender still has one.
@@ -2385,7 +2391,7 @@ async function checkCardRecipient(senderId, body, now, from, { earlierAddresses 
       arrives_on: mailDelivery.localDate(new Date(timing.delivered_at), recipientZone),
       to_name: people.get(String(toUserId))?.displayName || null });
     return { design, message, signature, media, mediaFiles, ...freeMediaOf(from), arrival, senderZone, toUserId, toEmail: null, card, zone: recipientZone,
-      senderDisplay: people.get(String(senderId))?.displayName || 'Someone',
+      senderDisplay: await signedName(senderId, toUserId),
       // Right away it is a special delivery: in their box now, with its own notice (services/cardNotice).
       delivery: { delivered_at: timing.delivered_at, special_delivery: rightAway }, escrowExpiresAt: null };
   }
@@ -2429,7 +2435,7 @@ async function checkCardRecipient(senderId, body, now, from, { earlierAddresses 
   const emailSendAt = byLink ? null : timing.send_at;
   const waitsFrom = emailSendAt ? Math.max(now.getTime(), Date.parse(emailSendAt)) : now.getTime();
   return { design, message, signature, media, mediaFiles, ...freeMediaOf(from), arrival, senderZone, toUserId: null, toEmail, card, zone: senderZone,
-    senderDisplay: (await loadChatPeople([senderId])).get(String(senderId))?.displayName || 'Someone',
+    senderDisplay: await signedName(senderId, null),
     delivery: { delivered_at: now.toISOString(), special_delivery: false },
     emailSendAt: emailSendAt && Date.parse(emailSendAt) > now.getTime() ? emailSendAt : null,
     escrowExpiresAt: new Date(waitsFrom + ESCROW_EXPIRY_DAYS * 24 * 60 * 60 * 1000).toISOString() };
@@ -4126,7 +4132,7 @@ async function checkReply(userId, cardId, body, now, { look = false } = {}) {
     take_back_until: timing.take_back_until,
   };
   return { original, message, signature: signed.signature, rowId, toUserId, data, timing,
-    fromName: people.get(String(userId))?.displayName || 'Someone' };
+    fromName: await signedName(userId, toUserId) };
 }
 
 /**
@@ -4825,8 +4831,12 @@ router.get('/cards/:id/exchange', verifyToken, async (req, res) => {
     if (!showCard && !showReply && !(gotCard && original && live(original))) return notHere();
 
     const zone = (await mailDelivery.personTimeZone(userId)) || mailDelivery.FALLBACK_TIME_ZONE;
-    const people = await loadChatPeople([original?.sender_user_id, original?.recipient_user_id, theReply?.sender_user_id,
-      theReply?.recipient_user_id].filter(Boolean));
+    // Whoever wrote a page signed it; whoever it went to is named as this reader reads them.
+    const [readers, writers] = await Promise.all([
+      loadChatPeople([original?.recipient_user_id, theReply?.recipient_user_id]),
+      loadChatPeople([original?.sender_user_id, theReply?.sender_user_id], { because: 'signedMail' }),
+    ]);
+    const people = new Map([...readers, ...writers]);
     const page = (row, own) => exchangePage(row, { own, readerId: userId, zone, people, now });
 
     let canReply = false;
@@ -5443,8 +5453,7 @@ router.post('/send', verifyToken, validate(sendMailSchema), async (req, res) => 
     objectPayload.envelope.senderBusinessName = senderBusinessName;
     // A letter in the sender's own name names them as neighbors see them (their Local Profile), in the email or text
     // and the notices it sends and in sender_display; the mailbox names the sender again whenever the letter is read.
-    const senderPerson = senderBusinessName ? null : (await loadChatPeople([senderId])).get(String(senderId));
-    const senderDisplayName = (senderBusinessName || senderPerson?.displayName || 'Someone').trim();
+    const senderDisplayName = (senderBusinessName || await signedName(senderId, null)).trim();
     const senderTrust = senderBusiness?.verified ? 'verified_business' : 'pantopus_user';
 
     // A person writes letters: nobody can dress one up as a bill or notice, give it a made-up return address, or
@@ -6594,7 +6603,7 @@ router.post('/claim/:mailId', verifyToken, async (req, res) => {
       try {
         // The person who opened it, as neighbors see them (their Local Profile).
         // An account made with a letter's code has no name yet (the app asks for one): its stand-in isn't a name to print.
-        const shownName = (await loadChatPeople([claimerId])).get(String(claimerId))?.displayName;
+        const shownName = await nameFor(mail.sender_user_id, claimerId, null);
         const claimerName = shownName && shownName !== 'Pantopus member' ? shownName : null;
         // A card that brought in someone new gives its sender a free card (digital stamps on; services/mailStamps).
         const rewarded = card

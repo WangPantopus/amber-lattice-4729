@@ -28,6 +28,7 @@ const {
   hydrateTaskPeople,
   serializeTaskPerson,
 } = require('../utils/listingCreatorIdentity');
+const { namingFor } = require('../utils/shownNames');
 const {
   AREA_SEARCH_CANDIDATE_LIMIT,
   applyMuteAndBlockFilters,
@@ -2238,7 +2239,7 @@ router.post('/:listingId/questions', verifyToken, async (req, res) => {
     // Notify listing seller, naming the asker as the question does
     await hydrateTaskPeople([q], ['asker']);
     if (String(listing.user_id) !== String(userId)) {
-      const askerName = serializeTaskPerson(q.asker)?.displayName || 'Someone';
+      const askerName = await namingFor(listing.user_id, userId, () => serializeTaskPerson(q.asker)?.displayName || 'Someone');
 
       createNotification({
         userId: listing.user_id,

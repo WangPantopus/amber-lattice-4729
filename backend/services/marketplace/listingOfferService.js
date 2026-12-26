@@ -61,10 +61,11 @@ async function moveOffer(offerId, fromStatus, fields, refusal) {
 
 /**
  * The name notification bodies give a person: the name the listing's offers show them by (their Local Profile; a
- * business is the business; the account name only without a Local Profile name).
+ * business is the business; the account name only without a Local Profile name), as `reader`, the one it goes to, may
+ * read it (utils/shownNames.js).
  */
-function getUserName(userId) {
-  return loadTaskPersonName(userId, 'Someone');
+function getUserName(userId, reader) {
+  return loadTaskPersonName(userId, 'Someone', reader);
 }
 
 // Safe display state for the buyer's existing checkout. Intent creation still
@@ -341,7 +342,7 @@ async function sellToPayingBuyer(listingId, { paidAnotherWay } = {}) {
     if (!held) continue;
     if (paidAnotherWay === undefined && !isTaken(held)) {
       throw Object.assign(refusal(409, 'BUYER_CARD_HELD', "A buyer's card is held for this listing. Say whether to charge it, or that you were paid another way."),
-        { details: { buyer_name: await getUserName(offer.buyer_id), amount_cents: held.amount_total } });
+        { details: { buyer_name: await getUserName(offer.buyer_id, offer.seller_id), amount_cents: held.amount_total } });
     }
     await sellTo(offer);
     return true;
@@ -446,7 +447,7 @@ async function createOffer({ listingId, buyerId, amount, message }) {
     .eq('id', listingId);
 
   // 5. Notify seller
-  const buyerName = await getUserName(buyerId);
+  const buyerName = await getUserName(buyerId, listing.user_id);
   const amountText = amount != null ? `$${amount}` : 'interest';
   notificationService.createNotification({
     userId: listing.user_id,
@@ -504,7 +505,7 @@ async function counterOffer({ offerId, sellerId, counterAmount, counterMessage }
   }
 
   // Notify buyer
-  const sellerName = await getUserName(sellerId);
+  const sellerName = await getUserName(sellerId, offer.buyer_id);
   notificationService.createNotification({
     userId: offer.buyer_id,
     type: 'listing_offer_countered',
@@ -675,7 +676,7 @@ async function acceptOffer({ offerId, userId }) {
 
   if (isBuyerAcceptingCounter) {
     // Buyer accepted the seller's counter — notify the seller
-    const buyerName = await getUserName(offer.buyer_id);
+    const buyerName = await getUserName(offer.buyer_id, offer.seller_id);
     const acceptedAmount = offer.counter_amount != null ? ` ($${offer.counter_amount})` : '';
     notificationService.createNotification({
       userId: offer.seller_id,
@@ -997,7 +998,7 @@ async function reopenSale(offer) {
   tell(offer.buyer_id, "Your card wasn't charged",
     `Your payment for ${title} didn't go through.${onHold ? ' Your offer is still accepted, so you can pay again.' : ''}`);
   tell(offer.seller_id, "The card payment didn't go through",
-    `${await getUserName(offer.buyer_id)} wasn't charged for ${title}.${onHold ? " It isn't sold: it's on hold for them again." : ''}`);
+    `${await getUserName(offer.buyer_id, offer.seller_id)} wasn't charged for ${title}.${onHold ? " It isn't sold: it's on hold for them again." : ''}`);
 }
 
 /**
@@ -1079,8 +1080,8 @@ async function afterSale(offer, payment, at, { late = false } = {}) {
 
   // Notify both parties to review
   const [buyerName, sellerName] = await Promise.all([
-    getUserName(offer.buyer_id),
-    getUserName(offer.seller_id),
+    getUserName(offer.buyer_id, offer.seller_id),
+    getUserName(offer.seller_id, offer.buyer_id),
   ]);
 
   notificationService.createNotification({

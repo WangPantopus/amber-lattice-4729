@@ -101,7 +101,7 @@ async function resolveDisputeCase({ caseId, reviewerId, outcome, note = null }) 
         : `Pantopus reviewed your proof of address and restored your membership at ${data.home_label}.`,
       link: `/homes/${data.home_id}/dashboard`, metadata: { home_id: data.home_id } });
     let name = 'Someone';
-    try { name = (await require('./chatPeople').loadChatPeople([data.user_id])).get(String(data.user_id))?.displayName || name; }
+    try { name = await require('./chatPeople').nameFor(data.reviewer_ids, data.user_id, name, { because: 'askingForAHome' }); }
     catch (_) { /* The notice still goes out. */ }
     const added = data.was_member === false;
     for (const userId of Array.isArray(data.reviewer_ids) ? data.reviewer_ids : []) {

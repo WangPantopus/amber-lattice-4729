@@ -59,9 +59,8 @@ async function notifyReviewers({ homeId, actorId, claimId, claimUpdatedAt = null
     if (error || data?.ok !== true || data.home_id !== homeId || data.actor_id !== actorId || data.claim_id !== claimId
       || !Array.isArray(reviewers) || !reviewers.length || new Set(reviewers).size !== reviewers.length
       || reviewers.some(id => typeof id !== 'string' || !UUID.test(id) || id === actorId)) return;
-    const [people, home] = await Promise.all([require('./chatPeople').loadChatPeople([actorId]),
+    const [claimantName, home] = await Promise.all([require('./chatPeople').nameFor(reviewers, actorId, null, { because: 'askingForAHome' }),
       db.from('Home').select('name, address').eq('id', homeId).maybeSingle()]);
-    const claimantName = people.get(String(actorId))?.displayName || null;
     const homeName = home?.data?.name || home?.data?.address || null;
     const { notifyResidencyClaim } = require('./notificationService');
     for (const userId of reviewers) {

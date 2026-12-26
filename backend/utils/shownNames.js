@@ -9,9 +9,9 @@
  *     only the copy of the account's whole name is shortened. Businesses, Beacons and made-up names never come here.
  *   - Who is looking is known for the length of a request (`lookAs`, called by middleware/verifyToken and optionalAuth).
  *     A notice, a push or an email is read by the one it goes to, not by the one who caused it: make its words inside
- *     `lookAs(recipientId, …)`. Where nobody is known to look, and when the look at who knows whom fails, it is a stranger.
+ *     `namingFor(recipientId, personId, …)`; services/chatPeople.js `nameFor` gives just the name. Where nobody is known to look, and when the look at who knows whom fails, it is a stranger.
  *   - Something the same for several people (a line in a group chat, a notice to a team) carries the whole name only if
- *     every one of them may read it: `everyoneSees`.
+ *     every one of them may read it: `lookAs([ids], …)`.
  *
  * Three uses show the whole name to somebody who is neither. Each is one line in WHOLE_ANYWAY, asked by name.
  */
@@ -84,27 +84,34 @@ function forgetKnown(...ids) {
   for (const id of ids) if (id) kept.delete(String(id));
 }
 
-/** Runs `work` with this person looking (null: somebody signed out). Answers what `work` answers. */
-async function lookAs(lookerId, work) {
-  const id = lookerId ? String(lookerId) : null;
-  const people = id ? await peopleKnownTo(id) : new Set();
-  return looking.run({ id, people }, work);
+/**
+ * Runs `work` with these people looking, and answers what it answers: one person's id, a list for words that several people
+ * get alike (a whole name then shows only if every one of them may read it), or null for somebody signed out.
+ */
+async function lookAs(lookers, work) {
+  const ids = [...new Set([].concat(lookers || []).filter(Boolean).map(String))];
+  const known = await Promise.all(ids.map(peopleKnownTo));
+  const seenBy = ids.map((id, i) => (personId) => id === personId || known[i].has(personId));
+  return looking.run({ seesWhole: (personId) => ids.length > 0 && seenBy.every((sees) => sees(personId)) }, work);
+}
+
+/**
+ * Runs `work` that names one person in words that go to `readers` (an id, or several who get the same words; nobody for an
+ * address without an account). Read again now, since a notice often tells the very thing that changed who knows whom, and
+ * from the side of the person named, so it is one look however many readers there are.
+ */
+async function namingFor(readers, personId, work) {
+  const id = String(personId || '');
+  const ids = [].concat(readers || []).filter(Boolean).map(String);
+  if (id) forgetKnown(id);
+  const people = id && ids.length ? await peopleKnownTo(id) : new Set();
+  const whole = ids.length > 0 && ids.every((one) => one === id || people.has(one));
+  return looking.run({ seesWhole: (other) => whole && other === id }, work);
 }
 
 /** Whether whoever is looking now may read this person's whole name. */
 function seesWhole(personId) {
-  const looker = looking.getStore();
-  if (!looker?.id || !personId) return false;
-  return looker.id === String(personId) || looker.people.has(String(personId));
-}
-
-/** Whether all of `lookerIds` may, for something that is the same for all of them. */
-async function everyoneSees(personId, lookerIds) {
-  const id = String(personId);
-  const ids = [...new Set((lookerIds || []).filter(Boolean).map(String))].filter((one) => one !== id);
-  if (!ids.length) return false;
-  const all = await Promise.all(ids.map(peopleKnownTo));
-  return all.every((people) => people.has(id));
+  return Boolean(personId && looking.getStore()?.seesWhole(String(personId)));
 }
 
 /**
@@ -154,4 +161,4 @@ function mayFind(personId, typed, { account = {}, profile = null } = {}) {
   return asked.every((word) => shown.some((one) => one.includes(word) || (word.length >= 4 && one.length >= 4 && closeTo(word, one))));
 }
 
-module.exports = { WHOLE_ANYWAY, mayFind, shortName, shownName, seesWhole, everyoneSees, lookAs, peopleKnownTo, forgetKnown };
+module.exports = { WHOLE_ANYWAY, mayFind, shortName, shownName, seesWhole, lookAs, namingFor, peopleKnownTo, forgetKnown };

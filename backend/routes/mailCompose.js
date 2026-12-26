@@ -12,6 +12,7 @@ const logger = require('../utils/logger');
 const notificationService = require('../services/notificationService');
 const { ilikeContains } = require('../utils/escapeIlike');
 const { namesHold } = require('../utils/typedWords');
+const { shownName } = require('../utils/shownNames');
 const { findPersonCandidates, checkedSearchPeople } = require('../services/personSearch');
 // Who lives in a Home, for compose, is the household mail rule's: an active occupancy in a trusted
 // verification state. A pending claim (anyone can file one on any Home) is not a household member.
@@ -202,7 +203,8 @@ async function idsFoundByName(searchPattern, { within = null, exclude = [], limi
 function buildRecipientResult(user, homeId, homeAddress, homeMediaUrl, rank) {
   return {
     userId: user.id,
-    name: user.name || user.username,
+    // Named again below; when that can't be read, by the same rule (utils/shownNames.js).
+    name: (user.account_type === 'business' ? user.name : shownName(user.id, user.name)) || user.username,
     username: user.username,
     homeId: homeId || null,
     homeAddress: homeAddress || null,

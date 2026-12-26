@@ -76,10 +76,16 @@ function displayNameFromLocalProfile(profile, user, handle) {
 // never sent.
 function nameForLooker(profile, user, displayName, { because = null, toCompare = false } = {}) {
   if (toCompare) return displayName;
-  if (user?.account_type === 'business' || profile.account_type === 'business') return displayName;
-  const account = user && (cleanIdentityText(user.name) || fullNameFromUserParts(user) || cleanIdentityText(user.first_name));
-  const chosen = Boolean(account) && displayName !== account;
-  return shownName(profile.user_id || user?.id, displayName, { chosen, because });
+  if (profile.account_type === 'business') return displayName;
+  return shownName(profile.user_id || user?.id, displayName, { chosen: isOwnName(user, displayName), because });
+}
+
+/** Whether a shown name is one that stays as it is: a business's, or one the person wrote and not the account's copy. */
+function isOwnName(user, displayName) {
+  if (!user) return false;
+  if (user.account_type === 'business') return true;
+  const account = cleanIdentityText(user.name) || fullNameFromUserParts(user) || cleanIdentityText(user.first_name);
+  return Boolean(account) && displayName !== account;
 }
 
 // Whole-month difference between two Dates, never negative. Used by
@@ -575,6 +581,7 @@ module.exports = {
   serializeFollowingRow,
   serializeMembershipForFan,
   serializeUserAsLocalIdentity,
+  isOwnName,
   serializeUserIdentityForViewer,
   serializeBusinessSeatForViewer,
   serializeHomeIdentityForViewer,

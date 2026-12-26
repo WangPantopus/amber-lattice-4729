@@ -2082,7 +2082,7 @@ router.post('/:id/request-household-from-owner', verifyToken, validate(requestHo
       action: 'request', payload: { requested_identity: req.body.requested_identity } });
     try {
       await require('../services/notificationService').notifyHouseholdAccessRequest({
-        ownerUserIds: result.notify_user_ids.filter((ownerId) => !blocked.has(ownerId)), requesterName: await homeInvitationService.personName(req.user.id, 'Someone'), homeLabel: result.home_label,
+        ownerUserIds: result.notify_user_ids.filter((ownerId) => !blocked.has(ownerId)), requesterName: await homeInvitationService.personName(req.user.id, 'Someone', result.notify_user_ids, 'askingForAHome'), homeLabel: result.home_label,
         homeId: req.params.id, requesterUserId: req.user.id, requestedIdentity: req.body.requested_identity,
         requestId: result.request_id,
       });
@@ -2383,7 +2383,7 @@ router.post('/:id/move-out', verifyToken, async (req, res) => {
     // the current recipients returned by that transaction after it succeeds.
     if (result.notify_user_ids?.length) {
       try {
-        const userName = await homeInvitationService.personName(req.user.id, 'A member');
+        const userName = await homeInvitationService.personName(req.user.id, 'A member', result.notify_user_ids);
         await require('../services/notificationService').createBulkNotifications(result.notify_user_ids.map(userId => ({
           userId, type: 'member_moved_out', title: 'Member moved out', body: `${userName} has moved out.`,
           link: `/homes/${req.params.id}/members`, metadata: { home_id: req.params.id, moved_out_user_id: req.user.id },

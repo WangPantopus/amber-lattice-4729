@@ -262,9 +262,7 @@ async function notifyInvoiceRefunded(invoice, payment) {
   const named = (invoice.way_in || (invoice.pay_link_token ? 'pay_link' : 'invoice')) === 'invoice';
   let payerName;
   if (named) {
-    const { loadChatPeople } = require('./chatPeople');
-    const people = await loadChatPeople([invoice.recipient_user_id]);
-    payerName = people.get(String(invoice.recipient_user_id))?.displayName || 'A customer';
+    payerName = await require('./chatPeople').nameFor(ownerId, invoice.recipient_user_id, 'A customer', { because: 'madeWithABusiness' });
   } else {
     // eslint-disable-next-line global-require
     const { payerShortName, withHouse } = require('./businessMoney/shared');

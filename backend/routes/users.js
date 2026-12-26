@@ -5406,10 +5406,9 @@ router.post('/:id/follow', verifyToken, async (req, res) => {
     }
 
     const notificationService = require('../services/notificationService');
-    const { loadChatPeople } = require('../services/chatPeople');
     // The notice names the follower as their posts and chats do: a person by their Local Profile's name, a business
     // (or anyone without one) by the account (services/chatPeople.js).
-    const followerName = (await loadChatPeople([followerId])).get(String(followerId))?.displayName || 'Someone';
+    const followerName = await require('../services/chatPeople').nameFor(followingId, followerId);
     notificationService.createNotification({
       userId: followingId,
       type: 'new_follower',

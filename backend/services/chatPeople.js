@@ -17,14 +17,18 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
 const { localDisplayNamesFrom } = require('../utils/identityProfiles');
-const { seesWhole } = require('../utils/shownNames');
+const { shownName, seesWhole, namingFor, peopleKnownTo } = require('../utils/shownNames');
 const {
   serializeLocalProfileForViewer,
   serializeUserAsLocalIdentity,
+  isOwnName,
 } = require('../serializers/identitySerializers');
 
 // The people loadChatPeople named by their Local Profile; the rest go by the account (see reviewerRow).
 const localProfilePeople = new WeakSet();
+// Each person's name as their connections and household read it, and as a stranger does (utils/shownNames.js); `known`:
+// they were read for somebody who may read the whole one.
+const bothNames = new WeakMap(); // person → { whole, short, known }
 
 /**
  * The people with these account ids, by id, each as a local identity. People it can't read are
@@ -47,6 +51,15 @@ async function loadChatPeople(userIds, { required = false, because = null, toCom
     if (required) throw error;
     return new Map();
   }
+}
+
+/**
+ * The name a notice, a push or an email gives a person, as `readers` may read it (utils/shownNames.js): the one it goes to,
+ * several who get the same words, or null for an address that has no account. `fallback` when they can't be read.
+ */
+function nameFor(readers, personId, fallback = 'Someone', options = {}) {
+  return namingFor(readers, personId, async () => (
+    (await loadChatPeople([personId], options)).get(String(personId))?.displayName || fallback));
 }
 
 /**
@@ -87,7 +100,7 @@ async function readPeople(ids) {
   return { users, profiles };
 }
 
-function chatPeopleFrom(users, profiles, options = {}) {
+function chatPeopleFrom(users, profiles, { because = null, toCompare = false } = {}) {
   const profilesByUserId = new Map();
   for (const profile of profiles) profilesByUserId.set(String(profile.user_id), profile);
   const people = new Map();
@@ -101,23 +114,45 @@ function chatPeopleFrom(users, profiles, options = {}) {
         display_name: profile.display_name,
         avatar_url: profile.avatar_url,
         user,
-      }, options)
-      : serializeUserAsLocalIdentity(user, options);
+      }, { toCompare: true })
+      : serializeUserAsLocalIdentity(user, { toCompare: true });
+    const whole = person.displayName;
+    const chosen = isOwnName(user, whole);
+    // Nobody is `null`'s connection: the name as a stranger reads it.
+    bothNames.set(person, { whole, short: shownName(null, whole, { chosen }), known: seesWhole(user.id) });
+    if (!toCompare) person.displayName = shownName(user.id, whole, { chosen, because });
     if (profile) localProfilePeople.add(person);
     people.set(String(user.id), person);
   }
   return people;
 }
 
+/**
+ * For something that goes to several people at once, each with the names they may read: answers a function that gives a
+ * person of `people` as `readerId` reads them. Reads only whom these people know (kept: utils/shownNames.js).
+ */
+async function asEachReads(people) {
+  const ids = [...new Set((people || []).filter((person) => bothNames.has(person)).map((person) => String(person.id)))];
+  const known = new Map(await Promise.all(ids.map(async (id) => [id, await peopleKnownTo(id)])));
+  return (person, readerId) => {
+    const names = person && bothNames.get(person);
+    if (!names) return person;
+    const id = String(person.id);
+    const reader = String(readerId || '');
+    const displayName = reader === id || known.get(id)?.has(reader) ? names.whole : names.short;
+    return displayName === person.displayName ? person : { ...person, displayName };
+  };
+}
+
 // The last name of the account beside a shown name, only for whoever may read the whole one.
-const lastNamesFor = (user) => (user.account_type === 'business' || seesWhole(user.id) ? {}
+const lastNamesFor = (user, person) => (user.account_type === 'business' || bothNames.get(person)?.known ? {}
   : Object.fromEntries(['middle_name', 'last_name'].filter((key) => user[key]).map((key) => [key, null])));
 
 /** A person as a raw row (id, username, name, profile_picture_url), named the same way. */
 function chatPersonRow(user, people) {
   const person = user?.id ? people.get(String(user.id)) : null;
   if (!person) return user;
-  return { ...user, ...lastNamesFor(user), username: person.handle || null, name: person.displayName, profile_picture_url: person.avatarUrl || null };
+  return { ...user, ...lastNamesFor(user, person), username: person.handle || null, name: person.displayName, profile_picture_url: person.avatarUrl || null };
 }
 
 /**
@@ -130,7 +165,7 @@ function reviewerRow(user, people) {
   const person = user?.id ? people.get(String(user.id)) : null;
   if (!person) return user;
   // Without a Local Profile the account's row stands, its name by the same rule.
-  if (!localProfilePeople.has(person)) return user.account_type === 'business' ? user : { ...user, ...lastNamesFor(user), ...(user.name ? { name: person.displayName } : {}) };
+  if (!localProfilePeople.has(person)) return user.account_type === 'business' ? user : { ...user, ...lastNamesFor(user, person), ...(user.name ? { name: person.displayName } : {}) };
   return {
     ...user,
     username: person.handle || null,
@@ -190,6 +225,8 @@ module.exports = {
   // The naming rule on rows already read (services/profilePage reads them in one database call).
   chatPeopleFrom,
   loadChatPeople,
+  asEachReads,
+  nameFor,
   loadChatPeopleAndNames,
   chatPersonRow,
   reviewerRow,
