@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
+import { chatFromHere } from '@/lib/chatReturn';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { ProfileCard, ProfileCardSheet, ProfileDoorSetting, ProfileLeaveCard } from '@pantopus/api';
@@ -36,7 +37,7 @@ export function useOpenConversation() {
     busy.current = true;
     try {
       await api.chat.createDirectChat(userId);
-      router.push(`/app/chat/conversation/${encodeURIComponent(userId)}${start ? `?start=${encodeURIComponent(start)}` : ''}`);
+      router.push(chatFromHere(`/app/chat/conversation/${encodeURIComponent(userId)}${start ? `?start=${encodeURIComponent(start)}` : ''}`));
     } catch (err) {
       toast.error(extractApiError(err, 'Couldn’t open the conversation. Try again.'));
     } finally {

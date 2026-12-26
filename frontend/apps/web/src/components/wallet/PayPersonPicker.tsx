@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { chatFromHere } from '@/lib/chatReturn';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, Search, Store } from 'lucide-react';
 import type { RelationshipUser } from '@pantopus/api/endpoints/relationships';
@@ -42,7 +43,7 @@ export default function PayPersonPicker({ mode, onClose }: { mode: PayMode; onCl
 
   const open = (user: RelationshipUser) => {
     onClose();
-    router.push(`/app/chat/conversation/${encodeURIComponent(user.id)}?money=${mode}`);
+    router.push(chatFromHere(`/app/chat/conversation/${encodeURIComponent(user.id)}?money=${mode}`));
   };
   const title = mode === 'pay' ? 'Pay someone' : 'Request money';
 

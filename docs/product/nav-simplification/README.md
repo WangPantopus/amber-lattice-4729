@@ -51,7 +51,7 @@ Top to bottom, the same on all three apps (web: the desktop sidebar's lower part
 - **MY PLACES:** My Homes (`Add your home` with none) · My Businesses (`List your business` with none) · Connections.
 - **More** (collapsed): every older row the spec did not name, under its own gate. On the phones Search, My Pulse and
   Support Trains (under Activity while one is going on), and Beacon, Discover people, listings, tasks and bids where those
-  launch cuts are on; on the web Scheduling, Audience, My Beacon, My posts and Profiles & Privacy.
+  launch cuts are on; on the web Scheduling, Support Trains, Audience, My Beacon, My posts and Profiles & Privacy.
 - **`Settings | Help`** on one line. Help stays one tap from ☰ (Android keeps Google Play's child-safety "Send feedback"
   one tap inside Help).
 

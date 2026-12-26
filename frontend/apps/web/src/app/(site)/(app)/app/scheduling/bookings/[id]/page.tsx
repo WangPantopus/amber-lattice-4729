@@ -25,6 +25,7 @@ import {
   Send,
   UserCheck,
   UserX,
+  Users,
   X,
   XCircle,
 } from "lucide-react";
@@ -48,6 +49,7 @@ import FollowUpSheet from "@/components/scheduling/bookings-extras/FollowUpSheet
 import {
   canReassign,
   ownerFromQuery,
+  ownerQueryString,
   ownerToQuery,
   PILLAR_LABEL,
   pillarOfOwner,
@@ -366,6 +368,14 @@ export default function BookingDetailPage() {
     if (askForMoney) menuItems.push(askForMoney);
     if (canComplete) {
       menuItems.push({ label: "Mark as done", icon: Check, onClick: () => void complete() });
+    }
+    // Several seats: who has one, how many are left, and who waits.
+    if (detail && !detail.participant && (detail.eventType?.seat_cap ?? 1) > 1) {
+      menuItems.push({
+        label: "Seats and waitlist",
+        icon: Users,
+        onClick: () => router.push(`/app/scheduling/bookings/${id}/roster${ownerQueryString(owner)}`),
+      });
     }
     if (s === "pending" && may("approve", true)) {
       menuItems.push({
