@@ -111,11 +111,12 @@ export function useEndedReservation(gigId: string, now: deals.Reservation | null
   const state = read.data?.state;
   return gone && read.data && (state === 'ended' || state === 'booked') ? { gone, state, rows: read.data.rows } : null;
 }
-export function EndedReservation({ gigId, ended, stands = () => false }: { gigId: string; ended: ReturnType<typeof useEndedReservation>; /** Whether their offer can still be taken. */ stands?: (bidId: string) => boolean }) {
-  if (!ended) return null;
+export function EndedReservation({ gigId, ended, said = null, stands = () => false }: { gigId: string; ended: ReturnType<typeof useEndedReservation>; /** The server's own words for it, also for somebody who comes later. */ said?: deals.EndedReservation | null; /** Whether their offer can still be taken. */ stands?: (bidId: string) => boolean }) {
+  if (!ended) return said ? <InfoCard tone="plain" title={said.title} line={said.line} status testId="reserved.ended" /> : null;
   const { gone, state, rows } = ended;
   const name = nameOf(gone.title);
   if (state === 'booked') return <InfoCard tone="good" title={`You booked ${name}`} status testId="reserved.booked"><ReceiptLink gigId={gigId} bidId={gone.bid_id} name={name} /></InfoCard>;
+  if (said) return <InfoCard tone="plain" title={said.title} line={said.line} status testId="reserved.ended"><ReceiptLink gigId={gigId} bidId={gone.bid_id} name={name} /></InfoCard>;
   const nothing = rows.some((row) => row.value === 'Nothing');
   return <InfoCard tone="plain" title={Date.parse(gone.until) <= Date.now() ? `Your time for ${name} ran out` : `${name} isn’t reserved any more`} line={[nothing ? 'Nothing was charged.' : null, stands(gone.bid_id) ? 'Their offer is still open.' : null].filter(Boolean).join(' ') || undefined} status testId="reserved.ended"><ReceiptLink gigId={gigId} bidId={gone.bid_id} name={name} /></InfoCard>;
 }

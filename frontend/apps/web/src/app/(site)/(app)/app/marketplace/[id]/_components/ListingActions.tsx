@@ -28,6 +28,8 @@ interface ListingActionsProps {
   canOffer?: boolean;
   listingIsFree?: boolean;
   hasExistingOffer?: boolean;
+  /** false: the server's words for how it stands are on the page already. */
+  saysStatus?: boolean;
 }
 
 export default function ListingActions({
@@ -49,6 +51,7 @@ export default function ListingActions({
   canOffer,
   listingIsFree,
   hasExistingOffer,
+  saysStatus = true,
 }: ListingActionsProps) {
   const router = useRouter();
   const [showStatusMenu, setShowStatusMenu] = useState(false);
@@ -122,7 +125,7 @@ export default function ListingActions({
         {isOwner && (
           <div className="relative">
             <button onClick={() => setShowStatusMenu(!showStatusMenu)} className="flex items-center gap-1.5 px-4 py-2 border border-app-border text-app-text-strong rounded-lg text-sm font-medium hover:bg-app-hover">
-              Status: {(listing.status || 'active').replace(/_/g, ' ')}
+              {saysStatus ? `Status: ${(listing.status || 'active').replace(/_/g, ' ')}` : 'Change status'}
               <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
             </button>
             {showStatusMenu && (
