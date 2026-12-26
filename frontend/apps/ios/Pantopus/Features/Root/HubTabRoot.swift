@@ -5348,14 +5348,15 @@ extension HubRoute {
     }
 }
 
-/// Personal mail asks who's holding the phone first (founder, 2026-11-06).
+/// Personal mail asks who's holding the phone first (founder, 2026-11-06). Writing a card shows none: `.christmasCards`
+/// doesn't ask (founder, 2026-12-26), and what was sent does.
 extension HubRoute {
     static let mailGuardReason = "Verify to open Mail"
 
     var isMailScreen: Bool {
         switch self {
         case .mailItemDetail, .mailboxVault, .mailboxSearch, .mailboxRoot, .mailboxMap, .vacationHold, .ceremonialMail,
-             .ceremonialMailOpen, .mailWelcome, .mailRoutingQueue, .christmasCards, .mailSentCard, .mailParty, .mailDay,
+             .ceremonialMailOpen, .mailWelcome, .mailRoutingQueue, .mailSentCard, .mailParty, .mailDay,
              .stamps, .mailTask, .mailTaskList, .mailTranslation, .unboxing, .packageGig, .communityMail, .homeRecords, .earn:
             true
         default:
