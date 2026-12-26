@@ -3272,6 +3272,27 @@
 }
 
 /* "See what's near me" (2026-11-30): one quiet chip at the list's top, for a person with no home and no place shared. */
+.rp-unsent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid rgb(var(--app-border));
+  border-radius: 14px;
+  background: rgb(var(--app-surface));
+}
+.rp-unsent p {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.rp-unsent div {
+  display: flex;
+  gap: 8px;
+}
 .rp-near-me {
   display: flex;
   flex-direction: column;
