@@ -153,6 +153,8 @@ final class PreferenceModel {
     private(set) var busy: Act?
     private(set) var problem: String?
     private(set) var touched: [LearningTouched] = []
+    /// What was forgotten here, by its name.
+    private(set) var forgotten: String?
     /// Forgetting it was confirmed only by its being gone: what it touched isn't known.
     private(set) var isTouchedUnknown = false
     @ObservationIgnored private let api: APIClient
@@ -240,6 +242,7 @@ final class PreferenceModel {
             return false
         }
         number += 1
+        forgotten = page?.title
         page = nil
         stage = .forgotten
         return true

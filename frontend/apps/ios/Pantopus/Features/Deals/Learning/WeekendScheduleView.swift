@@ -10,16 +10,9 @@
 import SwiftUI
 
 extension WeekendSchedule.State {
-    /// Read out before the job: a suggested one is never taken for a booking.
-    var spoken: String {
-        switch self {
-        case .paid: "Paid"
-        case .done: "Done, not paid yet"
-        case .booked: "Booked"
-        case .waiting: "Not booked. Your bid is waiting"
-        case .suggested: "Not booked. A suggestion"
-        case .problem: "Not counted"
-        }
+    /// Read out where a job could be taken for a booking; the others' own line says what they are.
+    var spoken: String? {
+        self == .waiting || self == .suggested ? "Not booked." : nil
     }
 
     var ink: Color {
@@ -58,7 +51,7 @@ struct WeekendScheduleView: View {
                         if isSplit { picked = job.gigId } else { onBreakdown(.job(job.gigId)) }
                     }
                 }
-                if let gap = day.gapLine { DealNote(text: gap) }
+                if let gap = day.gapLine { DealNote(text: gap.replacingOccurrences(of: "-minute", with: "\u{2011}minute")) }
             }
             DealNote(text: schedule.note).accessibilityIdentifier("schedule.note")
         }
@@ -101,7 +94,7 @@ private struct WeekendJobRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(job.timeLine), \(job.title). \(job.state.spoken). \(job.line)")
+        .accessibilityLabel(["\(job.timeLine), \(job.title).", job.state.spoken, job.line].compactMap(\.self).joined(separator: " "))
         .accessibilityAddTraits(isOpen ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("schedule.job.\(job.gigId)")
     }

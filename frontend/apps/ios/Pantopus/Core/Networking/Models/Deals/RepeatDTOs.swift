@@ -21,6 +21,15 @@ public struct RepeatTerms: Codable, Sendable, Hashable {
             case .month: "Every month"
             }
         }
+
+        /// "Spend a month", as the page of it says.
+        var each: String {
+            switch self {
+            case .week: "a week"
+            case .twoWeeks: "in two weeks"
+            case .month: "a month"
+            }
+        }
     }
 
     /// Nothing is looked for or told between the two, by the clock at home.

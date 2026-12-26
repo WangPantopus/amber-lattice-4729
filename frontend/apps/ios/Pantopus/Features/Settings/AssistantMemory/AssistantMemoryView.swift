@@ -257,9 +257,12 @@ struct AssistantMemoryView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .accessibilityAddTraits(.isHeader)
             } footer: {
-                Text(beside ? "Tap one to edit it. Swipe left on it to delete it." : "Swipe left on one to edit or delete it.")
-                    .pantopusTextStyle(.caption)
-                    .foregroundStyle(Theme.Color.appTextMuted)
+                // A preference is changed and forgotten on its own page.
+                if viewModel.rows.contains(where: { !$0.isPreference }) {
+                    Text(beside ? "Tap one to edit it. Swipe left on it to delete it." : "Swipe left on one to edit or delete it.")
+                        .pantopusTextStyle(.caption)
+                        .foregroundStyle(Theme.Color.appTextMuted)
+                }
             }
             Section {
                 Button {

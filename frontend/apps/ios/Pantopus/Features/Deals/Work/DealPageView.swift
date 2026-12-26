@@ -241,7 +241,8 @@ struct DealPageView: View {
                         .accessibilityIdentifier("deal.doing")
                 }
                 if let progress = page.progress, !progress.facts.isEmpty { DealProgressLine(progress: progress) }
-                if let sentence = page.repeats == nil ? page.sentence : page.line {
+                // A schedule says its goal and its sums itself.
+                if page.schedule == nil, let sentence = page.repeats == nil ? page.sentence : page.line {
                     Text(sentence.dotsStay)
                         .scaledFont(16)
                         .foregroundStyle(Theme.Color.appTextStrong)

@@ -116,7 +116,7 @@ struct RepeatFields: View {
             if role != .helper {
                 PlaceRowDivider()
                 DealAmountRow(
-                    label: role == .buyer ? "Spend, each time" : "Total for tasks, each time",
+                    label: "\(role == .buyer ? "Spend" : "Total for tasks") \(draft.every.each)",
                     placeholder: "None",
                     text: $draft.cap,
                     problem: problem("repeat.cap_cents"),

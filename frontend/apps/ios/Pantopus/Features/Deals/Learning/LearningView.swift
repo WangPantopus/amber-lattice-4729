@@ -120,11 +120,13 @@ struct LearningView: View {
                     Task { await model.read() }
                 }
             }
-            if !page.preferences.isEmpty {
+            // What was put aside just now stands above already.
+            let kept = page.preferences.filter { one in !held.contains { $0.id == one.memoryId } }
+            if !kept.isEmpty {
                 DealOverline(text: "Remembered")
                 PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-                    ForEach(page.preferences) { one in
-                        if one.id != page.preferences.first?.id { PlaceRowDivider() }
+                    ForEach(kept) { one in
+                        if one.id != kept.first?.id { PlaceRowDivider() }
                         LearningRow(title: one.title, line: one.stateLine, identifier: "learning.preference") {
                             onOpenPreference(one.memoryId)
                         }

@@ -25,7 +25,7 @@ struct LearningButton: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, Spacing.s3)
                 .padding(.vertical, Spacing.s2)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity)
                 .background(isChosen ? Theme.Color.primary50 : Theme.Color.appSurface, in: shape)
                 .overlay(shape.strokeBorder(isChosen ? Theme.Color.primary600 : Theme.Color.appBorderStrong, lineWidth: isChosen ? 2 : 1))
                 .contentShape(shape)
@@ -50,7 +50,8 @@ struct LearningAnswers<Content: View>: View {
         let layout = typeSize >= .xxxLarge
             ? AnyLayout(VStackLayout(spacing: Spacing.s2))
             : AnyLayout(HStackLayout(spacing: Spacing.s2))
-        layout { content }
+        // Side by side they are all as tall as the tallest: none stands out.
+        layout { content }.fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -220,10 +221,13 @@ struct AgainCard: View {
         if model.said != nil {
             acts.append(DealAct(title: "Take my answer back", identifier: "again.takeBack") { Task { await model.takeBack() } })
         }
-        if let problem = asked.problem, let link = problem.link {
-            acts.append(DealAct(title: problem.label, identifier: "again.trouble") { onOpen(link) })
+        return VStack(spacing: 0) {
+            DealQuietRow(acts: acts)
+            // A way of its own, whatever was answered.
+            if let problem = asked.problem, let link = problem.link {
+                DealQuietButton(act: DealAct(title: problem.label, identifier: "again.trouble") { onOpen(link) })
+            }
         }
-        return DealQuietRow(acts: acts)
     }
 }
 

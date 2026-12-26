@@ -50,7 +50,7 @@ struct PreferenceView: View {
         .wideColumnsScreen()
         .task { await model.read() }
         .onChange(of: scenePhase) { _, phase in if phase == .active, editing == nil { Task { await model.read() } } }
-        .alert("Forget this preference?", isPresented: $asksToForget, presenting: model.page?.forget) { _ in
+        .alert("Forget \u{201C}\(model.page?.title ?? "")\u{201D}?", isPresented: $asksToForget, presenting: model.page?.forget) { _ in
             Button(model.page?.label("forget") ?? "Forget preference", role: .destructive) {
                 Task { if await model.forget() { onChanged(true) } }
             }
@@ -86,6 +86,7 @@ struct PreferenceView: View {
     private var forgotten: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             DealHeading(text: "Forgotten")
+            if let title = model.forgotten { DealCard(title: title, identifier: "preference.what") }
             if !model.touched.isEmpty {
                 TouchedList(touched: model.touched, onOpen: open)
             } else if !model.isTouchedUnknown {
