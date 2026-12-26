@@ -312,11 +312,12 @@ struct AvailabilitySheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     ForEach($slots) { $slot in
-                        AvailabilityWindow(
+                        HoursFields(
                             window: $slot.window,
                             onRemove: slots.count > 1 ? { slots.removeAll { $0.id == slot.id } } : nil,
                             identifier: "availability.\(slots.firstIndex { $0.id == slot.id } ?? 0)"
                         )
+                        .dealBox()
                     }
                     if slots.count < 7 {
                         Button { slots.append(Slot(window: HelperTerms.Window(days: [], from: "09:00", to: "17:00"))) } label: {
@@ -365,71 +366,6 @@ struct AvailabilitySheet: View {
     private var range: ClosedRange<Date> {
         let first = min(Date(), until)
         return first...max(Date().addingTimeInterval(59 * 24 * 3600), until)
-    }
-}
-
-private struct AvailabilityWindow: View {
-    @Binding var window: HelperTerms.Window
-    let onRemove: (() -> Void)?
-    let identifier: String
-    @Environment(\.dynamicTypeSize) private var typeSize
-    private static let names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 64 : 40), spacing: 6)], spacing: 6) {
-                ForEach(1...7, id: \.self) { day in
-                    let isOn = window.days.contains(day)
-                    Button {
-                        window.days = isOn ? window.days.filter { $0 != day } : (window.days + [day]).sorted()
-                    } label: {
-                        Text(Self.names[day - 1].prefix(1))
-                            .scaledFont(15, weight: .semibold)
-                            .foregroundStyle(isOn ? Theme.Color.appTextInverse : Theme.Color.appText)
-                            .frame(maxWidth: .infinity, minHeight: 40)
-                            .background(isOn ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken, in: Capsule())
-                            .contentShape(Capsule())
-                            .pointerLift(cornerRadius: Radii.pill)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Self.names[day - 1])
-                    .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
-                    .accessibilityIdentifier("\(identifier).day.\(day)")
-                }
-            }
-            DatePicker("From", selection: time(\.from), displayedComponents: .hourAndMinute)
-                .accessibilityIdentifier("\(identifier).from")
-            DatePicker("To", selection: time(\.to), displayedComponents: .hourAndMinute)
-                .accessibilityIdentifier("\(identifier).to")
-            if window.from >= window.to {
-                Text("A day has to end after it starts. For a night, add two times.")
-                    .scaledFont(13, weight: .medium)
-                    .foregroundStyle(Theme.Color.error)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let onRemove {
-                Button(action: onRemove) {
-                    Text("Remove this time")
-                        .scaledFont(14, weight: .semibold)
-                        .foregroundStyle(Theme.Color.error)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                        .pointerHighlightsWords()
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("\(identifier).remove")
-            }
-        }
-        .scaledFont(15)
-        .tint(Theme.Color.primary600)
-        .dealBox()
-    }
-
-    private func time(_ key: WritableKeyPath<HelperTerms.Window, String>) -> Binding<Date> {
-        Binding(
-            get: { FindWorkModel.clock(window[keyPath: key]) ?? Date() },
-            set: { window[keyPath: key] = FindWorkModel.text(clock: $0) }
-        )
     }
 }
 

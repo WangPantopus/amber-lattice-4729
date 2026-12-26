@@ -18,6 +18,7 @@ const offers = require('./offers');
 const evidence = require('./evidence');
 const badges = require('../badge');
 const cards = require('../card');
+const result = require('./result');
 
 const STRATEGIES = ['fast', 'balanced', 'top'];
 const FAR = Number.MAX_SAFE_INTEGER;
@@ -132,7 +133,7 @@ function cardOf(listing, { offer, said, reaches, inTime, loads }, { terms, now, 
   const hours = said.window && offers.localWindow(said);
   const loading = { buyer: 'Buyer handles all loading', seller: 'You help load' }[said.loading] || null;
   const complete = !terms || offer.status !== 'pending' ? loading : !reaches ? 'Under your minimum' : !inTime ? 'Later than you want it gone' : loads ? cards.EVERYTHING : loading;
-  return cards.ofThing(listing, { cents: said.total_cents, handoff: said.handoff, from: hours?.[0], to: hours?.[1], now, difference: cards.differenceOf(listing, said), complete, why });
+  return cards.ofThing(listing, { cents: said.total_cents, handoff: said.handoff, from: hours?.[0], to: hours?.[1], now, photo: result.picturesIn(listing)[0]?.url, difference: result.belowAsking(listing, said)?.line, complete, why });
 }
 
 /**

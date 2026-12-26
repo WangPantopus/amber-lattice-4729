@@ -45,7 +45,8 @@ public struct ListingComposeWizardView: View {
     }
 
     public var body: some View {
-        WizardShell(model: viewModel) {
+        // The steps with facts and hours are long: each starts at its top.
+        WizardShell(model: viewModel, scrollResetID: DealItemsFlags.shared.isOn ? viewModel.currentStep : nil) {
             if viewModel.isLoadingExisting {
                 ListingComposeLoadingBlock()
             } else {
@@ -64,6 +65,8 @@ public struct ListingComposeWizardView: View {
                 isListed: viewModel.currentStep == .success
             )
         }
+        .bringsProblemIntoSight(viewModel.item.stoppedAt)
+        .task(id: viewModel.itemKey) { await viewModel.readItem() }
         // Photos dragged in from another app, on the steps with a photo button. The next step waits until they're in.
         .acceptsDroppedPhotos(
             limit: viewModel.photoRoom,
@@ -91,6 +94,7 @@ public struct ListingComposeWizardView: View {
             }
         }
         .onChange(of: viewModel.form) { _, _ in persist() }
+        .onChange(of: viewModel.item.draft) { _, draft in if !mode.isEdit { UnfinishedItem.keep(draft) } }
         .onChange(of: viewModel.pendingEvent) { _, event in handle(event) }
         .accessibilityIdentifier(mode.isEdit ? "listingEditWizard" : "listingComposeWizard")
     }
@@ -174,6 +178,7 @@ public struct ListingComposeWizardView: View {
               let snapshot = try? JSONDecoder().decode(ListingComposeFormState.self, from: data)
         else { return }
         viewModel.restore(from: snapshot)
+        if let draft = UnfinishedItem.draft { viewModel.item.draft = draft }
     }
 
     private func persist() {
@@ -188,14 +193,19 @@ public struct ListingComposeWizardView: View {
         storedFormOwner = ScreenStore.accountKey
     }
 
+    private func forget() {
+        storedForm = ""
+        UnfinishedItem.keep(nil)
+    }
+
     private func handle(_ event: ListingComposeOutboundEvent?) {
         guard let event else { return }
         switch event {
         case .dismiss:
-            if !mode.isEdit { storedForm = "" }
+            if !mode.isEdit { forget() }
             dismiss()
         case let .openListingDetail(listingId):
-            storedForm = ""
+            forget()
             onOpenListingDetail(listingId)
         case let .listingUpdated(listingId):
             if let onListingUpdated {
