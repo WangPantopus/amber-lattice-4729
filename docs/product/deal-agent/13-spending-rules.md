@@ -98,7 +98,7 @@ Two separate yeses, in this order: "Reserve one match for me" (07A) and "Allow o
 - **Not a late cancellation:** the other side changed the price, a fact or the time; it isn't as described; Pantopus made a mistake.
 - **Who sees that it was late:** only the person who canceled, before they tap: "This is a late cancellation. After two in 30 days I stop buying for you by myself for 30 days." The other side reads the reason, never the word "late" or a count. It isn't on a profile, in a rating or in the order of anything.
 - **What late ones do (lead):** after two in 30 days, Pantopus stops buying by itself for that buyer, or from that seller, for 30 days, and tells them. Nothing else. Buying and selling by hand goes on. A cancellation of something reserved by hand is kept with its reason and counts for nothing.
-- **The seller corrects the price or a fact after the hold:** the hold is let go and the buyer is asked. Never a hold for something else than they allowed. As built: at once, and never once the handover has begun: from then on the two ask each other, and the buyer's page says what changed.
+- **The seller corrects the price or a fact after the hold:** the hold is let go and the buyer is asked. Never a hold for something else than they allowed. As built: at once for anything that has to be looked at again (a new price on the listing alone changes nothing that was agreed), and never once the handover has begun: from then on the two ask each other, and the buyer's page says what changed.
 - **Pause all** stops new holds. One that is there stays until they cancel it, with its button right beside it.
 
 ## 7. Two taps at the same moment
@@ -186,7 +186,7 @@ The buyer cancels while the seller types the code. The seller cancels while the 
 - The five minutes count from the moment a hold had to go. Something paid by hand that we heard of less than ten minutes before the hold is no mistake either.
 - The email about a stop is sent again every hour until it has gone out, and a hold that Stripe wouldn't let go of is tried again every two minutes.
 - A mistake of ours that a person looks at stays open when the buyer confirms meanwhile.
-- **What it doesn't see:** a pause that has ended since, a block, and a trial limit that the founder lowered afterwards.
+- **What it doesn't see:** a pause that has ended since, a block, a mandate that was taken back since, a trial limit that the founder lowered afterwards, a payment that lost its hold's number, and whether the bank's card really is a credit card (that is asked right after the bank's answer, by what places it).
 
 ## 11. What is kept about each purchase
 

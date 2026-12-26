@@ -529,7 +529,7 @@ function startJobs(options = {}) {
     const [sent, swept] = await Promise.allSettled([require('../services/deals/spend/reserve').runAll(), require('../services/deals/spend/hold').sweep()]);
     for (const one of [sent, swept]) if (one.status === 'rejected') throw one.reason;
   })), { scheduled: true, timezone: 'UTC' });
-  scheduleCron('29 * * * *', wrapJob('item-hold-watchman', () => require('../services/marketplace/holdWatchman').watch()), { scheduled: true, timezone: 'UTC' });
+  scheduleCron('29 * * * *', wrapJob('item-hold-watchman', () => require('./jobLock').withJobLock('item-hold-watchman', 30 * 60, () => require('../services/marketplace/holdWatchman').watch())), { scheduled: true, timezone: 'UTC' });
 
   // ─── Marketplace handovers that wait for a person ───
   // Every 10 minutes: said again when half of the time is over and nobody has begun, and when all of it is.

@@ -93,9 +93,10 @@ function faultsOf({ payment, attempt, watch, offer, limits, all, automatic, paus
   // What was taken back can't have been used: a used one is over in another way.
   if (watch.status === 'cancelled' && ms(watch.updated_at) < sent - CLOCKS) found.push('TAKEN_BACK');
   if (pausedAt && ms(pausedAt) < sent - CLOCKS) found.push('PAUSED');
-  if (offer?.sent_by_rule && offer.sent_by_rule !== permission.rule_id) found.push('OTHER_SEARCH');
-  // The offer forgets which search sent it as soon as anybody changes it. Unchanged and without one, none had sent it.
-  if (offer && !offer.sent_by_rule && offer.facts_version === agreed.facts_version && Math.round(Number(offer.amount) * 100) === agreed.total_cents && isSame(offer.terms, agreed.terms)) found.push('NOT_SENT');
+  if ((offer?.sent_by_rule && offer.sent_by_rule !== permission.rule_id) || (offer?.sent_by_revision != null && offer.sent_by_revision !== permission.rule_revision)) found.push('OTHER_SEARCH');
+  // The offer forgets which search sent it, and in which version, as soon as anybody changes it. Unchanged and without either, none had sent it. (A search that was
+  // deleted since leaves the version behind.)
+  if (offer && !offer.sent_by_rule && offer.sent_by_revision == null && offer.facts_version === agreed.facts_version && Math.round(Number(offer.amount) * 100) === agreed.total_cents && isSame(offer.terms, agreed.terms)) found.push('NOT_SENT');
   if (offer?.status === 'accepted' && !offer.ending && !(ms(offer.responded_at) <= sent + CLOCKS)) found.push('NO_SELLER_YES');
   if (!(ms(attempt.terms_snapshot?.terms?.window?.start) >= sent + HOUR - CLOCKS)) found.push('SOON');
   // Two of the buyer's, or of the seller's, within thirty days: thirty days of rest from the second.

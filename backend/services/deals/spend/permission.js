@@ -271,7 +271,8 @@ const DID = {
   asked: () => 'Asked the bank for the hold', held: ({ cents }) => `The bank held ${words.dollars(cents)}`, letting_go: () => 'It couldn’t stay, so it’s let go', let_go: () => 'The hold was let go', charged: ({ cents }) => `You confirmed, and paid ${words.dollars(cents)}`,
   given_back: ({ cents }) => `${words.dollars(cents)} came back to you`, stopped: () => 'A second check found that you hadn’t allowed this', nothing: ({ why }) => ({ declined: 'Your card was declined', needs_you: 'Your bank wanted you to approve it' }[why] || 'Nothing was held'),
   // Why the seller ended it is said where it was always said. What was private isn't here at all.
-  ended: ({ by }) => ({ buyer: 'You canceled', seller: 'The seller canceled', clock: 'The time ran out' }[by] || 'It was canceled'), reported: () => 'Something was wrong, and a person was asked to look', looked_at: () => 'A person at Pantopus settled it',
+  // A private reason, none at all and a block read the same here as everywhere.
+  ended: ({ by, why }) => (by === 'seller' && why === 'sold_elsewhere' ? 'The seller marked it as sold' : by === 'seller' && why ? 'The seller canceled' : { buyer: 'You canceled', clock: 'The time ran out' }[by] || 'It was canceled'), reported: () => 'Something was wrong, and a person was asked to look', looked_at: () => 'A person at Pantopus settled it',
 };
 /** "See permission and receipt": what they allowed in the words they saw, what it had to be, and what happened. Only the buyer's own. */
 async function receipt(user, offerId) {

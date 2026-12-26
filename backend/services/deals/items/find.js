@@ -247,8 +247,10 @@ async function offersOf(row, terms) {
   if (error) throw new Error(`Own offers read failed: ${error.message}`);
   // One of several that repeat: what was agreed before its period belongs to the one before, also when it is collected now.
   const from = row.config?.period ? Date.parse(row.config.period.from) : 0;
-  // One whose seller sold it another way still reads "accepted", and is nobody's agreement any more.
-  return (data || []).filter((offer) => !(offer.status === 'accepted' && offer.ending && !['charging', 'charged'].includes(offer.ending)) && !(offer.responded_at && ['accepted', 'completed'].includes(offer.status) && Date.parse(offer.responded_at) < from) && isIt(offer.listing, terms) && !(offer.status === 'pending' && Date.parse(offer.expires_at) <= Date.now()));
+  // One whose seller sold it another way still reads "accepted", and is nobody's agreement any more. From the handover on they may have sold it to this very person, for
+  // cash (item_sold_at_the_door in the database).
+  const elsewhere = (offer) => offer.status === 'accepted' && offer.ending && !['charging', 'charged'].includes(offer.ending) && Date.parse(offer.ending_at) < Date.parse(offer.terms?.window?.start) - 30 * 60 * 1000;
+  return (data || []).filter((offer) => !elsewhere(offer) && !(offer.responded_at && ['accepted', 'completed'].includes(offer.status) && Date.parse(offer.responded_at) < from) && isIt(offer.listing, terms) && !(offer.status === 'pending' && Date.parse(offer.expires_at) <= Date.now()));
 }
 
 // ─── In words ──────────────────────────────────────────────────────────────

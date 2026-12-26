@@ -94,11 +94,11 @@ INSERT INTO public."FeatureFlag" (flag_name, enabled_globally, enabled_for_inter
 VALUES ('deal_auto_hold', false, false, ARRAY[]::uuid[], 'A buyer may let Pantopus hold their card for one item, once, for one search. The people on its list alone, at most 20. Needs deal_reserve, deal_items, deal_agent and the Marketplace. docs/product/deal-agent/13-spending-rules.md.')
 ON CONFLICT (flag_name) DO NOTHING;
 
--- Off, at once and for everybody. It can't turn it on.
+-- Off, at once and for everybody. It can't turn it on. Written down also when nobody is on the list right now: whoever fills it next has to have read it.
 CREATE FUNCTION public.stop_item_holds(p_why text) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
  UPDATE public."FeatureFlag" SET beta_user_ids = ARRAY[]::uuid[], limits = coalesce(limits, '{}'::jsonb) || jsonb_build_object('stopped_at', to_jsonb(clock_timestamp()), 'stopped_why', left(p_why, 200)), updated_at = clock_timestamp()
-  WHERE flag_name = 'deal_auto_hold' AND cardinality(beta_user_ids) > 0;
+  WHERE flag_name = 'deal_auto_hold' AND (cardinality(beta_user_ids) > 0 OR limits->>'stopped_at' IS NULL);
  RETURN FOUND;
 END $$;
 
