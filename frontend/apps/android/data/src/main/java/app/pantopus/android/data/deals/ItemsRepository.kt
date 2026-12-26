@@ -180,15 +180,21 @@ class ItemsRepository
             steps: List<ControlSendDto>,
             onMade: (id: String) -> Unit,
         ): NetworkResult<String> {
+            val made = made(steps)
+            if (made is NetworkResult.Success) {
+                onMade(made.data)
+                steps.drop(1).forEach { step -> (take(step, made.data) as? NetworkResult.Failure)?.let { return it } }
+            }
+            return made
+        }
+
+        /** The first step, and the id it answers with. */
+        private suspend fun made(steps: List<ControlSendDto>): NetworkResult<String> {
             val first = steps.firstOrNull() ?: return NetworkResult.Failure(UNEXPECTED)
-            val made =
-                when (val answer = take(first, "")) {
-                    is NetworkResult.Success -> idIn(answer.data) ?: return NetworkResult.Failure(UNEXPECTED)
-                    is NetworkResult.Failure -> return answer
-                }
-            onMade(made)
-            steps.drop(1).forEach { step -> (take(step, made) as? NetworkResult.Failure)?.let { return it } }
-            return NetworkResult.Success(made)
+            return when (val answer = take(first, "")) {
+                is NetworkResult.Success -> idIn(answer.data)?.let { NetworkResult.Success(it) } ?: NetworkResult.Failure(UNEXPECTED)
+                is NetworkResult.Failure -> answer
+            }
         }
 
         private suspend fun take(
@@ -227,11 +233,8 @@ class ItemsRepository
 
         /** The same request again answers with what it made the first time; a clear no: it made nothing. */
         private suspend fun idOfFirst(steps: List<ControlSendDto>): NetworkResult<String?> {
-            val first = steps.firstOrNull() ?: return NetworkResult.Success(null)
-            return when (val answer = take(first, "")) {
-                is NetworkResult.Success -> idIn(answer.data)?.let { NetworkResult.Success(it) } ?: NetworkResult.Failure(UNEXPECTED)
-                is NetworkResult.Failure -> if (answer.error.isNo) NetworkResult.Success(null) else answer
-            }
+            val made = made(steps)
+            return if (made is NetworkResult.Failure && made.error.isNo) NetworkResult.Success(null) else made
         }
 
         private fun idIn(answer: RawJson): String? =
