@@ -18,6 +18,7 @@ import app.pantopus.android.data.api.models.ai.AIMemoryListResponse
 import app.pantopus.android.data.api.models.ai.AIMemoryReviewedResponse
 import app.pantopus.android.data.api.models.ai.AINeedsTodayResponse
 import app.pantopus.android.data.api.models.ai.AINeedsYouResponse
+import app.pantopus.android.data.api.models.ai.AINoticeResponse
 import app.pantopus.android.data.api.models.ai.AIPostDraftResponse
 import app.pantopus.android.data.api.models.ai.AIRuleChangeBody
 import app.pantopus.android.data.api.models.ai.AIRuleResponse
@@ -40,6 +41,22 @@ import retrofit2.http.Query
  * this interface covers the plain JSON management routes.
  */
 interface AIApi {
+    /** Whether the person agreed to the notice before the first use, on any phone (`AiNotice`). */
+    @GET("api/ai/notice")
+    suspend fun notice(): AINoticeResponse
+
+    /** This app asks before the first use: until "Continue" the server starts nothing with the AI by itself for them. */
+    @POST("api/ai/notice/first")
+    suspend fun noticeComesFirst(): AINoticeResponse
+
+    /** "Continue" on it. "Not now" is never sent. */
+    @POST("api/ai/notice")
+    suspend fun agreeToNotice(): AINoticeResponse
+
+    /** Pantopus AI turned off in Settings: the next use asks again. */
+    @DELETE("api/ai/notice")
+    suspend fun takeBackNotice(): AINoticeResponse
+
     /**
      * List the user's AI conversations, newest-updated first.
      * Route `backend/routes/ai.js:358`.

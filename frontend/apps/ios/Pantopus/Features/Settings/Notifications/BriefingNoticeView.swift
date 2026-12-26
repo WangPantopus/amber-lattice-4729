@@ -124,6 +124,13 @@ struct BriefingNoticeView: View {
                         .font(.title2.bold())
                 }
                 Text(NotificationSettingsViewModel.suggestionsCaption)
+                Text(AINoticeCopy.suggestions)
+                if let privacy = AINoticeCopy.privacy {
+                    Link("Privacy policy", destination: privacy)
+                        .underline()
+                        .foregroundStyle(Theme.Color.primaryInk)
+                        .accessibilityIdentifier("suggestionsNoticePrivacy")
+                }
                 Text("You can change this in Settings → Notifications.")
                     .foregroundStyle(Theme.Color.appTextSecondary)
                 if let suggestionsError { Text(suggestionsError).foregroundStyle(Theme.Color.error) }
@@ -235,6 +242,8 @@ struct BriefingNoticeView: View {
             try scope.requireCurrent()
             _ = try await model.savePreferences(["suggestions_enabled": .bool(isOn)], generation: model.store.generation)
             try scope.requireCurrent()
+            // This notice says who runs Pantopus AI too: the assistant doesn't ask again.
+            if isOn { await AINotice.shared.agreed() }
             notice = nil
         } catch {
             // "Not now" closes anyway: the notice asks again on the next launch.

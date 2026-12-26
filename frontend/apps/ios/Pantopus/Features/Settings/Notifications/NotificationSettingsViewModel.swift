@@ -187,9 +187,22 @@ public final class NotificationSettingsViewModel: GroupedListDataSource {
         } else if rowId == RowID.reviewReminders {
             preferences?.reviewRemindersEnabled = isOn
             enqueue(["review_reminders_enabled": .bool(isOn)])
+        } else if rowId == RowID.suggestions, isOn {
+            await turnOnSuggestions()
         } else {
             togglePreference(rowId, isOn: isOn)
         }
+    }
+
+    /// Pantopus AI writes them: who runs it is told first, once per account. "Not now" puts the switch back.
+    private func turnOnSuggestions() async {
+        let before = preferences?.suggestionsEnabled
+        preferences?.suggestionsEnabled = true
+        guard await AINotice.shared.allows(), preferencesScopeIsCurrent else {
+            preferences?.suggestionsEnabled = before
+            return
+        }
+        enqueue(["suggestions_enabled": .bool(true)])
     }
 
     private func togglePreference(_ rowId: String, isOn: Bool) {

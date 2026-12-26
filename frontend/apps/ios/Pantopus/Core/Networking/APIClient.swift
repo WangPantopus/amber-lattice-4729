@@ -322,6 +322,8 @@ final class APIClient: @unchecked Sendable {
         // renew it *before* sending, so a cold start never pays the 401 tax.
         // Never for the refresh endpoint itself (single-flight recursion) and
         // never for unauthenticated calls.
+        // Who runs Pantopus AI is told, and agreed to, before anything goes to it.
+        let aiHeaders = try await AINotice.shared.admit(method: endpoint.method.rawValue, path: endpoint.path)
         try checkSession()
         if endpoint.authenticated, sessionOwner.isAccessTokenExpiringSoon {
             let outcome = await sessionOwner.refreshIfPossible()
@@ -340,7 +342,7 @@ final class APIClient: @unchecked Sendable {
         }
         while true {
             try checkSession()
-            let request = try await scopedRequest(endpoint, stepUpToken: stepUpToken, checkSession: checkSession)
+            let request = try await scopedRequest(endpoint, stepUpToken: stepUpToken, headers: aiHeaders, checkSession: checkSession)
             do {
                 let response = try await executeOnce(
                     request, endpoint: endpoint, includingForbidden: includingForbidden, includingNotFound: includingNotFound
@@ -410,11 +412,11 @@ final class APIClient: @unchecked Sendable {
     /// before dispatch. Auth decisions and their guards run on the same actor.
     @MainActor
     private func scopedRequest(
-        _ endpoint: Endpoint, stepUpToken: String?, checkSession: @MainActor () throws -> Void
+        _ endpoint: Endpoint, stepUpToken: String?, headers: [String: String], checkSession: @MainActor () throws -> Void
     ) async throws -> URLRequest {
-        let request = try await buildRequest(
-            for: endpoint, extraHeaders: stepUpToken.map { [Self.stepUpHeader: $0] } ?? [:]
-        )
+        var extraHeaders = headers
+        extraHeaders[Self.stepUpHeader] = stepUpToken
+        let request = try await buildRequest(for: endpoint, extraHeaders: extraHeaders)
         try checkSession()
         if let dispatchGuard = endpoint.dispatchGuard {
             try dispatchGuard()

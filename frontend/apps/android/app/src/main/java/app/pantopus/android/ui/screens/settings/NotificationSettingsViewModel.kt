@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.data.ai.AiNotice
 import app.pantopus.android.data.api.models.hub.NotificationPreferences
 import app.pantopus.android.data.api.models.hub.NotificationPreferencesPatch
 import app.pantopus.android.data.api.models.hub.QuietHoursPatch
@@ -73,6 +74,8 @@ class NotificationSettingsViewModel
         private val profile: ProfileRepository? = null,
         /** Moments' flag: "Moments from your connections" shows only while it is on (none in tests). */
         private val momentsFeature: MomentsFeature? = null,
+        /** Who runs Pantopus AI, told before Suggestions start (none in tests). */
+        private val aiNotice: AiNotice? = null,
     ) : ViewModel() {
         val title: String = "Notifications"
         private var canChooseTeams = false
@@ -224,12 +227,22 @@ class NotificationSettingsViewModel
                     )
                 RowId.QUIET_HOURS -> setQuietHours(current, isOn)
                 RowId.SUGGESTIONS ->
-                    applyLocally(
-                        current.copy(suggestionsEnabled = isOn),
-                        NotificationPreferencesPatch(suggestionsEnabled = isOn),
-                    )
+                    if (isOn && aiNotice != null) {
+                        viewModelScope.launch { if (aiNotice.allows()) setSuggestions(true) }
+                    } else {
+                        setSuggestions(isOn)
+                    }
                 else -> Unit
             }
+        }
+
+        /** Pantopus AI writes them: turning them on asks who runs it first, and "Not now" leaves them off. */
+        private fun setSuggestions(isOn: Boolean) {
+            val current = preferences ?: return
+            applyLocally(
+                current.copy(suggestionsEnabled = isOn),
+                NotificationPreferencesPatch(suggestionsEnabled = isOn),
+            )
         }
 
         /** "Reset 'Fewer like this'": every muted kind of suggestion comes back. */

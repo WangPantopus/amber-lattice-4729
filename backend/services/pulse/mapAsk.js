@@ -504,7 +504,7 @@ function filterVisibleMap(mapData, topicWords) {
  * Backward-compatible `{ matches, more }` plus `{ intent, answer, fallback_time, fallback_count }`.
  * `center`: what "nearby" is counted from.
  */
-async function askMapEnhanced(user, { q, box, time = 'live', center }) {
+async function askMapEnhanced(user, { q, box, time = 'live', center, withoutAi = false }) {
   const cleanQ = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 100);
   const intent = classifyIntent(cleanQ);
   const topicWords = extractTopicWords(cleanQ);
@@ -573,7 +573,7 @@ async function askMapEnhanced(user, { q, box, time = 'live', center }) {
 
   let answer = null;
   if (refs.length > 0 && shouldUseAi(intent, cleanQ)) {
-    answer = await synthesizeWithAi({ userId: String(user.id), q: cleanQ, box, time, refs, byRefId });
+    answer = withoutAi ? null : await synthesizeWithAi({ userId: String(user.id), q: cleanQ, box, time, refs, byRefId });
   }
   if (!answer) {
     answer = buildDeterministicAnswer({

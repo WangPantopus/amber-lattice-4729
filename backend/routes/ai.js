@@ -694,6 +694,38 @@ function memoryRoute(handler) {
   });
 }
 
+// ─── The notice before the first use: who runs Pantopus AI, asked once per account on the phones ───
+const noticeRoute = (run) => asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    res.json(await run(req.user.id));
+  } catch (err) {
+    logger.error('AI notice error', { error: err.message, userId: req.user.id });
+    res.status(503).json({ error: "Couldn't check this right now. Please try again." });
+  }
+});
+
+/** GET /api/ai/notice — { agreed }: whether this person pressed Continue, on any phone. */
+router.get('/notice', verifyToken, noticeRoute(async (userId) => ({ agreed: await aiSetting.noticeAgreed(userId) })));
+
+/** POST /api/ai/notice/first — their app asks before the first use, so until they press Continue nothing starts by itself. */
+router.post('/notice/first', verifyToken, noticeRoute(async (userId) => {
+  await aiSetting.noticeComesFirst(userId);
+  return { agreed: await aiSetting.noticeAgreed(userId) };
+}));
+
+/** POST /api/ai/notice — they did. "Not now" is never sent. */
+router.post('/notice', verifyToken, noticeRoute(async (userId) => {
+  await aiSetting.agreeToNotice(userId);
+  return { agreed: true };
+}));
+
+/** DELETE /api/ai/notice — Pantopus AI turned off in Settings: the next use asks again. */
+router.delete('/notice', verifyToken, noticeRoute(async (userId) => {
+  await aiSetting.takeBackNotice(userId);
+  return { agreed: false };
+}));
+
 router.get('/memory', verifyToken, memoryRoute(async (req, res) => {
   res.json(await memory.listMemory(req.user.id));
 }));

@@ -298,7 +298,9 @@ struct RootView: View {
         .onAppear {
             syncAppLock()
             installStepUpPrompt()
+            AINotice.shared.ask = { await AINoticePrompter.shared.ask() }
         }
+        .task(id: signedInUserId) { await AINotice.shared.comesFirst() }
         .onChange(of: auth.state) { previous, new in
             PilotEvents.shared.authChanged()
             syncAppLock()

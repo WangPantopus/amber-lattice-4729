@@ -2,6 +2,8 @@
 
 package app.pantopus.android.ui.screens.settings
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -11,13 +13,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.core.security.AppLockManager
+import app.pantopus.android.data.ai.AiNotice
+import app.pantopus.android.data.ai.AiNoticeCopy
 import app.pantopus.android.data.api.models.hub.NotificationPreferences
 import app.pantopus.android.data.api.models.hub.NotificationPreferencesPatch
 import app.pantopus.android.data.api.net.NetworkResult
@@ -60,15 +67,21 @@ fun SuggestionsNotice(
     val error by viewModel.error.collectAsStateWithLifecycle()
     HomeCopyLifecycle(viewModel::enter, viewModel::leave)
     LaunchedEffect(waiting) { if (!waiting) viewModel.recheck() }
+    val links = LocalUriHandler.current
     if (waiting || preferences == null || BriefingNoticeLaunch.shown) return
     AlertDialog(
         onDismissRequest = {},
         title = { Text(SUGGESTIONS_TITLE) },
         text = {
-            Text(
-                "$SUGGESTIONS_CAPTION\n\nYou can change this in Settings → Notifications." + (error?.let { "\n\n$it" } ?: ""),
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-            )
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("$SUGGESTIONS_CAPTION\n\n${AiNoticeCopy.SUGGESTIONS}")
+                TextButton(
+                    onClick = { links.openUri(AiNoticeCopy.PRIVACY_URL) },
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.testTag("suggestionsNoticePrivacy"),
+                ) { Text("Privacy policy", textDecoration = TextDecoration.Underline) }
+                Text("You can change this in Settings → Notifications." + (error?.let { "\n\n$it" } ?: ""))
+            }
         },
         confirmButton = {
             TextButton(
@@ -97,6 +110,7 @@ class SuggestionsNoticeViewModel
         private val repository: NotificationPreferencesRepository,
         private val scopes: HomeClaimSessionScopeFactory,
         appLock: AppLockManager,
+        private val aiNotice: AiNotice? = null,
     ) : ViewModel() {
         val locked = appLock.isLocked
         private var entryScope: CoroutineScope? = null
@@ -171,6 +185,8 @@ class SuggestionsNoticeViewModel
                     if (!active || !scope.confirmCurrent()) return@launch
                     if ((result is NetworkResult.Success && result.data.suggestionsEnabled != null) || !enabled) {
                         _preferences.value = null
+                        // This notice says who runs Pantopus AI too: the assistant doesn't ask again.
+                        if (enabled) aiNotice?.agreed()
                     } else {
                         _error.value = TURN_ON_FAILED
                     }

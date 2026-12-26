@@ -23,6 +23,7 @@ const holidayCards = require('../services/holidayCards');
 const cardMedia = require('../services/holidayCardMedia');
 const mailSearch = require('../services/mailSearch');
 const mailSummaries = require('../services/mailSummaries');
+const aiSetting = require('../services/pulse/aiSetting');
 const mailVault = require('../services/mailVault');
 const mailEnclosures = require('../services/mailEnclosures');
 const mailVacation = require('../services/mailVacation');
@@ -685,7 +686,7 @@ router.get('/item/:id', verifyToken, async (req, res) => {
     // "Pantopus read this for you": the kept note, or one made now on this first open (never for a removed piece, nor
     // for a bundle, whose pieces carry their own; a failure leaves no note).
     if (!mail.removed && mail.mail_object_type !== 'bundle' && !mailPiece.summaryOf(mail)) {
-      const note = await mailSummaries.ensureSummary(mail, userId);
+      const note = await mailSummaries.ensureSummary(mail, userId, { may: () => aiSetting.mayStartByItself(req) });
       if (note) mail.mail_extracted = { ...(mail.mail_extracted || {}), summary: note.text };
       if (note && !mailPiece.keyFacts(mail.key_facts).length) mail.key_facts = note.key_facts;
     }

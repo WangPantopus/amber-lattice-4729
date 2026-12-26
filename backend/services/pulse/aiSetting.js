@@ -56,6 +56,76 @@ async function strandsOnFor(userIds) {
   return out;
 }
 
+// The notice before the first use on the phones ("Pantopus AI runs on Claude, made by Anthropic"), asked once per account:
+// `ai_notice` = { agreed: true } once the person pressed Continue. { agreed: false }: their app asks first, and they
+// haven't pressed it (never asked yet, "Not now", or Pantopus AI turned off since). No row: the website or an app from
+// before the notice, where Pantopus AI is on unless they turned it off.
+const NOTICE_CHOICE = 'ai_notice';
+
+/** Whether this person pressed Continue on the notice, on any phone. Throws when it can't be read. */
+async function noticeAgreed(userId) {
+  const { data, error } = await supabaseAdmin.from('PersonChoice').select('value')
+    .eq('user_id', userId).eq('choice', NOTICE_CHOICE).maybeSingle();
+  if (error) throw fail(UNREADABLE);
+  return data?.value?.agreed === true;
+}
+
+async function keepNotice(userId, agreed, options = {}) {
+  const { error } = await supabaseAdmin.from('PersonChoice').upsert({
+    user_id: userId, choice: NOTICE_CHOICE, value: { agreed }, updated_at: new Date().toISOString(),
+  }, { onConflict: 'user_id,choice', ...options });
+  if (error) throw new Error(`Failed to keep the answer to the Pantopus AI notice: ${error.message}`);
+}
+
+const agreeToNotice = (userId) => keepNotice(userId, true);
+
+/** This person's app shows the notice before the first use. An answer already kept stays. */
+const noticeComesFirst = (userId) => keepNotice(userId, false, { ignoreDuplicates: true });
+
+/** The person turned Pantopus AI off in Settings: the next use asks again. */
+const takeBackNotice = (userId) => keepNotice(userId, false);
+
+/** The person said "Not now" to that notice, so this request is answered without the model, where it can be. */
+const withoutAi = (req) => String(req.get('x-pantopus-ai') || '').toLowerCase() === 'off';
+
+/**
+ * Whether something may start with the model without being asked for: the note above a letter that is opened, a task's
+ * draft while its words are typed. The person's Pantopus AI is on and, in an app that shows the notice (it says so in the
+ * header), they pressed Continue. Unreadable counts as no.
+ */
+async function mayStartByItself(req) {
+  try {
+    if (!(await aiOnOrThrow(req.user.id))) return false;
+    return String(req.get('x-pantopus-ai') || '').toLowerCase() !== 'notice' || (await noticeAgreed(req.user.id));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Those among these people whose words, photos and record don't go to the model for something the server starts itself or
+ * somebody else asks (the morning brief, lost and found, a question about their record, a thing in their photo): Pantopus
+ * AI is off, or their app shows the notice and they haven't pressed Continue. A set of ids; throws when unreadable.
+ */
+async function closedToAi(userIds) {
+  const ids = [...new Set((userIds || []).filter(Boolean).map(String))];
+  if (!ids.length) return new Set();
+  // eslint-disable-next-line global-require
+  const data = await require('../moments/momentStore').readInBatches(ids, (batch) => supabaseAdmin.from('PersonChoice')
+    .select('user_id, choice, value').in('user_id', batch).in('choice', [CHOICE, NOTICE_CHOICE]), 'the Pantopus AI setting');
+  return new Set(data.filter((row) => (row.choice === CHOICE ? row.value?.on === false : row.value?.agreed !== true))
+    .map((row) => String(row.user_id)));
+}
+
+/** The same for one person: true when theirs may be read. Unreadable counts as no. */
+async function openToAi(userId) {
+  try {
+    return !(await closedToAi([userId])).size;
+  } catch {
+    return false;
+  }
+}
+
 /** The settings as the new Settings rows read them. */
 async function settingsOf(userId) {
   // eslint-disable-next-line global-require
@@ -86,4 +156,8 @@ async function setAi(userId, on) {
   if (error) throw new Error(`Failed to keep the Pantopus AI setting: ${error.message}`);
 }
 
-module.exports = { aiOn, aiOnOrThrow, settingsOf, setAi, setStrands, strandsOnFor, OFF, offError: () => fail(OFF), CHOICE, STRANDS_CHOICE };
+module.exports = {
+  aiOn, aiOnOrThrow, settingsOf, setAi, setStrands, strandsOnFor, noticeAgreed, agreeToNotice, noticeComesFirst, takeBackNotice,
+  withoutAi, mayStartByItself, closedToAi, openToAi,
+  OFF, offError: () => fail(OFF), CHOICE, STRANDS_CHOICE,
+};
