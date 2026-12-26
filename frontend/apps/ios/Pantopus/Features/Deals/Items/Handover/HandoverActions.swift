@@ -147,7 +147,6 @@ struct HandoverActions: View {
                 .accessibilityIdentifier("handover.\(step)")
         }
     }
-
 }
 
 /// The one filled button there is at a time.

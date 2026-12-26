@@ -228,7 +228,9 @@ final class HandoverModel {
             let wait = untilNext > 0 ? min(rhythm.seconds, untilNext) : rhythm.seconds
             try? await Task.sleep(for: .seconds(wait))
             // Under another page it waits, and reads as soon as it is on top again.
-            while !Task.isCancelled, !isOnTop() { try? await Task.sleep(for: .seconds(1)) }
+            while !Task.isCancelled, !isOnTop() {
+                try? await Task.sleep(for: .seconds(1))
+            }
             if !Task.isCancelled, busy == nil { await read() }
         }
     }

@@ -42,9 +42,10 @@ enum KeptHandoverCodes {
 
     static func keep(_ code: HandoverCode, for terms: String, listingId: String, offerId: String) {
         let others = all.filter { $0.offerId != offerId }
-        write(others + [Kept(
+        let kept = Kept(
             owner: ScreenStore.accountKey, listingId: listingId, offerId: offerId, savedAt: Date(), code: code, terms: terms
-        )])
+        )
+        write(others + [kept])
     }
 
     /// A buyer's offer has a code to get, for this hold, this total and these terms.
