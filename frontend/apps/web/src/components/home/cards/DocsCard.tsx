@@ -9,7 +9,7 @@ import VisibilityChip from '../VisibilityChip';
 import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { failureMessage } from '../share/shareFailure';
-import IssuedShareLink from '../share/IssuedShareLink';
+import ScopedShareModal from '../share/ScopedShareModal';
 import { launchFeatures } from '@/lib/featureFlags';
 
 // "expires in 23h" / "expires in 2d 4h" for a share link's end time.
@@ -122,26 +122,8 @@ export default function DocsCard({
   }, [homeId]);
   useEffect(() => { if (canShare) void loadLinks(); }, [canShare, loadLinks]);
 
-  // A new link, kept on screen until it is closed: it can't be read again.
-  const [issued, setIssued] = useState<{ url: string; title: string } | null>(null);
-  const handleShare = async (doc: Record<string, any>) => {
-    try {
-      const res = await api.homeIam.createScopedGrant(homeId, {
-        resource_type: 'HomeDocument',
-        resource_id: doc.id,
-        permission_scope: 'view',
-      });
-      const shareUrl = `${window.location.origin}/shared/${encodeURIComponent(res.token)}`;
-      setIssued({ url: shareUrl, title: doc.title || 'this document' });
-      // Best effort: a browser may refuse the clipboard here, and the link stays on screen either way.
-      try { await navigator.clipboard.writeText(shareUrl); toast.success('Share link copied to clipboard!'); }
-      catch { /* shown on screen */ }
-    } catch (err: unknown) {
-      toast.error(failureMessage(err, 'Failed to create share link'));
-    } finally {
-      void loadLinks();
-    }
-  };
+  // The document being shared: the window asks how long before it makes the link.
+  const [sharing, setSharing] = useState<Record<string, any> | null>(null);
 
   const stopSharing = async (doc: Record<string, any>, grant: api.ScopedGrant) => {
     const yes = await confirmStore.open({
@@ -170,14 +152,8 @@ export default function DocsCard({
         </div>
       </div>
 
-      {issued && (
-        <IssuedShareLink
-          url={issued.url}
-          title={`Share link for “${issued.title}”`}
-          note="Send it now. It’s shown only this once: to send it later, stop sharing and create a new link."
-          onDone={() => setIssued(null)}
-        />
-      )}
+      <ScopedShareModal open={Boolean(sharing)} onClose={() => setSharing(null)} homeId={homeId} resourceType="HomeDocument"
+        resourceId={String(sharing?.id ?? '')} resourceLabel={sharing?.title || 'Document'} onCreated={() => void loadLinks()} />
 
       {DOC_FOLDERS.map((folder) => {
         const docs = grouped[folder.key];
@@ -249,9 +225,10 @@ export default function DocsCard({
                     {canShare && doc.visibility !== 'sensitive' && (
                     <button
                       type="button"
-                      onClick={() => handleShare(doc)}
+                      onClick={() => setSharing(doc)}
                       className="text-app-text-muted hover:text-blue-500 transition flex-shrink-0"
-                      title="Create share link"
+                      title="Share by link"
+                      aria-label={`Share ${doc.title || 'document'} by link`}
                     >
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />

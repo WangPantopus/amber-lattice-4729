@@ -2909,6 +2909,7 @@ router.post('/refresh', refreshLimiter, refreshDpop, async (req, res) => {
 // ============ OWN PROFILE ============
 // Required here, not at the top (scripts/ci/check-legacy-identity-aliases.js allowlists a line number further up).
 const directDb = require('../config/directDb');
+const { onlyHousehold } = require('../utils/homeMailAccess');
 
 // The profile's parts through the Data API: read alongside the User row. Mail preferences a person doesn't have yet
 // are created only once the row is known to exist (by the route, after this).
@@ -2951,7 +2952,8 @@ select
        'verified_at', o.verified_at, 'fast_check_kind', o.fast_check_kind, 'fast_check_at', o.fast_check_at,
        'fast_check_expires_at', o.fast_check_expires_at, 'fast_check_recheck_due_at', o.fast_check_recheck_due_at,
        'fast_check_confirmed_at', o.fast_check_confirmed_at, 'created_at', o.created_at,
-       'home', case when h.id is null then null else json_build_object('id', h.id, 'city', h.city, 'state', h.state) end)
+       'home', case when h.id is null then null else json_build_object('id', h.id, 'city', h.city, 'state', h.state,
+         'created_by_user_id', h.created_by_user_id) end)
      order by o.created_at), '[]')
    from "HomeOccupancy" o left join "Home" h on h.id = o.home_id
    where o.user_id = $1 and o.is_active = true) as occupancies,
@@ -6516,7 +6518,8 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     // stops the deletion here, before the person's other data changes.
     const [createdHomes, occupiedHomes] = await Promise.all([
       supabaseAdmin.from('Home').select('id').eq('created_by_user_id', userId),
-      supabaseAdmin.from('HomeOccupancy').select('home_id').eq('user_id', userId).eq('is_active', true),
+      // A home they only asked to join isn't theirs to retire: its records belong to the people there.
+      onlyHousehold(supabaseAdmin.from('HomeOccupancy').select('home_id').eq('user_id', userId)),
     ]);
     if (createdHomes.error) throw createdHomes.error;
     if (occupiedHomes.error) throw occupiedHomes.error;
