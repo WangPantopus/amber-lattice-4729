@@ -238,10 +238,10 @@ struct SelectChipIcon: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: Spacing.s1) {
-                Icon(icon, size: 13, color: isOn ? Theme.Color.homeDark : Theme.Color.appTextStrong)
+                Icon(icon, size: 13, color: isOn ? Theme.Color.home : Theme.Color.appTextStrong)
                 Text(label)
                     .font(.system(size: 12, weight: isOn ? .bold : .semibold))
-                    .foregroundStyle(isOn ? Theme.Color.homeDark : Theme.Color.appTextStrong)
+                    .foregroundStyle(isOn ? Theme.Color.home : Theme.Color.appTextStrong)
             }
             .padding(.horizontal, Spacing.s3)
             .padding(.vertical, 7)

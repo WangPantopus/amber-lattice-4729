@@ -545,11 +545,16 @@ function owed(routeMode, invite) {
   return holdsFor(routeMode, invite.quote_cents, invite.deposit_cents).map((hold) => ({ role: hold.role, amount_cents: hold.amountCents, amount_text: dollars(hold.amountCents) }));
 }
 
-/** What the owner would get of an amount (the rail's own fee), or null without the rail. Never throws. */
-async function payeeGets(routeMode, amountCents, payeeId) {
+/** The fee of a thing that this person sells privately, to be noted with their approval. Null for any other item. Throws when nobody can say. */
+// eslint-disable-next-line global-require
+const rateNow = async (routeMode, ownerId) => (routeMode === 'item_sale' && rail() ? require('../../../stripe/stripeService').itemRate(ownerId).catch(() => { throw unavailable(); }) : null);
+
+/** What the owner would get of an amount (the rail's own fee), or null without the rail. `deal`: the approval, for the offer that was approved: by the fee it was approved with. Never throws. */
+async function payeeGets(row, amountCents, { deal = null } = {}) {
   try {
     if (!rail() || !(amountCents > 0)) return null;
-    const priced = await rail().priceFor({ role: routeMode === 'item_rent' ? 'rent_fee' : 'price', amountCents, payeeId });
+    const itemRate = deal ? rail().saleRateOf(row) : await rateNow(row.route_mode, row.origin_user_id);
+    const priced = await rail().priceFor({ role: row.route_mode === 'item_rent' ? 'rent_fee' : 'price', amountCents, payeeId: row.origin_user_id, itemRate });
     return { fee_cents: priced.fee_cents, payee_gets_cents: priced.payee_gets_cents, payee_gets_text: dollars(priced.payee_gets_cents) };
   } catch {
     return null;
@@ -558,5 +563,5 @@ async function payeeGets(routeMode, amountCents, payeeId) {
 
 module.exports = {
   KEEPS_PART, rail, holdsFor, holdsOfRow, assertPayeeReady, holdsAuthorized, pay, payConfirm, finishDeal, onPaymentEvent, releaseDeal, releaseAll,
-  captureMain, settleConfirmed, giveBackAll, letGo, takeEarly, mainTaken, anyStanding, refundByOwner, canFreezeAfterCapture, freeze, unfreeze, assertHoldsCover, viewFor, owed, payeeGets,
+  captureMain, settleConfirmed, giveBackAll, letGo, takeEarly, mainTaken, anyStanding, refundByOwner, canFreezeAfterCapture, freeze, unfreeze, assertHoldsCover, viewFor, owed, payeeGets, rateNow,
 };

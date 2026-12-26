@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -14,6 +14,11 @@ import { apiError, formatCents, parseDollars, requestId } from '@/components/mon
 import { CLOSED_STATUSES, dispatchKeys, dispatchPath, putRefusalDispatch, windowText } from '@/lib/dispatch';
 import { CARD, FIELD, ItemSummary, PRIMARY, QUIET, usePhotoPicker } from './itemParts';
 import { askFirst } from '@/components/takenCareOf/useSettling';
+import { takeOffer } from '@/components/deals/private/handOffer';
+import ChangeAudience from '@/components/deals/private/ChangeAudience';
+import PrivateFacts from '@/components/deals/private/PrivateFacts';
+import PrivateSell from '@/components/deals/private/PrivateSell';
+import { useDealPrivate } from '@/lib/takenCareOf';
 
 const PayWithStripe = dynamic(() => import('@/components/money/PayWithStripe'), { ssr: false });
 
@@ -28,9 +33,15 @@ function paidAmount(offer: { amount_cents?: number | null; amount_text?: string 
 const freeWords = (mode?: string | null) => (mode === 'item_borrow' ? 'Free to borrow' : 'Free');
 
 /** One sentence for the goods refusals whose server words aren't meant for this screen. */
-function goodsErrorText(error: unknown): string {
+/** `theirs`: an offer on a private match, whose two refusals are read in the server's own words (contract 08, section 7). */
+function goodsErrorText(error: unknown, theirs = false): string {
   const e = apiError(error);
   const details = (error as { data?: { details?: { retry_at?: string; need?: string } } } | null)?.data?.details;
+  if (theirs && e.message && (e.code === 'OFFER_TOO_SOON' || e.code === 'TERMS_CHANGED')) {
+    const from = e.code === 'OFFER_TOO_SOON' && details?.retry_at ? new Date(details.retry_at) : null;
+    // One that is over in seconds is said in the sentence itself.
+    return from && from.getTime() - Date.now() > 60_000 ? `${e.message} From ${from.toLocaleString('en-US', { weekday: from.toDateString() === new Date().toDateString() ? undefined : 'short', hour: 'numeric', minute: '2-digit' })}.` : e.message;
+  }
   switch (e.code) {
     case 'OFFER_TOO_SOON': {
       const at = details?.retry_at ? new Date(details.retry_at) : null;
@@ -59,6 +70,9 @@ export default function ItemView({ value }: { value: Item }) {
     <div className="space-y-4" data-testid="item.page" data-role={role} data-status={status}>
       {value.status_text ? <p data-testid="item.statusText" className="text-[15px] font-medium text-app-text">{value.status_text}</p> : null}
       <ItemSummary value={value} />
+      {/* What its owner confirmed and what it doesn't say (docs/product/deal-agent/08-private-matches-contract.md, section 6): nothing without `deal_private`. */}
+      {value.route_mode === 'item_sale' || value.route_mode === 'item_free' ? <PrivateFacts key={value.id} id={value.id} own={role === 'requester'} category={value.scope?.item_specs?.category ?? null} changeable={['drafting', 'routing', 'offers_ready'].includes(value.status ?? '')} /> : null}
+      {role === 'requester' && ['routing', 'offers_ready'].includes(value.status ?? '') && (value.route_mode === 'item_sale' || value.route_mode === 'item_free') ? <><PrivateSell id={value.id} /><ChangeAudience from={{ type: 'private', id: value.id }} /></> : null}
       {role === 'requester' ? <OwnerPart value={value} /> : role === 'fulfiller' ? <AcceptedPart value={value} /> : <ProspectPart value={value} />}
     </div>
   );
@@ -67,6 +81,7 @@ export default function ItemView({ value }: { value: Item }) {
 function useItemRun(value: Item) {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
+  const privateOn = useDealPrivate().on;
   const run = async (kind: string, call: () => Promise<{ dispatch?: Item } | unknown>, done?: string) => {
     setBusy(kind);
     try {
@@ -78,7 +93,7 @@ function useItemRun(value: Item) {
       return true;
     } catch (error) {
       putRefusalDispatch(queryClient, error);
-      toast.error(goodsErrorText(error));
+      toast.error(goodsErrorText(error, privateOn && kind === 'offer' && (value.route_mode === 'item_sale' || value.route_mode === 'item_free')));
       void queryClient.invalidateQueries({ queryKey: dispatchKeys.one(value.id) });
       return false;
     } finally {
@@ -494,6 +509,10 @@ function ProspectPart({ value }: { value: Item }) {
   const [answer, setAnswer] = useState<string | null>(null);
   const [offering, setOffering] = useState(false);
   const [paying, setPaying] = useState(false);
+  /** "Review offer" in a search leads here with the owner's own time chosen. */
+  const [start, setStart] = useState<string | null>(null);
+  const mayOffer = !!actions.offer;
+  useEffect(() => { const handed = mayOffer ? takeOffer(value.id) : null; if (handed) { setStart(handed.window.start_at); setOffering(true); } }, [mayOffer, value.id]);
 
   const ask = async () => {
     const q = question.trim();
@@ -545,18 +564,18 @@ function ProspectPart({ value }: { value: Item }) {
         </section>
       ) : null}
 
-      {offering ? <OfferSheet value={value} onClose={() => setOffering(false)} /> : null}
+      {offering ? <OfferSheet value={value} start={start} onClose={() => setOffering(false)} /> : null}
       {paying && mine?.terms_digest ? <PaySheet value={value} digest={mine.terms_digest} onClose={() => setPaying(false)} /> : null}
     </>
   );
 }
 
-function OfferSheet({ value, onClose }: { value: Item; onClose: () => void }) {
+function OfferSheet({ value, start = null, onClose }: { value: Item; /** A time to begin with. */ start?: string | null; onClose: () => void }) {
   const { busy, run } = useItemRun(value);
   const slots = useQuery({ queryKey: ['dispatch', 'goods', 'slots', value.id], queryFn: () => api.dispatchGoods.getSlots(value.id), retry: false, staleTime: 60_000 });
   const ask = value.scope?.terms?.ask_cents ?? value.price_cents ?? null;
   const [amount, setAmount] = useState(ask ? String(ask / 100) : '');
-  const [slot, setSlot] = useState<number | null>(null);
+  const [picked, setSlot] = useState<number | null>(null);
   const maxDays = value.scope?.terms?.max_days ?? value.max_days ?? 1;
   const lending = value.route_mode === 'item_rent' || value.route_mode === 'item_borrow';
   const [days, setDays] = useState(1);
@@ -564,6 +583,8 @@ function OfferSheet({ value, onClose }: { value: Item; onClose: () => void }) {
   const sale = value.route_mode === 'item_sale';
   const cents = sale ? parseDollars(amount) : null;
   const choices = slots.data?.slots ?? [];
+  const given = start ? choices.findIndex((one) => Date.parse(one.start_at ?? '') === Date.parse(start)) : -1;
+  const slot = picked ?? (given >= 0 ? given : null);
   const send = async () => {
     const picked = slot !== null ? choices[slot] : null;
     if (!picked?.start_at || !picked?.end_at || (sale && !cents)) return;
@@ -613,7 +634,7 @@ function OfferSheet({ value, onClose }: { value: Item; onClose: () => void }) {
             </select>
           </label>
         ) : null}
-        <p className="text-xs text-app-text-secondary">The owner sees your offer and that you’re verified, not your name, until it’s agreed.</p>
+        <p className="text-xs text-app-text-secondary">The owner sees your offer and that you’re verified, not your name, until a pickup is booked.</p>
         <button type="button" data-testid="item.offer.send" disabled={!!busy || slot === null || (sale && !cents)} onClick={() => void send()} className={`${PRIMARY} w-full`}>
           {busy ? 'Sending…' : sale && cents ? `Offer ${formatCents(cents)}` : 'Send'}
         </button>

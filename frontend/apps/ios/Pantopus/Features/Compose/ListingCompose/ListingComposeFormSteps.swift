@@ -11,7 +11,7 @@ struct ListingComposeTitleCategoryStep: View {
     @Bindable var viewModel: ListingComposeWizardViewModel
 
     var body: some View {
-        HeadlineBlock("Name it & pick a category")
+        HeadlineBlock("Name it & pick a category").id("listing.at.category")
         SubcopyBlock("Keep the title short and specific — buyers scan in a glance.")
         FormFieldsBlock {
             PantopusTextField(
@@ -118,8 +118,10 @@ struct ListingComposeConditionDescriptionStep: View {
                         .stroke(descriptionBorderColor, lineWidth: 1)
                 )
                 .accessibilityIdentifier("listingCompose_description")
-            DescriptionCountLabel(length: viewModel.trimmedDescription.count)
+            DescriptionCountLabel(length: viewModel.trimmedDescription.count, most: viewModel.descriptionMost)
         }
+        if viewModel.asksAudience { WhoCanSee(viewModel: viewModel).id("listing.at.audience") }
+        if viewModel.asksItem { ListingFactFields(model: viewModel.item) }
     }
 
     private var bodyBinding: Binding<String> {
@@ -133,16 +135,17 @@ struct ListingComposeConditionDescriptionStep: View {
         let length = viewModel.trimmedDescription.count
         if length == 0 { return Theme.Color.appBorder }
         if length < ListingComposeFormState.descriptionMinLength { return Theme.Color.error }
-        if length > ListingComposeFormState.descriptionMaxLength { return Theme.Color.error }
+        if length > viewModel.descriptionMost { return Theme.Color.error }
         return Theme.Color.appBorder
     }
 }
 
 private struct DescriptionCountLabel: View {
     let length: Int
+    let most: Int
 
     var body: some View {
-        let bounds = "\(length)/\(ListingComposeFormState.descriptionMaxLength)"
+        let bounds = "\(length)/\(most)"
         let needsMore = length > 0 && length < ListingComposeFormState.descriptionMinLength
         HStack {
             if needsMore {
@@ -170,7 +173,7 @@ struct ListingComposePriceStep: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
         ListingOptions {
-            ForEach(ListingComposePriceKind.allCases, id: \.self) { kind in
+            ForEach(viewModel.priceKinds, id: \.self) { kind in
                 ListingOptionRow(
                     label: kind.label,
                     subtitle: kind.subtitle,
@@ -191,8 +194,20 @@ struct ListingComposePriceStep: View {
                     keyboardType: .decimalPad,
                     identifier: "listingCompose_priceAmount"
                 )
+                ListingPriceSum(viewModel: viewModel)
             }
+            .id("listing.at.price")
         }
+        if viewModel.isPrivate {
+            PrivateTermsFields(viewModel: viewModel)
+        } else if viewModel.asksItem {
+            ListingHandoffFields(model: viewModel.item)
+        } else {
+            fulfillment
+        }
+    }
+
+    @ViewBuilder private var fulfillment: some View {
         Text("Fulfillment")
             .pantopusTextStyle(.caption)
             .foregroundStyle(Theme.Color.appTextSecondary)
@@ -240,7 +255,7 @@ struct ListingComposeLocationStep: View {
             ForEach(ListingComposeLocationKind.allCases, id: \.self) { kind in
                 ListingOptionRow(
                     label: kind.label,
-                    subtitle: kind.subtitle,
+                    subtitle: viewModel.placeWords(kind),
                     isSelected: viewModel.form.locationKind == kind,
                     identifier: "listingCompose_locationKind_\(kind.rawValue)"
                 ) {
@@ -250,20 +265,8 @@ struct ListingComposeLocationStep: View {
         }
         if viewModel.form.locationKind == .meetPoint {
             FormFieldsBlock {
-                PantopusTextField(
-                    "Meet point name",
-                    text: locationLabelBinding,
-                    placeholder: "Lincoln Park bandshell",
-                    identifier: "listingCompose_locationLabel"
-                )
+                ListingMeetPointField(viewModel: viewModel, identifier: "listingCompose_locationLabel")
             }
         }
-    }
-
-    private var locationLabelBinding: Binding<String> {
-        Binding(
-            get: { viewModel.form.locationLabel },
-            set: { viewModel.setLocationLabel($0) }
-        )
     }
 }

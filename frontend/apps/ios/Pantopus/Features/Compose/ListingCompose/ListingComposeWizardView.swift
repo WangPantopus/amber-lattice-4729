@@ -20,6 +20,8 @@ public struct ListingComposeWizardView: View {
     @SceneStorage("listingComposeWizardForm") private var storedForm: String = ""
     /// Whose form it is: the next person to sign in here starts with an empty one.
     @SceneStorage("listingComposeWizardFormOwner") private var storedFormOwner: String = ""
+    /// Under which what was confirmed about the item is kept (`UnfinishedItem`): each window has a form of its own.
+    @SceneStorage("listingComposeWizardFormKey") private var storedFormKey: String = ""
     @State private var hasRestored = false
     @State private var didLoadExisting = false
     @State private var photoPendingRemoval: ListingComposePhoto?
@@ -28,13 +30,17 @@ public struct ListingComposeWizardView: View {
     private let mode: ListingComposeMode
     private let onOpenListingDetail: (String) -> Void
     private let onListingUpdated: ((String) -> Void)?
+    /// Its page in the same stack; without it, wherever a link to it opens.
+    private let onOpenPrivate: ((String) -> Void)?
 
     public init(
         mode: ListingComposeMode = .create,
         onOpenListingDetail: @escaping (String) -> Void = { _ in },
-        onListingUpdated: ((String) -> Void)? = nil
+        onListingUpdated: ((String) -> Void)? = nil,
+        onOpenPrivate: ((String) -> Void)? = nil
     ) {
         self.mode = mode
+        self.onOpenPrivate = onOpenPrivate
         self.onOpenListingDetail = onOpenListingDetail
         self.onListingUpdated = onListingUpdated
         _viewModel = State(initialValue: ListingComposeWizardViewModel(mode: mode))
@@ -45,13 +51,14 @@ public struct ListingComposeWizardView: View {
     }
 
     public var body: some View {
-        WizardShell(model: viewModel) {
+        // The steps with facts and hours are long: each starts at its top.
+        WizardShell(model: viewModel, scrollResetID: DealItemsFlags.shared.isOn ? viewModel.currentStep : nil) {
             if viewModel.isLoadingExisting {
                 ListingComposeLoadingBlock()
             } else {
                 stepContent
                 if let error = viewModel.errorMessage {
-                    ListingComposeErrorBanner(message: error)
+                    ListingComposeErrorBanner(message: error).id(ListingComposeErrorBanner.place)
                 }
             }
         }
@@ -61,9 +68,17 @@ public struct ListingComposeWizardView: View {
                 form: viewModel.form,
                 isEditing: mode.isEdit,
                 isLoading: viewModel.isLoadingExisting,
-                isListed: viewModel.currentStep == .success
+                isListed: viewModel.currentStep == .success,
+                isPrivate: viewModel.isPrivate(at: viewModel.currentStep)
             )
         }
+        .bringsProblemIntoSight(viewModel.item.stoppedAt)
+        .bringsProblemIntoSight(viewModel.refused)
+        .bringsRefusalIntoSight(viewModel.privately.problem)
+        .bringsSumsIntoSight()
+        .task(id: viewModel.itemKey) { await viewModel.readItem() }
+        .task(id: viewModel.needsHomePoint) { await viewModel.findHomePoint() }
+        .task(id: viewModel.sumsBody) { await viewModel.privately.readSums(of: viewModel.sumsBody) }
         // Photos dragged in from another app, on the steps with a photo button. The next step waits until they're in.
         .acceptsDroppedPhotos(
             limit: viewModel.photoRoom,
@@ -91,6 +106,7 @@ public struct ListingComposeWizardView: View {
             }
         }
         .onChange(of: viewModel.form) { _, _ in persist() }
+        .onChange(of: viewModel.item.draft) { _, draft in if !mode.isEdit { keep(draft) } }
         .onChange(of: viewModel.pendingEvent) { _, event in handle(event) }
         .accessibilityIdentifier(mode.isEdit ? "listingEditWizard" : "listingComposeWizard")
     }
@@ -136,8 +152,14 @@ public struct ListingComposeWizardView: View {
         case .conditionDescription: ListingComposeConditionDescriptionStep(viewModel: viewModel)
         case .price: ListingComposePriceStep(viewModel: viewModel)
         case .location: ListingComposeLocationStep(viewModel: viewModel)
-        case .review: ListingComposeReviewStep(viewModel: viewModel)
-        case .success: ListingComposeSuccessStep()
+        case .review:
+            if viewModel.isPrivate { PrivateReviewStep(viewModel: viewModel) } else { ListingComposeReviewStep(viewModel: viewModel) }
+        case .success:
+            ListingComposeSuccessStep(
+                sellingLine: viewModel.sellingLine,
+                isPrivate: viewModel.isPrivate(at: .success),
+                isFoundNearby: viewModel.isFoundNearby
+            )
         }
     }
 
@@ -174,6 +196,12 @@ public struct ListingComposeWizardView: View {
               let snapshot = try? JSONDecoder().decode(ListingComposeFormState.self, from: data)
         else { return }
         viewModel.restore(from: snapshot)
+        if let draft = UnfinishedItem.draft(for: storedFormKey) { viewModel.item.draft = draft }
+    }
+
+    private func keep(_ draft: ListingItemDraft) {
+        if storedFormKey.isEmpty { storedFormKey = UUID().uuidString }
+        UnfinishedItem.keep(draft, for: storedFormKey)
     }
 
     private func persist() {
@@ -188,15 +216,29 @@ public struct ListingComposeWizardView: View {
         storedFormOwner = ScreenStore.accountKey
     }
 
+    private func forget() {
+        storedForm = ""
+        UnfinishedItem.keep(nil, for: storedFormKey)
+        storedFormKey = ""
+    }
+
     private func handle(_ event: ListingComposeOutboundEvent?) {
         guard let event else { return }
         switch event {
         case .dismiss:
-            if !mode.isEdit { storedForm = "" }
+            if !mode.isEdit { forget() }
             dismiss()
         case let .openListingDetail(listingId):
-            storedForm = ""
+            forget()
             onOpenListingDetail(listingId)
+        case let .openPrivate(id):
+            forget()
+            if let onOpenPrivate {
+                onOpenPrivate(id)
+            } else {
+                dismiss()
+                DeepLinkRouter.shared.handle(path: "/dispatch/\(id)")
+            }
         case let .listingUpdated(listingId):
             if let onListingUpdated {
                 onListingUpdated(listingId)
@@ -259,7 +301,8 @@ private struct ListingComposeLoadingBlock: View {
     }
 }
 
-private struct ListingComposeErrorBanner: View {
+struct ListingComposeErrorBanner: View {
+    static let place = "listingCompose.error"
     let message: String
 
     var body: some View {

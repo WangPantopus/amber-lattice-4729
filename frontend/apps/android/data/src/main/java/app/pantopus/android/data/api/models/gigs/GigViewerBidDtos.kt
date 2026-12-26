@@ -1,5 +1,6 @@
 package app.pantopus.android.data.api.models.gigs
 
+import app.pantopus.android.data.api.models.deals.HelperReservedDto
 import app.pantopus.android.data.api.models.offers.BidDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
@@ -19,6 +20,7 @@ data class GigMyBidResponse(
     val bid: BidDto? = null,
     /** This person has suggested another price on this task, in whatever offer that was: it is allowed once. */
     @Json(name = "price_suggested") val priceSuggested: Boolean? = null,
+    val reservation: HelperReservedDto? = null,
 )
 
 /**
@@ -26,12 +28,15 @@ data class GigMyBidResponse(
  * gates. Mirrors iOS `ViewerBidStatus`.
  */
 object ViewerBidStatus {
+    /** The poster picked it and is on the payment step: nothing about it can change meanwhile, and nobody is booked yet. */
+    const val PAYING = "pending_payment"
+
     /**
      * Statuses in which the bid is still live on the gig. Anything else
      * (`withdrawn`, `rejected`, `expired`) leaves the detail screen on its
      * normal "Place bid" path so the viewer can bid again.
      */
-    val ACTIVE = setOf("pending", "countered", "accepted")
+    val ACTIVE = setOf("pending", "countered", PAYING, "accepted")
 
     /**
      * Statuses the backend still lets the bidder edit or withdraw

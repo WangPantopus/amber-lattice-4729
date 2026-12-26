@@ -18,6 +18,9 @@ internal object AIActionCardParser {
     fun card(envelope: JSONObject): ChatAIActionCard? {
         val id = envelope.text("id") ?: return null
         val title = envelope.text("title") ?: return null
+        val deal = envelope.optJSONObject("deal")?.let(AIDealCardParser::deal)
+        // Without its whole permission such a card isn't shown at all.
+        if (envelope.text("card") == AIDealCardParser.CARD && deal == null) return null
         return ChatAIActionCard(
             id = id,
             card = envelope.text("card") ?: "action",
@@ -27,6 +30,8 @@ internal object AIActionCardParser {
             expiresAt = envelope.text("expires_at")?.let { runCatching { Instant.parse(it) }.getOrNull() },
             actions = envelope.optJSONArray("actions").objects().mapNotNull { (it as? JSONObject)?.let(::action) },
             items = envelope.optJSONArray("items").objects().mapNotNull { (it as? JSONObject)?.let(::item) },
+            deal = deal,
+            note = envelope.text("note").takeIf { deal != null },
         )
     }
 
