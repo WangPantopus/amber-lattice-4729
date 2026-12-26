@@ -128,7 +128,7 @@ internal fun PlacePickerStep(
         homeRow =
             if (kind != PlanKind.PICKUP_GAME && kind != PlanKind.STUDY_GROUP) {
                 { first ->
-                    HomeRow(kind = kind, home = ui.home, first = first) {
+                    HomeRow(kind = kind, home = ui.home, noHomeWords = ui.noHomeWords, first = first) {
                         vm.setAtHome(true)
                         vm.closePlaces()
                     }
@@ -604,6 +604,7 @@ private const val ASK_MAX = 120
 private fun HomeRow(
     kind: PlanKind,
     home: HostHome?,
+    noHomeWords: String,
     first: Boolean,
     onUseHome: () -> Unit,
 ) {
@@ -614,7 +615,7 @@ private fun HomeRow(
             subtitle =
                 when {
                     kind == PlanKind.PLAYDATE -> "Not for playdates: they meet in public places"
-                    home == null -> "Add your home to host there"
+                    home == null -> noHomeWords
                     else -> "Only people you accept see the address"
                 },
             end = PlanRowEnd.None,

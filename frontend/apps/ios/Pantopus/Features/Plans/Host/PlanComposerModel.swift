@@ -35,6 +35,13 @@ final class PlanComposerModel {
     /// The home "My place" is, and the ones to choose from.
     var home: PlanHomeChoice?
     private(set) var homes: [PlanHomeChoice] = []
+    /// Any home at all, also one they only visit or whose confirmation still waits.
+    private var hasHomes = false
+    /// Why "My place" isn't open to them.
+    var noHomeWords: String {
+        hasHomes ? "You can host at home once your own is confirmed" : "Add your home to host there"
+    }
+
     private(set) var homePoints: [(latitude: Double, longitude: Double)] = []
     var spots = 8
     var approval: PlanApproval = .approveEach
@@ -132,6 +139,7 @@ final class PlanComposerModel {
         guard let list = try? await HomesStoreReads.myHomes().value else { return }
         homePoints = list.homes.compactMap { $0.location.map { (latitude: $0.latitude, longitude: $0.longitude) } }
         homes = PlanHomeChoice.choices(list)
+        hasHomes = !list.homes.isEmpty
         // The home they live in, never simply the newest: that may be one they rent out.
         home = homes.first { $0.id == list.defaultHomeId } ?? homes.first
     }
@@ -201,7 +209,7 @@ final class PlanComposerModel {
         if kind == .studyGroup, trimmedSubject.isEmpty { return "Add what you're studying." }
         if effectiveTitle.trimmingCharacters(in: .whitespaces).isEmpty { return "Give your plan a title." }
         if whereKind == .publicPlace, place == nil { return "Choose a place." }
-        if whereKind == .home, home == nil { return "Add your home to host there, or choose a public place." }
+        if whereKind == .home, home == nil { return "\(noHomeWords), or choose a public place." }
         if let problem = onlineProblem ?? extrasProblem { return problem }
         let span = end.timeIntervalSince(effectiveStart)
         if span < 15 * 60 { return "A plan lasts at least 15 minutes." }
