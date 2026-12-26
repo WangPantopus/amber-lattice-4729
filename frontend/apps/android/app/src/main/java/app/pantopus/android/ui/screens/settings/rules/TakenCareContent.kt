@@ -16,6 +16,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.api.models.away.AwayRowLinkDto
+import app.pantopus.android.data.api.models.deals.DealBadgeDto
+import app.pantopus.android.data.api.models.deals.RecapRowDto
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareButtons
@@ -26,6 +28,7 @@ import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.components.CareSectionTitle
 import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.components.CareTone
+import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.place.today.UpdatingLine
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -46,6 +49,8 @@ data class CareRowUi(
     val muted: Boolean = false,
     /** How often it comes round: "Weekdays". */
     val note: String? = null,
+    /** A deal that waits for a decision of theirs, in the server's one word for it. */
+    val badge: DealBadgeDto? = null,
 )
 
 /** The whole page (founder, 2026-12-24): one list, no tabs. */
@@ -64,6 +69,8 @@ data class TakenCareUi(
     val online: Boolean = true,
     /** The deal agent is on: what was done before today is a row at the end, "View earlier activity". */
     val deals: Boolean = false,
+    /** "Your December", in the month after. */
+    val recap: RecapRowDto? = null,
 )
 
 /** More that belongs on the page and draws itself (`deal_learning`): under "Coming up", and at the end of "Done today". */
@@ -78,6 +85,7 @@ class TakenCareActions(
     val onTurnOn: (CareRowUi) -> Unit,
     val onEarlier: () -> Unit,
     val onMemory: () -> Unit,
+    val onOpenLink: (String) -> Unit = {},
 )
 
 @Composable
@@ -118,6 +126,7 @@ fun TakenCareList(
     }
     if (ui.off.isNotEmpty()) CareSection("Off") { CareUiRows(ui.off, actions, "takenCare.off") }
     MemoryRow(actions.onMemory)
+    ui.recap?.let { RecapRow(it, actions.onOpenLink) }
     if (ui.hasEarlier && ui.deals) {
         CareTextAction("View earlier activity", actions.onEarlier, Modifier.fillMaxWidth().testTag("takenCare.earlier"))
     }
@@ -150,6 +159,7 @@ fun CareUiRows(
             modifier = Modifier.testTag("takenCare.row"),
             note = row.note,
             muted = row.muted,
+            below = row.badge?.let { { DealBadge(it) } },
             trailingBelow = (row.action?.length ?: 0) > SHORT_LABEL,
             trailing =
                 row.action?.let { label ->
@@ -173,6 +183,26 @@ fun MemoryRow(onOpen: () -> Unit) {
             null,
             onOpen,
             Modifier.testTag("takenCare.memory"),
+            plainIcon = true,
+        )
+    }
+}
+
+/** What was completed in the month before: one quiet row, without a dot or a count. */
+@Composable
+internal fun RecapRow(
+    row: RecapRowDto,
+    onOpenLink: (String) -> Unit,
+) {
+    val link = row.link?.takeIf(DeepLinkRouter::canRoute) ?: return
+    CareCard {
+        CareRow(
+            PantopusIcon.CalendarCheck,
+            CareTone.Muted,
+            row.title,
+            null,
+            { onOpenLink(link) },
+            Modifier.testTag("takenCare.recap"),
             plainIcon = true,
         )
     }

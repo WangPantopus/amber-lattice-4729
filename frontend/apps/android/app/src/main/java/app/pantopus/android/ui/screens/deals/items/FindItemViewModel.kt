@@ -23,9 +23,11 @@ import app.pantopus.android.data.deals.standing
 import app.pantopus.android.data.listings.ListingsRepository
 import app.pantopus.android.data.location.ViewingLocationRepository
 import app.pantopus.android.data.network.NetworkMonitor
+import app.pantopus.android.ui.screens.deals.AskedInChat
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.ReadBack
 import app.pantopus.android.ui.screens.deals.ReadingOf
+import app.pantopus.android.ui.screens.deals.asksToReadAgain
 import app.pantopus.android.ui.screens.deals.bid.dollarsToCents
 import app.pantopus.android.ui.screens.deals.permission
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -161,12 +163,19 @@ class FindItemViewModel
                 saved[QUERY_KEY] = query
                 saved[CATEGORY_KEY] = category
             }
+            // "Adjust preferences" on a card of the assistant's: everything it had is kept.
+            AskedInChat.item()?.takeIf { dealId == null }?.let { asked ->
+                saved[DRAFT] = FindItemDraft.from(asked.terms, saved = false).toJson()
+                saved[SAID] = ArrayList(asked.said)
+            }
         }
+
+        private val said: List<String>? = saved.get<ArrayList<String>>(SAID)
 
         private var rule: ItemRule? = null
         private val readBack =
             ReadBack<RawJson, ItemPreviewResponse>(viewModelScope, { JSONObject(it.json).opt("level") }) {
-                items.previewFind(it, rule)
+                items.previewFind(it, rule, said)
             }
 
         val online: StateFlow<Boolean> = network.isOnline
@@ -207,16 +216,18 @@ class FindItemViewModel
                 }
                 val draft = typed ?: FindItemDraft.from(terms, saved = own != null, category = saved[CATEGORY_KEY])
                 _ui.update { it.copy(loading = false, draft = draft, warning = warning) }
-                follow()
+                readBack.anew(readable())
             }
         }
 
         /** What the marketplace was asked for goes along; everything else is the server's to fill in. */
         private fun opening(): RawJson = FindItemDraft.opening(saved[QUERY_KEY], saved[CATEGORY_KEY], saved[SEARCH_KEY])
 
-        private fun follow() {
+        private fun follow() = readBack.follow(readable())
+
+        private fun readable(): RawJson? {
             val now = _ui.value
-            readBack.follow(now.draft.takeIf { !now.waitsForFacts && it.isReadable(now.facts) }?.terms(now.facts))
+            return now.draft.takeIf { !now.waitsForFacts && it.isReadable(now.facts) }?.terms(now.facts)
         }
 
         /** The typical price as the first offer, where the server has one and they haven't typed theirs. */
@@ -300,6 +311,8 @@ class FindItemViewModel
                         // Changed on another device: what was typed was about the older search.
                         saved.remove<String>(DRAFT)
                         load(words)
+                    } else if (answer.error.asksToReadAgain) {
+                        readBack.again()
                     }
                 }
             }
@@ -351,6 +364,7 @@ class FindItemViewModel
             /** A saved search that Pantopus handles from now on. */
             const val SEARCH_KEY = "search"
             private const val DRAFT = "findItem.draft"
+            private const val SAID = "findItem.said"
             private const val ELSEWHERE = "DEAL_CHANGED"
             private const val CHANGED = "What I may do has changed. Read it once more."
             private const val SAVED = "Search saved. We’ll tell you when a match is posted."

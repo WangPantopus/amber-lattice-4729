@@ -194,6 +194,8 @@ fun CareRow(
     chevron: Boolean = true,
     /** Paused with everything else: its name steps back too. */
     muted: Boolean = false,
+    /** Under the words at every text size: where it stands. */
+    below: (@Composable () -> Unit)? = null,
 ) {
     val large = largestText
     Row(
@@ -231,6 +233,7 @@ fun CareRow(
             subtitle?.takeIf { it.isNotBlank() }?.let {
                 Text(it, fontSize = 14.sp, lineHeight = 19.sp, color = PantopusColors.appTextSecondary)
             }
+            below?.let { Box(Modifier.padding(top = 4.dp)) { it() } }
             if (large) note?.let { RowNote(it) }
             if (large || trailingBelow) trailing?.invoke()
         }

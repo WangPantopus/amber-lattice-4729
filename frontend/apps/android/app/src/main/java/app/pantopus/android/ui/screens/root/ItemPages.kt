@@ -111,6 +111,7 @@ internal fun DeepLinkRouter.Destination.itemRoute(): String? =
         is DeepLinkRouter.Destination.ListingQuestions -> ItemPages.questions(id, key)
         is DeepLinkRouter.Destination.ListingTalk -> ItemPages.talk(id, talkId)
         DeepLinkRouter.Destination.FindItem -> ItemPages.findItem()
+        is DeepLinkRouter.Destination.SellWith -> ItemPages.sell(listingId)
         else -> null
     }
 
