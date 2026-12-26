@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { chatItems, homes, plans } from '@pantopus/api';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
+import { primaryHomeOf } from '@/lib/householdCopyRules';
 import { buttonClass, detailPath, fieldClass, plansPath, usePlansArea } from './PlansWorkspace';
 import PlanExtraFields, { readExtras } from './PlanExtraFields';
 import PlanPreview, { PlanReviewActions, type DealQuote } from './PlanPreview';
@@ -309,7 +310,8 @@ function PlanEditor({
   });
   const hostHomes = (myHomes.data?.homes || []).filter((h) => h.location && h.access_kind !== 'verification');
   // The home they live in, as on the phones, not one they rent out.
-  const livesAt = hostHomes.find((h) => h.id === myHomes.data?.primary_home?.id) ?? (hostHomes.length === 1 ? hostHomes[0] : undefined);
+  const lives = myHomes.data ? primaryHomeOf(myHomes.data)?.id : undefined;
+  const livesAt = hostHomes.find((h) => h.id === lives) ?? (hostHomes.length === 1 ? hostHomes[0] : undefined);
   const save = useMutation({
     mutationFn: async (input: { changes: Changes } | { check: Changes } | { create: plans.NewPlan | plans.NewBusinessPlan }) => {
       if ('check' in input) return lookAfter(initial!, input.check);
