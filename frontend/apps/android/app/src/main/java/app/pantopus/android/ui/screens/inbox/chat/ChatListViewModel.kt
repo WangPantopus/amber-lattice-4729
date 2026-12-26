@@ -61,6 +61,9 @@ class ChatListViewModel
         private val _paging = MutableStateFlow(ChatListPaging())
         val paging: StateFlow<ChatListPaging> = _paging.asStateFlow()
         private var hiddenKeys: Set<String> = emptySet()
+
+        /** Chats with a person whose hiding the server hasn't answered yet. */
+        private var hidingKeys: Set<String> = emptySet()
         private var mutedKeys: Set<String> = emptySet()
         private val pendingMutes = mutableSetOf<String>()
         private var muteRevision = 0L
@@ -71,8 +74,8 @@ class ChatListViewModel
         private var fetchJob: Job? = null
         private var followUpRead = false
         private var followUpForce = false
-        private val _actionError = MutableStateFlow<String?>(null)
-        val actionError: StateFlow<String?> = _actionError.asStateFlow()
+        private val _actionError = MutableStateFlow<ChatListActionError?>(null)
+        val actionError: StateFlow<ChatListActionError?> = _actionError.asStateFlow()
 
         fun dismissActionError() {
             _actionError.value = null
@@ -137,24 +140,33 @@ class ChatListViewModel
 
         /**
          * The swipe's Hide. A chat with a person is hidden by the server, so on every device, until a new message
-         * arrives; a group's, and one the server couldn't be told of, only on this one, as before.
+         * arrives, and never kept hidden on this phone too: it would hold back the next messages by what was unread
+         * before. A group's is hidden on this phone alone.
          */
         fun hideConversation(storageKey: String) {
             if (storageKey == aiRow.storageKey) return
             val row = allRows.firstOrNull { it.storageKey == storageKey }
-            preferences.hide(storageKey, row?.unread ?: 0)
-            hiddenKeys = preferences.hiddenKeys()
+            if (row == null || row.variant is ConversationRowVariant.Group) {
+                preferences.hide(storageKey, row?.unread ?: 0)
+                hiddenKeys = preferences.hiddenKeys()
+                applyFilter()
+                publishBadgeSnapshot()
+                return
+            }
+            hidingKeys = hidingKeys + storageKey
             applyFilter()
-            publishBadgeSnapshot()
-            if (row == null || row.variant is ConversationRowVariant.Group) return
             val generation = visibleGeneration
             viewModelScope.launch {
-                if (repo.setConversationHidden(row.id, hidden = true) !is NetworkResult.Success) return@launch
-                // The server leaves it out from here on, and brings it back with the next message.
-                preferences.unhide(listOf(storageKey))
+                val result = repo.setConversationHidden(row.id, hidden = true)
+                hidingKeys = hidingKeys - storageKey
                 if (generation != visibleGeneration) return@launch
+                if (result !is NetworkResult.Success) {
+                    _actionError.value = ChatListActionError("Couldn't hide this chat", "Please try again.")
+                    applyFilter()
+                    return@launch
+                }
+                // The server leaves it out from here on, and brings it back with the next message.
                 allRows = allRows.filterNot { it.storageKey == storageKey }
-                hiddenKeys = preferences.hiddenKeys()
                 applyFilter()
                 publishBadgeSnapshot()
                 fetch(force = true)
@@ -198,7 +210,8 @@ class ChatListViewModel
                             publishBadgeSnapshot()
                             fetch(force = true)
                         }
-                        is NetworkResult.Failure -> _actionError.value = result.error.message
+                        is NetworkResult.Failure ->
+                            _actionError.value = ChatListActionError("Couldn't update notifications", result.error.message)
                     }
                 } finally {
                     pendingMutes.remove(storageKey)
@@ -399,7 +412,7 @@ class ChatListViewModel
 
         private fun applyFilter() {
             autoUnhideConversationsWithUnread()
-            val visibleRows = allRows.filter { it.storageKey !in hiddenKeys }
+            val visibleRows = allRows.filter { it.storageKey !in hiddenKeys && it.storageKey !in hidingKeys }
             val filtered =
                 when (_activeFilter.value) {
                     ChatFilter.All -> visibleRows

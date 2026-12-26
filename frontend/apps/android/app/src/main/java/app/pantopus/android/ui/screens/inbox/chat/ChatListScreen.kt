@@ -90,11 +90,11 @@ fun ChatListScreen(
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val actionError by viewModel.actionError.collectAsStateWithLifecycle()
     val paging by viewModel.paging.collectAsStateWithLifecycle()
-    actionError?.let { message ->
+    actionError?.let { error ->
         AlertDialog(
             onDismissRequest = viewModel::dismissActionError,
-            title = { Text("Couldn't update notifications") },
-            text = { Text(message) },
+            title = { Text(error.title) },
+            text = { Text(error.message) },
             confirmButton = { TextButton(onClick = viewModel::dismissActionError) { Text("OK") } },
         )
     }

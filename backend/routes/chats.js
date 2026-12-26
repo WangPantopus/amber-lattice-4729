@@ -1615,7 +1615,10 @@ router.get('/rooms/:roomId', verifyToken, async (req, res) => {
     const membersPage = await readChatParticipants([roomId],
       'user_id, role, unread_count, last_read_at, joined_at, is_active, left_at, user:user_id(id, username, name, first_name, last_name, profile_picture_url, account_type)',
       { activeOnly: false }).catch(() => { throw chatAccessUnavailable(); });
-    room.participants = membersPage.map(({ id, room_id, ...member }) => member);
+    // How many messages somebody hasn't read is their own to know.
+    const reader = String(asBusinessUserId || userId);
+    room.participants = membersPage.map(({ id, room_id, ...member }) => (
+      String(member.user_id) === reader ? member : { ...member, unread_count: 0 }));
 
     // The owner and the worker don't see leftover members listed in an assigned task's room.
     if (Array.isArray(room.participants) && room.participants.length > 0) {
