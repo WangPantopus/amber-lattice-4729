@@ -6,6 +6,25 @@
 
 ## Changes
 
+- **December 25, 2026, once somebody is booked:** `GET /api/gigs/{id}/compare` has `booked: { bid_id, badge, title: "You booked Jamie", line: "Sat, Jan 2 · 9–10 AM, $80", link, button: "See the booking" }`, or `null`. Draw it where the recommendation stood. `empty` is `null` then, and for a closed task it says that it is closed.
+- **December 25, 2026, private reasons for canceling** ([the founder's review](./17-founder-review.md), 2.4). Beside `cancel.reasons` stands `cancel.private_reasons`, `null` when no reason is asked:
+  `{ line: "Only Pantopus sees this.", choices: [{ key, label, safety }] }`. Show `line` above these choices, before anything is chosen. A choice goes into the same `reason` of `POST …/let-go`.
+  - `safety` is `null`, or for "Safety concern" `{ line: "In danger? Call 911.", block: "Block Maya", report: "Report Maya" }`: the two pages for blocking and reporting that exist already.
+  - Without a reason, with a private one and after a block, the other side reads the same to the letter, on the page, in the notice and in the offer's fields: "This was canceled." Never write "Maya canceled" yourself.
+  - An emergency or a safety concern never counts as late. Who looks at a problem at Pantopus reads the private reason; no answer, notice or log has it.
+  - **Tasks:** `GET /api/gigs/{id}/stop-preview` has `reasons` and `private_reasons` in the same form. There "I’d rather not say" has `key: null`: send no reason, because an installed app refuses one it doesn't know. `cancellation_reason` is only for the two people of the task, and `null` when it was private. **The late fee of a task stays what its policy says, whatever the reason.**
+  - **Private matches** ask for no reason at all.
+- **December 25, 2026, an accepted offer without money** ([the founder's review](./17-founder-review.md), 1.5, drawing 83A). It keeps the item for a week or until a day after the agreed time, whichever is first (`until`). For the buyer `reservation.pay` is the one step that is missing, or `null` when a card is held or there is nothing to pay: `{ title: "Reserved · Payment needed", line: "Hold it on your card before tomorrow at 1 PM.", button: "Hold $230 on my card", note, other: { label: "Other ways to pay", line } }`. `other` is a quiet row that opens its line. `cancel.label` is "Release reservation" while nothing is held.
+  - The seller reads "Not paid yet. Don’t set off before this page says Card held.", and "Don’t get it ready before …" when the buyer comes to them.
+  - With a card held, `now` has `you_receive_cents` for the seller, and `line` says "You receive $216 when they confirm that they have it."
+- **December 25, 2026, reserving is Pantopus's alone** ([the founder's review](./17-founder-review.md), 1.4). `bids[].reserve` is always `null`, and `POST …/reserve` answers `409 RESERVE_BY_PANTOPUS`: "Only Pantopus reserves now, when it picks for you. Book them instead." The reservation itself stays, with other words, for a poster who chose **"Handle everything"**: section 4 is written anew. Switch `deal_auto_reserve`, off; it needs `deal_reserve`.
+- **December 25, 2026, three levels, one of them chosen** ([the founder's review](./17-founder-review.md), 1.3), for every role and in every preview:
+  - `levels[]` has a third entry, `handle`, and each has `chosen`: exactly one is `true`. Draw one list from it, without a switch beside it. `also` is a second line under the chosen one ("I also negotiate, starting at $45 an hour."), or null.
+  - Send `level: "handle"`. For a helper `auto: { most_jobs }` is 1 when it isn't sent. For a seller `auto: { from_cents }` has to be said: without it there is a problem on the field `auto`, with the least amount in its line.
+  - With `handle` it negotiates only when a first offer is sent (`target_cents_per_hour`, `target_cents`). Never fill one in for that level.
+  - A page and a row have `chosen_level`. `level` and `terms.auto` stay what they were, and an app that still sends a level with `auto` beside it means `handle`.
+  - A buyer has two entries, and a private match has one. **A level whose switch is off isn't in the list,** so nothing gray says "not available right now". It is there, with `offered: false` and why, only for somebody who had chosen it before it was switched off. Any other gray level has a reason that somebody can do something about.
+  - The rows are called "Handle everything" (a helper's) and "Automatically accept one offer" (a seller's) now; they were "Say yes for me".
 - **December 25, 2026, at the door** ([the founder's review](./17-founder-review.md), 1.2). Without an agreed hour the seller is asked "Do you still have it?" from the first minute, for "I didn’t take it", a cancellation and a block alike. New fields: `now.cancel.asks_seller`; `now.problem.warning`, the bold line above the choices; `has_it.yes_line` and `has_it.no_line`, one under each answer; `note` and `way_out` while `checking`; `reservation.before_hold`, read before the card is held. New state: `hold_ended`. The seller's bold line is "Don’t hand it over until this page says Paid.", and "Confirmed" is no word for a state any more. A seller who cancels because it was sold or is broken doesn't find it on sale again.
 - **December 25, 2026, four more from building it on the website.** "Accept" in a discussion has `terms_key` beside `offer_id`: send it with the yes. A buyer reads refusals in their own words: "We couldn’t check your card. Nothing was charged. Try again in a moment." (`503 PAYMENT_CHECK_FAILED`, the middle sentence only when it is certain), "Your payment is still going through. We’ll let you know how it ends." (`409 PAYMENT_PENDING`) and "Your card payment hasn’t gone through, so this isn’t paid yet." (`409 PAYMENT_NOT_READY`). The seller reads "The buyer says something is wrong" only when the buyer said so, else "We’re looking at it".
 - **December 25, 2026, four sentences from drawing it.** With "Handle everything" on, the two levels' own lines no longer say that the helper sends every bid: read them again from each preview. "What you do and bring" reads "Nothing yet" when it is empty. The helper's own bid has `by_line`, "Pantopus, for you", beside `by_pantopus`; both go once they rewrite it. The buyer's "What the seller sees" has their name, as the seller reads it.
@@ -53,38 +72,39 @@ The sheet of "Find work for me" (contract 02, section 9, and with "Negotiate for
 
 - The deal's page has `yeses[]`, newest first: `{ gig_id, bid_id, title, line: "$60 · Saturday, January 2, 9–10 AM", state, state_line, link }`. `state` is `waiting` ("They pick by Sat at 11 AM. Nothing is booked yet."), `asked` ("They asked for a change. Answer them yourself.") or `booked`. It stands above the matches, under **"I said yes to"**, also while the search is paused or over. A row opens the task, where today's "Withdraw" takes the yes back, free, until the poster picks.
 - Its `line`: "I said yes to one job. The poster picks." Its `promise`: "I say yes only inside what you allowed. The poster picks and pays."
-- A notice for each: "I said yes to a $60 job" · "Rake leaves, Saturday, January 2, 9–10 AM. Maya still picks and pays. You can take it back until then."; for a settled bid "I sent your $75 bid". A receipt on Taken care of: "Said yes for you: Rake leaves".
+- A notice for each: "I said yes to a $60 job" · "Rake leaves, Saturday, January 2, 9–10 AM. Maya still picks and pays. You can withdraw it until then."; for a settled bid "I sent your $75 bid". A receipt on Taken care of: "Said yes for you: Rake leaves".
 - **Rewritten by the helper** (price, time, answers or message), the bid is theirs: `by_pantopus` and `by_line` are gone, nothing takes it back for them, and it still counts among the jobs they allowed.
 - **It can be picked until two hours before the job at the latest,** also when an ordinary answer would wait longer.
 - **When the poster changes the task** into one that wouldn't get the yes today (its list, day, length, place, price for the time, or something new in its words), the yes is taken back and the helper hears it: "They changed the task after I said yes. Look at it, and answer it yourself if you want it." The task is among their matches again.
-- When its hours are taken by another booking, a yes that still waits is taken back, also in the moment its poster reserves or picks it (`409 BID_CHANGED`: "They can’t make that time any more. Choose someone else."), and both hear it: "I took back my yes: Rake leaves" · "That time is taken now, so I can’t keep it." (`deal_took_back`). A yes on a task that went to somebody else is no longer in `yeses`.
-- When a booked one is called off by either side, or the switch goes off, it stops: "I won’t say yes by myself", with why. `terms.auto` is `null` again.
+- When its hours are taken by another booking, a yes that still waits is taken back, also in the moment its poster reserves or picks it (`409 BID_CHANGED`: "They can’t make that time any more. Choose someone else."), and both hear it: "I withdrew the offer: Rake leaves" · "That time is taken now, so I can’t keep it." (`deal_took_back`). A yes on a task that went to somebody else is no longer in `yeses`.
+- When a booked one is called off by either side, or the switch goes off, it stops: "Automatic acceptance is off", with why. `terms.auto` is `null` again.
 
 **What the poster sees.** The same offer as from anyone, and who wrote it: `by_pantopus: true` on the bid in `GET /api/gigs/{id}/bids` and Compare bids, there also `by_line: "Pantopus, for Alex"`. Draw it under the name. Everything else about picking and paying is today's.
 
-## 4. Reserving an offer on a task
+## 4. Reserving one helper, by Pantopus
 
-For the poster, on Compare bids (`GET /api/gigs/{id}/compare`):
+**Only for a poster who chose "Handle everything"** (`level: "handle"`, switch `deal_auto_reserve`). A person books instead, so that nobody ties up a helper for two hours with nothing held.
 
-- Each bid has `reserve`: `{ label: "Reserve", line: "Keep Alex until 2:30 PM and pay later. Nothing is held on your card, and you can cancel for free.", amount_cents, until }`, or `null`. It is the quiet button beside "Review $85 booking", and its line is read before it is tapped.
-- `POST /api/gigs/{g}/bids/{b}/reserve` with `{ amount_cents, cap_cents?, request_id? }` answers `201 { reservation }`; the same tap again `200` with the same end. `amount_cents` is what the poster saw. `cap_cents` is the most they pay, when a screen asks for it; the limit of their own instruction counts in any case. For a business only the limit of whoever taps counts, and it is shown to nobody else.
-- **It ends after two hours,** or with the offer, the task's closing or its start, whichever is first. Less than fifteen minutes is no reservation. A second tap never moves the end, and one offer is reserved once.
-- `reservation` on the page is 06B without a hold: `title` "Alex · $85 reserved", `lead` "Cancel free until 2:30 PM", `line` "Nothing is held on your card.", `rows`, `what_happens` (`title` "What happens at 2:30 PM", `line` "Alex is free again, and nothing is charged. Their bid stays open until Sunday at 11 AM, and you can still book it."), `pay` ("Pay $85 and book"), `cancel` ("Cancel for free") and `others_see` ("What Alex sees"). It stands above the list; there is no recommendation while it is there, and every other bid's `review` is disabled with why.
+**On the sheet,** `levels[]` has `handle` with `offered: true`. It needs a total: without one there is a problem on `limit_cents`. `allowed` and `never` say all of it. `terms.auto` is `{ reserve: true }`.
+
+**What it does:**
+
+- When "Compare until" has come, or sooner when the best bid would run out, it reserves the bid it would recommend for two hours. Only one that confirms everything the task asks for, inside the total.
+- Between 8 AM and 7 PM by the poster's clock. An end outside these hours means 8 AM, if the bid still has two hours then; else it asks.
+- One at a time, never the same bid twice. After two that ran out unpaid, or when the poster released one, it stops and asks.
+- **It never pays, holds or books.** The poster's own tap does.
+- It stops and says why when the task changed, the switch went off, or no bid fits. `terms.auto` is `null` again.
+
+**The poster reads:** "I reserved Alex until 2:30 PM" · "Rake leaves. Pay $85 to book. Releasing it is free." as a notice, in the row of Taken care of, and on Compare bids (`GET /api/gigs/{id}/compare`):
+
+- `reservation`: `title` "I reserved Alex until 2:30 PM", `lead` "Pay $85 to book.", `line` "Nothing is held on your card.", `rows`, `what_happens` (`title` "What happens at 2:30 PM", `line` "Alex is free again, and nothing is charged. …"), `pay` ("Pay $85 and book"), `cancel` ("Release reservation") and `others_see` ("What Alex sees"). It stands above the list; there is no recommendation while it is there. Each other bid's `review.why` says "I reserved Alex for you until 2:30 PM. Release that reservation first."
 - **"Pay $85 and book" is today's checkout** (`accept`, the payment sheet, `finalize-accept`). While it is open, `state` is `paying` and `cancel` is `null`. Left without paying, it is reserved as before until the same end.
-- "Cancel for free": `POST …/reserve/cancel`.
-- **Its receipt,** also once it is over: `GET …/bids/{b}/reservation` answers `receipt: { state: "reserved" | "paying" | "booked" | "ended", rows: [{ label, value }] }`: total, when, until when, and what became of the money ("$85 held on your card", "charged", "given back", or "On your card · Nothing"). For the poster alone.
+- "Release reservation": `POST …/reserve/cancel`.
+- **Its receipt,** also once it is over: `GET …/bids/{b}/reservation` answers `receipt: { state: "reserved" | "paying" | "booked" | "ended", rows: [{ label, value }] }`. For the poster alone.
 
-For the helper: `GET /api/gigs/{g}/my-bid` has `reservation: { state, until, title: "Reserved for you until 2:30 PM", line: "Maya still has to pay. Wait for confirmation before preparing or leaving." }`, or `null`. **Nothing on their screen may say or look like "booked".** Withdrawing their offer ends it.
+**The helper reads:** `GET /api/gigs/{g}/my-bid` has `reservation: { state, until, title: "Pantopus reserved you for Maya until 2:30 PM", line: "Maya hasn’t paid yet. You can take other work: withdrawing is free." }`, or `null`. The notice says the same. **Nothing on their screen may say or look like "booked",** and never "Maya reserved you": Maya may not have seen it.
 
 It also ends when the offer or the task changes: whoever counted on it is told, and looks again.
-
-| Status | `code` | `error`, shown as it is |
-|---|---|---|
-| 409 | `RESERVED` | You reserved Alex until 2:30 PM. Let that go first. (Also when booking somebody else) |
-| 409 | `OVER_LIMIT` | That’s over your $80 limit. Change your limit first. With `limit_cents` |
-| 409 | `RESERVED_BEFORE`, `TOO_LATE_TO_RESERVE`, `CHECKOUT_OPEN`, `NOTHING_TO_PAY` | As written |
-| 409 | `BID_CHANGED`, `GIG_BID_CLOSED`, `BIDDER_NOT_ELIGIBLE` | As written: read the page again |
-| 404 | `RESERVE_OFF`, `RESERVATION_NOT_FOUND` | As written |
 
 ## 5. An item that is held for a buyer
 

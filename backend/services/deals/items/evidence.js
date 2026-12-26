@@ -35,6 +35,24 @@ function median(numbers) {
   return sorted.length % 2 ? sorted[half] : Math.round((sorted[half - 1] + sorted[half]) / 2);
 }
 
+/**
+ * The middle half of what such things were sold for, in whole five dollars: where a first offer can start (../sheet.js). From eight sellers on, and worked
+ * out between two sales each time, so that neither end is what one of them got.
+ */
+const LEAST_FOR_RANGE = 8;
+function rangeOf(prices) {
+  if (prices.length < LEAST_FOR_RANGE) return null;
+  const sorted = [...prices].sort((a, b) => a - b);
+  const at = (part) => { const i = (sorted.length - 1) * part; const low = Math.floor(i); return sorted[low] + (sorted[Math.ceil(i)] - sorted[low]) * (i - low); };
+  const five = (cents) => Math.round(cents / 500) * 500;
+  return { low_cents: five(at(0.25)), high_cents: five(at(0.75)), count: prices.length };
+}
+async function typicalRange({ kind, condition, point }, now = Date.now()) {
+  if (!kind || !condition || !point) return null;
+  const range = rangeOf(await sales({ kind, condition, point, now }));
+  return range && { ...range, line: `Typical here: ${words.dollars(range.low_cents)} to ${words.dollars(range.high_cents)}, from ${range.count} sales in the last ${DAYS} days.` };
+}
+
 async function sales({ kind, condition, point, now }) {
   const { data, error } = await within(supabaseAdmin.from('ListingOffer').select(`seller_id, buyer_id, final_item_cents, completed_at, listing:listing_id!inner(${POINT})`)
     .eq('status', 'completed').eq('payment_evidence', 'confirmed').is('reversal', null).gt('final_item_cents', 0).gte('completed_at', new Date(now - DAYS * DAY_MS).toISOString())
@@ -69,4 +87,4 @@ async function about({ kind, condition = null, point, except = null }, now = Dat
   return said('asking', asked, `I found ${words.numberWord(asked.length).toLowerCase()} local asking prices, ${words.dollars(Math.min(...asked))} to ${words.dollars(Math.max(...asked))}. There aren’t enough confirmed sales to estimate a sale price.`);
 }
 
-module.exports = { about, boxAround, within, median, DAYS, LEAST_SALES, MILES };
+module.exports = { typicalRange, rangeOf, about, boxAround, within, median, DAYS, LEAST_SALES, MILES };

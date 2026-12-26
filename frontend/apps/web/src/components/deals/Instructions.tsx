@@ -5,19 +5,24 @@
 // permission above the button. In a composer it only fills the draft; for a posted task it reads the terms back from the
 // server and turns on exactly those (contract, section 8; 05, section 7). A limit is only ever sent to that route.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { deals } from '@pantopus/api';
+import { deals, type dealLearning } from '@pantopus/api';
 import DecisionSheet from '@/components/decision/DecisionSheet';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { needsYouChanged } from '@/components/takenCareOf/keys';
 import Link from '@/components/takenCareOf/OnlineLink';
 import { FILLED_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { toast } from '@/components/ui/toast-store';
-import { TAKEN_CARE_OF_PATH, useNegotiation } from '@/lib/takenCareOf';
+import { TAKEN_CARE_OF_PATH, useLearning, useNegotiation } from '@/lib/takenCareOf';
 import { previewAsking } from './adult';
 import type { Asked } from './JobIncludes';
 import { COMPARE_KEY, DEAL_KEY } from './keys';
+import { keepRepeat } from './learn/handed';
+import { REPEAT_TASKS_PATH } from './learn/paths';
+import SuggestionCard from './learn/SuggestionCard';
+import UsedHere from './learn/Uses';
 import { NO_NEGOTIATING, POSTER_LEVELS, QUESTIONS, askText, moreText, negotiateFrom, negotiateLines, negotiateProblems, negotiateTerms, provideText, tradeable, type NegotiateDraft } from './negotiate';
 import { Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, OpenRow, Segments, SheetButtons, centsOf, numberWord } from './parts';
 import Permission, { Levels, samePermission, useReadBack, type Allowed } from './Permission';
@@ -29,7 +34,11 @@ export const PRIORITIES: { value: deals.Priority; label: string }[] = [
 ];
 
 /** What a draft keeps until the task is posted. `until` null: the time filled in by itself. */
-export interface DraftTerms extends NegotiateDraft { limit: string; mustNot: string[]; until: string | null; priority: deals.Priority }
+export interface DraftTerms extends NegotiateDraft {
+  limit: string; mustNot: string[]; until: string | null; priority: deals.Priority;
+  /** At the same price, the part of the day that goes first. undefined: there is no such choice. */
+  preferTime?: deals.PosterTerms['prefer_time']; learned?: deals.Learned[];
+}
 export const NO_TERMS: DraftTerms = { ...NO_NEGOTIATING, limit: '', mustNot: [], until: null, priority: 'best_value' };
 /** One kept from before there was anything to negotiate; and on a price that is set, there is nothing to. */
 export const asItIs = (draft: DraftTerms, negotiable: boolean): DraftTerms => ({ ...NO_TERMS, ...draft, ...(negotiable ? {} : { level: 'assist' as const }) });
@@ -39,6 +48,7 @@ export const termsFor = (draft: DraftTerms, asked: Asked[], until: Date): deals.
   ...negotiateTerms(draft, asked, draft.mustNot), limit_cents: draft.limit.trim() ? centsOf(draft.limit) : null, must: asked.map((item) => item.key).filter((key) => !draft.mustNot.includes(key)),
   must_all: !asked.some((item) => draft.mustNot.includes(item.key)),
   until: (fromField(draft.until ?? '') ?? until).toISOString(), priority: draft.priority,
+  ...(draft.preferTime === undefined ? {} : { prefer_time: draft.preferTime, learned: draft.learned ?? [] }),
 });
 /** "Rake and bags + haul-away", as the server says it: the job itself is left out while there is more, and more than three are counted. */
 function mustText(draft: DraftTerms, asked: Asked[]): string {
@@ -81,6 +91,8 @@ interface FormProps {
   permission: Allowed | null; reading?: boolean; unread?: { words: string; again: () => void; /** There are as many as there can be: one has to end first. */ full: boolean } | null;
   /** "Typical: $40 to $70 for about 1 hour." */
   typical?: string | null;
+  /** Under what matters most: what goes first at the same price, and "Repeat this". */
+  more?: ReactNode;
 }
 
 const ASSIST_ONLY = POSTER_LEVELS.slice(0, 1);
@@ -93,7 +105,7 @@ function Dollars({ id, value, onChange, wrong = false, placeholder = 'None', tes
   );
 }
 
-function Form({ id, value, onChange, asked, until, latest, start, yes, no, working, onYes, onNo, problems, failure, offline = false, paused = false, levels, permission, reading = false, unread = null, typical = null }: FormProps) {
+function Form({ id, value, onChange, asked, until, latest, start, yes, no, working, onYes, onNo, problems, failure, offline = false, paused = false, levels, permission, reading = false, unread = null, typical = null, more: beneath = null }: FormProps) {
   const negotiating = value.level === 'negotiate';
   // What is missing is said once they tried to go on; what doesn't fit together, at once.
   const [tried, setTried] = useState(false);
@@ -158,6 +170,7 @@ function Form({ id, value, onChange, asked, until, latest, start, yes, no, worki
         </FieldRow>
       </div>
       <Segments label="What matters most" options={PRIORITIES} value={value.priority} onChange={(priority) => onChange({ ...value, priority })} testId="instructions.priority" />
+      {beneath}
       {!negotiating ? <Note>Only you see this limit. Helpers see the task and the time window.</Note> : permission ? <div aria-busy={reading} className={reading ? 'opacity-60' : ''}><Permission words={permission} others="What helpers see" /></div>
         : unread ? <InfoCard tone="warn" title={unread.words} status testId="instructions.unread"><span className="flex flex-wrap gap-x-3"><button type="button" onClick={unread.again} className={TEXT_BUTTON}>Try again</button>{unread.full ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : null}</span></InfoCard> : <p role="status" className="px-1 text-[15px] text-app-text-secondary">Reading them back…</p>}
       <InfoCard title="You’ll pick and pay." line={start} />
@@ -208,7 +221,7 @@ export function DraftInstructions({ open, onClose, value, onUse, onManual, asked
 export function TaskInstructions({ gigId, category = null, asked: rows, open, onClose, onSaved, rule = null, start = null }: { gigId: string; /** What they had chosen already, when it couldn't be saved: it opens with that, the limit too. */ start?: deals.PosterTerms | null; /** For the short names of what it includes. */ category?: string | null; asked: Asked[]; open: boolean; onClose: () => void; onSaved?: () => void; rule?: { id: string; revision: number } | null }) {
   const client = useQueryClient();
   const offline = !useOnlineStatus().isOnline;
-  const [read, setRead] = useState<{ until: Date; rule: { id: string; revision: number } | null; levels: deals.DealPreview['levels'] | null } | null>(null);
+  const [read, setRead] = useState<{ until: Date; rule: { id: string; revision: number } | null; levels: deals.DealPreview['levels'] | null; uses: dealLearning.Used[]; suggestion: dealLearning.Suggestion | null } | null>(null);
   const [value, setValue] = useState<DraftTerms>(NO_TERMS);
   const [problems, setProblems] = useState<deals.DealProblem[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
@@ -234,9 +247,9 @@ export function TaskInstructions({ gigId, category = null, asked: rows, open, on
       const terms = now?.terms ?? (start ? { ...first.terms, ...start } : first.terms);
       if (!current) return;
       const keys = latestAsked.current.map((item) => item.key);
-      setValue({ ...negotiateFrom(terms), limit: terms.limit_cents ? String(terms.limit_cents / 100) : '', mustNot: terms.must && !terms.must_all ? keys.filter((key) => !terms.must?.includes(key)) : [], until: now || start ? toField(terms.until) : null, priority: terms.priority });
+      setValue({ ...negotiateFrom(terms), limit: terms.limit_cents ? String(terms.limit_cents / 100) : '', mustNot: terms.must && !terms.must_all ? keys.filter((key) => !terms.must?.includes(key)) : [], until: now || start ? toField(terms.until) : null, priority: terms.priority , preferTime: terms.prefer_time, learned: terms.learned ?? [] });
       setProblems(first.problems.filter((problem) => problem.code !== 'ADULT_CONFIRM_NEEDED'));
-      setRead({ until: new Date(terms.until ?? Date.now()), rule: now ? { id: now.id, revision: now.revision } : null, levels: first.levels ?? null });
+      setRead({ until: new Date(terms.until ?? Date.now()), rule: now ? { id: now.id, revision: now.revision } : null, levels: first.levels ?? null, uses: first.uses ?? [], suggestion: first.suggestion ?? null });
     })().catch((error) => {
       if (!current) return;
       if (codeOf(error) === 'DEALS_OFF') { void client.invalidateQueries({ queryKey: ['featureFlag', 'deal_agent'] }); onClose(); } else setLost({ words: isRefusal(error) ? reasonOf(error) : NOT_LOADED, full: codeOf(error) === 'DEAL_LIMIT' });
@@ -251,6 +264,23 @@ export function TaskInstructions({ gigId, category = null, asked: rows, open, on
   const draft = asItIs(value, negotiation);
   const negotiating = draft.level === 'negotiate';
   const terms = read ? termsFor(draft, asked, read.until) : null;
+  const learning = useLearning(open).on;
+  const router = useRouter();
+  const suggestion = read?.suggestion ?? null;
+  const beneath = !learning || !read ? null : (
+    <>
+      {draft.preferTime !== undefined ? (
+        <div className={FIELDS}>
+          <FieldRow label="At the same price">
+            {(id) => <select id={id} value={draft.preferTime ?? ''} onChange={(event) => setValue({ ...draft, preferTime: (event.target.value || null) as DraftTerms['preferTime'], learned: (draft.learned ?? []).filter((one) => one.field !== 'prefer_time') })} className={`max-w-full ${FIELD}`} data-testid="instructions.preferTime"><option value="">Nothing first</option><option value="morning">Mornings first</option><option value="afternoon">Afternoons first</option><option value="evening">Evenings first</option></select>}
+          </FieldRow>
+          {(draft.learned ?? []).some((one) => one.field === 'prefer_time') ? <div className="px-3.5 py-2.5"><UsedHere uses={read.uses} field="prefer_time" /></div> : null}
+        </div>
+      ) : null}
+      {suggestion ? <SuggestionCard key={suggestion.seen} suggestion={suggestion} onAnswered={(answer) => { const time = suggestion.id.split(':').pop(); if (answer !== 'no' && draft.preferTime !== undefined && time) setValue({ ...draft, preferTime: time as DraftTerms['preferTime'] }); }} /> : null}
+      {read.rule ? null : <InfoCard title="Repeat this" line="Use these for each new task you post. You still pick and pay each time." testId="instructions.repeat" onPress={() => { keepRepeat('poster', { limit_cents: draft.limit.trim() ? centsOf(draft.limit) : null, priority: draft.priority }, { categories: category ? [category] : [] }); onClose(); router.push(REPEAT_TASKS_PATH); }} />}
+    </>
+  );
   const back = useReadBack(open && read && negotiating ? JSON.stringify([terms, read.rule]) : null, () => deals.previewForTask(gigId, terms as deals.PosterTerms, read?.rule));
   const save = async () => {
     if (!read || !terms || working) return;
@@ -280,7 +310,7 @@ export function TaskInstructions({ gigId, category = null, asked: rows, open, on
       kind: 'other', name: read ? 'instructions' : 'loading', body: (id) => (read
         ? <Form id={id} value={draft} onChange={setValue} asked={asked} until={read.until} latest={null} start={`${read.rule ? 'I’ll use the new instructions from now on.' : 'I’ll start now.'}${negotiating && back.read ? ` ${back.read.ends_line}` : ''}`} yes="Use these instructions" no={read.rule ? 'Leave it as it is' : 'Keep it manual'}
             working={working} onYes={() => { void save(); }} onNo={onClose} problems={problems} failure={failure} paused={paused} offline={offline}
-            levels={negotiation ? read.levels : null} permission={back.read} reading={negotiating && !back.settled} typical={back.read?.typical?.line}
+            levels={negotiation ? read.levels : null} permission={back.read} reading={negotiating && !back.settled} typical={back.read?.typical?.line} more={beneath}
             unread={back.error ? { words: isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED, again: back.again, full: codeOf(back.error) === 'DEAL_LIMIT' } : null} />
         : (
           <div className="space-y-4 py-2">

@@ -93,7 +93,7 @@ async function buyerCheckoutSummary({ offer, listing, buyerId }) {
   if (offer.seller_id !== listing.user_id || !['active', 'pending_pickup'].includes(listing.status)) return unavailable;
   const metadata = { type: 'listing_offer_checkout', listing_id: offer.listing_id, offer_id: offer.id };
   const { data, error } = await supabaseAdmin.from('Payment')
-    .select('payment_type, gig_id, payer_id, payee_id, amount_total, currency, payment_status, stripe_payment_intent_id, stripe_customer_id, metadata')
+    .select('id, payment_type, gig_id, payer_id, payee_id, amount_total, currency, payment_status, stripe_payment_intent_id, stripe_customer_id, metadata')
     .eq('payment_type', 'gig_payment').is('gig_id', null).contains('metadata', metadata)
     .order('created_at', { ascending: false }).limit(10);
   if (error) {
@@ -127,7 +127,12 @@ async function buyerCheckoutSummary({ offer, listing, buyerId }) {
       if (['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(intent.status)) {
         return summary('pending', true);
       }
-      if (intent.status === 'requires_capture') return { ...summary('authorized'), confirm: await confirmFor(amount, offer) };
+      if (intent.status === 'requires_capture') {
+        // Stripe holds it, and its notice isn't here yet: written now, so that the page has the checks, the code and the way to cancel from the first moment.
+        // Whoever writes it first, the other one finds it done.
+        await stripeService.syncPaymentAuthorizationStatus(payment.id).catch(() => logger.info('A held card waits for its notice', { offerId: offer.id }));
+        return { ...summary('authorized'), confirm: await confirmFor(amount, offer) };
+      }
       // A provider result cannot establish recorded settlement. Wait for the
       // existing webhook before projecting a durable paid state.
       if (['processing', 'succeeded'].includes(intent.status)) return summary('processing');
@@ -591,11 +596,14 @@ async function createOffer({ listingId, buyerId, amount, message, terms = null, 
 }
 async function tellOffered(listing, offer, buyerId, price) {
   const buyerName = await getUserName(buyerId);
+  const cents = price == null ? 0 : Math.round(Number(price) * 100);
+  // What they'd receive, by the server's own sum. Unread, the notice says the price alone.
+  const net = cents ? await stripeService.itemRate(listing.user_id).then((rate) => stripeService.itemFee(cents, rate).you_receive_cents, () => null) : null;
   notificationService.createNotification({
     userId: listing.user_id,
     type: 'listing_offer_received',
     title: price != null ? `New offer on ${listing.title}` : `Someone wants ${listing.title}`,
-    body: price != null ? `${buyerName} offered ${dollars(Math.round(Number(price) * 100))}` : `${buyerName} is interested`,
+    body: price != null ? `${buyerName} offered ${dollars(cents)}.${net == null ? '' : ` You receive ${dollars(net)} after the card fee.`}` : `${buyerName} is interested`,
     icon: '💰',
     link: `/listing/${listing.id}`,
     metadata: { listingId: listing.id, offerId: offer.id },
@@ -856,13 +864,11 @@ async function reviewOffer({ offerId, buyerId, factsVersion, keep }) {
   if (done.asked) await askSeller(done);
   if (done.left) {
     await giveBack(done.offer);
-    await tellAbout(done.offer, done.offer.seller_id, { type: 'listing_offer_declined', icon: '↩️', title: `${await getUserName(buyerId)} took back their offer`, body: `${done.title} changed after you accepted it.${done.back ? ' It’s on sale again.' : ''}` });
+    await tellAbout(done.offer, done.offer.seller_id, { type: 'listing_offer_declined', icon: '↩️', title: `${await getUserName(buyerId)} withdrew their offer`, body: `${done.title} changed after you accepted it.${done.back ? ' It’s on sale again.' : ''}` });
   }
   return { offer: done.offer };
 }
 
-// Why somebody cancels, from a list; the other one reads which (handover.js has the words).
-const REASONS = { buyer: ['changed_mind', 'found_another', 'cant_make_time'], seller: ['sold_elsewhere', 'cant_make_time', 'broken_or_changed'] };
 /**
  * Either side cancels an item that is held for its buyer, for free (end_item_offer): it is on sale again, a hold on the card goes, and the other one
  * hears it. With a card held, a reason is needed after thirty minutes. From the handover time on a buyer's cancel asks the seller first whether they still
@@ -876,7 +882,8 @@ async function cancelFor(offer, { userId, reason }) {
   const offerId = offer.id;
   const side = offer.buyer_id === userId ? 'buyer' : offer.seller_id === userId ? 'seller' : null;
   if (!side) throw refusal(404, 'OFFER_NOT_FOUND', 'Offer not found');
-  if (reason && !REASONS[side].includes(reason)) throw refusal(400, 'REASON_UNKNOWN', 'Choose one of the reasons.');
+  // From a list: the ones the other side reads, and the private ones, which nobody but Pantopus does (handover.js).
+  if (reason && !require('./handover').REASON_KEYS[side].includes(reason)) throw refusal(400, 'REASON_UNKNOWN', 'Choose one of the reasons.');
   const done = await end(offerId, 'let_go', { by: side, actor: userId, why: reason });
   if (done.error === 'REASON') throw refusal(409, 'REASON_NEEDED', 'Say why you’re canceling.');
   if (done.error === 'CHARGED') throw refusal(409, 'ALREADY_CHARGED', side === 'buyer' ? 'Your card was charged for this, or is being charged right now. Message the seller about giving it back.' : 'It was paid already, or is being paid right now.');
@@ -899,18 +906,22 @@ async function askSeller({ offer, title: item, again = false }) {
   if (again) return;
   const title = item || 'your item';
   const { by, why, at } = offer.handover.cancel;
-  const reason = by === 'buyer' ? require('./handover').reasonLine(why) : null;
-  await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '❓', key: `listing-still-have:${offer.id}:${at}`, title: `Do you still have ${title}?`, body: `${by === 'buyer' ? `${await getUserName(offer.buyer_id)} canceled.${reason ? ` “${reason}”` : ''}` : 'This was canceled.'} Tell us, so that we can release the hold on their card. Don’t hand it over.` });
+  const left = by === 'buyer' ? require('./handover').leftLine(await getUserName(offer.buyer_id), why) : null;
+  await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '❓', key: `listing-still-have:${offer.id}:${at}`, title: `Do you still have ${title}?`, body: `${left ? `${left.did}. “${left.said}”` : 'This was canceled.'} Tell us, so that we can release the hold on their card. Don’t hand it over.` });
 }
 
-/** The other side of a cancellation hears it, with the reason that was given and never that it was late. */
+/** "This was canceled.", for one of the two: after a block, without a reason and after a private one alike, to the letter, so that none can be told from another. */
+async function tellOver({ offer, title: item, back = false, held = false }, side, { heading = null, why = null } = {}) {
+  const title = item || 'your item';
+  const card = `Your card isn’t charged.${held ? ' We’ve released the hold on it. Your bank may take a few days to show it.' : ''}`;
+  await tellAbout(offer, side === 'seller' ? offer.seller_id : offer.buyer_id, { type: 'listing_offer_declined', icon: '↩️', key: `listing-canceled:${offer.id}:${side}`, title: heading || `Canceled: ${title}`,
+    body: `${why ? `“${why}” ` : 'This was canceled. '}${side === 'seller' ? `Don’t hand it over.${back ? ' It’s back on sale.' : ''}` : card}` });
+}
+/** The other side of a cancellation hears it, with the reason that was given for them and never that it was late. */
 async function tellCanceled(done, { by }) {
   const { offer, title: item } = done;
-  const title = item || 'your item';
-  const why = require('./handover').reasonLine(done.offer.ending_note?.why);
-  if (by === 'buyer') {
-    await tellAbout(offer, offer.seller_id, { type: 'listing_offer_declined', icon: '↩️', key: `listing-canceled:${offer.id}`, title: `${await getUserName(offer.buyer_id)} let it go: ${title}`, body: `${why ? `“${why}” ` : ''}${done.back ? 'It’s back on sale. ' : ''}Nothing was charged. Don’t hand it over.` });
-  } else await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_declined', icon: '↩️', key: `listing-canceled:${offer.id}`, title: `${await getUserName(offer.seller_id)} canceled: ${title}`, body: `${why ? `“${why}” ` : ''}Your card isn’t charged.${done.held ? ' We’ve released the hold on it. Your bank may take a few days to show it.' : ''}` });
+  const left = require('./handover').leftLine(await getUserName(by === 'buyer' ? offer.buyer_id : offer.seller_id), offer.ending_note?.why);
+  await tellOver(done, by === 'buyer' ? 'seller' : 'buyer', left ? { heading: `${left.did}: ${item || 'your item'}`, why: left.said } : {});
 }
 
 /** The seller still has it: what the buyer asked for is done now, and they hear it. A block's other side reads only that it was canceled. */
@@ -955,9 +966,8 @@ async function letGoForBlock(offer) {
   if (done.problem) { await tellProblem(done.offer, done.title, done); return; }
   if (done.asked) { await askSeller(done); return; }
   await giveBack(done.offer);
-  const title = done.title || 'your item';
-  await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_declined', icon: '↩️', key: `listing-canceled:${offer.id}:buyer`, title: `Canceled: ${title}`, body: 'This was canceled. Your card isn’t charged.' });
-  await tellAbout(offer, offer.seller_id, { type: 'listing_offer_declined', icon: '↩️', key: `listing-canceled:${offer.id}:seller`, title: `Canceled: ${title}`, body: `This was canceled. Don’t hand it over.${done.back ? ' It’s back on sale.' : ''}` });
+  await tellOver(done, 'buyer');
+  await tellOver(done, 'seller');
 }
 
 /** Somebody at Pantopus gives a held card back (admin refund of a payment that wasn't charged): the row first. Throws when something else came first. */
@@ -1466,7 +1476,7 @@ async function afterSale(offer, payment, at, { late = false } = {}) {
   // The seller waits for this at the door: said as soon as Stripe has said so.
   if (payment) {
     const { data: listing } = await supabaseAdmin.from('Listing').select('title').eq('id', offer.listing_id).maybeSingle();
-    await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '✅', key: `listing-paid:${payment.id}`, title: `Paid ${dollars(payment.amount_total)}`, body: `${buyerName} confirmed that they have ${listing?.title || 'it'}.` });
+    await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '✅', key: `listing-paid:${payment.id}`, title: `Paid ${dollars(payment.amount_total)}`, body: `${buyerName} confirmed that they have ${listing?.title || 'it'}.${payment.amount_platform_fee == null ? '' : ` You receive ${dollars(payment.amount_total - payment.amount_platform_fee)}.`}` });
   }
 
   // Two people who blocked each other aren't asked how it was.
@@ -1579,7 +1589,8 @@ async function expireOpenOffers() {
 
 // ─── An accepted offer that nobody follows up ────────────────
 //
-// A yes holds the item for a week (accepted_until, set by the database). A day before its end both are asked whether it is settled: most
+// A yes holds the item for a week, or until a day after the agreed time, whichever is first (accepted_until, set by the database). A day before its end both
+// are asked whether it is settled: most
 // sales are paid in cash and end only when somebody says so. Then the offer ends and the item is back on sale, unless a payment is open.
 
 const ASK_BEFORE_MS = 24 * 60 * 60 * 1000;
@@ -1687,8 +1698,8 @@ async function endUnsettled(now) {
       if (done.error) continue;
       ended += 1;
       const title = done.title || 'your item';
-      await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_expired', icon: '⏰', title: `Your hold on ${title} has ended`, body: 'It wasn’t settled within a week, so the seller can sell it to someone else. Nothing was charged.' });
-      await tellAbout(offer, offer.seller_id, { type: 'listing_offer_expired', icon: '⏰', title: `${title} ${done.back ? 'is back on sale' : 'isn’t held any more'}`, body: `It wasn’t settled with ${await getUserName(offer.buyer_id)} within a week. If they have it after all, mark it sold.` });
+      await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_expired', icon: '⏰', title: `Your hold on ${title} has ended`, body: 'It wasn’t settled in time, so the seller can sell it to someone else. Nothing was charged.' });
+      await tellAbout(offer, offer.seller_id, { type: 'listing_offer_expired', icon: '⏰', title: `${title} ${done.back ? 'is back on sale' : 'isn’t held any more'}`, body: `It wasn’t settled with ${await getUserName(offer.buyer_id)} in time. If they have it after all, mark it sold.` });
     } catch (err) {
       logger.warn('An accepted offer was not ended', { offerId: offer.id, error: err.message });
     }
@@ -1841,7 +1852,7 @@ module.exports = {
   withdrawOffer,
   completeTransaction,
   // For the handover (handover.js), which stands on the same row.
-  fetchOffer, checkoutPayments, chargeable, sellTo, isUnread, end, termsKey, tellToConfirm, tellAbout, tellProblem, tellCanceled, askSeller, tellLetGo, giveBack,
+  fetchOffer, checkoutPayments, chargeable, sellTo, isUnread, end, termsKey, tellToConfirm, tellAbout, tellProblem, tellCanceled, tellOver, askSeller, tellLetGo, giveBack,
   sellToPayingBuyer,
   settleListingSale,
   soldByBuyer,

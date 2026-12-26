@@ -15,6 +15,9 @@ const { isPaid } = require('../../../dispatch/goods/policy');
 const store = require('../../../dispatch/store');
 const words = require('../../words');
 const badges = require('../../badge');
+const cards = require('../../card');
+// Lazily: it reads this file as well.
+const asItem = (row) => require('./find').asItem(row);
 const dealStore = require('../../store');
 const offers = require('../offers');
 const inbox = require('../inbox');
@@ -22,6 +25,7 @@ const handoff = require('../handoff');
 const talks = require('../talk/talks');
 const { itemDealsOn, DealError } = require('../../switches');
 const { link, ref } = require('./find');
+const result = require('../result');
 
 const MODES = ['item_sale', 'item_free'];
 const WAITING = ['routing', 'offers_ready'];
@@ -55,7 +59,7 @@ function offerView(row, invite, view, now) {
   const price = words.dollars(total);
   const until = words.at(waiting ? invite.expires_at : view.pay_by || invite.expires_at, zoneOf(row));
   return {
-    id: invite.id, audience: 'private', status: waiting ? 'pending' : 'accepted', badge: badges.forPrivate(waiting ? 'waiting' : 'promised', { owner: true, free }), accepted_by: waiting ? null : YES_BY, buyer: null, who_line: `A verified neighbor${view.from.distance_text ? ` · ${view.from.distance_text}` : ''}`, message: null, counter_cents: null, accepted_until: null, held_line: null, updated_at: view.made_at,
+    card: cards.ofThing(asItem(row), { cents: total, handoff: 'pickup', from: at?.[0], to: at?.[1], now }), id: invite.id, audience: 'private', status: waiting ? 'pending' : 'accepted', badge: badges.forPrivate(waiting ? 'waiting' : 'promised', { owner: true, free }), accepted_by: waiting ? null : YES_BY, buyer: null, who_line: `A verified neighbor${view.from.distance_text ? ` · ${view.from.distance_text}` : ''}`, message: null, counter_cents: null, accepted_until: null, held_line: null, updated_at: view.made_at,
     title: offers.sellerTitle(terms, now), total_cents: total, terms, facts_version: null, terms_key: null,
     rows: [{ label: 'Payment total', value: free ? 'Free' : price, strong: true }, { label: 'Pickup', value: offers.whenText(terms, now) }, ...(waiting ? [{ label: 'Offer expires', value: `${words.nearDay(until, now)} · ${words.hour(until)}` }] : [])],
     outdated: null, lead: null, line: at ? `Pickup ${offers.dayIn(at[0], now)} ${words.fromTo(at[0], at[1])}.` : null,
@@ -76,8 +80,9 @@ function bookedView(row, invite, dispatch, now) {
   const window = dispatch.pickup?.window;
   const terms = { total_cents: total, item_cents: total, delivery_cents: 0, handoff: 'pickup', window: window?.start_at ? { start: window.start_at, end: window.end_at, zone: zoneOf(row) } : null, loading: null };
   const paid = (dispatch.payments || []).find((one) => one.role === 'price');
+  const at = offers.localWindow(terms);
   return {
-    id: invite.id, audience: 'private', status: goodsViews.CLOSED.includes(row.status) ? 'completed' : 'accepted', badge: badges.forPrivate('taken', { owner: true, status: row.status, free }), accepted_by: YES_BY, buyer: null, who_line: dispatch.other_party?.name || 'A verified neighbor', message: null, counter_cents: null, accepted_until: null, held_line: null, updated_at: dispatch.updated_at,
+    card: cards.ofThing(asItem(row), { cents: total, handoff: 'pickup', from: at?.[0], to: at?.[1], now }), id: invite.id, audience: 'private', status: goodsViews.CLOSED.includes(row.status) ? 'completed' : 'accepted', badge: badges.forPrivate('taken', { owner: true, status: row.status, free }), accepted_by: YES_BY, buyer: null, who_line: dispatch.other_party?.name || 'A verified neighbor', message: null, counter_cents: null, accepted_until: null, held_line: null, updated_at: dispatch.updated_at,
     title: offers.sellerTitle(terms, now), total_cents: total, terms, facts_version: null, terms_key: null, rows: [{ label: 'Payment total', value: free ? 'Free' : words.dollars(total), strong: true }, { label: 'Pickup', value: offers.whenText(terms, now) }],
     outdated: null, lead: null, line: `${dispatch.status_text}${/[.!?]$/.test(dispatch.status_text) ? '' : '.'}`, money: null, why: null, payment: free ? null : { state: paid?.state || 'none', confirmed: ['authorized', 'captured'].includes(paid?.state), line: PAYMENT[paid?.state] || PAYMENT.none },
     note: null, controls: [], talk: null, propose: null, note_line: null,
@@ -156,7 +161,7 @@ function entry({ about, audience, title, photo, asking, line, list, deal = null,
 }
 
 async function publicEntry(user, listing, asked, at) {
-  const more = { about: { type: 'listing', id: listing.id }, audience: 'public', title: listing.title, photo: listing.media_thumbnails?.[0] || listing.media_urls?.[0], asking: priceLine(Math.round(Number(listing.price || 0) * 100), offers.isFree(listing)), to: `pantopus://listings/${listing.id}/offers`, inboxPath: `/api/listings/${listing.id}/inbox`, at, came: listing.created_at };
+  const more = { about: { type: 'listing', id: listing.id }, audience: 'public', title: listing.title, photo: result.picturesIn(listing)[0]?.url, asking: priceLine(Math.round(Number(listing.price || 0) * 100), offers.isFree(listing)), to: `pantopus://listings/${listing.id}/offers`, inboxPath: `/api/listings/${listing.id}/inbox`, at, came: listing.created_at };
   if (!asked) return entry({ ...more, line: 'Listed', list: [] });
   // A listing's own inbox, whole: its order and its reasons are the seller's instruction for it.
   const [deal, on] = await Promise.all([require('../board').dealFor(user, listing.id), talks.talkOn(user)]);

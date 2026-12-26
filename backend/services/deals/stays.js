@@ -35,7 +35,7 @@ async function toPay(user, now = Date.now()) {
 
 /** Items that are held between two people: what this person promised, and what is kept for them. */
 async function heldItems(user) {
-  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id, buyer_id, seller_id, accepted_until, amount, listing:listing_id!inner(id, title, status, user_id, is_free, listing_type)').eq('status', 'accepted').eq('listing.status', 'pending_pickup')
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id, buyer_id, seller_id, accepted_until, amount, handover, listing:listing_id!inner(id, title, status, user_id, is_free, listing_type)').eq('status', 'accepted').eq('listing.status', 'pending_pickup')
     .or(`buyer_id.eq.${user.id},seller_id.eq.${user.id}`).order('accepted_until', { ascending: true }).limit(MOST);
   if (error) throw new Error(`Accepted offers read failed: ${error.message}`);
   return data || [];
@@ -66,12 +66,16 @@ async function cardsFor(user, now) {
   if (sold.length) out.push(card('warn', `${words.numberWord(sold.length)} ${words.plural(sold.length, 'agreement needs', 'agreements need')} attention`, `${sold.length === 1 ? `Your ${words.lower(clip(sold[0].title, 60))} is` : `${words.numberWord(sold.length)} of your items are`} promised to a buyer. Pausing won’t cancel ${sold.length === 1 ? 'that agreement' : 'those'}.`, sold.length === 1 ? sold[0].link : null));
   for (const offer of held.filter((one) => one.buyer_id === user.id)) {
     const money = await heldMoney(offer);
-    out.push(money ? card('warn', `${money} hold stays active`, `${clip(offer.listing.title, 60)}. Let it go yourself to release the money for free. You’re charged only when you confirm that you have it.`, `pantopus://listings/${offer.listing.id}`)
-      : card('plain', `${clip(offer.listing.title, 60)} stays reserved for you until ${until(offer.accepted_until)}`, 'Let it go yourself if you don’t want it any more.', `pantopus://listings/${offer.listing.id}`));
+    // Somebody looks at it, or the seller was asked: there is nothing to release by themself now.
+    const { problem = null, cancel = null } = offer.handover || {};
+    const waits = problem && !problem.solved_at ? 'We’re looking at it. Your card stays held and isn’t charged meanwhile.' : cancel && !cancel.answer ? 'We asked the seller whether they still have it. We’ll release your card hold as soon as they say yes.' : null;
+    if (money && waits) { out.push(card('warn', `${money} hold stays active`, `${clip(offer.listing.title, 60)}. ${waits}`, `pantopus://listings/${offer.listing.id}`)); continue; }
+    out.push(money ? card('warn', `${money} hold stays active`, `${clip(offer.listing.title, 60)}. Release the reservation yourself to free your card, at no cost. You’re charged only when you confirm that you have it.`, `pantopus://listings/${offer.listing.id}`)
+      : card('plain', `${clip(offer.listing.title, 60)} stays reserved for you until ${until(offer.accepted_until)}`, 'Release the reservation yourself if you don’t want it any more.', `pantopus://listings/${offer.listing.id}`));
   }
   for (const one of hidden.filter((item) => !item.sold)) out.push(card('plain', `${clip(one.title, 60)} stays yours to collect`, 'Pausing won’t cancel it. Call it off yourself if you don’t want it any more.', one.link));
   const waiting = yeses.filter((bid) => bid.status !== 'accepted');
-  if (waiting.length) out.push(card('plain', `${words.numberWord(waiting.length)} ${words.plural(waiting.length, 'yes stays', 'yeses stay')}`, waiting.length === 1 ? `Your yes to ${clip(waiting[0].gig.title, 60)} stands until the poster picks. Take it back yourself if you need to.` : 'They stand until the posters pick. Take them back yourself if you need to.', waiting.length === 1 ? `pantopus://gigs/${waiting[0].gig_id}` : null));
+  if (waiting.length) out.push(card('plain', `${words.numberWord(waiting.length)} ${words.plural(waiting.length, 'yes stays', 'yeses stay')}`, waiting.length === 1 ? `Your yes to ${clip(waiting[0].gig.title, 60)} stands until the poster picks. Withdraw it yourself if you need to.` : 'They stand until the posters pick. Withdraw them yourself if you need to.', waiting.length === 1 ? `pantopus://gigs/${waiting[0].gig_id}` : null));
   return out.slice(0, MOST);
 }
 

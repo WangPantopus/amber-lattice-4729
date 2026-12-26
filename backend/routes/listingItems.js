@@ -15,12 +15,14 @@ const { LISTING_CATEGORIES } = require('../constants/marketplace');
 const { itemsRoute } = require('../services/deals/switches');
 const facts = require('../services/deals/items/facts');
 const items = require('../services/deals/items/listing');
+const offers = require('../services/deals/items/offers');
 const questions = require('../services/deals/items/questions');
 const inbox = require('../services/deals/items/inbox');
 const board = require('../services/deals/items/board');
 const talks = require('../services/deals/items/talk/talks');
 const { DealError } = require('../services/deals/switches');
 const { isUuid } = require('../services/ai/assistantKit');
+const stripeService = require('../stripe/stripeService');
 
 // The answers and hours themselves are checked against the kind's own list (items/facts.js, items/handoff.js).
 const given = {
@@ -32,6 +34,16 @@ router.get('/item-facts', verifyToken, itemsRoute(async (req, res) => {
   const { category, kind = null, text = '' } = req.query;
   if (!LISTING_CATEGORIES.includes(category)) return res.status(400).json({ error: 'Choose a category first.', code: 'CATEGORY_INVALID' });
   return res.json(facts.catalogue({ category, kind: String(kind || ''), text: String(text || '') }));
+}));
+
+// What a price would leave its seller, while they type one: the server's own sum for this person, because no app has a fee of its own. Nothing is stored. In the
+// body and never in the address, which a log or a browser's history can keep: the least somebody would take is theirs alone.
+const cents = Joi.number().integer().min(1).max(offers.MOST_CENTS);
+router.post('/you-receive', verifyToken, dealQuestionLimiter, validate(Joi.object({ cents: Joi.array().max(6).items(cents).default([]), least: cents.allow(null).default(null) }), { hide: ['cents', 'least'] }), itemsRoute(async (req, res) => {
+  const { cents: amounts, least } = req.body;
+  const rate = await stripeService.itemRate(req.user.id);
+  const gross = least ? offers.grossFor(least, rate) : null;
+  return res.json({ sums: amounts.map((one) => offers.sumFor(one, rate)), least: gross ? { amount_cents: gross, line: offers.leastLine(gross, least) } : null });
 }));
 
 router.get('/:id/item', verifyToken, itemsRoute(async (req, res) => {

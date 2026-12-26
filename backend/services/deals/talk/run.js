@@ -420,6 +420,8 @@ async function runTalks({ now = Date.now() } = {}) {
   await require('../items/auto').runAll(now).catch((err) => logger.warn('deals.auto_yes_failed', { error: err.message }));
   // And what a helper allowed to be said yes to (accept.js).
   await require('../accept').runAll(now).catch((err) => logger.warn('deals.auto_work_failed', { error: err.message }));
+  // And whom a poster allowed to be reserved (autoReserve.js).
+  await require('../autoReserve').runAll(now).catch((err) => logger.warn('deals.auto_reserve_failed', { error: err.message }));
   await sweep(now).catch((err) => logger.warn('deals.talk_sweep_failed', { error: err.message }));
   // From here, so that a busy run of the passes above leaves the answers their own time.
   const startedAt = Date.now();

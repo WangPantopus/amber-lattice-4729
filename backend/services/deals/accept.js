@@ -291,7 +291,7 @@ async function tell(row, gig, bid, { settled = false } = {}) {
   const name = String(await loadTaskPersonName(gig.user_id, 'The poster')).split(/\s+/)[0];
   const [price, when] = [priceOf(bid), whenOf(gig, bid)];
   await standing.notify(row.user_id, {
-    title: settled ? `I sent your ${price} bid` : `I said yes to a ${price} job`, body: `${gig.title}, ${when}. ${name} still picks and pays. You can take it back until then.`,
+    title: settled ? `I sent your ${price} bid` : `I said yes to a ${price} job`, body: `${gig.title}, ${when}. ${name} still picks and pays. You can withdraw it until then.`,
     link: `pantopus://gigs/${gig.id}`, key: `deal:${row.id}:yes:${bid.id}`, ruleId: row.id, kind: 'deal_said_yes', expiresAt: Date.parse(bid.expires_at),
   });
   try {
@@ -325,7 +325,7 @@ const WHY = {
 async function withdraw(row, why, title = null) {
   // Who was passed over stays: a permission given again the next day would else answer the higher price they try next.
   if (!(await dealStore.change(row, { config: { ...row.config, auto: null } }))) return;
-  await standing.notify(row.user_id, { title: 'I won’t say yes by myself', body: WHY[why](title), link: `pantopus://deals/${row.id}`, key: `deal:${row.id}:auto-off:${row.revision}`, ruleId: row.id, kind: 'deal_auto_off', expiresAt: Date.now() + DAY_MS });
+  await standing.notify(row.user_id, { title: 'Automatic acceptance is off', body: WHY[why](title), link: `pantopus://deals/${row.id}`, key: `deal:${row.id}:auto-off:${row.revision}`, ruleId: row.id, kind: 'deal_auto_off', expiresAt: Date.now() + DAY_MS });
 }
 
 const STANDS = 'id, gig_id, user_id, status, bid_amount, posted_price, starts_at, ends_at, scope, scope_version, created_at, sent_by_rule, by_hand_at, gig:gig_id!inner(id, title, status, user_id, updated_at)';
@@ -403,8 +403,8 @@ async function takeBack(bid, reason) {
   if (!data?.length) return;
   const title = bid.gig.title || 'a job';
   const row = await dealStore.find(bid.user_id, bid.sent_by_rule);
-  if (row) await standing.recordRun({ ...row, kind: 'deal_took_back' }, { ok: true, name: 'deal_took_back', summary: `Took back my yes: ${title}`, outcome: { gig_id: bid.gig_id, bid_id: bid.id, about: title, price: priceOf(bid), reason } });
-  await standing.notify(bid.user_id, { title: `I took back my yes: ${title}`, body: TOOK_BACK[reason], link: `pantopus://gigs/${bid.gig_id}`, key: `deal:${bid.id}:took-back`, ruleId: bid.sent_by_rule, kind: 'deal_took_back', expiresAt: Date.now() + DAY_MS });
+  if (row) await standing.recordRun({ ...row, kind: 'deal_took_back' }, { ok: true, name: 'deal_took_back', summary: `Withdrew the offer: ${title}`, outcome: { gig_id: bid.gig_id, bid_id: bid.id, about: title, price: priceOf(bid), reason } });
+  await standing.notify(bid.user_id, { title: `I withdrew the offer: ${title}`, body: TOOK_BACK[reason], link: `pantopus://gigs/${bid.gig_id}`, key: `deal:${bid.id}:took-back`, ruleId: bid.sent_by_rule, kind: 'deal_took_back', expiresAt: Date.now() + DAY_MS });
   await notificationService.createNotification({ userId: bid.gig.user_id, type: 'bid_withdrawn', title: `Bid withdrawn on "${title}"`, body: `${await loadTaskPersonName(bid.user_id, 'A bidder')} withdrew their bid.`, icon: '↩️', link: `/gigs/${bid.gig_id}`, metadata: { gig_id: bid.gig_id }, idempotencyKey: `bid-taken-back:${bid.id}` });
 }
 
