@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.mailbox.MailDetailResponse
 import app.pantopus.android.data.api.models.mailbox.MailboxListResponse
 import app.pantopus.android.data.api.models.mailbox.MarkMailViewedResponse
 import app.pantopus.android.data.api.models.mailbox.RestoreMailResponse
+import app.pantopus.android.data.api.models.mailbox.ShreddedMailResponse
 import app.pantopus.android.data.api.models.mailbox.v2.EnclosureLinkResponse
 import retrofit2.http.Body
 import retrofit2.http.GET
@@ -77,6 +78,10 @@ interface MailboxApi {
     suspend fun restore(
         @Path("id") id: String,
     ): RestoreMailResponse
+
+    /** `GET /api/mailbox/deleted` — what was shredded in the last 30 days and can still be brought back. */
+    @GET("api/mailbox/deleted")
+    suspend fun shredded(): ShreddedMailResponse
 
     /** `GET /api/mailbox/earnings/summary` — route `backend/routes/mailbox.js:2899`. */
     @GET("api/mailbox/earnings/summary")

@@ -864,6 +864,10 @@ private fun ReinventedPulseLayout(
         }
         ReinventedPostingDialog(mapModel, askedPostingId, onDismissAsked = { askedPostingId = null })
         ReinventedFiltersHost(tools, mapState.time, mapModel, wide)
+        ReinventedLeftOutHost(tools) {
+            followModel.refresh()
+            mapModel.refresh()
+        }
         val followState by followModel.state.collectAsStateWithLifecycle()
         // The wider first look (2026-11-29): an empty opening view looks wider, once a visit; asking the map is a move too.
         val looking = followOn && !covered && searched == null

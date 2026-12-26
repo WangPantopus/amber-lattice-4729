@@ -167,24 +167,12 @@ function DrawerList({ drawerParam, children }: { drawerParam: string; children: 
   const homeLocked = lockedHomes.length > 0
     && (Boolean(homeId) || openHomeCount === 0 || error?.serverCode === 'MAIL_HOME_NEEDS_PROOF');
 
-  // The first day (R12): the porch with Pantopus's sealed welcome letter, once;
-  // closing it leaves the letter sealed in Incoming (remembered in this browser).
+  // The first day (R12): Pantopus's welcome letter waits sealed in Incoming with the other mail. Tapped, it opens on the
+  // porch; closing the porch leaves it sealed in the list.
   const { data: me } = useMe();
-  const welcome = drawer === 'personal' && !isItemView ? allItems.find(isSealedWelcome) : undefined;
-  const porchKey = me?.id ? `pantopus_mail_welcome_closed:${me.id}` : null;
-  const [porchClosed, setPorchClosed] = useState<{ key: string; id: string | null } | null>(null);
-  useEffect(() => {
-    if (!porchKey) return;
-    let closedId: string | null = null;
-    try { closedId = window.localStorage.getItem(porchKey); } catch { /* storage off: the porch shows each visit */ }
-    setPorchClosed({ key: porchKey, id: closedId });
-  }, [porchKey]);
-  const showPorch = Boolean(welcome && porchClosed && porchClosed.key === porchKey && porchClosed.id !== welcome.id);
-  const closePorch = useCallback(() => {
-    if (!welcome || !porchKey) return;
-    try { window.localStorage.setItem(porchKey, welcome.id); } catch { /* storage off */ }
-    setPorchClosed({ key: porchKey, id: welcome.id });
-  }, [welcome, porchKey]);
+  const [porchId, setPorchId] = useState<string | null>(null);
+  const welcome = porchId ? allItems.find((item) => item.id === porchId && isSealedWelcome(item)) : undefined;
+  const closePorch = useCallback(() => setPorchId(null), []);
   const ownAddress = homes?.find((home) => home.mail_access === 'open')?.address_line ?? null;
   const { deliveryOpening } = useMailboxContext();
   const wide = useMailWide();
@@ -212,6 +200,7 @@ function DrawerList({ drawerParam, children }: { drawerParam: string; children: 
   const selectedItemId = pathname.match(/\/mailbox\/[^/]+\/([^/]+)/)?.[1];
 
   const handleItemClick = useCallback((item: MailItemV2) => {
+    if (isSealedWelcome(item)) { setPorchId(item.id); return; }
     const href = mailItemHref(item, drawer);
 
     // Mark as opened if unread
@@ -420,7 +409,7 @@ function DrawerList({ drawerParam, children }: { drawerParam: string; children: 
 
       {/* The welcome letter arrives on the table (design plan Part 10, launch key card_table): the cream envelope with
           the red seal on slate; out of it, the letter opens. Closing leaves it sealed in Incoming, as the porch does. */}
-      {showPorch && welcome && launchFeatures.cardTable ? (
+      {welcome && launchFeatures.cardTable ? (
         <CardTable
           card={{ design: 'welcome-letter', number: null, caption: null, paper: '#f6efe0', table: '#3b4c6e', year: new Date(welcome.created_at || Date.now()).getFullYear(), sealed: false }}
           note=""
@@ -431,7 +420,7 @@ function DrawerList({ drawerParam, children }: { drawerParam: string; children: 
           onClose={closePorch}
           letter={{ onOut: () => { closePorch(); router.push(`/app/mailbox/personal/${welcome.id}`); } }}
         />
-      ) : showPorch && welcome ? (
+      ) : welcome ? (
         <WelcomePorch
           address={ownAddress}
           onOpen={() => { closePorch(); router.push(`/app/mailbox/personal/${welcome.id}`); }}

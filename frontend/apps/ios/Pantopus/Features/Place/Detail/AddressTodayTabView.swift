@@ -118,7 +118,10 @@ struct AddressTodayTabView: View {
                 if tab != .today { discardTemporaryPlace() }
             }
             // The Today tab's card: its third line only while the At home | Around you switch shows.
-            .guidanceScreen(.today, ready: resolved, variants: GuidanceVariants(aroundYouSwitch: aroundYou.available && detail != nil))
+            .guidanceScreen(.today, ready: resolved, variants: GuidanceVariants(
+                aroundYouSwitch: aroundYou.available && detail != nil,
+                withoutPlace: detail == nil
+            ))
             .accessibilityIdentifier("addressTodayTab")
     }
 

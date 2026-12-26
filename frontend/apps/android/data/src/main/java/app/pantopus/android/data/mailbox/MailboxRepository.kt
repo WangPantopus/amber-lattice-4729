@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.mailbox.MailDetailResponse
 import app.pantopus.android.data.api.models.mailbox.MailboxListResponse
 import app.pantopus.android.data.api.models.mailbox.MarkMailViewedResponse
 import app.pantopus.android.data.api.models.mailbox.RestoreMailResponse
+import app.pantopus.android.data.api.models.mailbox.ShreddedMailResponse
 import app.pantopus.android.data.api.models.mailbox.v2.CancelVacationRequest
 import app.pantopus.android.data.api.models.mailbox.v2.CancelVacationResponse
 import app.pantopus.android.data.api.models.mailbox.v2.CommunityRsvpRequest
@@ -111,6 +112,9 @@ class MailboxRepository
         /** `PATCH /api/mailbox/:id/archive` — moves the letter out of Incoming. */
         suspend fun archive(mailId: String): NetworkResult<ArchiveMailResponse> =
             safeApiCall { mailboxApi.archive(mailId, ArchiveMailRequest(archived = true)) }
+
+        /** `GET /api/mailbox/deleted` — what was shredded in the last 30 days and can still be brought back. */
+        suspend fun shredded(): NetworkResult<ShreddedMailResponse> = safeApiCall { mailboxApi.shredded() }
 
         /** `POST /api/mailbox/:id/restore` — puts a deleted or household-dismissed letter back. */
         suspend fun restore(mailId: String): NetworkResult<RestoreMailResponse> = safeApiCall { mailboxApi.restore(mailId) }

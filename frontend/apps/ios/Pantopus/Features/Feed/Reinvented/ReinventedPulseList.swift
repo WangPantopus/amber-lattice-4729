@@ -170,7 +170,7 @@ struct ReinventedPulseList: View {
             LazyVStack(alignment: .leading, spacing: Spacing.s3) {
                 Color.clear.frame(height: 0).id(Self.top)
                 aboveRows
-                if model.isLocallyEmpty {
+                if model.saysQuiet {
                     emptyNote
                 }
                 ForEach(lines) { line in
