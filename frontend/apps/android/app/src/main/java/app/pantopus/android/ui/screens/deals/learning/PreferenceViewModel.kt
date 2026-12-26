@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.models.deals.TouchedDealDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.LearningRepository
 import app.pantopus.android.data.deals.LearningSwitch
+import app.pantopus.android.data.deals.isUnheard
 import app.pantopus.android.data.network.NetworkMonitor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.NonCancellable
@@ -99,13 +100,17 @@ class PreferenceViewModel
 
         fun saveEdit() {
             val value = _ui.value.editing?.takeIf { it.isNotEmpty() } ?: return
-            save(PreferenceUi.EDIT) { learning.edit(memoryId, value) }
+            save(PreferenceUi.EDIT, went = { now -> now.edit?.choices?.any { it.chosen && it.value == value } == true }) {
+                learning.edit(memoryId, value)
+            }
         }
 
-        fun keep() = save(PreferenceUi.KEEP) { learning.keep(memoryId) }
+        fun keep() = save(PreferenceUi.KEEP, went = { it.state != PreferenceResponse.HELD }) { learning.keep(memoryId) }
 
+        /** [went]: whether the page as it is now says that it did, when only its answer got lost. */
         private fun save(
             what: String,
+            went: (PreferenceResponse) -> Boolean,
             send: suspend () -> NetworkResult<PreferenceResponse>,
         ) {
             if (_ui.value.busy != null) return
@@ -115,8 +120,24 @@ class PreferenceViewModel
                     when (val result = send()) {
                         is NetworkResult.Success ->
                             _ui.update { it.copy(page = result.data, busy = null, editing = null, touched = result.data.touched.orEmpty()) }
-                        is NetworkResult.Failure ->
-                            _ui.update { it.copy(busy = null, problem = result.error.said(LearningWords.NOTHING_CHANGED)) }
+                        is NetworkResult.Failure -> {
+                            val now = if (result.error.isUnheard) (learning.preference(memoryId) as? NetworkResult.Success)?.data else null
+                            val problem =
+                                when {
+                                    !result.error.isUnheard -> result.error.message
+                                    now == null -> LearningWords.CHECK_MEMORY
+                                    went(now) -> null
+                                    else -> LearningWords.NOTHING_CHANGED
+                                }
+                            _ui.update {
+                                it.copy(
+                                    page = now ?: it.page,
+                                    busy = null,
+                                    problem = problem,
+                                    editing = it.editing.takeIf { problem != null },
+                                )
+                            }
+                        }
                     }
                 }
             }

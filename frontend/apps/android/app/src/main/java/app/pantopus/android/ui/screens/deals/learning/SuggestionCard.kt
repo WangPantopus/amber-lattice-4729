@@ -12,9 +12,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
@@ -40,7 +37,6 @@ import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
-import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.theme.PantopusColors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.NonCancellable
@@ -89,7 +85,7 @@ class SuggestionViewModel
                             !error.isUnheard -> error.message
                             else -> afterALostAnswer(suggestion)
                         }
-                    _ui.update { SuggestionUi(problem = problem, done = doneWords(choice).takeIf { problem == null }) }
+                    _ui.update { SuggestionUi(problem = problem, done = answeredWords(choice).takeIf { problem == null }) }
                     if (problem == null) onAnswered(choice)
                     // It says something else by now: the new words come with the next reading, and nothing was answered.
                     if (error?.dealCode == CHANGED) onStale()
@@ -109,7 +105,7 @@ class SuggestionViewModel
         }
     }
 
-private fun doneWords(choice: String): String =
+internal fun answeredWords(choice: String): String =
     when (choice) {
         SuggestionActionDto.REMEMBER -> LearningWords.REMEMBERED
         SuggestionActionDto.NO -> LearningWords.NOT_AGAIN
@@ -123,21 +119,15 @@ private fun doneWords(choice: String): String =
 @Composable
 internal fun SuggestionHere(
     suggestion: SuggestionDto?,
+    /** [answeredWords] of the last tap, for as long as whoever shows this keeps them. */
+    answered: String?,
     onAnswered: (suggestion: SuggestionDto, choice: String) -> Unit,
     onStale: () -> Unit,
 ) {
-    var said by rememberSaveable { mutableStateOf<String?>(null) }
     if (suggestion != null) {
-        SuggestionCard(
-            suggestion,
-            onAnswered = { choice ->
-                said = doneWords(choice)
-                onAnswered(suggestion, choice)
-            },
-            onStale = onStale,
-        )
+        SuggestionCard(suggestion, onAnswered = { choice -> onAnswered(suggestion, choice) }, onStale = onStale)
     } else {
-        said?.let { DealCard(it, null, Modifier.testTag("suggestion.done"), tone = DealTone.Info, live = true) }
+        answered?.let { DealCard(it, null, Modifier.testTag("suggestion.done"), tone = DealTone.Info, live = true) }
     }
 }
 
@@ -185,7 +175,7 @@ fun SuggestionCard(
         SuggestionLine(suggestion.does)
         SuggestionLine(suggestion.note, quiet = true)
         ui.problem?.let { DealSaid(it, Modifier.testTag("suggestion.problem")) }
-        if (!online) DealCard(DealWords.OFFLINE, null, tone = DealTone.Warn, live = true)
+        if (!online) DealCard(LearningWords.OFFLINE, null, tone = DealTone.Warn, live = true)
         suggestion.actions.forEach { action ->
             CareButton(
                 action.label,
