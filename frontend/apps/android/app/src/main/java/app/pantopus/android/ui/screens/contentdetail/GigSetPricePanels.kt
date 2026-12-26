@@ -36,6 +36,7 @@ import app.pantopus.android.data.api.models.gigs.GigBidDto
 import app.pantopus.android.data.api.models.gigs.GigPriceStyle
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.bid.BidPurpose
 import app.pantopus.android.ui.screens.deals.compare.ByPantopus
 import app.pantopus.android.ui.screens.deals.compare.ReservedForMe
@@ -252,6 +253,7 @@ internal fun GigMyOfferPanel(
             val until = pickByLabel(mine.expiresAt)?.let { " They have until $it to pick." }.orEmpty()
             // "Pantopus, for you": then the yes is Pantopus's, as they allowed, and the words say so.
             ByPantopus(mine.byLine)
+            DealBadge(mine.badge)
             Text(
                 text =
                     when {
