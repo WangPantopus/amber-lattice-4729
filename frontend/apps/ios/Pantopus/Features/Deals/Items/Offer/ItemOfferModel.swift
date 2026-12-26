@@ -88,7 +88,7 @@ final class ItemOfferModel: Identifiable {
     }
 
     private static func known(_ terms: ItemTerms, _ match: ItemMatch?) -> [String: String] {
-        var known = Dictionary((match?.has ?? []).map { ($0.key, $0.line) }, uniquingKeysWith: { first, _ in first })
+        var known = Dictionary((match?.has ?? []).map { ($0.key, $0.line) }) { first, _ in first }
         known["price"] = "They asked \(DealMoney.text(cents: terms.itemCents))."
         if let condition = match?.condition { known["condition"] = condition }
         return known
