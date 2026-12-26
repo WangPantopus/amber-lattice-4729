@@ -421,6 +421,31 @@ req.businessUserId      // The business account's user ID
 2. HomeRolePermission (defaults for role_base)
 ```
 
+#### What each role holds (`20261227230000_household_roles.sql`)
+
+| Role | Holds |
+|------|-------|
+| owner | everything |
+| admin | everything except deciding about owners (`ownership.manage`, `ownership.transfer`, `dispute.manage`, `verification.manage`) |
+| manager | what a member has, and repairs, bills and changing the calendar |
+| lease_resident | who lives there, the calendar, packages, Wi-Fi, tasks |
+| member | who lives there, documents, the calendar (reading), tasks |
+| restricted_member, guest | the home's overview |
+| service_provider | the overview, repairs and tasks they work on |
+
+**Emergency information** is a right of its own, `emergency.view`. The server works it out from the role
+(`seesEmergencyInfo` in `utils/homeAccessPolicy.js`): owners, admins, managers, members and tenants have it, and whoever has
+`sensitive.view`; never a child, a guest or a helper, nor somebody `sensitive.view` was refused to. It isn't in the
+database's permission enum, so compare a permission list with the database's through `permissionsKey`. Never give
+`sensitive.view` for it: that also opens the tasks, documents and calendar entries marked "sensitive".
+
+**A claim that steps back** for somebody who proved the address keeps only the overview and tasks of these roles
+(`claimKeeps`, and `home_effective_access` in SQL).
+
+**Living together** (profiles, posts for connections, writing to somebody, group chats, support trains) is narrower than
+having a role in a home: a guest or service provider doesn't live there, nor an owner with their tenant or with anybody at
+a home that is rented out (`homesLivedInTogether` in `utils/visibilityPolicy.js`, `group_chat_people` in SQL).
+
 ### 6.4 Home Authority (`middleware/requireAuthority.js`)
 
 Verifies a user has **verified ownership authority** over a home. Resolution chain:
