@@ -1088,4 +1088,7 @@ module.exports = {
   RuleError,
   NOTICE_TYPE,
   LIMIT,
+  // A deal (services/deals/job.js) keeps its history and tells its owner the same way.
+  recordRun,
+  notify,
 };

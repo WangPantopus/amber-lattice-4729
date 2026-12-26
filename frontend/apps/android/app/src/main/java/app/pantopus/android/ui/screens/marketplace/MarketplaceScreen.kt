@@ -9,6 +9,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -78,7 +80,7 @@ import coil.compose.AsyncImage
  * suppressed for Rentals / Free per design. Compose FAB is identity-
  * business violet.
  */
-@OptIn(ExperimentalMaterialApi::class)
+@OptIn(ExperimentalMaterialApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun MarketplaceScreen(
     onOpenListing: (String) -> Unit = {},
@@ -86,6 +88,10 @@ fun MarketplaceScreen(
     onBack: (() -> Unit)? = null,
     /** A saved search, looked for as the page opens. */
     opensOn: ItemSearch? = null,
+    /** "Find it for me", with the words and the category that stand here; null while it is off. */
+    onFindItem: ((query: String, category: String?) -> Unit)? = null,
+    /** Everything they sell, public and private; null while private matches are off. */
+    onSelling: (() -> Unit)? = null,
     viewModel: MarketplaceViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -128,6 +134,11 @@ fun MarketplaceScreen(
                     onClearExtras = viewModel::clearExtras,
                 )
                 SaveSearchRow(viewModel)
+                // Side by side while there is room for both.
+                FlowRow {
+                    onFindItem?.let { FindItemRow(viewModel, it) }
+                    onSelling?.let { MarketplaceWay("What you sell", PantopusIcon.Tag, "marketplace.selling", it) }
+                }
             }
             // While typing in the search box, the first tap on the listings only puts the keyboard away.
             Box(modifier = Modifier.fillMaxSize().firstTapClosesKeyboard().pullRefresh(pullState)) {

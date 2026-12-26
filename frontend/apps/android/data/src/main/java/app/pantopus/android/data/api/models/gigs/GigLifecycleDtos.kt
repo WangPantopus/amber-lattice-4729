@@ -17,6 +17,8 @@ import com.squareup.moshi.JsonClass
 data class CounterBidBody(
     val amount: Double,
     val message: String? = null,
+    /** More of what the job includes, by its keys (`gig_scope`): a yes makes these part of the bid. */
+    val include: List<String>? = null,
 )
 
 /**

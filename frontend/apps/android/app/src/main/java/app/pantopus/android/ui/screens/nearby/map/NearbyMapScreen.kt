@@ -1148,7 +1148,7 @@ private fun NearbyEntityRow(
                                 .padding(horizontal = 7.dp, vertical = 1.dp),
                     ) {
                         Text(
-                            text = offerCount(entity.priceStyle, entity.bidCount),
+                            text = offerCount(entity.priceStyle, entity.bidCount, entity.category.key),
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = PantopusColors.warning,

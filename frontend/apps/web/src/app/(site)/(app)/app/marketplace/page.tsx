@@ -29,6 +29,7 @@ import MarketplaceDiscoveryFeed from '@/components/marketplace-browse/Marketplac
 import MarketplaceSearch from '@/components/marketplace-browse/MarketplaceSearch';
 import NewListingsBanner from '@/components/marketplace-browse/NewListingsBanner';
 import SaveSearch, { PRICE_RANGES, type ItemSearch } from '@/components/marketplace-browse/SaveSearch';
+import FindItemLink from '@/components/deals/items/FindItemLink';
 import { useSocketEvent } from '@/hooks/useSocket';
 import { useRadiusSuggestion } from '@/hooks/useRadiusSuggestion';
 import { CATEGORIES, LAYER_LABELS, type MarketplaceTab, type FilterPillKey } from './constants';
@@ -775,6 +776,7 @@ export default function MarketplacePage() {
           radiusMiles={activeFilters.includes('nearby') ? 1 : activeTab === 'global' ? GLOBAL_RADIUS_MILES : radiusMiles}
         />
       )}
+      <FindItemLink search={itemSearch} />
     </div>
   );
 

@@ -105,7 +105,8 @@ module.exports = (schema, { hide = [] } = {}) => (req, res, next) => {
 
     logger.warn('Request validation failed', {
       method: req.method,
-      path: req.originalUrl,
+      // Without its query, as the values below are left out where they are somebody's own.
+      path: String(req.originalUrl || '').split('?')[0],
       bodyKeys: Object.keys(req.body || {}),
       details,
     });

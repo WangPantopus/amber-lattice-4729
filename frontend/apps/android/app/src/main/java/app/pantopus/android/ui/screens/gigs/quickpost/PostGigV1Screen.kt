@@ -80,6 +80,9 @@ import app.pantopus.android.ui.screens.compose.gig.GigHoldCardSection
 import app.pantopus.android.ui.screens.compose.gig.GigPriceChoice
 import app.pantopus.android.ui.screens.compose.gig.GigPriceFields
 import app.pantopus.android.ui.screens.compose.gig.GigTaskLength
+import app.pantopus.android.ui.screens.compose.gig.Includes
+import app.pantopus.android.ui.screens.compose.gig.IncludesFields
+import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.gigs.GigsCategory
 import app.pantopus.android.ui.screens.shared.form.FormFieldGroup
 import app.pantopus.android.ui.screens.shared.form.FormShell
@@ -181,6 +184,14 @@ fun PostGigV1Screen(
         viewModel.preselectCategoryIfNeeded(GigsCategory.fromBackendKey(preselectedCategoryKey))
     }
 
+    // A moment after the last letter, the rows the words name are ticked (`gig_scope`).
+    LaunchedEffect(content?.form?.title, content?.form?.description) {
+        if (content != null) {
+            kotlinx.coroutines.delay(WORDS_REST_MS)
+            viewModel.wordsWritten()
+        }
+    }
+
     LaunchedEffect(pendingEvent) {
         when (val event = pendingEvent) {
             is PostGigV1Event.Posted -> {
@@ -249,6 +260,8 @@ fun PostGigV1Screen(
                             onAddItem = viewModel::addItem,
                             onUpdateItem = viewModel::updateItem,
                             onRemoveItem = viewModel::removeItem,
+                            onIncludes = viewModel::updateIncludes,
+                            onRetryIncludes = viewModel::loadIncludes,
                         ),
                 )
         }
@@ -276,6 +289,8 @@ fun PostGigV1Screen(
         )
     }
 }
+
+private const val WORDS_REST_MS = 700L
 
 data class PostGigV1Actions(
     val onCategory: (GigsCategory) -> Unit = {},
@@ -306,6 +321,9 @@ data class PostGigV1Actions(
     val onAddItem: () -> Unit = {},
     val onUpdateItem: (String, (PostGigV1Item) -> PostGigV1Item) -> Unit = { _, _ -> },
     val onRemoveItem: (String) -> Unit = {},
+    /** What the job must include (`gig_scope`). */
+    val onIncludes: (Includes) -> Unit = {},
+    val onRetryIncludes: () -> Unit = {},
 )
 
 @Composable
@@ -353,6 +371,15 @@ fun PostGigV1Content(
         )
     }
 
+    state.includes?.takeIf { it.applies }?.let { includes ->
+        FormFieldGroup(title = "What must the job include?") {
+            IncludesFields(includes, form.includes.orEmpty(), actions.onIncludes, actions.onRetryIncludes)
+            if (isEditMode && form.includes != null) {
+                DealNote("When you change this, helpers who have answered check their bid once more.")
+            }
+        }
+    }
+
     FormFieldGroup(title = "Pay") {
         if (isEditMode) {
             EditedPrice(form = form, error = errors.messageFor(PostGigV1Field.Price), actions = actions)
@@ -369,6 +396,7 @@ fun PostGigV1Content(
                 onLength = actions.onLength,
                 onWay = actions.onWay,
                 onPrice = actions.onPrice,
+                category = form.categoryForBody(),
                 holdCard = holdCard,
             )
         }

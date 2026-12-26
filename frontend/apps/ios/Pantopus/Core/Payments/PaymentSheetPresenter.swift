@@ -50,9 +50,12 @@ public protocol PaymentSheetPresenting: Sendable {
 @MainActor
 public final class StripePaymentSheetPresenter: PaymentSheetPresenting {
     private let merchantDisplayName: String
+    /// Where nothing is paid yet: "Hold $230 on my card".
+    private let buttonLabel: String?
 
-    public init(merchantDisplayName: String = "Pantopus") {
+    public init(merchantDisplayName: String = "Pantopus", buttonLabel: String? = nil) {
         self.merchantDisplayName = merchantDisplayName
+        self.buttonLabel = buttonLabel
     }
 
     public func presentAddCard(
@@ -91,6 +94,7 @@ public final class StripePaymentSheetPresenter: PaymentSheetPresenting {
         var configuration = PaymentSheet.Configuration()
         configuration.merchantDisplayName = merchantDisplayName
         configuration.returnURL = "pantopus://stripe-redirect"
+        if let buttonLabel { configuration.primaryButtonLabel = buttonLabel }
         // The customer + ephemeral key let PaymentSheet show saved cards and
         // save new ones. They're best-effort for one-off checkouts (3B): when
         // the backend couldn't mint a key we still collect a card against the
