@@ -1,5 +1,5 @@
 -- Backwards compatible: yes. Empty columns on the questions people already ask about a listing, and two indexes on the new ones.
--- The deployed backend writes none of it. Apply after 20261227200210_item_facts_and_terms.sql and before the backend that uses it.
+-- The deployed backend writes none of it. Apply after 20261229000110_item_facts_and_terms.sql and before the backend that uses it.
 --
 -- One question for one missing fact, for everyone who wants to know (docs/product/deal-agent/07-items-contract.md, section 6). Each person who
 -- asks is a row of their own. `asked_by` holds the seller, whose question it is to answer: who wants to know stands only in `wanted_by`,
@@ -18,4 +18,4 @@ ALTER TABLE public."ListingQuestion" ADD CONSTRAINT listing_question_fact CHECK 
 CREATE UNIQUE INDEX IF NOT EXISTS listing_question_fact_once ON public."ListingQuestion" (listing_id, fact_key, wanted_by);
 CREATE INDEX IF NOT EXISTS listing_question_wanted_idx ON public."ListingQuestion" (wanted_by, created_at DESC) WHERE wanted_by IS NOT NULL;
 COMMIT;
--- The checks above are for new rows at once; 20261227200650_deal_checks_read_once.sql reads the old ones.
+-- The checks above are for new rows at once; 20261229000550_deal_checks_read_once.sql reads the old ones.

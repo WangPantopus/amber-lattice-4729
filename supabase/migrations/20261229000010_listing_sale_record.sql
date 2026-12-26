@@ -1,5 +1,5 @@
 -- Backwards compatible: yes. Seven empty columns, an index, and a trigger that finds no row for a payment that isn't a Marketplace sale's. The deployed
--- backend writes none of it. Apply after 20261227200100_deal_agent_pilot.sql. No new table. Rules: docs/product/deal-agent/02-pilot-contract.md.
+-- backend writes none of it. Apply after 20261229000000_deal_agent_pilot.sql. No new table. Rules: docs/product/deal-agent/02-pilot-contract.md.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 -- The payment first, then the offer: the order in which a payment that changes takes the two, so that this step and a payment never wait for each other.
@@ -41,4 +41,4 @@ CREATE TRIGGER note_listing_sale_reversal AFTER UPDATE OF payment_status ON publ
   FOR EACH ROW WHEN (NEW.payment_status IS DISTINCT FROM OLD.payment_status) EXECUTE FUNCTION public.note_listing_sale_reversal();
 
 COMMIT;
--- The check above is for new rows at once; 20261227200650_deal_checks_read_once.sql reads the old ones.
+-- The check above is for new rows at once; 20261229000550_deal_checks_read_once.sql reads the old ones.

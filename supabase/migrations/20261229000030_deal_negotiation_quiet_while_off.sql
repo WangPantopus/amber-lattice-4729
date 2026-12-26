@@ -1,4 +1,4 @@
--- Backwards compatible: yes. Three trigger functions of 20261227200120_deal_negotiation.sql do nothing while `deal_negotiation` is off
+-- Backwards compatible: yes. Three trigger functions of 20261229000020_deal_negotiation.sql do nothing while `deal_negotiation` is off
 -- for everyone, one more can no longer hold up the deletion of an account, and an index. No table, column or row changes. A file of its
 -- own because that one is merged, and merged migrations stay as they are. Why: docs/product/deal-agent/04-storage-proposal.md, section 5.
 BEGIN;

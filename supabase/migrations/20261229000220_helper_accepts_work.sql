@@ -1,7 +1,7 @@
 -- Backwards compatible: yes. One column that no older code reads or writes, an index, two new functions that only the new backend calls, a
 -- switch that is off, a trigger function that lets go of what a withdrawn automatic yes held, and the clean-up function, which now keeps what
 -- is held beside a bid that waits (nothing held that before). No existing column or row changes.
--- Apply after 20261227200310_deal_learning.sql and before the backend that uses it.
+-- Apply after 20261229000210_deal_learning.sql and before the backend that uses it.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -156,7 +156,7 @@ CREATE TRIGGER note_gig_bid_sent_by_rule AFTER UPDATE OF status, starts_at, ends
 CREATE TRIGGER note_gig_bid_sent_by_rule_gone AFTER DELETE ON public."GigBid"
  FOR EACH ROW WHEN (OLD.sent_by_rule IS NOT NULL) EXECUTE FUNCTION public.note_automatic_bid();
 
--- As in 20261227200120_deal_negotiation.sql, but for one thing: what is held beside a bid that still waits stays until its own end.
+-- As in 20261229000020_deal_negotiation.sql, but for one thing: what is held beside a bid that still waits stays until its own end.
 CREATE OR REPLACE FUNCTION public.expire_deals(p_limit integer DEFAULT 200) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE row record; ended jsonb := '[]'::jsonb;

@@ -1,6 +1,6 @@
 -- Backwards compatible: yes. Empty columns, triggers that do nothing for a listing or an offer without them, two new functions, a wider
 -- answer from accept_listing_offer under a third argument, and a switch that is off. The deployed backend writes none of it.
--- Apply after 20261227200200_accepted_offers_end.sql and before the backend that uses it. No new table.
+-- Apply after 20261229000100_accepted_offers_end.sql and before the backend that uses it. No new table.
 -- Rules: docs/product/deal-agent/07-items-contract.md. The columns rest on the founder's word of December 25, 2026.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -138,4 +138,4 @@ VALUES ('deal_items', false, false, ARRAY[]::uuid[], 'Marketplace: confirmed fac
 ON CONFLICT (flag_name) DO NOTHING;
 
 COMMIT;
--- The checks above are for new rows at once; 20261227200650_deal_checks_read_once.sql reads the old ones.
+-- The checks above are for new rows at once; 20261229000550_deal_checks_read_once.sql reads the old ones.

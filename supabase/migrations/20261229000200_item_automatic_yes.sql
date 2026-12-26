@@ -1,5 +1,5 @@
 -- Backwards compatible: yes. One new function called only by the new backend, and a switch that is off. No table, column or row changes.
--- Apply after 20261227200250_item_negotiation.sql and before the backend that uses it.
+-- Apply after 20261229000150_item_negotiation.sql and before the backend that uses it.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

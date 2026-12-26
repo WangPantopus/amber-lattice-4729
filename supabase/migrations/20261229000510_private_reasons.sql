@@ -1,7 +1,7 @@
 -- Somebody who cancels may say why to Pantopus alone (docs/product/deal-agent/17-founder-review.md, 2.4). An emergency or a safety concern never counts as a late
 -- cancellation; "I'd rather not say" does, as any other reason. The reason stays on the sale (`ending_note`, `handover`), which no app can read.
 --
--- Backwards compatible: yes. end_item_offer as in 20261227200540 with these two reasons more in the list of what is never late. The backend before this one
+-- Backwards compatible: yes. end_item_offer as in 20261229000440 with these two reasons more in the list of what is never late. The backend before this one
 -- doesn't send them.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
