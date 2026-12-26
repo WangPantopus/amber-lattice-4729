@@ -194,15 +194,15 @@ private fun PhaseBody(
             StatePanel(
                 stateTag = VerifyEmailLandingTags.EXPIRED,
                 halo = StatusHalo(tone = HaloCircleTone.Warning, icon = PantopusIcon.AlertTriangle),
-                headline = "This link has expired",
+                headline = "This link no longer works",
                 body =
                     emphasized(
-                        "Verification links stop working after a while. We can send a fresh one to ${state.recipient}.",
+                        "It was used already, is too old, or a newer one took its place. We can send a fresh one to ${state.recipient}.",
                         state.email,
                     ),
                 pill =
                     StatusWaitingPill(
-                        text = "Link expired",
+                        text = "Used or too old",
                         icon = PantopusIcon.Clock,
                         tone = StatusPillTone.Warning,
                     ),

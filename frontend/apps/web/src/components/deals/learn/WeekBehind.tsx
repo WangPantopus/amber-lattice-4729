@@ -3,7 +3,7 @@
 import type { dealLearning } from '@pantopus/api';
 import { Row, RowList } from '@/components/takenCareOf/parts';
 import { webPathForAppLink } from '@/lib/appLinks';
-import { Caption } from '../parts';
+import { Caption, InfoCard } from '../parts';
 
 /** "Your last seven days" (drawing 71; contract 10, section 8): closed, at the end of "Done today". What waits for a decision stands first. */
 export default function WeekBehind({ week }: { week: dealLearning.WeekBehind }) {
@@ -14,7 +14,7 @@ export default function WeekBehind({ week }: { week: dealLearning.WeekBehind }) 
         <span aria-hidden className="text-app-text-muted transition group-open:rotate-180 motion-reduce:transition-none">⌄</span>
       </summary>
       <div className="space-y-3 px-3 pb-3">
-        {week.decide.length ? <><Caption>To decide</Caption><RowList>{week.decide.map((one) => <Row key={one.link + one.title} title={one.title} line={one.line} href={webPathForAppLink(one.link)} />)}</RowList></> : null}
+        {week.decide.length ? <><Caption>To decide</Caption><div className="space-y-2.5">{week.decide.map((one) => <InfoCard key={one.link + one.title} tone="warn" title={one.title} line={one.line} href={webPathForAppLink(one.link)} testId="weekBehind.decide" />)}</div></> : null}
         {week.rows.length ? <><Caption>What ran</Caption><RowList>{week.rows.map((one) => (
           <Row key={one.deal_id} title={one.title} href={webPathForAppLink(one.link)}
             line={one.missed.length ? <>{one.line}{one.missed.map((lost) => <span key={lost.title + lost.line} className="mt-1 block"><span className="font-semibold text-app-text">Missed: {lost.title}.</span> {lost.line}</span>)}</> : one.line} />

@@ -446,14 +446,14 @@ export default function SettingsPage() {
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="font-medium text-app">Log Out</p>
+                  <p className="font-medium text-app">Sign out</p>
                   <p className="text-sm text-app-secondary">Sign out of your account</p>
                 </div>
                 <button
                   onClick={handleLogout}
                   className="px-6 py-2 border border-app-strong text-app-strong rounded-lg hover-bg-app font-medium"
                 >
-                  Log Out
+                  Sign out
                 </button>
               </div>
               <div className="flex items-center justify-between">

@@ -18,8 +18,7 @@ struct PulseShortPostChoices: View {
             Section("Who sees it") {
                 choice("People near me", isOn: short.audience == .here) { onChange(.here) }
                 ForEach(short.homes) { home in
-                    let label = short.homes.count > 1 ? "People near my home in \(home.label)" : "People near my home"
-                    choice(label, isOn: short.audience == .home(home.id)) { onChange(.home(home)) }
+                    choice("People near \(short.homes.called(home.id))", isOn: short.audience == .home(home.id)) { onChange(.home(home)) }
                 }
                 choice("My connections", isOn: short.audience == .connections) { onChange(.connections) }
             }
@@ -114,7 +113,7 @@ struct PulseShortPostWhere: View {
                 }
                 .disabled(short.isLocating)
                 ForEach(short.homes) { home in
-                    way(short.homes.count > 1 ? "Near my home in \(home.label)" : "Near my home", id: "home") {
+                    way("Near \(short.homes.called(home.id))", id: "home") {
                         onChange(.posting(.home(home)))
                     }
                 }

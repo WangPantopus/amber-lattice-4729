@@ -265,7 +265,7 @@ function view(listing, offer, { reader, at = new Date(), money = null, why = nul
 
 // Where a payment stands, for the seller: only what they need before handing something over, by the state the buyer's own page has.
 const PAYMENT_WORDS = {
-  ready: 'Not paid yet. Wait for confirmation before handoff.', retry: 'The card didn’t go through. Wait for confirmation before handoff.', pending: 'Not paid yet. Wait for confirmation before handoff.', processing: 'Checking payment. Don’t hand it over yet.',
+  ready: 'Not paid yet. Don’t set off before this page says Card held.', retry: 'The card didn’t go through. Don’t set off before this page says Card held.', pending: 'Not paid yet. Don’t set off before this page says Card held.', processing: 'Checking payment. Don’t hand it over yet.',
   authorized: 'Not paid yet. Their card is held, and you’re paid when they confirm that they have it. Don’t hand it over until this page says Paid.', paid: 'Paid.', refund_pending: 'The payment is being given back.', partially_refunded: 'Part of the payment was given back.', refunded: 'The payment was given back.', disputed: 'The payment is disputed.',
   unavailable: 'The payment can’t be checked right now. Don’t hand it over yet.', not_payable: 'It’s too small to pay by card. Agree with them on cash or another way.',
 };
