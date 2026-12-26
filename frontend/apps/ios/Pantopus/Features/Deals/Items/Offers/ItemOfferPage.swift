@@ -182,9 +182,12 @@ private struct ItemOfferNext: View {
                 if let line = offer.heldLine { DealNote(text: line).accessibilityIdentifier("itemOffer.held") }
                 DealOverline(text: "Next")
                 PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-                    DealRow(label: "Share your address with \(offer.firstName)", value: "Messages", opens: true, identifier: "itemOffer.address") {
-                        places.onMessage(offer)
-                    }
+                    DealRow(
+                        label: "Share your address with \(offer.firstName)",
+                        value: "Messages",
+                        opens: true,
+                        identifier: "itemOffer.address"
+                    ) { places.onMessage(offer) }
                     if ItemOfferButtons.wait(offer) == nil {
                         PlaceRowDivider()
                         // With a card held, the buyer's own yes ends it; this lets the hold go.
