@@ -581,7 +581,7 @@ function TransactionHistory() {
         <p className="text-4xl mb-3">&#128176;</p>
         <p className="font-medium text-app-text-strong">No transactions yet</p>
         <p className="text-sm text-app-text-secondary mt-1">
-          Your payment history will appear here after your first task.
+          What you pay by card appears here: tasks, tips and money you send to somebody.
         </p>
       </div>
     );
