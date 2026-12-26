@@ -15,6 +15,7 @@ import { CouldNotLoad, FILLED_BUTTON, FOCUS, PageFrame, RowsWaiting } from '@/co
 import { useDealPrivate } from '@/lib/takenCareOf';
 import { useDealPage } from '../guard';
 import { listingPath, offerPath, offersPath } from '../items/paths';
+import { Receives } from '../items/YouReceive';
 import { InfoCard, dollarsOf } from '../parts';
 import Badge from '../Badge';
 import { Picture, WhyThisOne, priceOf } from '../ResultCard';
@@ -34,14 +35,15 @@ function OfferLine({ item, offer, onOpen }: { item: privateItems.SellingItem; of
   const [price, rest] = offer.card?.price ? [offer.card.price, offer.card.price_note ?? ''] : priceOf(offer.title);
   /** Without an hour the server says so in its own line. */
   const when = offer.card ? offer.card.when ?? offer.line : null;
-  const look = `flex w-full flex-wrap items-start justify-between gap-x-3 gap-y-1 rounded-xl border-2 p-3 text-left transition hover:bg-app-hover ${pick ? 'border-primary-600' : 'border-app-border'} ${FOCUS}`;
+  const look = `grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 rounded-xl border-2 p-3 text-left transition hover:bg-app-hover ${pick ? 'border-primary-600' : 'border-app-border'} ${FOCUS}`;
   const inside = (
     <>
-      <span className="min-w-0 flex-1 basis-40">
-        <span className="block break-words text-[22px] font-bold leading-7 text-app-text">{price}{rest ? <span className="text-[15px] font-semibold text-app-text-secondary"> {rest}</span> : null}</span>
-        {offer.card?.difference ? <span className="block text-[14px] font-semibold leading-5 text-app-success">{offer.card.difference}</span> : null}
-        {/* The price above is theirs; what was asked back stands beside where that is. */}
+      <span className="block min-w-0 break-words text-[22px] font-bold leading-7 text-app-text">{price}{rest ? <span className="text-[15px] font-semibold text-app-text-secondary"> {rest}</span> : null}</span>
+      <span className="col-span-2 min-w-0">
+        {/* The price above is theirs. What was asked back stands under it, and then what is left is of that. */}
         {offer.status === 'countered' && offer.counter_cents ? <span className="block text-[15px] font-semibold leading-6 text-app-text">You asked for {dollarsOf(offer.counter_cents)}.</span> : null}
+        <Receives money={offer.money} />
+        {offer.card?.difference ? <span className="block text-[14px] font-semibold leading-5 text-app-success">{offer.card.difference}</span> : null}
         <Badge badge={offer.badge} className="mt-1" />
         {when ? <span className="mt-1 block break-words text-[15px] leading-6 text-app-text">{when}</span> : null}
         {offer.card?.complete_line ? <span className="block break-words text-[14px] leading-5 text-app-text-secondary">{offer.card.complete_line}</span> : null}
@@ -50,7 +52,7 @@ function OfferLine({ item, offer, onOpen }: { item: privateItems.SellingItem; of
         {offer.note_line ? <span className="mt-1 block text-[14px] font-semibold leading-5 text-app-warning">{offer.note_line}</span> : null}
         {offer.status === 'accepted' && (offer.note || offer.held_line) ? <span className="mt-1 block text-[14px] leading-5 text-app-text-secondary">{offer.note || offer.held_line}</span> : null}
       </span>
-      <span className="shrink-0 pt-1 text-[14px] font-semibold text-primary-600">{answers ? 'Review' : 'Look'}<span aria-hidden> ›</span></span>
+      <span className="col-start-2 row-start-1 pt-1 text-[14px] font-semibold text-primary-600">{answers ? 'Review' : 'Look'}<span aria-hidden> ›</span></span>
     </>
   );
   return (
