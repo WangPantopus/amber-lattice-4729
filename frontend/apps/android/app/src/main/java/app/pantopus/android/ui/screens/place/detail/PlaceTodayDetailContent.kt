@@ -93,6 +93,7 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.homes.HomeTaskEditPatch
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.guidance.LocalGuidance
 import app.pantopus.android.ui.screens.ballot.BallotGovernmentsSheet
 import app.pantopus.android.ui.screens.ballot.BallotPlacement
@@ -1737,7 +1738,12 @@ private fun RadonTestedFields(
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Test date (optional)", modifier = Modifier.weight(1f))
-        Switch(checked = state.hasDate, onCheckedChange = { state.hasDate = it }, enabled = editable)
+        Switch(
+            checked = state.hasDate,
+            onCheckedChange = { state.hasDate = it },
+            enabled = editable,
+            modifier = Modifier.switchName("Test date (optional)"),
+        )
     }
     if (state.hasDate) RadonDateField(state, pastAllowed = true)
     OutlinedTextField(
