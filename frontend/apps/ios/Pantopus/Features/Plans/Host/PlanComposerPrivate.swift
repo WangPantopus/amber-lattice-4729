@@ -65,6 +65,11 @@ final class PlanPrivateDraft {
         }
     }
 
+    /// Somebody to invite from the start; whoever can't be invited drops out when the people are read.
+    func choose(_ userId: String) {
+        if !chosen.contains(userId) { chosen.append(userId) }
+    }
+
     /// Up to 30 people go with the plan as it is posted (the server's limit).
     static let inviteLimit = 30
 
