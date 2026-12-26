@@ -32,5 +32,14 @@ const answer = (label, work) => async (req, res) => {
 };
 
 router.get('/money', answer('money', async (req) => ({ page: await require('../services/insights/moneyPage').moneyPage(req.user.id, String(req.query.period || 'month')) })));
+router.get('/post/:id', answer('post', async (req) => ({ page: await require('../services/insights/postPages').postPage(req.user.id, req.params.id) })));
+router.get('/moment/:id', answer('moment', async (req) => ({ page: await require('../services/insights/postPages').momentPage(req.user.id, req.params.id) })));
+router.get('/plan/:id', answer('plan', async (req) => ({ page: await require('../services/insights/planPage').planPage(req.user.id, req.params.id) })));
+// "How many people came?" { count }, or { count: null } to skip it.
+router.post('/plan/:id/came', answer('came', async (req) => ({ page: await require('../services/insights/planPage').sayWhoCame(req.user.id, req.params.id, req.body?.count ?? null) })));
+router.get('/listing/:id', answer('listing', async (req) => ({ page: await require('../services/insights/listingPages').listingPage(req.user.id, req.params.id) })));
+router.get('/listings', answer('listings', async (req) => ({ page: await require('../services/insights/listingPages').sellerPage(req.user.id, String(req.query.period || '30')) })));
+router.get('/task/:id', answer('task', async (req) => ({ page: await require('../services/insights/taskPages').taskPage(req.user.id, req.params.id) })));
+router.get('/tasks', answer('tasks', async (req) => ({ page: await require('../services/insights/taskPages')[req.query.view === 'did' ? 'didPage' : 'postedPage'](req.user.id) })));
 
 module.exports = router;

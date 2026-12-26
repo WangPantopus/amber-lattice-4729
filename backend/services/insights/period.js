@@ -55,12 +55,18 @@ function yearOf(year, zone) {
   return { from: start.toUTC().toISO(), to: start.plus({ years: 1 }).toUTC().toISO() };
 }
 
-const tabsOf = (selected) => PERIODS.map((p) => ({ ...p, selected: p.key === selected }));
+const tabsOf = (selected) => PERIODS.map((p) => ({ ...p, selected: p.key === selected, path: `money?period=${p.key}` }));
 
 /** "Dec 20", with the year when it isn't this one's. */
 function dayText(at, zone, now = new Date()) {
   const day = DateTime.fromJSDate(new Date(at), { zone }).setLocale('en-US');
   return day.toFormat(day.year === DateTime.fromJSDate(now, { zone }).year ? 'LLL d' : 'LLL d, yyyy');
+}
+
+/** When something ends: "6:00 PM" today, else the day. */
+function untilText(at, zone, now = new Date()) {
+  const end = DateTime.fromJSDate(new Date(at), { zone }).setLocale('en-US');
+  return end.hasSame(DateTime.fromJSDate(now, { zone }), 'day') ? end.toFormat('h:mm a') : dayText(at, zone, now);
 }
 
 /** When money is ready, as a person would say it: "now", "today", "Tuesday", "Jan 9". */
@@ -80,4 +86,4 @@ function daysBetween(from, to, zone) {
   return Math.max(0, Math.round(b.diff(a, 'days').days));
 }
 
-module.exports = { PERIODS, KEYS, zoneOf, periodOf, monthOf, yearOf, tabsOf, dayText, readyText, daysBetween };
+module.exports = { PERIODS, KEYS, zoneOf, periodOf, monthOf, yearOf, tabsOf, dayText, untilText, readyText, daysBetween };

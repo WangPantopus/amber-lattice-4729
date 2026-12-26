@@ -5,13 +5,14 @@
  * Moment, a plan, a listing or a task of theirs. The server writes the whole page, words and all, and the website,
  * iPhone and Android only draw it, so a number or a sentence can't differ between them.
  *
- *   page:   { version: 1, title, sub?, tabs: [{ key, label, selected }] | null, cards: [card], footer: [{ icon, text }] }
+ *   page:   { version: 1, title, sub?, tabs: [{ key, label, selected, path }] | null, cards: [card], footer: [{ icon, text }] }
  *   card:   { key, column: 'leading' | 'trailing', wide?, icon?, kicker?, total?: { text, tone }, title?, size?: 'large',
  *             body?, tiles?: [{ label, value }], rows?: [row], choices?: [action], note?, actions?: [action] }
  *   row:    { kind: 'line', label, sub?, value } | { kind: 'rule' } | { kind: 'item', label, sub?, value, action }
  *   action: { kind, label, id?, ... }
  *
- * `tone`: neutral | success. `icon`: idea | lock | clock. `wide`: on a wide window it spans the leading columns. An app
+ * A `path` is another of these pages, under /api/insights/ ("listing/<id>", "money?period=last"): the action `insights`
+ * and every tab have one. `tone`: neutral | success. `icon`: idea | lock | clock. `wide`: on a wide window it spans the leading columns. An app
  * leaves out a card, a row, an icon or an action it doesn't know, so the server can add some later. Everything here is
  * one person's own and is read by nobody else: each page's file asks whose it is before it answers.
  */
