@@ -108,6 +108,7 @@ The list of contract 07, section 3, for a private thing. It is kept with the thi
 - The form asks for the minimum itself ("Minimum after fees"): it isn't the one of "Sell with Pantopus". Left empty, every offer under the asking price is turned away, and the form says so.
 - Photos for a private match are uploaded with `file_type=dispatch_photo`, as today: their addresses name nobody.
 - It answers `rows` (the first is "Who can see it · Private match"), `facts`, `others_see`, `runner_note`, `ends`, `problems` (`field`, `line`, `needs`), `button` and `steps`. "Turn away offers under $118" is what a minimum of $100 after fees means; without one, offers under the asking price are turned away.
+- A title has up to 120 characters here and a description up to 1,000, fewer than on a public listing. A longer one is a problem at `title` or `description`, with how much is too much, and there are no `steps`: nothing is cut off without a word.
 - **The button does `steps`, in order:** each is `{ method, path, body }`, and `{{response.dispatch.id}}` in a path is the id from the answer before it. Stop at the first refusal and show its `error`. The same steps again do nothing twice, and finish what stopped. There are two; a third deletes a post that shared the listing with pictures of its own.
 - No delivery and no loading: hide those rows for a private match.
 

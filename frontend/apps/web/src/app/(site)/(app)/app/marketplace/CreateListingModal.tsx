@@ -360,7 +360,8 @@ export default function CreateListingModal({
     setTimeout(() => {
       const part = document.querySelector<HTMLElement>(`[data-part~="${field}"]`);
       part?.scrollIntoView({ block: 'center' });
-      part?.querySelector<HTMLElement>('input:not([type="file"]), textarea, select, button')?.focus({ preventScroll: true });
+      // The field itself; a button only where there is none. Over a description stands one that writes it.
+      (part?.querySelector<HTMLElement>('input:not([type="file"]), textarea, select') ?? part?.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
     }, 350);
   };
 
