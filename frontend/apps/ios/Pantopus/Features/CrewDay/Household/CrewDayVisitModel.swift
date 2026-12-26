@@ -13,7 +13,7 @@ import Observation
 @MainActor
 final class CrewDayVisitModel {
     enum Sheet: String, Identifiable {
-        case reserve, card, details, access, dates, report, leave, calendar
+        case reserve, card, details, access, dates, report, leave, dropDates, calendar
 
         var id: String {
             rawValue
@@ -162,14 +162,11 @@ final class CrewDayVisitModel {
     func step(for key: String) -> (@MainActor () -> Void)? {
         let sheets: [String: Sheet] = [
             "check_price": .details, "edit_details": .details, "reserve": .reserve, "fix_card": .card, "access": .access,
-            "pick_date": .dates, "report": .report, "add_to_report": .report, "leave": .leave
+            "pick_date": .dates, "report": .report, "add_to_report": .report, "leave": .leave, "cancel_dates": .dropDates
         ]
         if let sheet = sheets[key] { return { self.open(sheet) } }
         guard let visit else { return nil }
         switch key {
-        case "cancel_dates":
-            guard let proposal = visit.proposal else { return nil }
-            return step(key, CrewDayEndpoints.newDate(visit: id, proposalId: proposal.id, choice: "cancel"))
         case "gate_ready":
             return step(key, CrewDayEndpoints.gateReady(visit: id), done: "We told the crew.")
         case "looks_good":

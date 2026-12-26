@@ -29,7 +29,15 @@ struct CrewDayVisitSheet: View {
         case .dates:
             if let proposal = visit.proposal { CrewDayPickDateSheet(visit: visit, proposal: proposal, model: model) }
         case .report: CrewDayReportSheet(visit: visit, model: model)
-        case .leave: CrewDayLeaveSheet(visit: visit, model: model)
+        case .leave: CrewDayLeaveSheet(visit: visit, model: model, leaves: CrewDayEndpoints.leave(visit: visit.id))
+        case .dropDates:
+            if let proposal = visit.proposal {
+                CrewDayLeaveSheet(
+                    visit: visit,
+                    model: model,
+                    leaves: CrewDayEndpoints.newDate(visit: visit.id, proposalId: proposal.id, choice: "cancel")
+                )
+            }
         case .calendar:
             CrewDayCalendarEditor(visit: visit) { model.sheet = nil }
                 .ignoresSafeArea()
@@ -290,6 +298,8 @@ private struct CrewDayReportSheet: View {
 private struct CrewDayLeaveSheet: View {
     let visit: CrewDayVisitDTO
     let model: CrewDayVisitModel
+    /// Leaving, or taking none of the new dates.
+    let leaves: Endpoint
 
     var body: some View {
         let reserved = visit.agreement != nil
@@ -304,7 +314,7 @@ private struct CrewDayLeaveSheet: View {
                 : "You pay nothing. You can ask again while booking is open.")
             CrewDayProblemNote(text: model.problem)
             PrimaryButton(title: reserved ? "Yes, cancel free" : "Yes, close it", isLoading: model.busy == "leave") {
-                await model.run("leave", CrewDayEndpoints.leave(visit: visit.id))
+                await model.run("leave", leaves)
             }
             .accessibilityIdentifier("crewDay.leave.yes")
             GhostButton(title: reserved ? "Keep my visit" : "Keep it open", isEnabled: model.busy == nil) { model.sheet = nil }

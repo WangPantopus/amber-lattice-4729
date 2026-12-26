@@ -52,8 +52,9 @@ final class CrewDayCardFlow {
         let setup: CrewDayCardSetupDTO = try await APIClient.shared.request(CrewDayEndpoints.cardSetup(visit: visitId))
         let outcome = await sheet.presentAddCard(
             setupIntentClientSecret: setup.clientSecret,
-            customer: setup.customerId ?? "",
-            ephemeralKey: setup.ephemeralKey ?? "",
+            // "For this visit only": a card kept for another visit, or the one just declined, is never offered here.
+            customer: "",
+            ephemeralKey: "",
             publishableKey: setup.publishableKey,
             buttonLabel: "Use this card"
         )
