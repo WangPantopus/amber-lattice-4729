@@ -1547,7 +1547,7 @@ View Support Train: ${appUrl}
  */
 function buildDisplayNameMigrationEmailContent({ username, previousDisplayName }) {
   const subject = "We've updated how your name is displayed on Pantopus";
-  const settingsUrl = `${APP_URL}/settings/profile`;
+  const settingsUrl = `${APP_URL}/app/profile/edit`;
   const safeUsername = escapeHtml(username);
   const safePrevious = escapeHtml(previousDisplayName);
   const safeSettingsUrl = escapeHtml(settingsUrl);

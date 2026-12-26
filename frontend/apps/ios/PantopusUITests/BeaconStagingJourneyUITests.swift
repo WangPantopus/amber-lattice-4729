@@ -161,7 +161,7 @@ final class BeaconStagingJourneyUITests: XCTestCase {
     private func signOut() {
         tap("place.menu")
         tap("navDrawer.item.settings")
-        tapButton("Log out")
+        tapButton("Sign out")
         XCTAssertTrue(element("placeLaunchSignIn").waitForExistence(timeout: 20))
     }
 
