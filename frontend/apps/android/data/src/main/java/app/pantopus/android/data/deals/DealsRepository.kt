@@ -47,9 +47,18 @@ val NetworkError.dealId: String?
         }
 
 /** The server's own reason, where asking again changes nothing by itself: "Pantopus can handle 5 at a time. Stop one first." */
-val NetworkError.standing: String? get() = message.takeIf { code in STANDS }
+val NetworkError.standing: String? get() = message.takeIf { code in STANDS } ?: unread
 
 private val STANDS = setOf(400, 403, 409)
+
+/** What the server couldn't read just then, said by name: "Your home couldn’t be checked right now. Please try again." */
+private val NetworkError.unread: String?
+    get() =
+        (this as? NetworkError.Server)?.takeIf { it.dealCode in UNREAD }?.body?.let { body ->
+            runCatching { JSONObject(body).getString("error") }.getOrNull()?.takeIf { it.isNotBlank() }
+        }
+
+private val UNREAD = setOf("HOME_UNREAD", "BLOCK_CHECK_UNAVAILABLE")
 
 /** No answer came back: what was asked may have happened. Anything the server said is known. */
 val NetworkError.isUnheard: Boolean get() = code == null

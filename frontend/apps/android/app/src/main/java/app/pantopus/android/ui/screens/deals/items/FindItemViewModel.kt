@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.common.RawJson
 import app.pantopus.android.data.api.models.deals.FactListDto
 import app.pantopus.android.data.api.models.deals.FactRowDto
+import app.pantopus.android.data.api.models.deals.HomeSearchThereDto
 import app.pantopus.android.data.api.models.deals.ItemPreviewResponse
 import app.pantopus.android.data.api.models.listings.ItemSearchFiltersDto
 import app.pantopus.android.data.api.models.listings.SaveItemSearchBody
@@ -65,8 +66,21 @@ data class FindItemUi(
     /** The category and the kind that [list] was read for. */
     val factsFor: String? = null,
     val factsFailed: Boolean = false,
+    /** The words are being typed. */
+    val typing: Boolean = false,
+    /** "Keep mine separate", for as long as this sheet is open. */
+    val keptSeparate: Boolean = false,
+    val homeWay: String? = null,
+    val joining: Boolean = false,
+    val homeProblem: String? = null,
+    /** They joined: the page of that search. */
+    val openHome: String? = null,
 ) {
     val read: ItemPreviewResponse? get() = reading.read
+
+    /** Somebody at home shared a search for the same thing: asked once, when the words are said, and only for a new one. */
+    val somebodyLooks: HomeSearchThereDto?
+        get() = read?.takeIf { reading.settled }?.household?.existing?.takeIf { !it.joined && !keptSeparate && !changes }
 
     /** What the words mean, also while the terms can't be read: a must isn't forgotten because the phone was offline. */
     val understood: ItemPreviewResponse? get() = reading.understood
@@ -165,12 +179,10 @@ class FindItemViewModel
 
         private var rule: ItemRule? = null
         private val readBack =
-            ReadBack<RawJson, ItemPreviewResponse>(viewModelScope, { JSONObject(it.json).opt("level") }) {
-                items.previewFind(it, rule)
-            }
+            ReadBack<Asked, ItemPreviewResponse>(viewModelScope, { it.level }) { items.previewFind(it.terms, rule, it.shareHome) }
 
         val online: StateFlow<Boolean> = network.isOnline
-        private val _ui = MutableStateFlow(FindItemUi(changes = dealId != null))
+        private val _ui = MutableStateFlow(FindItemUi(changes = dealId != null, keptSeparate = saved[SEPARATE] ?: false))
         val ui: StateFlow<FindItemUi> = _ui.asStateFlow()
 
         init {
@@ -212,11 +224,57 @@ class FindItemViewModel
         }
 
         /** What the marketplace was asked for goes along; everything else is the server's to fill in. */
-        private fun opening(): RawJson = FindItemDraft.opening(saved[QUERY_KEY], saved[CATEGORY_KEY], saved[SEARCH_KEY])
+        private fun opening(): RawJson = FindItemDraft.opening(saved[QUERY_KEY], saved[CATEGORY_KEY], saved[SEARCH_KEY], saved[WATCH_KEY])
 
         private fun follow() {
             val now = _ui.value
-            readBack.follow(now.draft.takeIf { !now.waitsForFacts && it.isReadable(now.facts) }?.terms(now.facts))
+            readBack.follow(now.draft.takeIf { !now.waitsForFacts && it.isReadable(now.facts) }?.asked(now.facts))
+        }
+
+        /** What the terms are read by: another choice of whose search it is reads them once more. */
+        private data class Asked(
+            val terms: RawJson,
+            val shareHome: Boolean?,
+            val level: Boolean,
+        )
+
+        private fun FindItemDraft.asked(facts: List<FactRowDto>) = Asked(terms(facts), shareHome, negotiates)
+
+        // ---- somebody at home is looking already ----
+
+        /** Whether the words are being typed: the page doesn't change under the finger. */
+        fun typing(now: Boolean) = _ui.update { it.copy(typing = now) }
+
+        fun chooseHome(way: String) = _ui.update { it.copy(homeWay = way, homeProblem = null) }
+
+        /** "Keep mine separate" sends nothing and isn't asked again on this sheet; joining starts no search of their own. */
+        fun goOnFromHome() {
+            val now = _ui.value
+            val there = now.somebodyLooks ?: return
+            if (now.homeWay == HomeSearchThereDto.SEPARATE) {
+                saved[SEPARATE] = true
+                _ui.update { it.copy(keptSeparate = true) }
+                return
+            }
+            if (now.homeWay != HomeSearchThereDto.JOIN || now.joining) return
+            _ui.update { it.copy(joining = true, homeProblem = null) }
+            viewModelScope.launch {
+                withContext(NonCancellable) {
+                    when (val answer = items.joinHomeSearch(there.id)) {
+                        is NetworkResult.Success -> {
+                            saved.remove<String>(DRAFT)
+                            _ui.update { it.copy(joining = false, openHome = there.id) }
+                        }
+                        is NetworkResult.Failure -> {
+                            val gone = answer.error == NetworkError.NotFound
+                            val words = if (gone) NOT_HERE_ANY_MORE else answer.error.standing ?: DealWords.UNHEARD
+                            _ui.update { it.copy(joining = false, homeProblem = words) }
+                            // It isn't shared any more: the terms are read once more, and the step goes with it.
+                            if (gone) readBack.again()
+                        }
+                    }
+                }
+            }
         }
 
         /** The typical price as the first offer, where the server has one and they haven't typed theirs. */
@@ -268,6 +326,8 @@ class FindItemViewModel
             val now = _ui.value
             val read = now.read
             if (now.working) return
+            // Somebody at home looks for the same: that is asked first.
+            if (now.somebodyLooks != null) return _ui.update { it.copy(typing = false) }
             if (!now.reading.settled || read?.cardId == null) {
                 _ui.update { it.copy(tried = true) }
                 return
@@ -281,7 +341,7 @@ class FindItemViewModel
             read: ItemPreviewResponse,
         ) {
             val terms = now.draft.terms(now.facts)
-            val fresh = if (read.isFresh) read else (items.previewFind(terms, rule) as? NetworkResult.Success)?.data
+            val fresh = if (read.isFresh) read else (items.previewFind(terms, rule, now.draft.shareHome) as? NetworkResult.Success)?.data
             val card = fresh?.cardId
             if (card == null || fresh.permission != read.permission || fresh.endsLine != read.endsLine) {
                 readBack.again()
@@ -291,7 +351,9 @@ class FindItemViewModel
             when (val answer = deals.save(card)) {
                 is NetworkResult.Success -> {
                     saved.remove<String>(DRAFT)
-                    _ui.update { it.copy(working = false, openDeal = answer.data.rule.id) }
+                    val rule = answer.data.rule
+                    if (now.draft.shareHome == true && rule.homeShared == false) GoalSaid.handOver(rule.id, ONLY_YOURS)
+                    _ui.update { it.copy(working = false, openDeal = rule.id) }
                 }
                 is NetworkResult.Failure -> {
                     val words = answer.error.standing ?: DealWords.UNHEARD
@@ -311,6 +373,10 @@ class FindItemViewModel
             if (now.saving || now.working) return
             if (now.draft.isEmpty) {
                 _ui.update { it.copy(tried = true, warning = "Say what you’re looking for.") }
+                return
+            }
+            if (now.draft.watchId != null) {
+                _ui.update { it.copy(savedOnly = "It stays a quiet heads-up. I do nothing else with it.") }
                 return
             }
             if (now.draft.searchId != null) {
@@ -350,6 +416,10 @@ class FindItemViewModel
 
             /** A saved search that Pantopus handles from now on. */
             const val SEARCH_KEY = "search"
+
+            /** A quiet heads-up that Pantopus handles from now on. */
+            const val WATCH_KEY = "watch"
+            private const val SEPARATE = "findItem.separate"
             private const val DRAFT = "findItem.draft"
             private const val ELSEWHERE = "DEAL_CHANGED"
             private const val CHANGED = "What I may do has changed. Read it once more."

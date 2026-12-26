@@ -236,6 +236,8 @@ data class DealRuleDto(
     val role: String? = null,
     val revision: Int? = null,
     val state: String? = null,
+    /** How it stands with their home now; null without a home's searches. */
+    @Json(name = "home_shared") val homeShared: Boolean? = null,
 )
 
 /** `GET /api/ai/deals/{id}`: a deal's own page. */

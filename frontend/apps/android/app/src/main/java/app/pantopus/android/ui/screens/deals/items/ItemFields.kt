@@ -275,6 +275,24 @@ internal fun HandoffFields(
     if (draft.pickup || draft.delivery) DealNote("Your exact address isn’t here. You share it yourself after you say yes to an offer.")
 }
 
+/** The same for something that is only ever collected: at least one time, and nobody brings it. */
+@Composable
+internal fun PickupFields(
+    draft: ItemDraft,
+    onChange: (ItemDraft) -> Unit,
+) = DealGroup(Modifier.testTag("handoff")) {
+    DealLabel("Pickup")
+    OnOffCard(
+        "Pickup",
+        "Say when people can come by.",
+        draft.pickup,
+        { onChange(draft.copy(pickup = it)) },
+        "handoff.pickup",
+    ) {
+        WindowFields(draft.pickupTimes, { onChange(draft.copy(pickupTimes = it)) }, ItemDraft.ANOTHER, "handoff.pickup")
+    }
+}
+
 @Composable
 private fun DeliveryRows(
     draft: ItemDraft,

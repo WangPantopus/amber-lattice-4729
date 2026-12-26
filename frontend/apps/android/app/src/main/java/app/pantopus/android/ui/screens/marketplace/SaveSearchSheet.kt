@@ -126,21 +126,32 @@ internal fun FindItemRow(
     onFindItem: (query: String, category: String?) -> Unit,
 ) {
     val search by viewModel.search.collectAsStateWithLifecycle()
-    Row(
-        modifier =
-            Modifier
-                .padding(horizontal = Spacing.s4)
-                .clip(RoundedCornerShape(Radii.pill))
-                .clickable(role = Role.Button) { onFindItem(search?.words.orEmpty(), search?.filters?.category) }
-                .heightIn(min = 44.dp)
-                .padding(vertical = Spacing.s2)
-                .testTag("marketplace.findItem"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        PantopusIconImage(icon = PantopusIcon.Sparkles, contentDescription = null, size = 15.dp, tint = PantopusColors.primary600)
-        Text(text = "Find it for me", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.primary600)
+    MarketplaceWay("Find it for me", PantopusIcon.Sparkles, "marketplace.findItem") {
+        onFindItem(search?.words.orEmpty(), search?.filters?.category)
     }
+}
+
+/** Under the search box: a way on in one line. */
+@Composable
+internal fun MarketplaceWay(
+    label: String,
+    icon: PantopusIcon,
+    tag: String,
+    onOpen: () -> Unit,
+) = Row(
+    modifier =
+        Modifier
+            .padding(horizontal = Spacing.s4)
+            .clip(RoundedCornerShape(Radii.pill))
+            .clickable(role = Role.Button, onClick = onOpen)
+            .heightIn(min = 44.dp)
+            .padding(vertical = Spacing.s2)
+            .testTag(tag),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+) {
+    PantopusIconImage(icon = icon, contentDescription = null, size = 15.dp, tint = PantopusColors.primary600)
+    Text(text = label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.primary600)
 }
 
 /** How far to look, and whether to tell of new items; for a saved search also Delete. */

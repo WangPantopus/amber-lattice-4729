@@ -1,0 +1,241 @@
+@file:Suppress("PackageNaming")
+
+package app.pantopus.android.ui.screens.compose.listing
+
+import androidx.lifecycle.SavedStateHandle
+import app.pantopus.android.data.api.models.common.RawJson
+import app.pantopus.android.data.api.models.deals.AudienceBlockedDto
+import app.pantopus.android.data.api.models.deals.AudiencesDto
+import app.pantopus.android.data.api.models.deals.ControlSendDto
+import app.pantopus.android.data.api.models.deals.PrivatePreviewDto
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.deals.ItemsRepository
+import app.pantopus.android.data.deals.isUnheard
+import app.pantopus.android.data.dispatch.DispatchRepository
+import app.pantopus.android.data.files.FilesRepository
+import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.ReadBack
+import app.pantopus.android.ui.screens.deals.ReadingOf
+import app.pantopus.android.ui.screens.deals.bid.dollarsToCents
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** "Who can see it" on the form of something new (docs/product/deal-agent/08-private-matches-contract.md, section 7). */
+data class ListingPrivate(
+    /** What can be chosen; null: the row isn't there, and the listing is a public one as it always was. */
+    val audiences: AudiencesDto? = null,
+    /** "Private match" was chosen. It stays chosen while it can't be had: nothing becomes public by itself. */
+    val chosen: Boolean = false,
+    /** "Minimum after fees", as typed. */
+    val least: String = "",
+    /** How they get it: [PORCH] or [PERSON]. */
+    val access: String = PORCH,
+    /** Somebody nearby may collect it for the buyer. Off at first. */
+    val runner: Boolean = false,
+    /** The thing as the server reads the form. */
+    val reading: ReadingOf<PrivatePreviewDto> = ReadingOf(),
+    /** Its photos are being added, or some couldn't be. */
+    val adding: Boolean = false,
+    val unadded: Int = 0,
+) {
+    /** Chosen, and not possible: why, and what helps. */
+    val blocked: AudienceBlockedDto? get() = audiences?.privateOne?.takeIf { chosen && !it.offered }?.blocked
+
+    /** Its price step is done: it can be had, and there is a time people can come by. */
+    fun isPriced(form: ListingComposeFormState): Boolean =
+        audiences != null && blocked == null && form.item.pickup && form.item.pickupProblem == null
+
+    /** A read of exactly what is on the form, with nothing wrong. */
+    val isReady: Boolean get() = !adding && unadded == 0 && reading.settled && reading.read?.steps?.isNotEmpty() == true
+
+    /** "Put it up privately" */
+    val button: String get() = reading.understood?.button?.takeIf { it.isNotBlank() } ?: "Put it up privately"
+
+    override fun toString(): String = "ListingPrivate"
+
+    companion object {
+        const val PORCH = "porch_pickup"
+        const val PERSON = "person_present"
+    }
+}
+
+/** The form's last step goes to a review of its own instead of a public listing. */
+internal val ListingComposeUiState.isPrivate: Boolean get() = privately.chosen
+
+/**
+ * Something put up as a private match from the listing's form (38, 39). The server reads the form and says what it comes to; its
+ * button does the server's own steps. What it leaves out, the least they would take first of all, is in no log and no address.
+ */
+internal class ListingComposePrivate(
+    private val items: ItemsRepository,
+    private val files: FilesRepository,
+    on: StateFlow<Boolean>,
+    private val state: MutableStateFlow<ListingComposeUiState>,
+    private val scope: CoroutineScope,
+    private val saved: SavedStateHandle,
+) {
+    private val readBack = ReadBack<RawJson, PrivatePreviewDto>(scope) { items.previewPrivate(it) }
+
+    /** By a photo's own id: the file it was added as. */
+    private val added = mutableMapOf<String, String>()
+    private var adding: Job? = null
+
+    /** Begun and not finished: the same steps again finish it, and never make two. */
+    private var begun: List<ControlSendDto>? = null
+
+    init {
+        change {
+            it.copy(
+                chosen = saved[CHOSEN] ?: false,
+                least = saved[LEAST] ?: "",
+                access = saved[ACCESS] ?: ListingPrivate.PORCH,
+                runner = saved[RUNNER] ?: false,
+            )
+        }
+        scope.launch {
+            combine(on, state.map { it.askedOf() }) { isOn, asked -> asked.takeIf { isOn } }
+                .distinctUntilChanged()
+                .collect { asked -> if (asked == null) change { it.copy(audiences = null) } else readAudiences(asked) }
+        }
+        scope.launch { readBack.reading.collect { now -> change { it.copy(reading = now) } } }
+    }
+
+    private data class Asked(
+        val category: String,
+        val free: Boolean,
+    )
+
+    /** Only something offered that can be carried away has the choice. */
+    private fun ListingComposeUiState.askedOf(): Asked? {
+        val category = form.category?.takeIf { asksItem } ?: return null
+        return Asked(form.submittedCategory(category), form.isFree)
+    }
+
+    private suspend fun readAudiences(asked: Asked) {
+        when (val answer = items.audiences(asked.category, asked.free)) {
+            is NetworkResult.Success -> change { it.copy(audiences = answer.data) }
+            // Chosen already it stays, and its review says what is wrong.
+            is NetworkResult.Failure -> Unit
+        }
+    }
+
+    /** They came back from verifying their home or setting up payouts. */
+    fun lookAgain() {
+        val asked = state.value.askedOf() ?: return
+        if (state.value.privately.audiences != null) scope.launch { readAudiences(asked) }
+    }
+
+    private fun change(edit: (ListingPrivate) -> ListingPrivate) = state.update { it.copy(privately = edit(it.privately)) }
+
+    fun choose(isPrivate: Boolean) {
+        saved[CHOSEN] = isPrivate
+        change { it.copy(chosen = isPrivate) }
+        follow()
+    }
+
+    fun setLeast(typed: String) {
+        saved[LEAST] = typed
+        change { it.copy(least = typed) }
+        follow()
+    }
+
+    fun setAccess(kind: String) {
+        saved[ACCESS] = kind
+        change { it.copy(access = kind) }
+        follow()
+    }
+
+    fun setRunner(allowed: Boolean) {
+        saved[RUNNER] = allowed
+        change { it.copy(runner = allowed) }
+        follow()
+    }
+
+    fun readAgain() = readBack.again()
+
+    /** The review is drawn: its photos are added, and the form is read once they are. */
+    fun review() {
+        if (adding?.isActive == true) return
+        adding =
+            scope.launch {
+                val photos = state.value.form.photos.take(MOST_PHOTOS)
+                change { it.copy(adding = photos.any { photo -> photo.id !in added }, unadded = 0) }
+                photos.filter { it.id !in added }.forEach { photo ->
+                    val bytes = photo.localImageData ?: return@forEach
+                    val sent = files.uploadFile("photo-${added.size + 1}.jpg", "image/jpeg", bytes, DispatchRepository.PHOTO_FILE_TYPE)
+                    (sent as? NetworkResult.Success)?.let { added[photo.id] = it.data.file.id }
+                }
+                change { it.copy(adding = false, unadded = photos.count { photo -> photo.id !in added }) }
+                follow()
+            }
+    }
+
+    /** The form as it stands is read, also while they type: the sums under an amount are the server's. */
+    fun follow() {
+        begun = null
+        val now = state.value
+        readBack.follow(if (now.privately.chosen) RawJson(formOf(now)) else null)
+    }
+
+    private fun formOf(now: ListingComposeUiState): String {
+        val form = now.form
+        val category = form.category?.let(form::submittedCategory) ?: "other"
+        val windows = form.item.pickupTimes.takeIf { form.item.pickup }.orEmpty()
+        return JSONObject()
+            .put("title", form.title.trim())
+            .put("description", form.bodyText.trim())
+            .put("category", category)
+            .put("condition", form.condition?.key ?: JSONObject.NULL)
+            .put("free", form.isFree)
+            .put("price_cents", dollarsToCents(form.priceAmount).takeUnless { form.isFree } ?: JSONObject.NULL)
+            .put("min_net_cents", dollarsToCents(now.privately.least)?.takeIf { it > 0 && !form.isFree } ?: JSONObject.NULL)
+            .put("photo_file_ids", JSONArray(form.photos.take(MOST_PHOTOS).mapNotNull { added[it.id] }))
+            .put("item", form.item.factsBody(now.factList)?.let { JSONObject(it.json) } ?: JSONObject.NULL)
+            .put(
+                "pickup_windows",
+                JSONArray(windows.map { JSONObject().put("days", JSONArray(it.days)).put("from", it.from).put("to", it.to) }),
+            ).put("allow_runner", now.privately.runner)
+            .put("access_kind", now.privately.access)
+            .toString()
+    }
+
+    /** "Put it up privately": up only once the server said so. Answers with its id, or with why not. */
+    suspend fun putUp(): Result {
+        val shown = state.value.privately.takeIf { it.isReady }?.reading?.read
+        val steps = begun ?: shown?.steps ?: return Result.Refused(DealWords.NOT_CHECKED)
+        begun = steps
+        return when (val answer = items.putUp(steps)) {
+            is NetworkResult.Success -> {
+                begun = null
+                listOf(CHOSEN, LEAST, ACCESS, RUNNER).forEach { saved.remove<Any>(it) }
+                Result.Up(answer.data)
+            }
+            // The same button goes on where it stopped.
+            is NetworkResult.Failure ->
+                Result.Refused(if (answer.error.isUnheard) "${DealWords.UNHEARD} The same button finishes it." else answer.error.message)
+        }
+    }
+
+    sealed interface Result {
+        class Up(val id: String) : Result
+
+        class Refused(val words: String) : Result
+    }
+
+    private companion object {
+        const val MOST_PHOTOS = 6
+        const val CHOSEN = "listingCompose.private"
+        const val LEAST = "listingCompose.privateLeast"
+        const val ACCESS = "listingCompose.privateAccess"
+        const val RUNNER = "listingCompose.privateRunner"
+    }
+}

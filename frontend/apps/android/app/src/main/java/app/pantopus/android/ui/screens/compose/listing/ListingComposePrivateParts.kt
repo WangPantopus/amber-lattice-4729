@@ -1,0 +1,261 @@
+@file:Suppress("PackageNaming", "MatchingDeclarationName")
+
+package app.pantopus.android.ui.screens.compose.listing
+
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import app.pantopus.android.data.api.models.deals.AudienceDto
+import app.pantopus.android.data.api.models.deals.DealProblemDto
+import app.pantopus.android.data.api.models.deals.PrivatePreviewDto
+import app.pantopus.android.ui.components.CareTextAction
+import app.pantopus.android.ui.screens.deals.AudienceLabel
+import app.pantopus.android.ui.screens.deals.ChoiceKind
+import app.pantopus.android.ui.screens.deals.ChoiceRow
+import app.pantopus.android.ui.screens.deals.DealAction
+import app.pantopus.android.ui.screens.deals.DealCard
+import app.pantopus.android.ui.screens.deals.DealChoice
+import app.pantopus.android.ui.screens.deals.DealGroup
+import app.pantopus.android.ui.screens.deals.DealHeading
+import app.pantopus.android.ui.screens.deals.DealLabel
+import app.pantopus.android.ui.screens.deals.DealNote
+import app.pantopus.android.ui.screens.deals.DealProblem
+import app.pantopus.android.ui.screens.deals.DealRows
+import app.pantopus.android.ui.screens.deals.DealRowsCard
+import app.pantopus.android.ui.screens.deals.DealSaid
+import app.pantopus.android.ui.screens.deals.DealTone
+import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.DollarsRow
+import app.pantopus.android.ui.screens.deals.SumLine
+import app.pantopus.android.ui.screens.deals.ThingPhoto
+import app.pantopus.android.ui.screens.deals.items.PickupFields
+import app.pantopus.android.ui.screens.deals.items.TickRow
+
+/** What can help somebody to a private match: a verified home, a way to be paid. */
+class PrivateHelp(
+    val onVerifyHome: () -> Unit = {},
+    val onPayouts: () -> Unit = {},
+)
+
+private const val HOME = "home"
+private const val PAYOUTS = "payouts"
+private const val CATEGORY = "category"
+
+/** Under the price (38): one choice of two, the public one first and chosen. It opens in place. */
+@Composable
+internal fun WhoCanSeeIt(
+    state: ListingComposeUiState,
+    vm: ListingComposeWizardViewModel,
+    help: PrivateHelp,
+) {
+    val privately = state.privately
+    val audiences = privately.audiences
+    if (audiences == null) {
+        if (privately.chosen) GoneMeanwhile(vm)
+        return
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.private.lookAgain() }
+    DealGroup(Modifier.testTag("listing.audience")) {
+        DealLabel(audiences.title.ifBlank { "Who can see it" })
+        audiences.audiences.forEach { one ->
+            val isPrivate = one == audiences.private
+            DealChoice(
+                one.label,
+                one.line,
+                chosen = privately.chosen == isPrivate,
+                onChoose = { vm.private.choose(isPrivate) },
+                modifier = Modifier.testTag("listing.audience.${one.value}"),
+                enabled = one.offered || privately.chosen == isPrivate,
+                radio = true,
+            )
+            if (!one.offered && !privately.chosen) NotOffered(one, help)
+        }
+        Blocked(state, vm, help)
+        audiences.note?.let { DealNote(it, Modifier.testTag("listing.audience.note")) }
+    }
+    if (privately.chosen && privately.blocked == null) PrivateTerms(state, vm)
+}
+
+/** Chosen, and private matches were switched off meanwhile: only a tap makes it a public listing. */
+@Composable
+private fun GoneMeanwhile(vm: ListingComposeWizardViewModel) =
+    DealGroup(Modifier.testTag("listing.audience")) {
+        DealLabel("Who can see it")
+        DealCard(
+            "Private matches aren’t available right now.",
+            "Nothing was posted, and it isn’t public. Your photos and answers stay here.",
+            Modifier.testTag("listing.audience.blocked"),
+            tone = DealTone.Warn,
+            live = true,
+        )
+        CareTextAction("Review as a public listing", { vm.privately.choose(false) }, Modifier.testTag("listing.audience.public"))
+    }
+
+/** Gray, with the server's reason; a way only where something can be done. */
+@Composable
+private fun NotOffered(
+    one: AudienceDto,
+    help: PrivateHelp,
+) {
+    one.why?.let { DealNote(it, Modifier.testTag("listing.audience.why")) }
+    when (one.needs) {
+        HOME -> CareTextAction("Verify your home", help.onVerifyHome)
+        PAYOUTS -> CareTextAction("Set up payouts", help.onPayouts)
+    }
+}
+
+/** It was chosen and can't be had any more: it stays chosen, nothing goes up, and only a tap makes it a public listing. */
+@Composable
+private fun Blocked(
+    state: ListingComposeUiState,
+    vm: ListingComposeWizardViewModel,
+    help: PrivateHelp,
+) {
+    val blocked = state.privately.blocked ?: return
+    DealCard(blocked.title, blocked.line, Modifier.testTag("listing.audience.blocked"), tone = DealTone.Warn, live = true)
+    blocked.note?.let { DealNote(it) }
+    blocked.buttons.forEach { button ->
+        CareTextAction(
+            button.label,
+            {
+                when (button.kind) {
+                    HOME -> help.onVerifyHome()
+                    PAYOUTS -> help.onPayouts()
+                    CATEGORY -> vm.toStep(ListingComposeStep.TitleCategory)
+                    else -> vm.private.choose(false)
+                }
+            },
+            Modifier.testTag("listing.audience.${button.kind}"),
+        )
+    }
+}
+
+/** What a private match needs beside its price: the least, when it can be collected, and how they get it. Nobody brings one. */
+@Composable
+private fun PrivateTerms(
+    state: ListingComposeUiState,
+    vm: ListingComposeWizardViewModel,
+) {
+    val privately = state.privately
+    val read = privately.reading.read
+    if (!state.form.isFree) {
+        DealGroup(Modifier.testTag("listing.private.least")) {
+            DealRowsCard(
+                rows =
+                    listOf {
+                        DollarsRow(
+                            "Minimum after fees",
+                            privately.least,
+                            read?.problems?.firstOrNull { it.field == "min_net_cents" }?.line,
+                            "listing.private.leastAmount",
+                            vm.private::setLeast,
+                        )
+                        read?.sums?.get("least")?.line?.let { SumLine(it, privately.reading.settled) }
+                    },
+            )
+            val asked = state.form.priceAmount.ifBlank { null }?.let { " under $$it" }.orEmpty()
+            DealNote("Offers that leave you less are turned away. Left empty, that’s every offer$asked. ${DealWords.ONLY_YOU}.")
+        }
+    }
+    PickupFields(state.form.item, vm::setItem)
+    DealRowsCard(
+        rows =
+            listOf {
+                ChoiceRow("How they get it", ACCESS, privately.access, "listing.private.access", vm.private::setAccess)
+            },
+    )
+    DealNote("A private match is collected. Delivery and loading aren’t part of it.")
+}
+
+private val ACCESS = listOf(ListingPrivate.PORCH to "Left on the porch", ListingPrivate.PERSON to "I’ll be home")
+
+/** The review of a private match (39), in place of the listing's own: every row is the server's reading of the form. */
+@Composable
+internal fun PrivateReview(
+    state: ListingComposeUiState,
+    vm: ListingComposeWizardViewModel,
+) {
+    val privately = state.privately
+    val read = privately.reading.read
+    DealGroup(Modifier.testTag("listing.private.review")) {
+        state.form.photos.firstOrNull()?.localImageData?.let {
+            ThingPhoto(it, Modifier.fillMaxWidth().height(PHOTO.dp).clip(RoundedCornerShape(14.dp)))
+        }
+        DealHeading(state.form.title.trim())
+        AudienceLabel("Private match")
+    }
+    when {
+        privately.adding -> DealNote("Adding your photos…", Modifier.testTag("listing.private.adding"))
+        privately.unadded > 0 ->
+            DealSaid(
+                if (privately.unadded == 1) {
+                    "One photo couldn’t be added."
+                } else {
+                    "${DealWords.numberFirst(
+                        privately.unadded,
+                    )} photos couldn’t be added."
+                },
+                Modifier.testTag("listing.private.unadded"),
+                DealAction(DealWords.TRY_AGAIN, vm.private::review, tag = "listing.private.addAgain"),
+            )
+        privately.reading.failed != null ->
+            DealSaid(
+                privately.reading.failed,
+                Modifier.testTag("listing.private.unread"),
+                DealAction(DealWords.TRY_AGAIN, vm.private::readAgain, tag = "listing.private.readAgain"),
+            )
+        read == null -> DealNote("One moment…")
+    }
+    if (read != null) PrivateReading(read, state, vm)
+}
+
+private const val PHOTO = 150
+
+@Composable
+private fun PrivateReading(
+    read: PrivatePreviewDto,
+    state: ListingComposeUiState,
+    vm: ListingComposeWizardViewModel,
+) {
+    DealRows(read.rows, Modifier.testTag("listing.private.rows"))
+    if (read.facts.isNotEmpty()) {
+        DealGroup {
+            DealLabel("What you confirmed")
+            read.facts.forEach { TickRow(it.text) }
+        }
+    }
+    DealChoice(
+        "Someone nearby may collect it for the buyer",
+        read.runnerNote ?: "As a favor, without pay, when the buyer asks for it.",
+        chosen = state.privately.runner,
+        onChoose = { vm.private.setRunner(!state.privately.runner) },
+        modifier = Modifier.testTag("listing.private.runner"),
+        kind = ChoiceKind.Toggle,
+    )
+    read.othersSee?.let { DealCard("What others see", it, Modifier.testTag("listing.private.othersSee")) }
+    // A problem is said in the server's words, and leads to its field.
+    read.problems.filter { state.privately.unadded == 0 && !state.privately.adding }.forEach { problem -> PrivateProblem(problem, vm) }
+}
+
+@Composable
+private fun PrivateProblem(
+    problem: DealProblemDto,
+    vm: ListingComposeWizardViewModel,
+) {
+    DealProblem(problem.line, Modifier.testTag("listing.private.problem"))
+    val step =
+        when (problem.field) {
+            "title", CATEGORY -> ListingComposeStep.TitleCategory
+            "description", "condition", "item" -> ListingComposeStep.ConditionDescription
+            "photo_file_ids" -> ListingComposeStep.Photos
+            else -> ListingComposeStep.Price
+        }
+    CareTextAction("Change it", { vm.toStep(step) })
+}
