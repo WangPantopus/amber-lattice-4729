@@ -2,9 +2,9 @@
 //  FindWorkView.swift
 //  Pantopus
 //
-//  "Find work for me" (`docs/product/deal-agent/design-revision-2.html`, 09A): per-job preferences, once. Finding jobs
-//  sends nothing: the helper opens one and decides. On a big screen "Which jobs fit?" and the travel numbers stand side by
-//  side.
+//  "Find work with Pantopus" (`docs/product/deal-agent/17-review-screens.html`, 77A): the goal in one line, one of the levels, a few
+//  rules, the rest behind one closed row, and the whole permission before the button. On a big screen what the helper sets and what
+//  Pantopus may do stand side by side.
 //
 
 import SwiftUI
@@ -47,9 +47,9 @@ struct FindWorkView: View {
     var body: some View {
         VStack(spacing: Spacing.s0) {
             if isSheet {
-                DealSheetBar(title: "Change search", isBusy: model.isSaving) { onBack() }
+                DealSheetBar(title: model.isChange ? "Change search" : "Find work with Pantopus", isBusy: model.isSaving) { onBack() }
             } else {
-                DealTopBar(title: "Find work for me", onBack: onBack)
+                DealTopBar(title: "Find work with Pantopus", onBack: onBack)
             }
             ScrollView {
                 Group {
@@ -67,8 +67,6 @@ struct FindWorkView: View {
             .scrollDismissesKeyboard(.interactively)
             .bringsRefusalIntoSight(model.refusal)
             .bringsProblemIntoSight(model.stoppedAt)
-            // What it may do is read before it is allowed: then the buttons stand under it.
-            if model.stage == .ready, model.level != .negotiate { buttons }
         }
         .background(Theme.Color.appBg)
         .wideColumnsScreen()
@@ -88,7 +86,7 @@ struct FindWorkView: View {
     private var form: some View {
         WideColumns {
             jobs.placeColumn(.leading, order: 0)
-            travel.placeColumn(.trailing, order: 1)
+            permission.placeColumn(.trailing, order: 1)
         }
     }
 
@@ -97,28 +95,26 @@ struct FindWorkView: View {
             if let changed = model.changedElsewhere {
                 DealCard(title: changed, tone: .warning, identifier: "findWork.changed").id(DealProblemPlace.changedElsewhere)
             }
+            DealGoal(
+                title: model.goalTitle,
+                line: model.isGoalOpen ? nil : model.goalLine,
+                problem: model.isGoalOpen ? nil : model.problems["radius_miles"] ?? model.problems["until"],
+                isOpen: model.isGoalOpen,
+                identifier: "findWork.goal",
+                onToggle: {
+                    Keyboard.close()
+                    withAnimation(.easeInOut(duration: 0.2)) { model.isGoalOpen.toggle() }
+                },
+                content: { goal }
+            )
             if model.levels.count > 1 {
-                DealHeading(text: "What can I do for you?")
                 DealLevels(choices: model.levels, chosen: model.level, identifier: "findWork") { level in
                     Keyboard.close()
                     withAnimation(.easeInOut(duration: 0.2)) { model.level = level }
                 }
             }
-            DealHeading(text: "Which jobs fit?")
+            DealOverline(text: "Your rules")
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-                categories.id("findWork.at.categories")
-                PlaceRowDivider()
-                radius.id("findWork.at.radius_miles")
-                PlaceRowDivider()
-                DealRow(
-                    label: "Available",
-                    value: model.windowsText,
-                    problem: model.problems["windows"] ?? model.problems["until"],
-                    opens: true,
-                    identifier: "findWork.available"
-                ) { editTimes() }
-                    .id(model.problems["windows"] == nil ? "findWork.at.until" : "findWork.at.windows")
-                PlaceRowDivider()
                 DealAmountRow(
                     label: "Minimum net rate",
                     placeholder: "None",
@@ -128,13 +124,46 @@ struct FindWorkView: View {
                     identifier: "findWork.rate"
                 )
                 .id("findWork.at.min_net_cents_per_hour")
+                if model.level == .negotiate {
+                    PlaceRowDivider()
+                    FindWorkFirstOffer(model: model)
+                    if !model.coversOptions.isEmpty {
+                        PlaceRowDivider()
+                        FindWorkCovers(model: model, onToggle: toggle)
+                    }
+                }
             }
+            DealAdjust(
+                line: model.permission?.adjustLine,
+                isFresh: model.isReadBack,
+                isOpen: $model.isAdjusting,
+                identifier: "findWork"
+            ) { preferences }
         }
         .padding(.bottom, Spacing.s3)
     }
 
-    private var travel: some View {
+    /// The kinds of work, how far and when.
+    private var goal: some View {
+        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+            categories.id("findWork.at.categories")
+            PlaceRowDivider()
+            radius.id("findWork.at.radius_miles")
+            PlaceRowDivider()
+            DealRow(
+                label: "Available",
+                value: model.windowsText,
+                problem: model.problems["windows"] ?? model.problems["until"],
+                opens: true,
+                identifier: "findWork.available"
+            ) { editTimes() }
+                .id(model.problems["windows"] == nil ? "findWork.at.until" : "findWork.at.windows")
+        }
+    }
+
+    private var preferences: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
+            if model.level == .negotiate { FindWorkNegotiate(model: model, onToggle: toggle) }
             DealOverline(text: "Travel estimates")
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                 minutes("Round-trip time allowance", $model.terms.tripMinutes, row: .trip, identifier: "findWork.trip")
@@ -154,11 +183,15 @@ struct FindWorkView: View {
                 Keyboard.close()
                 model.usesEstimates.toggle()
             }
-            if model.level == .negotiate {
-                FindWorkNegotiate(model: model, onToggle: toggle)
-            } else {
-                DealNote(text: model.endsText).accessibilityIdentifier("findWork.ends")
-                DealNote(text: "Nobody sees this search, your minimum or your travel numbers.")
+        }
+    }
+
+    private var permission: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            if let words = model.permission {
+                DealAllows(words: words, isFresh: model.isReadBack, identifier: "findWork")
+            } else if model.refusal == nil {
+                DealSkeleton(rows: 3)
             }
             if let words = model.refusal {
                 DealCard(
@@ -169,13 +202,13 @@ struct FindWorkView: View {
                     action: model.existing.map { id in { onFound(id) } }
                 )
                 .id(RefusalInSight.place)
-                if model.level == .negotiate, model.permission == nil {
+                if !model.isReadBack, model.existing == nil {
                     DealQuietButton(act: DealAct(title: DealWords.tryAgain, identifier: "findWork.readAgain") {
                         Task { await model.readBack() }
                     })
                 }
             }
-            if model.level == .negotiate { buttons }
+            buttons
         }
     }
 
@@ -253,16 +286,17 @@ struct FindWorkView: View {
     private var buttons: some View {
         DealBottomBar(
             primary: DealAct(
-                title: "Find matching jobs",
-                isEnabled: NetworkMonitor.shared.isOnline && (model.level != .negotiate || model.isReadBack),
+                title: model.isChange ? "Use these instructions" : "Start looking",
+                isEnabled: NetworkMonitor.shared.isOnline && model.isReadBack,
                 isBusy: model.isSaving,
                 identifier: "findWork.find"
             ) {
                 Keyboard.close()
                 Task { if let id = await model.save() { onFound(id) } }
             },
-            quiet: DealAct(title: "Edit availability", identifier: "findWork.editAvailability") { editTimes() },
-            isInline: model.level == .negotiate
+            quiet: DealAct(title: model.isChange ? "Leave it as it is" : "Not now", identifier: "findWork.notNow") { onBack() },
+            why: NetworkMonitor.shared.isOnline ? nil : DealWords.offline,
+            isInline: true
         )
     }
 }

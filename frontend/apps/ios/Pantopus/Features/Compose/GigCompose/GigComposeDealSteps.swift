@@ -167,7 +167,7 @@ struct GigDealReviewStep: View {
         DealOverline(text: "Only you see this")
         DealCard(
             title: viewModel.letsNegotiate ? "Negotiate for me" : "Assist me",
-            line: viewModel.letsNegotiate ? "I make offers for discussion. You approve the hire."
+            line: viewModel.letsNegotiate ? "I ask and send proposals. You approve the hire."
                 : DealWords.assist(isOffers: viewModel.priceStyle == .setPrice),
             tone: .info,
             opens: true,
@@ -200,18 +200,21 @@ struct GigInstructionsNote: View {
                 identifier: "gigCompose.success.instructions"
             )
         case let .failed(why):
-            VStack(alignment: .leading, spacing: Spacing.s2) {
-                DealCard(
-                    title: "Your task is posted. I couldn\u{2019}t save your instructions.",
-                    line: why,
-                    tone: .warning,
-                    identifier: "gigCompose.success.instructions"
-                )
-                DecisionButton(act: Decision.Act(id: "tryAgain", title: DealWords.tryAgain, style: .outlined)) {
-                    Task { await viewModel.startInstructions() }
-                }
-                .accessibilityIdentifier("gigCompose.success.instructions.tryAgain")
+            notOn("I couldn\u{2019}t save your instructions.", why: why, act: DealWords.tryAgain, id: "tryAgain") {
+                Task { await viewModel.startInstructions() }
             }
+        case let .unread(why):
+            notOn("Your instructions aren\u{2019}t on yet.", why: why, act: "See the instructions", id: "read") {
+                viewModel.readInstructionsOnTask()
+            }
+        }
+    }
+
+    private func notOn(_ what: String, why: String?, act: String, id: String, run: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            DealCard(title: "Your task is posted. \(what)", line: why, tone: .warning, identifier: "gigCompose.success.instructions")
+            DecisionButton(act: Decision.Act(id: id, title: act, style: .outlined), action: run)
+                .accessibilityIdentifier("gigCompose.success.instructions.\(id)")
         }
     }
 }

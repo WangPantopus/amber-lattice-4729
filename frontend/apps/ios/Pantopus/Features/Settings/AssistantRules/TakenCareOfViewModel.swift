@@ -371,7 +371,8 @@ final class TakenCareOfViewModel {
         case .takeBackRefund: try await api.request(OrderHelpEndpoints.takeBack(orderId: id))
         case .open, .tellGroup, .tableWithdraw, .tableLetGo: break
         // A deal is paused, changed and stopped on its own page.
-        case .dealOpen, .dealEdit, .dealPause, .dealResume, .dealEnd, .dealTalk: break
+        case .dealOpen, .dealEdit, .dealPause, .dealResume, .dealEnd, .dealTalk, .homeOpen: break
+        case .homeLeave: try await api.request(DealEndpoints.leaveHomeSearch(id: id))
         }
     }
 
@@ -392,7 +393,7 @@ private extension AITakenCareRowDTO.Control.Kind {
     /// It takes the thing off the page.
     var takesOff: Bool {
         switch self {
-        case .deleteRule, .cancelCheckBack, .deleteAlert, .takeBackAsk, .takeBackRefund: true
+        case .deleteRule, .cancelCheckBack, .deleteAlert, .takeBackAsk, .takeBackRefund, .homeLeave: true
         default: false
         }
     }

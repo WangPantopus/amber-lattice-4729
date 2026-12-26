@@ -17,7 +17,7 @@ extension GigDetailViewModel {
             return
         }
         // Without an answer what was there stays.
-        guard let fresh = try? await api.request(GigTalkEndpoints.list(gigId: gigId), as: GigTalkList.self),
+        guard let fresh = try? await api.request(GigTalkEndpoints.list(on: .gig(gigId)), as: GigTalkList.self),
               whileCurrent() else { return }
         talkList = fresh
     }

@@ -20,14 +20,19 @@ public final class ListingDetailViewModel {
     public private(set) var isSaved = false
     private var isSaveInFlight = false
 
-    private let listingId: String
+    let listingId: String
     private let api: APIClient
     private let currentUserId: @MainActor () -> String?
     private let checkout: CheckoutCoordinator
-    private var acceptedOffer: ListingOfferDTO?
+    /// The viewer's own accepted offer: the item is held for them.
+    public private(set) var acceptedOffer: ListingOfferDTO?
+    /// The viewer's last offer once it is over, bought or not (`deal_items`).
+    public private(set) var endedOffer: ListingOfferDTO?
     /// The viewer's own open (pending or countered) offer; the dock then
     /// shows it in place of "Make offer".
     public private(set) var myOffer: ListingOfferDTO?
+    /// What the viewer discusses about this item, and whether that can begin (`deal_items`).
+    private(set) var talks: ItemTalkList?
     private var checkoutReadFailed = false
     @ObservationIgnored private var reads = 0
     private var isCheckingOut = false
@@ -81,13 +86,14 @@ public final class ListingDetailViewModel {
             guard read == reads else { return }
             rawListing = detail.listing
             isSaved = detail.listing.userHasSaved ?? false
-            acceptedOffer = nil
-            myOffer = nil
             checkoutReadFailed = false
-            if !isOwnedByMe, !isSold, let viewerId = currentUserId() {
+            // Once it is sold, what was bought here is still told where offers have their terms.
+            if !isOwnedByMe, !isSold || DealItemsFlags.shared.isOn, let viewerId = currentUserId() {
                 do {
                     let response: ListingOffersResponse = try await api.request(ListingOffersEndpoints.list(listingId: listingId))
                     guard read == reads else { return }
+                    // Their own offers stay until this answer is there: a sheet that is open over the page goes by them.
+                    forgetOffers()
                     acceptedOffer = response.offers.first {
                         $0.status == "accepted" && ($0.buyerId ?? $0.buyer?.id) == viewerId
                     }
@@ -95,19 +101,44 @@ public final class ListingDetailViewModel {
                     myOffer = response.offers.first {
                         ["pending", "countered"].contains($0.status ?? "") && ($0.buyerId ?? $0.buyer?.id) == viewerId
                     }
+                    if acceptedOffer == nil, myOffer == nil {
+                        endedOffer = response.offers
+                            .filter { ($0.buyerId ?? $0.buyer?.id) == viewerId }
+                            .max { ($0.createdAt ?? "") < ($1.createdAt ?? "") }
+                    }
                     if let acceptedOffer {
                         checkout.reconcileListingConfirmation(userId: viewerId, listingId: listingId, offer: acceptedOffer)
                     }
                 } catch {
-                    checkoutReadFailed = true
+                    if !silently { forgetOffers() }
+                    checkoutReadFailed = !isSold
                 }
+            } else {
+                forgetOffers()
             }
             rebuild()
+            await readTalks(read)
         } catch {
             guard !silently, read == reads else { return }
             let message = (error as? APIError)?.errorDescription ?? "Couldn't load listing."
             state = .error(message: message)
         }
+    }
+
+    private func forgetOffers() {
+        (acceptedOffer, myOffer, endedOffer) = (nil, nil, nil)
+    }
+
+    /// Without an answer the page is as it was: nothing can begin, and nothing says so.
+    private func readTalks(_ read: Int) async {
+        guard DealItemsFlags.shared.isOn, !isOwnedByMe, currentUserId() != nil, rawListing?.item != nil else {
+            talks = nil
+            return
+        }
+        let fresh: ItemTalkList? = try? await api.request(GigTalkEndpoints.list(on: .listing(listingId)))
+        guard read == reads else { return }
+        talks = fresh
+        rebuild()
     }
 
     /// The buyer's offer → `POST /api/listings/:id/offers`, the route whose offers the seller sees
@@ -186,6 +217,34 @@ extension ListingDetailViewModel {
         !isSold && !isOwnedByMe && (acceptedOffer != nil || checkoutReadFailed || isAwaitingConfirmation)
     }
 
+    /// The dock asks "Do you have it?".
+    var asksToConfirm: Bool {
+        hasCheckoutAction && !isCheckingOut && !isAwaitingConfirmation && !checkoutReadFailed && acceptedOffer?.checkout?.confirm != nil
+    }
+
+    /// The offer under their own page: open, or accepted. One without terms keeps today's sheet.
+    var ownOffer: ListingOfferDTO? {
+        guard DealItemsFlags.shared.isOn, let offer = acceptedOffer ?? myOffer, offer.view != nil else { return nil }
+        return offer
+    }
+
+    /// There is something to pay now, by card.
+    var canPay: Bool {
+        guard hasCheckoutAction, !isCheckingOut, !isAwaitingConfirmation, !checkoutReadFailed, let offer = acceptedOffer,
+              offer.view?.outdated == nil, let summary = offer.checkout else { return false }
+        return summary.canContinue && ["ready", "retry", "pending"].contains(summary.state)
+    }
+
+    /// While their yes is on its way, the dock says so and can't be tapped again.
+    func whileConfirming<Went>(_ step: () async -> Went) async -> Went {
+        isCheckingOut = true
+        rebuild()
+        let went = await step()
+        isCheckingOut = false
+        rebuild()
+        return went
+    }
+
     private var isAwaitingConfirmation: Bool {
         checkout.isListingConfirmationPending(userId: currentUserId(), listingId: listingId)
     }
@@ -196,6 +255,10 @@ extension ListingDetailViewModel {
         if checkoutReadFailed { return .init(label: "Check payment", icon: .clock) }
         guard let offer = acceptedOffer else { return nil }
         guard let summary = offer.checkout else { return .init(label: "Check payment", icon: .clock) }
+        // Their card is held, and only their own yes charges it.
+        if let confirm = summary.confirm { return .init(label: confirm.yes, icon: nil) }
+        // The seller corrected something: they look at it before they pay.
+        if offer.view?.outdated != nil { return .init(label: "Look at your offer", icon: nil) }
         if summary.canContinue, ["ready", "retry", "pending"].contains(summary.state) {
             return .init(label: summary.state == "retry" ? "Retry checkout" : "Continue checkout", icon: nil)
         }
@@ -216,7 +279,13 @@ extension ListingDetailViewModel {
 
     private func rebuild() {
         guard let listing = rawListing else { return }
-        state = .loaded(Self.project(listing, viewerUserId: currentUserId(), checkoutButton: checkoutButton, myOffer: myOffer))
+        state = .loaded(Self.project(
+            listing,
+            viewerUserId: currentUserId(),
+            checkoutButton: checkoutButton,
+            myOffer: myOffer,
+            talkStart: talks?.start
+        ))
     }
 
     public enum CheckoutFeedback {

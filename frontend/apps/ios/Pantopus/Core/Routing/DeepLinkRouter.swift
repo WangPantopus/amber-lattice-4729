@@ -273,8 +273,16 @@ final class DeepLinkRouter {
         case gigTalk(gigId: String, talkId: String)
         /// `/deals/:id` (`pantopus://deals/:id`): what Pantopus does for the person about one task or search.
         case deal(id: String)
+        /// A search of the home that this person joined.
+        case homeSearch(id: String)
+        /// What was completed with Pantopus in a week or a month (`pantopus://taken-care-of/recap`).
+        case dealRecap(DealRecapPeriod)
         /// `pantopus://deals/new?role=helper` (web `/app/deals/find-work`): "Find work for me".
         case findWork
+        /// `pantopus://deals/new?role=buyer` (web `/app/deals/find-item`): "Find it for me".
+        case findItem
+        /// `/listings/:id/offers`, `…/offers/:offer`, `…/ask`, `…/ask/:key`, `…/talks/:id`: a part of an item's page.
+        case listingPart(id: String, part: ListingPart)
         /// `/tables/:id` (`pantopus://tables/:id`): a table asked for at a café, for the person who asked.
         case table(id: String)
         /// `/business/:businessId/tables` and `…/tables/:id`: a café's table requests, for its team.
@@ -827,6 +835,9 @@ final class DeepLinkRouter {
             if let id = segments.dropFirst().first { return .gig(id: id) }
             return .unknown(url)
         case "listing", "listings":
+            if segments.count > 2, UUID(uuidString: segments[1]) != nil, let part = ListingPart(Array(segments.dropFirst(2))) {
+                return .listingPart(id: segments[1].lowercased(), part: part)
+            }
             if let id = segments.dropFirst().first { return .listing(id: id) }
             return .unknown(url)
         case "marketplace":
@@ -857,10 +868,18 @@ final class DeepLinkRouter {
             guard segments.count == 2 else { return .unknown(url) }
             if ["new", "find-work"].contains(segments[1]) {
                 // Other roles come later: a form for one of those isn't a search for work.
+                if queryValue("role", in: comps) == "buyer" { return .findItem }
                 return ["helper", nil].contains(queryValue("role", in: comps)) ? .findWork : .unknown(url)
             }
             guard UUID(uuidString: segments[1]) != nil else { return .unknown(url) }
             return .deal(id: segments[1].lowercased())
+        case "taken-care-of":
+            guard segments == ["taken-care-of", "recap"] else { return .unknown(url) }
+            let period = queryValue("period", in: comps) == "week" ? "week" : "month"
+            return .dealRecap(DealRecapPeriod(period: period, day: queryValue("of", in: comps)))
+        case "home-searches":
+            guard segments.count == 2, UUID(uuidString: segments[1]) != nil else { return .unknown(url) }
+            return .homeSearch(id: segments[1].lowercased())
         case "tables":
             guard segments.count == 2, UUID(uuidString: segments[1]) != nil else { return .unknown(url) }
             return .table(id: segments[1].lowercased())
@@ -1488,14 +1507,17 @@ extension DeepLinkRouter.Destination {
         case .viewAs:
             LaunchFeatures.personas
         // Launch cut #3 (Marketplace).
-        case .listing:
+        case .listing, .listingPart, .findItem, .homeSearch:
             LaunchFeatures.marketplace
         // Launch cut #4 (Open gigs): `/gigs/new` is the public composer. A
         // task's own detail stays (the lifecycle of a task you are part of).
         case let .gig(id):
             id != "new" || LaunchFeatures.openGigs
-        case .gigBids, .gigTalk, .deal, .findWork:
+        case .gigBids, .gigTalk, .findWork:
             LaunchFeatures.openGigs
+        // One about a task needs the first, one about an item the second.
+        case .deal:
+            LaunchFeatures.openGigs || LaunchFeatures.marketplace
         // Launch cut #5 (Public scheduling).
         case .bookingDetail, .myBookings, .bookPage, .bookService, .bookOnce, .manageBooking:
             LaunchFeatures.publicScheduling
