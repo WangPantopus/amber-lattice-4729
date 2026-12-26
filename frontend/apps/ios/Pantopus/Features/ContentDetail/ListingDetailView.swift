@@ -123,7 +123,6 @@ public struct ListingDetailView: View {
         .modifier(AnswersQuestions(
             model: waiting,
             listing: viewModel.rawListing,
-<<<<<<< HEAD
             isMine: viewModel.isOwnedByMe,
             opens: opensQuestion
         ) { Task { await viewModel.refresh() } })
@@ -131,10 +130,6 @@ public struct ListingDetailView: View {
             if let words { toast = ToastMessage(text: words, kind: .success) }
             Task { await waiting.read(viewModel.rawListing) }
         })
-=======
-            isMine: viewModel.isOwnedByMe
-        ) { Task { await viewModel.refresh() } })
->>>>>>> claude/deal-ios-7-questions
         .onChange(of: listedFacts) { old, new in
             if old != nil, new != nil { besideList?.itemChanged() }
         }
