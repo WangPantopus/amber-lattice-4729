@@ -45,6 +45,12 @@ struct GigViewerOfferPanel: View {
                     onAnswer(viewModel.viewerBid?.isSuggestedPrice == true ? .suggest : .yes)
                 }
             }
+            if byLine != nil, viewModel.canTakeBackOffer, !viewModel.viewerBidIsOutdated, !isReserved, let onAnswer {
+                // Changed by hand, it is theirs: Pantopus doesn't withdraw it any more.
+                GigNoteButton(title: "Change it", isQuiet: true, identifier: "gigDetail.yourOffer.change") {
+                    onAnswer(viewModel.viewerBid?.isSuggestedPrice == true ? .suggest : .yes)
+                }
+            }
             if viewModel.canTakePostedPrice, let price = viewModel.rawGig?.price {
                 GigNoteButton(
                     title: "Do it for \(GigOwnerBidsPanel.amountLabel(price)) instead",

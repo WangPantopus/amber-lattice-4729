@@ -44,6 +44,12 @@ struct GoodsItemSection: View {
         dispatch.goods
     }
 
+    /// Under what they ask, offers are turned away from an amount of their own.
+    private var hasMinimum: Bool {
+        guard let floor = goods?.floorCents, let ask = goods?.item?.terms?.askCents else { return false }
+        return floor < ask
+    }
+
     private var can: GoodsActionsDTO? {
         goods?.actions
     }
@@ -55,7 +61,9 @@ struct GoodsItemSection: View {
             }
             if goods?.item?.side != "want", goods?.item != nil, DealPrivateFlags.shared.isOn {
                 PrivateFacts(dispatchId: dispatch.id, isMine: dispatch.role == "requester", category: goods?.item?.itemSpecs?.category)
-                if dispatch.role == "requester", !DispatchStatusLook.isClosed(dispatch.status ?? "") { PrivateSell(id: dispatch.id) }
+                if dispatch.role == "requester", !DispatchStatusLook.isClosed(dispatch.status ?? "") {
+                    PrivateSell(id: dispatch.id, hasMinimum: hasMinimum)
+                }
             }
             if goods?.item?.side == "want" { wantPanel }
             if dispatch.role == "requester", !(goods?.offers ?? []).isEmpty { offersPanel }

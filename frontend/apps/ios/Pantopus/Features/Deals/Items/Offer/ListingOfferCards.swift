@@ -140,3 +140,23 @@ struct SoldCard: View {
         }
     }
 }
+
+/// What a buyer discusses about this item, and that both like the same terms.
+struct ListingTalkCard: View {
+    let talk: ItemTalkItem
+    let onOpen: () -> Void
+
+    var body: some View {
+        GigTalkCard(
+            isLive: talk.isLive,
+            isSettled: talk.state == "agreed",
+            lead: talk.line,
+            line: talk.statusLine,
+            badge: talk.badge,
+            identifier: "listing.talk",
+            action: onOpen
+        )
+        .padding(.horizontal, Spacing.s5)
+        .padding(.top, Spacing.s4)
+    }
+}

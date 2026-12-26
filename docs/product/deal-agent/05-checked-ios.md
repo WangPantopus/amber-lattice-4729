@@ -334,8 +334,8 @@ and at the largest text. Two readers who had built none of it held them against 
 | 80B, Compare bids | The picked bid stands first, "Also fits" or "Others" under it; the others are rows; "Everything you asked for" in place of the whole list; on a big screen the picked one is marked and its reason stands under it |
 | 1.4, badges | A bid's own page has its badge. On a listing "Pickup pending" is gone where the server's word stands, and its seller has a card with it after a yes |
 | 64, the iPad and the Duo | A reservation is two lines in the list and stands whole beside it |
-| 81B, 53B, a helper's task | "Pantopus reserved you for Maya until ..." is the first thing on the page; the hour that was promised; "Withdraw offer", red |
-| 83A, 58B, reserved and not paid | Photo, price, day, the one button, then quiet rows: a message, other ways to pay, the release |
+| 81B, 53B, a helper's task | "Pantopus reserved you for Maya until ..." is the first card on the page, right under who posted it; the hour that was promised; "Change it", and "Withdraw offer" in red |
+| 83A, 58B, reserved and not paid | Photo, price, day, the one button, then quiet rows: a message, other ways to pay, the release. A seller reads what they receive, and the way to "Mark it done" and "Withdraw acceptance" |
 | 84B, 37C, 48A, 53A, a goal's page | What happened before the rules; "You agreed on one, so I'm not looking for others."; whose search it is before what is looked for; a helper reads what is promised |
 | 80A, 1.5, sums and lines | When in bold, then what is confirmed; a seller reads what they receive under every price in the lists |
 | 77, 78, the sheets | "What I do and bring" written out; "Typical here" once; "New discussions a day"; each level with its line; the thing's photo in the seller's sheet |
@@ -358,6 +358,14 @@ and at the largest text. Two readers who had built none of it held them against 
 | 26, 51 | Two columns on the open Duo where 51 draws one | The big-screen rules of the app |
 | 38A | "Who can see it" stands before the price, and is a row of the review | The choice decides which price rows there are |
 | 30A | "As long as it can be" in place of an hour | It says what the server does when nothing is chosen |
+
+## A second look
+
+One more fresh reader looked at the 86 changed pages: nineteen points. Repaired: the sum under the price on one offer's own page and on a seller's
+reserved page; why another bid can't be booked, in the list on a big screen; "Settled terms" on the card; what a private match is, once, and its name
+twice instead of three times; "To go on, choose where the job is."; the day in bold; "Change it" on a yes. Left: pictures in the look back (the server
+sends none); "You receive" under the price of one's own listing (29B doesn't draw it; the form and the comparison say it); the heading "Offers I've
+accepted for you" over a yes that waits (the review has the poster's part under it, and so does the page).
 
 ## Not seen
 

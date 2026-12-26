@@ -183,9 +183,10 @@ struct HandoverHold: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
+            // What a cancellation would take is read before the hold.
             if let beforeHold { DealNote(text: beforeHold) }
-            DealNote(text: pay.note)
             HandoverButton(model: model, title: pay.button, step: .hold) { Task { await model.run(.hold) } }
+            DealNote(text: pay.note)
         }
     }
 }

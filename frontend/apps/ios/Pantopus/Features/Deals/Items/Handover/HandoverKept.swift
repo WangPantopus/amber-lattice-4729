@@ -26,8 +26,10 @@ struct HandoverKept: View {
     private var price: String {
         guard let title = offer.view?.title else { return model.price }
         // "$230 delivered Saturday" for a buyer, "$230 · Collected Saturday" for a seller.
-        let rest = title.hasPrefix(model.price)
+        var rest = title.hasPrefix(model.price)
             ? title.dropFirst(model.price.count).trimmingCharacters(in: CharacterSet(charactersIn: " \u{00B7}")) : ""
+        // "$110 with pickup Monday" goes on as "Pickup Monday" on a line of its own.
+        if rest.hasPrefix("with ") { rest.removeFirst(5) }
         return rest.isEmpty ? title : "\(model.price) · \(DealWords.capital(rest))"
     }
 
@@ -41,6 +43,10 @@ struct HandoverKept: View {
             if let said = model.said { HandoverSaid(words: said.words) }
             thing
             DealRowGroup(rows: offer.view?.rows ?? [], identifier: "handover.rows")
+            if let money = offer.view?.money {
+                DealOverline(text: "Only you see this")
+                DealRowGroup(rows: money.rows, identifier: "handover.money")
+            }
             if let words = DealTimes.note(zone: offer.view?.terms?.window?.zone, place: "the item") { DealNote(text: words) }
             quiet
             if let words = kept.whatHappens {
@@ -60,6 +66,7 @@ struct HandoverKept: View {
             ItemPicture(card: nil, url: model.listing?.mediaUrls?.first, isWide: true)
             DealBadgeLabel(badge: offer.badge)
             DealPrice(text: price)
+            if let line = offer.view?.receives { DealNote(text: line).accessibilityIdentifier("handover.receives") }
             if let title = words.title {
                 Text(title)
                     .scaledFont(16, weight: .semibold)
@@ -93,6 +100,13 @@ struct HandoverKept: View {
                     withAnimation(.easeInOut(duration: 0.2)) { showsOther.toggle() }
                 }
                 if showsOther { DealNote(text: other.line).padding(.bottom, Spacing.s2) }
+                PlaceRowDivider()
+            }
+            if model.isSeller, let onSeeOffer = places.onSeeOffer {
+                // "Mark it done" and "Withdraw acceptance" stand there.
+                HandoverRow(
+                    title: "See the offer", why: "Mark it done, or withdraw your yes.", rests: false, identifier: "handover.offer"
+                ) { onSeeOffer() }
                 PlaceRowDivider()
             }
             HandoverRow(title: "See the listing", rests: false, identifier: "handover.listing") { places.onLookAgain() }

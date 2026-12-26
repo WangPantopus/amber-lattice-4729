@@ -19,7 +19,7 @@ struct DealPageHead: View {
 
     /// About a thing the server's own line says how it stands, "You bought one" as well; what it was asked to do would be wrong by then.
     private var sentence: String? {
-        guard page.item != nil, let line = page.line else { return page.sentence }
+        guard let item = page.item, item.best == nil, let line = page.line else { return page.sentence }
         return isDoing || page.state != "on" ? nil : line
     }
 

@@ -397,7 +397,8 @@ private extension CompareBidsView {
                     isOpen: isBeside && isOpen(bid),
                     isPicked: isPicked,
                     isUnderBest: model.best != nil,
-                    tellsWhy: !bids.contains(where: \.isBeingPaid)
+                    tellsWhy: !bids.contains(where: \.isBeingPaid),
+                    isWaiting: page.reservation.map { $0.bidId != bid.id } ?? false
                 ) { open(.bid(bid.id)) }
             }
         }

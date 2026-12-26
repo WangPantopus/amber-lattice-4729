@@ -1386,8 +1386,8 @@ extension GigComposeViewModel {
     /// Why "Continue" rests, where nothing on the page says it: from the chat a task comes without its place.
     var gapWords: String? {
         guard usesScope, currentStep == .fillGaps else { return nil }
-        if form.locationMode == nil { return "Choose where the job is to go on." }
-        return hasValidSchedule ? nil : "Choose a time that is still ahead to go on."
+        if form.locationMode == nil { return "To go on, choose where the job is." }
+        return hasValidSchedule ? nil : "To go on, choose a time that is still ahead."
     }
 }
 

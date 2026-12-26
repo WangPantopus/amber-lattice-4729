@@ -16,6 +16,8 @@ struct HandoverPlaces {
     let onMessage: @MainActor (ListingOfferUserDTO) -> Void
     /// The buyer's own offer, to look at what the seller corrected.
     let onLookAgain: @MainActor () -> Void
+    /// The seller's own page of this offer, where the sale can be ended by hand.
+    var onSeeOffer: (@MainActor () -> Void)?
     /// It stands somewhere else now: a list beside this page says so too.
     var onChanged: @MainActor () -> Void = {}
 }

@@ -429,11 +429,7 @@ private extension ListingDetailView {
             )
             // Once an offer came of it, that offer says where it stands.
             if let talk = viewModel.talks?.talks.first, talk.isLive || viewModel.ownOffer == nil && viewModel.endedOffer == nil {
-                GigTalkCard(isLive: talk.isLive, lead: talk.line, line: talk.statusLine, badge: talk.badge, identifier: "listing.talk") {
-                    offering.talk = ItemOffering.OpenedTalk(id: talk.id)
-                }
-                .padding(.horizontal, Spacing.s5)
-                .padding(.top, Spacing.s4)
+                ListingTalkCard(talk: talk) { offering.talk = ItemOffering.OpenedTalk(id: talk.id) }
             }
         } else if DealItemsFlags.shared.isOn, let listing = viewModel.rawListing {
             if let handover = viewModel.handover, let now = handover.reservation?.now {

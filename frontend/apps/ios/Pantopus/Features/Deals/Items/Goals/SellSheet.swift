@@ -417,8 +417,15 @@ struct SellCard: View {
     let deal: ItemInbox.Instructions?
     /// Chosen before it was posted, and not on yet.
     var isKept = false
+    /// A private match has its minimum already.
+    var hasMinimum = false
     let onOpenDeal: (String) -> Void
     let onSell: () -> Void
+
+    private var line: String {
+        if isKept { return "Your listing is posted. Look at your instructions once more." }
+        return hasMinimum ? "Let me compare the offers. You accept." : "Set a private minimum and let me compare offers. You accept."
+    }
 
     var body: some View {
         if let deal, deal.state != "over" {
@@ -432,8 +439,7 @@ struct SellCard: View {
         } else {
             DealCard(
                 title: "Sell with Pantopus",
-                line: isKept ? "Your listing is posted. Look at your instructions once more."
-                    : "Set a private minimum and let me compare offers. You accept.",
+                line: line,
                 tone: .info,
                 opens: true,
                 identifier: "sell.card",

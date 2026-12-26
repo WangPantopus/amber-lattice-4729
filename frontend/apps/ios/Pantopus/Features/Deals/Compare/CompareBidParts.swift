@@ -132,7 +132,7 @@ struct CompareBidPicked: View {
             DealBadgeLabel(badge: bid.badge)
             ForEach(lines, id: \.self) { line in
                 Text(line.dotsStay)
-                    .scaledFont(16)
+                    .scaledFont(16, weight: line == bid.card?.when ? .semibold : .regular)
                     .foregroundStyle(Theme.Color.appText)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -177,6 +177,8 @@ struct CompareBidCard: View {
     let isUnderBest: Bool
     /// While one is being paid for, all the others wait for the same reason: only their own pages say it.
     let tellsWhy: Bool
+    /// Somebody else is reserved.
+    let isWaiting: Bool
     let onOpen: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -222,7 +224,7 @@ struct CompareBidCard: View {
             .multilineTextAlignment(.leading)
             DealCard(
                 title: bid.totalLine,
-                line: [bid.scopeLine, bid.counterLine, why].compactMap(\.self).joined(separator: "\n").dotsStay,
+                line: [bid.inShort, bid.counterLine, why].compactMap(\.self).joined(separator: "\n").dotsStay,
                 badge: bid.badge,
                 isChosen: isPicked,
                 isComplete: bid.isComplete,
@@ -297,8 +299,8 @@ struct CompareBidCard: View {
                     .scaledFont(14, weight: .semibold)
                     .foregroundStyle(Theme.Color.primaryInkStrong)
             }
-            // That the task changed is in the short line already.
-            if let why, bid.status != "pending" {
+            // That the task changed is in the short line already; that another one is reserved is nowhere else.
+            if let why, bid.status != "pending" || isWaiting {
                 Text(why).scaledFont(14).foregroundStyle(Theme.Color.warning)
             }
         }

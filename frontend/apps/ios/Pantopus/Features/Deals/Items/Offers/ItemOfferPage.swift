@@ -113,6 +113,7 @@ struct ItemOfferPage: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if isBeside { DealOverline(text: "Review buyer\u{2019}s offer", isHeader: false) }
             DealPrice(text: offer.view.title)
+            if let line = offer.view.receives { DealNote(text: line).accessibilityIdentifier("itemOffer.receives") }
             DealBadgeLabel(badge: offer.badge)
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s1))
