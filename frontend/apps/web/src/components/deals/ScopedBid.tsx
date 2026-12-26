@@ -371,7 +371,7 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
           {waiting.by_pantopus ? <p className="-mb-2 text-[14px] leading-5 text-app-text-secondary" data-testid="bid.byPantopus"><By automatic>Pantopus, for you</By></p> : null}
           <h3 className="text-[19px] font-bold leading-6 text-app-text">{waiting.by_pantopus ? (setPrice ? `I said yes to ${money(waiting.bid_amount)}.` : `I sent your ${money(waiting.bid_amount)} bid.`) : setPrice ? (waiting.is_suggested_price ? `You suggested ${money(waiting.bid_amount)}.` : `You said yes to ${money(waiting.bid_amount)}.`) : `You bid ${money(waiting.bid_amount)}.`}</h3>
           {reserved ? <InfoCard tone="warn" title={reserved.title} line={reserved.line} status testId="bid.reserved" /> : wasReserved && waiting.status === 'pending' ? <InfoCard tone="plain" title="You aren’t reserved any more" line="Your offer still stands." status testId="bid.wasReserved" /> : null}
-          <Badge badge={waiting.badge} />
+          <Badge badge={reserved?.badge ?? waiting.badge} />
           <Sent gig={gig} bid={waiting} />
           {waiting.by_pantopus && waiting.status !== 'pending_payment' && !outdated && !reserved ? <InfoCard title="Nothing is booked yet" line="The poster still picks and pays. You can withdraw it until then." testId="bid.byPantopusLine" /> : null}
           {reserved ? null : waiting.status === 'pending_payment' ? <Note>They’re booking you now.</Note> : waiting.expires_at && !outdated ? <Note>They have until {pickBy(waiting.expires_at)} to pick.</Note> : null}

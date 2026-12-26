@@ -21,7 +21,8 @@ import { Caption, InfoCard, Lines, Note, SheetButtons } from './parts';
 import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, isRefusal, reasonOf, statusOf } from './words';
 
 const STATES: Record<string, { title: string; tone: 'plain' | 'good' | 'info' }> = { reserved: { title: 'Reserved', tone: 'info' }, paying: { title: 'Being paid', tone: 'info' }, booked: { title: 'Booked', tone: 'good' }, ended: { title: 'It ended', tone: 'plain' } };
-export const nameOf = (title: string) => title.split(' · ')[0];
+/** "I reserved Alex until 2:30 PM", or "Alex · $85 reserved": whom it is about. */
+export const nameOf = (title: string) => title.match(/^I reserved (.+?) until /)?.[1] ?? title.split(' · ')[0];
 
 /** What was reserved, when, and what became of the money: the poster's alone, also once it is over. */
 export function useReceipt(gigId: string, bidId: string | null, enabled = true) {
@@ -56,6 +57,7 @@ export function ReservedCard({ gigId, reservation, bid, held, onChanged }: { /**
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const name = nameOf(reservation.title);
+  const price = (bid as deals.ComparedBid | null)?.card?.price ?? null;
   const paying = reservation.state === 'paying';
   const cancel = async () => {
     if (busy || held || !(await askFirst({ title: 'Release this reservation?', description: `${name} is free again, and nothing is charged. You can still book them.`, confirmLabel: reservation.cancel?.label ?? 'Release reservation', cancelLabel: 'Keep it' }))) return;
@@ -74,7 +76,8 @@ export function ReservedCard({ gigId, reservation, bid, held, onChanged }: { /**
     <section aria-labelledby="reserved" className="space-y-3 rounded-2xl border-2 border-primary-600 bg-app-surface p-4" data-testid="reserved" data-state={reservation.state}>
       <Badge badge={reservation.badge} />
       <h2 id="reserved" tabIndex={-1} className="break-words text-[21px] font-bold leading-7 text-app-text outline-none">{reservation.title}</h2>
-      <InfoCard tone={paying ? 'info' : 'good'} title={reservation.lead} line={reservation.line} testId="reserved.lead" />
+      {price ? <p className="text-[34px] font-bold leading-10 tracking-tight text-app-text">{price}<span className="text-[16px] font-semibold tracking-normal text-app-text-secondary"> total</span></p> : null}
+      <InfoCard tone={paying ? 'info' : 'plain'} title={reservation.lead} line={reservation.line} testId="reserved.lead" />
       <Lines rows={reservation.rows} testId="reserved.rows" />
       <div><h3 className="text-[15px] font-bold leading-6 text-app-text">{reservation.what_happens.title}</h3><p className="text-[15px] leading-6 text-app-text-secondary">{reservation.what_happens.line}</p></div>
       {problem ? <InfoCard tone="warn" title={problem} status testId="reserved.problem" /> : null}

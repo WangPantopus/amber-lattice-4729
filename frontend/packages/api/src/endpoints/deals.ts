@@ -106,7 +106,7 @@ export async function previewBid(gigId: string, terms: BidTerms, trip?: Trip | n
 
 /** The caller's own newest bid on a task. */
 /** For a helper who is reserved: until when, and that nothing is booked. `state`: "reserved" or "paying". */
-export interface ReservedForMe { state: string; until: string; title: string; line: string }
+export interface ReservedForMe { badge?: Badge | null; state: string; until: string; title: string; line: string }
 export async function getMyBid(gigId: string): Promise<{ bid: ScopedBid | null; price_suggested?: boolean; /** Absent with `deal_reserve` off. */ reservation?: ReservedForMe | null }> {
   return get(`/api/gigs/${encodeURIComponent(gigId)}/my-bid`, undefined, QUIET);
 }
@@ -175,7 +175,7 @@ export interface Compare {
   recommendation: { bid_id: string; title: string; line: string } | null;
   no_pick: string | null;
   /** The poster's own instruction for this task: "on", "paused" or "over". null: there is none. */
-  deal?: { id: string; state: string; revision: number; level?: Level } | null;
+  deal?: { id: string; state: string; revision: number; level?: Level; chosen_level?: Level } | null;
   /** People who suggested terms and have no bid yet. */
   talks?: TalkItem[];
   review_line: string | null;
