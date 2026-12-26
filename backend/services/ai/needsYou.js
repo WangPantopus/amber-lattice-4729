@@ -142,7 +142,10 @@ async function taskItems(ctx) {
     const due = Date.parse(task.due_at);
     const mineToDo = String(task.assigned_to || '') === String(ctx.userId);
     const can = task.capabilities || {};
-    const overdue = Number.isFinite(due) && due < now && (can.can_edit || can.can_complete);
+    // Given only a day, it is kept at 9:00 that morning and is due until the day is over (as needsYouToday).
+    const local = Number.isFinite(due) ? DateTime.fromMillis(due, { zone: zoneOr(ctx.timeZone) }) : null;
+    const until = local && local.hour === 9 && local.minute === 0 ? local.endOf('day').toMillis() : due;
+    const overdue = Number.isFinite(due) && until < now && (can.can_edit || can.can_complete);
     const assigned = !overdue && mineToDo && (!Number.isFinite(due) || due <= soon);
     if (!overdue && !assigned) continue;
     const who = task.assigned_to ? (mineToDo ? 'For you' : `For ${names.get(String(task.assigned_to)) || 'someone at home'}`) : null;
