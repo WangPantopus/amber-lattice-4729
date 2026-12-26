@@ -1,6 +1,6 @@
-# The short sheet, progress, one filled card and the recap: what the server gives
+# The short sheet, progress, one filled card, the recap and what a card shows first: what the server gives
 
-**For:** the web, iPhone (with iPad and the open Duo) and Android. **The rules:** [17-founder-review.md](./17-founder-review.md), 2.1 and 3.1 to 3.3; drawings 77, 78, 84 and 86. **Server code:** `backend/services/deals/sheet.js`, `progress.js` and `recap.js`, `backend/services/ai/dealTools.js`.
+**For:** the web, iPhone (with iPad and the open Duo) and Android. **The rules:** [17-founder-review.md](./17-founder-review.md), 2.1, 2.2 and 3.1 to 3.3; drawings 77, 78, 80, 84 and 86. **Server code:** `backend/services/deals/sheet.js`, `progress.js`, `recap.js` and `card.js`, `backend/services/ai/dealTools.js`.
 
 ## 1. What fills the short sheet
 
@@ -88,3 +88,19 @@ It is an action card (`card: "deal_start"`) like the others, with one field more
 - `line` may be `null`. "Asked … agreed on …" comes only where the other side's own offer for the same way of handing over is on record. Never work out a difference, and never write "saved".
 - Not there: buyers' questions that a confirmed fact answered by itself. Nothing writes those down today.
 
+## 5. What a card shows first
+
+`card` stands, the same everywhere, on `proposal`, `matches[]` and `ask[]` of a buyer's page, on `offers[]` of a listing's inbox (so also on `best` of a seller's page) and on `bids[]` of `GET /api/gigs/{id}/compare`:
+
+```json
+"card": { "price": "$230", "price_note": "delivered", "difference": "$45 below asking", "photo_url": "https://…", "thing": { "kind": "desk", "category": "furniture" },
+          "when": "Saturday, 10–11 AM", "complete_line": "Electric, confirmed by the seller", "why": "Electric, confirmed by the seller. Delivery Saturday from 10 to 11 AM. They ask $260 on the listing." }
+```
+
+- Every field is always there. **`null`: draw nothing in its place**, and make up nothing.
+- **`price`** is the largest thing on the card: what whoever pays gives in all. "Free" for a free thing. `price_note`: "delivered", "pickup", or "total" for a bid. For something that still has to be asked about, it can be the listing's own price without a note.
+- **`difference`** is there only below that listing's own asking price, both with the delivery or both without. On a proposal it is the `line` of `below_asking` ([07](./07-items-contract.md)): one or the other, not both. Never work one out, and never write "saved". A bid has none.
+- **`photo_url`**: the first picture, the small one where there is one. Without one draw the thing by `thing.kind`, else by `thing.category`, never an empty box. It is the first of `photos`. A private match has its picture here as well; its owner's own inbox has none. For a bid both are `null`: the portrait and the reviews are in `person`.
+- **`complete_line`**, one line. For a buyer: "Everything you asked for", the one thing they must have and who confirmed it, or for terms from a discussion the one thing that differs ("It’s over your total"). For a poster: "Everything you asked for", "Not everything you asked for" or "Not everything is confirmed yet". For a seller: "Everything you asked for", "Under your minimum", "Later than you want it gone", or who does the loading.
+- **`why`** is only on the one that is recommended: all of it, for "Why I chose this one ›", closed at first. `why_title`, `needs_title`, `needs_line` and `why` of the proposal stay for the screens that still draw them; a new card doesn't.
+- `proposal.badge` is there for each kind, "Ready for approval".
