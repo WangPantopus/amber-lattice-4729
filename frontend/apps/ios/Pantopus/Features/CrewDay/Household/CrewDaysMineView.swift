@@ -60,6 +60,7 @@ struct CrewDaysMineView: View {
         }
         .readsAgain(every: .seconds(60)) { await model.load() }
         .crewDayToast($model.toast)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.mine")
     }
 

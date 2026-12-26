@@ -71,6 +71,7 @@ struct CrewDaysTabView: View {
             CrewDayDeclineStreetSheet(street: street, model: model) { declining = nil }
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.crewList")
     }
 

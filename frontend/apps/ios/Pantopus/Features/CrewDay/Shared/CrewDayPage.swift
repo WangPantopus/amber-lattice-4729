@@ -23,10 +23,10 @@ enum CrewDayPhase<Value: Sendable & Equatable>: Equatable {
 }
 
 extension View {
-    /// A section of a page, with the page's gap over it.
+    /// A section of a page, with the page's gap under it, so whatever starts a column stands level with the other's.
     func crewDaySection(_ column: PlaceColumn, _ order: Int) -> some View {
-        padding(.top, Spacing.s4)
-            .placeColumn(column, order: order, trimsTop: Spacing.s4)
+        padding(.bottom, Spacing.s4)
+            .placeColumn(column, order: order)
     }
 }
 
@@ -39,7 +39,8 @@ struct CrewDayColumns<Content: View>: View {
         ScrollView {
             WideColumns(content: content)
                 .wideColumnsMargins()
-                .padding(.bottom, Spacing.s10)
+                .padding(.top, Spacing.s4)
+                .padding(.bottom, Spacing.s6)
         }
         .scrollDismissesKeyboard(.interactively)
         .modifier(PullsToRefresh(onRefresh: onRefresh))

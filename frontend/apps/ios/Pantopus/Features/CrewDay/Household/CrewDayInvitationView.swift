@@ -37,6 +37,7 @@ struct CrewDayInvitationView: View {
                 }
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.invitation")
     }
 
@@ -210,7 +211,6 @@ private struct CrewDayPriceSheet: View {
     let model: CrewDayInvitationModel
     let onDone: (CrewDayVisitDTO) -> Void
     @State private var details: CrewDayHomeDetailsModel
-    @State private var missing: String?
 
     init(day: CrewDayInvitationDTO, model: CrewDayInvitationModel, onDone: @escaping (CrewDayVisitDTO) -> Void) {
         self.day = day
@@ -239,10 +239,9 @@ private struct CrewDayPriceSheet: View {
             onClose: model.close
         ) {
             CrewDayHomeDetails(model: details)
-            CrewDayProblemNote(text: model.problem ?? missing)
+            CrewDayProblemNote(text: model.problem ?? details.asksFor)
             PrimaryButton(title: button, isLoading: model.isSending) {
-                missing = details.missing()
-                if missing == nil, let visit = await model.send(details.body) { onDone(visit) }
+                if details.press(), let visit = await model.send(details.body) { onDone(visit) }
             }
             .accessibilityIdentifier("crewDay.price.send")
             CrewDayWords(text: "This doesn't reserve a spot or use a card.", isQuiet: true)

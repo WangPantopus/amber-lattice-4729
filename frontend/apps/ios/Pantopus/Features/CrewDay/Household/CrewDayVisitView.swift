@@ -13,6 +13,7 @@ struct CrewDayVisitView: View {
     @State private var photos: CrewDayPhotoTray?
     private let onBack: @MainActor () -> Void
     private let open: CrewDayOpen
+    private static let top = "crewDay.top"
     private static let thread = "crewDay.thread"
 
     init(visitId: String, reviews: Bool, onBack: @escaping @MainActor () -> Void, open: @escaping CrewDayOpen) {
@@ -27,6 +28,7 @@ struct CrewDayVisitView: View {
             if let visit = model.visit {
                 ScrollViewReader { proxy in
                     CrewDayColumns(onRefresh: model.load) { sections(visit, proxy: proxy) }
+                        .onChange(of: model.stepped) { withAnimation { proxy.scrollTo(Self.top, anchor: .top) } }
                 }
             } else {
                 CrewDayPhaseNote(phase: model.phase, gone: "This visit isn't available") { await model.load() }
@@ -41,6 +43,7 @@ struct CrewDayVisitView: View {
             guard takes, photos == nil, let visit = model.visit else { return }
             photos = CrewDayPhotoTray(place: .price(visitId: visit.id), most: 3, kept: visit.request?.photos ?? [])
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.visit")
     }
 
@@ -53,7 +56,7 @@ struct CrewDayVisitView: View {
     @ViewBuilder
     private func sections(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
         let day = visit.day
-        header(visit).crewDaySection(.leading, 0)
+        header(visit).id(Self.top).crewDaySection(.leading, 0)
         CrewDayStateCard(tone: visit.state.tone, title: visit.state.title, words: visit.state.body, deadline: visit.state.deadlineLine) {
             if let progress = day.card?.progress { CrewDayProgress(committed: progress.committed, needed: progress.needed) }
         }

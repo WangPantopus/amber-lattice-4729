@@ -31,6 +31,7 @@ struct CrewDayHomeView: View {
         }
         .background(Theme.Color.appBg)
         .readsAgain { if model.step == nil { await model.load() } }
+        .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
         .crewDayToast($model.toast)
         .sheet(item: $model.step) { step in
             if let page = model.page { CrewDayHomeSheet(step: step, page: page, model: model) }
@@ -40,6 +41,7 @@ struct CrewDayHomeView: View {
             guard reported else { return }
             if let besideList { besideList.close() } else { onBack() }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.home")
     }
 
@@ -114,7 +116,9 @@ struct CrewDayHomeView: View {
     private func steps(_ home: CrewDayHomeDTO) -> some View {
         let actions = home.actions.filter { model.perform($0.key) != nil }
         let isVisit = actions.contains { ["on_the_way", "start", "done"].contains($0.key) }
-        let shown = isVisit && !showsMore ? actions.filter { $0.style == "primary" } : actions
+        let main = actions.filter { $0.style == "primary" }
+        // More opens under the large step, which stays where it is.
+        let shown = !isVisit ? actions : showsMore ? main + actions.filter { $0.style != "primary" } : main
         return VStack(spacing: Spacing.s3) {
             if model.step == nil { CrewDayProblemNote(text: model.problem) }
             ForEach(shown) { action in

@@ -68,6 +68,7 @@ struct CrewDayPageView: View {
                     .environment(\.mainButtonKind, .business)
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.day")
     }
 

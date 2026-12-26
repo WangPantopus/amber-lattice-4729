@@ -163,14 +163,13 @@ struct CrewDayVisitAnswer: Decodable {
 
 struct CrewDayApproveDTO: Decodable, Hashable {
     @Kept var clientSecret: String
-    @KeptPart var customerId: String?
-    @KeptPart var ephemeralKey: String?
+    /// The card the household saved, the one to approve.
+    @Kept var paymentMethodId: String
     @KeptPart var publishableKey: String?
 
     private enum CodingKeys: String, CodingKey {
         case clientSecret = "client_secret"
-        case customerId = "customer_id"
-        case ephemeralKey = "ephemeral_key"
+        case paymentMethodId = "payment_method_id"
         case publishableKey = "publishable_key"
     }
 }

@@ -125,6 +125,7 @@ struct CrewDayAskView: View {
             }
         }
         .task { await model.load() }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.askForDay")
     }
 
@@ -137,7 +138,7 @@ struct CrewDayAskView: View {
 
     @ViewBuilder
     private func form(_ homes: [CrewDayHomeDetailsModel.Home]) -> some View {
-        CrewDayField(label: "What kind of work?") {
+        CrewDayField(label: "What kind of work?", isGroup: true) {
             FittingColumns(minimum: 170, spacing: Spacing.s2) {
                 ForEach(CrewDayAskModel.services, id: \.key) { service in
                     CrewDayChoice(title: service.label, isOn: model.service == service.key) { model.service = service.key }
@@ -147,7 +148,7 @@ struct CrewDayAskView: View {
         .crewDaySection(.leading, 1)
         VStack(alignment: .leading, spacing: Spacing.s5) {
             if homes.count > 1 {
-                CrewDayField(label: "Which street?") {
+                CrewDayField(label: "Which street?", isGroup: true) {
                     VStack(spacing: Spacing.s2) {
                         ForEach(homes) { home in
                             CrewDayChoice(title: home.line, isOn: model.homeId == home.id) { model.homeId = home.id }
@@ -155,7 +156,7 @@ struct CrewDayAskView: View {
                     }
                 }
             }
-            CrewDayField(label: "When?", hint: "Leave empty for any time.") {
+            CrewDayField(label: "When?", hint: "Leave empty for any time.", isGroup: true) {
                 CrewDayPills(choices: model.choices.map { ($0.id, $0.label) }, isOn: { model.months.contains($0) }, pick: { month in
                     if model.months.contains(month) { model.months.remove(month) } else { model.months.insert(month) }
                 })

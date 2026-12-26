@@ -111,7 +111,6 @@ private struct CrewDayDetailsSheet: View {
     let visit: CrewDayVisitDTO
     let model: CrewDayVisitModel
     @State private var details: CrewDayHomeDetailsModel
-    @State private var missing: String?
 
     init(visit: CrewDayVisitDTO, model: CrewDayVisitModel) {
         self.visit = visit
@@ -128,10 +127,9 @@ private struct CrewDayDetailsSheet: View {
             onClose: model.close
         ) {
             CrewDayHomeDetails(model: details)
-            CrewDayProblemNote(text: model.problem ?? missing)
+            CrewDayProblemNote(text: model.problem ?? details.asksFor)
             PrimaryButton(title: "Continue", isLoading: model.busy == "details") {
-                missing = details.missing()
-                if missing == nil { await model.run("details", CrewDayEndpoints.details(visit: visit.id, details.body)) }
+                if details.press() { await model.run("details", CrewDayEndpoints.details(visit: visit.id, details.body)) }
             }
             .accessibilityIdentifier("crewDay.details.send")
         }

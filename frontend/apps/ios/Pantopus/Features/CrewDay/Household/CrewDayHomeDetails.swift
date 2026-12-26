@@ -116,14 +116,24 @@ final class CrewDayHomeDetailsModel {
         if addOnIds.contains(addOn.id) { addOnIds.removeAll { $0 == addOn.id } } else { addOnIds.append(addOn.id) }
     }
 
-    /// What is still missing before it can be sent; nil once nothing is. Marks the fields that ask for it.
-    func missing() -> String? {
+    /// The button was pressed: answers whether everything is there, and from now on says what isn't.
+    func press() -> Bool {
         pressed = true
+        return missing == nil
+    }
+
+    /// What is still missing before it can be sent; nil once nothing is.
+    private var missing: String? {
         if homeId == nil, address == nil { return typed.isEmpty ? "Enter your address, then pick it from the list." : Self.pick }
         if let answer, !answer.inArea { return answer.message ?? "This address is outside the route." }
         if optionId.isEmpty { return "Pick what fits your home." }
         if isAsking { return "One moment. We're checking your price." }
         return problem
+    }
+
+    /// `missing`, once the button was pressed; it goes as soon as it is put right.
+    var asksFor: String? {
+        pressed ? missing : nil
     }
 
     var body: CrewDayDetailsBody {
@@ -197,7 +207,8 @@ struct CrewDayHomeDetails: View {
             CrewDayProblemNote(text: model.problem)
             CrewDayField(
                 label: "What fits your home?",
-                problem: model.pressed && model.optionId.isEmpty ? "Pick what fits your home." : nil
+                problem: model.pressed && model.optionId.isEmpty ? "Pick what fits your home." : nil,
+                isGroup: true
             ) {
                 VStack(spacing: Spacing.s2) {
                     ForEach(model.options) { option in
@@ -225,7 +236,7 @@ struct CrewDayHomeDetails: View {
     }
 
     private var ownHomes: some View {
-        CrewDayField(label: "Which home?") {
+        CrewDayField(label: "Which home?", isGroup: true) {
             VStack(spacing: Spacing.s2) {
                 ForEach(model.homes) { home in
                     CrewDayChoice(title: home.line, isOn: model.homeId == home.id) { model.homeId = home.id }
@@ -256,7 +267,7 @@ struct CrewDayHomeDetails: View {
     }
 
     private var extras: some View {
-        CrewDayField(label: "Anything else?") {
+        CrewDayField(label: "Anything else?", isGroup: true) {
             VStack(spacing: Spacing.s2) {
                 ForEach(model.addOns) { extra in
                     CrewDayChoice(

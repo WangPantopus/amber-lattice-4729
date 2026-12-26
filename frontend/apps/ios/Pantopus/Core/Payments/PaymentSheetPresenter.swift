@@ -85,10 +85,10 @@ public final class StripePaymentSheetPresenter: PaymentSheetPresenting {
         return await present(sheet)
     }
 
-    /// Either sheet with its button in the asker's own words ("Save card"), where Stripe's "Pay" would say more than what
-    /// happens: a card kept for one visit, a hold the bank wants approved.
-    func presentSheet(
-        _ intent: Intent,
+    /// Saving a card with the sheet's button in the asker's own words, where Stripe's would say more than what happens:
+    /// a card kept for one visit.
+    func presentAddCard(
+        setupIntentClientSecret: String,
         customer: String,
         ephemeralKey: String,
         publishableKey: String?,
@@ -97,17 +97,31 @@ public final class StripePaymentSheetPresenter: PaymentSheetPresenting {
         StripeBootstrap.configure(publishableKey: publishableKey ?? "")
         var configuration = makeConfiguration(customer: customer, ephemeralKey: ephemeralKey)
         configuration.primaryButtonLabel = buttonLabel
-        let sheet = switch intent {
-        case let .setup(secret): PaymentSheet(setupIntentClientSecret: secret, configuration: configuration)
-        case let .payment(secret): PaymentSheet(paymentIntentClientSecret: secret, configuration: configuration)
-        }
-        return await present(sheet)
+        return await present(PaymentSheet(setupIntentClientSecret: setupIntentClientSecret, configuration: configuration))
     }
 
-    /// What a sheet is for: a card to keep, or a payment, each by its client secret.
-    enum Intent {
-        case setup(String)
-        case payment(String)
+    /// The bank's own approval of a payment on a card that is already saved: its page alone, with no card to pick again.
+    func approve(clientSecret: String, paymentMethodId: String, publishableKey: String?) async -> PaymentSheetOutcome {
+        StripeBootstrap.configure(publishableKey: publishableKey ?? "")
+        guard let presenter = AppWindow.topViewController else {
+            return .failed(message: "Couldn't open your bank's approval. Please try again.")
+        }
+        let params = STPPaymentIntentParams(clientSecret: clientSecret)
+        params.paymentMethodId = paymentMethodId
+        params.returnURL = "pantopus://stripe-redirect"
+        let context = BankApprovalContext(presenter: presenter)
+        return await withCheckedContinuation { continuation in
+            STPPaymentHandler.shared().confirmPayment(params, with: context) { [context] status, _, error in
+                _ = context
+                switch status {
+                case .succeeded: continuation.resume(returning: .completed)
+                case .canceled: continuation.resume(returning: .canceled)
+                default:
+                    let words = error?.localizedDescription ?? "Your bank didn't approve this. Try another card."
+                    continuation.resume(returning: .failed(message: words))
+                }
+            }
+        }
     }
 
     // MARK: - Configuration
@@ -153,5 +167,18 @@ public final class StripePaymentSheetPresenter: PaymentSheetPresenting {
                 }
             }
         }
+    }
+}
+
+/// Where the bank's page opens from.
+private final class BankApprovalContext: NSObject, STPAuthenticationContext {
+    private let presenter: UIViewController
+
+    init(presenter: UIViewController) {
+        self.presenter = presenter
+    }
+
+    func authenticationPresentingViewController() -> UIViewController {
+        presenter
     }
 }

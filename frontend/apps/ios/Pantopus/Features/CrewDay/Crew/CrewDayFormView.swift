@@ -56,6 +56,9 @@ struct CrewDayFormView: View {
             }
         }
         .task { await model.load() }
+        // What was missing is said again at the next press, not while it is being put right.
+        .onChange(of: model.draft) { model.problem = nil }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.form")
     }
 
@@ -78,6 +81,11 @@ struct CrewDayFormView: View {
                     isQuiet: true
                 )
                 .padding(.horizontal, Spacing.s4)
+                if model.editing == nil {
+                    CrewDayQuietButton(title: "Save as a draft", isBusy: model.busy == "draft") { Task { await send(opens: false) } }
+                        .disabled(model.busy != nil)
+                        .accessibilityIdentifier("crewDay.form.draft")
+                }
             },
             stickyBottom: { AnyView(buttons) }
         )
@@ -106,9 +114,6 @@ struct CrewDayFormView: View {
             } else {
                 PrimaryButton(title: "See what homes will see", isEnabled: model.busy == nil) { model.look() }
                     .accessibilityIdentifier("crewDay.form.look")
-                CrewDayQuietButton(title: "Save as a draft", isBusy: model.busy == "draft") { Task { await send(opens: false) } }
-                    .disabled(model.busy != nil)
-                    .accessibilityIdentifier("crewDay.form.draft")
             }
         }
         .padBottomActionWidth()

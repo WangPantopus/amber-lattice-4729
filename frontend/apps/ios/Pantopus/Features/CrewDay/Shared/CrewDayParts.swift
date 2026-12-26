@@ -358,13 +358,15 @@ private struct CrewDayRow: View {
                     .scaledFont(14, weight: row.isStrong ? .semibold : .regular)
                     .foregroundStyle(row.isStrong ? Theme.Color.appText : Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(minWidth: 96, maxWidth: .infinity, alignment: .leading)
                 Text(row.value)
                     .scaledFont(row.isStrong ? 17 : 14, weight: row.isStrong ? .bold : .medium)
                     .monospacedDigit()
                     .foregroundStyle(Theme.Color.appText)
                     .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
                     .fixedSize(horizontal: false, vertical: true)
+                    // Its own words before the label's: "8 AM–2 PM" doesn't break beside a short "Date".
+                    .layoutPriority(1)
             }
             if let under = row.under {
                 Text(under)

@@ -195,6 +195,8 @@ struct CrewDayField<Content: View>: View {
     var hint: String?
     /// Said in place of the hint, in red: what is missing here.
     var problem: String?
+    /// Several choices under one question: VoiceOver reads the question, which a single field says itself.
+    var isGroup = false
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -203,7 +205,8 @@ struct CrewDayField<Content: View>: View {
                 .scaledFont(14, weight: .semibold)
                 .foregroundStyle(Theme.Color.appText)
                 .fixedSize(horizontal: false, vertical: true)
-                .accessibilityHidden(true)
+                .accessibilityHidden(!isGroup)
+                .accessibilityAddTraits(.isHeader)
             content()
             if let line = problem ?? hint {
                 Text(line)
@@ -271,7 +274,11 @@ struct CrewDayDollarBox: View {
             .crewDayBox(isTyping: $isTyping)
         }
         .onAppear { if let cents, typed.isEmpty { typed = String(CrewDayMoney.text(cents).dropFirst()) } }
-        .onChange(of: typed) { _, now in cents = BusinessMoneyFormat.cents(fromDollars: now) }
+        .onChange(of: typed) { _, now in
+            let amount = now.filter { $0.isNumber || $0 == "." || $0 == "," }
+            if amount != now { typed = amount }
+            cents = BusinessMoneyFormat.cents(fromDollars: amount)
+        }
     }
 }
 

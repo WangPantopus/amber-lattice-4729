@@ -46,12 +46,12 @@ final class CrewDayCardFlow {
     private func card(for visitId: String) async throws -> String? {
         if let saved { return saved }
         let setup: CrewDayCardSetupDTO = try await APIClient.shared.request(CrewDayEndpoints.cardSetup(visit: visitId))
-        let outcome = await sheet.presentSheet(
-            .setup(setup.clientSecret),
+        let outcome = await sheet.presentAddCard(
+            setupIntentClientSecret: setup.clientSecret,
             customer: setup.customerId ?? "",
             ephemeralKey: setup.ephemeralKey ?? "",
             publishableKey: setup.publishableKey,
-            buttonLabel: "Save card for this visit"
+            buttonLabel: "Use this card"
         )
         switch outcome {
         case .completed:
@@ -67,12 +67,10 @@ final class CrewDayCardFlow {
 
     /// The bank's own step, then the visit as Stripe leaves it: approved, or with a card that needs attention.
     private func approved(_ approve: CrewDayApproveDTO, visitId: String) async throws -> CrewDayVisitDTO {
-        let outcome = await sheet.presentSheet(
-            .payment(approve.clientSecret),
-            customer: approve.customerId ?? "",
-            ephemeralKey: approve.ephemeralKey ?? "",
-            publishableKey: approve.publishableKey,
-            buttonLabel: "Approve with your bank"
+        let outcome = await sheet.approve(
+            clientSecret: approve.clientSecret,
+            paymentMethodId: approve.paymentMethodId,
+            publishableKey: approve.publishableKey
         )
         if case let .failed(message) = outcome { problem = message }
         let answer: CrewDayVisitAnswer = try await APIClient.shared.request(CrewDayEndpoints.cardCheck(visit: visitId))

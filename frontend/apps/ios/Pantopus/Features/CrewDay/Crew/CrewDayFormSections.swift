@@ -210,7 +210,7 @@ private struct CrewDayFormHomes: View {
                 identifier: "crewDay.form.capacity"
             )
             if model.can("commitment") {
-                CrewDayField(label: "When does it go ahead?") {
+                CrewDayField(label: "When does it go ahead?", isGroup: true) {
                     VStack(spacing: Spacing.s2) {
                         CrewDayChoice(
                             title: "Guaranteed",
@@ -400,7 +400,7 @@ private struct CrewDayFormLines: View {
     let placeholder: String
 
     var body: some View {
-        CrewDayField(label: label) {
+        CrewDayField(label: label, isGroup: true) {
             VStack(spacing: Spacing.s2) {
                 ForEach($lines) { $line in
                     HStack(alignment: .center, spacing: Spacing.s2) {

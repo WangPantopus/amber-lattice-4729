@@ -27,6 +27,8 @@ final class CrewDayVisitModel {
     var problem: String?
     var toast: ToastMessage?
     var sheet: Sheet?
+    /// Counts the steps that changed where the visit stands: the page goes back to its top, which says so.
+    private(set) var stepped = 0
     let card = CrewDayCardFlow()
     /// The reservation opens by itself once, right after a price was asked for.
     private var opensReview: Bool
@@ -85,6 +87,7 @@ final class CrewDayVisitModel {
         defer { busy = nil }
         do {
             let answer: CrewDayVisitAnswer = try await APIClient.shared.request(endpoint)
+            if answer.booking.state != visit?.state { stepped += 1 }
             took(answer.booking, done: done)
             return true
         } catch {
@@ -119,7 +122,10 @@ final class CrewDayVisitModel {
                 setupIntentId: setupId
             )))
         }
-        if let booking { took(booking, done: nil) } else if card.problem != nil { await readAgain() }
+        if let booking {
+            stepped += 1
+            took(booking, done: nil)
+        } else if card.problem != nil { await readAgain() }
         if booking != nil { problem = card.problem }
     }
 

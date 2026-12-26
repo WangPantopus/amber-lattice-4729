@@ -4848,7 +4848,11 @@ public struct HubTabRoot: View {
             }
         case let .crewDay(route):
             CrewDayScreen(route: route, onBack: { pop() }, open: { exit in
-                if case .replacing = exit { pop() }
+                if case let .replacing(next) = exit {
+                    pop()
+                    // Asked for from Your Crew Days: back on it, not on a second one.
+                    if path.last == .crewDay(next) { return }
+                }
                 push(.crewDay(exit))
             })
             .id(route)

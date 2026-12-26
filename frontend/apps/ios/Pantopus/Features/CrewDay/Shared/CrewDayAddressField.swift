@@ -69,7 +69,7 @@ struct CrewDayAddressField: View {
     @FocusState private var isTyping: Bool
 
     private var saysUnpicked: Bool {
-        guard !isPicked, search.suggestions.isEmpty else { return false }
+        guard !isPicked else { return false }
         return isMissing || (!isTyping && typed.trimmingCharacters(in: .whitespaces).count > 2)
     }
 

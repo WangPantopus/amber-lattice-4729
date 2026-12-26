@@ -84,6 +84,8 @@ final class CrewDayPageModel {
         problem = nil
         do {
             _ = try await APIClient.shared.request(endpoint, as: CrewDayHomeAnswer.self)
+            // The same home open beside the day reads again too.
+            NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
         } catch {
             problem = CrewDayErrors.message(error)
         }

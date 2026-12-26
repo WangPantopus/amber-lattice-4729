@@ -138,7 +138,7 @@ struct CrewDayHomeSheet: View {
     }
 
     @ViewBuilder private var done: some View {
-        CrewDayField(label: "Photos of the finished work", hint: "The first one is shown large.") {
+        CrewDayField(label: "Photos of the finished work", hint: "The first one is shown large.", isGroup: true) {
             CrewDayPhotoPicker(tray: tray)
         }
         box(
@@ -173,7 +173,7 @@ struct CrewDayArrivalPicker: View {
     @Binding var minutes: Int
 
     var body: some View {
-        CrewDayField(label: "Arriving in about") {
+        CrewDayField(label: "Arriving in about", isGroup: true) {
             CrewDayPills(choices: [10, 20, 30, 45, 60].map { ($0, "\($0) min") }, isOn: { minutes == $0 }, pick: { minutes = $0 })
         }
     }
