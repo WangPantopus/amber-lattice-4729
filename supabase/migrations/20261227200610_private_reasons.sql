@@ -1,79 +1,11 @@
--- Backwards compatible: yes. One index, two functions that only the new backend calls, and one of ours replaced in place: it only refuses more. No
--- table, column or row changes.
--- Apply after 20261226090350_item_one_ending_checked.sql and before the backend that uses it.
+-- Somebody who cancels may say why to Pantopus alone (docs/product/deal-agent/17-founder-review.md, 2.4). An emergency or a safety concern never counts as a late
+-- cancellation; "I'd rather not say" does, as any other reason. The reason stays on the sale (`ending_note`, `handover`), which no app can read.
+--
+-- Backwards compatible: yes. end_item_offer as in 20261227200540 with these two reasons more in the list of what is never late. The backend before this one
+-- doesn't send them.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
--- "Something is wrong" (docs/product/deal-agent/13-spending-rules.md, section 9): what waits for a person at Pantopus.
-CREATE INDEX IF NOT EXISTS listing_offer_problem_open_idx ON public."ListingOffer" (id) WHERE handover->'problem' IS NOT NULL AND handover->'problem'->>'solved_at' IS NULL;
-
--- By when somebody has to have begun: within a day, and with a card held at the latest twelve hours before the bank ends the hold. Something that was
--- reported late still has two hours.
-CREATE FUNCTION public.item_problem_due(o public."ListingOffer") RETURNS timestamptz
-LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
- SELECT greatest(least((o.handover->'problem'->>'at')::timestamptz + interval '24 hours', CASE WHEN o.ending IS NULL THEN (public.item_offer_money(o)->>'ends_at')::timestamptz - interval '12 hours' END),
-  (o.handover->'problem'->>'at')::timestamptz + interval '2 hours')
-$$;
-
-/*
- What the person who looks at it does, one line in its log each, under the same lock as everything else about this sale (end_item_offer). p_what:
-  begin     they look at it. Whatever else they do begins it too
-  ask       the buyer is asked once more to confirm. Only while the card is held
-  new_time  both told them another time: p_more { starts_at, ends_at }. It ends a day before the bank's own end, and everything about the handover
-            starts anew with it
-  settle    it is settled. Charged: the sale stands and the seller's money goes on (p_more { for: 'seller' }), or it was given back ({ for: 'buyer' }).
-            Held: it goes on as before
-  let_go    they decided to let the hold go, and give_back  to give a charge back: who and why, written before it is tried. The caller does it then. If a refund
-            isn't through, the line stays with what was tried
-  half, overdue   nobody has begun, and those who have to know were told. Once each
- They can't charge a card: there is no word for it here. Answers { offer, title, due } or { error }: NOT_FOUND, NO_PROBLEM, OVER (the sale ended), CHECKING
- (Stripe hasn't answered yet), NO_CARD, NOTE (what was decided has to be said), TIME.
-*/
-CREATE FUNCTION public.look_at_item_problem(p_offer_id uuid, p_admin_id uuid, p_what text, p_note text DEFAULT NULL, p_more jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
-DECLARE l public."Listing"; o public."ListingOffer"; item uuid; money jsonb; problem jsonb; hand jsonb; at timestamptz := date_trunc('milliseconds', clock_timestamp()); stamp text; starts timestamptz; ends timestamptz; made jsonb; last_end timestamptz;
-BEGIN
- IF p_what NOT IN ('begin', 'ask', 'new_time', 'let_go', 'give_back', 'settle', 'half', 'overdue') OR (p_admin_id IS NULL AND p_what NOT IN ('half', 'overdue')) THEN RAISE EXCEPTION 'look_at_item_problem: %', p_what USING ERRCODE = '22023'; END IF;
- stamp := to_jsonb(at)#>>'{}';
- SELECT listing_id INTO item FROM public."ListingOffer" WHERE id = p_offer_id;
- SELECT * INTO l FROM public."Listing" WHERE id = item FOR UPDATE;
- SELECT * INTO o FROM public."ListingOffer" WHERE id = p_offer_id FOR UPDATE;
- IF o.id IS NULL THEN RETURN jsonb_build_object('error', 'NOT_FOUND'); END IF;
- hand := o.handover; problem := hand->'problem';
- IF problem IS NULL OR problem->>'solved_at' IS NOT NULL THEN RETURN jsonb_build_object('error', 'NO_PROBLEM'); END IF;
- IF o.ending IN ('letting_go', 'let_go', 'closed') OR (o.ending IS NULL AND o.status <> 'accepted') THEN RETURN jsonb_build_object('error', 'OVER'); END IF;
- IF p_what IN ('half', 'overdue') THEN
-  IF problem->>'begun_at' IS NOT NULL OR problem->>(p_what || '_at') IS NOT NULL THEN RETURN jsonb_build_object('offer', to_jsonb(o), 'title', l.title, 'again', true); END IF;
-  UPDATE public."ListingOffer" SET handover = hand || jsonb_build_object('problem', problem || jsonb_build_object(p_what || '_at', stamp)) WHERE id = o.id RETURNING * INTO o;
-  RETURN jsonb_build_object('offer', to_jsonb(o), 'title', l.title, 'due', public.item_problem_due(o), 'again', false);
- END IF;
- money := public.item_offer_money(o);
- IF p_what IN ('ask', 'new_time', 'let_go') AND (o.ending IS NOT NULL OR money->>'state' <> 'held') THEN RETURN jsonb_build_object('error', CASE WHEN o.ending = 'charging' THEN 'CHECKING' ELSE 'NO_CARD' END); END IF;
- IF p_what IN ('settle', 'give_back') AND o.ending = 'charging' THEN RETURN jsonb_build_object('error', 'CHECKING'); END IF;
- IF p_what = 'give_back' AND o.ending IS DISTINCT FROM 'charged' THEN RETURN jsonb_build_object('error', 'NO_CARD'); END IF;
- IF p_what IN ('settle', 'new_time', 'let_go', 'give_back') AND nullif(btrim(p_note), '') IS NULL THEN RETURN jsonb_build_object('error', 'NOTE'); END IF;
- made := jsonb_strip_nulls(jsonb_build_object('did', p_what, 'by', p_admin_id, 'at', stamp, 'note', nullif(btrim(p_note), ''), 'for', CASE WHEN p_what = 'settle' AND o.ending = 'charged' THEN p_more->>'for' END));
- problem := problem || jsonb_build_object('log', coalesce(problem->'log', '[]'::jsonb) || made) || CASE WHEN problem->>'begun_at' IS NULL THEN jsonb_build_object('begun_at', stamp, 'begun_by', p_admin_id) ELSE '{}'::jsonb END;
- IF p_what = 'settle' THEN
-  IF o.ending = 'charged' AND coalesce(p_more->>'for', '') NOT IN ('seller', 'buyer') THEN RAISE EXCEPTION 'look_at_item_problem: settled for whom' USING ERRCODE = '22023'; END IF;
-  problem := problem || jsonb_build_object('solved_at', stamp, 'solved', CASE WHEN o.ending = 'charged' THEN p_more->>'for' ELSE 'settled' END);
- ELSIF p_what = 'new_time' THEN
-  starts := (p_more->>'starts_at')::timestamptz; ends := (p_more->>'ends_at')::timestamptz;
-  -- An end that the bank didn't say counts as the shortest one there is.
-  last_end := coalesce((money->>'ends_at')::timestamptz, (money->>'held_at')::timestamptz + interval '4 days 18 hours') - interval '24 hours';
-  IF starts IS NULL OR ends IS NULL OR ends <= starts OR starts <= at OR ends > last_end THEN RETURN jsonb_build_object('error', 'TIME', 'until', last_end); END IF;
-  problem := problem || jsonb_build_object('solved_at', stamp, 'solved', 'new_time');
-  -- Nobody has it: what was said about the first meeting doesn't count for the next.
-  hand := hand - 'handed_over_at' - 'received_at' - 'cancel';
- END IF;
- UPDATE public."ListingOffer" SET handover = hand || jsonb_build_object('problem', problem), updated_at = at,
-   terms = CASE WHEN p_what = 'new_time' THEN coalesce(terms, '{"handoff": "pickup"}'::jsonb) || jsonb_build_object('window', coalesce(terms->'window', '{}'::jsonb) || jsonb_build_object('start', p_more->>'starts_at', 'end', p_more->>'ends_at')) ELSE terms END,
-   facts_version = CASE WHEN p_what = 'new_time' THEN coalesce(facts_version, l.facts_version) ELSE facts_version END
-  WHERE id = o.id RETURNING * INTO o;
- RETURN jsonb_build_object('offer', to_jsonb(o), 'title', l.title, 'due', public.item_problem_due(o));
-END $$;
-
--- end_item_offer as before (20261226090340), and it refuses when somebody speaks for the other side.
 CREATE OR REPLACE FUNCTION public.end_item_offer(p_offer_id uuid, p_what text, p_by text, p_actor_id uuid DEFAULT NULL, p_why text DEFAULT NULL, p_more jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 DECLARE l public."Listing"; o public."ListingOffer"; item uuid; money jsonb; at timestamptz := date_trunc('milliseconds', clock_timestamp());
@@ -197,7 +129,8 @@ BEGIN
   IF card = 'held' AND p_what = 'let_go' AND p_by IN ('buyer', 'seller') AND at > (money->>'held_at')::timestamptz + interval '30 minutes'
     AND NOT (p_by = 'buyer' AND o.facts_version IS NOT NULL AND public.listing_offer_is_outdated(l, o.facts_version)) THEN
    IF p_why IS NULL THEN RETURN jsonb_build_object('error', 'REASON'); END IF;
-   late := p_why NOT IN ('changed', 'pantopus');
+   -- Nor is an emergency, or somebody who doesn't feel safe (17-founder-review.md, 2.4).
+   late := p_why NOT IN ('changed', 'pantopus', 'emergency', 'safety_concern');
   END IF;
   IF p_what = 'problem' AND coalesce((p_more->>'has_it')::boolean, false) OR (card = 'held' AND (p_what = 'problem' OR p_by IN ('buyer', 'block')) AND (wrong OR hand->>'handed_over_at' IS NOT NULL OR hand->>'received_at' IS NOT NULL)) THEN
    -- They have it (a confirmation whose charge failed says so too), or the seller says so: canceling can't take the money away as well. Somebody looks at it, and the hold stays.
@@ -206,8 +139,9 @@ BEGIN
    UPDATE public."ListingOffer" SET handover = hand WHERE id = o.id RETURNING * INTO o;
    RETURN jsonb_build_object('won', true, 'offer', to_jsonb(o), 'title', l.title, 'at', at, 'ending', NULL, 'problem', true, 'again', wrong);
   ELSIF card = 'held' AND (p_what = 'problem' OR p_what = 'let_go' AND p_by IN ('buyer', 'block'))
-   AND (CASE WHEN o.terms->'window'->>'start' IS NOT NULL THEN doors ELSE (money->>'held_at')::timestamptz + interval '30 minutes' END) <= at THEN
+   AND doors <= at THEN
    -- From the handover time on somebody could take it and then cancel, and the seller would have neither: so the seller is asked whether they still have it.
+   -- Without an agreed hour that is from the first minute: the buyer may be standing at the door.
    IF NOT asked THEN UPDATE public."ListingOffer" SET handover = hand || jsonb_build_object('cancel', jsonb_strip_nulls(jsonb_build_object('by', p_by, 'actor', p_actor_id, 'why', p_why, 'what', p_what, 'late', CASE WHEN late THEN true END, 'at', stamp))) WHERE id = o.id RETURNING * INTO o; END IF;
    RETURN jsonb_build_object('won', true, 'offer', to_jsonb(o), 'title', l.title, 'at', at, 'ending', NULL, 'asked', true, 'again', asked);
   END IF;
@@ -250,13 +184,15 @@ BEGIN
   UPDATE public."ListingOffer" SET status = CASE WHEN by_whom = 'buyer' THEN 'withdrawn' WHEN by_whom = 'clock' THEN 'expired' ELSE 'declined' END::public.listing_offer_status,
     responded_at = CASE WHEN p_by = 'seller' THEN at ELSE responded_at END, updated_at = at, ending = next, ending_at = at, ending_note = note, handover = nullif(hand, '{}'::jsonb) WHERE id = o.id RETURNING * INTO o;
   IF l.status = 'pending_pickup' AND NOT EXISTS (SELECT FROM public."ListingOffer" WHERE listing_id = l.id AND status = 'accepted') THEN
-   UPDATE public."Listing" SET status = 'active', updated_at = at WHERE id = l.id;
-   back := true;
+   -- On sale again, unless its seller said why it can't be: it is sold, or it isn't what the page says any more.
+   back := NOT (by_whom = 'seller' AND reason IN ('sold_elsewhere', 'broken_or_changed'));
+   UPDATE public."Listing" SET status = (CASE WHEN back THEN 'active' WHEN reason = 'sold_elsewhere' THEN 'sold' ELSE 'archived' END)::public.listing_status,
+     sold_at = CASE WHEN NOT back AND reason = 'sold_elsewhere' THEN at ELSE sold_at END, updated_at = at WHERE id = l.id;
   END IF;
  END IF;
  RETURN jsonb_build_object('won', true, 'offer', to_jsonb(o), 'title', l.title, 'at', at, 'ending', next, 'back', back, 'late', late, 'held', card = 'held');
 END $$;
 
-REVOKE ALL ON FUNCTION public.item_problem_due(public."ListingOffer"), public.look_at_item_problem(uuid, uuid, text, text, jsonb), public.end_item_offer(uuid, text, text, uuid, text, jsonb) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.item_problem_due(public."ListingOffer"), public.look_at_item_problem(uuid, uuid, text, text, jsonb), public.end_item_offer(uuid, text, text, uuid, text, jsonb) TO service_role;
+REVOKE ALL ON FUNCTION public.end_item_offer(uuid, text, text, uuid, text, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.end_item_offer(uuid, text, text, uuid, text, jsonb) TO service_role;
 COMMIT;

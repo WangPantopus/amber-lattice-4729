@@ -1,7 +1,7 @@
 -- A seller who canceled without a reason found their listing archived, though the page and the notice said that it is on sale again: the test for the two reasons
 -- that take it off sale was NULL without one. And the note on a sale says whether a card was held when it ended, so that nobody reads of a hold that never was.
 --
--- Backwards compatible: yes. end_item_offer as in 20261226090510 with these two places changed. A listing that was archived by it is put back by its seller:
+-- Backwards compatible: yes. end_item_offer as in 20261227200610 with these two places changed. A listing that was archived by it is put back by its seller:
 -- nobody can tell it from one they archived themselves.
 BEGIN;
 SET LOCAL lock_timeout = '5s';

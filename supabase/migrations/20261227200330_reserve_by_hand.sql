@@ -1,6 +1,6 @@
 -- Backwards compatible: yes. Four empty columns on a table only the deal agent's backend uses, new functions that only the new backend calls,
 -- triggers that do nothing without a reservation, and a switch that is off. No existing column, function or row changes.
--- Apply after 20261226090220_helper_accepts_work.sql and before the backend that uses it.
+-- Apply after 20261227200320_helper_accepts_work.sql and before the backend that uses it.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

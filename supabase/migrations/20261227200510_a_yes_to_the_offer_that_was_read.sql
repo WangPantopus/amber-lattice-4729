@@ -6,7 +6,7 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 -- p_offer_updated_at: the offer as the caller read it; one that was changed since is refused with OFFER_CHANGED, under the same locks in the same
--- order as the yes itself. p_facts_version as before (20261226090110), or NULL.
+-- order as the yes itself. p_facts_version as before (20261227200210), or NULL.
 CREATE FUNCTION public.accept_listing_offer(p_offer_id uuid, p_actor_id uuid, p_facts_version integer, p_offer_updated_at timestamptz) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 DECLARE o public."ListingOffer"; item uuid;

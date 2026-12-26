@@ -5,7 +5,7 @@
 --
 -- And a seller who cancels because it was sold another way, or is broken or changed, doesn't find it on sale again a moment later.
 --
--- Backwards compatible: yes. end_item_offer as in 20261226090400, with these two places changed. The answers keep their form, and the backend before this one
+-- Backwards compatible: yes. end_item_offer as in 20261227200500, with these two places changed. The answers keep their form, and the backend before this one
 -- reads `asked` already.
 BEGIN;
 SET LOCAL lock_timeout = '5s';

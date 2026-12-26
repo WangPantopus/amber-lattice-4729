@@ -1,5 +1,5 @@
 -- Backwards compatible: yes. One wider check list, two small indexes, a trigger that finds nothing to do, and a switch that is off. No table, no
--- column, no row changes; the deployed backend writes none of the new kind. Apply after 20261226090250_deal_private_goals.sql and before the backend that uses it.
+-- column, no row changes; the deployed backend writes none of the new kind. Apply after 20261227200350_deal_private_goals.sql and before the backend that uses it.
 -- Rules: docs/product/deal-agent/11-household-search-contract.md.
 --
 --   AgentRule.kind 'deal_home'   a search somebody shared with the people they live with (role 'shares', the owner's own row), and each person at home
@@ -56,4 +56,4 @@ VALUES ('deal_household', false, false, ARRAY[]::uuid[], 'A search for an item c
 ON CONFLICT (flag_name) DO NOTHING;
 
 COMMIT;
--- The checks above are for new rows at once; 20261226090550_deal_checks_read_once.sql reads the old ones.
+-- The checks above are for new rows at once; 20261227200650_deal_checks_read_once.sql reads the old ones.

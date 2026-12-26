@@ -1,5 +1,5 @@
 -- Backwards compatible: yes. Three indexes on columns the deployed backend doesn't write. No table, column or row changes.
--- Apply after 20261226090120_listing_fact_questions.sql and before the backend that uses it.
+-- Apply after 20261227200220_listing_fact_questions.sql and before the backend that uses it.
 SET LOCAL lock_timeout = '5s';
 -- One instruction for one item and seller, however often a phone sends it.
 CREATE UNIQUE INDEX IF NOT EXISTS agent_rule_deal_listing_idx ON public."AgentRule" (user_id, (config->>'listing_id'))

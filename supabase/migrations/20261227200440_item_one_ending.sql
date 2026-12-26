@@ -1,6 +1,6 @@
 BEGIN;
 -- Backwards compatible: yes. Four empty columns, an index, and functions the deployed backend doesn't call. A sale the old backend is in the middle of when the new one starts is taken over by the new one
--- (end_item_offer, 'charge' on a completed offer). Apply after 20261226090330_item_hold_time.sql and before the backend that uses it.
+-- (end_item_offer, 'charge' on a completed offer). Apply after 20261227200430_item_hold_time.sql and before the backend that uses it.
 --
 -- One row decides how an accepted offer ends (docs/product/deal-agent/13-spending-rules.md, section 7): the offer itself. Whoever wants to charge
 -- for it, sell it or let it go asks here first. Exactly one of them wins, before Stripe is asked anything.
@@ -293,7 +293,7 @@ BEGIN
  RETURN jsonb_build_object('listing_id', done->'offer'->>'listing_id', 'title', done->>'title', 'back', done->'back', 'held', done->'held', 'offer', done->'offer');
 END $$;
 
--- As before (20261226090110), and a buyer who leaves after a correction leaves through the one step: never late, whatever the hour.
+-- As before (20261227200210), and a buyer who leaves after a correction leaves through the one step: never late, whatever the hour.
 CREATE OR REPLACE FUNCTION public.review_listing_offer(p_offer_id uuid, p_buyer_id uuid, p_facts_version integer, p_keep boolean) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 DECLARE l public."Listing"; o public."ListingOffer"; item uuid; done jsonb;

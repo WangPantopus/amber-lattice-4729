@@ -1,5 +1,5 @@
 -- Backwards compatible: yes. Two wider check lists and a switch that is off. No table, no column, no row changes, and every value allowed
--- before is still allowed; the deployed backend writes none of the new ones. Apply after 20261226090200_item_automatic_yes.sql and before
+-- before is still allowed; the deployed backend writes none of the new ones. Apply after 20261227200300_item_automatic_yes.sql and before
 -- the backend that uses it. Rules: docs/product/deal-agent/10-learning-contract.md.
 --
 --   AgentMemoryItem.kind 'preference'   something a person let Pantopus remember from what they chose themself ("You prefer delivery for large
@@ -33,4 +33,4 @@ VALUES ('deal_learning', false, false, ARRAY[]::uuid[], 'Preferences a person le
 ON CONFLICT (flag_name) DO NOTHING;
 
 COMMIT;
--- The checks above are for new rows at once; 20261226090550_deal_checks_read_once.sql reads the old ones.
+-- The checks above are for new rows at once; 20261227200650_deal_checks_read_once.sql reads the old ones.
