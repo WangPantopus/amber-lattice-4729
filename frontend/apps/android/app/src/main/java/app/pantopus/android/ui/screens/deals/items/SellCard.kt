@@ -81,8 +81,8 @@ internal fun SellCard(
                 tone = DealTone.Info,
                 onClick = { routes.onDeal(deal.id) },
             )
-        // Something free has no minimum to keep.
-        inbox.status in TAKING && inbox.askingLine != null ->
+        // Something free has no minimum to keep, and no prices to compare. A private match says "Free" where a listing says nothing.
+        inbox.status in TAKING && inbox.askingLine?.startsWith("Free") == false ->
             DealCard(
                 "Sell with Pantopus",
                 "Set a private minimum and let me compare offers. You accept.",

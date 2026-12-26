@@ -178,7 +178,7 @@ fun ChangeFactsScreen(
             ui.was == null -> CareRowsPlaceholder(rows = 5)
             else -> {
                 if (ui.title.isNotBlank()) DealNote(ui.title)
-                FactFields(ui.list, ui.draft, viewModel::change)
+                FactFields(ui.list, ui.draft, viewModel::change, sees = PRIVATE_SEES)
                 ui.was?.endsLine?.takeIf { it.isNotBlank() }?.let {
                     DealCard(
                         it,

@@ -180,9 +180,10 @@ fun ItemScreen(
                                 WantBody(item, ui, viewModel, onOpenItem, onAskPeople, onHandle)
                             } else {
                                 val own = item.viewerRole == ROLE_OWNER
-                                if (own) PrivateThingNotice(privates)
+                                val changeable = item.status in CHANGEABLE
+                                if (own && changeable) PrivateThingNotice(privates)
                                 ItemHeader(item)
-                                PrivateThingParts(privates, own)
+                                PrivateThingParts(privates, own, changeable)
                                 when (item.viewerRole) {
                                     ROLE_OWNER -> OwnerBody(item, ui, viewModel)
                                     ROLE_PROSPECT -> ProspectBody(item, ui, viewModel)
@@ -468,6 +469,9 @@ private fun OfferTitle(
     }
     Box(Modifier.bringIntoViewRequester(place)) { SectionTitle("Make an offer") }
 }
+
+/** Nothing is booked yet. */
+private val CHANGEABLE = setOf("drafting", "routing", "offers_ready")
 
 /** About as tall as the form is, in pixels: what should show below its title. */
 private const val FORM_HEIGHT = 1100f

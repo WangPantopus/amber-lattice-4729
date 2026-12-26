@@ -116,7 +116,12 @@ internal fun SellFields(
     val wrong =
         listOf(draft.lastProblem, form.problem(SellForm.LAST), form.problem(SellForm.UNTIL)).any { it != null } ||
             (!asksFirst && (draft.aimProblem ?: form.problem(SellForm.AIM).takeIf { settled }) != null)
-    AdjustRow(read?.adjustLine, wrong, "sell.adjust") { SellAdjust(form, asksFirst, onChange) }
+    if (form.isPrivate) {
+        // Nothing is negotiated there, and nobody brings or loads it.
+        AdjustRow(read?.adjustLine ?: "Until when", wrong, "sell.adjust", "Adjust preferences") { SellAdjust(form, asksFirst, onChange) }
+    } else {
+        AdjustRow(read?.adjustLine, wrong, "sell.adjust") { SellAdjust(form, asksFirst, onChange) }
+    }
     WhatYouGet(read?.get.orEmpty(), settled)
     when {
         read != null ->
@@ -276,6 +281,7 @@ private fun SellAdjust(
                 }
             },
     )
+    if (form.isPrivate) return
     DealLabel("Loading")
     // Who loads can be a part of the listing itself: then it isn't open, and the terms follow it.
     val said = form.reading.understood?.terms?.loading

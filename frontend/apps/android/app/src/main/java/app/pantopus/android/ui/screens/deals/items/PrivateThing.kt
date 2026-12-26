@@ -56,6 +56,9 @@ class PrivateThingViewModel
         }
     }
 
+/** Under an answer about a private match, in place of what a listing says there. */
+internal const val PRIVATE_SEES = "Only people it fits will see your answer. It stays a private match."
+
 /** The ways from a private match's page to what the deal agent adds to it. */
 class PrivateThingRoutes(
     val onQuestion: (key: String) -> Unit,
@@ -90,6 +93,8 @@ internal fun PrivateThingNotice(
 internal fun PrivateThingParts(
     routes: PrivateThingRoutes?,
     own: Boolean,
+    /** Nothing is booked yet: once it is, what was confirmed stays as it is. */
+    changeable: Boolean,
     viewModel: PrivateThingViewModel = hiltViewModel(),
 ) {
     val on by viewModel.on.collectAsStateWithLifecycle()
@@ -99,7 +104,10 @@ internal fun PrivateThingParts(
     if (!on || routes == null || item == null) return
     Column(Modifier.testTag("private.parts"), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         PrivateFacts(item, own)
-        if (own) OwnerParts(item, routes) else ItemAskPart(item)
+        when {
+            !own -> ItemAskPart(item)
+            changeable -> OwnerParts(item, routes)
+        }
     }
 }
 
@@ -132,7 +140,8 @@ private fun OwnerParts(
                             DealRow(one.label, "Add it", tag, onClick = routes.onChangeFacts, does = one.question)
                         }
                     }
-                    add { DealRow("Change facts", "", Modifier.testTag("private.change"), onClick = routes.onChangeFacts) }
+                    val change = if (item.facts.isEmpty()) "Say what you know about it" else "Change facts"
+                    add { DealRow(change, "", Modifier.testTag("private.change"), onClick = routes.onChangeFacts) }
                 },
         )
     }

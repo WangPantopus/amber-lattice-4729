@@ -99,6 +99,7 @@ import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.items.FactFields
 import app.pantopus.android.ui.screens.deals.items.HandoffFields
+import app.pantopus.android.ui.screens.deals.items.PRIVATE_SEES
 import app.pantopus.android.ui.screens.deals.items.lines
 import app.pantopus.android.ui.screens.shared.wizard.WizardShell
 import app.pantopus.android.ui.screens.shared.wizard.blocks.HeadlineBlock
@@ -1078,7 +1079,14 @@ private fun ItemFacts(
     state: ListingComposeUiState,
     vm: ListingComposeWizardViewModel,
 ) = ComesIntoView(vm.opensOn == ListingComposeStep.ConditionDescription && state.factList != null) {
-    FactFields(state.factList, state.form.item, vm::setItem, state.factListFailed, vm::readFactList)
+    FactFields(
+        state.factList,
+        state.form.item,
+        vm::setItem,
+        state.factListFailed,
+        vm::readFactList,
+        sees = PRIVATE_SEES.takeIf { state.isPrivate },
+    )
 }
 
 /** When it can be picked up or brought (28B), in place of "Fulfillment". */

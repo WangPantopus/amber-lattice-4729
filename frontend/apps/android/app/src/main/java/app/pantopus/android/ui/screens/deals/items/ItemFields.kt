@@ -76,6 +76,8 @@ internal fun FactFields(
     onChange: (ItemDraft) -> Unit,
     failed: Boolean = false,
     onRetry: () -> Unit = {},
+    /** Who will see an answer, for something only people it fits can see: a listing's own sentence would be wrong there. */
+    sees: String? = null,
 ) {
     if (list == null) {
         if (failed) {
@@ -97,7 +99,7 @@ internal fun FactFields(
             if (draft.proposed.any { (key, _) -> key !in draft.answers && list.facts.any { it.key == key } }) {
                 DealNote("You confirmed these for a private match. Confirm them again for everyone.", Modifier.testTag("facts.again"))
             }
-            DealRowsCard(rows = list.facts.map { fact -> { FactField(fact, draft, onChange) } })
+            DealRowsCard(rows = list.facts.map { fact -> { FactField(fact, draft, sees, onChange) } })
             DealNote("Leave out what you don’t know. Buyers can ask, and you’ll get each question once.")
         }
     }
@@ -148,6 +150,7 @@ private fun KindRow(
 private fun FactField(
     fact: FactRowDto,
     draft: ItemDraft,
+    sees: String?,
     onChange: (ItemDraft) -> Unit,
 ) = Column(
     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp).testTag("facts.${fact.key}"),
@@ -162,7 +165,7 @@ private fun FactField(
             DealSegments(listOf<Pair<String?, String>>(YES to "Yes", NO to "No"), said, answer, "facts.${fact.key}")
             if (said != null) {
                 DealNoteAction(
-                    fact.willSee?.get(said),
+                    sees ?: fact.willSee?.get(said),
                     "Take it back",
                     { answer(null) },
                     Modifier.testTag("facts.${fact.key}.back"),
