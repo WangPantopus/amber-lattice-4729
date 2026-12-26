@@ -190,8 +190,6 @@ export interface HandoverNow {
   you_receive_cents?: number;
   /** Another time both agree on (section 11.1). null: draw nothing. */
   time?: HandoverTime | null;
-  /** The buyer's, of a hold that Pantopus placed: "See permission and receipt". */
-  receipt?: { label: string } | null;
   /** `asks_seller`: the seller is asked first whether they still have it, and `line` says what follows each answer. A `private` reason is told to nobody but Pantopus. */
   cancel?: { label: string; free_until: string; asks_seller?: boolean; line: string; reasons: { key: string; label: string }[] | null; private_reasons?: PrivateReasons | null; late_line: string | null } | null;
   /** The buyer's has `fetch`, `show_from` and `warning`; the seller's `tries_left`. */
@@ -225,6 +223,8 @@ export interface SeenOffer extends ListingOffer {
   /** An accepted one holds the item until then. */
   accepted_until?: string | null;
   facts_version?: number | null;
+  /** The buyer's own, of a hold that Pantopus placed, also once it is over: "See permission and receipt". null for a card held by hand. */
+  receipt?: { label: string; month?: { line: string; text: string } | null } | null;
 }
 /** Today's list of offers, each with its `view` while the switch is on. A buyer gets only their own. */
 export async function getSeenOffers(listingId: string): Promise<{ offers: SeenOffer[] }> {

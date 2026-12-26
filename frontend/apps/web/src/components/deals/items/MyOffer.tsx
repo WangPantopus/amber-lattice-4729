@@ -15,6 +15,7 @@ import Badge from '../Badge';
 import ClockNote from '../ClockNote';
 import { Caption, FIELDS, InfoCard, Lines, Note, OpenRow, SheetButtons, dollarsOf } from '../parts';
 import { momentText } from '../times';
+import PurchaseReceipt from '../hold/PurchaseReceipt';
 import { useHeld } from '../useHeld';
 import { NOT_CONFIRMED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf } from '../words';
 import { HandoverCard } from './HandoverPage';
@@ -51,9 +52,9 @@ export function EndedOffer({ offer, forSale, sellerId }: { offer: dealItems.Seen
     <div className="mb-6">
       {bought ? (
         <InfoCard tone="good" title="It’s yours" line={total ? `You agreed on ${total}. This sale is done.` : 'This one is done.'} testId="myOffer.bought">
-          {sellerId ? <Link href={`/app/chat/conversation/${encodeURIComponent(sellerId)}`} className={TEXT_BUTTON}>Message the seller</Link> : null}
+          <span className="flex flex-wrap gap-x-3">{sellerId ? <Link href={`/app/chat/conversation/${encodeURIComponent(sellerId)}`} className={TEXT_BUTTON}>Message the seller</Link> : null}<PurchaseReceipt offer={offer} /></span>
         </InfoCard>
-      ) : <InfoCard tone="plain" title={endedWords(offer, forSale)} line={forSale ? 'You can make a new one.' : undefined} testId="myOffer.ended" />}
+      ) : <InfoCard tone="plain" title={endedWords(offer, forSale)} line={forSale ? 'You can make a new one.' : undefined} testId="myOffer.ended">{offer.receipt ? <PurchaseReceipt offer={offer} /> : null}</InfoCard>}
     </div>
   );
 }
