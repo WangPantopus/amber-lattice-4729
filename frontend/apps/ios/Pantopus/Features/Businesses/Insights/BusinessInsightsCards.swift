@@ -23,6 +23,8 @@ struct BizInsightsActions {
     /// A new offer, and a new free customer note, in Mail & Offers' composer.
     var offer: (@MainActor () -> Void)?
     var note: (@MainActor () -> Void)?
+    /// How the business is booked: its services and hours.
+    var booking: (@MainActor () -> Void)?
     /// Mail & Offers, from the verified homes card.
     var sendMailer: (@MainActor () -> Void)?
 
@@ -39,6 +41,7 @@ struct BizInsightsActions {
         case .item: item.map { open in { open(itemId) } }
         case .offer: offer
         case .note: note
+        case .booking: booking
         case .sharePage: nil
         }
     }

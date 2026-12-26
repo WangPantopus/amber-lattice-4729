@@ -9,6 +9,8 @@ import { RotateCw } from 'lucide-react';
 import type { BusinessInsights, InsightsAction, InsightsPage, InsightsPeriod, LocalPotential } from '@pantopus/api';
 import MetricTile from '../shared/MetricTile';
 import { businessTabHref } from '../workspaceTabs';
+import { schedulingHref } from '@/components/scheduling/schedulingOwner';
+import { isLaunchCutPath } from '@/lib/featureFlags';
 import { toast } from '@/components/ui/toast-store';
 import { useBusinessInsights, useNow } from '../insights/useBusinessInsights';
 import { useCanShareMoment } from '../insights/useCanShareMoment';
@@ -148,6 +150,8 @@ function Loaded({ data, page, period, businessId, businessUsername, can, onRetry
   const hrefs: Partial<Record<InsightsAction, string>> = {
     customers: tab('customers'), money: tab('money'), statement: tab('money', '&section=statement'), reviews: tab('reviews'),
     asks: tab('inbox', '&section=mentions'), offer: tab('mail', '&view=new'), note: tab('mail', '&view=new&format=customer_note'),
+    // Its services and team hours, where the page itself opens them.
+    ...(isLaunchCutPath('/app/scheduling/event-types') ? {} : { booking: schedulingHref('/app/scheduling', { ownerType: 'business', ownerId: businessId }) }),
   };
   const act = (action: InsightsAction, itemId?: string) => {
     if (action === 'share_moment') setMomentOpen(true);

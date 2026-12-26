@@ -78,6 +78,8 @@ interface SlotPickerProps {
    * when a handler is passed, so it never shows without doing anything.
    */
   onNotifyMe?: () => void;
+  /** A coming day with no times was tapped. With a handler such a day opens and says so; without one it can't be tapped. */
+  onAskDay?: (day: string) => void;
   /**
    * DST/timezone hint copy to show between the timezone chip and calendar.
    * When set, renders an INFO banner (design Frame 5).
@@ -348,6 +350,7 @@ export default function SlotPicker({
   pillar = "personal",
   disabled = false,
   onNotifyMe,
+  onAskDay,
   dstHint,
   takenSlots,
   composing = false,
@@ -585,12 +588,16 @@ export default function SlotPicker({
             const isToday = cell.key === todayKey;
             const isSelected = cell.key === selectedDay;
             const isPast = cell.key < todayKey;
+            const asks = !available && Boolean(onAskDay) && monthHasSlots && !isPast;
             return (
               <button
                 key={cell.key}
                 type="button"
-                disabled={!available || disabled}
-                onClick={() => setSelectedDay(cell.key)}
+                disabled={!(available || asks) || disabled}
+                onClick={() => {
+                  setSelectedDay(cell.key);
+                  if (asks && !isSelected) onAskDay?.(cell.key);
+                }}
                 aria-pressed={isSelected}
                 aria-label={`${humanDate(cell.key, {
                   weekday: "long",
@@ -608,8 +615,9 @@ export default function SlotPicker({
                     available &&
                     "font-medium text-app-text hover:bg-app-hover",
                   !available &&
+                    !isSelected &&
                     clsx(
-                      "cursor-default",
+                      asks ? "hover:bg-app-hover" : "cursor-default",
                       isPast
                         ? "text-app-text-muted/40"
                         : "text-app-text-muted/60",

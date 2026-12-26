@@ -635,13 +635,18 @@ open class SchedulingRepository
         open suspend fun publicGetPage(slug: String): NetworkResult<PublicBookingPageResponse> =
             safeApiCall { publicApi.getBookingPage(slug) }
 
+        /**
+         * [asked], from a customer's page only: `page` as it opens, or the day (yyyy-MM-dd) somebody tapped that has no
+         * time. A business is told how many asked and had none, never who.
+         */
         open suspend fun publicGetSlots(
             slug: String,
             eventTypeSlug: String,
             from: String,
             to: String,
             tz: String? = null,
-        ): NetworkResult<PublicSlotsResponse> = safeApiCall { publicApi.getSlots(slug, eventTypeSlug, from, to, tz) }
+            asked: String? = null,
+        ): NetworkResult<PublicSlotsResponse> = safeApiCall { publicApi.getSlots(slug, eventTypeSlug, from, to, tz, asked) }
 
         open suspend fun publicCreateBooking(
             slug: String,

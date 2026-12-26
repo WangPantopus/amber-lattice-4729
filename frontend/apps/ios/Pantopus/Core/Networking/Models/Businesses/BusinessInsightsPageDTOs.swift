@@ -36,7 +36,7 @@ public struct BusinessInsightsPageDTO: Decodable, Sendable, Hashable {
 
     /// Where a tile, a button or a link goes. None of them sends anything.
     public enum Action: String, Sendable, Hashable, Decodable {
-        case customers, money, statement, reviews, asks, item, offer, note
+        case customers, money, statement, reviews, asks, item, offer, note, booking
         case shareMoment = "share_moment"
         case sharePage = "share_page"
     }

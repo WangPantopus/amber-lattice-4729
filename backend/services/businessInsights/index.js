@@ -267,7 +267,7 @@ async function capabilitiesFor(user, hasFinance) {
 }
 
 // What a card can ask of its reader (page.js `needs`).
-const PAGE_PERMISSIONS = ['insights.view', 'finance.view', 'ads.manage', 'catalog.edit', 'moments.post', 'inbox.reply', 'reviews.view'];
+const PAGE_PERMISSIONS = ['insights.view', 'finance.view', 'ads.manage', 'catalog.edit', 'moments.post', 'inbox.reply', 'reviews.view', 'bookings.manage'];
 
 /**
  * The caller's Insights permissions: { insights, finance, held }, or null when the check couldn't be made. Asked of the

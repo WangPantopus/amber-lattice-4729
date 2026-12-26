@@ -285,6 +285,7 @@ fun BusinessOwnerScreen(
                                     "item" -> ({ onOpenCatalogItem(itemId) })
                                     "offer" -> ({ onOpenMailOffers(name, "coupon") }).takeIf { mailOffersOn }
                                     "note" -> ({ onOpenMailOffers(name, "customer_note") }).takeIf { mailOffersOn }
+                                    "booking" -> onOpenBookingSetup.takeIf { onOpenBookings != null }
                                     else -> null
                                 }
                             },

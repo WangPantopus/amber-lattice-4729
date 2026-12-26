@@ -103,6 +103,9 @@ const FUNNEL_EVENT_TYPES = Object.freeze([
   'pulse_post_refused', // Post was pressed and something was missing; meta kind, action (where), decision (what), platform
   'pulse_post_left', //    closed without posting; meta kind, action (at which step), platform
   'pulse_post_sent', //    posted; meta kind, action, platform
+  // A business's booking page with no time for somebody (services/scheduling/noTimes.js; never posted by a browser or an
+  // app). No user and no anonymous id; meta business_id, event_type_id, day, again.
+  'booking_no_times',
 ]);
 
 // What each Pulse event may say. Any other value is dropped, so nothing a person wrote can be kept by mistake.

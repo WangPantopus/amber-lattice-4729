@@ -245,16 +245,24 @@ function missedCard(value, finance, place) {
   const m = value.missed;
   if (!m) return card('missed', 'Sales you missed', place, [], { failed: true });
   const left = Math.max(0, m.started - m.sent);
-  if (!left && !m.sold_out) return null;
+  if (!left && !m.sold_out && !m.no_times) return null;
   // What is left of what was in the bags: the starts' subtotals less the orders'; an average start each when nothing is.
   const cents = Math.max(0, m.started_cents - m.sent_cents) || (m.started > 0 ? (m.started_cents / m.started) * left : 0);
   const about = Math.round(cents / 1000) * 10 || Math.round(cents / 100);
   const top = m.top && m.top.orders > 0 && m.sold_out > 0 ? m.top : null;
+  const day = m.wanted ? DAY_NAMES[m.wanted.weekday] : null;
+  const stock = top?.on_sale ? [top.name.length <= SHORT_NAME ? `Update ${top.name} stock` : 'Update its stock', 'item', 'catalog.edit', { item_id: top.item_id }] : null;
+  const times = m.no_times > 0 ? [day ? `Add ${day} times` : 'Add more times', 'booking', 'bookings.manage'] : null;
+  // One button: for whichever turned more people away. The other is a link under it.
+  const ways = [stock, times].filter(Boolean);
+  if (m.no_times > m.sold_out) ways.reverse();
   return card('missed', 'Sales you missed', place, [
     rows(left > 0 ? row('Orders started, not finished', count(left), { sub: finance && about > 0 ? `About $${count(about)} in unfinished orders` : null }) : null,
       m.sold_out > 0 ? row('Turned down as sold out', count(m.sold_out), {
-        sub: top ? (top.orders === m.sold_out ? `${m.sold_out === 1 ? 'It was' : 'All were'} for ${top.name}` : `${count(top.orders)} ${top.orders === 1 ? 'was' : 'were'} for ${top.name}`) : null }) : null),
-    top?.on_sale ? button(top.name.length <= SHORT_NAME ? `Update ${top.name} stock` : 'Update its stock', 'item', 'catalog.edit', { item_id: top.item_id }) : null,
+        sub: top ? (top.orders === m.sold_out ? `${m.sold_out === 1 ? 'It was' : 'All were'} for ${top.name}` : `${count(top.orders)} ${top.orders === 1 ? 'was' : 'were'} for ${top.name}`) : null }) : null,
+      m.no_times > 0 ? row('Asked for a time you had none', count(m.no_times), {
+        sub: m.wanted ? `Most wanted: ${m.wanted.name}${day ? ` on ${day}s` : ''}` : null }) : null),
+    ...ways.map(([label, action, needs, extra], i) => (i === 0 ? button(label, action, needs, extra) : { ...link(label, action, needs), ...extra })),
   ]);
 }
 

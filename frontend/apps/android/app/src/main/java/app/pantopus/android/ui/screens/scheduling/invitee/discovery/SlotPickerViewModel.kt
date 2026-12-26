@@ -61,6 +61,9 @@ class SlotPickerViewModel
         private var monthSlots: List<SlotDto> = emptyList()
         private var fetchJob: Job? = null
         private var started = false
+
+        /** The first read says a customer's page opened (`asked`, [SchedulingRepository.publicGetSlots]). */
+        private var opened = false
         private var takenSlotStart: String? = null
         private var hosts: List<BookableHostDto> = emptyList()
         private var selectedHostId: String? = null
@@ -68,6 +71,7 @@ class SlotPickerViewModel
         fun start(pickerArgs: SlotPickerArgs) {
             if (started && this::args.isInitialized && args == pickerArgs) return
             started = true
+            opened = false
             args = pickerArgs
             tzId = pickerArgs.detectedTimezone
             visibleMonth = YearMonth.now(zone())
@@ -124,9 +128,29 @@ class SlotPickerViewModel
         }
 
         fun selectDay(day: Int) {
+            val repeated = day == selectedDay
             selectedDay = day
             selectedSlotStart = null
             emitContent(slotsLoading = false)
+            if (!repeated && day !in availableDaysIn(visibleMonth, offered(monthSlots))) askFor(visibleMonth.atDay(day))
+        }
+
+        /**
+         * A day with no time was tapped: the business learns which days people want, never who asked. Only a count, so
+         * nothing here waits for it or fails with it.
+         */
+        private fun askFor(day: LocalDate) {
+            if (args.oneOffToken != null) return
+            viewModelScope.launch {
+                repo.publicGetSlots(
+                    slug = args.slug.orEmpty(),
+                    eventTypeSlug = args.eventTypeSlug.orEmpty(),
+                    from = day.minusDays(1).toString(),
+                    to = day.plusDays(2).toString(),
+                    tz = tzId,
+                    asked = day.toString(),
+                )
+            }
         }
 
         fun selectSlot(slot: SlotDto) {
@@ -246,7 +270,9 @@ class SlotPickerViewModel
                     }
                 }
             } else {
-                when (val r = repo.publicGetSlots(args.slug.orEmpty(), args.eventTypeSlug.orEmpty(), from, to, tzId)) {
+                val asked = "page".takeUnless { opened }
+                opened = true
+                when (val r = repo.publicGetSlots(args.slug.orEmpty(), args.eventTypeSlug.orEmpty(), from, to, tzId, asked)) {
                     is NetworkResult.Success -> {
                         readHosts(r.data.hosts)
                         if (r.data.status == STATUS_PAUSED) emptyList() else r.data.slots

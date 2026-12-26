@@ -58,6 +58,9 @@ struct BusinessInsightsTab: View {
         actions.statement = { push(.businessStatement(businessId: id)) }
         actions.item = { push(.businessCatalog(businessId: id, itemId: $0)) }
         actions.asks = openAsks
+        if LaunchFeatures.publicScheduling {
+            actions.booking = { push(.scheduling(.hub(owner: .business(id: id)))) }
+        }
         actions.shareMoment = shareMoment
         if let tabs {
             actions.reviews = { tabs.openBusinessTab(.businessCustomers, subTab: .reviews) }

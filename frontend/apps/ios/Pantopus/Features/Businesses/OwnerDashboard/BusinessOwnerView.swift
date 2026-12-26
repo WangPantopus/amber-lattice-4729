@@ -312,6 +312,7 @@ public struct BusinessOwnerView: View {
                 item: { _ in mode = .catalog },
                 offer: openMailOffers(payload),
                 note: openMailOffers(payload),
+                booking: onOpenBookingSetup,
                 sendMailer: openMailOffers(payload)
             )
         )

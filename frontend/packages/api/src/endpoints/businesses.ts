@@ -1736,7 +1736,7 @@ export interface InsightsActionQueue {
  */
 export type InsightsTone = 'success' | 'neutral' | (string & {});
 export interface InsightsRow { label: string; value: string; sub: string | null; private: boolean; trend?: { text: string; tone: InsightsTone } | null }
-export type InsightsAction = 'customers' | 'money' | 'statement' | 'reviews' | 'asks' | 'share_moment' | 'share_page' | 'item' | 'offer' | 'note';
+export type InsightsAction = 'customers' | 'money' | 'statement' | 'reviews' | 'asks' | 'share_moment' | 'share_page' | 'item' | 'offer' | 'note' | 'booking';
 export type InsightsBlock =
   | { kind: 'rows'; rows: InsightsRow[] }
   | { kind: 'table'; columns: string[]; wide?: boolean; rows: Array<{ label: string; values: Array<{ text: string; private: boolean }> }> }
