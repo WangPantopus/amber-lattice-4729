@@ -175,13 +175,31 @@ task that were posted, with exactly the instructions that had been read; a card 
 - A chat request could name at most 20 kinds of cards; a phone with everything switched on names 21, and was refused every message to
   the assistant. The server takes 40 now. It has to be on the server before the switches go on.
 
+## Where a listing changes hands
+
+The listing form sends the place now, so that a search nearby finds the listing. Seen on December 25, 2026, late in the evening: posted by one
+person, then found and read as another person and signed out.
+
+| What | Seen |
+|---|---|
+| "Use my saved address" | It goes up with the home's point, as `neighborhood_only`, without the address and without the home. "Find it for me" finds it at once |
+| What others can read of it | No latitude, no longitude, no address and no home, in the listing's page, the lists nearby and by distance, the search, the carousel, the seller's list, the questions and the deal agent's result. The seller sees their own |
+| "Pick a meet point" | Suggestions while typing, above the keyboard also at 200% text on 360 by 640 dp. A picked one sends its point, and others read its name and nothing more. Its name changed afterwards is another place: the point goes |
+| A name that is only typed | It goes up without a point, and the form says "Buyers searching nearby may not find it." |
+| An edit | Of the price only: the place stays as it was. To the saved address: the new point, and the old name goes. To a name that is only typed: the old point goes |
+
+Found there and repaired: the seller's public list gave strangers the approximate point of a `neighborhood_only` listing (on the server, for the
+website and both phones); after the camera the page said both "Use my saved address" and "Pickup location not specified"; the last page promised
+that people nearby find a listing that has no point; and the form promised that Pantopus shares the address, which nothing does: "You share your
+address yourself, after you say yes."
+
+The place search was a stand-in with two made-up places: there is no key for the real one here.
+
 ## Not checked, and still weak
 
 - The assistant writing a card itself: there is no AI key here, so the server's own card was put into the conversation.
 - "$45 below asking" on a buyer's result: the app draws the server's line, but no terms under the asking price were settled here since it exists.
 - Stripe's own form, a push over Google's service, a physical phone, TalkBack on the new pages.
-- A listing that was posted from the phone's form has no location, so no search finds it; the table above was given one by hand. The same
-  on the iPhone, by its code, and older than the deal agent. The lead has it.
 - The assistant's older cards and links still open over their own tab, not over the chat. Only the new card returns to it.
 
 # Phase 6 on Android: learning, "Repeat this" and the weekend
