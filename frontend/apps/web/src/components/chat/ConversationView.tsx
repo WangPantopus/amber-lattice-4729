@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useEffect, useState, useCallback, useId, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { getInitials } from '@pantopus/ui-utils';
 import type { ConversationTopic } from '@pantopus/types';
@@ -56,6 +56,7 @@ export default function ConversationView({
   initialMoney?: 'pay' | 'request' | null;
 }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
 
   // ── Conversation-specific state ───────────────────────
   // This session's profile is usually loaded already (the shell shows it):
@@ -182,6 +183,34 @@ export default function ConversationView({
         pendingBlock.current = null;
         setBlocking(false);
       }
+    }
+  };
+
+  // "Hide this chat" (founder 2026-12-26): out of the list until a new message arrives. The other person isn't told.
+  const [hiding, setHiding] = useState(false);
+  const handleHide = async () => {
+    if (hiding) return;
+    const current = captureSafetyScope();
+    const person = otherUserId;
+    const listChanged = () => void queryClient.invalidateQueries({ queryKey: queryKeys.conversations() });
+    setHiding(true);
+    try {
+      await api.chat.setConversationHidden(person, true);
+      listChanged();
+      toast.success('Chat hidden. It comes back when there is a new message.', undefined, {
+        label: 'Undo',
+        onClick: () => {
+          api.chat.setConversationHidden(person, false).then(listChanged)
+            .catch((error) => toast.error(error instanceof Error ? error.message : 'Could not bring the chat back'));
+        },
+      });
+      if (!current()) return;
+      setShowDrawer(false);
+      router.push(returnTo);
+    } catch (error) {
+      if (current()) toast.error(error instanceof Error ? error.message : 'Could not hide this chat');
+    } finally {
+      if (current()) setHiding(false);
     }
   };
 
@@ -562,6 +591,18 @@ export default function ConversationView({
                   </div>
                 )}
               </div>
+
+              <button
+                onClick={handleHide}
+                disabled={!currentUserId || currentUserId === otherUserId || hiding}
+                aria-busy={hiding}
+                className="mb-6 w-full flex items-start gap-3 px-3 py-2.5 rounded-lg hover-bg-app transition-colors text-left text-sm text-app-text-strong">
+                <span aria-hidden="true">🗂️</span>
+                <span className="min-w-0">
+                  {hiding ? 'Hiding…' : 'Hide this chat'}
+                  <span className="block text-xs text-app-text-secondary">It comes back when there is a new message.</span>
+                </span>
+              </button>
 
               {/* Safety section */}
               <div>

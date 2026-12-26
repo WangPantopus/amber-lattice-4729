@@ -3086,6 +3086,30 @@ router.patch('/conversations/:otherUserId/preferences', verifyToken, validate(ch
   }
 });
 
+// "Hide this chat" (founder 2026-12-26): out of this person's own list until a new message arrives (get_chat_inbox_page).
+// The other person isn't told: the unread count goes, and no read receipt is sent. { hidden: false } brings it back now.
+router.put('/conversations/:otherUserId/hidden', verifyToken, async (req, res) => {
+  try {
+    const { otherUserId } = req.params;
+    const hidden = req.body?.hidden;
+    if (Joi.string().uuid().validate(otherUserId).error || otherUserId === req.user.id) return res.status(400).json({ error: 'Invalid person' });
+    if (typeof hidden !== 'boolean') return res.status(400).json({ error: 'Say whether the chat is hidden' });
+    const roomIds = await personChatRoomIds(req.user.id, otherUserId);
+    if (!roomIds.length) return res.status(404).json({ error: 'Conversation not found' });
+    const now = new Date().toISOString();
+    for (let from = 0; from < roomIds.length; from += 100) {
+      const { error } = await supabaseAdmin.from('ChatParticipant')
+        .update({ hidden_at: hidden ? now : null, preferences_updated_at: now, ...(hidden ? { unread_count: 0 } : {}) })
+        .eq('user_id', req.user.id).in('room_id', roomIds.slice(from, from + 100));
+      if (error) throw error;
+    }
+    return res.json({ hidden });
+  } catch (error) {
+    logger.warn('chat_hide_failed', { requestId: req.requestId, errorCode: error.code });
+    return res.status(error.status || 503).json({ error: 'Could not hide this chat. Please try again.' });
+  }
+});
+
 router.patch('/rooms/:roomId/preferences', verifyToken, validate(chatPreferencesSchema), async (req, res) => {
   try {
     const { roomId } = req.params;
@@ -3250,6 +3274,8 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
         last_message_preview: getVisibleMessagePreview(entry.last_message),
         last_message_moment: lastMoments.get(entry.entry_key) || null,
         topics: entry.topics || [],
+        // Only a list that asked what changed since a moment (`since`) or a search gets a hidden chat, and it says so.
+        ...(entry.hidden ? { hidden: true } : {}),
       };
       if (entry.other_id) {
         const identity = identities.get(entry.other_id);
