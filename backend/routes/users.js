@@ -2952,7 +2952,8 @@ select
        'verified_at', o.verified_at, 'fast_check_kind', o.fast_check_kind, 'fast_check_at', o.fast_check_at,
        'fast_check_expires_at', o.fast_check_expires_at, 'fast_check_recheck_due_at', o.fast_check_recheck_due_at,
        'fast_check_confirmed_at', o.fast_check_confirmed_at, 'created_at', o.created_at,
-       'home', case when h.id is null then null else json_build_object('id', h.id, 'city', h.city, 'state', h.state) end)
+       'home', case when h.id is null then null else json_build_object('id', h.id, 'city', h.city, 'state', h.state,
+         'created_by_user_id', h.created_by_user_id) end)
      order by o.created_at), '[]')
    from "HomeOccupancy" o left join "Home" h on h.id = o.home_id
    where o.user_id = $1 and o.is_active = true) as occupancies,
