@@ -33,10 +33,4 @@ VALUES ('deal_learning', false, false, ARRAY[]::uuid[], 'Preferences a person le
 ON CONFLICT (flag_name) DO NOTHING;
 
 COMMIT;
-
-BEGIN;
-SET LOCAL lock_timeout = '5s';
-ALTER TABLE public."AgentMemoryItem" VALIDATE CONSTRAINT "AgentMemoryItem_kind_check";
-ALTER TABLE public."AgentRule" VALIDATE CONSTRAINT "AgentRule_kind_check";
-ALTER TABLE public."AgentRule" VALIDATE CONSTRAINT agent_rule_deal_repeat;
-COMMIT;
+-- The checks above are for new rows at once; 20261226042842_deal_checks_read_once.sql reads the old ones.

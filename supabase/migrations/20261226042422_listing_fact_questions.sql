@@ -18,8 +18,4 @@ ALTER TABLE public."ListingQuestion" ADD CONSTRAINT listing_question_fact CHECK 
 CREATE UNIQUE INDEX IF NOT EXISTS listing_question_fact_once ON public."ListingQuestion" (listing_id, fact_key, wanted_by);
 CREATE INDEX IF NOT EXISTS listing_question_wanted_idx ON public."ListingQuestion" (wanted_by, created_at DESC) WHERE wanted_by IS NOT NULL;
 COMMIT;
-
-BEGIN;
-SET LOCAL lock_timeout = '5s';
-ALTER TABLE public."ListingQuestion" VALIDATE CONSTRAINT listing_question_fact;
-COMMIT;
+-- The checks above are for new rows at once; 20261226042842_deal_checks_read_once.sql reads the old ones.

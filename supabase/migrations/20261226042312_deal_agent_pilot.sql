@@ -1,5 +1,5 @@
 -- Backwards compatible: yes. Empty columns, a trigger that only counts up on tasks that have the new list, two wider check
--- lists and two switches that are off. The deployed backend reads and writes none of it and keeps working unchanged.
+-- lists and two switches that are off. What a sale came to is the next step. The deployed backend reads and writes none of it and keeps working unchanged.
 -- Apply before the backend that uses it. No new table. Rules: docs/product/deal-agent/02-pilot-contract.md.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -54,13 +54,21 @@ CREATE TRIGGER count_gig_scope_version BEFORE UPDATE OF requirements, scope_vers
 -- 3. A deal's instruction is a standing rule of its own kind (backend/services/deals). `revision` goes up with every change of
 -- its terms: a second device then can't save over the first. The other kinds stay at 1.
 ALTER TABLE public."AgentRule" ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 1;
-ALTER TABLE public."AgentRule" DROP CONSTRAINT IF EXISTS "AgentRule_kind_check";
-ALTER TABLE public."AgentRule" ADD CONSTRAINT "AgentRule_kind_check"
-  CHECK (kind IN ('plan_repeat', 'pickup_reminder', 'item_floor', 'deal')) NOT VALID;
-ALTER TABLE public."AgentRule" DROP CONSTRAINT IF EXISTS "AgentRule_paused_reason_check";
-ALTER TABLE public."AgentRule" ADD CONSTRAINT "AgentRule_paused_reason_check"
-  CHECK (paused_reason IS NULL OR paused_reason IN ('nobody_came', 'cannot_post', 'ended', 'member_left',
-    'missing_key', 'user_paused', 'mandate_paused', 'review', 'fulfilled', 'closed')) NOT VALID;
+-- Adds the new values to what is allowed now, whatever that is: another step may have widened the same lists meanwhile.
+DO $$
+DECLARE wanted record; allowed text[];
+BEGIN
+ FOR wanted IN SELECT * FROM (VALUES ('AgentRule_kind_check', 'kind', ARRAY['deal']), ('AgentRule_paused_reason_check', 'paused_reason', ARRAY['review', 'fulfilled', 'closed'])) v(con, col, vals) LOOP
+  SELECT array_agg(DISTINCT m[1]) INTO allowed FROM pg_constraint c, regexp_matches(pg_get_constraintdef(c.oid), '''([a-z_]+)''', 'g') m
+   WHERE c.conname = wanted.con AND c.conrelid = 'public."AgentRule"'::regclass;
+  IF allowed IS NULL THEN RAISE EXCEPTION 'deal_agent_pilot: AgentRule has no % to widen', wanted.con; END IF;
+  IF NOT wanted.vals <@ allowed THEN
+   EXECUTE format('ALTER TABLE public."AgentRule" DROP CONSTRAINT %I', wanted.con);
+   EXECUTE format('ALTER TABLE public."AgentRule" ADD CONSTRAINT %I CHECK (%I IS NULL OR %I IN (%s)) NOT VALID', wanted.con, wanted.col, wanted.col,
+    (SELECT string_agg(quote_literal(v), ', ') FROM (SELECT DISTINCT unnest(allowed || wanted.vals) AS v) one));
+  END IF;
+ END LOOP;
+END $$;
 -- A deal always ends, and always says for whom it works.
 ALTER TABLE public."AgentRule" ADD CONSTRAINT agent_rule_deal CHECK (
   kind <> 'deal' OR (ends_at IS NOT NULL AND coalesce(config->>'role', '') IN ('poster', 'helper', 'buyer', 'seller'))) NOT VALID;
@@ -68,39 +76,7 @@ ALTER TABLE public."AgentRule" ADD CONSTRAINT agent_rule_deal CHECK (
 CREATE UNIQUE INDEX IF NOT EXISTS agent_rule_deal_gig_idx ON public."AgentRule" (user_id, (config->>'gig_id'))
   WHERE kind = 'deal' AND config->>'gig_id' IS NOT NULL;
 
--- 4. What a completed Marketplace sale came to, on the offer itself. Nothing reads these yet; they are the price record later
--- comparisons need, so they must say how sure each one is.
-ALTER TABLE public."ListingOffer" ADD COLUMN IF NOT EXISTS final_item_cents integer;
-ALTER TABLE public."ListingOffer" ADD COLUMN IF NOT EXISTS final_delivery_cents integer;
-ALTER TABLE public."ListingOffer" ADD COLUMN IF NOT EXISTS final_fee_cents integer;
-ALTER TABLE public."ListingOffer" ADD COLUMN IF NOT EXISTS payment_evidence text;
-ALTER TABLE public."ListingOffer" ADD COLUMN IF NOT EXISTS sale_payment_id uuid REFERENCES public."Payment"(id) ON DELETE SET NULL;
-ALTER TABLE public."ListingOffer" ADD COLUMN IF NOT EXISTS reversed_at timestamptz;
-ALTER TABLE public."ListingOffer" ADD COLUMN IF NOT EXISTS reversal text;
-ALTER TABLE public."ListingOffer" ADD CONSTRAINT listing_offer_sale_record CHECK (
-  coalesce(final_item_cents, 0) >= 0 AND coalesce(final_delivery_cents, 0) >= 0 AND coalesce(final_fee_cents, 0) >= 0
-  AND (payment_evidence IS NULL OR payment_evidence IN ('confirmed', 'self_reported', 'unknown'))
-  AND (reversal IS NULL OR reversal IN ('refunded', 'part_refunded', 'disputed', 'cancelled'))) NOT VALID;
-CREATE INDEX IF NOT EXISTS listing_offer_sale_payment_idx ON public."ListingOffer" (sale_payment_id) WHERE sale_payment_id IS NOT NULL;
-
--- Money that went back changes what a sale is worth as evidence, whichever way it went back (an admin, Stripe, the bank), so the
--- database notes it. A dispute that was won stands as the sale it was.
-CREATE FUNCTION public.note_listing_sale_reversal() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
-DECLARE kind text := CASE NEW.payment_status::text
-  WHEN 'refunded_full' THEN 'refunded' WHEN 'refund_pending' THEN 'refunded' WHEN 'refunded_partial' THEN 'part_refunded'
-  WHEN 'disputed' THEN 'disputed' WHEN 'canceled' THEN 'cancelled' END;
-BEGIN
- UPDATE public."ListingOffer" SET reversal = kind, reversed_at = CASE WHEN kind IS NULL THEN NULL ELSE coalesce(reversed_at, clock_timestamp()) END
-  WHERE sale_payment_id = NEW.id AND reversal IS DISTINCT FROM kind;
- RETURN NULL;
-END $$;
-REVOKE ALL ON FUNCTION public.note_listing_sale_reversal() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.note_listing_sale_reversal() TO service_role;
-CREATE TRIGGER note_listing_sale_reversal AFTER UPDATE OF payment_status ON public."Payment"
-  FOR EACH ROW WHEN (NEW.payment_status IS DISTINCT FROM OLD.payment_status) EXECUTE FUNCTION public.note_listing_sale_reversal();
-
--- 5. The switches, off for everyone. Only the founder turns them on.
+-- 4. The switches, off for everyone. Only the founder turns them on.
 INSERT INTO public."FeatureFlag" (flag_name, enabled_globally, enabled_for_internal_team, beta_user_ids, description)
 VALUES
  ('gig_scope', false, false, ARRAY[]::uuid[], 'What a job must include, answers in a bid, the take-home estimate and Compare bids. Needs open_gigs.'),
@@ -108,14 +84,4 @@ VALUES
 ON CONFLICT (flag_name) DO NOTHING;
 
 COMMIT;
-
--- The checks above are for new rows at once. Reading the old rows needs no lock that stops anyone, so it has a transaction of its own.
-BEGIN;
-SET LOCAL lock_timeout = '5s';
-ALTER TABLE public."Gig" VALIDATE CONSTRAINT gig_requirements_list;
-ALTER TABLE public."GigBid" VALIDATE CONSTRAINT gig_bid_scope;
-ALTER TABLE public."AgentRule" VALIDATE CONSTRAINT "AgentRule_kind_check";
-ALTER TABLE public."AgentRule" VALIDATE CONSTRAINT "AgentRule_paused_reason_check";
-ALTER TABLE public."AgentRule" VALIDATE CONSTRAINT agent_rule_deal;
-ALTER TABLE public."ListingOffer" VALIDATE CONSTRAINT listing_offer_sale_record;
-COMMIT;
+-- The checks above are for new rows at once; 20261226042842_deal_checks_read_once.sql reads the old ones.

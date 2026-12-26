@@ -1,7 +1,6 @@
 BEGIN;
--- Backwards compatible: yes. Five empty columns, one trigger that fills one of them for a Marketplace hold only, an index, and functions the
--- deployed backend doesn't call. A sale the old backend is in the middle of when the new one starts is taken over by the new one
--- (end_item_offer, 'charge' on a completed offer). Apply before the backend that uses it.
+-- Backwards compatible: yes. Four empty columns, an index, and functions the deployed backend doesn't call. A sale the old backend is in the middle of when the new one starts is taken over by the new one
+-- (end_item_offer, 'charge' on a completed offer). Apply after 20261226042627_item_hold_time.sql and before the backend that uses it.
 --
 -- One row decides how an accepted offer ends (docs/product/deal-agent/13-spending-rules.md, section 7): the offer itself. Whoever wants to charge
 -- for it, sell it or let it go asks here first. Exactly one of them wins, before Stripe is asked anything.
@@ -20,21 +19,6 @@ ALTER TABLE public."ListingOffer" ADD CONSTRAINT listing_offer_ending CHECK (
  (ending IS NULL OR ending IN ('charging', 'charged', 'letting_go', 'let_go', 'closed')) AND (ending IS NULL) = (ending_at IS NULL)
  AND (handover IS NULL OR jsonb_typeof(handover) = 'object') AND (ending_note IS NULL OR jsonb_typeof(ending_note) = 'object')) NOT VALID;
 CREATE INDEX IF NOT EXISTS listing_offer_ending_open_idx ON public."ListingOffer" (ending_at) WHERE ending IN ('charging', 'letting_go');
-
--- When the bank said yes to a hold for an item. Once: neither a retry nor a card asked again starts the thirty minutes anew.
-ALTER TABLE public."Payment" ADD COLUMN IF NOT EXISTS held_at timestamptz;
-CREATE FUNCTION public.note_item_hold() RETURNS trigger
-LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
-BEGIN
- NEW.held_at := clock_timestamp();
- RETURN NEW;
-END $$;
-CREATE TRIGGER note_item_hold BEFORE UPDATE OF payment_status ON public."Payment"
- FOR EACH ROW WHEN (NEW.held_at IS NULL AND NEW.payment_status::text = 'authorized' AND OLD.payment_status::text IS DISTINCT FROM 'authorized' AND NEW.metadata->>'type' = 'listing_offer_checkout')
- EXECUTE FUNCTION public.note_item_hold();
-CREATE TRIGGER note_item_hold_made BEFORE INSERT ON public."Payment"
- FOR EACH ROW WHEN (NEW.held_at IS NULL AND NEW.payment_status::text = 'authorized' AND NEW.metadata->>'type' = 'listing_offer_checkout')
- EXECUTE FUNCTION public.note_item_hold();
 
 -- Where the buyer's card stands for this offer: { state, held_at, ends_at }. state: taken, taking, held, open (not approved yet) or none.
 CREATE FUNCTION public.item_offer_money(o public."ListingOffer") RETURNS jsonb
@@ -365,7 +349,7 @@ BEGIN
  RETURN jsonb_build_object('listing', jsonb_build_object('id', l.id, 'status', l.status, 'sold_at', l.sold_at, 'archived_at', l.archived_at), 'title', l.title, 'ended', ended);
 END $$;
 
-REVOKE ALL ON FUNCTION public.note_item_hold(), public.item_offer_money(public."ListingOffer"), public.item_handover_from(public."ListingOffer", jsonb),
+REVOKE ALL ON FUNCTION public.item_offer_money(public."ListingOffer"), public.item_handover_from(public."ListingOffer", jsonb),
  public.end_item_offer(uuid, text, text, uuid, text, jsonb), public.settle_item_ending(uuid, timestamptz, text), public.let_go_listing_offer(uuid, uuid), public.end_accepted_offer(uuid),
  public.review_listing_offer(uuid, uuid, integer, boolean), public.take_listing_back(uuid, uuid, text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.item_offer_money(public."ListingOffer"), public.item_handover_from(public."ListingOffer", jsonb),
