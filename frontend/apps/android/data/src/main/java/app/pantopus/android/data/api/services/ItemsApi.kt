@@ -7,6 +7,7 @@ import app.pantopus.android.data.api.models.deals.AskSellerBody
 import app.pantopus.android.data.api.models.deals.AskSellerResponse
 import app.pantopus.android.data.api.models.deals.FactListDto
 import app.pantopus.android.data.api.models.deals.GoalRoleDto
+import app.pantopus.android.data.api.models.deals.HomeSearchDto
 import app.pantopus.android.data.api.models.deals.ItemBlockDto
 import app.pantopus.android.data.api.models.deals.ItemGoalDto
 import app.pantopus.android.data.api.models.deals.ItemPreviewBody
@@ -19,10 +20,14 @@ import app.pantopus.android.data.api.models.deals.OfferReviewDto
 import app.pantopus.android.data.api.models.deals.QuestionDoneDto
 import app.pantopus.android.data.api.models.deals.ReviewItemOfferBody
 import app.pantopus.android.data.api.models.deals.SendItemOfferBody
+import app.pantopus.android.data.api.models.deals.ShareHomeBody
+import app.pantopus.android.data.api.models.deals.ShareHomeResponse
 import app.pantopus.android.data.api.models.deals.YouReceiveBody
 import app.pantopus.android.data.api.models.deals.YouReceiveResponse
 import app.pantopus.android.data.api.models.listing_offers.ListingOfferResponseEnvelope
+import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.PUT
@@ -129,12 +134,37 @@ interface ItemsApi {
     @GET("api/ai/deals/{id}")
     suspend fun goal(
         @Path("id") id: String,
+        /** This app draws private matches; without it the page has the public ones alone (contract 08, section 3). */
+        @Query("private") withPrivate: Int = 1,
     ): ItemGoalDto
 
     @GET("api/ai/deals/{id}")
     suspend fun goalRole(
         @Path("id") id: String,
     ): GoalRoleDto
+
+    /** `PUT /api/ai/deals/:id/home`: shared with their home, or theirs alone again. It works at once. */
+    @PUT("api/ai/deals/{id}/home")
+    suspend fun shareHome(
+        @Path("id") id: String,
+        @Body body: ShareHomeBody,
+    ): ShareHomeResponse
+
+    /** A search somebody at home shared, for whoever joined it. */
+    @GET("api/ai/home-searches/{id}")
+    suspend fun homeSearch(
+        @Path("id") id: String,
+    ): HomeSearchDto
+
+    @POST("api/ai/home-searches/{id}/join")
+    suspend fun joinHomeSearch(
+        @Path("id") id: String,
+    ): HomeSearchDto
+
+    @DELETE("api/ai/home-searches/{id}")
+    suspend fun leaveHomeSearch(
+        @Path("id") id: String,
+    ): Response<Unit>
 
     /** What amounts leave the seller, while they type. Route `backend/routes/listings.js`, `POST /you-receive`. */
     @POST("api/listings/you-receive")

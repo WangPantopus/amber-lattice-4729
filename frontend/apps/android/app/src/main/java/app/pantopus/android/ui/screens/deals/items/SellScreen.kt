@@ -21,6 +21,7 @@ import app.pantopus.android.data.deals.ItemRule
 import app.pantopus.android.data.deals.ItemsRepository
 import app.pantopus.android.data.deals.dealCode
 import app.pantopus.android.data.deals.standing
+import app.pantopus.android.data.dispatch.GoodsRepository
 import app.pantopus.android.data.listings.ListingsRepository
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.ui.components.CareRowsPlaceholder
@@ -83,11 +84,12 @@ class SellViewModel
         private val items: ItemsRepository,
         private val deals: DealsRepository,
         private val listings: ListingsRepository,
+        private val goods: GoodsRepository,
         private val switches: DealSwitches,
         private val saved: SavedStateHandle,
         network: NetworkMonitor,
     ) : ViewModel() {
-        private val listingId: String = checkNotNull(saved[LISTING_KEY])
+        private val thing = saved.thing()
         private var rule: ItemRule? = null
         private var offered: Set<String> = SellDraft.LEVELS
         private val readBack = ReadBack<SellDraft, ItemPreviewResponse>(viewModelScope, { it.level }) { read(it) }
@@ -106,7 +108,12 @@ class SellViewModel
                 }
             }
             viewModelScope.launch {
-                val photo = (listings.detail(listingId) as? NetworkResult.Success)?.data?.listing?.mediaUrls?.firstOrNull()
+                val photo =
+                    if (thing.isPrivate) {
+                        (goods.item(thing.id) as? NetworkResult.Success)?.data?.scope?.itemSpecs?.photos?.firstOrNull()?.url
+                    } else {
+                        (listings.detail(thing.id) as? NetworkResult.Success)?.data?.listing?.mediaUrls?.firstOrNull()
+                    }
                 _ui.update { it.copy(form = it.form.copy(photo = photo)) }
             }
         }
@@ -119,12 +126,12 @@ class SellViewModel
         }
 
         private suspend fun read(draft: SellDraft): NetworkResult<ItemPreviewResponse> =
-            items.previewSell(listingId, draft.terms(offered), rule)
+            items.previewSell(thing, draft.terms(offered), rule)
 
         fun load() {
             _ui.update { it.copy(loading = true, failed = false, refused = null) }
             viewModelScope.launch {
-                val first = items.previewSell(listingId, SellDraft.NOTHING, null)
+                val first = items.previewSell(thing, SellDraft.NOTHING, null)
                 val opening = (first as? NetworkResult.Success)?.data
                 val before = opening?.ruleId?.let { items.goal(it) }
                 val there = (before as? NetworkResult.Success)?.data?.takeIf { !it.isBuyer }
@@ -142,12 +149,16 @@ class SellViewModel
                 offered = opening.offeredLevels
                 val draft =
                     SellDraft.fromJson(saved[DRAFT])
-                        ?: SellHandOver.take(listingId)
+                        ?: SellHandOver.take(thing.id)
                         ?: there?.let { SellDraft.from(it.terms, saved = !it.isOver).copy(loadingSaid = true) }
                         ?: opening?.let { SellDraft.from(it.terms, saved = false) }
                         ?: SellDraft()
                 _ui.update {
-                    it.copy(loading = false, changes = own != null, form = it.form.copy(title = opening?.title.orEmpty(), draft = draft))
+                    it.copy(
+                        loading = false,
+                        changes = own != null,
+                        form = it.form.copy(title = opening.title, draft = draft, isPrivate = thing.isPrivate),
+                    )
                 }
                 readBack.anew(draft.takeIf { it.isReadable })
             }
@@ -216,7 +227,6 @@ class SellViewModel
         }
 
         companion object {
-            const val LISTING_KEY = "listingId"
             private const val DRAFT = "sell.draft"
             private const val ELSEWHERE = "DEAL_CHANGED"
             private const val CHANGED = "What I may do has changed. Read it once more."

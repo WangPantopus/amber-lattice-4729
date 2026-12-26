@@ -79,10 +79,11 @@ class TakenCareRoutes(
     val onReviewDeal: (dealId: String) -> Unit = {},
 )
 
-private val AICareRowDto.dealLink: String? get() = link?.takeIf { dealId != null && DeepLinkRouter.canRoute(it) }
+private val AICareRowDto.dealLink: String?
+    get() = link?.takeIf { (dealId != null || kind == DEAL_HOME) && DeepLinkRouter.canRoute(it) }
 
 /** A button that only opens something: it works offline too, and is never at work. */
-private val AICareControlDto.onlyOpens: Boolean get() = kind == "open" || kind == TELL_GROUP
+private val AICareControlDto.onlyOpens: Boolean get() = kind == "open" || kind == HOME_OPEN || kind == TELL_GROUP
 
 private fun TakenCareRoutes.open(control: AICareControlDto) {
     if (control.kind == TELL_GROUP) {
@@ -107,6 +108,8 @@ fun TakenCareScreen(
     onPlanWeekend: (() -> Unit)? = null,
     /** "Repeat this", after something that went well. */
     onRepeat: (AgainRepeatDto) -> (() -> Unit)? = { null },
+    /** Everything they sell; null while private matches are off. */
+    onSelling: (() -> Unit)? = null,
     viewModel: TakenCareViewModel = hiltViewModel(),
 ) {
     val stored by viewModel.page.collectAsStateWithLifecycle()
@@ -175,6 +178,7 @@ fun TakenCareScreen(
             }
             if (data != null) onPlanWeekend?.let { PlanWeekendEntry(it) }
             if (data != null) onFindItem?.let { FindItemEntry(it) }
+            if (data != null) onSelling?.let { SellingEntry(it) }
             data?.awayRow?.let { GoingAwayRow(it, routes.onOpenLink) }
         }
     }
@@ -574,7 +578,7 @@ internal fun careIcon(
         "table" -> PantopusIcon.Store
         "deal_work" -> PantopusIcon.Wrench
         "deal_bids" -> PantopusIcon.Copy
-        "deal_buy" -> PantopusIcon.Search
+        "deal_buy", DEAL_HOME -> PantopusIcon.Search
         "deal_sell" -> PantopusIcon.HandCoins
         "deal_repeat" -> PantopusIcon.ArrowsRepeat
         else -> PantopusIcon.Sparkles
@@ -589,4 +593,4 @@ internal fun careTone(kind: String): CareTone =
 /** A deal that is on says what was really done so far; and under it what comes next. */
 private val AICareRowDto.heading: String get() = progress?.headline?.takeIf { it.isNotBlank() } ?: title
 private val AICareRowDto.doing: String?
-    get() = listOfNotNull(often, progress?.line, line).filter { it.isNotBlank() }.joinToString("\n").ifEmpty { null }
+    get() = listOfNotNull(often, progress?.line, line, homeLine).filter { it.isNotBlank() }.joinToString("\n").ifEmpty { null }

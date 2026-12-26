@@ -360,7 +360,7 @@ private fun HandleItRules(
             ui.problemOf(NegotiateTerms.TRADES),
             ui.problemOf(NegotiateTerms.AIM).takeIf { !asksFirst },
         )
-    AdjustRow(read?.adjustLine, wrong.isNotEmpty(), "handleIt.adjust", ui.tries) {
+    AdjustRow(read?.adjustLine, wrong.isNotEmpty(), "handleIt.adjust", tries = ui.tries) {
         val own =
             listOfNotNull(
                 SheetRow { FirstRow(ui, onTerms) }.takeIf { !asksFirst },

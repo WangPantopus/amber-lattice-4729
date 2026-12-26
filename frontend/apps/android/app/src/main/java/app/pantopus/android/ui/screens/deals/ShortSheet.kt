@@ -99,11 +99,14 @@ fun AdjustRow(
     line: String?,
     wrong: Boolean,
     tag: String,
+    title: String = "Adjust negotiation preferences",
+    /** The sheet was opened for something in there: "Repeat this". */
+    startsOpen: Boolean = false,
     /** How often they tried to go on. */
     tries: Int = 0,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    var open by rememberSaveable { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(startsOpen) }
     val here = remember { BringIntoViewRequester() }
     LaunchedEffect(wrong) { if (wrong) open = true }
     LaunchedEffect(tries) {
@@ -130,7 +133,7 @@ fun AdjustRow(
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    "Adjust negotiation preferences",
+                    title,
                     fontSize = 16.sp,
                     lineHeight = 21.sp,
                     fontWeight = FontWeight.SemiBold,

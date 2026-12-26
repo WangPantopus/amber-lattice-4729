@@ -26,10 +26,14 @@ import app.pantopus.android.data.api.models.deals.ItemMatchDto
 import app.pantopus.android.data.api.models.deals.ItemProposalDto
 import app.pantopus.android.data.api.models.deals.ItemTermsDto
 import app.pantopus.android.data.api.models.deals.MatchMissingDto
+import app.pantopus.android.data.api.models.deals.PrivateStartDto
+import app.pantopus.android.data.api.models.deals.ThingRefDto
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.components.CareTextAction
+import app.pantopus.android.ui.screens.compose.listing.ComesIntoView
+import app.pantopus.android.ui.screens.deals.AudienceLabel
 import app.pantopus.android.ui.screens.deals.DealAction
 import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.DealCard
@@ -62,15 +66,17 @@ import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
 class ItemGoalRoutes(
     val onBack: () -> Unit,
     val onListing: (listingId: String) -> Unit,
+    /** The page of a private match, whose offer form starts with what is handed over. */
+    val onPrivate: (id: String, start: PrivateStartDto?) -> Unit,
     val onOffers: (listingId: String) -> Unit,
-    val onOffer: (listingId: String, offerId: String) -> Unit,
+    val onOffer: (thing: ThingRefDto, offerId: String) -> Unit,
     /** The review of an offer with the seller's own price and hour. */
     val onReview: (listingId: String, terms: ItemTermsDto) -> Unit,
     val onTalk: (listingId: String, talkId: String) -> Unit,
     /** The form of a search. */
     val onEditFind: (dealId: String) -> Unit,
     /** The seller's instructions. */
-    val onEditSell: (listingId: String) -> Unit,
+    val onEditSell: (thing: ThingRefDto) -> Unit,
     val onFindAnother: () -> Unit,
     /** The page of what started this one. */
     val onRepeating: (dealId: String) -> Unit,
@@ -91,7 +97,7 @@ fun ItemGoalScreen(
     val press: (AICareControlDto) -> Unit = { control ->
         when {
             control.kind == DealControls.EDIT || control.kind == DealControls.RESUME -> goal?.let { routes.edit(it) }
-            control.kind == DealControls.OPEN -> goal?.listingId?.let(routes.onOffers)
+            control.kind == DealControls.OPEN -> goal?.sold?.let(routes::openOffers)
             control.confirm != null -> asksKind = control.kind
             else -> viewModel.run(control)
         }
@@ -103,7 +109,10 @@ fun ItemGoalScreen(
         pull = rememberCarePull(ui.loading, viewModel::load),
         footer = goal?.let { { GoalFooter(it, ui, online, routes, press) } },
     ) {
-        ui.said?.let { DealSaid(it, Modifier.testTag("goal.said")) }
+        // Pressed far down the page it would be out of sight up here.
+        ui.said?.let { ComesIntoView(there = true) { DealSaid(it, Modifier.testTag("goal.said")) } }
+        // The choice itself is gone: nobody else lives there any more.
+        ui.homeSaid?.takeIf { goal?.household?.options.isNullOrEmpty() }?.let { HomeSaid(it) }
         when {
             goal != null -> GoalBody(goal, ui, online, routes, viewModel, press)
             ui.gone ->
@@ -132,7 +141,7 @@ fun ItemGoalScreen(
 }
 
 private fun ItemGoalRoutes.edit(goal: ItemGoalDto) {
-    if (goal.isBuyer) onEditFind(goal.id) else goal.listingId?.let(onEditSell)
+    if (goal.isBuyer) onEditFind(goal.id) else goal.sold?.let(onEditSell)
 }
 
 /** Under the page: to change it, or to look for something else once it is over (33B, 80A). */
@@ -157,13 +166,24 @@ private fun GoalFooter(
     )
 }
 
-/** Terms from a discussion open there; the seller's own price opens the review of an offer. */
+/** All offers on a thing: a private match has them on its own page. */
+private fun ItemGoalRoutes.openOffers(thing: ThingRefDto) = if (thing.isPrivate) onPrivate(thing.id, null) else onOffers(thing.id)
+
+/** The page of a thing, whichever kind it is. */
+private fun ItemGoalRoutes.open(thing: ThingRefDto) = if (thing.isPrivate) onPrivate(thing.id, null) else onListing(thing.id)
+
+/**
+ * Terms from a discussion open there; the seller's own price opens the review of an offer. An offer on a private match is made
+ * on its own page.
+ */
 private fun ItemGoalRoutes.opening(proposal: ItemProposalDto): (() -> Unit)? {
     val talk = proposal.talk
     val terms = proposal.terms
+    val thing = proposal.thing ?: return null
     return when {
-        talk != null -> ({ onTalk(proposal.listingId, talk.id) })
-        terms != null -> ({ onReview(proposal.listingId, terms) })
+        thing.isPrivate -> ({ onPrivate(thing.id, proposal.offer) })
+        talk != null -> ({ onTalk(thing.id, talk.id) })
+        terms != null -> ({ onReview(thing.id, terms) })
         else -> null
     }
 }
@@ -183,7 +203,9 @@ private fun GoalBody(
         DealProgressCard(goal.progress, Modifier.testTag("goal.progress"))
         // "Nothing fits yet." stands below, whole.
         goal.line?.takeIf { goal.none == null || !goal.isBuyer }?.let { DealNote(it, Modifier.testTag("goal.line")) }
-        goal.listingId?.takeIf { !goal.isBuyer }?.let { id -> CareTextAction("See the listing", { routes.onListing(id) }) }
+        goal.sold?.takeIf { !goal.isBuyer }?.let { thing ->
+            CareTextAction(if (thing.isPrivate) "See the private match" else "See the listing", { routes.open(thing) })
+        }
         goal.terms.zone.otherClockName()?.let { DealNote("Times are ${if (goal.isBuyer) "at your home" else "where it is"}: $it.") }
     }
     goal.repeat?.let { StartedByRepeat(it) { _ -> routes.onRepeating(it.dealId) } }
@@ -228,7 +250,7 @@ private fun GoalControls(
 
 /** What stands in the frame isn't repeated under it. */
 private val ItemGoalDto.others: List<ItemMatchDto>
-    get() = matches.filterNot { it.listingId == proposal?.listingId }
+    get() = matches.filterNot { it.thing != null && it.thing == proposal?.thing }
 
 @Composable
 private fun BuyerPart(
@@ -260,7 +282,7 @@ private fun BuyerPart(
             DealRowsCard(
                 rows =
                     goal.ask.map { match ->
-                        val open = match.missing.filterNot { "${match.listingId}:${it.key}" in ui.asked }
+                        val open = match.missing.filterNot { "${match.thing?.key}:${it.key}" in ui.asked }
                         val canAsk = online && ui.working == null && !match.asked
                         {
                             MatchPart(match, delivery, routes, open, if (canAsk) ({ key: String -> viewModel.ask(match, key) }) else null)
@@ -270,6 +292,8 @@ private fun BuyerPart(
         }
     }
     goal.matchesNote?.let { DealNote(it, Modifier.testTag("goal.matchesNote")) }
+    goal.privateLine?.let { DealNote(it, Modifier.testTag("goal.privateLine")) }
+    goal.household?.let { WhoseSearch(it, ui.homeSaid, viewModel::shareHome.takeIf { online && ui.working == null }) }
 }
 
 @Composable
@@ -292,8 +316,12 @@ private fun OwnOffer(
     offer.title,
     offer.line,
     Modifier.testTag("goal.offer.${offer.id}"),
-    onClick = offer.listingId?.let { id -> { routes.onListing(id) } },
-) { DealBadge(offer.badge) }
+    onClick = offer.thing?.let { thing -> { routes.open(thing) } },
+) {
+    DealBadge(offer.badge)
+    AudienceLabel(offer.audienceLine)
+    offer.note?.takeIf { it.isNotBlank() }?.let { DealNote(it) }
+}
 
 /** The one to look at first (80A): its photo, the price large, when, and closed under it everything it would cost and why. */
 @Composable
@@ -307,7 +335,10 @@ private fun ProposalPart(
         badge = proposal.badge,
         modifier = Modifier.testTag("goal.proposal"),
         photo = proposal.card?.let { { ThingPhoto(it.photoUrl, Modifier.fillMaxWidth().height(PHOTO.dp), it.thing?.category) } },
-        who = { DealNoteAction(null, proposal.name, { routes.onListing(proposal.listingId) }, Modifier.testTag("goal.proposal.item")) },
+        who = {
+            AudienceLabel(proposal.audienceLine)
+            DealNoteAction(null, proposal.name, { proposal.thing?.let(routes::open) }, Modifier.testTag("goal.proposal.item"))
+        },
         action = routes.opening(proposal)?.let { DealAction(proposal.button, it, tag = "goal.review") },
         // Whose terms these are, and until when: never under a closed row.
         lines = listOfNotNull(proposal.note),
@@ -317,6 +348,18 @@ private fun ProposalPart(
 
 private const val PHOTO = 170
 private const val FACE = 56
+
+/** The offer at its own price: a listing's review, or the form on a private match's page. */
+private fun ItemGoalRoutes.reviewing(match: ItemMatchDto): (() -> Unit)? {
+    val thing = match.thing ?: return null
+    val terms = match.terms
+    val offer = match.offer
+    return when {
+        thing.isPrivate && offer != null -> ({ onPrivate(thing.id, offer) })
+        !thing.isPrivate && terms != null -> ({ onReview(thing.id, terms) })
+        else -> null
+    }
+}
 
 /** One that fits, or might: everything it would cost, and why it is here. */
 @Composable
@@ -339,24 +382,26 @@ private fun MatchPart(
             listOfNotNull(
                 listOfNotNull(match.title, beside).joinToString(" · "),
                 listOfNotNull(card.whenLine ?: match.whenLine, match.condition, match.placeLine).joinToString(" · "),
+                match.ownerLine,
                 card.completeLine ?: match.has.joinToString(". ") { it.line },
                 match.why,
                 match.wordsMissing.takeIf { it.isNotEmpty() }?.let { "Not in the listing: ${it.joinToString(", ")}" },
             ),
-        onOpen = { routes.onListing(match.listingId) },
-        modifier = Modifier.testTag("goal.match.${match.listingId}"),
+        onOpen = { match.thing?.let(routes::open) },
+        modifier = Modifier.testTag("goal.match.${match.thing?.id}"),
+        audience = match.audienceLine,
         more = {
-            val terms = match.terms
-            if (fits && terms != null) {
-                CareTextAction("Review offer", { routes.onReview(match.listingId, terms) }, Modifier.testTag("goal.match.review"))
+            if (fits) {
+                routes.reviewing(match)?.let { CareTextAction("Review offer", it, Modifier.testTag("goal.match.review")) }
             }
+            val owner = if (match.thing?.isPrivate == true) "owner" else "seller"
             // One thing at a time: with "Assist me" nobody is asked before a tap (contract 07, section 6).
-            if (!fits && open.size < match.missing.size) DealNote("Asked. You’ll hear when the seller answers.")
+            if (!fits && open.size < match.missing.size) DealNote("Asked. You’ll hear when the $owner answers.")
             onAsk?.let { ask ->
                 open.forEach { one ->
                     DealNoteAction(
                         one.question,
-                        "Ask the seller",
+                        "Ask the $owner",
                         { ask(one.key) },
                         Modifier.testTag("goal.match.ask.${one.key}"),
                         arrow = false,
@@ -372,17 +417,24 @@ private fun SellerPart(
     goal: ItemGoalDto,
     routes: ItemGoalRoutes,
 ) {
-    val listingId = goal.listingId
+    val thing = goal.sold
     goal.best?.let { best ->
         ResultCard(
             card = best.card ?: cardFrom(best.title, best.line),
             badge = best.badge,
             modifier = Modifier.testTag("goal.best"),
-            who = { OfferPerson(best, size = FACE) },
+            who = {
+                // An offer on a private match has no face, and no place for one either.
+                if (thing?.isPrivate == true) {
+                    AudienceLabel("Private match")
+                    best.whoLine?.let { DealNote(it, Modifier.testTag("goal.best.who")) }
+                } else {
+                    OfferPerson(best, size = FACE)
+                }
+            },
             action =
-                listingId?.let {
-                        id ->
-                    DealAction("Review ${best.price} offer", { routes.onOffer(id, best.id) }, tag = "goal.review")
+                thing?.let { about ->
+                    DealAction("Review ${best.price} offer", { routes.onOffer(about, best.id) }, tag = "goal.review")
                 },
             leaves = best.leaves,
             why = best.money?.let { money -> { DealRows(money.rows) } },
@@ -390,10 +442,10 @@ private fun SellerPart(
     }
     goal.noPick?.let { DealCard(it, null, Modifier.testTag("goal.noPick"), tone = DealTone.Warn) }
     goal.none?.let { DealCard(it.title, it.line, Modifier.testTag("goal.none")) }
-    if (listingId != null) {
+    if (thing != null) {
         CareButton(
             goal.countLine?.let { "$it: see them all" } ?: "See your offers",
-            { routes.onOffers(listingId) },
+            { routes.openOffers(thing) },
             Modifier.fillMaxWidth().testTag("goal.allOffers"),
             kind = CareButtonKind.Outlined,
         )

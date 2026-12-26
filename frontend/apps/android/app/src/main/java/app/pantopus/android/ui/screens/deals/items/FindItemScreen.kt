@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -23,6 +24,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.FactRowDto
+import app.pantopus.android.data.api.models.deals.HouseholdDto
 import app.pantopus.android.data.api.models.deals.SuggestionActionDto
 import app.pantopus.android.data.api.models.listings.ListingCategory
 import app.pantopus.android.ui.components.CareButton
@@ -86,6 +88,8 @@ class FindItemRoutes(
     val onTakenCareOf: () -> Unit,
     /** One remembered preference. */
     val onPreference: (memoryId: String) -> Unit,
+    /** A search somebody at home shared. */
+    val onHomeSearch: (id: String) -> Unit = {},
 )
 
 private const val MOST_WORDS = 100
@@ -98,6 +102,8 @@ fun FindItemScreen(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
     LaunchedEffect(ui.openDeal) { ui.openDeal?.let(routes.onDeal) }
+    LaunchedEffect(ui.openHome) { ui.openHome?.let(routes.onHomeSearch) }
+    val there = ui.somebodyLooks?.takeIf { !ui.typing }
     CarePage(
         title =
             when {
@@ -125,6 +131,16 @@ fun FindItemScreen(
             }
             ui.failed -> DealCouldntLoad(viewModel::load, busy = ui.loading)
             ui.loading -> CareRowsPlaceholder(rows = 6)
+            there != null ->
+                SomebodyIsLooking(
+                    there,
+                    chosen = ui.homeWay,
+                    working = ui.joining,
+                    problem = ui.homeProblem,
+                    onChoose = viewModel::chooseHome,
+                    onContinue = viewModel::goOnFromHome,
+                    onNotNow = routes.onBack,
+                )
             else -> {
                 FindFields(ui, viewModel, routes)
                 FindButtons(ui, online, viewModel, routes)
@@ -192,6 +208,9 @@ private fun FindFields(
             onClick = routes.onAddHome,
         )
     }
+    // Kept while the terms are read again, so that the page doesn't jump.
+    val household = ui.understood?.household
+    household?.existing?.takeIf { it.joined }?.let { FollowedAlready(it, routes.onHomeSearch) }
     FindGoal(ui, viewModel)
     LevelChoices(
         ui.understood?.levels.orEmpty(),
@@ -200,15 +219,25 @@ private fun FindFields(
         "findItem.level",
     )
     FindRules(ui, asksFirst, viewModel)
+    household?.takeIf { !draft.repeat.on }?.let { home ->
+        val choice = draft.shareHome?.let { if (it) HouseholdDto.HOME else HouseholdDto.ME } ?: home.choice
+        WhoseSearch(home.copy(choice = choice)) { viewModel.change(draft.copy(shareHome = it)) }
+    }
     val learns = learningIsOn()
     val onPreference = rememberPreferenceTrip(routes.onPreference, viewModel::returned)
-    AdjustRow(read?.adjustLine, ui.wrongInside(asksFirst), "findItem.adjust", ui.tries) { FindAdjust(ui, asksFirst, learns, viewModel) }
+    AdjustRow(
+        listOfNotNull(read?.adjustLine, draft.repeat.words().takeIf { learns }).joinToString(" · "),
+        ui.wrongInside(asksFirst),
+        "findItem.adjust",
+        startsOpen = learns && draft.repeat.on,
+        tries = ui.tries,
+    ) { FindAdjust(ui, asksFirst, learns, viewModel) }
     if (learns) FindLearning(ui, viewModel, onPreference)
     WhatYouGet(read?.get.orEmpty(), ui.reading.settled)
     FindPermission(ui, viewModel, routes)
 }
 
-/** What a preference decides here (68A), a suggestion about how they want it (67B), and "Repeat this" (69). */
+/** What a preference decides here (68A), and a suggestion about how they want it (67B). */
 @Composable
 private fun FindLearning(
     ui: FindItemUi,
@@ -219,7 +248,7 @@ private fun FindLearning(
     val read = ui.read
     if (draft.way == FindItemDraft.EITHER) UsedHere(read?.uses.orEmpty(), "prefer", onPreference)
     // What became of it stays in its place while the terms are read again without it.
-    var answered by rememberSaveable { mutableStateOf<String?>(null) }
+    var answered by remember { mutableStateOf<String?>(null) }
     SuggestionHere(
         read?.suggestion,
         answered,
@@ -235,15 +264,6 @@ private fun FindLearning(
         },
         onStale = viewModel::readAgain,
     )
-    if (!ui.changes || ui.repeats) {
-        RepeatFields(
-            RepeatRole.Buyer,
-            draft.repeat,
-            { viewModel.change(draft.copy(repeat = it)) },
-            read?.problems.orEmpty(),
-            always = ui.repeats,
-        )
-    }
 }
 
 private const val AIM = "target_cents"
@@ -257,6 +277,8 @@ private fun FindItemUi.wrongInside(asksFirst: Boolean): Boolean =
         problem("same_day_cents"),
         // One that was just filled in is still missing in the reading before it.
         (draft.aimProblem ?: problem(AIM).takeIf { reading.settled }).takeIf { !asksFirst },
+        draft.repeat.wrong().values.firstOrNull(),
+        read?.problems?.firstOrNull { it.field?.startsWith("repeat.") == true }?.line,
     ).isNotEmpty()
 
 private val PRIORITIES = listOf(FindItemDraft.BEST_VALUE to "Best value", "soonest" to "Soonest", "lowest_cost" to "Lowest cost")
@@ -310,6 +332,7 @@ private fun FindGoal(
                 placeholder = "Standing desk",
                 fieldTestTag = "findItem.query",
                 namesTheField = true,
+                modifier = Modifier.onFocusChanged { viewModel.typing(it.hasFocus) },
             )
             ui.problem("query")?.let { DealProblem(it) }
             ui.said.from("query")?.let { DealNote(it) }
@@ -573,6 +596,15 @@ private fun FindAdjust(
         Modifier.testTag("findItem.ask"),
         kind = ChoiceKind.Toggle,
     )
+    if (learns && (!ui.changes || ui.repeats)) {
+        RepeatFields(
+            RepeatRole.Buyer,
+            draft.repeat,
+            { viewModel.change(draft.copy(repeat = it)) },
+            ui.read?.problems.orEmpty(),
+            always = ui.repeats,
+        )
+    }
 }
 
 /** What brings one thing before another that costs less: theirs alone, and never an offer. */

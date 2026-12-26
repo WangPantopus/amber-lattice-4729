@@ -288,6 +288,9 @@ data class ListingComposeFormState(
         const val DESCRIPTION_MIN_LENGTH = 20
         const val DESCRIPTION_MAX_LENGTH = 2000
 
+        /** Of a private match less is kept (docs/product/deal-agent/08-private-matches-contract.md, section 7). */
+        const val PRIVATE_DESCRIPTION_MAX_LENGTH = 1000
+
         /** The server's limits on `ingredients` (`backend/routes/listings.js`). */
         const val MAX_INGREDIENTS = 50
         const val INGREDIENT_MAX_LENGTH = 200
@@ -302,6 +305,11 @@ sealed interface ListingComposeOutboundEvent {
     /** Pop the wizard and navigate to the new listing's detail. */
     data class OpenListingDetail(
         val listingId: String,
+    ) : ListingComposeOutboundEvent
+
+    /** Pop the wizard and open the private match that is up now. */
+    data class OpenPrivate(
+        val id: String,
     ) : ListingComposeOutboundEvent
 
     /** Pop the wizard after an edit save — the host pops back to the

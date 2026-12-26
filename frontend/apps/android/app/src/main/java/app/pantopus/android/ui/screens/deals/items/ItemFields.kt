@@ -76,6 +76,8 @@ internal fun FactFields(
     onChange: (ItemDraft) -> Unit,
     failed: Boolean = false,
     onRetry: () -> Unit = {},
+    /** Who will see an answer, for something only people it fits can see: a listing's own sentence would be wrong there. */
+    sees: String? = null,
 ) {
     if (list == null) {
         if (failed) {
@@ -94,7 +96,10 @@ internal fun FactFields(
         KindRow(list) { onChange(draft.copy(kind = it)) }
         if (list.facts.isNotEmpty()) {
             list.note?.let { DealNote(it, Modifier.testTag("facts.note")) }
-            DealRowsCard(rows = list.facts.map { fact -> { FactField(fact, draft, onChange) } })
+            if (draft.proposed.any { (key, _) -> key !in draft.answers && list.facts.any { it.key == key } }) {
+                DealNote("You confirmed these for a private match. Confirm them again for everyone.", Modifier.testTag("facts.again"))
+            }
+            DealRowsCard(rows = list.facts.map { fact -> { FactField(fact, draft, sees, onChange) } })
             DealNote("Leave out what you don’t know. Buyers can ask, and you’ll get each question once.")
         }
     }
@@ -145,6 +150,7 @@ private fun KindRow(
 private fun FactField(
     fact: FactRowDto,
     draft: ItemDraft,
+    sees: String?,
     onChange: (ItemDraft) -> Unit,
 ) = Column(
     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp).testTag("facts.${fact.key}"),
@@ -152,14 +158,14 @@ private fun FactField(
 ) {
     Text(fact.question, fontSize = 16.sp, lineHeight = 22.sp, color = PantopusColors.appText)
     val said = draft.answers[fact.key]
-    val suggested = ItemDraft.typed(fact.suggested)
+    val suggested = draft.proposed[fact.key] ?: ItemDraft.typed(fact.suggested)
     val answer: (String?) -> Unit = { onChange(draft.answered(fact.key, it)) }
     when (fact.type) {
         FactRowDto.YES_NO -> {
             DealSegments(listOf<Pair<String?, String>>(YES to "Yes", NO to "No"), said, answer, "facts.${fact.key}")
             if (said != null) {
                 DealNoteAction(
-                    fact.willSee?.get(said),
+                    sees ?: fact.willSee?.get(said),
                     "Take it back",
                     { answer(null) },
                     Modifier.testTag("facts.${fact.key}.back"),
@@ -182,7 +188,18 @@ private fun FactField(
                 )
             }
         }
-        FactRowDto.SIZE -> SizeFields(fact, draft, onChange)
+        FactRowDto.SIZE -> {
+            SizeFields(fact, draft, onChange)
+            if (said == null && suggested != null) {
+                DealNoteAction(
+                    "Suggested: ${ItemDraft.sidesInWords(suggested)}",
+                    "Use it",
+                    { answer(suggested) },
+                    Modifier.testTag("facts.${fact.key}.use"),
+                    arrow = false,
+                )
+            }
+        }
     }
     draft.problemOf(fact)?.let { DealProblem(it) }
 }
@@ -273,6 +290,16 @@ internal fun HandoffFields(
         }
     }
     if (draft.pickup || draft.delivery) DealNote("Your exact address isn’t here. You share it yourself after you say yes to an offer.")
+}
+
+/** The same for something that is only ever collected: at least one time, so there is nothing to switch on. */
+@Composable
+internal fun PickupFields(
+    draft: ItemDraft,
+    onChange: (ItemDraft) -> Unit,
+) = DealGroup(Modifier.testTag("handoff")) {
+    DealLabel("When people can come by")
+    WindowFields(draft.pickupTimes, { onChange(draft.copy(pickupTimes = it)) }, ItemDraft.ANOTHER, "handoff.pickup")
 }
 
 @Composable

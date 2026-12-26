@@ -140,7 +140,11 @@ internal fun SuggestionHere(
     onStale: () -> Unit,
 ) {
     if (suggestion != null) {
-        SuggestionCard(suggestion, onAnswered = { choice -> onAnswered(suggestion, choice) }, onStale = onStale)
+        // The same one can come back after "Ask me again": then it is a question again, whatever was said to it before.
+        SuggestionCard(suggestion, onAnswered = {
+                choice ->
+            onAnswered(suggestion, choice)
+        }, onStale = onStale, isAnswered = answered != null)
     } else {
         answered?.let { DealCard(it, null, Modifier.testTag("suggestion.done"), tone = DealTone.Info, live = true) }
     }
@@ -157,6 +161,8 @@ fun SuggestionCard(
     onAnswered: (String) -> Unit = {},
     /** It isn't what the server would suggest now: whoever shows it reads it again. */
     onStale: () -> Unit = {},
+    /** What became of the last tap still counts; false: it is asked anew. */
+    isAnswered: Boolean = true,
     viewModel: SuggestionViewModel = hiltViewModel(key = "suggestion:${suggestion.id}:${suggestion.seen}"),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -164,7 +170,7 @@ fun SuggestionCard(
     // An answer can take a while, and what is typed meanwhile stays: whoever shows this is told with the newest it has.
     val answeredNow by rememberUpdatedState(onAnswered)
     val staleNow by rememberUpdatedState(onStale)
-    ui.done?.let {
+    ui.done?.takeIf { isAnswered }?.let {
         DealCard(it, null, Modifier.testTag("suggestion.done"), tone = DealTone.Info, live = true)
         return
     }

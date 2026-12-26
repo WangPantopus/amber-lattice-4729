@@ -6,7 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -296,7 +296,7 @@ internal fun TimeOfDayLearning(
 ) {
     UsedHere(read?.uses.orEmpty(), "prefer_time", onPreference)
     // What became of it stays in its place while the terms are read again without it.
-    var answered by rememberSaveable { mutableStateOf<String?>(null) }
+    var answered by remember { mutableStateOf<String?>(null) }
     SuggestionHere(
         read?.suggestion,
         answered,

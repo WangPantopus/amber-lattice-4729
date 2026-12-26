@@ -321,6 +321,9 @@ object DeepLinkRouter {
         /** What Pantopus does for them: on one task, while it looks for work or for an item, or with a sale's offers (`deal_agent`). */
         data class Deal(val id: String) : Destination
 
+        /** A search somebody at home shared, for whoever joined it (`deal_household`). */
+        data class HomeSearch(val id: String) : Destination
+
         /** A seller's offers on an item (`deal_items`), or one of them. */
         data class ListingOffers(val id: String, val offerId: String? = null) : Destination
 
@@ -1649,6 +1652,10 @@ object DeepLinkRouter {
                     !bidId.isNullOrBlank() && segments.last() == bidId -> Destination.GigBid(id, bidId)
                     else -> Destination.Gig(id)
                 }
+            }
+            "home-searches" -> {
+                val id = segments.getOrNull(1)?.takeIf { segments.size == 2 && MAIL_UUID.matches(it) }
+                id?.let { Destination.HomeSearch(it.lowercase()) } ?: Destination.Unknown(raw)
             }
             "taken-care-of" ->
                 if (segments.size == 2 && segments[1] == "recap") {

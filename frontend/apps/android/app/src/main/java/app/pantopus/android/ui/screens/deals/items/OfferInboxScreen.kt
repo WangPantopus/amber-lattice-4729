@@ -214,7 +214,7 @@ private fun InboxList(
 internal val InboxOfferDto.standing: String?
     get() =
         when (status) {
-            InboxOfferDto.COUNTERED -> "You asked for ${inDollars(counterCents ?: 0)}. Waiting for $name."
+            InboxOfferDto.COUNTERED -> "${askedInstead ?: "You asked for another price."} Waiting for $name."
             InboxOfferDto.ACCEPTED -> if (byPantopus) "I accepted this one, as you set it up." else "You accepted this one."
             // The badge says more while something is open: a problem, a dispute, money that went back.
             InboxOfferDto.COMPLETED -> "Sold to them.".takeIf { badge == null || badge?.key in DONE }
@@ -310,7 +310,7 @@ internal fun OfferPerson(
 ) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
     DealFace(offer.buyer?.initials.orEmpty(), offer.buyer?.avatarUrl, size = size)
     Text(
-        offer.buyer?.name ?: "Someone",
+        offer.buyer?.name ?: offer.whoLine ?: "Someone",
         fontSize = 16.sp,
         lineHeight = 21.sp,
         fontWeight = FontWeight.SemiBold,

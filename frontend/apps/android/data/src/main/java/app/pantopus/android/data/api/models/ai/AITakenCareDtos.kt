@@ -54,6 +54,8 @@ data class AICareRowDto(
     val progress: DealProgressDto? = null,
     /** On something that repeats: "Every month, until Mar 23". */
     val often: String? = null,
+    /** "Shared with your home": for its owner alone. */
+    @Json(name = "home_line") val homeLine: String? = null,
     /** Only on a deal that waits for this person's own decision: "Ready for approval". */
     val badge: DealBadgeDto? = null,
     /** `on`, `paused` (with everything else) or `off`. */

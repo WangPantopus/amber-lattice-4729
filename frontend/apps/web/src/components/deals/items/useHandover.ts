@@ -7,6 +7,7 @@ import { statusOf } from '../words';
 
 const KEY = ['items', 'handover'] as const;
 const MINUTE = 60_000;
+const SOON = 40 * MINUTE;
 
 /** The one whose handover is under way, or ended a moment ago: the newest with something to say. */
 export const handoverOf = (offers: dealItems.SeenOffer[]): dealItems.SeenOffer | null => offers.filter((offer) => offer.reservation?.now).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))[0] ?? null;
@@ -28,7 +29,10 @@ export function useHandover(listingId: string, enabled: boolean, offerId: string
       if (now?.state === 'checking') return 4000;
       // From the handover time on, whatever was said meanwhile: somebody waits at the door for "Confirmed".
       const atTheDoor = [now?.handed_over?.enabled, now?.handed_over?.done, now?.code?.enabled, now?.problem?.enabled, offer?.checkout?.confirm?.enabled].some(Boolean) && now?.state !== 'paid';
-      return now && atTheDoor ? 6000 : now ? MINUTE : false;
+      // The seller isn't told when their buttons begin: shortly before the agreed hour the page looks often enough not to be late for it.
+      const start = Date.parse(offer?.view?.terms?.window?.start ?? '');
+      const soon = start - Date.now() < SOON && start > Date.now();
+      return !now ? false : atTheDoor ? 6000 : soon ? 10_000 : MINUTE;
     },
   });
   const offer = one(query.data?.offers);

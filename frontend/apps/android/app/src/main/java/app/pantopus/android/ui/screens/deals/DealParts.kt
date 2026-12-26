@@ -181,7 +181,7 @@ fun DealNoteAction(
             text?.let { append("$it ") }
             withStyle(
                 SpanStyle(color = PantopusColors.primary600, fontWeight = FontWeight.SemiBold),
-            ) { append(if (arrow) "$action ›" else action) }
+            ) { append(if (arrow) "$action\u00A0›" else action) }
         }
     val said = saidAs ?: listOfNotNull(text, action).joinToString(" ")
     Text(
@@ -268,7 +268,7 @@ fun DealChoice(
     modifier: Modifier = Modifier,
     kind: ChoiceKind = ChoiceKind.OneOf,
     enabled: Boolean = true,
-    /** A circle, filled when it is the chosen one, in place of the tick. */
+    /** A circle, filled when it is the chosen one, in place of the tick; for a toggle an empty box until it is on. */
     radio: Boolean = false,
     /** A box, ticked or empty, where nothing goes on before each one is. */
     box: Boolean = false,
@@ -313,12 +313,11 @@ fun DealChoice(
                 )
                 line?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary) }
             }
-            if (radio) {
-                RadioMark(chosen)
-            } else if (box) {
-                BoxMark(chosen)
-            } else if (chosen) {
-                PantopusIconImage(PantopusIcon.Check, null, size = 20.dp, strokeWidth = 2.6f, tint = PantopusColors.primary600)
+            when {
+                radio && kind == ChoiceKind.OneOf -> RadioMark(chosen)
+                box -> BoxMark(chosen)
+                chosen -> PantopusIconImage(PantopusIcon.Check, null, size = 20.dp, strokeWidth = 2.6f, tint = PantopusColors.primary600)
+                radio -> Box(Modifier.size(20.dp).border(1.5.dp, PantopusColors.appBorderStrong, RoundedCornerShape(4.dp)))
             }
         }
         below?.invoke()
@@ -405,7 +404,7 @@ fun DealRow(
         Row(modifier = shape, verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 name(Modifier)
-                said(Modifier, TextAlign.Start)
+                if (value.isNotBlank()) said(Modifier, TextAlign.Start)
             }
             arrow()
         }

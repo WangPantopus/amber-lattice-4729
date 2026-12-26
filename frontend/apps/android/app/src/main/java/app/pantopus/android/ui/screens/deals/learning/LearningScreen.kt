@@ -72,7 +72,7 @@ fun LearningScreen(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
     var asksOff by rememberSaveable { mutableStateOf<String?>(null) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.returned() }
     val page = ui.page
     CarePage(
         title = page?.title ?: LearningWords.LEARN_FROM,

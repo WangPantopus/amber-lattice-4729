@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.deals.InboxOfferDto
 import app.pantopus.android.data.api.models.deals.LabeledValueDto
 import app.pantopus.android.data.api.models.deals.OfferInboxDto
+import app.pantopus.android.data.api.models.deals.ThingRefDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.DealSwitches
@@ -67,9 +68,15 @@ enum class InboxStep { Accept, Pass, Counter, Finish }
 /** "$365", or "Free" */
 internal val InboxOfferDto.price: String get() = if (totalCents > 0) inDollars(totalCents) else "Free"
 
-/** What the seller is left with, as the server's own last row says it, or of what they asked for instead. */
-internal val InboxOfferDto.leaves: String?
-    get() = money?.counter?.line?.takeIf { it.isNotBlank() } ?: money?.rows?.receives
+/** What the buyer's price leaves the seller, as the server's own last row says it. */
+internal val InboxOfferDto.leaves: String? get() = money?.rows?.receives
+
+/** "You asked for $210. You receive $197 after the card fee.": each sum stands by its own price. */
+internal val InboxOfferDto.askedInstead: String?
+    get() {
+        val asked = counterCents?.takeIf { status == InboxOfferDto.COUNTERED } ?: return null
+        return listOfNotNull("You asked for ${inDollars(asked)}", money?.counter?.line?.takeIf { it.isNotBlank() }).joinToString(". ") + "."
+    }
 
 /** "You receive $192.25 after the card fee". "You received" is of something that wasn't paid by card: nothing came off. */
 internal val List<LabeledValueDto>.receives: String?
@@ -122,7 +129,7 @@ class OfferInboxViewModel
                 saved,
                 viewModelScope,
                 find = { id ->
-                    when (val now = items.inbox(listingId)) {
+                    when (val now = items.inbox(ThingRefDto.listing(listingId))) {
                         is NetworkResult.Success -> NetworkResult.Success(now.data.offers.firstOrNull { it.id == id }?.talk?.id)
                         is NetworkResult.Failure -> now
                     }
@@ -162,7 +169,7 @@ class OfferInboxViewModel
         }
 
         private suspend fun read(): OfferInboxDto? =
-            when (val answer = items.inbox(listingId)) {
+            when (val answer = items.inbox(ThingRefDto.listing(listingId))) {
                 is NetworkResult.Success -> {
                     _ui.update { it.copy(loading = false, failed = false, hidden = false, inbox = answer.data) }
                     dropStaleQuestion()
