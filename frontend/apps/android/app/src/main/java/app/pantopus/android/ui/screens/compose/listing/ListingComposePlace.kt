@@ -37,18 +37,27 @@ internal val ListingComposeUiState.placePoint: PlacePoint?
 /** What buyers see and find with that choice; null while it isn't known. */
 internal fun ListingComposeUiState.placeLine(kind: ListingComposeLocationKind): String? =
     when (kind) {
-        ListingComposeLocationKind.SavedAddress -> if (place.home != null) HOME_LINE else UNSEEN_LINE.takeIf { place.homeRead }
+        ListingComposeLocationKind.SavedAddress ->
+            when {
+                place.home == null -> UNSEEN_LINE.takeIf { place.homeRead }
+                shows(kind) -> HOME_ON_MAP_LINE
+                else -> HOME_LINE
+            }
         ListingComposeLocationKind.MeetPoint ->
             when {
-                form.meetPoint != null -> PICKED_LINE
+                form.meetPoint != null -> if (shows(kind)) PICKED_ON_MAP_LINE else PICKED_LINE
                 place.finding -> null
                 else -> UNSEEN_LINE
             }
     }
 
+private fun ListingComposeUiState.shows(kind: ListingComposeLocationKind): Boolean = form.showsArea && form.locationKind == kind
+
 /** Under the saved address also where nothing is said about finding it: a listing that is up, or a home that isn't read yet. */
 internal const val HOME_SHARED = "You share your address yourself, after you say yes."
 private const val HOME_LINE = "Buyers nearby can find it. They may see about how many miles away it is, but not where. $HOME_SHARED"
+private const val HOME_ON_MAP_LINE = "Buyers nearby can find it and see a pin near your home, not at it. $HOME_SHARED"
+private const val PICKED_ON_MAP_LINE = "Buyers see its name and a pin near it, and those nearby can find it."
 private const val PICKED_LINE = "Buyers see its name, and those nearby can find it."
 private const val UNSEEN_LINE = "Buyers searching nearby may not find it."
 
@@ -77,8 +86,16 @@ internal class ListingComposePlace(
     fun isUnseen(now: ListingComposeUiState): Boolean = (!isEdit || now.form.placeChanged) && now.placePoint == null
 
     fun choose(kind: ListingComposeLocationKind) {
-        if (state.value.form.locationKind != kind) changeForm { it.copy(locationKind = kind) }
+        // A pin near a park isn't one near their home: for another place it is chosen anew.
+        if (state.value.form.locationKind != kind) changeForm { it.copy(locationKind = kind, showsArea = false) }
         readHome()
+    }
+
+    /** "Show about where it is on the map". A listing that went up without a point gets the chosen place's along with it. */
+    fun showArea(on: Boolean) {
+        if (isEdit && state.value.form.showedArea == null) return changeForm { it.copy(showsArea = on) }
+        state.update { it.copy(form = it.form.copy(showsArea = on)) }
+        persist()
     }
 
     /** Other words are another place: it is picked again. */

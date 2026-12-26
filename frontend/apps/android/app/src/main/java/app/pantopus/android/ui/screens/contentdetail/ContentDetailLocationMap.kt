@@ -203,7 +203,7 @@ private fun LocationMapCanvas(
         if (map.isApproximate) {
             Circle(
                 center = coordinate,
-                radius = 500.0,
+                radius = map.radiusMeters,
                 fillColor = PantopusColors.primary600.copy(alpha = 0.14f),
                 strokeColor = PantopusColors.primary600.copy(alpha = 0.85f),
                 strokeWidth = 2f,
