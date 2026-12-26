@@ -283,7 +283,8 @@ function isPayerOf(payment, viewer) {
 
 /** What a guest's payment is made with (stripeService.createPaymentIntentForGig's `guest`); null for an account. */
 const paymentGuest = (viewer) => (viewer?.guest
-  ? { ref: viewer.guest.ref, email: viewer.guest.email, name: viewer.guest.name, emailHash: sha256(viewer.guest.email) } : null);
+  ? { ref: viewer.guest.ref, email: viewer.guest.email, name: viewer.guest.name, emailHash: sha256(viewer.guest.email),
+    ...(viewer.guest.customerId ? { customerId: viewer.guest.customerId } : {}) } : null);
 
 /** Text for an email's HTML. */
 const escapeText = (text) => String(text ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -389,7 +390,7 @@ async function screenOf({ row, payment: paid, businessId, payer, lines }) {
     amount_cents: amount, amount_text: `Paid ${money(amount)}`, payer, paid_text: paidText, business_name: name,
     method_text: payment.metadata?.method_text || 'Card',
     lines: [...lines, { key: 'total', label: 'Paid', cents: amount }].map((line) => ({ ...line, text: line.text || money(line.cents) })),
-    show_staff_text: 'Show this to your staff',
+    show_staff_text: 'Show this to the staff',
     receipt: null,
     ...(refunded || returned ? { refunded_cents: refunded,
       refunded_text: [refunded ? `${name} refunded ${money(refunded)}` : null, returned && returnedRefunds.customerLines(returned, refunded).words].filter(Boolean).join('. ') } : {}),

@@ -66,6 +66,18 @@ private val RAIL_TOUCH = 44.dp
 internal val REINVENTED_RAIL_GAP = 12.dp
 internal val REINVENTED_RAIL_WIDTH = RAIL_TOUCH + 8.dp
 
+/** Its four buttons, one under the other. */
+private val RAIL_HIGH = RAIL_TOUCH * 4
+
+/**
+ * + on a window too low for the rail above it (a phone held sideways): left of the rail, so each button is whole under a
+ * finger. [top] is the top line's end, [addTop] where + begins at its lowest. On every higher window + stays as it is.
+ */
+internal fun Modifier.reinventedBesideRail(
+    top: Dp,
+    addTop: Dp,
+): Modifier = if (top + REINVENTED_RAIL_GAP + RAIL_HIGH > addTop) padding(end = REINVENTED_RAIL_WIDTH) else this
+
 /** Glass over the map: the surface, nearly opaque, with a hairline. */
 private fun Modifier.glass(shape: Shape): Modifier =
     this

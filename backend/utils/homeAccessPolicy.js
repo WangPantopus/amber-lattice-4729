@@ -47,13 +47,14 @@ const TEEN_PERMISSIONS = new Set([
 // Emergency information (shutoffs, contacts, medical and legal details) is a right of its own, worked out from the role.
 // It isn't a database permission: `sensitive.view` also opens the tasks, documents and calendar entries marked
 // "sensitive", which living somewhere doesn't. Everybody who lives in the home reads it, and whoever has
-// `sensitive.view`; never somebody that right was taken from, a child, or a claim that stepped back for a proof.
+// `sensitive.view`; never somebody that right was taken from, a child, or a claim that stepped back for a proof. `agreed`:
+// the agreed rows of the roles are in the database; before that only `sensitive.view` opens it.
 const EMERGENCY_VIEW = 'emergency.view';
 const EMERGENCY_ROLES = new Set(['owner', 'admin', 'manager', 'member', 'lease_resident']);
-function seesEmergencyInfo({ role, age, permissions, refused = false, setAside = false }) {
+function seesEmergencyInfo({ role, age, permissions, refused = false, setAside = false, agreed = true }) {
   if (refused) return false;
   if (permissions.includes('sensitive.view')) return true;
-  return !setAside && EMERGENCY_ROLES.has(role) && age !== 'child' && permissions.includes('home.view');
+  return agreed && !setAside && EMERGENCY_ROLES.has(role) && age !== 'child' && permissions.includes('home.view');
 }
 
 // What somebody keeps of their role until a person who lives there says yes to them: the home's overview and Tasks, never

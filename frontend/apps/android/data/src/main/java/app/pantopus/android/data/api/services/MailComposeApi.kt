@@ -1,6 +1,7 @@
 package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.mail_compose.MailComposeRecipientsResponse
+import app.pantopus.android.data.api.models.mail_compose.MailComposeSenderResponse
 import app.pantopus.android.data.api.models.mail_compose.MailHomeContextResponse
 import app.pantopus.android.data.api.models.mail_compose.SendMailBody
 import app.pantopus.android.data.api.models.mail_compose.SendMailResponse
@@ -17,6 +18,10 @@ import retrofit2.http.Query
  * `backend/routes/mailbox.js:1697`.
  */
 interface MailComposeApi {
+    /** `GET /api/mailbox/compose/sender`: whether this person may send letters, before they write one. */
+    @GET("api/mailbox/compose/sender")
+    suspend fun sender(): MailComposeSenderResponse
+
     /** `GET /api/mailbox/compose/recipients`; `people=1` finds people only, no businesses (a Christmas card's search). */
     @GET("api/mailbox/compose/recipients")
     suspend fun recipients(

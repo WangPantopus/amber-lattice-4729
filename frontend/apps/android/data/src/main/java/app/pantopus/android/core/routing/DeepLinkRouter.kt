@@ -339,6 +339,12 @@ object DeepLinkRouter {
         /** "Find work for me". */
         data object FindWork : Destination
 
+        /** `pantopus://deals/new?role=helper&plan=weekend`: "Plan my weekend" (`deal_learning`). */
+        data object PlanWeekend : Destination
+
+        /** `pantopus://deals/new?role=…&repeat=1`: the sheet for a `buyer`, a `helper` or a `poster`, with "Repeat this" on. */
+        data class RepeatThis(val role: String) : Destination
+
         /** "Let Pantopus handle it", over a task of theirs. */
         data class HandleIt(val gigId: String) : Destination
 
@@ -674,6 +680,11 @@ object DeepLinkRouter {
         /** Nearby Plans: `/plans/new` opens the host flow (H1). */
         data object NewPlan : Destination
 
+        /** `/plans/new?agreed=`: the host flow, filled from a time two people agreed on in their chat. */
+        data class NewPlanAgreed(
+            val messageId: String,
+        ) : Destination
+
         /** `/saved?category=`: everything the person saved, on one kind of it (null: all of it). */
         data class Saved(
             val category: String?,
@@ -871,7 +882,7 @@ object DeepLinkRouter {
     /** True when [destination] is a Plans page. Those open only while the `plans` flag is on. */
     fun isPlansDestination(destination: Destination): Boolean =
         destination is Destination.Plan || destination is Destination.PlanRequests || destination is Destination.PlanGuests ||
-            destination is Destination.PlanCheck ||
+            destination is Destination.PlanCheck || destination is Destination.NewPlanAgreed ||
             destination == Destination.NewPlan || destination == Destination.PlansTab
 
     /** True while Nearby Plans is on for the signed-in person. */
@@ -1008,6 +1019,25 @@ object DeepLinkRouter {
     // Features hidden for the first launch (core/LaunchFeatures.kt). The
     // resolver stays pure; consumers ask these before they route.
 
+    /** A sheet for new instructions, by whose they are; with `repeat` or `plan` the one for that. */
+    private fun newDeal(
+        raw: String,
+        query: String,
+    ): Destination {
+        val role = Paths.queryParam(query, "role")
+        val repeats = Paths.queryParam(query, "repeat") == "1"
+        return when {
+            role == "helper" && Paths.queryParam(query, "plan") == "weekend" -> Destination.PlanWeekend
+            repeats && role in setOf("buyer", "helper", "poster") -> Destination.RepeatThis(role.orEmpty())
+            role == "helper" -> Destination.FindWork
+            role == "buyer" -> Destination.FindItem
+            // Over something of theirs that is up already.
+            role == "poster" -> about(query)?.let(Destination::HandleIt) ?: Destination.Unknown(raw)
+            role == "seller" -> about(query)?.let(Destination::SellWith) ?: Destination.Unknown(raw)
+            else -> Destination.Unknown(raw)
+        }
+    }
+
     /** What Pantopus remembers, what it may learn from, or one preference; anything else leads to the list. */
     private fun memoryPage(page: String?): Destination =
         when {
@@ -1029,12 +1059,12 @@ object DeepLinkRouter {
             -> setOf(LaunchFeature.MARKETPLACE)
             // `/gigs/new` is the public composer; a gig's detail stays for the task lifecycle.
             is Destination.Gig -> if (destination.id == "new") setOf(LaunchFeature.OPEN_GIGS) else emptySet()
-            is Destination.GigBids, is Destination.GigBid, is Destination.GigTalk, Destination.FindWork,
+            is Destination.GigBids, is Destination.GigBid, is Destination.GigTalk, Destination.FindWork, Destination.PlanWeekend,
             is Destination.HandleIt,
             ->
                 setOf(LaunchFeature.OPEN_GIGS)
             // About a task or about an item: one of the two is enough, and its page says which it is.
-            is Destination.Deal, is Destination.DealRecap -> dealFeature
+            is Destination.Deal, is Destination.DealRecap, is Destination.RepeatThis -> dealFeature
             // The Discover hub (#6) is a rail of open tasks (#4), listings (#3) and posts.
             Destination.DiscoverHub ->
                 setOf(LaunchFeature.BUSINESS_DIRECTORY, LaunchFeature.OPEN_GIGS, LaunchFeature.MARKETPLACE)
@@ -1633,15 +1663,7 @@ object DeepLinkRouter {
                     segments.size != 2 || id.isNullOrBlank() -> Destination.Unknown(raw)
                     id == "find-work" -> Destination.FindWork
                     id == "find-item" -> Destination.FindItem
-                    id == "new" ->
-                        when (Paths.queryParam(queryPart, "role")) {
-                            "helper" -> Destination.FindWork
-                            "buyer" -> Destination.FindItem
-                            // Over something of theirs that is up already.
-                            "poster" -> about(queryPart)?.let(Destination::HandleIt) ?: Destination.Unknown(raw)
-                            "seller" -> about(queryPart)?.let(Destination::SellWith) ?: Destination.Unknown(raw)
-                            else -> Destination.Unknown(raw)
-                        }
+                    id == "new" -> newDeal(raw, queryPart)
                     MAIL_UUID.matches(id) -> Destination.Deal(id)
                     else -> Destination.Unknown(raw)
                 }
@@ -1777,7 +1799,9 @@ object DeepLinkRouter {
                 when {
                     // Bare `/plans`: the Plans tab.
                     segments.size == 1 -> Destination.PlansTab
-                    id == "new" && segments.size == 2 -> Destination.NewPlan
+                    id == "new" && segments.size == 2 ->
+                        Paths.queryParam(queryPart, "agreed")?.takeIf { it.isNotBlank() }?.let(Destination::NewPlanAgreed)
+                            ?: Destination.NewPlan
                     id.isNullOrBlank() -> Destination.Unknown(raw)
                     segments.size == 2 -> planLink(id, queryPart)
                     trailing == "requests" && segments.size == 3 -> Destination.PlanRequests(id)

@@ -210,8 +210,8 @@ $$;
 
 -- Who may be added to a group chat follows the household, and living together is now narrower
 -- (visibilityPolicy.homesLivedInTogether, the same rule): a guest and a service provider don't live in the home they
--- visit, and an owner doesn't live with the tenant of their home, nor with anybody at a home that is rented out. Groups
--- that exist keep their people. Same signature, answer and grants.
+-- visit, an owner doesn't live with the tenant of their home, nor with anybody at a home that is rented out, and a newcomer
+-- nobody there answered doesn't count yet. Groups that exist keep their people. Same signature, answer and grants.
 CREATE OR REPLACE FUNCTION public.group_chat_people(p_user uuid, p_only uuid[] DEFAULT NULL) RETURNS uuid[]
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   WITH places AS (
@@ -225,6 +225,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
        AND o.is_active AND o.end_at IS NULL AND (o.access_end_at IS NULL OR o.access_end_at > now())
        AND o.verification_status IN ('verified', 'provisional', 'provisional_bootstrap')
        AND o.verification_source <> 'probation'
+       AND NOT (o.verification_source = 'address' AND public.home_newcomer_unanswered(o.home_id, o.user_id))
        AND coalesce(o.role_base, public.home_invite_role(o.role)) IS DISTINCT FROM 'guest'
        AND coalesce(o.role_base, public.home_invite_role(o.role)) IS DISTINCT FROM 'service_provider'
   ), known AS (

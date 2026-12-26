@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
-import { homes, plans } from '@pantopus/api';
+import { chatItems, homes, plans } from '@pantopus/api';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
 import { buttonClass, detailPath, fieldClass, plansPath, usePlansArea } from './PlansWorkspace';
 import PlanExtraFields, { readExtras } from './PlanExtraFields';
@@ -48,6 +48,7 @@ export default function PlanForm({
   samePeople,
   fromMoment,
   draftId,
+  agreedId,
 }: {
   initial?: plans.Detail;
   againId?: string;
@@ -56,9 +57,18 @@ export default function PlanForm({
   fromMoment?: string;
   /** Signed-out /plans builder draft id (Track G3). */
   draftId?: string;
+  /** "Make it a plan" on a time two people agreed on in their chat: the message it stands in. */
+  agreedId?: string;
 }) {
   const [webDraft] = useState<PendingPlanDraft | null>(() => readPendingPlan(draftId));
   const seed = useMomentPlanSeed(fromMoment);
+  const agreed = useQuery({
+    queryKey: ['plans', 'agreed', agreedId],
+    queryFn: () => chatItems.getAgreedTime(agreedId!),
+    enabled: !!agreedId,
+    gcTime: 0,
+    retry: false,
+  });
   const again = useQuery({
     queryKey: ['plans', 'again', againId],
     queryFn: () => plans.detail(againId!),
@@ -88,6 +98,17 @@ export default function PlanForm({
   if (fromMoment && !seed.data) {
     return <p role="status">{seed.isPending ? 'Loading your Moment…' : 'This Moment can’t start a plan.'}</p>;
   }
+  if (agreedId && !agreed.data) {
+    return <p role="status">{agreed.isPending ? 'Loading the time you agreed on…' : 'This time can’t be made into a plan any more.'}</p>;
+  }
+  if (agreed.data?.plan_id) {
+    return (
+      <p role="status">
+        {agreed.data.can_open === false ? `${agreed.data.with.name} already made a plan for this time. You can open it once they invite you.`
+          : <>This time already has a plan. <Link href={detailPath(agreed.data.plan_id)} className="font-semibold text-primary-700">Open the plan</Link></>}
+      </p>
+    );
+  }
   if (
     againId &&
     (!again.data || again.data.viewer.role !== 'host' || again.data.state !== 'ended' || again.data.business)
@@ -101,7 +122,7 @@ export default function PlanForm({
   return (
     <>
       <div hidden={previewing}>
-      {!initial && !fromMoment && !!choices.data?.businesses.length && (
+      {!initial && !fromMoment && !agreedId && !!choices.data?.businesses.length && (
         <label className="mb-4 block text-sm font-medium">
           Host as
           <select className={fieldClass} value={hostId} onChange={(e) => setHostId(e.target.value)}>
@@ -119,7 +140,7 @@ export default function PlanForm({
           Retry business hosting options
         </button>
       )}
-      {!initial && !hostId && !againId && !fromMoment && !!occasions.data?.occasions.length && (
+      {!initial && !hostId && !againId && !fromMoment && !agreedId && !!occasions.data?.occasions.length && (
         <label className={inputLabel}>
           Coming up
           <select
@@ -136,7 +157,7 @@ export default function PlanForm({
           </select>
         </label>
       )}
-      {!initial && !hostId && !againId && !fromMoment && !webDraft && (
+      {!initial && !hostId && !againId && !fromMoment && !agreedId && !webDraft && (
         <div className="mb-4 mt-4 first:mt-0">
           <p id="plan-quick-title" className="text-sm font-medium">Start with</p>
           <ul className="mt-1.5 flex flex-wrap gap-2" aria-labelledby="plan-quick-title">
@@ -169,6 +190,7 @@ export default function PlanForm({
         samePeople={samePeople}
         occasion={hostId ? undefined : occasion}
         fromMoment={seed.data}
+        agreed={agreed.data}
         webDraft={webDraft}
         onPreview={setPreviewing}
       />
@@ -183,6 +205,7 @@ function PlanEditor({
   samePeople,
   occasion,
   fromMoment,
+  agreed,
   webDraft,
   quick,
   onPreview,
@@ -193,6 +216,7 @@ function PlanEditor({
   samePeople?: boolean;
   occasion?: plans.Occasion;
   fromMoment?: MomentPlanSeed;
+  agreed?: chatItems.AgreedTime;
   webDraft?: PendingPlanDraft | null;
   /** One of "Start with": filled in until the person changes it. */
   quick?: QuickStart;
@@ -232,7 +256,7 @@ function PlanEditor({
   // Who a draft or a past plan was for never waits for the switch, which is still loading on a first visit: an
   // invite-only one must not open as a public one, and who a plan is for can't change once it's posted.
   const [audience, setAudience] = useState(
-    initial?.audience || again?.audience || (privatePlans && occasion?.fills.audience) || (privatePlans && quick?.audience) || webDraft?.audience || 'nearby',
+    initial?.audience || again?.audience || (privatePlans && occasion?.fills.audience) || (privatePlans && agreed ? 'invited' as const : undefined) || (privatePlans && quick?.audience) || webDraft?.audience || 'nearby',
   );
   // "Find another place first" (contract 15, 6.5) opens at the list of places.
   const [anotherPlace] = useState(() => !!initial && !initial.business && query.get('place') === '1');
@@ -260,7 +284,8 @@ function PlanEditor({
       ? defaults.details
       : (preset?.details ?? (quick?.kind === kind ? quick.details : webDraft?.kind === kind ? webDraft.details : undefined));
   const [quickTime] = useState(() =>
-    quick ? timesOf(nextUsual(quick.weekday, quick.hour, quick.minute), quick.minutes) : webDraft?.time);
+    agreed ? timesOf(new Date(agreed.starts_at), 60)
+      : quick ? timesOf(nextUsual(quick.weekday, quick.hour, quick.minute), quick.minutes) : webDraft?.time);
   const [nextTime] = useState(() => {
     if (!again?.starts_at || !again.ends_at) return undefined;
     const start = new Date(again.starts_at),
@@ -289,6 +314,14 @@ function PlanEditor({
     mutationFn: async (input: { changes: Changes } | { check: Changes } | { create: plans.NewPlan | plans.NewBusinessPlan }) => {
       if ('check' in input) return lookAfter(initial!, input.check);
       if ('create' in input && 'host_as' in input.create) return plans.create(input.create);
+      if ('create' in input && agreed) {
+        // The other may have made it while this form was open: one time, one plan. PlanForm then says so.
+        const now = await chatItems.getAgreedTime(agreed.id).catch(() => null);
+        if (now?.plan_id) {
+          client.setQueryData(['plans', 'agreed', agreed.id], now);
+          throw new Error('This time already has a plan.');
+        }
+      }
       if ('changes' in input && isBusiness) return changeOf(initial!, input.changes, () => plans.edit(initial!.id, input.changes));
       const needsLocation =
         'create' in input
@@ -305,11 +338,14 @@ function PlanEditor({
     },
     onSuccess: async (plan) => {
       if (webDraft?.id) clearPendingPlan(webDraft.id);
+      // The card in the chat leads to the plan from now on, for both. If that isn't kept, the plan stands all the same.
+      if (agreed) await chatItems.setAgreedPlan(agreed.id, plan.id).catch(() => null);
       await client.invalidateQueries({ queryKey: ['plans'] });
       if (initial) void askAboutTable(client, plan.table_question);
       router.replace(
         detailPath(plan.id) +
-          (again && samePeople ? '?peopleFrom=' + encodeURIComponent(again.id) + '#invitations' : ''),
+          (again && samePeople ? '?peopleFrom=' + encodeURIComponent(again.id) + '#invitations'
+            : agreed ? '?agreed=' + encodeURIComponent(agreed.id) + '#invitations' : ''),
       );
     },
   });
@@ -518,7 +554,7 @@ function PlanEditor({
             className={fieldClass}
             name="title"
             maxLength={80}
-            defaultValue={defaults?.title || fromMoment?.title || occasion?.fills.title || quick?.title || webDraft?.title}
+            defaultValue={defaults?.title || fromMoment?.title || agreed?.title || occasion?.fills.title || quick?.title || webDraft?.title}
             required
           />
         </label>

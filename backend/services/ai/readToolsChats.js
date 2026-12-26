@@ -369,6 +369,8 @@ async function findChats(args, ctx) {
   // the person's own inbox page and their mutes. get_chat_inbox_page and the search candidates are
   // read-only (STABLE) functions over the person's active memberships, and leave out assigned task
   // chats closed to them (supabase/migrations/20261023220000_chat_unmuted_badges.sql).
+  // A chat this person hid ("Hide this chat") is found when they ask for it by name and left out of the list and the
+  // unread numbers otherwise, as in their own Messages.
   const matchingPeople = query ? await matchingInboxPeople(userId, query) : [];
   const [result, preferences] = await Promise.all([
     supabaseAdmin.rpc('get_chat_inbox_page', {

@@ -48,6 +48,10 @@ data class HomeOccupancy(
         get() = verificationSource != "household" && verificationSource != "claim"
 }
 
+/** A request to join a Home: "pending" or "rejected". */
+@JsonClass(generateAdapter = true)
+data class MyHomeRequest(val status: String? = null)
+
 /**
  * `GET /api/homes/my-homes` entry. The home-columns fields are mixed in at
  * the top level with the badge fields below; we decode the home and the
@@ -89,6 +93,8 @@ data class MyHome(
      * null reads as ownership, as before.
      */
     @Json(name = "pending_claim_type") val pendingClaimType: String? = null,
+    /** Where the person's own request to join stands, while the Home is one they only asked for. */
+    val request: MyHomeRequest? = null,
 ) {
     val hasSharedAccess: Boolean get() = accessKind == "shared" && hasHomeAccess == true
 
@@ -162,6 +168,9 @@ data class MyHomesResponse(
 
     /** The Home Place lands on and Today follows (see [defaultHomeOf]); null with no Home the person can open. */
     val defaultHomeId: String? get() = defaultHomeOf(homes.filter { it.isOpenablePlace })?.id
+
+    /** The Home the person lives in: the default. The list is newest first, so its first may be one they rent out. */
+    val livingIn: MyHome? get() = homes.firstOrNull { it.id == defaultHomeId } ?: homes.firstOrNull()
 }
 
 /**

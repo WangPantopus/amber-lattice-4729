@@ -33,6 +33,10 @@ const NOT_AN_UNPAID_COUNTER_ROW = 'way_in.is.null,way_in.not.in.(counter_qr,pers
 // A quote's deposit (Wave C) is the same: a step of accepting the quote, nothing anyone owes until it is paid.
 const NOT_AN_UNPAID_DEPOSIT = 'quote_part.is.null,quote_part.neq.deposit,paid_at.not.is.null';
 
+// A home on a Crew Day (services/crewDay) is the same until it is charged: its card hold is shown on the visit, never as
+// a bill anyone owes.
+const NOT_AN_UNCHARGED_VISIT = 'crew_day_booking_id.is.null,paid_at.not.is.null';
+
 /**
  * The people a crew already knows, the only ones it can invoice: those it invoiced before, who booked with it, whose
  * task it accepted, who wrote to it in a direct chat, the people on its customer record, and the sender's own
@@ -47,7 +51,8 @@ async function knownInvoiceRecipients(businessId, senderId, onlyUserId = null) {
   const connected = supabaseAdmin.from('Relationship').select('requester_id, addressee_id').eq('status', 'accepted');
   const sources = await Promise.all([
     recent(supabaseAdmin.from('BusinessInvoice').select('recipient_user_id')
-      .eq('business_user_id', businessId).not('recipient_user_id', 'is', null).or(NOT_AN_UNPAID_COUNTER_ROW).or(NOT_AN_UNPAID_DEPOSIT),
+      .eq('business_user_id', businessId).not('recipient_user_id', 'is', null).or(NOT_AN_UNPAID_COUNTER_ROW).or(NOT_AN_UNPAID_DEPOSIT)
+      .or(NOT_AN_UNCHARGED_VISIT),
     'recipient_user_id', 'created_at'),
     recent(supabaseAdmin.from('Booking').select('invitee_user_id').eq('owner_type', 'business')
       .eq('owner_id', businessId).not('invitee_user_id', 'is', null), 'invitee_user_id', 'created_at'),
@@ -221,8 +226,8 @@ async function notifyPayer(invoice, businessName = null) {
     await require('../notificationService').createNotification({
       userId: payerId,
       type: 'invoice_received',
-      title: 'Invoice Received',
-      body: `${businessName || await senderName(businessId)} sent you an invoice for ${shared.money(invoice.total_cents)}`,
+      title: `${businessName || await senderName(businessId)} sent you an invoice`,
+      body: `${shared.money(invoice.total_cents)}. Open it to see what it's for and to pay.`,
       link: `/app/invoice/${invoice.id}`,
       metadata: { invoice_id: invoice.id, business_id: businessId, amount_cents: invoice.total_cents },
       context: 'personal',
@@ -418,6 +423,6 @@ async function sendInvoice({
 }
 
 module.exports = {
-  MAX_TAX_SHARE, NOT_AN_UNPAID_COUNTER_ROW, NOT_AN_UNPAID_DEPOSIT, knownInvoiceRecipients, subtotalOf, checkedTipsAndTax,
+  MAX_TAX_SHARE, NOT_AN_UNPAID_COUNTER_ROW, NOT_AN_UNPAID_DEPOSIT, NOT_AN_UNCHARGED_VISIT, knownInvoiceRecipients, subtotalOf, checkedTipsAndTax,
   feeEstimate, mayBeSentTo, readRecipient, requestInvoiceId, isRequestInvoice, deliverAgain, sendInvoice,
 };

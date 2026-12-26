@@ -5,7 +5,7 @@
 // buyer's own yes charges the card: here, or as a code they give the seller at a door without a connection.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { dealItems, listings } from '@pantopus/api';
 import DecisionSheet from '@/components/decision/DecisionSheet';
@@ -17,14 +17,16 @@ import { askFirst } from '@/components/takenCareOf/useSettling';
 import { toast } from '@/components/ui/toast-store';
 import { useMe } from '@/lib/me';
 import { useDealItems } from '@/lib/takenCareOf';
+import PurchaseReceipt from '../hold/PurchaseReceipt';
 import Badge from '../Badge';
 import ClockNote from '../ClockNote';
-import { useDealPage } from '../guard';
+import { ALWAYS, useDealPage } from '../guard';
 import { DEAL_KEY } from '../keys';
 import { Caption, Choice, FIELD, InfoCard, Lines, Note, SheetButtons, TONES, dollarsOf } from '../parts';
 import { useHeld } from '../useHeld';
 import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf, statusOf } from '../words';
 import SafetyWays from '../SafetyWays';
+import HandoverTime, { OpenTime, type TimeSteps } from './HandoverTime';
 import HoldCard from './HoldCard';
 import { handoverPath, listingPath, offerPath } from './paths';
 import { useHandover } from './useHandover';
@@ -37,7 +39,8 @@ const toneFor = (state: string, seller: boolean) => (seller && state === 'asked'
 const NOTHING_HAPPENED = ['TRY_AGAIN', 'PAYMENT_CHECK_FAILED'];
 /** These answer "Do you have it?" by themselves. */
 const WITHOUT_IT = ['no_show', 'not_received'];
-type Act = (what: string, send: () => Promise<unknown>) => Promise<boolean>;
+/** True when it went, false when it didn't, null when nothing was sent. */
+type Act = (what: string, send: () => Promise<unknown>) => Promise<boolean | null>;
 
 /** What is wrong, and whether they took it. The sentence under it says what follows, before it is sent. */
 function ProblemSheet({ problem, open, busy, onClose, onSend }: { problem: NonNullable<dealItems.HandoverNow['problem']>; open: boolean; busy: boolean; onClose: () => void; onSend: (what: string, hasIt: boolean) => void }) {
@@ -223,8 +226,9 @@ function BuyerPart({ listingId, offer, now, act, busy, off }: { listingId: strin
         {now.dont_have ? <Quiet label={now.dont_have.label} off={off} onPress={() => { void goWithout(); }} testId="handover.dontHave" /> : null}
         {now.cancel ? <Quiet label={busy === 'cancel' ? 'Saving…' : now.cancel.label} why={null} off={off} danger onPress={() => { void cancel(); }} testId="handover.cancel" /> : null}
       </div>
-      {now.problem ? <ProblemSheet problem={now.problem} open={sheet === 'problem'} busy={busy === 'problem'} onClose={() => setSheet(null)} onSend={(what, hasIt) => { void act('problem', () => dealItems.reportItemProblem(listingId, offer.id, what, hasIt)).then(() => setSheet(null)); }} /> : null}
-      {now.cancel ? <CancelSheet cancel={now.cancel} personId={offer.seller_id ?? null} price={price} seller={false} open={sheet === 'cancel'} busy={busy === 'cancel'} onClose={() => setSheet(null)} onSend={(reason) => { void act('cancel', () => dealItems.letGo(listingId, offer.id, reason)).then(() => setSheet(null)); }} /> : null}
+      <PurchaseReceipt offer={offer} month={!!now.cancel} className="w-full justify-center" />
+      {now.problem ? <ProblemSheet problem={now.problem} open={sheet === 'problem'} busy={busy === 'problem'} onClose={() => setSheet(null)} onSend={(what, hasIt) => { void act('problem', () => dealItems.reportItemProblem(listingId, offer.id, what, hasIt)).then((went) => { if (went !== null) setSheet(null); }); }} /> : null}
+      {now.cancel ? <CancelSheet cancel={now.cancel} personId={offer.seller_id ?? null} price={price} seller={false} open={sheet === 'cancel'} busy={busy === 'cancel'} onClose={() => setSheet(null)} onSend={(reason) => { void act('cancel', () => dealItems.letGo(listingId, offer.id, reason)).then((went) => { if (went !== null) setSheet(null); }); }} /> : null}
       {now.code ? <CodeSheet code={now.code} held={mine} looking={looking} none={noCode} open={sheet === 'code'} onClose={() => setSheet(null)} onProblem={now.problem?.enabled ? () => setSheet('problem') : null} /> : null}
     </>
   );
@@ -270,7 +274,7 @@ function SellerPart({ listingId, offer, now, act, busy, off, said }: { listingId
         </div>
       ) : null}
       {now.cancel ? <Quiet label={busy === 'cancel' ? 'Saving…' : now.cancel.label} why={null} off={off} danger onPress={() => { void cancel(); }} testId="handover.cancel" /> : null}
-      {now.cancel ? <CancelSheet cancel={now.cancel} personId={offer.buyer_id ?? null} price="" seller open={sheet} busy={busy === 'cancel'} onClose={() => setSheet(false)} onSend={(reason) => { void act('cancel', () => dealItems.letGo(listingId, offer.id, reason)).then(() => setSheet(false)); }} /> : null}
+      {now.cancel ? <CancelSheet cancel={now.cancel} personId={offer.buyer_id ?? null} price="" seller open={sheet} busy={busy === 'cancel'} onClose={() => setSheet(false)} onSend={(reason) => { void act('cancel', () => dealItems.letGo(listingId, offer.id, reason)).then((went) => { if (went !== null) setSheet(false); }); }} /> : null}
     </>
   );
 }
@@ -304,7 +308,7 @@ function Nothing({ listingId, offer, seller, said }: { listingId: string; offer:
   return (
     <div className="space-y-3">
       {said ? <InfoCard tone="warn" title={said} status testId="handover.said" /> : null}
-      <InfoCard tone={kept && seller ? 'warn' : 'plain'} title={title} line={line} status testId="handover.none"><Link href={listingPath(listingId)} className={TEXT_BUTTON}>See the listing</Link></InfoCard>
+      <InfoCard tone={kept && seller ? 'warn' : 'plain'} title={title} line={line} status testId="handover.none"><span className="flex flex-wrap gap-x-3"><Link href={listingPath(listingId)} className={TEXT_BUTTON}>See the listing</Link>{offer && !seller ? <PurchaseReceipt offer={offer} /> : null}</span></InfoCard>
     </div>
   );
 }
@@ -312,7 +316,9 @@ function Nothing({ listingId, offer, seller, said }: { listingId: string; offer:
 export default function HandoverPage({ listingId, offerId }: { listingId: string; offerId: string }) {
   const client = useQueryClient();
   const pathname = usePathname();
-  const allowed = useDealPage(useDealItems(), pathname, listingPath(listingId));
+  const router = useRouter();
+  const items = useDealItems();
+  const allowed = useDealPage(ALWAYS, pathname, listingPath(listingId));
   const me = useMe().data?.id ?? null;
   const offline = !useOnlineStatus().isOnline;
   const { query, offer, again } = useHandover(listingId, allowed, offerId);
@@ -321,20 +327,32 @@ export default function HandoverPage({ listingId, offerId }: { listingId: string
   /** Why a step didn't happen, in the server's words: in the page's own place, for being second is no failure. */
   const [said, setSaid] = useState<{ what: string; words: string } | null>(null);
   const now = offer?.reservation?.now ?? null;
-  const held = useHeld(now ? `${now.state}:${now.title}` : query.data ? 'gone' : undefined);
+  /** What stands: the state, and the one suggestion of another time that waits. */
+  const standing = (one: dealItems.HandoverNow | null | undefined, aboutTime = true) => (one ? `${one.state}:${one.title}:${aboutTime ? one.time?.open?.id ?? '' : ''}` : 'gone');
+  const held = useHeld(now ? standing(now) : query.data ? 'gone' : undefined);
+  /** The same without a time that was suggested: that moves the page, and changes nothing about a question that is open over it. */
+  const moved = useHeld(now ? standing(now, false) : query.data ? 'gone' : undefined);
   const seller = !!offer && !!me && offer.seller_id === me;
+  // What is held keeps this page while items are switched off. Without it there is no trace of the page then.
+  const nothing = query.data ? !now && !offer?.receipt : [403, 404].includes(statusOf(query.error) ?? 0);
+  const away = nothing && !items.on;
+  useEffect(() => { if (away && items.known) router.replace(listingPath(listingId)); }, [away, items.known, router, listingId]);
   /** One step, then the page as the server has it. True when it went. */
   const act: Act = async (what, send) => {
-    if (busy || held) return false;
+    // A suggestion that came or went in the meantime is no proof that something else went through.
+    const aboutTime = what.startsWith('time_');
+    if (busy) return null;
+    if (aboutTime ? held : moved) { setSaid({ what, words: 'This changed a moment ago, so nothing was sent. Look at it once more.' }); return null; }
     setBusy(what); setSaid(null);
-    const before = `${now?.state}:${now?.title}`;
+    const before = standing(now, aboutTime);
     let went = true;
     try { await send(); } catch (error) {
       went = false;
       const words = isRefusal(error) || NOTHING_HAPPENED.includes(codeOf(error) ?? '') ? (error as Error).message || reasonOf(error) : NOT_CONFIRMED;
       const next = (await again())?.reservation?.now;
       // Somebody was first, or only the answer got lost: then the page as it is now says it all. Unless there is nothing left to say it.
-      if (!next || `${next.state}:${next.title}` === before) setSaid({ what, words }); else went = true;
+      // A no about another time is always said: the old one stands, and the page alone wouldn't say why.
+      if (!next || standing(next, aboutTime) === before || (aboutTime && isRefusal(error))) setSaid({ what, words }); else went = true;
     }
     if (went) await again();
     for (const queryKey of [[...INBOX_KEY, listingId], DEAL_KEY]) void client.invalidateQueries({ queryKey });
@@ -356,15 +374,22 @@ export default function HandoverPage({ listingId, offerId }: { listingId: string
   const zone = offer?.view?.terms?.window?.zone ?? null;
   const failed = !query.data && (query.isError || query.fetchStatus === 'paused');
   const off = busy !== null || held || offline;
+  const time: TimeSteps = {
+    suggest: (from, to) => act('time_suggest', () => dealItems.suggestHandoverTime(listingId, offerId, from, to)),
+    answer: (what, id) => act(`time_${what}`, () => dealItems.answerHandoverTime(listingId, offerId, what, id)),
+  };
+  // Why a time couldn't be suggested is said in its sheet, as long as that can be open.
+  const inSheet = said?.what === 'time_suggest' && !!now?.time?.suggest;
   // A wrong code is said at its field, as long as that is there.
   const atField = said?.what === 'code' && !!now?.code?.enabled;
   return (
     <PageFrame title={title} back={seller ? offerPath(listingId, offerId) : listingPath(listingId)} testId="handover.screen">
       {failed && ![403, 404].includes(statusOf(query.error) ?? 0) ? <CouldNotLoad title={NOT_LOADED} body="It may be your connection, or it may be us." trying={query.isFetching} onRetry={() => { void query.refetch(); }} testId="handover.error" />
-        : !query.data && !failed ? <RowsWaiting rows={3} label="Loading the handover" />
+        : away || (!query.data && !failed) ? <RowsWaiting rows={3} label="Loading the handover" />
           : !offer || !now ? <Nothing listingId={listingId} offer={offer} seller={seller} said={said?.words ?? null} />
             : (
               <div className="space-y-4" data-testid="handover" data-state={now.state} data-side={seller ? 'seller' : 'buyer'}>
+                <OpenTime time={now.time} steps={time} busy={busy} off={off} />
                 <div role="status" className={`rounded-2xl border px-4 py-3.5 ${TONES[toneFor(now.state, seller)].box}`}>
                   <Badge badge={offer.badge} className="mb-1.5" />
                   <h2 ref={top} tabIndex={-1} className="break-words text-[21px] font-bold leading-7 text-app-text outline-none" data-testid="handover.title">{now.title}</h2>
@@ -372,11 +397,12 @@ export default function HandoverPage({ listingId, offerId }: { listingId: string
                   {now.note ? <p className="mt-0.5 text-[15px] leading-6 text-app-text-secondary" data-testid="handover.note">{now.note}</p> : null}
                 </div>
                 {now.warning ? <InfoCard tone="warn" title={now.warning} testId="handover.warning" /> : null}
-                {said && !atField ? <InfoCard tone="plain" title={said.words} status testId="handover.said" /> : null}
+                {said && !atField && !inSheet ? <InfoCard tone="plain" title={said.words} status testId="handover.said" /> : null}
                 {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
                 {offer.view?.rows.length ? <><Caption>{listing.data ?? 'The item'}</Caption><Lines rows={seller && now.you_receive_cents ? offer.view.rows.flatMap((row) => (row.strong ? [row, { label: 'You receive after the card fee', value: dollarsOf(now.you_receive_cents ?? 0) }] : [row])) : offer.view.rows} testId="handover.rows" /><ClockNote zone={zone} where="where it is" /></> : <Lines rows={[{ label: 'Payment total', value: dollarsOf(Math.round(Number(offer.amount ?? 0) * 100)) }]} testId="handover.rows" />}
                 {!seller && now.state === 'hold_ended' ? <HoldAgain listingId={listingId} offer={offer} title={listing.data ?? 'The item'} act={act} busy={busy} off={off} onRead={() => { void again(); }} /> : null}
                 {seller ? <SellerPart listingId={listingId} offer={offer} now={now} act={act} busy={busy} off={off} said={atField ? said?.words ?? null : null} /> : <BuyerPart listingId={listingId} offer={offer} now={now} act={act} busy={busy} off={off} />}
+                <HandoverTime time={now.time} zone={zone} steps={time} busy={busy} off={off} said={inSheet ? said?.words ?? null : null} onOpen={() => setSaid(null)} />
                 {partner ? <Link href={`/app/chat/conversation/${encodeURIComponent(partner)}`} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="handover.chat">{seller ? `Message ${other}` : 'Message the seller'}</Link> : null}
               </div>
             )}

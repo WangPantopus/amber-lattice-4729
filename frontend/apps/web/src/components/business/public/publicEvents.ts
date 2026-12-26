@@ -40,6 +40,11 @@ export function takePageSource(): BusinessPageSource | null {
   return api.businesses.isBusinessPageSource(raw) ? raw : null;
 }
 
+/** What a tap on the page says of where it came from: the visit's own source, or the page itself when it was opened directly. */
+export function tapSourceOf(source: BusinessPageSource | null | undefined): BusinessPublicEventSource {
+  return source && source !== 'direct_link' ? source : 'business_page';
+}
+
 const CTA_EVENTS = new Set<BusinessPublicEvent>(['cta_call', 'cta_directions', 'cta_website', 'cta_message', 'cta_quote', 'cta_book']);
 
 /**

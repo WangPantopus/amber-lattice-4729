@@ -65,7 +65,7 @@ final class ReinventedSearchedPlace {
     /// Where the person is, as the map opens on it: the phone's last fix, else the Home this phone already holds.
     static var ownPlace: CLLocationCoordinate2D? {
         if let here = DeviceLocationProvider.shared.lastKnown() { return here }
-        let home = HomesStoreReads.peekMyHomes()?.value.homes.lazy.compactMap(\.location).first
+        let home = HomesStoreReads.peekMyHomes()?.value.livingAt
         return home.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
     }
 

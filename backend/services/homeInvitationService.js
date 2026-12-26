@@ -241,7 +241,7 @@ async function notifyAccepted(result,actorId) {
   if (result.replayed) return;
   try {
     await require('./notificationService').notifyHomeInviteAccepted({ inviterUserId: result.inviter_id,
-      accepterName: await personName(actorId, 'Someone'), homeName: result.home_label, homeId: result.homeId });
+      accepterId: actorId, accepterName: await personName(actorId, 'Someone'), homeName: result.home_label, homeId: result.homeId });
   } catch (err) { logger.error('Home invite acceptance notification failed after commit', { errorCode: err.code }); }
 }
 /** The invitation a link belongs to: its own first link, or one made for it later (a resend, an emailed one). */
@@ -271,7 +271,7 @@ async function notifyDeclined(invitationId, actorId) {
     const name = await personName(actorId, 'Someone');
     await require('./notificationService').createNotification({ userId: invite.invited_by, type: 'home_invite_declined',
       title: `${name} said no to your invitation`, body: `They won't join ${home?.name || home?.address || 'your home'}.`, icon: '🏠',
-      link: `/app/homes/${invite.home_id}/members`, metadata: { home_id: invite.home_id },
+      link: `/app/homes/${invite.home_id}/members`, metadata: { home_id: invite.home_id, decliner_id: actorId },
       idempotencyKey: `home-invite-declined:${invite.id}` });
   } catch (err) { logger.warn('Home invitation decline notice not sent', { invitationId, errorCode: err.code }); }
 }

@@ -517,6 +517,8 @@ async function onRefundRecorded(payment) {
   // All of a gift card's purchase back to its buyer (a dispute, or a refund Pantopus made; a business can't refund one
   // here) voids what is left on the card (Phase C1). Never throws.
   if (payment?.metadata?.type === 'gift_card') await require('../businessCommerce/giftCards').onPurchaseRefunded(payment);
+  // A home on a street day shows its refund, whoever made it.
+  if (payment?.metadata?.crew_day_booking_id) await require('../crewDay/money').onRefundRecorded(payment);
   if (!payment || payment.gig_id || !REPRICEABLE.includes(kindOf(payment))) return;
   // A hold with no refund request yet may be the one about to be reserved: only one left behind is given back here.
   if (kindOf(payment) === 'package') await settlePackageHolds(payment, { orphanMinutes: LEFT_BEHIND_MINUTES });

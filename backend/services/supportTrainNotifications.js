@@ -98,6 +98,8 @@ function buildReminderBody(trainTitle, payload, timeLabel) {
   return `You signed up to bring ${slotLabel} on ${dateLabel} for ${trainRef}.${restrictionsSuffix}`;
 }
 
+const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
 /**
  * Emit a Support Train event, fanning out notifications to the right recipients.
  *
@@ -142,8 +144,8 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
             recipients.map((userId) => ({
               userId,
               type: 'support_train_updates',
-              title: 'Support Train Shared',
-              body: `A new Support Train "${title}" has been shared with you.`,
+              title: 'You are invited to help',
+              body: `Support Train "${title}". See which dates are open.`,
               icon: '🚂',
               link,
               metadata: { support_train_id: supportTrainId },
@@ -167,8 +169,8 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
             recipients.map((userId) => ({
               userId,
               type: 'support_train_slot_changes',
-              title: 'Support Train Slot Filled',
-              body: `${helperName} signed up for ${slotLabel}${slotDate ? ` on ${slotDate}` : ''} for ${supportTrainReference(title)}.`,
+              title: `${helperName} signed up to help`,
+              body: `${capital(slotLabel)}${slotDate ? ` on ${slotDate}` : ''}, for ${supportTrainReference(title)}.`,
               icon: '✅',
               link,
               metadata: { support_train_id: supportTrainId, slot_id: payload.slot_id },
@@ -193,8 +195,8 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
             recipients.map((userId) => ({
               userId,
               type: 'support_train_slot_changes',
-              title: 'Support Train Slot Canceled',
-              body: `${helperName} canceled their ${slotLabel} signup for ${supportTrainReference(title)}.${reason}`,
+              title: `${helperName} can't help after all`,
+              body: `They canceled their signup for ${slotLabel}, for ${supportTrainReference(title)}.${reason}`,
               icon: '⚠️',
               link,
               metadata: { support_train_id: supportTrainId, slot_id: payload.slot_id },
@@ -228,7 +230,7 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
           await createNotification({
             userId: payload.helper_user_id,
             type: 'support_train_slot_changes',
-            title: 'Support Train Slot Removed',
+            title: 'You are no longer signed up',
             body: `An organizer removed you from the ${slotLabel} slot${slotDate ? ` on ${slotDate}` : ''} for ${supportTrainReference(title)}.${reason}`,
             icon: '⚠️',
             link,
@@ -250,7 +252,7 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
           await createNotification({
             userId: payload.helper_user_id,
             type: 'support_train_slot_changes',
-            title: 'Support Train Address Shared',
+            title: 'You have the address now',
             body: `An organizer shared the exact delivery address for the ${slotLabel} slot${slotDate ? ` on ${slotDate}` : ''} on ${supportTrainReference(title)}.`,
             icon: '📍',
             link,
@@ -274,8 +276,8 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
             deliverRecipients.map((userId) => ({
               userId,
               type: 'support_train_slot_changes',
-              title: 'Support Train Delivery Made',
-              body: `${dHelperName} marked a contribution as delivered for ${supportTrainReference(title)}.`,
+              title: `${dHelperName} made a delivery`,
+              body: `Marked as delivered, for ${supportTrainReference(title)}.`,
               icon: '📦',
               link,
               metadata: {
@@ -294,8 +296,8 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
           await createNotification({
             userId: payload.helper_user_id,
             type: 'support_train_slot_changes',
-            title: 'Support Train Delivery Confirmed',
-            body: `Your contribution for ${supportTrainReference(title)} has been confirmed. Thank you!`,
+            title: 'Thank you for helping',
+            body: `What you brought for ${supportTrainReference(title)} has arrived.`,
             icon: '🎉',
             link,
             metadata: { support_train_id: supportTrainId, reservation_id: payload.reservation_id },
@@ -401,8 +403,8 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
             allParticipants.map((userId) => ({
               userId,
               type: 'support_train_updates',
-              title: 'Support Train Update',
-              body: `New update on ${supportTrainReference(title)}: ${(payload.body || '').slice(0, 100)}${(payload.body || '').length > 100 ? '...' : ''}`,
+              title: `News about "${title}"`,
+              body: `${(payload.body || '').slice(0, 100)}${(payload.body || '').length > 100 ? '...' : ''}` || 'Open the Support Train to see it.',
               icon: '📝',
               // The web train page opens its Updates tab; the apps' routers ignore the query.
               link: `${link}?tab=updates`,
@@ -425,8 +427,8 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
             recipients.map((userId) => ({
               userId,
               type: 'support_train_donations',
-              title: 'Support Train Donation Received',
-              body: `${donorName} contributed ${amount} to ${supportTrainReference(title)}.`,
+              title: `${donorName} gave ${amount}`,
+              body: `For ${supportTrainReference(title)}.`,
               icon: '💝',
               link,
               metadata: { support_train_id: supportTrainId },
@@ -473,7 +475,7 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
             members.map((h) => ({
               userId: h.userId,
               type: 'support_train_slot_changes',
-              title: 'Support Train Closed',
+              title: 'A Support Train was closed',
               body: `The organizer closed ${supportTrainReference(title)}. ${released(h.slots)} Thank you for offering to help.`,
               icon: '🚂',
               link,
@@ -503,7 +505,7 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
               people.map((userId) => ({
                 userId,
                 type: 'support_train_updates',
-                title: 'Support Train Ended',
+                title: 'A Support Train has ended',
                 body: `${supportTrainReference(title).replace(/^t/, 'T')} ended because its last date has passed.`,
                 icon: '🚂',
                 link,
@@ -523,7 +525,7 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
             helperIds.map((userId) => ({
               userId,
               type: 'support_train_slot_changes',
-              title: 'Support Train Address Changed',
+              title: 'The delivery address changed',
               body: `The delivery address for ${supportTrainReference(title)} changed. Open the train for the new one.`,
               icon: '📍',
               link,
@@ -538,7 +540,7 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
         await createNotification({
           userId: st.organizer_user_id,
           type: 'support_train_open_slots',
-          title: 'Support Train Open Slots',
+          title: 'Some dates are still open',
           body:
             payload.nudge_text ||
             `Some slots on ${supportTrainReference(title)} are still open. Want to send a reminder?`,

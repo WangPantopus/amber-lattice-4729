@@ -12,6 +12,7 @@ import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
+import TaskFees from './TaskFees';
 
 type Problem = api.admin.HandoverProblemRow;
 
@@ -35,7 +36,10 @@ const INPUT = 'mt-1.5 w-full rounded-lg border border-app-border bg-app-surface 
 
 export default function AdminHandoversPage() {
   const router = useRouter();
-  const one = useSearchParams().get('offer');
+  const params = useSearchParams();
+  const one = params.get('offer');
+  /** One late fee, from the email about it. */
+  const fee = params.get('fee');
   const [denied, setDenied] = useState(false);
   const [problems, setProblems] = useState<Problem[] | null>(null);
   const [failed, setFailed] = useState('');
@@ -53,16 +57,16 @@ export default function AdminHandoversPage() {
     }
   }, [one]);
   useEffect(() => {
-    if (!getAuthToken()) { router.push(`/login?redirectTo=${encodeURIComponent(`${PATH}${one ? `?offer=${one}` : ''}`)}`); return; }
+    if (!getAuthToken()) { router.push(`/login?redirectTo=${encodeURIComponent(`${PATH}${one ? `?offer=${one}` : fee ? `?fee=${fee}` : ''}`)}`); return; }
     setProblems(null);
     void load();
-  }, [router, load, one]);
+  }, [router, load, one, fee]);
 
   return (
     <div className="min-h-screen bg-app-surface">
       <div className="flex items-center gap-3 border-b border-app-border bg-app-surface px-4 py-3">
         <button type="button" onClick={() => router.back()} className="rounded-lg p-1.5 transition hover:bg-app-hover" aria-label="Back"><ArrowLeft className="h-5 w-5 text-app-text" /></button>
-        <h1 className="flex-1 text-xl font-bold text-app-text">Problems with a handover</h1>
+        <h1 className="flex-1 text-xl font-bold text-app-text">Problems to look at</h1>
       </div>
       <div className="mx-auto max-w-3xl space-y-4 p-4 pb-40">
         {denied ? (
@@ -74,12 +78,16 @@ export default function AdminHandoversPage() {
           </div>
         ) : (
           <>
+            <TaskFees only={fee} />
+            {fee ? null : <h2 className="pt-2 text-lg font-bold text-app-text">Handovers</h2>}
+            {fee ? null : <>
             <p className="text-sm text-app-text-secondary">A buyer or a seller says that something went wrong with an item. Talk to both, then say here what happens. Nobody can charge a card from here: only the buyer’s own yes does.</p>
             {one && <Link href={PATH} className="inline-block py-2 text-sm font-semibold text-violet-700 hover:underline">See all of them</Link>}
             {failed ? <div role="alert" className="rounded-xl border border-app-border p-4 text-sm text-app-text">{failed} <button type="button" onClick={() => void load()} className="font-semibold text-violet-700 hover:underline">Try again</button></div> : null}
             {!problems ? (failed ? null : <div role="status" aria-label="Loading" className="h-40 animate-pulse rounded-xl bg-app-surface-sunken motion-reduce:animate-none" />)
               : problems.length === 0 ? <p className="text-sm text-app-text" data-testid="admin-handovers-empty">{one ? 'This one isn’t on the list.' : 'Nobody has a problem right now.'}</p>
                 : <ul className="space-y-4">{problems.map((problem) => <OneProblem key={problem.offer_id} problem={problem} onChanged={(next) => setProblems((was) => was && was.map((old) => (old.offer_id === next.offer_id ? next : old)))} onStale={() => void load()} />)}</ul>}
+            </>}
           </>
         )}
       </div>

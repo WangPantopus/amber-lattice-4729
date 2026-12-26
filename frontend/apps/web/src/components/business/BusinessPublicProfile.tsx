@@ -38,7 +38,7 @@ import TrustLinesList from './claim/TrustLines';
 import { AskForQuoteButton, ServiceAction, businessBookPath } from './public/AskForQuote';
 import BusinessReviews from './reviews/BusinessReviews';
 import type { TrustLine } from './claim/claimApi';
-import { ctaEventOf, takePageSource, trackBusinessTap } from './public/publicEvents';
+import { ctaEventOf, takePageSource, tapSourceOf, trackBusinessTap } from './public/publicEvents';
 import StorefrontProvider, { useStorefront } from '@/components/storefront/Storefront';
 import { queryKeys } from '@/lib/query-keys';
 import MenuFilters, { useMenu } from '@/components/storefront/MenuFilters';
@@ -444,7 +444,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
       // (never who tapped), on its way to where the button goes. Its own team's taps aren't counted.
       onClickCapture={(e) => {
         const event = ctaEventOf(e.target);
-        if (event && currentUser?.id !== business.id) trackBusinessTap(String(business.id), event, 'business_page');
+        if (event && currentUser?.id !== business.id) trackBusinessTap(String(business.id), event, tapSourceOf(pageOrigin()));
       }}
     >
       {/* ===== Business Header ===== */}
@@ -647,7 +647,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
           <div className="space-y-4">
             {trustLines.length > 0 && (
               <section aria-labelledby="business-trust-heading" data-testid="business-trust-card">
-                <h2 id="business-trust-heading" className="mb-2 text-xs font-semibold uppercase tracking-wide text-app-text-secondary">Licence, bond and insurance</h2>
+                <h2 id="business-trust-heading" className="mb-2 text-xs font-semibold uppercase tracking-wide text-app-text-secondary">License, bond and insurance</h2>
                 <TrustLinesList lines={trustLines} testId="business-trust-lines" />
               </section>
             )}

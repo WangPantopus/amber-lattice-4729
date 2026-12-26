@@ -68,6 +68,9 @@ beforeEach(() => {
   grantManageTo(OWNER);
 });
 
+// The agreed rows of the roles are in: living there opens Emergency info (homePermissions).
+const AGREED = { role_base: 'member', permission: 'docs.view', allowed: true };
+
 describe('GET /api/homes/:id/emergencies is for the people who live there', () => {
   const MEMBER = OUTSIDER;
   beforeEach(() => {
@@ -197,7 +200,7 @@ describe('GET /api/homes/:id/emergencies is for the people who live there', () =
 
   test.each(['member', 'admin', 'manager', 'lease_resident'])('a %s reads Emergency info without sensitive.view', async role => {
     getTable('HomeOccupancy')[1].role_base = role;
-    seedTable('HomeRolePermission', [{ role_base: role, permission: 'home.view', allowed: true }]);
+    seedTable('HomeRolePermission', [AGREED, { role_base: role, permission: 'home.view', allowed: true }]);
     const res = await get(MEMBER);
     expect(res.status).toBe(200);
     expect(res.body.canManage).toBe(false);
@@ -205,7 +208,7 @@ describe('GET /api/homes/:id/emergencies is for the people who live there', () =
     seedTable('HomePermissionOverride', [{ home_id: HOME_ID, user_id: MEMBER, permission: 'sensitive.view', allowed: false }]);
     denied(await get(MEMBER));
     seedTable('HomePermissionOverride', []);
-    seedTable('HomeRolePermission', [{ role_base: role, permission: 'home.view', allowed: true },
+    seedTable('HomeRolePermission', [AGREED, { role_base: role, permission: 'home.view', allowed: true },
       { role_base: role, permission: 'sensitive.view', allowed: false }]);
     denied(await get(MEMBER));
   });
@@ -213,7 +216,7 @@ describe('GET /api/homes/:id/emergencies is for the people who live there', () =
   test.each(['restricted_member', 'guest', 'service_provider'])(
     'membership/home.edit alone does not let a %s read Emergency info', async role => {
       getTable('HomeOccupancy')[1].role_base = role;
-      seedTable('HomeRolePermission', [{ role_base: role, permission: 'home.view', allowed: true },
+      seedTable('HomeRolePermission', [AGREED, { role_base: role, permission: 'home.view', allowed: true },
         { role_base: role, permission: 'home.edit', allowed: true }]);
       const from = jest.spyOn(supabaseAdmin, 'from');
       denied(await get(MEMBER));
@@ -235,6 +238,7 @@ describe('GET /api/homes/:id/emergencies is for the people who live there', () =
     seedTable('HomePermissionOverride', [{ home_id: HOME_ID, user_id: OWNER, permission: 'sensitive.view', allowed: true }]);
     denied(await get(OWNER));
     getTable('HomeOccupancy')[0].age_band = 'teen';
+    seedTable('HomeRolePermission', [AGREED]);
     expect((await get(OWNER)).status).toBe(200);
   });
 

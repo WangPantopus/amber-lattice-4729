@@ -249,7 +249,10 @@ async function getUserAccess(homeId, userId) {
   // Last, because the database doesn't know this one: who may read the emergency information (homeAccessPolicy).
   const refused = [...roleRows, ...overrides].some(row => row.permission === 'sensitive.view' && row.allowed === false)
     && !permissions.includes('sensitive.view');
-  if (seesEmergencyInfo({ role: baseRole, age, permissions, refused, setAside: setAside || waits })) permissions = [...permissions, EMERGENCY_VIEW];
+  // Living there opens it once the roles' agreed rows are in (a member reads the documents, 20261229030100_household_roles):
+  // everything the roles gain begins together. Until then only `sensitive.view` does.
+  const rolesAgreed = allRoleRows.some(row => row?.role_base === 'member' && row.permission === 'docs.view' && row.allowed === true);
+  if (seesEmergencyInfo({ role: baseRole, age, permissions, refused, setAside: setAside || waits, agreed: rolesAgreed })) permissions = [...permissions, EMERGENCY_VIEW];
   return {
     permissions, role_base: role || 'owner',
     effective_role_base: effectiveRole(ownerEntitlement ? 'owner' : role, age),

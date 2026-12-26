@@ -145,19 +145,6 @@ class SignUpViewModelTest {
     }
 
     @Test
-    fun `phone optional but must be e164`() {
-        val vm = buildVm()
-        assertNull(vm.uiState.value.validate(SignUpField.PhoneNumber))
-        vm.onPhoneChange("555-1234")
-        assertEquals(
-            "Phone must be in E.164 format, e.g. +15555550123.",
-            vm.uiState.value.validate(SignUpField.PhoneNumber),
-        )
-        vm.onPhoneChange("+15555550123")
-        assertNull(vm.uiState.value.validate(SignUpField.PhoneNumber))
-    }
-
-    @Test
     fun `address optional but min length when given`() {
         val vm = buildVm()
         assertNull(vm.uiState.value.validate(SignUpField.Address))

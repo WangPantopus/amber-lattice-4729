@@ -32,8 +32,8 @@ const PAGE = 200;
 const COLUMNS = 'id, business_user_id, recipient_user_id, recipient_email, total_cents, line_items, memo, due_date, status, way_in, '
   + 'pay_link_token, payment_id, overdue_notified_at';
 
-/** Bills a business sent: not a counter payment, a person's request, a plan's check or a quote's deposit. */
-const sentByBusiness = (query) => query.is('plan_post_id', null).or('way_in.is.null,way_in.in.(invoice,pay_link)')
+/** Bills a business sent: not a counter payment, a person's request, a plan's check, a quote's deposit or a Crew Day's card hold. */
+const sentByBusiness = (query) => query.is('plan_post_id', null).is('crew_day_booking_id', null).or('way_in.is.null,way_in.in.(invoice,pay_link)')
   .or('quote_part.is.null,quote_part.neq.deposit');
 
 /** The start (UTC) of the first day that hasn't ended yet: anything due before it is past due. */

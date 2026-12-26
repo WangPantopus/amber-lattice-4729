@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,12 +87,12 @@ object SignUpScreenTags {
     const val MIDDLE_NAME = "signUpMiddleNameField"
     const val LAST_NAME = "signUpLastNameField"
     const val DATE_OF_BIRTH = "signUpDateOfBirthField"
-    const val PHONE = "signUpPhoneField"
     const val ADDRESS = "signUpAddressField"
     const val CITY = "signUpCityField"
     const val STATE = "signUpStateField"
     const val ZIPCODE = "signUpZipField"
     const val INVITE_CODE = "signUpInviteCodeField"
+    const val INVITE_CODE_BUTTON = "signUpInviteCodeButton"
     const val INVITED_BANNER = "signUpInvitedBanner"
     const val TERMS = "signUpTermsCheckbox"
     const val STRENGTH = "signUpPasswordStrengthMeter"
@@ -290,26 +292,7 @@ fun SignUpScreen(
                 )
             }
 
-            FormFieldGroup("Optional") {
-                FieldWithLiveError(state, SignUpField.PhoneNumber) {
-                    PantopusTextField(
-                        label = "Phone (optional)",
-                        value = state.phoneNumber,
-                        onValueChange = viewModel::onPhoneChange,
-                        placeholder = "+15555550123",
-                        state = fieldState(state, SignUpField.PhoneNumber),
-                        keyboardType = KeyboardType.Phone,
-                        fieldTestTag = SignUpScreenTags.PHONE,
-                    )
-                }
-                PantopusTextField(
-                    label = "Invite code (optional)",
-                    value = state.inviteCode,
-                    onValueChange = viewModel::onInviteCodeChange,
-                    placeholder = "abc123",
-                    fieldTestTag = SignUpScreenTags.INVITE_CODE,
-                )
-            }
+            InviteCodeSection(state, onChange = viewModel::onInviteCodeChange)
 
             Column(
                 modifier =
@@ -343,6 +326,52 @@ fun SignUpScreen(
  * (`pantopus/frontend/apps/mobile/src/app/(auth)/register.tsx:174`). Mirrors
  * iOS `SignUpView.invitedNote`.
  */
+
+/**
+ * Few people have a code, so its field stays folded away behind "I have an invite code". One typed before (the form comes
+ * back for "Change email") shows at once; one that a friend's link brought rides along without the field.
+ */
+@Composable
+private fun InviteCodeSection(
+    state: SignUpViewModel.UiState,
+    onChange: (String) -> Unit,
+) {
+    var opened by rememberSaveable { mutableStateOf(false) }
+    if (opened || (state.inviteCode.isNotEmpty() && state.inviteCode != state.suggestedInviteCode)) {
+        FormFieldGroup("Optional") {
+            PantopusTextField(
+                label = "Invite code (optional)",
+                value = state.inviteCode,
+                onValueChange = onChange,
+                placeholder = "abc123",
+                fieldTestTag = SignUpScreenTags.INVITE_CODE,
+            )
+        }
+    } else {
+        InviteCodeButton { opened = true }
+    }
+}
+
+/** "I have an invite code": opens the field for one. */
+@Composable
+private fun InviteCodeButton(onOpen: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.CenterStart,
+        modifier =
+            Modifier
+                .padding(horizontal = Spacing.s4)
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClick = onOpen)
+                .testTag(SignUpScreenTags.INVITE_CODE_BUTTON),
+    ) {
+        Text(
+            text = "I have an invite code",
+            style = PantopusTextStyle.small.copy(fontWeight = FontWeight.SemiBold),
+            color = PantopusColors.primary600,
+        )
+    }
+}
+
 @Composable
 private fun InvitedNote(text: String) {
     Row(
