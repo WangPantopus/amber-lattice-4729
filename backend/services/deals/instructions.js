@@ -67,8 +67,8 @@ async function gigFor(userId, gigId) {
 }
 
 /** Terms read again for the person: what the sheet shows, with every default filled in. */
-async function understood(user, { role, subject, given, draft = null, raw = null, live = null }, now) {
-  if (isItem(role)) return goals.understood(user, { role, subject, given, raw }, now, { negotiation: await require('./items/talk/talks').talkOn(user), live });
+async function understood(user, { role, subject, given, draft = null, raw = null, live = null, row = null }, now) {
+  if (isItem(role)) return goals.understood(user, { role, subject, given, raw }, now, { negotiation: await require('./items/talk/talks').talkOn(user), live, row });
   const negotiation = await talks().talkOn(user);
   if (draft) return { ...terms.forPoster(draft, given, now, { negotiation, live, reserving: await require('./autoReserve').on(user) }), gig: draft };
   if (role === 'poster') {
@@ -165,7 +165,7 @@ async function preview(user, { role, subject = null, terms: sent = {}, repeat = 
     if (revision != null && row.revision !== revision) throw changed();
   } else if (role === 'poster') row = await store.forGig(user.id, subject?.id);
   else if (role === 'seller') row = await (subject?.type === 'private' ? store.forPrivate : store.forListing)(user.id, subject?.id);
-  const read = await understood(user, { role, subject: ['poster', 'seller'].includes(role) ? { id: (row && subjectOf(row.config)) || subject?.id, type: row ? typeOf(row.config) : subject?.type } : null, given, raw, live }, now);
+  const read = await understood(user, { role, subject: ['poster', 'seller'].includes(role) ? { id: (row && subjectOf(row.config)) || subject?.id, type: row ? typeOf(row.config) : subject?.type } : null, given, raw, live, row }, now);
   if (!row) await roomFor(user.id, read.terms);
   await oneVoice(user.id, read.terms);
   const atHome = role === 'buyer' ? await homeSheet(user, { home: read.home, terms: read.terms, row, shared }) : null;
@@ -386,7 +386,7 @@ async function confirm(user, card, now = new Date()) {
   if (await pauses.isPaused(user.id)) throw new DealError(409, 'PAUSED_ALL', 'Everything is paused. Resume first, then start this again.');
   // The task or the home may have changed since the preview.
   const live = await learn().use.liveFor(user);
-  const again = await understood(user, { role: deal.terms.role, subject: { id: subjectOf(deal.terms), type: typeOf(deal.terms) }, given: isItem(deal.terms.role) ? schemaFor(deal.terms.role, live).validate(deal.terms, { stripUnknown: true }).value : deal.terms, raw: deal.terms, live }, now);
+  const again = await understood(user, { role: deal.terms.role, subject: { id: subjectOf(deal.terms), type: typeOf(deal.terms) }, given: isItem(deal.terms.role) ? schemaFor(deal.terms.role, live).validate(deal.terms, { stripUnknown: true }).value : deal.terms, raw: deal.terms, live, row }, now);
   if (again.problems.length) throw new DealError(409, 'TERMS_CHANGED', again.problems[0].line);
   // Forgotten, changed or put aside since, or the switch went off: what was read isn't what it would do.
   if (deal.terms.plan && !live) throw OFF.learning();
@@ -457,7 +457,8 @@ async function end(user, id) {
   if (store.isOver(row)) return { rule: ruleView(row) };
   // Their own ending, so that a yes that nothing is held for goes as well. Whatever else ends or pauses a search leaves that to them.
   const back = isItem(row.config.role) && await require('./spend/permission').endFor(row);
-  const runs = () => new DealError(409, 'TRY_AGAIN', back ? 'What I sent for you is canceled, and the search still runs. Try again in a moment.' : 'The search still runs. Try again in a moment.');
+  const still = row.enabled ? 'the search still runs' : 'the search isn’t ended yet';
+  const runs = () => new DealError(409, 'TRY_AGAIN', `${back ? `What I sent for you is canceled, and ${still}` : `${still[0].toUpperCase()}${still.slice(1)}`}. Try again in a moment.`);
   const saved = await store.finish(row, 'ended').catch((err) => {
     logger.warn('deals.not_stopped', { ruleId: row.id, error: err.message });
     throw runs();
@@ -468,9 +469,10 @@ async function end(user, id) {
 
 /** DELETE /api/ai/rules/:id for a deal: gone, with what it did and every preview that wasn't used. Bids, bookings and payments stay. */
 async function remove(row) {
-  // As "Stop looking": a yes that nothing is held for goes as well, and its seller hears it.
+  // As "Stop looking": a yes that nothing is held for goes as well, and its seller hears it. Not when the search was paused or over already: then the question before says that what they
+  // agreed on stays, also in the two minutes in which the permission still reads as if it stood (take_back_over).
   const nothing = 'Nothing was deleted. Try again in a moment.';
-  const back = row.kind !== repeats().KIND && isItem(row.config.role) && await require('./spend/permission').endFor(row, nothing);
+  const back = row.kind !== repeats().KIND && isItem(row.config.role) && await require('./spend/permission').endFor(row, { nothing, own: row.enabled && !store.isOver(row) });
   const { error: previews } = await supabaseAdmin.from('AgentRequest').delete().eq('user_id', row.user_id).eq('origin', 'chat').eq('kind', 'deal_preview');
   if (previews) throw new Error(`Deal previews delete failed: ${previews.message}`);
   if (row.kind === repeats().KIND) { await repeats().remove(row); return; }

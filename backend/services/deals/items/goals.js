@@ -13,6 +13,7 @@ const { LISTING_CATEGORIES, LISTING_CONDITIONS } = require('../../../constants/m
 const { KINDS, kindMeant } = require('../../../config/itemFacts');
 const levels = require('../levels');
 const words = require('../words');
+const { clip } = require('../../ai/assistantKit');
 const places = require('../places');
 const facts = require('./facts');
 const handoff = require('./handoff');
@@ -83,7 +84,7 @@ const kindText = (terms) => terms.query?.toLowerCase() || KINDS[terms.kind]?.lab
 const buyerTitle = (terms) => (!terms.query && !terms.kind && terms.category ? words.capital(kindText(terms)) : `One ${kindText(terms)}`);
 
 /** The buyer's goal: { terms, problems, summary, … }. */
-function forBuyer(home, given, now, { negotiation = false, saved = null, live = null, holding = false } = {}) {
+function forBuyer(home, given, now, { negotiation = false, saved = null, live = null, holding = false, next = HOLD_NEXT } = {}) {
   const problems = [];
   const zone = home?.zone || 'America/Los_Angeles';
   const local = words.at(now, zone);
@@ -127,7 +128,7 @@ function forBuyer(home, given, now, { negotiation = false, saved = null, live = 
   };
   // Without its switch there is no trace of the third one, also when an app that was open sends it: the problem at `level` is all.
   return { terms, problems, title: buyerTitle(terms), ends: until, local, levels: levels.list('buyer', { ...terms, handle: handles }, { negotiate: negotiation ? null : OFF_LINE, handle: holding ? null : OFF_LINE,
-    also: level === 'negotiate' && target ? `I also negotiate, starting at ${words.dollars(target)}.` : null, then: HOLD_NEXT }), ...buyerWords(terms, local) };
+    also: level === 'negotiate' && target ? `I also negotiate, starting at ${words.dollars(target)}.` : null, then: next }), ...buyerWords(terms, local) };
 }
 
 /** It counts for "Best value" alone, and for a delivery only where a pickup would do as well: anywhere else it could change nothing. */
@@ -265,8 +266,26 @@ async function forPrivate(user, subject, given, now) {
   return { ...forSeller(listing, { ...given, loading: null, auto: null }, now, { rate: await stripeService.itemRate(user.id), hidden: true }), ...(row ? { listing } : {}) };
 }
 
+/** Whether this buyer can let Pantopus hold their card, as the sheet offers it: not for a search that a repeating one started. */
+async function holdingFor(user, row) {
+  if (row?.config.repeat_id || !(await autoHoldOn(user))) return { holding: false };
+  return { holding: true, next: await agreedNext(row) || HOLD_NEXT };
+}
+/** What follows "Handle everything" when one is agreed on already: no card is asked for another one, and a change ends what they allowed (spend/permission.js). `next` as in levels.js, or null. */
+async function agreedNext(row) {
+  if (!row) return null;
+  const find = require('./find');
+  const [open, hidden] = await Promise.all([find.offersOf(row, row.config), privately().mineOf(row)]);
+  const mine = open.find((offer) => find.AGREED.includes(offer.status));
+  const theirs = hidden.find((offer) => find.AGREED.includes(offer.status));
+  if (!mine && !theirs) return null;
+  const title = clip(mine ? mine.listing.title : theirs.item.scope_packet.item_specs.title, 60);
+  const waits = mine?.status === 'accepted' && !(await require('../../marketplace/listingOfferService').checkoutPayments(mine)).some((one) => !['canceled', 'failed'].includes(one.payment_status));
+  return { ...HOLD_NEXT, line: waits ? `“${title}” stays reserved for you, and I don’t hold your card for it by myself any more: reserve it yourself, or release it.` : `You agreed on “${title}” already, and it stays as it is. I don’t hold your card for another one.` };
+}
+
 /** What instructions.js asks of either: the terms read again for the person, with every default filled in. */
-async function understood(user, { role, subject, given, raw = null }, now, { negotiation, live = null }) {
+async function understood(user, { role, subject, given, raw = null }, now, { negotiation, live = null, row = null }) {
   if (role === 'seller' && (subject?.type === 'private' || subject?.audience === 'private')) return forPrivate(user, subject, given, now);
   if (role === 'seller') {
     if (subject?.type === 'listing_draft') return forSeller(draftListing(user, subject), given, now, { negotiation, rate: await stripeService.itemRate(user.id), automatic: await require('./auto').autoOn(user), live, raw });
@@ -287,7 +306,7 @@ async function understood(user, { role, subject, given, raw = null }, now, { neg
   }
   // Saved around another place: a goal looks around the home, so that alert goes on by itself.
   if (saved?.point && home && places.milesBetween(home, saved.point) > saved.radius_miles) given = { ...given, saved_search_id: null };
-  const read = forBuyer(home, given, now, { negotiation, saved: saved || linked, live, holding: await autoHoldOn(user) });
+  const read = forBuyer(home, given, now, { negotiation, saved: saved || linked, live, ...await holdingFor(user, row) });
   const line = await privately().lineOf(user, home?.id || null, read.terms.radius_miles);
   return { ...read, home, private: { line, linked_line: linked ? `Your quiet heads-up for “${linked.query}” doesn’t repeat what I tell you, and ends when you’ve found one.` : null } };
 }

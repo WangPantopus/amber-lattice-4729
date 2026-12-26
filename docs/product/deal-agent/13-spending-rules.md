@@ -31,7 +31,7 @@ Where this page and the design differ, this page is newer. What the lead added t
 - **Money counts as free again only when Stripe has confirmed that it went back.** Not because time passed, and not on anybody's word.
 - **Whose clock:** the time zone of the buyer's home, written into the permission. Travelling changes nothing.
 - **As built, not counted:** stamps, appeal packets and memberships, which are paid at Stripe without a payment of ours. The buyer's words say so. (lead to confirm)
-- **Buying by hand** counts toward the $500 but is never stopped by it. Something that the bank had approved by hand before an automatic hold, and that reaches us only after that was written, lets it go: for an hour, and before the handover begins. That is no mistake. What they buy by hand afterwards never takes a hold away, at no minute. Which came first is Stripe's to say, by the time of each charge. While it can't, nothing happens, and it is asked again two minutes later. The hour counts from when the hold was written, and a number that the founder lowers afterwards holds for the next one. The two are added up apart from the first day (`automatic`, `all`), because later they become two settings: what Pantopus may spend by itself, and an overall budget of one's own.
+- **Buying by hand** counts toward the $500 but is never stopped by it. Something that the bank had approved by hand before an automatic hold, and that reaches us only after that was written, lets it go: for an hour, and before the handover begins. That is no mistake. What they buy by hand afterwards never takes a hold away, at no minute. Which came first is Stripe's to say, by the time of each charge. While it can't, nothing happens, that is kept on the hold, and it is asked again every two minutes until it can or the handover begins. Otherwise the hour counts from when the hold was written, and a number that the founder lowers afterwards holds for the next one. The two are added up apart from the first day (`automatic`, `all`), because later they become two settings: what Pantopus may spend by itself, and an overall budget of one's own.
 - The person, the trial and the item are counted **in one step under one lock**. Two searches or two phones can't slip under a limit together.
 
 ## 3. When it may buy
@@ -81,8 +81,8 @@ Two separate yeses, in this order: "Reserve one match for me" (07A) and "Allow o
 
 | What ends the permission | What becomes of the yes |
 |---|---|
-| "Take this back", "Stop looking", deleting the search | Canceled in the same step, after a question that says so. Nobody keeps a thing for somebody who has left |
-| A pause of the search, "Pause all", a change, a switch, the end of the 30 days, and everything Pantopus ends | It stands. Nothing is held by itself. The buyer is asked once to reserve it or to release it, and reads until when it is kept |
+| "Take this back", "Stop looking", deleting a search that runs | Canceled in the same step, after a question that says so. Nobody keeps a thing for somebody who has left |
+| A pause of the search, "Pause all", deleting one that is over or paused, a change, a switch, the end of the 30 days, and everything Pantopus ends | It stands. Nothing is held by itself. The buyer is asked once to reserve it or to release it, and reads until when it is kept |
 | The card was declined, the hours were over, or any other doubt | The same: it stands, and the buyer is asked |
 
 What was said of an offer is kept on the offer itself, so somebody who deletes a notice isn't told again. While they pay it by hand, nothing is said at all. A search that a repeating one started can't have a permission: it is given for one search that somebody began themself.
