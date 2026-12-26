@@ -72,6 +72,19 @@ extension View {
     func opensInsights(_ path: Binding<InsightsPath?>, own: InsightDoers = [:]) -> some View {
         modifier(OpensInsights(path: path, own: own))
     }
+
+    /// The page in a sheet of its own, over a Moment playing or kept, which has no stack.
+    @MainActor
+    func insightsSheet(_ path: Binding<InsightsPath?>) -> some View {
+        sheet(item: path) { asked in
+            NavigationStack {
+                InsightsView(path: asked.path) { path.wrappedValue = nil }.readableColumn()
+            }
+            .environment(\.insightsStack, nil)
+            .sheetLeavesScreenColumn()
+            .presentationSizingPageOnIPad()
+        }
+    }
 }
 
 private struct OpensInsights: ViewModifier {

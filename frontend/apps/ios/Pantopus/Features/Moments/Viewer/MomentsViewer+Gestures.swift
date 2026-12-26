@@ -168,13 +168,7 @@ extension MomentsViewer {
             } message: {
                 Text("It leaves the map for everyone.")
             }
-            .sheet(item: Binding(get: { active ? session.insights : nil }, set: { if active { session.insights = $0 } })) { asked in
-                NavigationStack {
-                    InsightsView(path: asked.path) { session.insights = nil }.readableColumn()
-                }
-                .sheetLeavesScreenColumn()
-                .presentationSizingPageOnIPad()
-            }
+            .insightsSheet(Binding(get: { active ? session.insights : nil }, set: { if active { session.insights = $0 } }))
             .fullScreenCover(item: Binding(get: { active ? session.edit : nil }, set: { if active { session.edit = $0 } })) { edit in
                 MomentsStudioEdit(model: edit, picture: model.image ?? model.poster) { updated in
                     session.edit = nil
