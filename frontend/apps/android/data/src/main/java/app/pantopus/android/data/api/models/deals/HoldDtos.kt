@@ -230,7 +230,7 @@ data class HoldReceiptDto(
     /** "$215 + $15" */
     val parts: String? = null,
     val month: HoldTextOfMonthDto? = null,
-    /** Why nothing was held, or why it ended. */
+    /** Why it was this one: "The seller confirmed everything you need, …" */
     val why: String? = null,
     val allowed: HoldAllowedDto = HoldAllowedDto(),
     val confirmed: List<HoldConfirmedDto> = emptyList(),

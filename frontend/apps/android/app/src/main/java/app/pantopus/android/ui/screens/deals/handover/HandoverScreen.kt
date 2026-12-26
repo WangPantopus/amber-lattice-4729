@@ -286,11 +286,12 @@ private fun What(
     ui: HandoverUi,
     offer: KeptOfferDto,
 ) = DealGroup {
-    ui.title?.takeIf { ui.isSeller || ui.now != null }?.let { DealLabel(it) }
     // Nothing is owed and nobody is expected any more.
     if (ui.now?.state == HandoverNowDto.CANCELED) return@DealGroup
+    ui.title?.takeIf { ui.isSeller || ui.now != null }?.let { DealLabel(it) }
     val rows = offer.view?.rows.orEmpty().ifEmpty { listOf(LabeledValueDto("Payment total", dollars(offer.cents))) }
-    val month = offer.receipt?.month?.let { LabeledValueDto(it.line, it.text) }
+    // "With this one" is so only while a card is held for it.
+    val month = offer.receipt?.month?.takeUnless { ui.isBeforeTheHold }?.let { LabeledValueDto(it.line, it.text) }
     DealRows(rows + listOfNotNull(month), Modifier.testTag("handover.rows"))
     // Once a card is held, the page says it with the payment's own fee.
     offer.view?.money?.rows?.takeIf { ui.isSeller && ui.isBeforeTheHold }?.let { DealRows(it, Modifier.testTag("handover.money")) }
