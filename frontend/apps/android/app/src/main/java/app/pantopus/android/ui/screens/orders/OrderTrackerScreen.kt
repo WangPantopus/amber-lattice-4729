@@ -399,7 +399,6 @@ private fun PickupNote(business: OrderBusinessDto) {
     val palette = commercePalette
     val note = business.pickupInstructions?.takeIf { it.isNotBlank() }
     val address = business.locationAddress?.takeIf { it.isNotBlank() }
-    if (note == null && address == null) return
     CommerceCard {
         address?.let { Text(it, color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
         note?.let {
@@ -409,6 +408,20 @@ private fun PickupNote(business: OrderBusinessDto) {
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
                 modifier = Modifier.testTag("orderTracker.note"),
+            )
+        }
+        // A business that works from a home keeps its street to itself.
+        if (address == null) {
+            Text(
+                if (note == null) {
+                    "This shop hasn't said where to pick this up. Send a message to ask."
+                } else {
+                    "This shop keeps its street private. If you need it, send a message to ask."
+                },
+                color = palette.textSecondary,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                modifier = Modifier.testTag("orderTracker.streetPrivate"),
             )
         }
     }

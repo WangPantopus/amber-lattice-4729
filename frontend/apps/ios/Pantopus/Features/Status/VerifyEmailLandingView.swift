@@ -141,7 +141,7 @@ struct VerifyEmailLandingView: View {
                 halo: HaloCircle(tone: .warning, icon: .alertTriangle),
                 headline: "This link has expired",
                 body: emphasized(
-                    "Verification links last 24 hours. We can send a fresh one to \(viewModel.recipient).",
+                    "Verification links stop working after a while. We can send a fresh one to \(viewModel.recipient).",
                     viewModel.email
                 ),
                 pill: StatusWaitingPill(text: "Link expired", icon: .clock, tone: .warning)
@@ -352,7 +352,7 @@ private struct TrustFooter: View {
     var body: some View {
         HStack(spacing: 7) {
             Icon(.shieldCheck, size: 14, strokeWidth: 2, color: Theme.Color.success)
-            Text("Verified by address · encrypted")
+            Text("Encrypted connection")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Theme.Color.appTextMuted)
         }
@@ -361,7 +361,7 @@ private struct TrustFooter: View {
         .frame(maxWidth: .infinity)
         .background(Theme.Color.appBg)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Verified by address, encrypted")
+        .accessibilityLabel("Encrypted connection")
         .accessibilityIdentifier("verifyEmail.trustFooter")
     }
 }

@@ -13,6 +13,7 @@ enum BusinessOrdersSheet: Identifiable {
     case refund(BusinessOrderDTO)
     case declineRefund(BusinessOrderDTO)
     case stock
+    case orderable
     case settings
 
     var id: String {
@@ -21,6 +22,7 @@ enum BusinessOrdersSheet: Identifiable {
         case let .refund(order): "refund-\(order.id)"
         case let .declineRefund(order): "declineRefund-\(order.id)"
         case .stock: "stock"
+        case .orderable: "orderable"
         case .settings: "settings"
         }
     }

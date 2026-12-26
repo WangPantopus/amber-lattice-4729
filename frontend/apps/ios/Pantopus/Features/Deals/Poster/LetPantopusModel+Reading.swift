@@ -56,6 +56,7 @@ extension LetPantopusModel {
             isChange = ruleId != nil
             requirements = try await asked(of: detail.gig)
             opened = seen.terms
+            if !isChange { opened.forgetSameTime() }
             limit = DealMoney.typed(cents: seen.terms.limitCents)
             must = Set(seen.terms.must ?? requirements.map(\.id))
             hasTouchedMust = false
@@ -105,8 +106,9 @@ extension LetPantopusModel {
     /// The ways to be helped, and what such work usually costs.
     private func choices(in seen: Seen) {
         typical = seen.typical?.line
+        (uses, suggestion, readTime) = (seen.uses ?? [], seen.suggestion, seen.terms.rest["prefer_time"])
         suggested = seen.suggestion("target_cents")
-        levels = DealLevelChoice.from(seen.levels).compactMap { choice in
+        levels = DealLevelChoice.from(seen.levels, handles: true).compactMap { choice in
             // In gray only where the task is why, or where it is what was chosen; before there is a task, not at all.
             if !choice.isOffered, subject == .draft || !speaksOfOffers && negotiation.level != choice.id { return nil }
             guard choice.id == .assist else { return choice }
@@ -217,14 +219,19 @@ extension LetPantopusModel {
 
     private func take(_ seen: Seen, for key: PosterTerms) {
         permission = DealPermission(seen)
+        (uses, suggestion, readTime) = (seen.uses ?? [], seen.suggestion, seen.terms.rest["prefer_time"])
         found = seen.problems ?? []
         cardId = seen.cardId
         readTerms = key
         refusal = nil
         problems = [:]
-        if let line = seen.typical?.line { typical = line }
-        suggested = negotiation.isOn ? seen.suggestion("target_cents") : nil
-        targetPlace = DealTargetPlace.after(targetPlace, isNegotiating: negotiation.isOn, isSuggested: suggested != nil)
+        let known = typical
+        // The level's own line names the first offer, so it comes anew with the terms.
+        choices(in: seen)
+        typical = typical ?? known
+        let negotiates = negotiation.level == .negotiate
+        suggested = negotiates ? seen.suggestion("target_cents") : nil
+        targetPlace = DealTargetPlace.after(targetPlace, isNegotiating: negotiates, isSuggested: suggested != nil)
         fillSuggested()
     }
 
@@ -276,7 +283,8 @@ extension LetPantopusModel {
         show(found)
         let rows: [Row] = [.limit, .target, .last, .must, .more, .until]
         guard let row = rows.first(where: { problems[$0] != nil }), let words = problems[row] else { return }
-        if row == .last || row == .more || row == .target && targetPlace == .adjust { isAdjusting = true }
+        let isInside = targetPlace == .adjust || negotiation.level == .handle
+        if row == .last || row == .more || row == .target && isInside { isAdjusting = true }
         stoppedAt = DealProblemPlace(id: row.place, words: words, tries: (stoppedAt?.tries ?? 0) + 1)
     }
 

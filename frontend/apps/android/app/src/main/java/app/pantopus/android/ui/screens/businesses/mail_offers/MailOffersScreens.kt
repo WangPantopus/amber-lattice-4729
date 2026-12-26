@@ -360,19 +360,26 @@ fun CampaignDashboardScreen(
         ToastHost(controller = toast)
     }
     if (confirmEnd) {
-        val refundable = (state as? CampaignDashboardUiState.Loaded)?.metrics?.budget?.refundableCents
+        val metrics = (state as? CampaignDashboardUiState.Loaded)?.metrics
+        val refundable = metrics?.budget?.refundableCents
+        // A free note has no budget: nothing goes back to a card.
+        val isNote = metrics?.campaign?.format == "customer_note"
         AlertDialog(
             onDismissRequest = { confirmEnd = false },
-            title = { Text("End this campaign?") },
+            title = { Text(if (isNote) "End this note?" else "End this campaign?") },
             text = {
                 Text(
-                    "Residents keep the coupons they saved, and no more reads are billed. " +
-                        (
-                            refundable?.takeIf { it > 0 }?.let {
-                                "About ${MoneyText.money(it)} of unspent budget goes back to your card in about two days."
-                            }
-                                ?: "Any unspent budget goes back to your card in about two days."
-                        ),
+                    if (isNote) {
+                        "It leaves everyone's Mail now. This can't be undone."
+                    } else {
+                        "Residents keep the coupons they saved, and no more reads are billed. " +
+                            (
+                                refundable?.takeIf { it > 0 }?.let {
+                                    "About ${MoneyText.money(it)} of unspent budget goes back to your card in about two days."
+                                }
+                                    ?: "Any unspent budget goes back to your card in about two days."
+                            )
+                    },
                 )
             },
             confirmButton = {
@@ -382,7 +389,7 @@ fun CampaignDashboardScreen(
                         viewModel.act("end")
                     },
                     modifier = Modifier.testTag("campaignDashboard.end.confirm"),
-                ) { Text("End and refund", color = PantopusColors.error) }
+                ) { Text(if (isNote) "End note" else "End and refund", color = PantopusColors.error) }
             },
             dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text("Keep running") } },
         )
@@ -398,6 +405,9 @@ private fun DashboardBody(
     onFund: () -> Unit,
 ) {
     val campaign = metrics.campaign
+    val isNote = campaign.format == "customer_note"
+    // Only a coupon is clipped, used or brings recorded sales. A postcard still has its comparison with paper.
+    val hasCoupon = !isNote && !metrics.sales.suppressed
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.s4),
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
@@ -417,11 +427,16 @@ private fun DashboardBody(
             }
             metrics.budget?.let { BudgetMeter(it, ended = campaign.status in setOf("settling", "completed", "cancelled")) }
                 ?: Text(
-                    "Not paid for yet. It goes out only once its budget is paid; you pay just for verified reads and the rest is refunded.",
+                    if (isNote) {
+                        "A free note to your own customers and followers. Nothing is charged."
+                    } else {
+                        "Not paid for yet. It goes out only once its budget is paid; you pay just for verified reads and the rest " +
+                            "is refunded."
+                    },
                     color = PantopusColors.appTextSecondary,
                     fontSize = 13.sp,
                 )
-            if (canManage && campaign.status in CampaignDashboardViewModel.UNPAID && campaign.format != "customer_note") {
+            if (canManage && campaign.status in CampaignDashboardViewModel.UNPAID && !isNote) {
                 PrimaryButton(
                     title = "Pay and schedule",
                     onClick = onFund,
@@ -453,7 +468,7 @@ private fun DashboardBody(
                     }
                     if (campaign.canEnd) {
                         GhostButton(
-                            "End and refund",
+                            if (isNote) "End note" else "End and refund",
                             { onAct("end") },
                             Modifier.weight(1f).testTag("campaignDashboard.end"),
                             working == "end",
@@ -464,12 +479,12 @@ private fun DashboardBody(
             }
         }
         Card {
-            CardTitle("From mailbox to sale")
+            CardTitle(if (hasCoupon) "From mailbox to sale" else "In the mailbox")
             val delivered = metrics.funnel.firstOrNull { it.key == "delivered" }?.count
             metrics.funnel.forEach { step -> FunnelBar(step, delivered) }
             val online = metrics.redeemed.online
             val inStore = metrics.redeemed.inStore
-            if (online.count != null || inStore.count != null) {
+            if (hasCoupon && (online.count != null || inStore.count != null)) {
                 Text(
                     "Redeemed: ${online.count ?: "–"} on Pantopus · ${inStore.count ?: "–"} in store",
                     color = PantopusColors.appTextSecondary,
@@ -478,37 +493,45 @@ private fun DashboardBody(
                 )
             }
             Text(
-                "Totals only. A count under ${metrics.kAnonymityMin} homes is withheld, and no home or person is ever shown.",
+                metrics.privacyNote
+                    ?: "Totals only. A count under ${metrics.kAnonymityMin} homes is withheld, and no home or person is ever shown.",
                 color = PantopusColors.appTextMuted,
                 fontSize = 12.sp,
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            Stat(
-                "Sales from this mail",
-                metrics.sales.attributedText ?: "–",
-                PantopusColors.appText,
-                Modifier.weight(1f).testTag("campaignDashboard.sales"),
-            )
-            Stat(
-                "Return on spend",
-                metrics.sales.roas?.let {
-                    String.format(Locale.US, "%.1fx", it)
-                } ?: "–",
-                PantopusColors.success,
-                Modifier.weight(1f),
-            )
-            Stat(
-                "Saved vs. paper",
-                metrics.paperComparison.savedText ?: "–",
-                PantopusColors.primary600,
-                Modifier.weight(1f).testTag("campaignDashboard.saved"),
-            )
+        if (!isNote) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                if (hasCoupon) {
+                    Stat(
+                        "Sales from this mail",
+                        metrics.sales.attributedText ?: "–",
+                        PantopusColors.appText,
+                        Modifier.weight(1f).testTag("campaignDashboard.sales"),
+                    )
+                    Stat(
+                        "Return on spend",
+                        metrics.sales.roas?.let {
+                            String.format(Locale.US, "%.1fx", it)
+                        } ?: "–",
+                        PantopusColors.success,
+                        Modifier.weight(1f),
+                    )
+                }
+                Stat(
+                    "Saved vs. paper",
+                    metrics.paperComparison.savedText ?: "–",
+                    PantopusColors.primary600,
+                    Modifier.weight(1f).testTag("campaignDashboard.saved"),
+                )
+            }
         }
-        val paper = metrics.paperComparison
+        metrics.sales.note?.takeIf { hasCoupon }?.let {
+            Text(it, color = PantopusColors.appTextSecondary, fontSize = 13.sp, modifier = Modifier.testTag("campaignDashboard.salesNote"))
+        }
+        val paper = metrics.paperComparison.takeIf { !isNote && !it.suppressed }
         val delivered = metrics.funnel.firstOrNull { it.key == "delivered" }?.count
         val redeemed = metrics.funnel.firstOrNull { it.key == "redeemed" }?.count
-        if (!paper.suppressed && paper.paperCostText != null && delivered != null) {
+        if (paper?.paperCostText != null && delivered != null) {
             Card(modifier = Modifier.testTag("campaignDashboard.paper")) {
                 CardTitle("Against paper")
                 Text(
@@ -554,8 +577,12 @@ private fun BudgetMeter(
             fontSize = 12.sp,
         )
         Text(
-            if (budget.refundedCents > 0) {
+            if (budget.refundNote != null) {
+                budget.refundNote.orEmpty()
+            } else if (budget.refundedCents > 0) {
                 "${MoneyText.money(budget.refundedCents)} was refunded to your card."
+            } else if (budget.refundPendingCents > 0) {
+                "${MoneyText.money(budget.refundPendingCents)} is on its way back to your card."
             } else if (ended) {
                 "${MoneyText.money(budget.refundableCents)} unspent goes back to your card about two days after the end."
             } else {
@@ -591,7 +618,8 @@ private fun FunnelBar(
             Text(step.label, color = PantopusColors.appText, fontSize = 13.sp, modifier = Modifier.weight(1f))
             Text(
                 when {
-                    step.suppressed || count == null -> "Too few to show"
+                    // It, or a number you could work out from it, covers too few homes: it can be above ten itself.
+                    step.suppressed || count == null -> "Kept private"
                     step.rateOfDelivered != null -> String.format(Locale.US, "%d (%.1f%%)", count, step.rateOfDelivered)
                     else -> "$count"
                 },

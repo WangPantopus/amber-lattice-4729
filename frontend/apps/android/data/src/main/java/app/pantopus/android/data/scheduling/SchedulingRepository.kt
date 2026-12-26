@@ -110,6 +110,7 @@ import app.pantopus.android.data.api.services.SchedulingApi
 import app.pantopus.android.data.api.services.SchedulingPublicApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -219,7 +220,12 @@ open class SchedulingRepository
 
         // ─── Availability (always personal) ──────────────────────────────────
 
-        open suspend fun getAvailability(): NetworkResult<GetAvailabilityResponse> = safeApiCall { api.getAvailability() }
+        /** With this phone's zone: where the first hours start when the server doesn't know the person's own. */
+        open suspend fun getAvailability(): NetworkResult<GetAvailabilityResponse> =
+            safeApiCall { api.getAvailability(ZoneId.systemDefault().id) }
+
+        open suspend fun markScheduleZoneSeen(scheduleId: String): NetworkResult<SchedulingOkResponse> =
+            safeApiCall { api.markScheduleZoneSeen(scheduleId) }
 
         open suspend fun createSchedule(body: CreateScheduleRequest): NetworkResult<ScheduleResponse> =
             safeApiCall { api.createSchedule(body) }

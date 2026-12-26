@@ -244,7 +244,7 @@ export function AccountSection({ saved = false }: { saved?: boolean } = {}) {
           onClick={() => router.push('/app/connections')}
         />
         <AccountRow icon={<HandHeart className={iconClass} />} label="Support trains" onClick={() => router.push('/app/support-trains')} />
-        <AccountRow icon={<ClipboardList className={iconClass} />} label="My tasks" onClick={() => router.push('/app/my-gigs')} />
+        <AccountRow icon={<ClipboardList className={iconClass} />} label={launchFeatures.openGigs ? 'My tasks' : 'Tasks you posted'} onClick={() => router.push('/app/my-gigs')} />
         {/* Launch cuts #4 and #3: bids and listings come back with their features. */}
         {launchFeatures.openGigs && (
           <AccountRow icon={<Briefcase className={iconClass} />} label="My bids" onClick={() => router.push('/app/my-bids')} />
@@ -264,7 +264,7 @@ export function AccountSection({ saved = false }: { saved?: boolean } = {}) {
           onClick={() => void invite()}
         />
         <AccountRow icon={<Settings className={iconClass} />} label="Settings & privacy" onClick={() => router.push('/app/profile/settings')} />
-        <AccountRow icon={<CircleHelp className={iconClass} />} label="Help" onClick={() => router.push('/contact')} />
+        <AccountRow icon={<CircleHelp className={iconClass} />} label="Help" onClick={() => router.push('/help')} />
       </ul>
       <button
         type="button"

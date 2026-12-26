@@ -21,6 +21,7 @@ const logger = require('../utils/logger');
 const businessReviews = require('../services/businessReviews');
 const optionalAuth = require('../middleware/optionalAuth');
 const { clientIpKey } = require('../utils/clientIpKey');
+const { readerKeyOf } = require('../utils/readerKey');
 const { publicServiceArea } = require('../utils/publicServiceArea');
 const { trustFor } = require('../services/businessClaim/trust');
 const { withoutServerKeys } = require('../services/businessClaim/attributes');
@@ -58,14 +59,16 @@ function isSsrRead(req) {
 
 /**
  * The page view (fire-and-forget): where the reader came from when the app says (?source=, allowlisted; Wave F),
- * otherwise 'public_page' as before. Never who read it, never a read by the business's own team, and never a read the
- * app says isn't a visit (?count_view=0: a map card's content, the owner's dashboard, the editor, a quiet refresh).
+ * otherwise 'public_page' as before. Never who read it, never a read by the business's own team, never a read the app
+ * says isn't a visit (?count_view=0: a map card's content, the owner's dashboard, the editor, a quiet refresh), and
+ * once for one visit: the page opened again within half an hour from the same place is the same visit.
  */
 function logPageView(req, businessId) {
   if (req.query?.count_view === '0') return;
   const { viewSourceOr } = require('../services/businessInsights/sources');
   const source = viewSourceOr(req.query?.source, 'public_page');
   const viewerId = req.user?.id || null;
+  if (require('../services/businessInsights/funnel').sameVisit(readerKeyOf(req), businessId, source)) return;
   (async () => {
     if (viewerId && await require('../services/businessMoney/shared').isBusinessInsider(businessId, viewerId)) return;
     const { error } = await supabaseAdmin.from('BusinessProfileView').insert({ business_user_id: businessId, viewer_user_id: null, source });

@@ -1384,7 +1384,7 @@ private fun sealNote(to: CardRecipient): String =
     when (to) {
         is CardRecipient.Several -> listSealNote(to.entries)
         is CardRecipient.Person -> "You can take it back until the carrier picks it up at 7 a.m. their time."
-        else -> "You can take it back until they open it."
+        else -> "You can take it back until they save it to a mailbox."
     }
 
 /** One way it can arrive, as a radio choice on card stock. */
@@ -1609,9 +1609,9 @@ internal fun listSealNote(entries: List<CardRecipient>): String {
     val emails = entries.any { it is CardRecipient.Email }
     return when {
         people && emails ->
-            "You can take each card back until the carrier picks it up at 7 a.m. their time, or by email until they open it."
+            "You can take each card back until the carrier picks it up at 7 a.m. their time, or by email until they save it to a mailbox."
         people -> "You can take each card back until the carrier picks it up at 7 a.m. their time."
-        else -> "You can take each card back until they open it."
+        else -> "You can take each card back until they save it to a mailbox."
     }
 }
 

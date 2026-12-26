@@ -73,8 +73,8 @@ struct MailCampaignDashboardView: View {
     }
 
     /// "End this campaign?", at its button.
-    private func endQuestion(_ place: DialogPlace) -> MailCampaignEndQuestion {
-        MailCampaignEndQuestion(isAsked: $confirmsEnd, place: place) { Task { await perform("end") } }
+    private func endQuestion(_ place: DialogPlace, isNote: Bool) -> MailCampaignEndQuestion {
+        MailCampaignEndQuestion(isAsked: $confirmsEnd, isNote: isNote, place: place) { Task { await perform("end") } }
     }
 
     /// Pause, resume or end, then the list beside it shows the new status.
@@ -122,7 +122,7 @@ struct MailCampaignDashboardView: View {
 
     @ViewBuilder
     private func loaded(_ metrics: MailCampaignMetricsDTO) -> some View {
-        let isNote = metrics.campaign.format == "customer_note"
+        let isNote = metrics.campaign.isNote
         // On a wide window: the campaign and its budget in one column, the funnel beside them, with the tiles and the
         // rest across underneath. Elsewhere one column, in this order, as on a phone.
         WideColumns {
@@ -153,9 +153,13 @@ struct MailCampaignDashboardView: View {
         }
         if !isNote, metrics.budget != nil {
             MailDashboardKPIStrip(metrics: metrics)
+            if let note = metrics.sales?.note {
+                MailOffersNoteLine(icon: .info, text: note)
+                    .accessibilityIdentifier("mailOffers.dashboard.salesNote")
+            }
             MailDashboardPaperCallout(metrics: metrics)
         }
-        MailOffersNoteLine(icon: .lock, text: "Totals only. Pantopus never shows who opened or redeemed.")
+        MailOffersNoteLine(icon: .lock, text: metrics.privacyNote ?? "Totals only. Pantopus never shows who opened or redeemed.")
             .accessibilityIdentifier("mailOffers.dashboard.privacy")
     }
 
@@ -213,7 +217,7 @@ struct MailCampaignDashboardView: View {
             }
             if campaign.canEnd {
                 Button { confirmsEnd = true } label: {
-                    Text(viewModel.acting == "end" ? "Ending\u{2026}" : "End & refund unused")
+                    Text(viewModel.acting == "end" ? "Ending\u{2026}" : campaign.isNote ? "End note" : "End & refund unused")
                         .scaledFont(15, weight: .semibold)
                         .foregroundStyle(Theme.Color.error)
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -223,7 +227,7 @@ struct MailCampaignDashboardView: View {
                 .buttonStyle(.plain)
                 .disabled(viewModel.acting != nil)
                 .accessibilityIdentifier("mailOffers.dashboard.end")
-                .dialogsOpenHere { $0.modifier(endQuestion(.button("end"))) }
+                .dialogsOpenHere { $0.modifier(endQuestion(.button("end"), isNote: campaign.isNote)) }
             }
         }
     }
@@ -232,19 +236,25 @@ struct MailCampaignDashboardView: View {
 /// Asked before a campaign is ended for good.
 private struct MailCampaignEndQuestion: ViewModifier {
     @Binding var isAsked: Bool
+    /// A free note has no budget: nothing goes back to a card.
+    let isNote: Bool
     let place: DialogPlace
     let onEnd: @MainActor () -> Void
 
     func body(content: Content) -> some View {
         content.confirmationDialog(
-            "End this campaign?",
+            isNote ? "End this note?" : "End this campaign?",
             isPresented: place.isPresented(isAsked ? "end" : nil) { isAsked = false },
             titleVisibility: .visible
         ) {
-            Button("End & refund unused", role: .destructive) { onEnd() }
+            Button(isNote ? "End note" : "End & refund unused", role: .destructive) { onEnd() }
             Button("Keep it running", role: .cancel) {}
         } message: {
-            Text("Delivery stops now and can\u{2019}t be started again. Every unspent dollar goes back to your card.")
+            Text(
+                isNote
+                    ? "It leaves everyone\u{2019}s Mail now. This can\u{2019}t be undone."
+                    : "Delivery stops now and can\u{2019}t be started again. Every unspent dollar goes back to your card."
+            )
         }
     }
 }

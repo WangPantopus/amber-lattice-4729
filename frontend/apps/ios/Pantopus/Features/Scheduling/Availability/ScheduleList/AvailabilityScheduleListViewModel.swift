@@ -312,13 +312,8 @@ final class AvailabilityScheduleListViewModel: ListOfRowsDataSource {
                     : nil
             )
         }
-        // Single-schedule frame: the design shows a footnote explaining the
-        // list is skipped — opening Availability drops straight into the editor.
-        let footnote = schedules.count == 1
-            ? "With one schedule, this list is skipped — opening Availability drops you straight into the editor."
-            : nil
         state = .loaded(
-            sections: [RowSection(id: "schedules", footer: footnote, rows: rows, style: .card)],
+            sections: [RowSection(id: "schedules", rows: rows, style: .card)],
             hasMore: false
         )
     }

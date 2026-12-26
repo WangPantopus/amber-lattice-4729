@@ -140,6 +140,8 @@ struct DealAmountRow: View {
 struct DealTickRow: View {
     let title: String
     let isOn: Bool
+    /// Its time hasn't come.
+    var rests = false
     let identifier: String
     let action: () -> Void
 
@@ -157,7 +159,7 @@ struct DealTickRow: View {
                     .accessibilityHidden(true)
                 Text(title)
                     .scaledFont(15)
-                    .foregroundStyle(Theme.Color.appText)
+                    .foregroundStyle(rests ? Theme.Color.appTextSecondary : Theme.Color.appText)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -166,10 +168,18 @@ struct DealTickRow: View {
             .contentShape(Rectangle())
             .pointerTextRowHover()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DealRestingStyle())
+        .disabled(rests)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier(identifier)
+    }
+}
+
+/// A row that has to wait is gray and can be read: the plain style would make it paler still.
+struct DealRestingStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
 
@@ -225,16 +235,22 @@ struct DealStepper: View {
     @Binding var value: Int
     let range: ClosedRange<Int>
     var step = 1
+    /// A row of its own says its name; one that opened under a row has it above.
+    var saysName = false
     let identifier: String
     let text: (Int) -> String
 
     var body: some View {
         Stepper(value: $value, in: range, step: step) {
-            Text(text(value))
-                .scaledFont(15, weight: .semibold)
-                .foregroundStyle(Theme.Color.appText)
-                .monospacedDigit()
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+                if saysName { Text(label).scaledFont(15).frame(maxWidth: .infinity, alignment: .leading) }
+                Text(text(value))
+                    .scaledFont(15, weight: .semibold)
+                    .monospacedDigit()
+            }
+            .foregroundStyle(Theme.Color.appText)
         }
+        .padding(.top, saysName ? Spacing.s3 : 0)
         .padding(.bottom, Spacing.s3)
         .accessibilityLabel(label)
         .accessibilityValue(text(value))

@@ -18,12 +18,12 @@ function requestedAgo(createdAt: string) {
 export function ResidencyQueueContent({ homeId, queue, fromMembers = false }: Props) {
   const reviewPath = `/app/homes/${homeId}/owners/review-claim/residency`;
   return <div className={fromMembers ? 'space-y-3' : 'space-y-4'}>
-    <button className="text-sm underline" onClick={queue.refresh}>Reload residency claims</button>
-    {queue.phase === 'loading' ? <p role="status" className="text-sm">Checking current residency claims…</p>
+    <button className="text-sm underline" onClick={queue.refresh}>Reload requests</button>
+    {queue.phase === 'loading' ? <p role="status" className="text-sm">Checking for requests…</p>
       : queue.phase === 'error' ? <div role="alert" className="text-sm text-red-800"><p>{queue.error}</p></div>
         : queue.claims.length === 0 ? <div className={fromMembers ? undefined : 'text-center py-16'}>
           {!fromMembers && <CheckCircle className="w-10 h-10 mx-auto text-app-text-muted mb-3" />}
-          <p className="text-sm text-app-text-secondary">No pending residency claims</p>
+          <p className="text-sm text-app-text-secondary">Nobody is waiting</p>
         </div> : null}
     {queue.phase === 'ready' && queue.claims.map(claim => {
       const identity = <>
@@ -36,7 +36,7 @@ export function ResidencyQueueContent({ homeId, queue, fromMembers = false }: Pr
           {fromMembers && claim.claimant?.username ? <UserIdentityLink userId={claim.claimant.id} username={claim.claimant.username}
             displayName={queueApplicant(claim)} textClassName="font-medium text-app-text hover:underline truncate" />
             : <p className={fromMembers ? 'font-medium text-app-text truncate' : 'text-sm font-semibold text-app-text'}>{queueApplicant(claim)}</p>}
-          <p className="text-xs text-app-text-secondary">Requesting: {queueRelationship(claim)}</p>
+          <p className="text-xs text-app-text-secondary">{queueRelationship(claim)}</p>
           {fromMembers && <p className="text-xs text-app-text-muted">{queueDate(claim)}</p>}
         </div>
         {!fromMembers && <span className="text-xs text-app-text-muted" title={queueDate(claim)}>
@@ -54,14 +54,14 @@ export function ResidencyQueueContent({ homeId, queue, fromMembers = false }: Pr
         prefetch={false} onClick={event => {
           if (!queue.canReview(claim.id)) { event.preventDefault(); queue.retire(); }
         }}
-        aria-label={fromMembers ? undefined : (action === 'approve' ? 'Approve: review approval' : 'Deny: review rejection')}
+        aria-label={`${action === 'approve' ? 'Let in' : 'Say no to'} ${queueApplicant(claim)}`}
         className={fromMembers
           ? `px-3 py-1.5 text-sm rounded-lg font-medium ${action === 'approve'
             ? 'bg-green-700 text-white hover:bg-green-800' : 'border border-red-300 text-red-600 hover:bg-red-50'}`
           : `flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-lg text-sm font-semibold transition ${action === 'approve'
             ? 'bg-green-700 text-white hover:bg-green-800' : 'border border-red-200 bg-red-50 text-red-600 hover:bg-red-100'}`}>
         {!fromMembers && (action === 'approve' ? <Check className="w-4 h-4" /> : <X className="w-4 h-4" />)}
-        {fromMembers ? (action === 'approve' ? 'Review approval' : 'Review rejection') : (action === 'approve' ? 'Approve' : 'Deny')}
+        {action === 'approve' ? 'Let them in' : 'Say no'}
       </Link>)}</div>
     </article>;
     })}

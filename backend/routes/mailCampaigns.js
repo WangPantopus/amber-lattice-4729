@@ -49,7 +49,7 @@ const audienceFields = {
 const estimateSchema = Joi.object({
   ...audienceFields,
   audience_mode: audienceFields.audience_mode.required(),
-  budget_total_cents: Joi.number().integer().min(C.BUDGET_MIN_CENTS).max(C.BUDGET_MAX_CENTS),
+  budget_total_cents: Joi.number().integer().min(C.BUDGET_FLOOR_CENTS).max(C.BUDGET_MAX_CENTS),
 });
 
 const creativeSchema = Joi.object({

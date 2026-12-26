@@ -103,9 +103,11 @@ async function reorderItems(businessId, items) {
   return data;
 }
 
+const itemIds = Joi.array().items(Joi.string().uuid()).min(1).max(MAX_BULK).unique()
+  .messages({ 'array.max': `Change up to ${MAX_BULK} items at a time.` });
+
 const bulkSchema = Joi.object({
-  item_ids: Joi.array().items(Joi.string().uuid()).min(1).max(MAX_BULK).unique().required()
-    .messages({ 'array.max': `Change up to ${MAX_BULK} items at a time.` }),
+  item_ids: itemIds.required(),
   status: Joi.string().valid(...STATUSES),
   category_id: Joi.string().uuid().allow(null),
   is_featured: Joi.boolean(),
@@ -121,9 +123,9 @@ const bulkSchema = Joi.object({
  * @returns {Promise<{ updated: number, prices_kept: number }>}  `prices_kept`: items whose price stayed, because a register
  *   keeps it or because they have none
  */
-async function changeItems(businessId, { item_ids: itemIds, ...changes }) {
+async function changeItems(businessId, { item_ids: ids, ...changes }) {
   const { data, error } = await supabaseAdmin.rpc('update_business_catalog_items', {
-    p_business_id: businessId, p_item_ids: itemIds, p_changes: changes,
+    p_business_id: businessId, p_item_ids: ids, p_changes: changes,
   });
   if (error) throw error;
   const rows = data || [];
@@ -137,5 +139,5 @@ async function changeItems(businessId, { item_ids: itemIds, ...changes }) {
 }
 
 module.exports = {
-  listItems, readItem, nextPlace, priceProblem, reorderItems, changeItems, reorderSchema, bulkSchema, MAX_PRICE_CENTS,
+  listItems, readItem, nextPlace, priceProblem, reorderItems, changeItems, itemIds, reorderSchema, bulkSchema, MAX_PRICE_CENTS,
 };

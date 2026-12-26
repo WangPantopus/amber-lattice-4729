@@ -79,6 +79,10 @@ public final class GigDetailViewModel {
 
     /// The viewer already named another price on this task: one suggestion each.
     private var viewerHasSuggested = false
+    /// Pantopus reserved them for this task's poster, who hasn't paid yet.
+    private(set) var viewerReservation: GigReservedForYou?
+    /// The bid that was reserved while this page was open, and isn't any more.
+    private(set) var endedReservation: String?
 
     /// `paymentHeld` from the viewer's own Need now accept, for a refresh that
     /// didn't arrive.
@@ -273,7 +277,7 @@ public final class GigDetailViewModel {
         if let waitingButton {
             return .loaded(content.replacing(dock: ContentDetailDock(secondary: content.dock.secondary, primary: waitingButton)))
         }
-        if let dock = talkDock(content.dock) { return .loaded(content.replacing(dock: dock)) }
+        if let dock = reservedDock(content.dock) ?? talkDock(content.dock) { return .loaded(content.replacing(dock: dock)) }
         guard hasTipOriginal, content.dock.primary == Self.tipDock.primary else { return state }
         return .loaded(content.replacing(dock: ContentDetailDock(
             secondary: content.dock.secondary,
@@ -614,14 +618,17 @@ public final class GigDetailViewModel {
         guard currentUserId != nil, !viewerIsOwner else {
             viewerBid = nil
             viewerHasSuggested = false
+            viewerReservation = nil
             return
         }
         var bid: BidDTO?
         var suggested = false
+        var reservation: GigReservedForYou?
         var resolved = false
         do {
             let response: GigMyBidResponse = try await api.request(GigViewerBidEndpoints.myBid(gigId: gigId))
             bid = response.bid
+            reservation = response.reservation
             suggested = response.priceSuggested ?? (bid?.isSuggestedPrice == true)
             resolved = true
         } catch {
@@ -640,6 +647,10 @@ public final class GigDetailViewModel {
         guard whileCurrent() else { return }
         viewerBid = bid
         viewerHasSuggested = suggested
+        // Unread, what was said of it stays until the next answer.
+        guard resolved else { return }
+        if viewerReservation != nil, reservation == nil { endedReservation = bid?.id }
+        viewerReservation = reservation
     }
 
     /// Page size for the `/my-bids` enrichment fallback. Mirrors RN's
@@ -677,7 +688,7 @@ public final class GigDetailViewModel {
     /// the active-task panel owns that surface (mirrors RN's `!isWorker`
     /// guard, BidPanel.tsx:540).
     public var showViewerBidPanel: Bool {
-        !viewerIsOwner && !viewerIsWorker && viewerHasActiveBid
+        !viewerIsOwner && !viewerIsWorker && (viewerHasActiveBid || viewerIsBeingPaidFor)
     }
 
     /// Conditional follow-up fetches: either party's no-show eligibility
@@ -1534,7 +1545,7 @@ public final class GigDetailViewModel {
         proposedTime: String? = nil,
         failure: EditBidFailure? = nil
     ) async -> Bool {
-        guard rawGig?.status?.lowercased() == "open", !viewerIsOwner, !viewerHasActiveBid else { return false }
+        guard rawGig?.status?.lowercased() == "open", !viewerIsOwner, !viewerHasActiveBid, !viewerIsBeingPaidFor else { return false }
         do {
             let _: PlaceBidResponse = try await GigAdultAsk.send(
                 GigsEndpoints.placeBid(
@@ -2019,7 +2030,7 @@ public extension GigDetailViewModel {
     /// with the reason. The server's refusal is kept in `failure`.
     func makeOffer(suggesting amount: Double? = nil, reason: String? = nil, failure: EditBidFailure) async -> Bool {
         guard priceStyle == .setPrice, rawGig?.status?.lowercased() == "open", let price = rawGig?.price,
-              !viewerIsOwner, !viewerHasActiveBid, !viewerBidActionInFlight else { return false }
+              !viewerIsOwner, !viewerHasActiveBid, !viewerIsBeingPaidFor, !viewerBidActionInFlight else { return false }
         viewerBidActionInFlight = true
         defer { viewerBidActionInFlight = false }
         let body = PlaceBidBody(bidAmount: amount ?? price, message: reason, atPostedPrice: amount == nil ? true : nil)
@@ -2528,7 +2539,8 @@ extension GigDetailViewModel {
         case .setPrice:
             if let offer {
                 let mine = GigOwnerBidsPanel.amountLabel(offer.bidAmount ?? 0)
-                let said = offer.isSuggestedPrice ? "You suggested \(mine)" : "You said yes to \(mine)"
+                let yes = offer.byLine == nil ? "You said yes to \(mine)" : "Yes to \(mine) sent"
+                let said = offer.isSuggestedPrice ? "You suggested \(mine)" : yes
                 return ContentDetailDock(
                     secondary: message,
                     primary: ContentDetailDockButton(label: said, icon: .check, enabled: false)

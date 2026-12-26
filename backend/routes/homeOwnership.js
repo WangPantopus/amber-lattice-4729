@@ -25,7 +25,7 @@ const homeClaimComparisonService = require('../services/homeClaimComparisonServi
 const homeClaimCompatService = require('../services/homeClaimCompatService');
 const homeClaimMergeService = require('../services/homeClaimMergeService');
 const householdClaimConfig = require('../config/householdClaims');
-const { listOwnClaims } = require('../services/homeOwnershipClaimListService');
+const { listOwnClaims, listRefusedClaims } = require('../services/homeOwnershipClaimListService');
 const { ownershipClaimLimiter, identityCheckLimiter, postcardLimiter, homePostcardRequestLimiter, verificationAttemptLimiter } = require('../middleware/rateLimiter');
 const logger = require('../utils/logger');
 const homePostcardService = require('../services/homePostcardService');
@@ -253,12 +253,14 @@ async function getVerifiedHouseholdAuthority(homeId, userId) {
 router.get('/my-ownership-claims', verifyToken, async (req, res) => {
   try {
     if (!requireExpectedSessionScope(req, res)) return;
-    const maskedClaims = await listOwnClaims(req.user.id);
+    // Refused claims come beside the open ones: apps that don't know them go on showing the open ones only.
+    const [maskedClaims, refused] = await Promise.all([listOwnClaims(req.user.id), listRefusedClaims(req.user.id)
+      .catch((err) => { logger.warn('Failed to fetch refused claims', { errorCode: err.code }); return []; })]);
     // VERIFY2: where each owner claim's check stands, only with home_verify_v2 on for them.
     const owners = await require('../services/ownerCheck').forClaims({ user: req.user, claimIds: maskedClaims.map((claim) => claim.id) });
     res.set('Cache-Control', 'private, no-store');
     res.json({ claims: owners.size ? maskedClaims.map((claim) => (owners.has(claim.id) ? { ...claim, owner: owners.get(claim.id) } : claim)) : maskedClaims,
-      upload_session: getRequestSessionScope(req) });
+      refused, upload_session: getRequestSessionScope(req) });
   } catch (err) {
     logger.error('Failed to fetch ownership claims', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch claims' });
@@ -2129,10 +2131,43 @@ async function executeQuorumAction(homeId, action) {
 }
 
 /**
+ * A former owner stays as a plain member. Adding a home writes them a grant for every permission
+ * (claim_home_private_setup), and getUserAccess adds grants to whatever the role allows, so with the role alone they
+ * would still read the door codes and bring people in. What was denied to them stays denied. `keepRole` is for an
+ * owner whose occupancy never was an owner's. When a step fails, the grants are put back and it throws.
+ */
+async function becomePlainMember(homeId, userId, { verificationStatus = 'verified', keepRole = false } = {}) {
+  const { data: grants, error } = await supabaseAdmin
+    .from('HomePermissionOverride')
+    .delete()
+    .eq('home_id', homeId)
+    .eq('user_id', userId)
+    .eq('allowed', true)
+    .select('*');
+  if (error) throw error;
+  if (keepRole) return;
+  try {
+    await applyOccupancyTemplate(homeId, userId, 'member', verificationStatus);
+    const { error: roleError } = await supabaseAdmin
+      .from('HomeOccupancy')
+      .update({ role: 'member' })
+      .eq('home_id', homeId)
+      .eq('user_id', userId);
+    if (roleError) throw roleError;
+  } catch (err) {
+    if (grants?.length) {
+      const { error: undoError } = await supabaseAdmin.from('HomePermissionOverride').insert(grants);
+      if (undoError) logger.error('Former owner grants could not be put back', { homeId, error: undoError.message });
+    }
+    throw err;
+  }
+}
+
+/**
  * Remove an owner: revoke their HomeOwner row, clear a legacy Home.owner_id
  * pointer to them, and make an owner occupancy a member's (they stay in the
- * household, as a transfer's seller does). Any one of the three gives owner
- * access (homePermissions.getUserAccess). If a later step fails the earlier
+ * household, as a transfer's seller does), without the grants they had. Any one
+ * of the three gives owner access (homePermissions.getUserAccess). If a later step fails the earlier
  * ones are undone, so they keep owner access until all of it took effect.
  * Every step is safe to repeat. Throws a 503 error when it didn't take effect.
  */
@@ -2169,8 +2204,10 @@ async function removeOwnerAccess(homeId, owner) {
       .eq('user_id', owner.subject_id)
       .maybeSingle();
     if (occupancyError) throw occupancyError;
-    if (occupancy?.is_active === true && resolveHomeRole(occupancy) === 'owner') {
-      await applyOccupancyTemplate(homeId, owner.subject_id, 'member', occupancy.verification_status || 'verified');
+    if (occupancy?.is_active === true) {
+      await becomePlainMember(homeId, owner.subject_id, {
+        verificationStatus: occupancy.verification_status || 'verified', keepRole: resolveHomeRole(occupancy) !== 'owner',
+      });
     }
   } catch (_) {
     await undoOwnerRemoval(homeId, owner, { pointerCleared });
@@ -2370,9 +2407,9 @@ async function executeOwnershipTransfer(homeId, meta, sellerUserId) {
     }
   }
 
-  // 4. The seller stays in the home as a verified member.
+  // 4. The seller stays in the home as a verified member, without the grants they had as its owner.
   try {
-    await applyOccupancyTemplate(homeId, sellerUserId, 'member', 'verified');
+    await becomePlainMember(homeId, sellerUserId);
   } catch (err) {
     await undoOwnershipTransfer(homeId, sellerUserId, {
       claimId: undoClaimId, sellerOwnerId, sellerWasPrimary, restoreOwnerId: sellerHeldOwnerId,
@@ -2587,11 +2624,10 @@ async function mayRequestPostcard(homeId, userId) {
   if (residencyError) throw new Error('Residency claim could not be checked');
   if (residency) return true;
 
-  const { count, error: occupancyError } = await supabaseAdmin
+  const { count, error: occupancyError } = await onlyResidents(supabaseAdmin
     .from('HomeOccupancy')
     .select('id', { count: 'exact', head: true })
-    .eq('home_id', homeId)
-    .eq('is_active', true);
+    .eq('home_id', homeId));
 
   if (occupancyError || count == null) throw new Error('Postcard household could not be checked');
   return count === 0;
@@ -2600,6 +2636,7 @@ async function mayRequestPostcard(homeId, userId) {
 
 const postcardNoStore = (_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); };
 const postcardRequests = require('../services/homePostcardRequestService');
+const { onlyResidents } = require('../utils/homeMailAccess');
 const postalRecheckService = require('../services/addressValidation/postalRecheckService');
 // "This wasn't me" (FASTVERIFY): while Pantopus looks into a card this person asked for here and someone at the
 // address reported, and after it says the report was right, no other card goes to that address for them.

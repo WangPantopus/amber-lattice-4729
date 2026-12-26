@@ -232,7 +232,7 @@ router.get('/', verifyToken, chooseTypesLeftOut, async (req, res) => {
     if (error || countErr) throw error || countErr;
 
     res.json({
-      notifications: notifications || [],
+      notifications: await require('../services/notificationService').withHomeTaskWords(notifications || [], userId),
       unreadCount: unreadCount || 0,
       hasMore: (notifications || []).length === limit,
     });

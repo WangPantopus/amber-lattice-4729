@@ -68,6 +68,8 @@ public struct PlanPersonDTO: Codable, Sendable, Hashable, Identifiable {
     public let paid: PlanPersonPaidDTO?
     /// Chip in (08-extras section 3), the host only: whether they marked it and the key "Mark paid" sends.
     public let chipIn: PlanPersonChipInDTO?
+    /// The host only: what they wrote with their answer ("I'll bring bread").
+    public let note: String?
 
     public var id: String {
         userId
@@ -91,12 +93,13 @@ public struct PlanPersonDTO: Codable, Sendable, Hashable, Identifiable {
         case kidsAgeBands = "kids_age_bands"
         case isGuest = "guest"
         case guestId = "guest_id"
-        case deal, paid
+        case deal, paid, note
         case chipIn = "chip_in"
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        note = try? container.decodeIfPresent(String.self, forKey: .note)
         guestId = try container.decodeIfPresent(String.self, forKey: .guestId)
         isGuest = try (container.decodeIfPresent(Bool.self, forKey: .isGuest) ?? false) && guestId != nil
         if isGuest, let guestId {

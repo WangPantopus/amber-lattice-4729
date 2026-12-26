@@ -390,14 +390,15 @@ const billStands = (cents) => `The ${money(cents)} bill you paid is between you 
 /**
  * What a business's customer gets back if they cancel now, the bill they paid included: read before they do.
  * @param {Object|null} payment  what was taken to book it
- * @returns {Promise<{ refund_estimate_cents?: number, cancel_text?: string }>} neither, when they paid nothing or it can't be read
+ * @param {{ priced?: boolean }} [service]  it has a price, so somebody who hasn't paid yet reads that cancelling costs nothing
+ * @returns {Promise<{ refund_estimate_cents?: number, cancel_text?: string }>} neither, when there is no money in it or it can't be read
  */
-async function ifCancelled(booking, payment) {
+async function ifCancelled(booking, payment, { priced = false } = {}) {
   try {
     const found = await paidBillOf(booking);
     const bill = found?.left > 0 && isTheirs(booking, found.invoice) ? found : null;
     const taken = isHeldOrCharged(payment) ? payment : null;
-    if (!taken && !bill) return {};
+    if (!taken && !bill) return priced && !booking.payment_id && !found ? { cancel_text: 'Nothing to pay if you cancel.' } : {};
     const left = taken ? Math.max(0, taken.amount_total - (taken.refunded_amount || 0)) : 0;
     const back = taken ? Math.max(0, cancelRefundCents(booking, taken.amount_total) - (taken.refunded_amount || 0)) : 0;
     const billBack = bill && isFreeToCancel(booking, taken) && businessRefunds().refundableOf(bill.payment).can_refund ? bill.left : 0;

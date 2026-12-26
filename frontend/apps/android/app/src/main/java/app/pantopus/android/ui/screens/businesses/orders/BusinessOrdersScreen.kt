@@ -266,6 +266,7 @@ private fun CounterControls(
                     modifier = Modifier.testTag("businessOrders.paused"),
                 )
         }
+        settings?.let { OrderableNotice(it, mayChoose = ui.mayChoose) { viewModel.open(OrdersSheet.Orderable) } }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             if (settings?.orderingEnabled == true && settings.canPause != false) {
                 CommerceButton(

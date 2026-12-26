@@ -317,11 +317,17 @@ public struct ListingConfirm: Decodable, Sendable, Hashable {
     /// "I have it. Pay $230".
     public let yes: String
     public let no: String?
+    /// What they look at first, each ticked. The ticks aren't sent.
+    public let checks: [HandoverCheck]?
+    /// From the handover time on. Nil: at once.
+    public let enabled: Bool?
+    public let opensAt: String?
 
     private enum CodingKeys: String, CodingKey {
-        case title, body, yes, no
+        case title, body, yes, no, checks, enabled
         case totalCents = "total_cents"
         case termsKey = "terms_key"
+        case opensAt = "opens_at"
     }
 }
 
@@ -353,8 +359,10 @@ public struct ReviewListingOfferBody: Encodable, Sendable {
 /// The offer a yes is about; left out where the server gave none.
 public struct AcceptListingOfferBody: Encodable, Sendable {
     let termsKey: String?
+    let overLimit: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case termsKey = "terms_key"
+        case overLimit = "over_limit"
     }
 }

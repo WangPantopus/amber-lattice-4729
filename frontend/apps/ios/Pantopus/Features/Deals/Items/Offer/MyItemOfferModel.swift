@@ -15,6 +15,10 @@ import SwiftUI
 final class MyItemOfferModel {
     enum Step: Equatable {
         case keep, takeBack, agree, haveIt
+        /// The second yes, to more than they said they'd pay.
+        case agreeOverLimit
+        /// What is kept for them, given back without a reason.
+        case letGo
     }
 
     /// A question before a step that can't be undone.
@@ -35,6 +39,8 @@ final class MyItemOfferModel {
         case done(String)
         /// Said on this page.
         case stays
+        /// Asked once more.
+        case asksAgain
     }
 
     private(set) var busy: Step?
@@ -55,6 +61,16 @@ final class MyItemOfferModel {
     // MARK: Asking first
 
     static func leaves(_ offer: ListingOfferDTO) -> Question {
+        // With a card held it is canceled, and from the handover time on the seller is asked first: in the server's words.
+        if offer.status == "accepted", let cancel = offer.reservation?.now?.cancel {
+            return Question(
+                step: .takeBack,
+                title: "Cancel this purchase?",
+                body: cancel.line,
+                yes: cancel.asksSeller == true ? "Cancel and ask the seller" : cancel.label,
+                no: "Keep it"
+            )
+        }
         if offer.status == "accepted" {
             return Question(
                 step: .takeBack,
@@ -79,6 +95,17 @@ final class MyItemOfferModel {
             title: "Withdraw your offer?",
             body: "The seller can\u{2019}t accept it any more. You can make a new one.",
             yes: "Withdraw offer",
+            no: "Keep it"
+        )
+    }
+
+    /// Kept for them, and nothing is held.
+    static func letsGo(_ label: String) -> Question {
+        Question(
+            step: .letGo,
+            title: "Release this reservation?",
+            body: "It\u{2019}s on sale again, and the seller is told. Nothing was charged.",
+            yes: label,
             no: "Keep it"
         )
     }
@@ -109,9 +136,20 @@ final class MyItemOfferModel {
         defer { busy = nil }
         let done = Self.done(step, offer)
         do {
-            let _: ListingOfferResponse = try await GigAdultAsk.send(endpoint(step, offer), api: api)
-            return .done(done)
+            let answer: ListingOfferResponse = try await GigAdultAsk.send(endpoint(step, offer), api: api)
+            return .done(step == .takeBack && answer.offer.status == "accepted" ? Self.asked : done)
         } catch {
+            // It is their own limit, so it is asked once and goes through.
+            if step == .agree, DealWords.code(of: error) == "OVER_LIMIT" {
+                asking = Question(
+                    step: .agreeOverLimit,
+                    title: "Agree to \(Self.asked(offer))?",
+                    body: "\(DealWords.words(for: error)) Your search keeps its limit.",
+                    yes: "Agree to \(Self.asked(offer))",
+                    no: "Not now"
+                )
+                return .asksAgain
+            }
             guard DealWords.refused(error) == nil else {
                 problem = DealWords.words(for: error)
                 return .stays
@@ -122,7 +160,8 @@ final class MyItemOfferModel {
                 problem = DealWords.unsure
                 return .stays
             }
-            if Self.happened(step, offers.offers.first { $0.id == offer.id }) { return .done(done) }
+            let now = offers.offers.first { $0.id == offer.id }
+            if Self.happened(step, now) { return .done(Self.done(step, offer, as: now)) }
             problem = DealWords.notSent
             return .stays
         }
@@ -140,8 +179,12 @@ final class MyItemOfferModel {
             return ListingOffersEndpoints.review(
                 listingId: listingId, offerId: offer.id, body: ReviewListingOfferBody(factsVersion: version ?? 0, keep: false)
             )
-        case .agree:
-            return ListingOffersEndpoints.accept(listingId: listingId, offerId: offer.id, termsKey: offer.view?.termsKey)
+        case .agree, .agreeOverLimit:
+            return ListingOffersEndpoints.accept(
+                listingId: listingId, offerId: offer.id, termsKey: offer.view?.termsKey, overLimit: step == .agreeOverLimit
+            )
+        case .letGo:
+            return ListingOffersEndpoints.letGo(listingId: listingId, offerId: offer.id)
         case .haveIt:
             let confirm = offer.checkout?.confirm
             return ListingOffersEndpoints.complete(
@@ -156,7 +199,8 @@ final class MyItemOfferModel {
         switch step {
         case .keep: "Your offer stays as it is."
         case .takeBack: "Withdrawn."
-        case .agree: "You agreed on \(asked(offer))."
+        case .letGo: "Released. Nothing was charged."
+        case .agree, .agreeOverLimit: "You agreed on \(asked(offer))."
         case .haveIt:
             if let cents = offer.checkout?.confirm?.totalCents {
                 "Paid \(DealMoney.text(cents: cents)). It\u{2019}s yours."
@@ -166,12 +210,26 @@ final class MyItemOfferModel {
         }
     }
 
+    private static let asked = "We asked the seller whether they still have it."
+
+    /// After a lost answer only what the server shows now is said: a yes to pay may still wait for the bank.
+    private static func done(_ step: Step, _ offer: ListingOfferDTO, as now: ListingOfferDTO?) -> String {
+        switch step {
+        case .takeBack where now?.status == "accepted": asked
+        case .haveIt where !["paid", "completed"].contains(now?.badge?.key ?? "completed"):
+            "Checking payment. Don\u{2019}t leave with it before this says Paid."
+        default: done(step, offer)
+        }
+    }
+
     private static func happened(_ step: Step, _ now: ListingOfferDTO?) -> Bool {
         guard let now else { return false }
         return switch step {
         case .keep: now.view?.outdated == nil
-        case .takeBack: !["pending", "countered", "accepted"].contains(now.status ?? "")
-        case .agree: now.status == "accepted"
+        case .takeBack, .letGo:
+            !["pending", "countered", "accepted"].contains(now.status ?? "")
+                || ["asked", "problem"].contains(now.reservation?.now?.state ?? "")
+        case .agree, .agreeOverLimit: now.status == "accepted"
         case .haveIt: now.status == "completed"
         }
     }

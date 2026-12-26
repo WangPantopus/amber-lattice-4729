@@ -206,8 +206,15 @@ async function isPushEnabled(userId) {
   }
 }
 
-// Notification types that map to each preference toggle.
-// Types NOT in any set fall through to always-allowed (social, system, etc.)
+// Notification types that map to each preference toggle: what the toggle's words on the settings pages say, nothing more.
+// Types NOT in any set fall through to always-allowed (social, system, etc.). So does what needs the person whatever
+// they turned off: money that failed or waits for them (GIG_NEEDS_PERSON), and who lives in or owns their home (an
+// invitation, a request, a claim, a review, a vote). The push switch of the account still stops all of them.
+const GIG_NEEDS_PERSON = new Set([
+  'payment_auth_failed', 'payment_action_required', 'payment_setup_failed', 'payment_auth_expiring',
+  'payout_failed', 'payout_reversed',
+  'dispute_created', 'dispute_resolved', 'dispute_evidence_failed',
+]);
 const GIG_TYPES = new Set([
   // Bidding
   'bid_received', 'bid_accepted', 'bid_rejected', 'bid_withdrawn',
@@ -226,39 +233,18 @@ const GIG_TYPES = new Set([
   'gig_rescheduled',
   // Change orders
   'change_order', 'change_order_approved', 'change_order_rejected',
-  // Payments
-  'payment_auth_failed', 'payment_captured', 'payment_released',
-  'payment_action_required', 'payment_setup_failed',
-  'payout_sent', 'payout_onboarding_nudge', 'payment_completed', 'payout_failed', 'payout_reversed',
-  // Disputes
-  'dispute_created', 'dispute_resolved', 'dispute_evidence_failed',
+  // Payments that went through
+  'payment_captured', 'payment_released',
+  'payout_sent', 'payout_onboarding_nudge', 'payment_completed',
   // Worker coordination
   'worker_cant_make_it',
   // Retention nudges
   'no_bid_gig_nudge',
 ]);
 const HOME_TYPES = new Set([
-  // Household
-  'home_invite', 'home_invite_accepted',
-  'member_moved_out', 'access_challenged', 'member_challenged', 'residency_probation_started', 'residency_probation_household',
-  'home_access_request', 'home_access_request_rejected', 'home_member_removed',
-  'home_removal_vote_opened', 'home_removal_vote_about_you', 'home_removal_vote_ended',
-  // Someone who proved the address said a past tenant moved out; Pantopus decides (services/homeMovedOutService.js).
-  'home_moved_out_report', 'home_moved_out_decided',
-  // An owner confirmed by ID and the county record, and the question after a recorded sale (VERIFY2; home_verify_v2 only).
-  'home_owner_waiting', 'home_owner_check_person', 'home_sale_question',
   // Tasks
   'task_assigned', 'task_completed', 'task_repeat_stopped',
   'bill_reminder', 'home_update',
-  // Ownership / residency
-  'residency_claim', 'residency_approved', 'residency_rejected',
-  'ownership_verification_needed', 'ownership_claim_approved',
-  'ownership_claim_rejected', 'ownership_claim_needs_more_info',
-  'new_ownership_claim', 'ownership_dispute', 'ownership_ended',
-  'challenge_window_opened', 'challenge_window_passed', 'claim_window_expiring', 'ownership_transfer_received',
-  'tenant_request',
-  // A proof beats a claim (home claims PR 3): someone proved the address, someone should confirm a claim, confirmed.
-  'home_claim_set_aside', 'home_claim_to_review', 'home_claim_confirmed',
   // Home Record Watch (Wave 2b) — governed by the home-reminders toggle.
   'rate_watch',
   // The Home Money Check's yearly watch (services/propertyTaxWatch.js): the county values a home above similar homes.
@@ -266,9 +252,7 @@ const HOME_TYPES = new Set([
   // A household letter another member deleted or dismissed (with Restore).
   'home_mail_removed',
 ]);
-const MAIL_TYPES = new Set([
-  'mail_new', 'mail_summary', 'mail_urgent', 'mail_interrupt',
-]);
+const MAIL_TYPES = new Set(['mail_summary']);
 
 function prefFieldForType(type, contextType = null) {
   // A review of a business, told to its team, isn't a task of theirs: their Gig Updates switch says nothing about it.
@@ -684,6 +668,33 @@ async function homeTaskPushText({ homeId, taskId, recipientId, actorId, action }
 }
 
 /**
+ * Task notices in the person's own list say who and which task, read for them now: the stored rows stay generic, so
+ * nothing about a task outlives somebody's place in the home. At most `limit` tasks a page; a task they can't read any
+ * more, and every row on a failed read, keeps the generic words.
+ */
+async function withHomeTaskWords(rows, userId, limit = 8) {
+  const named = (rows || []).filter((row) => ['task_assigned', 'task_completed'].includes(row.type)
+    && row.metadata?.home_id && row.metadata?.task_id).slice(0, limit);
+  if (!named.length) return rows;
+  const words = new Map();
+  try {
+    const events = named.map((row) => row.metadata.assignment_event_id).filter(Boolean);
+    const { data: assigned } = events.length
+      ? await supabaseAdmin.from('HomeTaskAssignmentDelivery').select('id, actor_id').in('id', events) : { data: [] };
+    const byWhom = new Map((assigned || []).map((row) => [String(row.id), row.actor_id]));
+    await Promise.all(named.map(async (row) => {
+      const text = await homeTaskPushText({ homeId: row.metadata.home_id, taskId: row.metadata.task_id, recipientId: userId,
+        actorId: row.type === 'task_assigned' ? byWhom.get(String(row.metadata.assignment_event_id)) : row.metadata.completed_by,
+        action: row.type === 'task_assigned' ? 'assigned you a task' : 'completed a task' });
+      if (text) words.set(row.id, text);
+    }));
+  } catch (error) {
+    logger.warn('Task notices kept their generic words', { userId, error: error.message });
+  }
+  return rows.map((row) => (words.has(row.id) ? { ...row, ...words.get(row.id) } : row));
+}
+
+/**
  * Notify the task creator that someone else completed it.
  */
 async function notifyTaskCompleted({ creatorUserId, homeId, taskId, completedAt, completedById = null }) {
@@ -694,7 +705,7 @@ async function notifyTaskCompleted({ creatorUserId, homeId, taskId, completedAt,
     title: 'A Home task was completed',
     icon: '✅',
     link: `/app/homes/${homeId}/dashboard?tab=tasks`,
-    metadata: { home_id: homeId, task_id: taskId },
+    metadata: { home_id: homeId, task_id: taskId, ...(completedById ? { completed_by: completedById } : {}) },
     idempotencyKey: `home-task-completed:${taskId}:${completedAt}`,
     pushText: await homeTaskPushText({ homeId, taskId, recipientId: creatorUserId, actorId: completedById, action: 'completed a task' }),
   });
@@ -1666,7 +1677,8 @@ async function deliverStoredGigNotification(notification, { pushAllowedAtCapture
   // A suppressed event stays in-app and is never replayed when push is enabled.
   const suppressed = (notification.type === 'tip_received' && !pushAllowedAtCapture)
     || pushAllowedAtCompletion === false
-    || !pushSwitchOn(global.data) || granular.data?.gig_updates_enabled === false;
+    || !pushSwitchOn(global.data)
+    || (granular.data?.gig_updates_enabled === false && !GIG_NEEDS_PERSON.has(notification.type));
   if (!suppressed) emitDesktopAlert(notification);
   const result = suppressed ? { acceptedCount: 0, unresolvedCount: 0 }
     : await sendUnsettledPush(userId, {
@@ -1748,6 +1760,7 @@ module.exports = {
   notifyHomeInviteAccepted,
   notifyTaskAssigned,
   notifyTaskCompleted,
+  withHomeTaskWords,
   notifyBidReceived,
   notifyBidAccepted,
   notifyBidRejected,

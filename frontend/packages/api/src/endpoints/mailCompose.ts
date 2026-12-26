@@ -187,6 +187,11 @@ export async function sendComposedMail(
   return post<SendMailResponse>('/api/mailbox/send', payload);
 }
 
+/** Whether this person may send letters: only from a verified home. An older server has no such answer (404). */
+export async function getLetterSender(): Promise<{ can_send: boolean }> {
+  return get<{ can_send: boolean }>('/api/mailbox/compose/sender');
+}
+
 /**
  * Search for recipients while composing.
  * Calls GET /api/mailbox/compose/recipients?q=...&homeId=...

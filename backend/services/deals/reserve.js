@@ -145,9 +145,9 @@ function viewForPoster(gig, bid, claim, now = Date.now(), why = null) {
       { label: 'When', value: whenOf(gig, bid, now) },
       ...(claim.reserved_cap_cents && claim.reserved_cap_cents !== claim.reserved_cents ? [{ label: 'Your limit', value: words.dollars(claim.reserved_cap_cents) }] : []),
     ],
-    what_happens: { title: `What happens ${/^\d|^noon|^midnight/.test(until) ? `at ${until}` : until}`, line: `${name} is free again, and nothing is charged.${stays ? ` Their ${scope.offerWord(gig)} stays open until ${clock(gig, bid.expires_at, now)}, and you can still book it.` : ''}` },
+    what_happens: { title: `What happens ${/^\d|^noon|^midnight/.test(until) ? `at ${until}` : until}`, line: paying ? `If you haven’t paid by then, ${name} is free again and nothing is charged.` : `${name} is free again, and nothing is charged.${stays ? ` Their ${scope.offerWord(gig)} stays open until ${clock(gig, bid.expires_at, now)}, and you can still book it.` : ''}` },
     why, pay: { label: `Pay ${price} and book` }, cancel: paying ? null : { label: 'Release reservation' },
-    others_see: { title: `What ${name} sees`, line: `Pantopus reserved you until ${until}. You haven’t paid yet, and they can take other work.` },
+    others_see: { title: `What ${name} sees`, line: paying ? 'You’re paying now. They wait for confirmation before preparing or leaving.' : `Pantopus reserved you until ${until}. You haven’t paid yet, and they can take other work.` },
   };
 }
 
@@ -269,6 +269,75 @@ async function sweepEnded({ gigId = null } = {}) {
   }
 }
 
+const ANY = (query) => query.eq('kind', 'item').eq('subject_kind', 'gig').eq('state', 'held').not('reserved_until', 'is', null);
+/** The tasks of these claims: Map(id → { id, user_id, status }). */
+async function tasksOf(claims) {
+  if (!claims.length) return new Map();
+  const { data, error } = await supabaseAdmin.from('Gig').select('id, user_id, status').in('id', [...new Set(claims.map((claim) => claim.subject_id))]);
+  if (error) throw new Error(`Reserved tasks read failed: ${error.message}`);
+  return new Map(data.map((gig) => [gig.id, gig]));
+}
+
+/**
+ * One of two people blocked the other: nobody stays reserved between them, or the poster would keep a button that is refused (gigs.js, accept). Both read only that
+ * they aren't reserved any more. While the payment is open it stays: that has its own end. Without `between` every reservation there is, for a block whose route
+ * failed right after it.
+ */
+async function letGoBlocked({ between = null } = {}) {
+  let query = ANY(supabaseAdmin.from('DealClaim').select(CLAIM)).not('expires_at', 'is', null);
+  if (between) query = query.in('claimant_id', between);
+  const { data, error } = await query.order('created_at', { ascending: true }).limit(500);
+  if (error) throw new Error(`Reservations read failed: ${error.message}`);
+  const gigs = await tasksOf(data);
+  let ended = 0;
+  for (const claim of data) {
+    const poster = gigs.get(claim.subject_id)?.user_id;
+    if (!poster || (between && !between.includes(poster)) || !(await require('../blockService').isBlocked(poster, claim.claimant_id))) continue;
+    // Their hours that were kept for it go too, as when it is released (release_gig_reservation).
+    const { data: all, error: readError } = await supabaseAdmin.from('DealClaim').select('id, kind, by_hand').eq('bid_id', claim.bid_id).eq('state', 'held');
+    if (readError) throw new Error(`Reservation read failed: ${readError.message}`);
+    for (const one of all.filter((row) => row.kind !== 'slot' || row.by_hand)) {
+      const { error: endError } = await supabaseAdmin.rpc('release_deal_claim', { p_claim_id: one.id, p_reason: 'changed' });
+      if (endError) throw new Error(`Reservation not let go: ${endError.message}`);
+    }
+    await sweepEnded({ gigId: claim.subject_id });
+    ended += 1;
+  }
+  return ended;
+}
+
+const LEFT_MS = 15 * MINUTE;
+const NEVER_PAID = ['requires_payment_method', 'requires_confirmation', 'requires_action', 'canceled'];
+/**
+ * A payment that the poster began and left: past the end of the reservation the helper isn't kept waiting for it (contract 09, section 4). Whoever began in the
+ * last minute has a quarter of an hour. Is the money held already, only the app didn't come back to say so: that booking is theirs to finish, and stays.
+ */
+async function endLeftCheckouts(now = Date.now()) {
+  const { data, error } = await ANY(supabaseAdmin.from('DealClaim').select(CLAIM)).is('expires_at', null).lte('reserved_until', new Date(now - LEFT_MS).toISOString()).gte('reserved_until', new Date(now - 7 * 24 * 60 * MINUTE).toISOString()).order('reserved_until', { ascending: true }).limit(50);
+  if (error) throw new Error(`Left payments read failed: ${error.message}`);
+  const gigs = await tasksOf(data);
+  let ended = 0;
+  for (const claim of data) {
+    try {
+      const gig = gigs.get(claim.subject_id);
+      const { data: bid } = await supabaseAdmin.from('GigBid').select('id, user_id, status, bid_amount, pending_payment_intent_id').eq('id', claim.bid_id).maybeSingle();
+      if (gig?.status !== 'open' || bid?.status !== 'pending_payment') continue;
+      if (bid.pending_payment_intent_id) {
+        const { data: payment, error: paymentError } = await supabaseAdmin.from('Payment').select('stripe_payment_intent_id').eq('id', bid.pending_payment_intent_id).maybeSingle();
+        if (paymentError) throw new Error(paymentError.message);
+        // Only what the bank says was never paid. Held, on its way, or no answer: looked at again in two minutes.
+        if (payment?.stripe_payment_intent_id && !NEVER_PAID.includes((await stripeService.retrievePaymentIntent(payment.stripe_payment_intent_id)).status)) continue;
+      }
+      await require('../gigPaymentAcceptance').abort(gig, bid);
+      await sweepEnded({ gigId: gig.id });
+      ended += 1;
+    } catch (err) {
+      logger.warn('reserve.left_payment_stays', { claimId: claim.id, error: err.message });
+    }
+  }
+  return ended;
+}
+
 /** What stays though everything is paused, for the question before it: this person's own reservations, as poster and as helper. */
 async function standing(userId, now = Date.now()) {
   const { data: gigs, error: gigsError } = await supabaseAdmin.from('Gig').select('id').eq('user_id', userId).eq('status', 'open').limit(200);
@@ -282,4 +351,4 @@ async function standing(userId, now = Date.now()) {
   return { poster: live(asPoster.data), helper: live(asHelper.data) };
 }
 
-module.exports = { keptAmong, RESERVE, RESERVED_RUN, HOLD_MS, changed, payingChanged, reserveOn, itemReserveOn, untilFor, ofGig, endedOf, liveOf, refuseByHand, tellReserved, linesFor, cancel, assertFree, forCompare, forHelper, receipt, sweepEnded, standing, viewForPoster, viewForHelper, clock, isLive };
+module.exports = { keptAmong, RESERVE, RESERVED_RUN, HOLD_MS, changed, payingChanged, reserveOn, itemReserveOn, untilFor, ofGig, endedOf, liveOf, refuseByHand, tellReserved, linesFor, cancel, assertFree, forCompare, forHelper, receipt, sweepEnded, letGoBlocked, endLeftCheckouts, standing, viewForPoster, viewForHelper, clock, isLive };

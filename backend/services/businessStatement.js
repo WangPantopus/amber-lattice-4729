@@ -12,7 +12,7 @@
  *
  *   paid − refunded − Pantopus's fee − the business's card fee = its share
  *
- * and each share is exactly one of: paid out (transferred), held while a dispute is open (`disputed_held_cents`, never
+ * and each share is exactly one of: paid out (sent to its payout account, so no longer in its wallet), held while a dispute is open (`disputed_held_cents`, never
  * "on its way"), or on its way (`waiting_cents`). So, for the month,
  *
  *   paid − refunded − Pantopus's fee − card fees = paid out + on its way + held in disputes
@@ -102,9 +102,36 @@ function disputeHolds(p) {
   return !(p.dispute_status === 'lost' && require('./businessMoney/refunds').isBusinessRepriceablePayment(p));
 }
 
-/** paid_out | disputed_held | waiting for a payment's share (see the file's notes). */
+/**
+ * Marks, with `in_wallet`, the payments whose share Pantopus released but the business's wallet still holds: Stripe is
+ * clearing it, or refused the transfer, and the hourly payout job tries again (processPendingTransfers). A transfer
+ * takes everything the wallet holds, so what is in it came with the newest credits.
+ */
+async function markInWallet(businessId, payments) {
+  const released = payments.filter((p) => String(p.payee_id) === String(businessId)
+    && (p.payment_status === 'transferred' || p.transfer_completed_at));
+  if (!released.length) return payments;
+  const { data: wallet, error } = await supabaseAdmin.from('Wallet').select('balance').eq('user_id', businessId).maybeSingle();
+  if (error) throw new Error(`Failed to read the business's wallet: ${error.message}`);
+  let left = Number(wallet?.balance || 0);
+  if (left <= 0) return payments;
+  const { data: credits, error: creditsError } = await supabaseAdmin.from('WalletTransaction').select('payment_id, amount')
+    .eq('user_id', businessId).eq('direction', 'credit').in('type', ['gig_income', 'tip_income'])
+    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1000);
+  if (creditsError) throw new Error(`Failed to read the business's wallet: ${creditsError.message}`);
+  const held = new Set();
+  for (const credit of credits || []) {
+    if (left <= 0) break;
+    held.add(credit.payment_id);
+    left -= Number(credit.amount);
+  }
+  for (const p of released) if (held.has(p.id)) p.in_wallet = true;
+  return payments;
+}
+
+/** paid_out | disputed_held | waiting for a payment's share (see the file's notes; `in_wallet` from markInWallet). */
 function bucketOf(p) {
-  if (p.payment_status === 'transferred' || p.transfer_completed_at) return 'paid_out';
+  if ((p.payment_status === 'transferred' || p.transfer_completed_at) && !p.in_wallet) return 'paid_out';
   if (disputeHolds(p)) return 'disputed_held';
   return 'waiting';
 }
@@ -188,7 +215,8 @@ async function linePayments(businessId, { from, to, prevFrom, prevTo }) {
 }
 
 /**
- * The month's payouts: what the business's wallet sent to its own payout account (withdrawals), and, flagged, what went
+ * The month's payouts: what the business's wallet sent to its own payout account (withdrawals, without those Stripe
+ * refused and gave back), and, flagged, what went
  * to its owner's own wallet for it before it had a payout account (legacy owner-wallet invoice payments).
  */
 async function monthPayouts(businessId, range) {
@@ -197,7 +225,7 @@ async function monthPayouts(businessId, range) {
   try {
     [sent, legacy] = await Promise.all([
       readAllRows((from, to) => supabaseAdmin.from('WalletTransaction').select('amount, created_at, type', { count: 'exact' })
-        .eq('user_id', businessId).eq('direction', 'debit').eq('type', 'withdrawal').gte('created_at', range.from).lt('created_at', range.to)
+        .eq('user_id', businessId).eq('direction', 'debit').eq('type', 'withdrawal').neq('status', 'reversed').gte('created_at', range.from).lt('created_at', range.to)
         .order('created_at').order('id').range(from, to)),
       readAllRows((from, to) => supabaseAdmin.from('Payment').select('id, payee_id, transfer_completed_at', { count: 'exact' })
         .eq('metadata->>business_user_id', businessId).neq('payee_id', businessId).not('transfer_completed_at', 'is', null)
@@ -304,7 +332,7 @@ async function statementFor(businessId, monthParam) {
   // the wrong hour would look right and not be.
   const range = monthRange(monthParam, await require('./businessInsights').timezoneOf(businessId));
   if (!range) return null;
-  const payments = await monthPayments(businessId, range);
+  const payments = await markInWallet(businessId, await monthPayments(businessId, range));
 
   // What deals took off: a check's discount, a spot's saving or money back.
   const billIds = payments.filter((p) => p.sold_type === 'plan_bill' && p.sold_id).map((p) => p.sold_id);
@@ -503,5 +531,5 @@ function statementCsv(statement) {
 
 // monthPayments reads any range ({ from, to }): Insights revenue (services/businessInsights/revenue.js) reads its window
 // with it and sums lineOf, so the two always agree to the cent.
-module.exports = { statementFor, statementCsv, monthRange, marketingSpend, monthPayments, linePayments, businessCardFee, lineOf, shareDrift, featureOf, bucketOf, disputeHolds,
+module.exports = { statementFor, statementCsv, monthRange, marketingSpend, monthPayments, markInWallet, linePayments, businessCardFee, lineOf, shareDrift, featureOf, bucketOf, disputeHolds,
   csvCell, FEATURE_LABELS, CAPTURED };

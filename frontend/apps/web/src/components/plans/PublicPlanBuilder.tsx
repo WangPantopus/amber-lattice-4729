@@ -53,7 +53,8 @@ export default function PublicPlanBuilder() {
   const [startPicked, setStartPicked] = useState(false);
   const startsAt = start && Number.isFinite(Date.parse(start)) ? new Date(start) : null;
   const [offerDates, setOfferDates] = useState(false);
-  const [atHome, setAtHome] = useState(initialPreset.allowsHome);
+  // Not ticked for them: a plan at home needs a home on Pantopus, and most people here have none yet.
+  const [atHome, setAtHome] = useState(false);
   const [bringItems, setBringItems] = useState<string[]>(initialPreset.defaultBring);
   const [newItem, setNewItem] = useState('');
   const [claimedIdx, setClaimedIdx] = useState<number | null>(null);
@@ -61,7 +62,7 @@ export default function PublicPlanBuilder() {
 
   const selectPreset = (next: OccasionPreset) => {
     setPreset(next);
-    setAtHome(next.allowsHome);
+    if (!next.allowsHome) setAtHome(false);
     setBringItems(next.defaultBring);
     setClaimedIdx(null);
     if (!startPicked) setStart(localInput(usualStart(next).toISOString()));

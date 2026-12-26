@@ -15,13 +15,16 @@ struct NegotiateFirstOffer: View {
         VStack(alignment: .leading, spacing: 0) {
             DealAmountRow(
                 label: "First offer",
-                placeholder: "$0",
+                placeholder: model.negotiation.level == .handle ? "None" : "$0",
                 text: $model.negotiation.target,
                 problem: model.problems[.target],
                 identifier: "letPantopus.target"
             )
             if model.isTargetSuggested, let suggested = model.suggested {
                 DealSuggested(suggestion: suggested)
+            } else if model.negotiation.level == .handle {
+                let hint = "It can stay empty: then I don\u{2019}t negotiate."
+                FindItemHint(words: [hint, model.typical].compactMap(\.self).joined(separator: " "))
             } else {
                 FindItemHint(words: model.typical ?? "What I suggest to a helper first.").accessibilityIdentifier("letPantopus.typical")
             }
