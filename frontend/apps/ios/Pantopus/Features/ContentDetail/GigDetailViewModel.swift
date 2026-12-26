@@ -83,6 +83,8 @@ public final class GigDetailViewModel {
     private(set) var viewerReservation: GigReservedForYou?
     /// The bid that was reserved while this page was open, and isn't any more.
     private(set) var endedReservation: String?
+    /// The same in the server's words, for a day, also for whoever opens the page only then.
+    private(set) var endedWords: GigEndedReservation?
 
     /// `paymentHeld` from the viewer's own Need now accept, for a refresh that
     /// didn't arrive.
@@ -619,17 +621,17 @@ public final class GigDetailViewModel {
         guard currentUserId != nil, !viewerIsOwner else {
             viewerBid = nil
             viewerHasSuggested = false
-            viewerReservation = nil
+            (viewerReservation, endedWords) = (nil, nil)
             return
         }
         var bid: BidDTO?
         var suggested = false
-        var reservation: GigReservedForYou?
+        var (reservation, ended): (GigReservedForYou?, GigEndedReservation?)
         var resolved = false
         do {
             let response: GigMyBidResponse = try await api.request(GigViewerBidEndpoints.myBid(gigId: gigId))
             bid = response.bid
-            reservation = response.reservation
+            (reservation, ended) = (response.reservation, response.endedReservation)
             suggested = response.priceSuggested ?? (bid?.isSuggestedPrice == true)
             resolved = true
         } catch {
@@ -651,7 +653,7 @@ public final class GigDetailViewModel {
         // Unread, what was said of it stays until the next answer.
         guard resolved else { return }
         if viewerReservation != nil, reservation == nil { endedReservation = bid?.id }
-        viewerReservation = reservation
+        (viewerReservation, endedWords) = (reservation, ended)
     }
 
     /// Page size for the `/my-bids` enrichment fallback. Mirrors RN's
