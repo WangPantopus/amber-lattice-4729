@@ -38,7 +38,7 @@ struct WhosFreeWeek<Options: View>: View {
                 FindATimeCard {
                     Text(day.title)
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(day.offset == 0 ? Theme.Color.homeDark : Theme.Color.appText)
+                        .foregroundStyle(day.offset == 0 ? Theme.Color.home : Theme.Color.appText)
                         .accessibilityAddTraits(.isHeader)
                     WhosFreeGrid(rows: day.rows, columnLabels: columnLabels, dayLabel: day.title) { member, index, location in
                         tapped = CGRect(x: location.x, y: location.y, width: 1, height: 1)

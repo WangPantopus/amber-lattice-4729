@@ -33,6 +33,8 @@ final class SavedViewModel: ListOfRowsDataSource {
 
     private let api: APIClient
     private let onOpen: @MainActor (SavedItemDTO) -> Void
+    /// "Let Pantopus handle it", on a search for an item.
+    private let onHandle: @MainActor (SavedItemDTO) -> Void
     private var items: [SavedItemDTO] = []
     private var categories: [SavedCategoryDTO] = []
     private var total = 0
@@ -48,10 +50,16 @@ final class SavedViewModel: ListOfRowsDataSource {
     /// Goes up with every first page, so an older page's answer is dropped.
     private var reads = 0
 
-    init(category: String? = nil, api: APIClient = .shared, onOpen: @escaping @MainActor (SavedItemDTO) -> Void) {
+    init(
+        category: String? = nil,
+        api: APIClient = .shared,
+        onHandle: @escaping @MainActor (SavedItemDTO) -> Void = { _ in },
+        onOpen: @escaping @MainActor (SavedItemDTO) -> Void
+    ) {
         selectedTab = category ?? Self.all
         self.api = api
         self.onOpen = onOpen
+        self.onHandle = onHandle
     }
 
     // MARK: - Finding, and the chips
@@ -234,7 +242,8 @@ final class SavedViewModel: ListOfRowsDataSource {
             onTap: { [weak self] in Task { @MainActor in self?.open(item) } },
             body: [item.label, day.map { "Saved \($0)" }].compactMap(\.self).joined(separator: " · "),
             chips: item.status.map { [RowChip(text: $0, tint: .status(.neutral))] },
-            highlight: item.available && !item.over ? nil : .muted
+            highlight: item.available && !item.over ? nil : .muted,
+            footer: handled(item)
         )
     }
 
@@ -249,11 +258,6 @@ final class SavedViewModel: ListOfRowsDataSource {
                 Task { @MainActor in await self?.putBack(item) }
             }
         )
-    }
-
-    /// One just taken off too: its page stays open beside the list, where it can be saved again.
-    func item(ofRow id: String) -> SavedItemDTO? {
-        items.first { $0.key == id }
     }
 
     private func open(_ item: SavedItemDTO) {
@@ -293,14 +297,6 @@ final class SavedViewModel: ListOfRowsDataSource {
             problem = ToastMessage(text: "Couldn't put it back. Save it again from its own page.", kind: .error)
         }
         draw()
-    }
-
-    /// Says so to the thing's own page, and for a place or a business to the screens that show saved places.
-    private func tell(_ item: SavedItemDTO, saved: Bool) {
-        if item.kind == "place" || item.kind == "business" {
-            HomesStoreReads.savedPlacesChanged(store: ScreenStore.store(for: api))
-        }
-        SavedChange.tell(item.kind, item.itemId, saved: saved)
     }
 
     /// Its own page saved it or took it off: the row says so in its place. One the list doesn't have yet joins it.
@@ -372,5 +368,32 @@ final class SavedViewModel: ListOfRowsDataSource {
         categories = categories.map { known in
             known.key == item.category ? SavedCategoryDTO(key: known.key, label: known.label, count: max(0, known.count + change)) : known
         }
+    }
+}
+
+private extension SavedViewModel {
+    /// Says so to the thing's own page, and for a place or a business to the screens that show saved places.
+    func tell(_ item: SavedItemDTO, saved: Bool) {
+        if item.kind == "place" || item.kind == "business" {
+            HomesStoreReads.savedPlacesChanged(store: ScreenStore.store(for: api))
+        }
+        SavedChange.tell(item.kind, item.itemId, saved: saved)
+    }
+
+    /// A saved search is an alert until its owner says more.
+    func handled(_ item: SavedItemDTO) -> RowFooter? {
+        guard item.kind == "item_search", ItemDealsFlags.shared.isOn else { return nil }
+        return RowFooter(actions: [
+            RowFooterAction(
+                title: "Let Pantopus handle it", icon: .sparkles, variant: .ghost, identifier: "saved.handle.\(item.itemId)"
+            ) { [weak self] in Task { @MainActor in self?.onHandle(item) } }
+        ])
+    }
+}
+
+extension SavedViewModel {
+    /// One just taken off too: its page stays open beside the list, where it can be saved again.
+    func item(ofRow id: String) -> SavedItemDTO? {
+        items.first { $0.key == id }
     }
 }

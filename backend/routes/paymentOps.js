@@ -559,6 +559,41 @@ router.post('/returned-refunds/:id/settled', async (req, res) => {
   }
 });
 
+// ============================================================
+// Marketplace handovers where something is wrong (services/marketplace/handoverProblems.js): the open ones with their deadlines, or one with its
+// log, and what an admin does with it. No card is ever charged from here. The admins' email links to /app/admin/handovers?offer=….
+// ============================================================
+router.get('/item-problems', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const id = req.query.offer ? String(req.query.offer) : null;
+  if (id && !REFUND_ROW.test(id)) return res.status(400).json({ error: 'This sale could not be found.', code: 'INVALID_REQUEST' });
+  try {
+    return res.json({ problems: await require('../services/marketplace/handoverProblems').list({ id }) });
+  } catch (err) {
+    logger.error('payment-ops item problems error', { error: err.message });
+    return res.status(503).json({ error: "We couldn't read these. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
+router.post('/item-problems/:offerId', async (req, res) => {
+  const { what, note, starts_at: startsAt, ends_at: endsAt, request_id: requestId } = req.body || {};
+  const said = typeof note === 'string' ? note.trim() : '';
+  const instant = (value) => value == null || (typeof value === 'string' && Number.isFinite(Date.parse(value)));
+  if (!REFUND_ROW.test(req.params.offerId) || !['begin', 'ask', 'new_time', 'let_go', 'give_back', 'settle'].includes(what) || said.length > 1000 || !instant(startsAt) || !instant(endsAt) || (requestId != null && !REFUND_ROW.test(String(requestId)))) {
+    return res.status(400).json({ error: 'Look at this again.', code: 'INVALID_REQUEST' });
+  }
+  try {
+    const problem = await require('../services/marketplace/handoverProblems').act({ offerId: req.params.offerId, adminId: req.user.id, what, note: said || null, startsAt, endsAt, requestId });
+    auditLog(`item_problem_${what}`, req.user.id, { offer_id: req.params.offerId });
+    return res.json({ problem });
+  } catch (err) {
+    const status = err.status || err.statusCode;
+    if (status && status < 500) return res.status(status).json({ error: err.message, code: err.code, ...(err.more || {}) });
+    logger.error('payment-ops item problem error', { error: err.message, offerId: req.params.offerId });
+    return res.status(503).json({ error: "That wasn't saved. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
 module.exports = router;
 module.exports.checkAndAlertStuckPayments = checkAndAlertStuckPayments;
 

@@ -139,7 +139,7 @@ struct CollectiveEventSetupSheet: View {
                     Text("Several members must be free at once.").font(.system(size: 11)).foregroundStyle(Theme.Color.appTextSecondary)
                 }
                 Spacer(minLength: Spacing.s2)
-                Toggle("", isOn: Binding(get: { model.requireMultiple }, set: { model.setRequireMultiple($0) }))
+                Toggle("Require multiple staff", isOn: Binding(get: { model.requireMultiple }, set: { model.setRequireMultiple($0) }))
                     .labelsHidden().tint(Theme.Color.business)
             }
         }

@@ -6,6 +6,7 @@ import type { GigStopReason } from '@pantopus/api';
 import { RefreshCw, Hand, DollarSign, Siren, Calendar, XCircle, AlertTriangle, MessageCircle } from 'lucide-react';
 import { stopActionLabel, stopProgressMessage } from './gigStopRecovery';
 import { useGigStopRequest, type GigStopOptions } from './useGigStopRequest';
+import SafetyWays from '@/components/deals/SafetyWays';
 
 interface Props extends GigStopOptions { isOwner: boolean; onClose: () => void; initialReason?: GigStopReason }
 const ownerReasons: [GigStopReason, string][] = [['changed_plans', 'Changed my plans'],
@@ -17,14 +18,20 @@ const workerReasons: [GigStopReason, string][] = [['schedule_conflict', 'Schedul
 const reasonIcons = { changed_plans: RefreshCw, found_someone_else: Hand, too_expensive: DollarSign,
   emergency: Siren, schedule_conflict: Calendar, unable_to_complete: XCircle, safety_concern: AlertTriangle, bigger_than_described: AlertTriangle, other: MessageCircle };
 
+/** "I’d rather not say": no reason is sent. */
+const NOT_SAID = 'not_said';
+
 export default function GigStopDialog(props: Props) {
   const state = useGigStopRequest(props);
-  const [reason, setReason] = useState<GigStopReason | ''>(props.initialReason ?? '');
+  const [reason, setReason] = useState<GigStopReason | '' | typeof NOT_SAID>(props.initialReason ?? '');
   const [customReason, setCustomReason] = useState('');
   const action = state.attempt?.action ?? props.action;
   const title = stopActionLabel(action);
   const requiresReason = action === 'cancel';
   const terms = state.attempt?.terms ?? state.preview?.terms;
+  const hidden = state.preview?.private_reasons;
+  const safety = hidden?.choices.find((one) => one.key === reason)?.safety ?? null;
+  const otherId = props.isOwner ? terms?.workerId : terms?.ownerId;
   const completed = state.progress?.status === 'completed';
   const financial = state.attempt?.financialAction ?? state.preview?.financialAction;
   // The stop rules send every started task to review. On a $0 task there is no fee to
@@ -115,9 +122,12 @@ export default function GigStopDialog(props: Props) {
         {state.error && <p role="alert" className="text-sm text-red-700">{state.error}</p>}
         {!state.attempt && state.preview?.eligible && requiresReason && <div>
           <p className="text-sm font-medium text-app-text-strong mb-2">What happened?</p>
-          <div className="space-y-1.5">
-            {(props.isOwner ? ownerReasons : workerReasons).map(([value, label]) => {
-              const Icon = reasonIcons[value];
+          {/* What the other person reads, and what only Pantopus does, as the server lists them; an older server has one list. */}
+          {[{ title: hidden ? `The ${props.isOwner ? 'helper' : 'poster'} reads this` : null, list: hidden && state.preview.reasons ? state.preview.reasons.map((one): [GigStopReason, string] => [one.key, one.label]) : props.isOwner ? ownerReasons : workerReasons },
+            { title: hidden?.line ?? null, list: hidden?.choices.map((one): [GigStopReason | typeof NOT_SAID, string] => [one.key ?? NOT_SAID, one.label]) ?? [] }].map((group, at) => group.list.length > 0 && <div key={at} className="space-y-1.5 mb-3">
+            {group.title && <p className="text-sm text-app-text-secondary">{group.title}</p>}
+            {group.list.map(([value, label]) => {
+              const Icon = value === NOT_SAID ? MessageCircle : reasonIcons[value] ?? MessageCircle;
               return <button key={value} type="button" disabled={state.busy} aria-pressed={reason === value}
                 onClick={() => setReason(value)}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border-2 text-left transition text-sm disabled:opacity-50 ${
@@ -126,7 +136,8 @@ export default function GigStopDialog(props: Props) {
                 <span className="font-medium text-app-text">{label}</span>
               </button>;
             })}
-          </div>
+          </div>)}
+          {safety && <div role="status" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm font-semibold text-app-warning">{safety.line}<SafetyWays safety={safety} personId={otherId ?? null} /></div>}
           {reason === 'other' && <div className="mt-3">
             <label htmlFor="gig-stop-explanation" className="block text-sm font-medium text-app-text-strong mb-1.5">Please describe</label>
             <textarea id="gig-stop-explanation" value={customReason} onChange={event => setCustomReason(event.target.value)}
@@ -147,7 +158,7 @@ export default function GigStopDialog(props: Props) {
             className="px-4 py-2 text-app-text-strong hover:bg-app-hover rounded-lg font-medium text-sm">{requiresReason && !state.attempt && !state.retired && !state.over ? 'Keep Gig' : 'Close'}</button>
           {!state.retired && !state.attempt && state.preview?.eligible && !state.preview.activeRequestId && <button type="button"
             disabled={state.busy || (requiresReason && (!reason || (reason === 'other' && !customReason.trim())))}
-            onClick={() => void state.submit(reason || null, reason === 'other' ? customReason : undefined)}
+            onClick={() => void state.submit(reason === NOT_SAID ? null : reason || null, reason === 'other' ? customReason : undefined)}
             className="px-5 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed">{title}</button>}
         </div>
         {state.attempt && !completed && !state.retired && <p className="mt-2 text-xs text-app-text-secondary">

@@ -21,6 +21,7 @@ struct GigViewerBidPanel: View {
     let onToast: @MainActor (String, Bool) -> Void
 
     @State private var showWithdrawConfirm = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showDeclineConfirm = false
 
     var body: some View {
@@ -33,6 +34,7 @@ struct GigViewerBidPanel: View {
         .padding(.horizontal, Spacing.s5)
         .padding(.top, 22)
         .accessibilityIdentifier("gigDetail.yourBid")
+        .task { await GigRoom.hearReservations { await viewModel.refreshSilently() } }
         .confirmationDialog(
             "Withdraw your bid?",
             isPresented: $showWithdrawConfirm,
@@ -49,7 +51,7 @@ struct GigViewerBidPanel: View {
             }
             Button("Keep bid", role: .cancel) {}
         } message: {
-            Text("The poster is notified and \(amountLabel) is removed from this task.")
+            Text(withdrawing)
         }
         .confirmationDialog(
             "Decline this counter-offer?",
@@ -71,11 +73,21 @@ struct GigViewerBidPanel: View {
         }
     }
 
+    private var withdrawing: String {
+        if viewModel.viewerReservation != nil {
+            return "You\u{2019}re reserved. Withdrawing ends that, and they\u{2019}re told. It\u{2019}s free."
+        }
+        return "The poster is notified and \(amountLabel) is removed from this task."
+            + (viewModel.isDiscussing ? " It also ends the discussion you have about it." : "")
+    }
+
     // MARK: - Card
 
     private var card: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             headerRow
+            WrittenByPantopus(line: viewModel.viewerBid?.byLine)
+            GigNotBooked(viewModel: viewModel)
             if let message = viewModel.viewerBid?.message, !message.isEmpty {
                 Text(message)
                     .font(.system(size: 12.5))
@@ -84,10 +96,33 @@ struct GigViewerBidPanel: View {
             }
             if viewModel.viewerHasPendingCounter {
                 counterCallout
+                if let asks = viewModel.counterAlsoAsks {
+                    Text(asks)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(Theme.Color.appTextStrong)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("gigDetail.yourBid.counterAsks")
+                }
+                if let words = viewModel.counterWords {
+                    Text(words)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Theme.Color.appTextStrong)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("gigDetail.yourBid.counterWords")
+                }
+                if viewModel.usesScope {
+                    Text("A yes isn\u{2019}t a booking yet. They still pick and pay.")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 counterActions
+            } else if viewModel.viewerBidIsOutdated {
+                outdatedNote
+                editActions
             } else if viewModel.viewerCanEditBid {
                 editActions
-            } else {
+            } else if !viewModel.viewerIsBeingPaidFor {
                 acceptedNote
             }
         }
@@ -103,13 +138,19 @@ struct GigViewerBidPanel: View {
     }
 
     private var headerRow: some View {
-        HStack(spacing: Spacing.s2) {
+        // At the largest sizes the status takes the whole width, under the amount.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s1))
+            : AnyLayout(HStackLayout(spacing: Spacing.s2))
+        return layout {
             Text(amountLabel)
-                .font(.system(size: 18, weight: .heavy).monospacedDigit())
+                .scaledFont(18, weight: .heavy)
+                .monospacedDigit()
                 .foregroundStyle(Theme.Color.primaryInk)
                 .accessibilityIdentifier("gigDetail.yourBid.amount")
-            Spacer(minLength: Spacing.s2)
-            statusPill
+            if !typeSize.isAccessibilitySize { Spacer(minLength: Spacing.s2) }
+            // The server's one word, on every page the same; today's own where it sends none.
+            if let badge = viewModel.viewerBid?.badge { DealBadgeLabel(badge: badge) } else { statusPill }
         }
     }
 
@@ -127,7 +168,7 @@ struct GigViewerBidPanel: View {
         }
         return HStack(spacing: 5) {
             Icon(statusIcon(status), size: 11, strokeWidth: 2.4, color: foreground)
-            Text(status.prefix(1).uppercased() + String(status.dropFirst()))
+            Text(status == "pending_payment" ? "Payment started" : status.prefix(1).uppercased() + String(status.dropFirst()))
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(foreground)
         }
@@ -186,15 +227,31 @@ struct GigViewerBidPanel: View {
         .disabled(viewModel.viewerBidActionInFlight)
     }
 
+    /// The poster can't take it until the helper has looked at it again.
+    private var outdatedNote: some View {
+        Text("The task changed. Check your bid.")
+            .font(.system(size: 12.5, weight: .semibold))
+            .foregroundStyle(Theme.Color.warning)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Spacing.s2)
+            .background(Theme.Color.warningBg)
+            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .accessibilityIdentifier("gigDetail.yourBid.outdated")
+    }
+
     private var editActions: some View {
         HStack(spacing: Spacing.s2) {
-            panelButton(
-                "Update bid",
-                icon: .pencil,
-                style: .primary,
-                identifier: "gigDetail.yourBid.update",
-                action: onEditBid
-            )
+            // While they're reserved a change would end it.
+            if viewModel.viewerReservation == nil || viewModel.viewerBidIsOutdated {
+                panelButton(
+                    viewModel.viewerBidIsOutdated ? "Check your bid" : "Update bid",
+                    icon: .pencil,
+                    style: .primary,
+                    identifier: "gigDetail.yourBid.update",
+                    action: onEditBid
+                )
+            }
             panelButton(
                 "Withdraw",
                 icon: .trash2,

@@ -138,6 +138,8 @@ public enum YouRoute: Hashable {
     /// T6.3f / P14 — My listings (Active / Sold / Drafts tabs). The
     /// "me.listings" Personal action tile pushes here.
     case myListings
+    /// Everything they sell, public or private, with its offers (`deal_private`).
+    case selling
     /// T6.3f / P14 — My businesses (avatar-first roster). The
     /// "me.businesses" Activity-section row pushes here.
     case myBusinesses
@@ -203,6 +205,8 @@ public enum YouRoute: Hashable {
     /// A saved search, opened with its words; one for items with its filters and distance too.
     case searchTasks(words: String)
     case searchItems(ItemSearch)
+    /// "Find it for me", from a saved search.
+    case findItem(FindItemStart)
     /// Signed-in "Save a place" from Saved places: the address lookup and
     /// preview, then the private save confirmation (as in the Place stack).
     case savePlace
@@ -737,7 +741,7 @@ public struct YouTabRoot: View {
              .documentDetail, .packageDetail, .helpCenter, .publicProfile, .pulsePost,
              .legalContent, .privacySettings, .knownBusinesses, .dataExport, .legal, .settings, .paymentsSettings,
              .mailItemDetail, .gigDetail, .listingDetail, .businessProfile, .businessItem, .editBusinessPage,
-             .gigsFeed, .marketplace, .searchItems, .audienceProfile, .supportTrainDetail, .manageTrain,
+             .gigsFeed, .marketplace, .searchItems, .findItem, .selling, .audienceProfile, .supportTrainDetail, .manageTrain,
              .chatConversation, .explore, .ceremonialMailOpen, .mailboxMap, .vacationHold,
              .stamps, .mailTask, .mailTaskList, .mailTranslation, .packageGig, .earn,
              .businessOwner, .viewAs, .membershipDetail, .identityCenter, .blockedUsers,
@@ -1505,6 +1509,8 @@ public struct YouTabRoot: View {
                     Task { @MainActor in path.append(.publicProfile(userId: userId)) }
                 }
             )
+            .id(gigId)
+            .pushedPage(gigId)
         case .marketplace:
             MarketplaceView(
                 onOpenListing: { listingId in
@@ -1515,6 +1521,7 @@ public struct YouTabRoot: View {
                 },
                 onBack: { Task { @MainActor in pop() } }
             )
+            .pushedPage("marketplace")
         case let .listingDetail(listingId):
             ListingDetailView(
                 viewModel: ListingDetailViewModel(listingId: listingId),
@@ -1560,6 +1567,7 @@ public struct YouTabRoot: View {
                     }
                 }
             )
+            .pushedPage(listingId)
         case let .listingOffers(listingId, titleHint):
             ListingOffersView(
                 viewModel: ListingOffersViewModel(
@@ -1589,6 +1597,7 @@ public struct YouTabRoot: View {
                     }
                 )
             )
+            .pushedPage(listingId)
         case .composeListing:
             ListingComposeWizardView { listingId in
                 path.removeAll { $0 == .composeListing }
@@ -2112,8 +2121,12 @@ public struct YouTabRoot: View {
                 onSetUpHome: { address in path.append(.addHomeAt(address: address)) }
             )
         case let .saved(category):
-            SavedView(category: category) { openSaved($0) }
-                .id(category)
+            SavedView(
+                category: category,
+                onHandle: { path.append(.findItem(FindItemStart(savedSearchId: $0.itemId))) },
+                onOpen: { openSaved($0) }
+            )
+            .id(category)
         case let .searchTasks(words):
             GigSearchView(
                 startsWith: words,
@@ -2131,6 +2144,10 @@ public struct YouTabRoot: View {
                 onCompose: { Task { @MainActor in path.append(.composeListing) } },
                 onBack: { Task { @MainActor in pop() } }
             )
+            .pushedPage(search)
+        case let .findItem(start):
+            FindItemScreen(start: start) { Task { @MainActor in pop() } }
+                .pushedPage(start)
         case .savedPlaces:
             SavedPlacesView(
                 viewModel: SavedPlacesViewModel(
@@ -2585,9 +2602,16 @@ public struct YouTabRoot: View {
                     },
                     onCompose: {
                         Task { @MainActor in path.append(.composeListing) }
+                    },
+                    onOpenSelling: {
+                        Task { @MainActor in path.append(.selling) }
                     }
                 )
             )
+            .pushedPage("myListings")
+        case .selling:
+            SellingView(onSell: { path.append(.composeListing) }, onBack: { pop() })
+                .pushedPage("selling")
         case .myBusinesses:
             MyBusinessesView(
                 viewModel: MyBusinessesViewModel(
@@ -3319,7 +3343,7 @@ extension YouRoute {
         case .professionalProfile:
             LaunchFeatures.personas && LaunchFeatures.openGigs
         // Launch cut #3 (Marketplace).
-        case .myListings, .listingOffers, .marketplace, .searchItems, .listingDetail, .composeListing, .editListing:
+        case .myListings, .selling, .listingOffers, .marketplace, .searchItems, .findItem, .listingDetail, .composeListing, .editListing:
             LaunchFeatures.marketplace
         // Launch cut #4 (Open gigs): browse, post, bids and gig offers. A
         // task's own detail (`.gigDetail`) and My tasks stay.

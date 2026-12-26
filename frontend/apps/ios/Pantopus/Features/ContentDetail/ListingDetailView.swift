@@ -25,6 +25,15 @@ public struct ListingDetailView: View {
     /// The toast is "Saved.": it has the way to Saved.
     @State private var toastOpensSaved = false
     @State private var shareSheetVisible = false
+    /// The seller changes what they confirmed, or when it changes hands (`deal_items`).
+    @State private var changingItem: ListingItemEditing?
+    /// An offer with its day, hour and loading, and one's own (`deal_items`).
+    @State private var offering = ItemOffering()
+    @State private var asking = ItemAskModel()
+    @State private var waiting = WaitingQuestionsModel()
+    /// "Sell with Pantopus", and what it runs.
+    @State private var selling: SellModel?
+    @State private var openedDeal: String?
     @Environment(\.besideList) private var besideList
     private let onBack: @MainActor () -> Void
     private let onMessage: (@MainActor (ListingDTO) -> Void)?
@@ -36,8 +45,12 @@ public struct ListingDetailView: View {
     /// A sold listing's "Find similar": the host opens the marketplace.
     private let onFindSimilar: (@MainActor () -> Void)?
 
+    /// What people want to know opens over the listing, at one question where it is named.
+    private let opensQuestion: String??
+
     public init(
         viewModel: ListingDetailViewModel,
+        opensQuestion: String?? = nil,
         onBack: @escaping @MainActor () -> Void = {},
         onMessage: (@MainActor (ListingDTO) -> Void)? = nil,
         onOpenInbox: (@MainActor () -> Void)? = nil,
@@ -46,6 +59,7 @@ public struct ListingDetailView: View {
         onFindSimilar: (@MainActor () -> Void)? = nil
     ) {
         _viewModel = State(initialValue: viewModel)
+        self.opensQuestion = opensQuestion
         self.onBack = onBack
         self.onMessage = onMessage
         self.onOpenInbox = onOpenInbox
@@ -63,11 +77,16 @@ public struct ListingDetailView: View {
             onBack: onBack,
             onPrimaryAction: { handlePrimaryAction() },
             onSecondaryAction: { handleMessage() },
+            onQuietAction: {
+                if let start = viewModel.talks?.start { offering.suggest(start, listingId: viewModel.listingId) }
+            },
             onRetry: { Task { await viewModel.load() } },
-            onMessageCounterparty: { handleMessage() }
+            onMessageCounterparty: { handleMessage() },
+            scrollFooter: { itemSections }
         )
         // From the photo's Share button: on an iPad the share list points at it.
         .buttonDialogs(glass: photoDialogs)
+        .leadsWith { offerCards }
         .sendsInChat($sendingInChat)
         .hearsSaved { viewModel.heard($0) }
         .task { await viewModel.load() }
@@ -86,55 +105,44 @@ public struct ListingDetailView: View {
                 myOfferSheet(offer)
             }
         }
+        .sheet(item: $changingItem) { editing in
+            ListingItemSheet(
+                editing: editing,
+                onSaved: {
+                    changingItem = nil
+                    toast = ToastMessage(text: "Saved.", kind: .success)
+                    Task { await viewModel.refresh() }
+                },
+                onClose: { changingItem = nil }
+            )
+        }
+        .modifier(OffersOnItem(
+            offering: offering,
+            listing: viewModel,
+            listingId: viewModel.listingId,
+            onMessage: handleMessage,
+            onPay: { Task { await pay() } },
+            onSaid: { toast = ToastMessage(text: $0, kind: $1) }
+        ))
+        .modifier(AnswersQuestions(
+            model: waiting,
+            listing: viewModel.rawListing,
+            isMine: viewModel.isOwnedByMe,
+            opens: opensQuestion
+        ) { Task { await viewModel.refresh() } })
+        .modifier(SellsItem(selling: $selling, deal: $openedDeal) { words in
+            if let words { toast = ToastMessage(text: words, kind: .success) }
+            Task { await waiting.read(viewModel.rawListing) }
+        })
+        .modifier(CodeWithoutConnection(isUnread: isUnread, listingId: viewModel.listingId) { offering.handover = $0 })
         .onChange(of: listedFacts) { old, new in
             if old != nil, new != nil { besideList?.itemChanged() }
         }
         .overlay(alignment: .bottom) { toastOverlay }
     }
 
-    /// What My listings shows of this one: a change here (edited, an offer accepted) reads the rows beside it again.
-    private var listedFacts: [String?]? {
-        viewModel.rawListing.map { listing in
-            [listing.title, listing.status, listing.price.map { String($0) }, listing.isFree.map { String($0) }]
-        }
-    }
-
-    @ViewBuilder private var toastOverlay: some View {
-        if let toast {
-            ToastView(message: toast, action: toastOpensSaved ? SavedDoor.toastAction("items") : nil)
-                .padding(.bottom, Spacing.s8)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .dismissToast(after: toast, minimum: toastOpensSaved ? 6 : 2.5) {
-                    self.toast = nil
-                    toastOpensSaved = false
-                }
-                .accessibilityIdentifier("listing-detail-toast")
-        }
-    }
-
     private var listingIsFree: Bool {
         viewModel.rawListing?.isFree == true
-    }
-
-    /// Owner-only overflow: "Edit listing" surfaces here so the dock can
-    /// stay clean ("Message" + "View offers"). Buyers see no overflow at
-    /// all (avoids signaling actions they can't perform).
-    private var overflowItems: [ContentDetailOverflowItem] {
-        guard let listing = viewModel.rawListing else { return [] }
-        let send = ContentDetailOverflowItem(label: "Send in a chat", icon: .send, identifier: "listingDetail.sendInChat") {
-            sendingInChat = ChatItemRef(kind: "listing", id: listing.id)
-        }
-        guard let onEditListing, viewModel.isOwnedByMe else { return [send] }
-        return [
-            send,
-            ContentDetailOverflowItem(
-                label: "Edit listing",
-                icon: .pencil,
-                identifier: "listingDetailEditListing"
-            ) {
-                onEditListing(listing)
-            }
-        ]
     }
 
     /// Drive the dock's primary action. When the listing is owned by
@@ -142,15 +150,20 @@ public struct ListingDetailView: View {
     /// — and the host wired an `onViewOffers` callback, we push to the
     /// seller's offers panel instead of the buyer's "Make offer" sheet.
     private func handlePrimaryAction() {
+        if viewModel.opensHandover {
+            offering.handover = viewModel.handover?.id
+            return
+        }
+        if viewModel.asksToConfirm {
+            offering.askToConfirm(viewModel.acceptedOffer)
+            return
+        }
         if viewModel.hasCheckoutAction {
-            Task {
-                switch await viewModel.continueCheckout() {
-                case .awaitingConfirmation:
-                    toast = ToastMessage(text: "Payment submitted. Confirmation is still pending. Check status again.", kind: .neutral)
-                case let .error(message):
-                    toast = ToastMessage(text: message, kind: .error)
-                case nil: break
-                }
+            // What holding the card means is read on their own offer first.
+            if let offer = viewModel.ownOffer, offer.view?.outdated != nil || offer.reservation?.pay != nil {
+                offering.showOwn(offer)
+            } else {
+                Task { await pay() }
             }
             return
         }
@@ -163,12 +176,26 @@ public struct ListingDetailView: View {
            viewModel.isOwnedByMe,
            let onViewOffers {
             onViewOffers(listing)
+        } else if let offer = viewModel.ownOffer {
+            offering.showOwn(offer)
+        } else if viewModel.myOffer == nil, let listing = viewModel.rawListing, DealItemsFlags.shared.isOn, listing.item != nil {
+            offering.make(listing)
         } else if viewModel.myOffer != nil {
             myOfferError = nil
             myOfferSheetVisible = true
         } else {
             offerError = nil
             offerSheetVisible = true
+        }
+    }
+
+    private func pay() async {
+        switch await viewModel.continueCheckout() {
+        case .awaitingConfirmation:
+            toast = ToastMessage(text: "Payment submitted. Confirmation is still pending. Check status again.", kind: .neutral)
+        case let .error(message):
+            toast = ToastMessage(text: message, kind: .error)
+        case nil: break
         }
     }
 
@@ -305,6 +332,128 @@ public struct ListingDetailView: View {
     }
 }
 
+// MARK: - The item, and offers on it
+
+private extension ListingDetailView {
+    var isUnread: Bool {
+        if case .error = viewModel.state { return true }
+        return false
+    }
+
+    /// Owner-only overflow: "Edit listing" surfaces here so the dock can
+    /// stay clean ("Message" + "View offers"). Buyers see no overflow at
+    /// all (avoids signaling actions they can't perform).
+    var overflowItems: [ContentDetailOverflowItem] {
+        guard let listing = viewModel.rawListing else { return [] }
+        let send = ContentDetailOverflowItem(label: "Send in a chat", icon: .send, identifier: "listingDetail.sendInChat") {
+            sendingInChat = ChatItemRef(kind: "listing", id: listing.id)
+        }
+        guard let onEditListing, viewModel.isOwnedByMe else { return [send] }
+        return [
+            send,
+            ContentDetailOverflowItem(
+                label: "Edit listing",
+                icon: .pencil,
+                identifier: "listingDetailEditListing"
+            ) {
+                onEditListing(listing)
+            }
+        ]
+    }
+
+    /// What My listings shows of this one: a change here (edited, an offer accepted) reads the rows beside it again.
+    var listedFacts: [String?]? {
+        viewModel.rawListing.map { listing in
+            [listing.title, listing.status, listing.price.map { String($0) }, listing.isFree.map { String($0) }]
+        }
+    }
+
+    @ViewBuilder var toastOverlay: some View {
+        if let toast {
+            ToastView(message: toast, action: toastOpensSaved ? SavedDoor.toastAction("items") : nil)
+                // Over the page's buttons, not on them.
+                .padding(.bottom, DealItemsFlags.shared.isOn ? 104 : Spacing.s8)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .dismissToast(after: toast, minimum: toastOpensSaved ? 6 : 2.5) {
+                    self.toast = nil
+                    toastOpensSaved = false
+                }
+                .accessibilityIdentifier("listing-detail-toast")
+        }
+    }
+
+    func sell(_ listing: ListingDTO) {
+        selling = SellModel(
+            listingId: listing.id, title: listing.title ?? "", kept: SellingHandover.terms(for: listing.id)
+        )
+    }
+
+    @ViewBuilder var itemSections: some View {
+        if DealItemsFlags.shared.isOn, let listing = viewModel.rawListing, let block = listing.item {
+            ListingItemSections(
+                block: block,
+                listingId: listing.id,
+                isMine: viewModel.isOwnedByMe,
+                asking: asking,
+                onChange: { fact in
+                    changingItem = ListingItemEditing(
+                        listingId: listing.id,
+                        category: listing.category ?? "",
+                        title: listing.title ?? "",
+                        isFree: listing.isFree == true,
+                        block: block,
+                        fact: fact
+                    )
+                },
+                onAsked: { await viewModel.refresh() }
+            )
+        }
+    }
+
+    @ViewBuilder var offerCards: some View {
+        if DealItemsFlags.shared.isOn, !viewModel.isOwnedByMe {
+            ListingOfferCards(
+                offer: viewModel.ownOffer,
+                ended: viewModel.endedOffer,
+                isForSale: viewModel.rawListing?.status == "active",
+                handover: viewModel.handover,
+                onHandover: { offering.handover = $0.id },
+                onOpen: { offering.showOwn(viewModel.ownOffer) },
+                onMessage: handleMessage
+            )
+            // Once an offer came of it, that offer says where it stands.
+            if let talk = viewModel.talks?.talks.first, talk.isLive || viewModel.ownOffer == nil && viewModel.endedOffer == nil {
+                GigTalkCard(isLive: talk.isLive, lead: talk.line, line: talk.statusLine, badge: talk.badge, identifier: "listing.talk") {
+                    offering.talk = ItemOffering.OpenedTalk(id: talk.id)
+                }
+                .padding(.horizontal, Spacing.s5)
+                .padding(.top, Spacing.s4)
+            }
+        } else if DealItemsFlags.shared.isOn, let listing = viewModel.rawListing {
+            if let handover = viewModel.handover, let now = handover.reservation?.now {
+                HandoverCard(now: now, kept: handover.reservation, badge: handover.badge, isSeller: true) {
+                    offering.handover = handover.id
+                }
+                .padding(.horizontal, Spacing.s5)
+                .padding(.top, Spacing.s4)
+            }
+            if !waiting.questions.isEmpty {
+                WaitingQuestions(questions: waiting.questions) { waiting.answer($0, listingId: listing.id) }
+            }
+            if waiting.offersToSell {
+                SellCard(
+                    deal: waiting.inbox?.deal,
+                    isKept: SellingHandover.terms(for: listing.id) != nil,
+                    onOpenDeal: { openedDeal = $0 },
+                    onSell: { sell(listing) }
+                )
+                .padding(.horizontal, Spacing.s5)
+                .padding(.top, Spacing.s4)
+            }
+        }
+    }
+}
+
 // MARK: - Accepting the seller's counter
 
 private extension ListingDetailView {
@@ -339,133 +488,5 @@ private extension ListingDetailView {
         }
         myOfferSheetVisible = false
         toast = ToastMessage(text: "Counter-offer accepted.", kind: .success)
-    }
-}
-
-/// "Make an offer", its own view like the seller's counter sheet: it owns the amount it shows,
-/// so Send follows that amount from the first frame. Built in the parent's body, the sheet kept
-/// Send disabled over the asking price it opened with until the amount was edited.
-private struct MakeOfferSheet: View {
-    let isFree: Bool
-    @Binding var sending: Bool
-    @Binding var errorText: String?
-    let onSend: (Double?, String?) -> Void
-
-    @State private var amountText: String
-    @State private var messageText = ""
-    /// The amount it opens with, to tell what has been typed.
-    private let startAmount: String
-    @Environment(\.dismiss) private var dismiss
-
-    init(
-        isFree: Bool,
-        askingPrice: Double?,
-        sending: Binding<Bool>,
-        errorText: Binding<String?>,
-        onSend: @escaping (Double?, String?) -> Void
-    ) {
-        self.isFree = isFree
-        _sending = sending
-        _errorText = errorText
-        self.onSend = onSend
-        // Starts at the asking price, as on web.
-        var start = ""
-        if !isFree, let price = askingPrice, price > 0 {
-            start = price.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(price))" : String(format: "%.2f", price)
-        }
-        startAmount = start
-        _amountText = State(initialValue: start)
-    }
-
-    private var amount: Double? {
-        ListingDetailViewModel.parseOfferAmount(amountText)
-    }
-
-    private var canSend: Bool {
-        !sending && (isFree || (amount ?? 0) > 0)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            Text("Make an offer")
-                .font(.system(size: 18, weight: .bold))
-            Text("Send the seller your offer. Pickup details get worked out in chat.")
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-            if !isFree {
-                TextField("Offer amount", text: $amountText)
-                    .keyboardType(.decimalPad)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("Offer amount")
-            }
-            TextField("Message (optional)", text: $messageText, axis: .vertical)
-                .lineLimit(2...4)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityLabel("Offer message")
-            if let errorText {
-                Text(errorText)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.Color.error)
-                    .accessibilityIdentifier("listingDetailOfferError")
-            }
-            HStack(spacing: Spacing.s2) {
-                // Only where the sheet stays open over what is typed; elsewhere a swipe down closes it.
-                if WideLayout.isBigScreen { cancelButton }
-                sendButton
-            }
-        }
-        .padding(Spacing.s5)
-        .presentationDetentsFittingContentOnIPad([.medium])
-        .sendsOnCommandReturn("Send Offer", enabled: canSend, isSending: sending, perform: send)
-        // While it is being sent it stays, on a phone too: only it says when that failed.
-        .keepsTypedWords(!closesFreely, isBusy: sending)
-        .dismissesOnEscape(enabled: closesFreely)
-    }
-
-    private var cancelButton: some View {
-        Button { dismiss() } label: {
-            Text("Cancel")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(Theme.Color.appText)
-                .frame(maxWidth: .infinity)
-                .frame(height: 48)
-                .background(Theme.Color.appSurface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                        .stroke(Theme.Color.appBorder, lineWidth: 1)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                .pointerLift()
-        }
-        .buttonStyle(.plain)
-        .disabled(sending)
-        .accessibilityIdentifier("listingDetailCancelOffer")
-    }
-
-    private var sendButton: some View {
-        Button(action: send) {
-            Text(sending ? "Sending…" : "Send")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(Theme.Color.appTextInverse)
-                .frame(maxWidth: .infinity)
-                .frame(height: 48)
-                .background(Theme.Color.primarySolid)
-                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                .pointerLift()
-        }
-        .buttonStyle(.plain)
-        .disabled(!canSend)
-        .accessibilityIdentifier("listingDetailSendOffer")
-    }
-
-    /// Nothing typed or on its way: Esc closes the sheet, and so does a tap beside it on a big screen.
-    private var closesFreely: Bool {
-        !sending && messageText.isEmpty && amountText == startAmount
-    }
-
-    private func send() {
-        guard canSend else { return }
-        let message = messageText.trimmingCharacters(in: .whitespacesAndNewlines)
-        onSend(isFree ? nil : amount, message.isEmpty ? nil : message)
     }
 }

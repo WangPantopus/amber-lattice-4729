@@ -628,7 +628,7 @@ final class SchedulingHubModel {
         switch mode {
         case "video": (.video, Theme.Color.primary100, Theme.Color.primary600)
         case "phone": (.phone, Theme.Color.personalBg, Theme.Color.primary700)
-        case "in_person": (.mapPin, Theme.Color.homeBg, Theme.Color.homeDark)
+        case "in_person": (.mapPin, Theme.Color.homeBg, Theme.Color.home)
         default: (.clipboardList, Theme.Color.magicBg, Theme.Color.magic)
         }
     }
@@ -642,10 +642,10 @@ final class SchedulingHubModel {
     static func avatarTone(for name: String) -> (bg: Color, fg: Color) {
         let tones: [(Color, Color)] = [
             (Theme.Color.primary100, Theme.Color.primary700),
-            (Theme.Color.homeBg, Theme.Color.homeDark),
+            (Theme.Color.homeBg, Theme.Color.home),
             (Theme.Color.warmAmberBg, Theme.Color.warmAmber),
             (Theme.Color.roseBg, Theme.Color.rose),
-            (Theme.Color.businessBg, Theme.Color.businessDark)
+            (Theme.Color.businessBg, Theme.Color.businessInk)
         ]
         let hash = name.unicodeScalars.reduce(0) { $0 + Int($1.value) }
         return tones[hash % tones.count]

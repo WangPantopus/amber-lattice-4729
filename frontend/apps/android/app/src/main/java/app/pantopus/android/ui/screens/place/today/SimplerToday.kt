@@ -410,6 +410,7 @@ internal fun AINeedsTodayItemDto.toLead(
 ) = NeedsYouLeadUi(id, type, needsNowIcon(type), needsNowTone(type), title, subtitle, line, buttons, onOpen)
 
 /** The old list's picture for the same thing (contract section 3.5); a type this build doesn't know gets the bell. */
+@Suppress("CyclomaticComplexMethod") // One line for each kind of thing.
 internal fun needsNowIcon(type: String): PantopusIcon =
     when (type) {
         "business_orders", "refund_asked" -> PantopusIcon.Store
@@ -426,6 +427,14 @@ internal fun needsNowIcon(type: String): PantopusIcon =
         "plan_invite" -> PantopusIcon.CalendarDays
         "table_request" -> PantopusIcon.Store
         "away_ready", "away_back" -> PantopusIcon.Home
+        "deal_bids" -> PantopusIcon.Copy
+        "deal_matches" -> PantopusIcon.Wrench
+        "listing_ask" -> PantopusIcon.HelpCircle
+        "deal_offers", "offer_outdated" -> PantopusIcon.HandCoins
+        "deal_items" -> PantopusIcon.Search
+        "listing_talk" -> PantopusIcon.MessageCircle
+        "deal_talk" -> PantopusIcon.MessageCircle
+        "bid_outdated" -> PantopusIcon.ClipboardList
         "suggestion", "check_back", "plan_weather" -> PantopusIcon.Sparkles
         else -> needsYouIcon(type)
     }

@@ -37,6 +37,7 @@ import app.pantopus.android.data.away.HomeWhileAwayFeature
 import app.pantopus.android.data.businessdiscovery.BusinessMapFeature
 import app.pantopus.android.data.chats.ActiveChatThread
 import app.pantopus.android.data.chats.ChatOutbox
+import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.guidance.GuidanceRepository
 import app.pantopus.android.data.homerecord.HomeRecordFixtures
 import app.pantopus.android.data.moments.MomentsDot
@@ -153,6 +154,8 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var yourWeek: YourWeekFeature
 
     @Inject lateinit var homeWhileAway: HomeWhileAwayFeature
+
+    @Inject lateinit var dealSwitches: DealSwitches
 
     /** The business map's server switch (founder, 2026-12-09): read at sign-in and on every foreground. */
     @Inject lateinit var businessMap: BusinessMapFeature
@@ -296,6 +299,7 @@ class MainActivity : FragmentActivity() {
         findingThings.refresh()
         yourWeek.refresh()
         homeWhileAway.refresh()
+        dealSwitches.refresh()
         businessMap.foregrounded()
         publicScheduling.foregrounded()
         postcardWidget.foregrounded()

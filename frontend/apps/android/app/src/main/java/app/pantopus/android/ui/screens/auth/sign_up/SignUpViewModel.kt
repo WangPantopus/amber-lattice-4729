@@ -20,7 +20,7 @@ import app.pantopus.android.data.auth.OAuthBrowserCommand
 import app.pantopus.android.data.auth.OAuthProvider
 import app.pantopus.android.data.auth.OAuthSessionStore
 import app.pantopus.android.ui.screens.auth.AuthValidation
-import app.pantopus.android.ui.screens.token_accept.parkedInvitationEmail
+import app.pantopus.android.ui.screens.token_accept.parkedInvitation
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -112,6 +112,8 @@ class SignUpViewModel
             val suggestedInviteCode: String = "",
             /** `null` until the link's code is read, and when the read fails (the general invited line stays). */
             val inviteSender: InviteSender? = null,
+            /** Who sent the invitation waiting for sign-in, and to which address. */
+            val invitationNote: String? = null,
         ) {
             val passwordStrength: Int get() = AuthValidation.passwordStrength(password)
 
@@ -226,12 +228,16 @@ class SignUpViewModel
                     _uiState.update { it.copy(inviteSender = sender) }
                 }
             }
-            // An emailed household invitation waiting for sign-in only works for its address, so Email starts with it
-            // (never over something the person already typed).
+            // An emailed invitation waiting for sign-in only works for its address: the note says who sent it and where,
+            // and Email starts with that address (never over something the person already typed).
             invitations?.let { api ->
                 viewModelScope.launch {
-                    val email = parkedInvitationEmail(api) ?: return@launch
-                    _uiState.update { if (it.email.isEmpty()) it.copy(email = email, suggestedEmail = email) else it }
+                    val invitation = parkedInvitation(api) ?: return@launch
+                    val email = invitation.email
+                    _uiState.update {
+                        val noted = it.copy(invitationNote = invitation.note)
+                        if (email != null && it.email.isEmpty()) noted.copy(email = email, suggestedEmail = email) else noted
+                    }
                 }
             }
         }

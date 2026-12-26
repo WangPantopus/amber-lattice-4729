@@ -44,6 +44,8 @@ data class HomeInvitationDecisionContext(
     val accessStart: String?,
     val accessEnd: String?,
     val expiresAt: String?,
+    /** The inviter's own words, as the email has them. */
+    val message: String? = null,
 ) {
     fun isFresh(): Boolean = expiresAt == null || runCatching { Instant.parse(expiresAt).isAfter(Instant.now()) }.getOrDefault(false)
 }

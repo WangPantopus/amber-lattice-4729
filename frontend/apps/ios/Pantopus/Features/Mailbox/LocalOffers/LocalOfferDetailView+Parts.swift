@@ -28,6 +28,53 @@ extension LocalOfferDetailView {
         pill.lowercased()
     }
 
+    /// Who it is from, and the way to their page.
+    func businessCard(_ offer: LocalOfferDTO) -> some View {
+        Button { viewModel.openBusinessPage() } label: {
+            HStack(spacing: Spacing.s3) {
+                LocalOfferMonogram(
+                    text: offer.business.monogram, logoURL: offer.business.logoUrl.flatMap(URL.init(string:)), size: 40
+                )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("FROM")
+                        .font(.system(size: 11, weight: .semibold))
+                        .tracking(0.5)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                    Text(offer.business.name)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.Color.appText)
+                    if offer.business.verified {
+                        HStack(spacing: Spacing.s1) {
+                            Icon(.badgeCheck, size: 13, strokeWidth: 2.2, color: Theme.Color.success)
+                            Text(offer.business.verification?.text ?? "Verified business")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(Theme.Color.success)
+                        }
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: Spacing.s1)
+                Icon(.chevronRight, size: 16, color: Theme.Color.appTextSecondary)
+            }
+            .padding(Spacing.s3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.Color.appSurface)
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                    .stroke(Theme.Color.appBorder, lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+            .pointerCardHover()
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("From \(offer.business.name). Opens their page")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("localOfferDetail.business")
+    }
+
     func quietAction(
         icon: PantopusIcon,
         title: String,

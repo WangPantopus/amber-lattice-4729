@@ -20,15 +20,23 @@ public final class ListingDetailViewModel {
     public private(set) var isSaved = false
     private var isSaveInFlight = false
 
-    private let listingId: String
+    let listingId: String
     private let api: APIClient
     private let currentUserId: @MainActor () -> String?
     private let checkout: CheckoutCoordinator
-    private var acceptedOffer: ListingOfferDTO?
+    /// The viewer's own accepted offer: the item is held for them.
+    public private(set) var acceptedOffer: ListingOfferDTO?
+    /// The viewer's last offer once it is over, bought or not (`deal_items`).
+    public private(set) var endedOffer: ListingOfferDTO?
     /// The viewer's own open (pending or countered) offer; the dock then
     /// shows it in place of "Make offer".
     public private(set) var myOffer: ListingOfferDTO?
+    /// How this item changes hands with a card held, for its buyer or its seller (`deal_reserve`).
+    private(set) var handover: ListingOfferDTO?
+    /// What the viewer discusses about this item, and whether that can begin (`deal_items`).
+    private(set) var talks: ItemTalkList?
     private var checkoutReadFailed = false
+    @ObservationIgnored private var reads = 0
     private var isCheckingOut = false
 
     init(
@@ -63,16 +71,31 @@ public final class ListingDetailViewModel {
 
     public func load() async {
         state = .loading
+        await read()
+    }
+
+    /// After a step of one's own, or back from a page over it: what is there stays until the answer comes.
+    func refresh() async {
+        await read(silently: rawListing != nil)
+    }
+
+    private func read(silently: Bool = false) async {
+        reads += 1
+        let read = reads
         do {
             let detail: ListingDetailResponse = try await api.request(ListingsEndpoints.detail(id: listingId))
+            // A read that started later says more.
+            guard read == reads else { return }
             rawListing = detail.listing
             isSaved = detail.listing.userHasSaved ?? false
-            acceptedOffer = nil
-            myOffer = nil
             checkoutReadFailed = false
-            if !isOwnedByMe, !isSold, let viewerId = currentUserId() {
+            // Once it is sold, what was bought here is still told where offers have their terms.
+            if !isOwnedByMe, !isSold || DealItemsFlags.shared.isOn, let viewerId = currentUserId() {
                 do {
                     let response: ListingOffersResponse = try await api.request(ListingOffersEndpoints.list(listingId: listingId))
+                    guard read == reads else { return }
+                    // Their own offers stay until this answer is there: a sheet that is open over the page goes by them.
+                    forgetOffers()
                     acceptedOffer = response.offers.first {
                         $0.status == "accepted" && ($0.buyerId ?? $0.buyer?.id) == viewerId
                     }
@@ -80,18 +103,57 @@ public final class ListingDetailViewModel {
                     myOffer = response.offers.first {
                         ["pending", "countered"].contains($0.status ?? "") && ($0.buyerId ?? $0.buyer?.id) == viewerId
                     }
+                    if acceptedOffer == nil, myOffer == nil {
+                        endedOffer = response.offers
+                            .filter { ($0.buyerId ?? $0.buyer?.id) == viewerId }
+                            .max { ($0.createdAt ?? "") < ($1.createdAt ?? "") }
+                    }
+                    // Only the server says that there is one, whatever this app knows of the switch so far.
+                    handover = HandoverModel.underWay(in: response.offers)
+                    if let handover { Task { await KeptHandoverCodes.bring(handover, listingId: listingId, api: api) } }
                     if let acceptedOffer {
                         checkout.reconcileListingConfirmation(userId: viewerId, listingId: listingId, offer: acceptedOffer)
                     }
                 } catch {
-                    checkoutReadFailed = true
+                    if !silently { forgetOffers() }
+                    checkoutReadFailed = !isSold
                 }
+            } else {
+                forgetOffers()
             }
             rebuild()
+            await readOwnHandover(read)
+            await readTalks(read)
         } catch {
+            guard !silently, read == reads else { return }
             let message = (error as? APIError)?.errorDescription ?? "Couldn't load listing."
             state = .error(message: message)
         }
+    }
+
+    private func forgetOffers() {
+        (acceptedOffer, myOffer, endedOffer) = (nil, nil, nil)
+    }
+
+    /// The seller's own listing: how it changes hands, and for two days what became of it.
+    private func readOwnHandover(_ read: Int) async {
+        guard isOwnedByMe else { return }
+        guard DealItemsFlags.shared.isOn else { return handover = nil }
+        let list = ListingOffersEndpoints.list(listingId: listingId)
+        guard let response: ListingOffersResponse = try? await api.request(list), read == reads else { return }
+        handover = HandoverModel.underWay(in: response.offers)
+    }
+
+    /// Without an answer the page is as it was: nothing can begin, and nothing says so.
+    private func readTalks(_ read: Int) async {
+        guard DealItemsFlags.shared.isOn, !isOwnedByMe, currentUserId() != nil, rawListing?.item != nil else {
+            talks = nil
+            return
+        }
+        let fresh: ItemTalkList? = try? await api.request(GigTalkEndpoints.list(on: .listing(listingId)))
+        guard read == reads else { return }
+        talks = fresh
+        rebuild()
     }
 
     /// The buyer's offer → `POST /api/listings/:id/offers`, the route whose offers the seller sees
@@ -163,228 +225,47 @@ public final class ListingDetailViewModel {
         if let number = formatter.number(from: trimmed) { return number.doubleValue }
         return Double(trimmed.replacingOccurrences(of: ",", with: "."))
     }
-
-    // MARK: - Projection
-
-    static func project(
-        _ listing: ListingDTO,
-        viewerUserId: String? = nil,
-        checkoutButton: ContentDetailDockButton? = nil,
-        myOffer: ListingOfferDTO? = nil
-    ) -> ContentDetailContent {
-        let isViewerOwner: Bool = {
-            guard let owner = listing.userId, !owner.isEmpty,
-                  let viewer = viewerUserId, !viewer.isEmpty
-            else { return false }
-            return owner == viewer
-        }()
-        let sold = isSold(listing)
-        // An accepted offer or trade holds the listing for that buyer until the handoff.
-        let onHold = !sold && listing.status == "pending_pickup"
-        return ContentDetailContent(
-            kind: .listing,
-            cover: cover(for: listing, sold: sold),
-            statusPill: sold
-                ? ContentDetailPill(label: "Sold", icon: .alertCircle, tone: .error)
-                : onHold ? ContentDetailPill(label: "Pickup pending", icon: .clock, tone: .warning) : nil,
-            hero: ContentDetailHero(
-                title: listing.title ?? "Listing",
-                categoryChip: nil,
-                meta: nil,
-                priceLine: priceLine(for: listing),
-                priceCaption: listing.layer == "rentals" ? "per week" : nil,
-                priceStrikethrough: sold,
-                inlinePills: inlinePills(for: listing)
-            ),
-            statStrip: [],
-            counterparty: counterparty(for: listing, isViewerOwner: isViewerOwner),
-            modules: modules(for: listing),
-            trustCapsules: [],
-            dock: dock(isViewerOwner: isViewerOwner, sold: sold, onHold: onHold, checkoutButton: checkoutButton, myOffer: myOffer)
-        )
-    }
-
-    private static func isSold(_ listing: ListingDTO) -> Bool {
-        (listing.soldAt != nil) || listing.status == "sold"
-    }
-
-    /// Condition · pickup · distance pill row rendered directly under the
-    /// price (replaces the old bottom trust-capsule row for listings).
-    private static func inlinePills(for listing: ListingDTO) -> [ContentDetailPill] {
-        var pills: [ContentDetailPill] = []
-        if let condition = conditionLabel(listing.condition) {
-            pills.append(ContentDetailPill(label: condition, icon: .sparkles, tone: .success))
-        }
-        if listing.layer == "rentals" {
-            pills.append(ContentDetailPill(label: "Rental", icon: .calendar, tone: .business))
-        } else if listing.isFree ?? false {
-            pills.append(ContentDetailPill(label: "Free", icon: .heart, tone: .success))
-        } else {
-            pills.append(ContentDetailPill(label: "Pickup", icon: .hand, tone: .neutral))
-        }
-        if let distance = distanceLabel(listing.distanceMeters) {
-            pills.append(ContentDetailPill(label: distance, icon: nil, tone: .neutral))
-        }
-        return pills
-    }
-
-    private static func priceLine(for listing: ListingDTO) -> String {
-        if listing.isFree ?? false { return "Free" }
-        guard let price = listing.price else { return "—" }
-        return usd(price)
-    }
-
-    /// "$20" or "$20.50", as the price line shows amounts.
-    static func usd(_ amount: Double) -> String {
-        amount.truncatingRemainder(dividingBy: 1) == 0
-            ? "$\(Int(amount))"
-            : String(format: "$%.2f", amount)
-    }
-
-    private static func cover(for listing: ListingDTO, sold: Bool) -> ContentDetailCover {
-        ContentDetailCover(
-            imageUrl: (listing.firstImage ?? listing.mediaUrls?.first).flatMap(URL.init(string:)),
-            gradient: ListingGradient.from(id: listing.id),
-            placeholderIcon: placeholderIcon(category: listing.category, layer: listing.layer),
-            pageCount: max(listing.mediaUrls?.count ?? 1, 1),
-            activePage: 0,
-            sold: sold,
-            glassActions: [.share, .bookmark]
-        )
-    }
-
-    /// The real seller (name, photo, verification) from the listing's creator
-    /// identity. The seller viewing their own listing has no one to message here.
-    private static func counterparty(for listing: ListingDTO, isViewerOwner: Bool) -> ContentDetailCounterparty {
-        let seller = listing.creator
-        let name = seller?.resolvedDisplayName ?? "Seller"
-        return ContentDetailCounterparty(
-            displayName: name,
-            initials: GigDetailViewModel.initialsFromName(name),
-            avatarUrl: seller?.resolvedAvatarURL,
-            identityKind: "personal",
-            verified: seller?.resolvedVerified ?? false,
-            rating: nil,
-            trailing: listing.locationName,
-            showsMessageButton: !isViewerOwner
-        )
-    }
-
-    private static func modules(for listing: ListingDTO) -> [ContentDetailModule] {
-        var modules: [ContentDetailModule] = []
-        if let body = listing.description, !body.isEmpty {
-            modules.append(.description(ContentDetailDescription(
-                title: "Description",
-                icon: nil,
-                body: body
-            )))
-        }
-        var detailRows: [ContentDetailDetailsGrid.Row] = []
-        if let condition = conditionLabel(listing.condition) {
-            detailRows.append(ContentDetailDetailsGrid.Row(key: "Condition", value: condition))
-        }
-        detailRows += foodRows(for: listing)
-        if let where_ = listing.locationName, !where_.isEmpty {
-            detailRows.append(ContentDetailDetailsGrid.Row(key: "Location", value: where_))
-        }
-        if !detailRows.isEmpty {
-            modules.append(.detailsGrid(ContentDetailDetailsGrid(title: "Details", icon: .info, rows: detailRows)))
-        }
-        return modules
-    }
-
-    private static func dock(
-        isViewerOwner: Bool,
-        sold: Bool,
-        onHold: Bool,
-        checkoutButton: ContentDetailDockButton?,
-        myOffer: ListingOfferDTO?
-    ) -> ContentDetailDock {
-        if sold {
-            return ContentDetailDock(
-                secondary: ContentDetailDockButton(label: "Seller", icon: .shoppingBag),
-                primary: ContentDetailDockButton(label: "Find similar", icon: .search)
-            )
-        }
-        if !isViewerOwner, let checkoutButton {
-            return ContentDetailDock(
-                secondary: ContentDetailDockButton(label: "Message", icon: .send),
-                primary: checkoutButton
-            )
-        }
-        // A held listing takes no new offers (the server refuses them); its seller still reaches the offers.
-        if onHold, !isViewerOwner {
-            return ContentDetailDock(
-                secondary: ContentDetailDockButton(label: "Message", icon: .send),
-                primary: ContentDetailDockButton(label: "Pickup pending", icon: .clock, enabled: false)
-            )
-        }
-        // The buyer's open offer replaces "Make offer": "Your offer $20" (free-listing interest has no amount).
-        let primaryLabel: String = if isViewerOwner {
-            "View offers"
-        } else if let amount = myOffer?.amount, amount > 0 {
-            "Your offer \(usd(amount))"
-        } else if myOffer != nil {
-            "Your offer"
-        } else {
-            "Make offer"
-        }
-        return ContentDetailDock(
-            secondary: ContentDetailDockButton(label: "Message", icon: .send),
-            primary: ContentDetailDockButton(label: primaryLabel, icon: nil)
-        )
-    }
-
-    private static func placeholderIcon(category: String?, layer: String?) -> PantopusIcon {
-        if layer == "vehicles" { return .send }
-        if layer == "rentals" { return .calendar }
-        switch category ?? "" {
-        case "furniture": return .home
-        case "electronics": return .lightbulb
-        case "clothing": return .shoppingBag
-        case "tools": return .hammer
-        case "books_media": return .file
-        case "free_stuff": return .heart
-        default: return .shoppingBag
-        }
-    }
-
-    private static func conditionLabel(_ condition: String?) -> String? {
-        guard let condition else { return nil }
-        switch condition {
-        case "new": return "New"
-        case "like_new": return "Like new"
-        case "good": return "Good"
-        case "fair": return "Fair"
-        case "for_parts": return "For parts"
-        default: return condition.replacingOccurrences(of: "_", with: " ").capitalized
-        }
-    }
-
-    private static func distanceLabel(_ meters: Double?) -> String? {
-        guard let meters else { return nil }
-        let miles = meters / 1609.344
-        if miles < 0.1 { return "< 0.1 mi" }
-        if miles < 10 { return String(format: "%.1f mi", miles) }
-        return "\(Int(miles)) mi"
-    }
 }
 
 extension ListingDetailViewModel {
-    /// What the seller of food has to say about it: the server sends both for Food & Baked Goods only.
-    private static func foodRows(for listing: ListingDTO) -> [ContentDetailDetailsGrid.Row] {
-        var rows: [ContentDetailDetailsGrid.Row] = []
-        if let ingredients = listing.ingredients, !ingredients.isEmpty {
-            rows.append(ContentDetailDetailsGrid.Row(key: "Ingredients", value: ingredients.joined(separator: ", ")))
-        }
-        if let bestBy = ListingBestByDay.label(listing.bestByDate) {
-            rows.append(ContentDetailDetailsGrid.Row(key: "Best by", value: bestBy))
-        }
-        return rows
-    }
-
     public var hasCheckoutAction: Bool {
         !isSold && !isOwnedByMe && (acceptedOffer != nil || checkoutReadFailed || isAwaitingConfirmation)
+    }
+
+    /// The dock asks "Do you have it?".
+    var asksToConfirm: Bool {
+        hasCheckoutAction && !isCheckingOut && !isAwaitingConfirmation && !checkoutReadFailed && acceptedOffer?.checkout?.confirm != nil
+            // The handover's own page asks it, with what to look at first. Only a server without that page leaves it to the question.
+            && acceptedOffer?.reservation == nil
+    }
+
+    /// With a card held it changes hands on a page of its own, unless the seller corrected something.
+    var opensHandover: Bool {
+        guard let handover, let acceptedOffer else { return false }
+        return handover.id == acceptedOffer.id && acceptedOffer.view?.outdated == nil && !isCheckingOut
+    }
+
+    /// The offer under their own page: open, or accepted. One without terms keeps today's sheet.
+    var ownOffer: ListingOfferDTO? {
+        guard DealItemsFlags.shared.isOn, let offer = acceptedOffer ?? myOffer, offer.view != nil else { return nil }
+        return offer
+    }
+
+    /// There is something to pay now, by card.
+    var canPay: Bool {
+        guard hasCheckoutAction, !isCheckingOut, !isAwaitingConfirmation, !checkoutReadFailed, let offer = acceptedOffer,
+              offer.view?.outdated == nil, let summary = offer.checkout else { return false }
+        return summary.canContinue && ["ready", "retry", "pending"].contains(summary.state)
+    }
+
+    /// While their yes is on its way, the dock says so and can't be tapped again.
+    func whileConfirming<Went>(_ step: () async -> Went) async -> Went {
+        isCheckingOut = true
+        rebuild()
+        let went = await step()
+        isCheckingOut = false
+        rebuild()
+        return went
     }
 
     private var isAwaitingConfirmation: Bool {
@@ -396,9 +277,15 @@ extension ListingDetailViewModel {
         if isAwaitingConfirmation { return .init(label: "Check payment status", icon: .clock) }
         if checkoutReadFailed { return .init(label: "Check payment", icon: .clock) }
         guard let offer = acceptedOffer else { return nil }
+        if opensHandover { return .init(label: "Go to the handover", icon: nil) }
         guard let summary = offer.checkout else { return .init(label: "Check payment", icon: .clock) }
+        // Their card is held, and only their own yes charges it.
+        if let confirm = summary.confirm, offer.reservation == nil { return .init(label: confirm.yes, icon: nil) }
+        // The seller corrected something: they look at it before they pay.
+        if offer.view?.outdated != nil { return .init(label: "Look at your offer", icon: nil) }
         if summary.canContinue, ["ready", "retry", "pending"].contains(summary.state) {
-            return .init(label: summary.state == "retry" ? "Retry checkout" : "Continue checkout", icon: nil)
+            let label = offer.reservation?.pay?.button ?? (summary.state == "retry" ? "Retry checkout" : "Continue checkout")
+            return .init(label: label, icon: nil)
         }
         let label: String
         switch summary.state {
@@ -417,7 +304,13 @@ extension ListingDetailViewModel {
 
     private func rebuild() {
         guard let listing = rawListing else { return }
-        state = .loaded(Self.project(listing, viewerUserId: currentUserId(), checkoutButton: checkoutButton, myOffer: myOffer))
+        state = .loaded(Self.project(
+            listing,
+            viewerUserId: currentUserId(),
+            checkoutButton: checkoutButton,
+            myOffer: myOffer,
+            talkStart: talks?.start
+        ))
     }
 
     public enum CheckoutFeedback {
@@ -443,7 +336,9 @@ extension ListingDetailViewModel {
             isCheckingOut = false
             if case .error = state {} else { rebuild() }
         }
-        let outcome = await checkout.pay(CheckoutRequest(listingId: listingId, offerId: offer.id))
+        // A hold is no payment, and the button of its form says so.
+        let paying = offer.reservation?.pay.map { CheckoutCoordinator(buttonLabel: $0.button) } ?? checkout
+        let outcome = await paying.pay(CheckoutRequest(listingId: listingId, offerId: offer.id))
         switch outcome {
         case .paid:
             // The sheet result is not durable payment proof. Keep its submission
