@@ -21,7 +21,7 @@ import { FIELD, FIELDS, FieldRow, InfoCard, centsOf } from '../parts';
 import { dealPath } from '../paths';
 import Permission, { samePermission, useReadBack } from '../Permission';
 import { WhatYouGet } from '../sheet';
-import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf } from '../words';
+import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, hasRunOut, isRefusal, reasonOf } from '../words';
 import Categories from './Categories';
 import { PLAN_PATH } from './paths';
 import UsedHere from './Uses';
@@ -40,7 +40,7 @@ const termsOf = (draft: PlanDraft): Partial<deals.HelperTerms> => ({
   plan: { weekend_of: draft.weekend || null, target_cents: draft.target.trim() ? centsOf(draft.target) : null, most_jobs: Number(draft.most) || 1 },
 });
 /** "Jan 2–3", from the Saturday. */
-const weekendLabel = (saturday: string) => { const [y, m, d] = saturday.split('-').map(Number); const [a, b] = [new Date(y, m - 1, d), new Date(y, m - 1, d + 1)]; const word = (at: Date) => at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); return a.getMonth() === b.getMonth() ? `${word(a)}–${b.getDate()}` : `${word(a)} – ${word(b)}`; };
+export const weekendLabel = (saturday: string) => { const [y, m, d] = saturday.split('-').map(Number); const [a, b] = [new Date(y, m - 1, d), new Date(y, m - 1, d + 1)]; const word = (at: Date) => at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); return a.getMonth() === b.getMonth() ? `${word(a)}–${b.getDate()}` : `${word(a)} – ${word(b)}`; };
 const nextWeek = (saturday: string, weeks: number) => { const [y, m, d] = saturday.split('-').map(Number); const at = new Date(y, m - 1, d + 7 * weeks); return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`; };
 const whole = (typed: string, most: number, least = 0) => /^\d+$/.test(typed) && Number(typed) >= least && Number(typed) <= most;
 
@@ -53,8 +53,8 @@ function PlanForm({ start, saved, uses, weekends, onDone, onReload }: Loaded & {
   const [failure, setFailure] = useState<{ words: string; id?: string; stale?: boolean; paused?: boolean } | null>(null);
   const change = (part: Partial<PlanDraft>) => { setFailure(null); setDraft({ ...draft, ...part }); };
   const wrong = {
-    target: draft.target.trim() && (centsOf(draft.target) ?? 0) < 1000 ? 'At least $10.' : undefined, radius: whole(draft.radius, 50, 1) ? undefined : 'From 1 to 50 miles.', rate: draft.rate.trim() && centsOf(draft.rate) === null ? 'Check this amount.' : undefined,
-    buffer: whole(draft.buffer, 480) ? undefined : 'Up to 480 minutes.', trip: whole(draft.trip, 480) ? undefined : 'Up to 480 minutes.', most: whole(draft.most, 10, 1) ? undefined : 'From 1 to 10.', perMile: Number(draft.perMile || '0') >= 0 && Number(draft.perMile || '0') <= 10 ? undefined : 'Up to $10 a mile.',
+    target: draft.target.trim() && ((centsOf(draft.target) ?? 0) < 1000 || (centsOf(draft.target) ?? 0) > 1_000_000) ? 'From $10 to $10,000.' : undefined, radius: whole(draft.radius, 50, 1) ? undefined : 'From 1 to 50 miles.', rate: draft.rate.trim() && (centsOf(draft.rate) === null || (centsOf(draft.rate) as number) > 100_000) ? 'Check this amount.' : undefined,
+    buffer: whole(draft.buffer, 480) ? undefined : 'Up to 480 minutes.', trip: whole(draft.trip, 480) ? undefined : 'Up to 480 minutes.', most: whole(draft.most, 6, 1) ? undefined : 'From 1 to 6.', perMile: Number(draft.perMile || '0') >= 0 && Number(draft.perMile || '0') <= 10 ? undefined : 'Up to $10 a mile.',
   };
   const readable = !Object.values(wrong).some(Boolean);
   const terms = termsOf(draft);
@@ -79,6 +79,7 @@ function PlanForm({ start, saved, uses, weekends, onDone, onReload }: Loaded & {
       onDone(rule.id);
     } catch (error) {
       const code = codeOf(error);
+      if (hasRunOut(error)) back.again();
       setFailure({ words: isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED, id: code === 'DEAL_EXISTS' ? (error as { data?: { rule_id?: string } }).data?.rule_id : undefined, stale: code === 'DEAL_CHANGED', paused: code === 'PAUSED_ALL' || code === 'DEAL_LIMIT' });
     } finally { setWorking(false); }
   };
@@ -126,7 +127,7 @@ function PlanForm({ start, saved, uses, weekends, onDone, onReload }: Loaded & {
       {draft.learned.some((one) => one.field === 'categories') ? <UsedHere uses={uses} field="categories" /> : null}
       <InfoCard title="Suggest a schedule" line="Include fees, your travel allowance and supplies. Ask before booking each job." />
       {back.read ? <div aria-busy={!back.settled} className={`space-y-4 ${back.settled ? '' : 'opacity-60'}`}><WhatYouGet lines={back.read.get} /><Permission words={back.read} ends={back.read.ends_line} /></div>
-        : back.error ? <InfoCard tone="warn" title={isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED} status testId="plan.unread">{codeOf(back.error) === 'DEAL_EXISTS' ? <Link href={dealPath(String((back.error as { data?: { rule_id?: string } }).data?.rule_id))} className={TEXT_BUTTON}>Open it</Link> : <button type="button" onClick={back.again} className={TEXT_BUTTON}>Try again</button>}</InfoCard>
+        : back.error ? <InfoCard tone="warn" title={isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED} status testId="plan.unread">{codeOf(back.error) === 'DEAL_EXISTS' ? <Link href={dealPath(String((back.error as { data?: { rule_id?: string } }).data?.rule_id))} className={TEXT_BUTTON}>Open it</Link> : codeOf(back.error) === 'DEAL_CHANGED' ? <button type="button" onClick={onReload} className={TEXT_BUTTON}>Show what’s saved</button> : <button type="button" onClick={back.again} className={TEXT_BUTTON}>Try again</button>}</InfoCard>
           : <p role="status" className="px-1 text-[15px] text-app-text-secondary">{readable ? 'Reading it back…' : 'Check the numbers above first.'}</p>}
       {tried ? others.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status />) : null}
       {failure ? <InfoCard tone="warn" title={failure.words} status testId="plan.failure">{failure.id ? <Link href={dealPath(failure.id)} className={TEXT_BUTTON}>Open it</Link> : failure.paused ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : failure.stale ? <button type="button" onClick={onReload} className={TEXT_BUTTON}>Show what’s saved</button> : null}</InfoCard> : null}
@@ -143,6 +144,10 @@ export default function PlanWeekend({ id = null }: { id?: string | null }) {
   const [read, setRead] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState<{ words: string; id?: string; refused: boolean } | null>(null);
   const [round, setRound] = useState(0);
+  const { isOnline } = useOnlineStatus();
+  // The connection is back: no tap is needed for that.
+  useEffect(() => { if (isOnline && failed && !failed.refused) setRound((n) => n + 1); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOnline]);
   useEffect(() => {
     if (!allowed) return undefined;
     let current = true;

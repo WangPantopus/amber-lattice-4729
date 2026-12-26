@@ -28,7 +28,7 @@ import Permission, { Levels, samePermission, useReadBack } from '../Permission';
 import { takeAsked } from '../asked';
 import { Adjust, Goal, WhatYouGet, useFirstOffer, useSaid } from '../sheet';
 import { fromField, momentText, toField } from '../times';
-import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf } from '../words';
+import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, hasRunOut, isRefusal, reasonOf } from '../words';
 import { CONDITION_CHOICES, WAY_LABELS, findDraft, findTerms, findWrong, mustsOf, takeHanded, type FindDraft } from './find';
 import { takeRepeat } from '../learn/handed';
 import RepeatFields from '../learn/RepeatFields';
@@ -138,6 +138,7 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
       onDone(rule.id);
     } catch (error) {
       const code = codeOf(error);
+      if (hasRunOut(error)) back.again();
       setFailure({ words: isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED, id: code === 'DEAL_EXISTS' ? (error as { data?: { rule_id?: string } }).data?.rule_id : undefined, paused: code === 'PAUSED_ALL' || code === 'DEAL_LIMIT', stale: code === 'DEAL_CHANGED' });
     } finally {
       setWorking(null);
@@ -253,12 +254,12 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
         <div className="p-3"><Choice on={asks} title="Ask sellers what their listing doesn’t say" line="A seller reads the question, never who asked it." onChange={(ask) => change({ ask })} testId="findItem.ask" /></div>
         {learning && (!saved || repeating) ? <div className="p-3"><RepeatFields role="buyer" draft={again} always={!!saved} onChange={(part) => { setFailure(null); setAgain((now) => ({ ...now, ...part })); }} problems={problems} /></div> : null}
       </Adjust>
-      {learning && back.read?.suggestion ? <SuggestionCard key={back.read.suggestion.seen} suggestion={back.read.suggestion} onAnswered={(answer) => { const way = back.read?.suggestion?.id.split(':').pop(); if (answer === 'once' && (way === 'delivery' || way === 'pickup')) change({ prefer: way, learned: [] }); else back.again(); }} /> : null}
+      {learning && back.read?.suggestion ? <SuggestionCard key={back.read.suggestion.seen} suggestion={back.read.suggestion} onStale={back.again} onAnswered={(answer) => { const way = back.read?.suggestion?.id.split(':').pop(); if (answer === 'once' && (way === 'delivery' || way === 'pickup')) change({ prefer: way, learned: [] }); else back.again(); }} /> : null}
       {household ? <WhoseSearch options={household.options} value={whose ?? household.choice} onChange={(next) => { setFailure(null); setWhose(next); }} /> : null}
       {back.read ? <div aria-busy={!back.settled} className={`space-y-4 ${back.settled ? '' : 'opacity-60'}`}><WhatYouGet lines={back.read.get} /><Permission words={back.read} more={[back.read.private_line]} ends={back.read.ends_line} /></div>
         : back.error ? (
           <InfoCard tone="warn" title={isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED} status testId="findItem.unread">
-            {codeOf(back.error) === 'DEAL_EXISTS' ? <Link href={dealPath(String((back.error as { data?: { rule_id?: string } }).data?.rule_id))} className={TEXT_BUTTON}>Open it</Link> : codeOf(back.error) === 'DEAL_LIMIT' ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : <button type="button" onClick={back.again} className={TEXT_BUTTON}>Try again</button>}
+            {codeOf(back.error) === 'DEAL_EXISTS' ? <Link href={dealPath(String((back.error as { data?: { rule_id?: string } }).data?.rule_id))} className={TEXT_BUTTON}>Open it</Link> : codeOf(back.error) === 'DEAL_LIMIT' ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : codeOf(back.error) === 'DEAL_CHANGED' ? <button type="button" onClick={onReload} className={TEXT_BUTTON} data-testid="findItem.reload">Show what’s saved</button> : <button type="button" onClick={back.again} className={TEXT_BUTTON}>Try again</button>}
           </InfoCard>
         ) : <p role="status" className="px-1 text-[15px] text-app-text-secondary">{readable ? 'Reading it back…' : must === null ? 'Loading what it can have…' : 'Check the amounts above first.'}</p>}
       {back.read?.linked_line ? <Note testId="findItem.linkedLine">{back.read.linked_line}</Note> : null}
@@ -290,6 +291,10 @@ export default function FindItem({ id = null }: { id?: string | null }) {
   const [failed, setFailed] = useState(false);
   const [refused, setRefused] = useState<{ words: string; full: boolean } | null>(null);
   const [round, setRound] = useState(0);
+  const { isOnline } = useOnlineStatus();
+  // The connection is back: no tap is needed for that.
+  useEffect(() => { if (isOnline && failed) setRound((n) => n + 1); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOnline]);
   useEffect(() => {
     if (!allowed) return undefined;
     let current = true;

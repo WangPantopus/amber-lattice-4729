@@ -10,6 +10,8 @@ export const NOT_CONFIRMED = 'I couldn’t confirm that. Check before you try ag
 
 export const statusOf = (error: unknown): number | undefined => (error as { statusCode?: number } | null)?.statusCode;
 export const codeOf = (error: unknown): string | undefined => (error as { code?: string; data?: { code?: string } } | null)?.code ?? (error as { data?: { code?: string } } | null)?.data?.code;
+/** What was read ran out, or says something else now: it is read once more. */
+export const hasRunOut = (error: unknown): boolean => ['CARD_EXPIRED', 'TERMS_CHANGED'].includes(codeOf(error) ?? '');
 /** A clear no from the server. Anything else may have gone through, and only its answer was lost. */
 export const isRefusal = (error: unknown): boolean => { const status = statusOf(error); return !!status && status >= 400 && status < 500 && status !== 408; };
 /** Why it didn't happen: the server's own sentence, or that nobody knows. */

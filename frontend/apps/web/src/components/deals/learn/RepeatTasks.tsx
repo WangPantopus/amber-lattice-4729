@@ -21,7 +21,7 @@ import { dealPath } from '../paths';
 import Permission, { samePermission, useReadBack } from '../Permission';
 import { WhatYouGet } from '../sheet';
 import WindowFields, { windowText, windowsProblem } from '../WindowFields';
-import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf } from '../words';
+import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, hasRunOut, isRefusal, reasonOf } from '../words';
 import Categories from './Categories';
 import { takeRepeat } from './handed';
 import { REPEAT_TASKS_PATH } from './paths';
@@ -67,6 +67,7 @@ function TasksForm({ terms: start, zone, was, repeat: first, categories: kinds, 
       onDone(rule.id);
     } catch (error) {
       const code = codeOf(error);
+      if (hasRunOut(error)) back.again();
       setFailure({ words: isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED, id: code === 'DEAL_EXISTS' ? (error as { data?: { rule_id?: string } }).data?.rule_id : undefined, stale: code === 'DEAL_CHANGED', paused: code === 'PAUSED_ALL' || code === 'DEAL_LIMIT' });
     } finally { setWorking(false); }
   };
@@ -87,7 +88,7 @@ function TasksForm({ terms: start, zone, was, repeat: first, categories: kinds, 
       <Caption>How it repeats</Caption>
       <RepeatFields role="poster" always draft={repeat} onChange={(part) => { setFailure(null); setRepeat((now) => ({ ...now, ...part, on: true })); }} problems={problems} />
       {back.read ? <div aria-busy={!back.settled} className={`space-y-4 ${back.settled ? '' : 'opacity-60'}`}><WhatYouGet lines={back.read.get} /><Permission words={back.read} ends={back.read.ends_line} /></div>
-        : back.error ? <InfoCard tone="warn" title={isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED} status testId="repeatTasks.unread"><button type="button" onClick={back.again} className={TEXT_BUTTON}>Try again</button></InfoCard>
+        : back.error ? <InfoCard tone="warn" title={isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED} status testId="repeatTasks.unread">{codeOf(back.error) === 'DEAL_CHANGED' ? <button type="button" onClick={onReload} className={TEXT_BUTTON}>Show what’s saved</button> : <button type="button" onClick={back.again} className={TEXT_BUTTON}>Try again</button>}</InfoCard>
           : <p role="status" className="px-1 text-[15px] text-app-text-secondary">{readable ? 'Reading it back…' : 'Check what’s above first.'}</p>}
       {tried ? others.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status />) : null}
       {failure ? <InfoCard tone="warn" title={failure.words} status testId="repeatTasks.failure">{failure.id ? <Link href={dealPath(failure.id)} className={TEXT_BUTTON}>Open it</Link> : failure.paused ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : failure.stale ? <button type="button" onClick={onReload} className={TEXT_BUTTON}>Show what’s saved</button> : null}</InfoCard> : null}
@@ -104,6 +105,10 @@ export default function RepeatTasks({ id = null }: { id?: string | null }) {
   const [read, setRead] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
   const [round, setRound] = useState(0);
+  const { isOnline } = useOnlineStatus();
+  // The connection is back: no tap is needed for that.
+  useEffect(() => { if (isOnline && failed) setRound((n) => n + 1); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOnline]);
   useEffect(() => {
     if (!allowed) return undefined;
     let current = true;

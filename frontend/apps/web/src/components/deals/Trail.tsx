@@ -6,6 +6,8 @@
 import { useState } from 'react';
 import type { deals } from '@pantopus/api';
 import { Section, TEXT_BUTTON } from '@/components/takenCareOf/parts';
+import { InfoCard } from './parts';
+import { dealPath } from './paths';
 
 const SHOWN = 5;
 const timeOf = (at: string) => new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
@@ -22,6 +24,11 @@ export function ProgressLine({ progress }: { progress?: deals.Progress | null })
       {progress.as_of ? <p className="text-[14px] leading-5 text-app-text-secondary">As of {isToday(progress.as_of) ? timeOf(progress.as_of) : new Date(progress.as_of).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}</p> : null}
     </div>
   );
+}
+
+/** One of those that something repeating started: stopping it stops only this one (10-learning-contract.md, section 8). */
+export function StartedBy({ repeatId }: { repeatId?: string | null }) {
+  return repeatId ? <InfoCard tone="plain" title="It repeats" line="This is one of them. Stopping it here stops only this one." href={dealPath(repeatId)} testId="deal.startedBy" /> : null;
 }
 
 /** What happened, newest first. A few at a time. */

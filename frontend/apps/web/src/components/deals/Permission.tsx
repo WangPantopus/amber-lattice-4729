@@ -57,6 +57,8 @@ export function Levels({ id, levels, value, onChange }: { id: string; levels: de
  * The terms as the server reads them, a moment after the last change. `key`: what is on the screen, null while there is
  * nothing to read. `settled`: the reading is of exactly that.
  */
+/** Its own time to be read again when somebody comes back to the page: a preference may have been forgotten on another device. */
+const AWAY_MS = 10_000;
 export function useReadBack<T>(key: string | null, read: () => Promise<T>): { read: T | null; settled: boolean; error: unknown; again: () => void } {
   const [now, setNow] = useState<{ key: string; read: T } | null>(null);
   const [failed, setFailed] = useState<{ key: string; error: unknown } | null>(null);
@@ -73,6 +75,14 @@ export function useReadBack<T>(key: string | null, read: () => Promise<T>): { re
     }, first.current ? 0 : PAUSE_MS);
     return () => { current = false; clearTimeout(timer); };
   }, [key, round]);
+  const at = useRef(0);
+  useEffect(() => { if (now) at.current = Date.now(); }, [now]);
+  useEffect(() => {
+    const back = () => { if (!document.hidden && at.current && Date.now() - at.current > AWAY_MS) setRound((n) => n + 1); };
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('focus', back);
+    return () => { document.removeEventListener('visibilitychange', back); window.removeEventListener('focus', back); };
+  }, []);
   // What was read before is about other terms: when these can't be read, that is what is said, not the older lists.
   const error = failed && failed.key === key ? failed.error : null;
   return { read: key && !error ? now?.read ?? null : null, settled: !!key && !error && now?.key === key, error, again: useCallback(() => { setFailed(null); setRound((n) => n + 1); }, []) };

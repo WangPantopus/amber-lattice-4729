@@ -27,7 +27,7 @@ import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, OpenRow, Shee
 import Permission, { Levels, samePermission, useReadBack } from './Permission';
 import { Adjust, Goal, WhatYouGet, useFirstOffer, useSaid } from './sheet';
 import { fromField, momentText, toField } from './times';
-import { NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf } from './words';
+import { NOT_LOADED, OFFLINE_NOT_SENT, codeOf, hasRunOut, isRefusal, reasonOf } from './words';
 
 export const PRIORITIES: { value: deals.Priority; label: string }[] = [
   { value: 'best_value', label: 'Best value' }, { value: 'lowest_cost', label: 'Lowest cost' }, { value: 'soonest', label: 'Soonest' },
@@ -285,7 +285,10 @@ export function TaskInstructions({ gigId, when = null, category = null, asked: r
   const terms = read ? termsFor(draft, asked, read.until) : null;
   const learning = useLearning(open).on;
   const router = useRouter();
-  const suggestion = read?.suggestion ?? null;
+  const from = useSaid(said, FIELD_OF);
+  const back = useReadBack(open && read ? JSON.stringify([terms, read.rule]) : null, () => deals.previewForTask(gigId, terms as deals.PosterTerms, read?.rule, from.left));
+  // As it is read now: one that was declined elsewhere isn't there any more.
+  const suggestion = (back.read ?? read)?.suggestion ?? null;
   const TIMES = { morning: 'Mornings first', afternoon: 'Afternoons first', evening: 'Evenings first' } as const;
   const prefer = !learning || !read || draft.preferTime === undefined ? null : (
     <>
@@ -297,12 +300,10 @@ export function TaskInstructions({ gigId, when = null, category = null, asked: r
   );
   const beneath = !learning || !read ? null : (
     <>
-      {suggestion ? <SuggestionCard key={suggestion.seen} suggestion={suggestion} onAnswered={(answer) => { const time = suggestion.id.split(':').pop(); if (answer !== 'no' && draft.preferTime !== undefined && time) setValue({ ...draft, preferTime: time as DraftTerms['preferTime'] }); }} /> : null}
+      {suggestion ? <SuggestionCard key={suggestion.seen} suggestion={suggestion} onStale={back.again} onAnswered={(answer) => { const time = suggestion.id.split(':').pop(); if (answer !== 'no' && draft.preferTime !== undefined && time) setValue({ ...draft, preferTime: time as DraftTerms['preferTime'] }); }} /> : null}
       {read.rule ? null : <InfoCard tone="plain" title="Repeat this" line="Use these for each new task you post. You still pick and pay each time." testId="instructions.repeat" onPress={() => { keepRepeat('poster', { limit_cents: draft.limit.trim() ? centsOf(draft.limit) : null, priority: draft.priority }, { categories: category ? [category] : [] }); onClose(); router.push(REPEAT_TASKS_PATH); }} />}
     </>
   );
-  const from = useSaid(said, FIELD_OF);
-  const back = useReadBack(open && read ? JSON.stringify([terms, read.rule]) : null, () => deals.previewForTask(gigId, terms as deals.PosterTerms, read?.rule, from.left));
   const save = async () => {
     if (!read || !terms || working) return;
     setWorking(true); setFailure(null); setProblems([]);
@@ -320,6 +321,7 @@ export function TaskInstructions({ gigId, when = null, category = null, asked: r
       onClose();
     } catch (error) {
       setFailure(reasonOf(error)); setPaused(codeOf(error) === 'PAUSED_ALL');
+      if (hasRunOut(error)) back.again();
       // Changed on another device: its terms are the ones to look at.
       if (codeOf(error) === 'DEAL_CHANGED') setRound((n) => n + 1);
     } finally {

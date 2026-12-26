@@ -18,10 +18,12 @@ export interface Repeating {
   rows: { label: string; value: string }[]; summary: { label: string; value: string }[]; now: { deal_id: string; state: string; link: string; ends_line: string }[]; controls: deals.DealControl[]; history: { at: string; day: string; line: string }[];
   terms: Record<string, unknown> & { repeat: dealLearning.RepeatTerms; zone?: string };
 }
+const PAUSED = { buyer: 'The search it started', helper: 'The search it started', poster: 'A task it is about' } as const;
 const RUNNING = { buyer: 'The search running now', helper: 'The search running now', poster: 'A task it is on now' } as const;
 
 export default function RepeatView({ deal, titled, busy, readAt, updating, onGone, onForget, forgetting }: { deal: Repeating; titled: boolean; busy: boolean; readAt: number; updating: boolean; onGone: () => void; onForget: (() => void) | null; forgetting: { label: string } | null }) {
   const withAll = deal.state === 'paused' && !deal.controls.some((control) => control.kind === 'repeat_resume');
+  const running = deal.now.some((one) => one.state === 'on');
   return (
     <div className="space-y-4" data-testid="deal" data-repeats data-role={deal.role}>
       <AgeLine readAt={readAt} updating={updating} />
@@ -32,7 +34,7 @@ export default function RepeatView({ deal, titled, busy, readAt, updating, onGon
         <p className="mt-0.5 text-[15px] leading-6 text-app-text-secondary" data-testid="deal.often">{deal.often}</p>
         {withAll ? <Link href={TAKEN_CARE_OF_PATH} className={`-ml-2 ${TEXT_BUTTON}`}>Resume in Taken care of</Link> : null}
       </div>
-      {deal.now.length ? <section aria-label="Running now" className="space-y-2.5" data-testid="repeat.now"><Caption>Running now</Caption><RowList>{deal.now.map((one) => <Row key={one.deal_id} title={RUNNING[deal.role]} line={one.state === 'on' ? one.ends_line : 'You paused it. Open it to go on.'} href={webPathForAppLink(one.link)} />)}</RowList></section> : null}
+      {deal.now.length ? <section aria-label={running ? 'Running now' : 'This time'} className="space-y-2.5" data-testid="repeat.now"><Caption>{running ? 'Running now' : 'This time'}</Caption><RowList>{deal.now.map((one) => <Row key={one.deal_id} title={(one as { title?: string }).title ?? (one.state === 'on' ? RUNNING : PAUSED)[deal.role]} line={one.state === 'on' ? one.ends_line : withAll ? 'Paused with everything else' : 'Paused. Open it to go on.'} href={webPathForAppLink(one.link)} />)}</RowList></section> : null}
       <Caption>How it repeats</Caption>
       <Lines rows={deal.rows} testId="repeat.rows" />
       <Caption>What each one asks for</Caption>

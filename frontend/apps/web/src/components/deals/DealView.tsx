@@ -26,7 +26,8 @@ import { DEAL_KEY } from './keys';
 import { Caption, InfoCard, Lines, Note } from './parts';
 import { FIND_WORK_PATH } from './paths';
 import { NOT_LOADED, codeOf, reasonOf, statusOf } from './words';
-import Trail, { ProgressLine } from './Trail';
+import Trail, { ProgressLine, StartedBy } from './Trail';
+import { weekendLabel } from './learn/PlanWeekend';
 
 export function useDeal(id: string | null, enabled = true) {
   // This page draws private matches; without that switch the server says nothing of them.
@@ -168,6 +169,8 @@ export default function DealView({ id, titled = false, busy = false, job = null,
         {deal.state !== 'on' || !helper || negotiating || yeses ? <p className="mt-0.5 text-[15px] leading-6 text-app-text-secondary" data-testid="deal.line">{deal.line}</p> : null}
         {withAll ? <Link href={TAKEN_CARE_OF_PATH} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="deal.resumeAll">Resume in Taken care of</Link> : null}
       </div>
+      {deal.terms.plan?.weekend_of ? <p className="px-1 text-[17px] font-bold leading-6 text-app-text" data-testid="deal.weekend">{weekendLabel(deal.terms.plan.weekend_of)}</p> : null}
+      <StartedBy repeatId={(deal.terms as { repeat_id?: string | null }).repeat_id} />
       <ProgressLine progress={deal.progress} />
       <ClockNote zone={deal.terms.zone} />
       {talking}

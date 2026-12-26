@@ -33,7 +33,7 @@ import { takeAsked } from './asked';
 import { Adjust, Goal, WhatYouGet, useFirstOffer, useSaid } from './sheet';
 import { fromField, toField } from './times';
 import WindowFields, { windowText, windowsProblem } from './WindowFields';
-import { NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf } from './words';
+import { NOT_LOADED, OFFLINE_NOT_SENT, codeOf, hasRunOut, isRefusal, reasonOf } from './words';
 
 /** The allowance the search starts from. */
 const TRIP_MINUTES = 30;
@@ -175,6 +175,7 @@ function SearchForm({ start, said: filled, uses, suggestion, repeat: firstRepeat
       toast.success(repeating ? (saved ? 'Saved. It goes on with these.' : 'It repeats from now on. You say yes to each job.') : saved ? 'Saved. I’m looking with these from now on.' : handling ? 'I’m looking. I say yes only inside what you allowed.' : negotiating ? 'I’m looking. You send every bid yourself.' : 'I’m looking. You choose which jobs to apply for.');
       onDone(rule.id);
     } catch (error) {
+      if (hasRunOut(error)) back.again();
       setFailure({ words: reasonOf(error), id: codeOf(error) === 'DEAL_EXISTS' ? (error as { data?: { rule_id?: string } }).data?.rule_id : undefined, stale: codeOf(error) === 'DEAL_CHANGED', paused: codeOf(error) === 'PAUSED_ALL' });
     } finally {
       setWorking(false);
@@ -255,14 +256,14 @@ function SearchForm({ start, said: filled, uses, suggestion, repeat: firstRepeat
         ) : null}
       </Adjust>
       {learning && (!saved || repeating) ? <RepeatFields role="helper" draft={again} always={!!saved} onChange={(part) => { setFailure(null); setProblems([]); setAgain((now) => ({ ...now, ...part })); }} problems={[...problems, ...(back.read?.problems ?? [])]} /> : null}
-      {shownSuggestion ? <SuggestionCard key={shownSuggestion.seen} suggestion={shownSuggestion} onAnswered={(answer) => { const kind = shownSuggestion.id.split(':').pop(); if (answer !== 'no' && kind && !search.categories.includes(kind)) change({ categories: [...search.categories, kind] }); }} /> : null}
+      {shownSuggestion ? <SuggestionCard key={shownSuggestion.seen} suggestion={shownSuggestion} onStale={back.again} onAnswered={(answer) => { const kind = shownSuggestion.id.split(':').pop(); if (answer !== 'no' && kind && !search.categories.includes(kind)) change({ categories: [...search.categories, kind] }); }} /> : null}
       {handling && live('auto', true) ? <InfoCard tone="warn" title={String(live('auto', true))} status testId="findWork.autoProblem">{payout ? <Link href="/app/settings/payments" className={TEXT_BUTTON}>Open your Wallet</Link> : null}</InfoCard> : null}
       {back.read ? (
         <div aria-busy={!back.settled} className={`space-y-4 ${back.settled ? '' : 'opacity-60'}`}>
           <WhatYouGet lines={back.read.get} />
           <Permission words={back.read} ends={back.read.ends_line} mark={(line) => !!back.read?.terms.auto && /^Say yes /.test(line)} />
         </div>
-      ) : back.error ? <InfoCard tone="warn" title={isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED} status testId="findWork.unread">{codeOf(back.error) === 'DEAL_EXISTS' ? <Link href={dealPath(String((back.error as { data?: { rule_id?: string } }).data?.rule_id))} className={TEXT_BUTTON}>Open it</Link> : codeOf(back.error) === 'DEAL_LIMIT' ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : <button type="button" onClick={back.again} className={TEXT_BUTTON}>Try again</button>}</InfoCard>
+      ) : back.error ? <InfoCard tone="warn" title={isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED} status testId="findWork.unread">{codeOf(back.error) === 'DEAL_EXISTS' ? <Link href={dealPath(String((back.error as { data?: { rule_id?: string } }).data?.rule_id))} className={TEXT_BUTTON}>Open it</Link> : codeOf(back.error) === 'DEAL_LIMIT' ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : codeOf(back.error) === 'DEAL_CHANGED' ? <button type="button" onClick={onReload} className={TEXT_BUTTON} data-testid="findWork.reloadUnread">Show what’s saved</button> : <button type="button" onClick={back.again} className={TEXT_BUTTON}>Try again</button>}</InfoCard>
         : <p role="status" className="px-1 text-[15px] text-app-text-secondary">{readable ? 'Reading them back…' : 'Check the amounts above first.'}</p>}
       {others.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status />)}
       {failure ? <InfoCard tone="warn" title={failure.words} status testId="findWork.failure">{failure.id ? <Link href={dealPath(failure.id)} className={TEXT_BUTTON}>Open it</Link> : failure.paused ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : failure.stale ? <button type="button" onClick={onReload} className={TEXT_BUTTON} data-testid="findWork.reload">Show what’s saved</button> : null}</InfoCard> : null}
@@ -285,6 +286,10 @@ export default function FindWork({ id = null }: { id?: string | null }) {
   /** As many as there can be: one has to end before a search can be written. */
   const [full, setFull] = useState<string | null>(null);
   const [round, setRound] = useState(0);
+  const { isOnline } = useOnlineStatus();
+  // The connection is back: no tap is needed for that.
+  useEffect(() => { if (isOnline && failed) setRound((n) => n + 1); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOnline]);
   useEffect(() => {
     if (!allowed) return undefined;
     let current = true;

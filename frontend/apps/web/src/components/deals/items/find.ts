@@ -47,7 +47,7 @@ const mustText = (must: dealItems.Must): string | SizeText => (must.max ? { w: S
 /** As it is saved, or as a saved search fills it in. `saved`: this goal runs already, so its end is its own. */
 export function findDraft(terms: dealItems.BuyerTerms, saved: boolean, zone: string | null): FindDraft {
   return {
-    searchId: terms.saved_search_id ?? null, watchId: terms.watch_id ?? null, query: terms.query ?? '', category: terms.category ?? null, kind: saved ? terms.kind ?? null : null, must: Object.fromEntries((terms.must ?? []).map((one) => [one.key, mustText(one)])), condition: terms.condition ?? '',
+    searchId: terms.saved_search_id ?? null, watchId: terms.watch_id ?? null, query: terms.query ?? '', category: terms.category ?? null, kind: saved || !terms.query ? terms.kind ?? null : null, must: Object.fromEntries((terms.must ?? []).map((one) => [one.key, mustText(one)])), condition: terms.condition ?? '',
     way: terms.handoff ?? 'either', by: toField(terms.by, zone), radius: String(terms.radius_miles ?? 10), limit: dollars(terms.limit_cents), until: saved ? toField(terms.until, zone) : '', priority: terms.priority ?? 'best_value', ask: saved ? terms.ask ?? null : null,
     level: terms.level === 'negotiate' ? 'negotiate' : 'assist', aim: dollars(terms.target_cents), last: dollars(terms.last_cents), sameDay: dollars(terms.same_day_cents), worthDelivery: dollars(terms.worth_delivery_cents), worthToday: dollars(terms.worth_today_cents), canLoad: terms.can_load ?? false, perDay: String(terms.per_day ?? 3),
     prefer: saved ? terms.prefer : undefined, learned: saved ? terms.learned ?? [] : [],

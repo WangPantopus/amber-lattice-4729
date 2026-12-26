@@ -98,7 +98,7 @@ export default function SellForm({ id, title, hidden = false, photos = null, dra
           {(field) => <input id={field} type="datetime-local" value={draft.until || toField(read?.terms.until, zone)} onChange={(event) => onChange({ until: event.target.value })} className={`max-w-full ${FIELD}`} data-testid="sell.until" />}
         </FieldRow>
       </Adjust>
-      {read?.suggestion ? <SuggestionCard key={read.suggestion.seen} suggestion={read.suggestion} onAnswered={(answer) => { const who = read.suggestion?.id.split(':').pop(); if (answer === 'once' && (who === 'buyer' || who === 'seller')) onChange({ loading: who }); else back.again(); }} /> : null}
+      {read?.suggestion ? <SuggestionCard key={read.suggestion.seen} suggestion={read.suggestion} onStale={back.again} onAnswered={(answer) => { const who = read.suggestion?.id.split(':').pop(); if (answer === 'once' && (who === 'buyer' || who === 'seller')) onChange({ loading: who }); else back.again(); }} /> : null}
       {read ? (
         <div aria-busy={!back.settled} className={`space-y-4 ${back.settled ? '' : 'opacity-60'}`}>
           <WhatYouGet lines={read.get} />

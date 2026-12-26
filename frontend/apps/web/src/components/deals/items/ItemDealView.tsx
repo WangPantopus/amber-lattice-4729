@@ -24,7 +24,7 @@ import { Face } from '../TalkView';
 import { NOT_CONFIRMED, isRefusal, reasonOf } from '../words';
 import ItemOffer from './ItemOffer';
 import { itemTalkPath, listingPath, offerPath, offersPath } from './paths';
-import Trail, { ProgressLine } from '../Trail';
+import Trail, { ProgressLine, StartedBy } from '../Trail';
 
 interface Reviewing { listingId: string; terms: dealItems.ItemTerms; known: Record<string, string> }
 const BOX = 'rounded-xl border border-app-border bg-app-surface px-3.5 py-3';
@@ -210,6 +210,7 @@ export default function ItemDealView({ deal, titled, busy, readAt, updating, onG
         {listing ? <Link href={listing} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="deal.listing">{deal.role === 'seller' && deal.ref ? 'See the private match' : 'See the listing'}</Link> : null}
         {withAll ? <Link href={TAKEN_CARE_OF_PATH} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="deal.resumeAll">Resume in Taken care of</Link> : null}
       </div>
+      <StartedBy repeatId={(deal.terms as { repeat_id?: string | null }).repeat_id} />
       <ProgressLine progress={deal.progress} />
       <ClockNote zone={deal.terms.zone} where={buyer ? 'at your home' : 'where it is'} />
       {wide && !buyer ? <>{terms}{now}</> : <>{now}{terms}</>}

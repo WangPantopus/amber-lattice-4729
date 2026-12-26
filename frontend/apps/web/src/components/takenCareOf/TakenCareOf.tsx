@@ -245,6 +245,9 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
 }) {
   const awayHref = webPathForAppLink(page.away_row?.link);
   const learning = useLearning().on ? page.learning ?? null : null;
+  /** What they answered on this visit stays, with its reasons and the way back, though the server asks about something else by now. */
+  const [answered, setAnswered] = useState<NonNullable<typeof learning>['again']>(null);
+  const again = answered ?? learning?.again ?? null;
   const [gigDeals, itemDeals, planOn] = [useDealAgent().on, useItemDeals().on, useLearning().on];
   // What can be started from here: work, an item, or both.
   const findWork = (
@@ -279,20 +282,20 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
       {[{ title: 'Working for you', testId: 'takenCareOf.working', rows: page.coming_up.filter((row) => row.progress) }, { title: 'Coming up', testId: 'takenCareOf.comingUp', rows: page.coming_up.filter((row) => !row.progress) }].map((part) => (part.rows.length ? (
         <Section key={part.title} title={part.title} testId={part.testId}>
           <RowList>
-            {part.rows.map((row) => <Row key={row.id} look={row.state === 'paused' ? restingLook(row) : rowLook(row)} title={row.progress?.headline ?? row.title} line={<>{row.progress?.facts.length ? <span data-testid="takenCareOf.progress">{factsOf(row.progress)}</span> : row.line}{row.home_line ? <><br /><span className="font-semibold text-primary-700">{row.home_line}</span></> : null}</>} href={tablePage(row) ?? hrefOf(row.id)} current={row.id === openId} testId={`takenCareOf.row.${row.kind}`}
+            {part.rows.map((row) => <Row key={row.id} look={row.state === 'paused' ? restingLook(row) : rowLook(row)} title={row.progress?.headline ?? row.title} line={<>{row.progress?.facts.length ? <span data-testid="takenCareOf.progress">{factsOf(row.progress)}</span> : row.line}{row.often ? <span className="mt-0.5 flex items-center gap-1.5 text-[13px] font-semibold"><Repeat aria-hidden className="h-3.5 w-3.5 shrink-0" />{row.often}</span> : null}{row.home_line ? <><br /><span className="font-semibold text-primary-700">{row.home_line}</span></> : null}</>} href={tablePage(row) ?? hrefOf(row.id)} current={row.id === openId} testId={`takenCareOf.row.${row.kind}`}
               // The one thing to do about it now, such as reading the terms that are settled.
               under={row.deal_id && row.controls.some((control) => control.on_row && isDealControl(control.kind)) ? <DealControls controls={row.controls} dealId={row.deal_id} revision={row.revision ?? 1} about={row.title} role={roleOf(row.kind)} onRow busy={controls.busy !== null} /> : undefined}
-              tag={repeats[row.id] ?? row.often ? <><Repeat aria-hidden className="h-3.5 w-3.5" />{repeats[row.id] ?? row.often}</> : null} />)}
+              tag={repeats[row.id] ? <><Repeat aria-hidden className="h-3.5 w-3.5" />{repeats[row.id]}</> : null} />)}
           </RowList>
         </Section>
       ) : null))}
       {learning?.suggestion ? <div className="mb-6"><SuggestionCard key={learning.suggestion.seen} suggestion={learning.suggestion} /></div> : null}
-      {page.done_today.length || page.has_earlier || page.done_problem || learning?.again || learning?.week ? (
+      {page.done_today.length || page.has_earlier || page.done_problem || again || learning?.week ? (
         <Section title="Done today" testId="takenCareOf.done"
           action={page.has_earlier && !page.deals ? <Link href={`${TAKEN_CARE_OF_PATH}/${EARLIER}`} className={TEXT_BUTTON} data-testid="takenCareOf.earlier">Earlier</Link> : null}>
           {page.done_problem ? <p role="status" className="px-1 text-[15px] text-app-text-secondary">{page.done_problem}</p>
             : page.done_today.length ? <Receipts items={page.done_today} onOpen={onReceipt} /> : <p className="px-1 text-[15px] text-app-text-secondary">Nothing yet today</p>}
-          {learning?.again ? <AgainCard key={`${learning.again.type}:${learning.again.id}`} again={learning.again} /> : null}
+          {again ? <AgainCard key={`${again.type}:${again.id}`} again={again} onAnswered={() => setAnswered(again)} /> : null}
           {learning?.week ? <WeekBehind week={learning.week} /> : null}
         </Section>
       ) : null}

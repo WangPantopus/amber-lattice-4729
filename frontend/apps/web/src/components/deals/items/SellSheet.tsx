@@ -16,7 +16,7 @@ import { DEAL_KEY } from '../keys';
 import { InfoCard } from '../parts';
 import { dealPath } from '../paths';
 import { samePermission, useReadBack } from '../Permission';
-import { NOT_CONFIRMED, NOT_LOADED, codeOf, isRefusal, reasonOf } from '../words';
+import { NOT_CONFIRMED, NOT_LOADED, codeOf, hasRunOut, isRefusal, reasonOf } from '../words';
 import { forgetSelling, sellDraft, sellTerms, sellWrong, takeSelling, type SellDraft } from './sell';
 import SellForm from './SellForm';
 import { INBOX_KEY, useInbox } from './useItems';
@@ -70,7 +70,8 @@ export default function SellSheet({ listingId, hidden = false, open, ruleId = nu
       onClose();
     } catch (error) {
       setFailure({ words: isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED, paused: ['PAUSED_ALL', 'DEAL_LIMIT'].includes(codeOf(error) ?? '') });
-      if (['DEAL_CHANGED', 'TERMS_CHANGED', 'CARD_EXPIRED'].includes(codeOf(error) ?? '')) setRound((n) => n + 1);
+      // Ran out: read once more, with everything that was typed. Changed elsewhere: what is saved now.
+      if (hasRunOut(error)) back.again(); else if (codeOf(error) === 'DEAL_CHANGED') setRound((n) => n + 1);
     } finally {
       setWorking(false);
     }
