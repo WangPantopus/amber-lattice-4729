@@ -58,6 +58,7 @@ import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutHost
 import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.screens.inbox.items.SendInChat
+import app.pantopus.android.ui.screens.insights.OwnInsights
 import app.pantopus.android.ui.screens.my_bids.EditBidFailure
 import app.pantopus.android.ui.screens.my_bids.EditBidSheetContent
 import app.pantopus.android.ui.screens.my_bids.EditBidSheetTarget
@@ -243,6 +244,9 @@ fun GigDetailScreen(
 
     val overflowItems =
         buildList {
+            viewModel.insightsPath()?.takeIf { LaunchFeatures.openGigs }?.let { path ->
+                add(ContentDetailOverflowItem(label = "View insights", testTag = "gigDetail.insights") { OwnInsights.open(path) })
+            }
             // Poster or assigned helper on a live task can mint a 24h public
             // status link (`POST /api/gigs/:gigId/share-status`); the link is
             // copied, not shared through the system sheet.

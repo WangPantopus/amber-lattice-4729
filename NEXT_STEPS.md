@@ -1125,6 +1125,7 @@ You asked on December 13 for Wave E to be built from your spec and prototype. Al
 
 - [x] **Repairs, December 25.** Mail campaigns have been on in production since December 17, and some of their numbers were wrong: "delivered" shrank when a home opted out later, a free-item coupon lost the amount staff typed, a deposit counted as the whole price, refunds in part didn't count, and postcards and free notes showed lines that weren't theirs. A small area can now be sent for what it costs (from $5) instead of $25. What was repaired, and what comes next, is in the [insights design](docs/product/insights-2026-12-25/README.md).
 - [ ] Not checked: real Stripe, even in test mode (no test key on this Mac, so payments and refunds ran against a stand-in); hosted staging; scanning a code with a real phone's camera (the typed code works); uploading a campaign photo to real storage and its picture check; more than 1,200 homes in one delivery.
+- [x] **Your own insights and money, December 26.** Pay & Wallet says what a person earned, spent and saved, by month, 90 days, year or all time, from every kind of payment. "View insights" is on your own posts, Moments, plans, listings and tasks, for you alone, on the web, iPhone and Android ([how it is built](docs/product/insights-2026-12-25/people-money-build.md)). Listings and tasks show it only where those are switched on. Not checked: real payments, and a real bill comparison (it needs ten homes with bills).
 
 These are yours, in order:
 

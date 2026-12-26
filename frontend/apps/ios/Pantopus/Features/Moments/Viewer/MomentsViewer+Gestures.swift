@@ -168,6 +168,13 @@ extension MomentsViewer {
             } message: {
                 Text("It leaves the map for everyone.")
             }
+            .sheet(item: Binding(get: { active ? session.insights : nil }, set: { if active { session.insights = $0 } })) { asked in
+                NavigationStack {
+                    InsightsView(path: asked.path) { session.insights = nil }.readableColumn()
+                }
+                .sheetLeavesScreenColumn()
+                .presentationSizingPageOnIPad()
+            }
             .fullScreenCover(item: Binding(get: { active ? session.edit : nil }, set: { if active { session.edit = $0 } })) { edit in
                 MomentsStudioEdit(model: edit, picture: model.image ?? model.poster) { updated in
                     session.edit = nil
@@ -231,6 +238,10 @@ extension MomentsViewer {
         // "Mail it" (CONTRACT 8j, `MomentMailIt.swift`): one's own picture as a letter, switch and Mailbox on only.
         if MomentMailIt.offers(model.moment, mine: model.isMine), let moment = model.moment {
             Button("Mail it") { MomentMailIt.open(moment, from: model) }.accessibilityIdentifier("moments.menu.mailIt")
+        }
+        if let moment = model.moment, moment.author.kind != .business {
+            Button("View insights") { session.insights = InsightsPath(path: "moment/\(moment.id)") }
+                .accessibilityIdentifier("moments.menu.insights")
         }
         copyLinkButton
         Button("Save to Photos") {

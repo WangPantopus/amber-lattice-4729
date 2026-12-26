@@ -25,6 +25,7 @@ public struct ListingDetailView: View {
     /// The toast is "Saved.": it has the way to Saved.
     @State private var toastOpensSaved = false
     @State private var shareSheetVisible = false
+    @State private var insights: InsightsPath?
     @Environment(\.besideList) private var besideList
     private let onBack: @MainActor () -> Void
     private let onMessage: (@MainActor (ListingDTO) -> Void)?
@@ -69,6 +70,7 @@ public struct ListingDetailView: View {
         // From the photo's Share button: on an iPad the share list points at it.
         .buttonDialogs(glass: photoDialogs)
         .sendsInChat($sendingInChat)
+        .opensInsights($insights, own: insightDoers)
         .hearsSaved { viewModel.heard($0) }
         .task { await viewModel.load() }
         .sheet(isPresented: $offerSheetVisible) {
@@ -116,6 +118,13 @@ public struct ListingDetailView: View {
         viewModel.rawListing?.isFree == true
     }
 
+    private var insightDoers: InsightDoers {
+        var doers: InsightDoers = [:]
+        if let onEditListing { doers["edit_listing"] = { _ in if let listing = viewModel.rawListing { onEditListing(listing) } } }
+        if let onViewOffers { doers["see_offers"] = { _ in if let listing = viewModel.rawListing { onViewOffers(listing) } } }
+        return doers
+    }
+
     /// Owner-only overflow: "Edit listing" surfaces here so the dock can
     /// stay clean ("Message" + "View offers"). Buyers see no overflow at
     /// all (avoids signaling actions they can't perform).
@@ -126,6 +135,9 @@ public struct ListingDetailView: View {
         }
         guard let onEditListing, viewModel.isOwnedByMe else { return [send] }
         return [
+            ContentDetailOverflowItem(label: "View insights", icon: .barChart3, identifier: "listingDetailInsights") {
+                insights = InsightsPath(path: "listing/\(listing.id)")
+            },
             send,
             ContentDetailOverflowItem(
                 label: "Edit listing",

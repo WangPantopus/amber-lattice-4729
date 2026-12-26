@@ -29,6 +29,9 @@ public struct WalletView: View {
     /// "the whole available balance", which is what the screen did before.
     @State private var withdrawAmount = ""
     @State private var toast: ToastMessage?
+    /// The month in one sentence, and "Your money", which it opens.
+    @State private var money = InsightsViewModel(path: "money?period=month")
+    @State private var moneyPage: InsightsPath?
     /// The screen's width, for a big screen's two columns (`WideColumns`).
     @State private var screenWidth: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -117,6 +120,8 @@ public struct WalletView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
         .task { await toPay.load() }
+        .task { await money.load() }
+        .opensInsights($moneyPage, own: moneyDoers)
         .task { openAsked() }
         .task { await loadBusinessUpgradePrompt() }
         .onReceive(NotificationCenter.default.publisher(for: .moneyCardsChanged)) { _ in
@@ -171,6 +176,13 @@ public struct WalletView: View {
         }
         .overlay(alignment: .bottom) { toastOverlay }
         .onChange(of: viewModel.action) { _, newAction in handle(newAction) }
+    }
+
+    /// What the summary's buttons do here: this screen has its own way to get paid, and to the shops.
+    private var moneyDoers: InsightDoers {
+        var doers: InsightDoers = ["payouts": { _ in Task { await viewModel.setupPayouts() } }]
+        if let onOpenOrderBookShop { doers["find_order"] = { _ in onOpenOrderBookShop() } }
+        return doers
     }
 
     /// Behind the passcode, as the buttons are.
@@ -374,6 +386,8 @@ public struct WalletView: View {
                 }
                 VStack(spacing: Spacing.s3) {
                     heroSection(content)
+                    // The month (or another period) in one sentence; what makes it up is one tap away.
+                    WalletMoneySummary(model: money, own: moneyDoers) { moneyPage = $0 }
                     PayWalletLinks(onOpenPaymentMethods: onOpenPaymentMethods, onOpenReceipts: onOpenReceipts)
                 }
                 .walletColumn(.leading, order: 1)
@@ -501,7 +515,8 @@ public struct WalletView: View {
                 ),
                 .init(
                     icon: .trendingUp,
-                    overline: "This month",
+                    // What reached the wallet this month: the summary under it counts everything earned.
+                    overline: "Into wallet",
                     value: content.monthValue,
                     note: content.monthMeta
                 )
