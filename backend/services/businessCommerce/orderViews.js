@@ -244,6 +244,13 @@ function refundedOf(payment, gift = null) {
   return { refunded_cents: cents, refunded_text: cents > 0 ? money(cents) : null };
 }
 
+/** What a row in the buyer's list of orders says of the money: what came back, or that nothing was charged, else the total. */
+function rowAmount(order, state, back) {
+  if (back.refunded_cents >= order.total_cents && back.refunded_cents > 0) return `${back.refunded_text} refunded`;
+  if (back.refunded_cents > 0) return `${money(order.total_cents)}, ${back.refunded_text} refunded`;
+  return ['released', 'not_collected'].includes(state) ? 'Not charged' : money(order.total_cents);
+}
+
 /** The same for the business: what it gave back stays what it gave back, with words beside it that hold in every app. */
 function givenBack(payment, gift) {
   const out = refundedOf(payment, gift);
@@ -292,6 +299,7 @@ function buyerView({ order, items, payment: paid, business, review = null, gift 
       pickup_instructions: business?.pickup_instructions || null,
     },
     ...back,
+    amount_text: rowAmount(order, shared.payment_state, back),
     ...returnedKeys(order, payment, back.refunded_cents),
     is_guest: !order.customer_user_id,
     ...(order.customer_user_id ? { card: liveCard(order, business?.timezone) } : {}),

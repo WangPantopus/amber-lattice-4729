@@ -4,7 +4,7 @@ import { Suspense, useState, type ReactNode } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
-import { Handshake, Mailbox, Send, Ban } from 'lucide-react';
+import { Handshake, Mailbox, Search, Send, Ban } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { confirmStore } from '@/components/ui/confirm-store';
@@ -38,6 +38,8 @@ function ConnectionsPageContent() {
   const initialTab = linkedTab(searchParams.get('tab'));
 
   const [activeTab, setActiveTab] = useState<Tab>(initialTab);
+  // Everybody on Pantopus, by name: the search's own people list.
+  const findPeople = () => router.push('/app/discover?scope=local_profiles');
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const queryClient = useQueryClient();
 
@@ -164,9 +166,15 @@ function ConnectionsPageContent() {
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      <div className="mb-8">
-        <h1 className="text-2xl font-bold text-app-text">Connections</h1>
-        <p className="text-app-text-secondary mt-1">Manage your connections and requests</p>
+      <div className="mb-8 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-app-text">Connections</h1>
+          <p className="text-app-text-secondary mt-1">Manage your connections and requests</p>
+        </div>
+        <button type="button" onClick={findPeople} data-testid="connections-find"
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-600 px-4 text-sm font-semibold text-white transition hover:bg-primary-700">
+          <Search className="h-4 w-4" aria-hidden="true" /> Find people
+        </button>
       </div>
 
       {/* Tabs */}
@@ -213,7 +221,12 @@ function ConnectionsPageContent() {
                 <EmptyState
                   icon={<Handshake className="w-10 h-10 text-app-text-muted" />}
                   title="No connections yet"
-                  description="Connect with people you know and trust to unlock private messaging and deeper access."
+                  description="Find somebody you know by name, or send them your link."
+                  action={(
+                    <button type="button" onClick={findPeople} className="inline-flex min-h-[44px] items-center rounded-lg bg-primary-600 px-4 text-sm font-semibold text-white transition hover:bg-primary-700">
+                      Find people
+                    </button>
+                  )}
                 />
               ) : (
                 connections.map((rel) => (

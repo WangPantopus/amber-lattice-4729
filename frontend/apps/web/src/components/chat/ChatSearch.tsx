@@ -95,6 +95,11 @@ export function ChatSearchResults({ query, target = {}, onSelect, onAnswer }: {
         {virtualizer.getVirtualItems().map((row) => {
           const message = rows[row.index];
           const context = result?.roomContexts[message.room_id];
+          const here = Boolean(target.roomId || target.otherUserId);
+          // Who wrote it, then whose chat it is: your own words never stand under somebody else's name.
+          const mine = String(message.user_id ?? message.sender_id ?? '') === String(target.currentUserId);
+          const chat = context?.name || 'Conversation';
+          const who = mine ? (here ? 'You' : `You, in ${chat}`) : message.sender?.name || message.sender?.displayName || chat;
           return <button key={row.key} className="w-full text-left px-2 py-2 rounded-lg hover-bg-app" style={{ position: 'absolute', top: 0, left: 0, height: 88, transform: `translateY(${row.start}px)` }}
             onClick={() => {
               const kind = target.roomId ? 'room' : target.otherUserId ? 'conversation' : context?.kind;
@@ -105,7 +110,7 @@ export function ChatSearchResults({ query, target = {}, onSelect, onAnswer }: {
               router.push(`/app/chat/${kind === 'conversation' ? 'conversation/' : ''}${id}?${params}`);
               onSelect?.();
             }}>
-            <div className="text-xs text-app-muted truncate">{context?.name || 'Conversation'} · {new Date(message.created_at).toLocaleDateString()}</div>
+            <div className="text-xs text-app-muted truncate">{who} · {new Date(message.created_at).toLocaleDateString()}</div>
             <div className="text-sm text-app-text-strong line-clamp-2"><FoundText text={message.message_text || message.message || message.content || ''} query={query} /></div>
           </button>;
         })}
@@ -121,7 +126,7 @@ export default function ChatSearch({ target }: { target: ChatSearchTarget }) {
   useEffect(() => { setOpen(false); setQuery(''); }, [target.roomId, target.otherUserId, target.currentUserId]);
   return <div className="relative">
     <button aria-label="Search messages" className="p-1 text-app-muted hover:text-app" onClick={() => setOpen(!open)}><Search className="w-5 h-5" /></button>
-    {open && <div className="absolute right-0 top-9 z-30 w-[min(90vw,420px)] rounded-xl border border-app bg-surface shadow-lg p-3" onKeyDown={(event) => { if (event.key === 'Escape') setOpen(false); }}>
+    {open && <div className="fixed inset-x-2 top-16 z-30 rounded-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-9 sm:w-[420px] border border-app bg-surface shadow-lg p-3" onKeyDown={(event) => { if (event.key === 'Escape') setOpen(false); }}>
       <div className="flex items-center gap-2 mb-2"><SearchInput autoFocus value={query} onChange={setQuery} placeholder="Search messages…" className="flex-1" /><button aria-label="Close message search" className="p-1" onClick={() => setOpen(false)}><X className="w-4 h-4" /></button></div>
       <ChatSearchResults query={query} target={target} onSelect={() => setOpen(false)} />
     </div>}

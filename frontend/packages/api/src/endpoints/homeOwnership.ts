@@ -71,6 +71,18 @@ export interface OwnershipClaim {
   updated_at: string;
 }
 
+/** Your latest claim on a home, when it was refused: what you claimed and the reason Pantopus gave (null for none). */
+export interface RefusedClaim {
+  id: string;
+  home_id: string;
+  claim_type: string;
+  refused_at: string;
+  reason: string | null;
+  /** When a new claim with another document can be sent; before that the server turns it away. */
+  can_claim_again_at: string;
+  home: { address: string | null; address2: string | null; city: string | null; state: string | null } | null;
+}
+
 /**
  * A Pantopus reviewer's request for more on a claim in review: their note (null when they wrote none), when they
  * asked, and when the claimant's first document after it came in (null until then).
@@ -296,7 +308,7 @@ export async function submitOwnershipClaim(homeId: string, data: {
   return post(`/api/homes/${homeId}/ownership-claims`, data, { headers: sessionScope ? { 'x-pantopus-session-scope': sessionScope } : undefined });
 }
 
-export async function getMyOwnershipClaims(sessionScope?: string): Promise<{ claims: OwnershipClaim[]; upload_session: { actor_id: string; session_scope: string } }> {
+export async function getMyOwnershipClaims(sessionScope?: string): Promise<{ claims: OwnershipClaim[]; refused?: RefusedClaim[]; upload_session: { actor_id: string; session_scope: string } }> {
   return get('/api/homes/my-ownership-claims', undefined, { headers: sessionScope ? { 'x-pantopus-session-scope': sessionScope } : undefined });
 }
 

@@ -190,9 +190,10 @@ export default function ProfileMenu({
                 <button
                   key={h.id}
                   onClick={() => {
-                    onSwitch?.(h.id);
+                    // Not in yet: My Homes says where it stands, and nothing switches to it.
+                    if (!h.waiting) onSwitch?.(h.id);
                     onClose();
-                    router.push(`/app/homes/${h.id}/dashboard`);
+                    router.push(h.waiting ? '/app/homes' : `/app/homes/${h.id}/dashboard`);
                   }}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 text-left hover-bg-app transition ${
                     activeHomeId === h.id ? 'bg-emerald-50 dark:bg-emerald-900/30' : ''
@@ -203,7 +204,7 @@ export default function ProfileMenu({
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-medium text-app truncate">{h.label}</div>
-                    <div className="text-xs text-app-muted truncate">{h.city || h.role}</div>
+                    <div className="text-xs text-app-muted truncate">{h.waiting || h.city || h.role}</div>
                   </div>
                   {activeHomeId === h.id && (
                     <Check className="w-4 h-4 text-emerald-600" />
