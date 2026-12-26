@@ -84,6 +84,7 @@ async function blockSomeoneWhoBlockedYou(req, res, userId, otherUserId, reason) 
     return res.status(500).json({ error: 'Failed to block user' });
   }
   blockService.invalidateBlockCache(userId, otherUserId);
+  await require('../services/marketplace/listingOfferService').letGoBetween(userId, otherUserId).catch((err) => logger.error('block.held_card_not_let_go', { error: err.message }));
   invalidateBlockFilters(userId, otherUserId);
   await blockService.removeFollowsBetween(userId, otherUserId);
   // Same personal-block cascade as POST /api/users/:userId/block (P1.14).
@@ -611,6 +612,7 @@ router.post('/:id/block', verifyToken, async (req, res) => {
       return res.status(500).json({ error: 'Failed to block user' });
     }
 
+    await require('../services/marketplace/listingOfferService').letGoBetween(userId, otherUserId).catch((err) => logger.error('block.held_card_not_let_go', { error: err.message }));
     invalidateBlockFilters(userId, otherUserId);
     await writeIdentityAuditLog({
       req,
@@ -698,6 +700,7 @@ router.post('/block-user', verifyToken, async (req, res) => {
         return res.status(500).json({ error: 'Failed to block user' });
       }
 
+      await require('../services/marketplace/listingOfferService').letGoBetween(userId, targetId).catch((err) => logger.error('block.held_card_not_let_go', { error: err.message }));
       invalidateBlockFilters(userId, targetId);
       await writeIdentityAuditLog({
         req,
@@ -738,6 +741,7 @@ router.post('/block-user', verifyToken, async (req, res) => {
       return res.status(500).json({ error: 'Failed to block user' });
     }
 
+    await require('../services/marketplace/listingOfferService').letGoBetween(userId, targetId).catch((err) => logger.error('block.held_card_not_let_go', { error: err.message }));
     invalidateBlockFilters(userId, targetId);
     await writeIdentityAuditLog({
       req,

@@ -106,6 +106,8 @@ data class BookingEventTypeRef(
     val id: String? = null,
     val name: String? = null,
     @Json(name = "location_mode") val locationMode: String? = null,
+    /** How many it seats; more than one keeps a roster and a waitlist. */
+    @Json(name = "seat_cap") val seatCap: Int? = null,
 )
 
 /** `GET /bookings`, `GET /my-bookings` — `{ bookings: [...] }`. */

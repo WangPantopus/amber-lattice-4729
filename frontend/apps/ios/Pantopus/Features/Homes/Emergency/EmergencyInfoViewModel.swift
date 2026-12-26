@@ -593,8 +593,8 @@ final class EmergencyInfoViewModel: ListOfRowsDataSource {
             let unit = summary.needsReviewCount == 1 ? "item needs" : "items need"
             return "\(summary.needsReviewCount) \(unit) review · keep the plan current"
         }
-        // The server's `emergency.view`: the people who live here, never a guest or a helper.
-        return "Shared with everyone who lives here · review regularly"
+        // The server's `emergency.view`: the adults who live here and whoever manages the home, never a guest or a helper.
+        return "Shared with everyone who lives here or manages this home · review regularly"
     }
 
     // MARK: - Helpers

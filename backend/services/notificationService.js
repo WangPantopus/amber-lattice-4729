@@ -221,13 +221,13 @@ const GIG_TYPES = new Set([
   // Bidding
   'bid_received', 'bid_accepted', 'bid_rejected', 'bid_withdrawn',
   'bid_on_standby', 'bid_reopened',
-  'bid_countered', 'counter_accepted', 'counter_declined', 'counter_withdrawn',
+  'bid_countered', 'counter_accepted', 'counter_declined', 'counter_withdrawn', 'bid_reserved',
   'gig_offer',
   // Gig lifecycle
   'gig_started', 'gig_completed', 'gig_confirmed',
   'gig_cancelled', 'gig_auto_cancelled', 'gig_reminder', 'gig_start_reminder',
   'task_accepted', 'worker_starting', 'worker_running_late', 'review_received',
-  'gig_question', 'gig_question_answered',
+  'gig_question', 'gig_question_answered', 'bid_task_changed', 'deal_talk',
   'no_show_reported', 'urgent_status_update',
   // P6 — saved-search alerts ("new task matches your saved search").
   'gig_saved_search_match',
@@ -623,7 +623,7 @@ async function notifyHomeInvite({ inviteeUserId, inviterName, homeName, homeId, 
 /**
  * Notify the inviter that their invite was accepted.
  */
-async function notifyHomeInviteAccepted({ inviterUserId, accepterName, homeName, homeId }) {
+async function notifyHomeInviteAccepted({ inviterUserId, accepterId, accepterName, homeName, homeId }) {
   return createNotification({
     userId: inviterUserId,
     type: 'home_invite_accepted',
@@ -631,7 +631,7 @@ async function notifyHomeInviteAccepted({ inviterUserId, accepterName, homeName,
     body: `${accepterName} accepted your invitation to ${homeName}.`,
     icon: '🎉',
     link: `/app/homes/${homeId}/dashboard?tab=members`,
-    metadata: { home_id: homeId, accepter_name: accepterName },
+    metadata: { home_id: homeId, accepter_name: accepterName, ...(accepterId ? { accepter_id: accepterId } : {}) },
   });
 }
 
@@ -716,7 +716,7 @@ async function notifyTaskCompleted({ creatorUserId, homeId, taskId, completedAt,
 /**
  * Notify the gig owner that they received a bid.
  */
-async function notifyBidReceived({ gigOwnerId, bidderName, gigTitle, gigId, isFirstBid }) {
+async function notifyBidReceived({ gigOwnerId, bidderName, gigTitle, gigId, isFirstBid, idempotencyKey = null }) {
   const title = isFirstBid
     ? 'Your first response! 🎉'
     : `New bid on "${gigTitle}"`;
@@ -732,6 +732,7 @@ async function notifyBidReceived({ gigOwnerId, bidderName, gigTitle, gigId, isFi
     icon: isFirstBid ? '🎉' : '💰',
     link: `/gigs/${gigId}`,
     metadata: { gig_id: gigId, bidder_name: bidderName, is_first_bid: !!isFirstBid },
+    ...(idempotencyKey ? { idempotencyKey } : {}),
   });
 }
 
@@ -1701,6 +1702,11 @@ async function deliverStoredGigNotification(notification, { pushAllowedAtCapture
   return { ...result, suppressed };
 }
 
+/** Tells open screens of a task to read it again, from a service or a job; a process without sockets says nothing. */
+function emitGigChanged(gigId, eventType) {
+  if (_io) _io.to(`gig:${gigId}`).emit(`gig:${eventType}`, { gigId, eventType, timestamp: Date.now() });
+}
+
 /** Deliver an existing exact assignment notice; never insert a second one. */
 async function deliverStoredHomeTaskNotification(notification, { pushAllowedAtAssignment, delivery } = {}) {
   if (!notification?.id || !notification.user_id || notification.type !== 'task_assigned'
@@ -1749,6 +1755,7 @@ module.exports = {
   emitDesktopAlert,
   isPushEnabled,
   deliverStoredGigNotification,
+  emitGigChanged,
   deliverStoredHomeTaskNotification,
   createBulkNotifications,
   notifyHomeInvite,

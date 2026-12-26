@@ -44,7 +44,7 @@ public struct HomeCalendarView: View {
                     // Design specifies icon + "Who's free" label side-by-side
                     // (home-calendar-frames.jsx:42 right={{ icon:'users', label:"Who's free" }}).
                     // Both are muted when offline.
-                    let tint: Color = isOffline ? Theme.Color.appTextMuted : Theme.Color.homeDark
+                    let tint: Color = isOffline ? Theme.Color.appTextMuted : Theme.Color.home
                     HStack(spacing: 5) {
                         Icon(.users, size: 17, color: tint)
                         Text("Who's free")
@@ -384,10 +384,10 @@ private struct FilteredEmpty: View {
                 .multilineTextAlignment(.center)
             Button(action: onClear) {
                 HStack(spacing: 6) {
-                    Icon(.x, size: 13, color: Theme.Color.homeDark)
+                    Icon(.x, size: 13, color: Theme.Color.home)
                     Text("Clear filter")
                         .font(.system(size: 12.5, weight: .bold))
-                        .foregroundStyle(Theme.Color.homeDark)
+                        .foregroundStyle(Theme.Color.home)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 9)

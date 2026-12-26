@@ -14,8 +14,12 @@ struct SavedView: View {
     @Environment(\.openBeside) private var openBeside
 
     /// `onOpen` opens a row's thing; the field guide opens here, as a sheet.
-    init(category: String? = nil, onOpen: @escaping @MainActor (SavedItemDTO) -> Void) {
-        _viewModel = State(initialValue: SavedViewModel(category: category, onOpen: onOpen))
+    init(
+        category: String? = nil,
+        onHandle: @escaping @MainActor (SavedItemDTO) -> Void = { _ in },
+        onOpen: @escaping @MainActor (SavedItemDTO) -> Void
+    ) {
+        _viewModel = State(initialValue: SavedViewModel(category: category, onHandle: onHandle, onOpen: onOpen))
     }
 
     var body: some View {

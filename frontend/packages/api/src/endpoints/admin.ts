@@ -986,3 +986,38 @@ export async function getReturnedRefunds(refundId?: string | null): Promise<{ re
 export async function settleReturnedRefund(id: string, settled: { settled: true; owed_cents: number; note: string } | { settled: false }): Promise<{ refund: ReturnedRefundRow }> {
   return post(`/api/admin/payment-ops/returned-refunds/${encodeURIComponent(id)}/settled`, settled);
 }
+
+/** A problem with a Marketplace handover, for the person who looks at it (docs/product/deal-agent/09-commitment-contract.md, 5.2). What the two wrote to each other isn't in it. */
+export interface HandoverProblemRow {
+  offer_id: string;
+  listing_id: string;
+  payment_id: string | null;
+  title: string;
+  /** "held", "charged", "checking" or "over". */
+  state: string;
+  amount_text: string | null;
+  buyer: { id: string; name: string | null };
+  seller: { id: string; name: string | null };
+  said: { by: string; what: string; text: string; has_it: boolean; at: string };
+  seller_says_they_have_it_at: string | null;
+  agreed_text: string | null;
+  hold_ends_at: string | null;
+  begin_by: string;
+  begun_at: string | null;
+  begun_by: string | null;
+  overdue: boolean;
+  solved_at: string | null;
+  solved: string | null;
+  /** What can be done now: "begin", "ask", "new_time", "let_go", "give_back" or "settle". Nothing here charges a card. */
+  can: string[];
+  log: { did: string; text: string; for: string | null; note: string | null; at: string; by: string }[];
+  /** "pending": the money isn't back yet; the same step again finishes it. */
+  refund?: string;
+}
+/** Those nobody has begun first; with `offerId` only that one, also when it is settled. */
+export async function getHandoverProblems(offerId?: string | null): Promise<{ problems: HandoverProblemRow[] }> {
+  return get('/api/admin/payment-ops/item-problems', offerId ? { offer: offerId } : undefined);
+}
+export async function lookAtHandoverProblem(offerId: string, step: { what: string; note?: string; starts_at?: string; ends_at?: string; request_id?: string }): Promise<{ problem: HandoverProblemRow }> {
+  return post(`/api/admin/payment-ops/item-problems/${encodeURIComponent(offerId)}`, step);
+}

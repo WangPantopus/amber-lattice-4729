@@ -9,6 +9,7 @@ import { buildListingShareUrl } from '@pantopus/utils';
 import { toast } from '@/components/ui/toast-store';
 import { shareStore } from '@/components/chat/send/share-store';
 import { confirmStore } from '@/components/ui/confirm-store';
+import { handoverOf } from '@/components/deals/items/useHandover';
 import { changeListingStatus } from '@/lib/listingStatus';
 import { REFRESH_COOLDOWN_DAYS, STATUS_OPTIONS } from './listing-detail.types';
 import type { ListingDetail, ListingQuestion, ListingStatus, User } from '@pantopus/types';
@@ -58,6 +59,10 @@ export function useListingDetail() {
   // Offer state
   const [showOfferModal, setShowOfferModal] = useState(false);
   const [existingOffer, setExistingOffer] = useState<ListingOffer | null>(null);
+  /** The newest one, also once it is over: a buyer reads what became of it. */
+  const [lastOffer, setLastOffer] = useState<ListingOffer | null>(null);
+  /** The one whose handover is under way, or ended a moment ago, for either of its two people. */
+  const [handover, setHandover] = useState<api.dealItems.SeenOffer | null>(null);
   // Offers still waiting on the seller or the handoff (the seller's "View Offers" count). For a seller the
   // offers read returns every offer on the listing; the listing payload carries no offer count.
   const [openOfferCount, setOpenOfferCount] = useState(0);
@@ -124,6 +129,8 @@ export function useListingDetail() {
         (o: ListingOffer) => o.buyer_id === userId && ['pending', 'countered', 'accepted'].includes(o.status)
       );
       setExistingOffer(myOffer || null);
+      setHandover(handoverOf(offers));
+      setLastOffer(offers.filter((o: ListingOffer) => o.buyer_id === userId).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))[0] ?? null);
       setOpenOfferCount(
         offers.filter((o: ListingOffer) => ['pending', 'countered', 'accepted'].includes(o.status)).length
       );
@@ -140,11 +147,15 @@ export function useListingDetail() {
     setLoading(false);
   }, [fetchUser, fetchListing, fetchExistingOffer]);
 
+  /** The listing and this person's offer on it, read again; what is open stays open. */
+  const refreshOffer = useCallback(async () => {
+    await Promise.all([fetchListing(), user?.id ? fetchExistingOffer(user.id) : null]);
+  }, [fetchListing, fetchExistingOffer, user?.id]);
+
   const handleOfferSent = useCallback(async () => {
     setShowOfferModal(false);
-    await fetchListing();
-    if (user?.id) await fetchExistingOffer(user.id);
-  }, [fetchListing, fetchExistingOffer, user?.id]);
+    await refreshOffer();
+  }, [refreshOffer]);
 
   useEffect(() => {
     const token = getAuthToken();
@@ -384,8 +395,11 @@ export function useListingDetail() {
     showOfferModal,
     setShowOfferModal,
     existingOffer,
+    lastOffer,
+    handover,
     openOfferCount,
     handleOfferSent,
+    refreshOffer,
 
     // Actions
     handleSave,

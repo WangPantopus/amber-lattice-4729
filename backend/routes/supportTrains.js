@@ -851,7 +851,17 @@ router.get(
         .json({ error: 'INTERNAL', message: 'Failed to load nearby Support Trains.' });
     }
 
-    res.json({ support_trains: data || [] });
+    // Not the trains of somebody with a block between them and the reader, whichever of the two did the blocking.
+    let trains = data || [];
+    const blocked = trains.length > 0 ? [...await blockService.blockedUserIds(req.user.id)] : [];
+    if (blocked.length > 0) {
+      const { data: theirs, error: theirsError } = await supabaseAdmin.from('SupportTrain').select('id')
+        .in('id', trains.map((train) => train.support_train_id)).in('organizer_user_id', blocked);
+      if (theirsError) return supportTrainUnavailable(res);
+      const hidden = new Set(theirs.map((train) => train.id));
+      trains = trains.filter((train) => !hidden.has(train.support_train_id));
+    }
+    res.json({ support_trains: trains });
   })
 );
 

@@ -329,6 +329,8 @@ data class CampaignMetricsDto(
     @Json(name = "paper_comparison") val paperComparison: CampaignPaperDto = CampaignPaperDto(),
     /** The line under the numbers; null from an older server. */
     @Json(name = "privacy_note") val privacyNote: String? = null,
+    /** The whole results page, written by the server; null for a draft, one not paid for yet, or an older server. */
+    val page: CampaignResultsPageDto? = null,
 )
 
 // ---- the staff scanner ----
@@ -345,6 +347,8 @@ data class CouponScanRequest(
 data class ScannedOfferDto(
     val name: String = "",
     @Json(name = "discount_label") val discountLabel: String? = null,
+    /** `percentage`, `fixed`, `free_item` or `bogo`. */
+    @Json(name = "discount_type") val discountType: String? = null,
     @Json(name = "min_purchase_text") val minPurchaseText: String? = null,
     @Json(name = "expires_at") val expiresAt: String? = null,
 )
@@ -356,6 +360,7 @@ data class ScannedDiscountDto(
     @Json(name = "discount_text") val discountText: String? = null,
     @Json(name = "net_text") val netText: String? = null,
     val text: String? = null,
+    val refusal: CouponRefusalDto? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -367,6 +372,10 @@ data class ScannedCouponDto(
     val offer: ScannedOfferDto = ScannedOfferDto(),
     @Json(name = "redeemed_at") val redeemedAt: String? = null,
     val discount: ScannedDiscountDto? = null,
+    /** Why it can't be used, for any state but `valid`; null from an older server. */
+    val refusal: CouponRefusalDto? = null,
+    /** Up to three amounts to tap in place of typing: what this business usually sells for. */
+    @Json(name = "usual_amounts_cents") val usualAmountsCents: List<Int> = emptyList(),
 )
 
 @JsonClass(generateAdapter = true)

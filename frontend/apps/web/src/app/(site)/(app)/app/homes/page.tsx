@@ -30,6 +30,7 @@ import RefusedHomes, { refusedClaims, refusedRequests } from '@/components/homes
 import ClaimApprovalChecklist, { claimStatusLabel, openInfoRequest } from '@/components/homes/ClaimApprovalChecklist';
 import ClaimInfoRequestNote from '@/components/homes/ClaimInfoRequestNote';
 import { EVERYTHING, RECONNECTED, onSyncTopic } from '@/lib/syncSignals';
+import { claimInProgress } from '@/lib/claimInProgress';
 type ResidencyRequest = Awaited<ReturnType<typeof api.homes.getMyResidencyRequests>>['requests'][number];
 type PendingClaim = { claim: Claim; addressLine: string; cityLine: string };
 
@@ -38,10 +39,6 @@ type PendingClaim = { claim: Claim; addressLine: string; cityLine: string };
 // session marker changes on any sign-in, sign-out or account switch, so another account's copy never shows.
 type PageCopy = { session: string; homes: MyHome[]; pendingClaims: PendingClaim[]; askedClaims: Claim[]; refused: RefusedClaim[]; residencyRequests: ResidencyRequest[]; residencyCursor: string | null };
 let lastPage: PageCopy | null = null;
-
-function claimInProgress(status: string) {
-  return status === 'under_review';
-}
 
 // Returning to the page (switching tabs, clicking back into the window) refreshes the list in
 // the background at most this often. An account change always clears and reloads at once.

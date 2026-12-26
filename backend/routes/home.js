@@ -645,7 +645,9 @@ router.post('/property-suggestions', verifyToken,
   try {
     const lookup = PROPERTY_LOOKUPS.has(req.query.lookup) ? req.query.lookup : 'wait';
     const wanted = recordVocabulary.wantsRecordVocabulary(req);
-    const result = await propertySuggestionsService.getPropertySuggestions(req.body, supabaseAdmin, { lookup, floorPlans: wanted, sharedFacts: wanted });
+    const result = await propertySuggestionsService.getPropertySuggestions(req.body, supabaseAdmin, {
+      lookup, floorPlans: wanted, sharedFacts: wanted, aiFor: req.user.id,
+    });
     res.json(recordVocabulary.suggestions(result, wanted));
   } catch (err) {
     logger.error('property-suggestions error', { error: err.message });
@@ -2083,8 +2085,10 @@ router.post('/:id/request-household-from-owner', verifyToken, validate(requestHo
     const result = await homeInvitationService.write({ homeId: req.params.id, actorId: req.user.id,
       action: 'request', payload: { requested_identity: req.body.requested_identity } });
     try {
+      const told = [...new Set([...result.notify_user_ids, ...await homeInvitationService.adminsOf(req.params.id)])]
+        .filter((id) => id !== req.user.id && !blocked.has(id));
       await require('../services/notificationService').notifyHouseholdAccessRequest({
-        ownerUserIds: result.notify_user_ids.filter((ownerId) => !blocked.has(ownerId)), requesterName: await homeInvitationService.personName(req.user.id, 'Someone', result.notify_user_ids, 'askingForAHome'), homeLabel: result.home_label,
+        ownerUserIds: told, requesterName: await homeInvitationService.personName(req.user.id, 'Someone', told, 'askingForAHome'), homeLabel: result.home_label,
         homeId: req.params.id, requesterUserId: req.user.id, requestedIdentity: req.body.requested_identity,
         requestId: result.request_id,
       });

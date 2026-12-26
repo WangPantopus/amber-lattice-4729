@@ -386,7 +386,7 @@ function MembersContent() {
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-6">
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <div className="flex items-center gap-3">
           <button onClick={() => router.back()} aria-label="Back" className="p-1.5 hover:bg-app-hover rounded-lg transition"><ArrowLeft className="w-5 h-5 text-app-text" /></button>
           <h1 className="text-xl font-bold text-app-text">Members</h1>
@@ -456,7 +456,9 @@ function MembersContent() {
                         {member.joined_at && <p className="text-[11px] text-app-text-muted mt-0.5">Joined {new Date(member.joined_at).toLocaleDateString()}</p>}
                         {member.claim_review && (
                           <p className="text-xs text-amber-800 dark:text-amber-300 mt-1">
-                            {member.claim_review.set_aside
+                            {member.claim_review.reason === 'unanswered'
+                              ? 'Proved the address by mail, and nobody at home answered. They see only the overview and tasks until you confirm they live here.'
+                              : member.claim_review.set_aside
                               ? 'Claimed this home before you verified your address. They can’t see the home’s codes, documents, bills or emergency info until you confirm they live here.'
                               : 'Claimed this home. A verified resident confirmed they live here.'}
                           </p>

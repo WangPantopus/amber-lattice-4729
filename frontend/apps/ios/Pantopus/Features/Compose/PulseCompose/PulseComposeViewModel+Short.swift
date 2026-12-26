@@ -82,7 +82,7 @@ extension PulseComposeViewModel {
         // A place picked for the post is where it goes, wherever it was written.
         if let picked = selectedPlaceTag?.name, !picked.isEmpty { return "People near \(picked)" }
         guard let target = postingTarget, let first = target.displayLabel.first else { return "People nearby" }
-        if target.homeId != nil { return "People near my home" }
+        if let homeId = target.homeId { return "People near \(places.homes.called(homeId))" }
         // A place whose name couldn't be read is a pair of numbers: nobody's name for it.
         return first.isNumber || first == "-" ? "People nearby" : "People near \(target.displayLabel)"
     }

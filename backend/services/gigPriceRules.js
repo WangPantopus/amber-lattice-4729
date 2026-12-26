@@ -156,7 +156,7 @@ async function priceEdit(gig, changes) {
 }
 
 /** The poster's notice of an offer on a set price. */
-async function notifyOffer(gig, bid) {
+async function notifyOffer(gig, bid, { idempotencyKey = null } = {}) {
   const name = await loadTaskPersonName(bid.user_id, 'Someone', gig.user_id);
   const title = gig.title || 'your task';
   const suggested = isSuggested(bid);
@@ -169,6 +169,7 @@ async function notifyOffer(gig, bid) {
     icon: '🙋',
     link: `/gigs/${gig.id}`,
     metadata: { gig_id: gig.id, bid_id: bid.id, suggested_price: suggested },
+    ...(idempotencyKey ? { idempotencyKey } : {}),
   });
 }
 
@@ -179,7 +180,7 @@ async function notifyOffer(gig, bid) {
 async function lapseOffers({ gigId = null, userId = null } = {}) {
   const now = new Date().toISOString();
   let query = supabaseAdmin.from('GigBid').update({ status: 'expired', updated_at: now })
-    .eq('status', 'pending').not('expires_at', 'is', null).lt('expires_at', now);
+    .in('status', ['pending', 'countered']).not('expires_at', 'is', null).lt('expires_at', now);
   if (gigId) query = query.eq('gig_id', gigId);
   if (userId) query = query.eq('user_id', userId);
   const { data: lapsed, error } = await query.select('id, gig_id, user_id, posted_price');

@@ -1,5 +1,7 @@
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.deals.AcceptBidBody
+import app.pantopus.android.data.api.models.deals.AcceptCounterBody
 import app.pantopus.android.data.api.models.gigs.AnswerGigQuestionBody
 import app.pantopus.android.data.api.models.gigs.AskGigQuestionBody
 import app.pantopus.android.data.api.models.gigs.BoostGigResponse
@@ -294,6 +296,7 @@ interface GigsApi {
     suspend fun acceptCounterOffer(
         @Path("gigId") gigId: String,
         @Path("bidId") bidId: String,
+        @Body body: AcceptCounterBody,
     ): GigBidMutationResponse
 
     /**
@@ -475,6 +478,7 @@ interface GigsApi {
     suspend fun acceptBid(
         @Path("gigId") gigId: String,
         @Path("bidId") bidId: String,
+        @Body body: AcceptBidBody,
     ): GigBidAcceptResponse
 
     /** `POST /api/gigs/:gigId/bids/:bidId/finalize-accept` after PaymentSheet. */

@@ -66,6 +66,10 @@ const SCREENS = {
   memory_settings: ['pantopus://settings/memory', 'memory', 'See what Pantopus remembers'],
   // Settings → What Pantopus does for you (phase 3 standing rules), only for apps that have it (`cards` lists "rules").
   rules_settings: ['pantopus://settings/rules', 'rules', 'See what Pantopus does for you'],
+  // "Find work for me" (docs/product/deal-agent), for people with the deal agent in an app that has it (`cards` lists "deals").
+  find_work: ['pantopus://deals/new?role=helper', 'deals', 'Find work for me'],
+  // "Find it for me": one thing to buy near them (docs/product/deal-agent/07-items-contract.md), in an app that has it (`cards` lists "item_deals").
+  find_item: ['pantopus://deals/new?role=buyer', 'item_deals', 'Find it for me'],
   // One of their requests to local businesses, or an item offered near them (Track A), for people who have it.
   dispatch: ['pantopus://dispatch/{id}', 'dispatch+id', 'Open it'],
 };
@@ -110,6 +114,8 @@ function screenClosed(entry, ctx) {
   if (entry[1] === 'memory' && !ctx.memory) return 'This version of the app has no memory list. Say they can see it in Settings once they update the app.';
   if (entry[1] === 'rules' && !ctx.rules) return 'This version of the app has no rules list. Say they can see it in Settings once they update the app.';
   if (entry[1] && entry[1].startsWith('dispatch') && !ctx.dispatchEnabled) return "That isn't available for this person.";
+  if (entry[1] === 'deals' && !ctx.dealsEnabled) return "That isn't available for this person.";
+  if (entry[1] === 'item_deals' && !ctx.itemDealsEnabled) return "That isn't available for this person.";
   return null;
 }
 
@@ -323,7 +329,7 @@ function runShowLink(args, ctx) {
  */
 function sideMenu({ openGigs, askBar }) {
   return 'The side menu (the three lines at the top left) has, from the top: who they are acting as, with Switch (Personal, each of their homes and businesses, or add one); Open and the business\'s name, for someone who runs or works at one; Active now, only while something waits for them (an order to pick up, a bill, a booking today, a quote); then Order, book & shop, Post or ask, Pay & Wallet, ' + (askBar ? 'Taken care of (what you do for them on your own), ' : '') + 'Orders, bookings & rewards, My Homes, My Businesses and Connections (Add your home and List your business until they have one). '
-    + `More, under those, opens to Search, My Pulse (their own posts, also under Posts on their profile), Support Trains (beside Orders, bookings & rewards while one is active)${openGigs ? ', My Tasks' : ''} and the rest. Settings and Help are at the bottom. `
+    + `More, under those, opens to Search, Scheduling (their own booking page, services and hours; in the newest version of the app), My Pulse (their own posts, also under Posts on their profile), Support Trains (beside Orders, bookings & rewards while one is active)${openGigs ? ', My Tasks' : ''} and the rest. Settings and Help are at the bottom. `
     + 'Profile, the last button of the bar along the bottom, opens their own profile. '
     + (askBar
       ? 'Today also has a magnifying glass (Order, book & shop) and a + (Post or ask) at the top right, and one bar under the weather, "What would make today better?", which opens this chat. Paying is in the side menu, under Pay & Wallet.'
@@ -349,7 +355,7 @@ function oldPulse({ links }) {
 /** Pulse for people with `pulse_reinvented`: the screens' own words (web components/reinvented/pulse, iOS Feed/Reinvented). */
 function newPulse({ links, moments }) {
   return `- Pulse (the Pulse tab${links ? ', pulse' : ''}) is what is going on around them, on a live map with the list as a sheet over it (a panel at the left of a wide screen). ${POST_KINDS}${moments ? ', and Moments among them' : ''}. The name at the top left ("Near you", or their town) chooses whose it shows: Connections (people they're connected to; called Close circle in older versions of the app), Around me, or Explore (the world). The older view Nearby is Around me now${moments ? ', and the Moments tab is part of Pulse' : ''}.
-- At the top, Map | Atlas: ${moments ? 'My Atlas is their own Moments by date and on the map, for their eyes only' : 'the map, or their own Atlas'}. The magnifying glass finds places, posts and businesses and answers a question about the map ("Ask the map"). The round buttons at the right edge are Filters, When (All time until they change it), Listen to the town, and one that goes back to where they are.
+- At the top, Map | Atlas: ${moments ? 'My Atlas is their own Moments by date and on the map, for their eyes only' : 'the map, or their own Atlas'}. The magnifying glass finds places, posts and businesses and answers a question about the map ("Ask the map"). The round buttons at the right edge are Filters (its last row, What Pulse leaves out, turns deals, safety alerts and political posts on or off and brings back muted topics; in the newest version of the app), When (All time until they change it), Listen to the town, and one that goes back to where they are.
 - "+" on Pulse offers ${moments ? 'a Moment (24 hours unless they choose 1, 6 or 48) or a Post (stays until they delete it)' : 'a Post (stays until they delete it)'}, Start a Plan, and Find help or quotes.`;
 }
 
@@ -374,7 +380,7 @@ const SHOPS_AND_BUSINESSES = `SHOPS, ORDERS AND BUSINESSES
 // Moments tab.
 function appGuide({
   plans = true, playdates = false, sports = false, suggestions = false, actionCards = true, links = true, pickupSchedule = true, remembers = false, standingRules = false,
-  identity = true, chats = true, moments = false, momentDrafts = false, letterDrafts = false, cardDrafts = false, newMenu = false, reinvented = false, cardSheet = false, askBar = false,
+  identity = true, chats = true, moments = false, momentDrafts = false, letterDrafts = false, cardDrafts = false, newMenu = false, reinvented = false, cardSheet = false, askBar = false, deals = false, itemDeals = false, dealCards = false,
 } = {}) {
   const around = aroundYouEnabled();
   const marketplace = isLaunchFeatureEnabled('marketplace');
@@ -430,7 +436,9 @@ ACCOUNT AND PRIVACY
 - What Pantopus remembers: only what the person asked you to remember, after they tapped Remember. Settings → What Pantopus remembers${screen('memory_settings')} lists it; they edit or delete an item there, or Forget everything, and once a year Pantopus asks them to review it. Only they see it: their household never does, and it is used only for them. Deleting a conversation doesn't delete it.` : ''}${standingRules ? `
 - What Pantopus does for you: standing rules the person turned on from a card, the one thing Pantopus does without a tap each time.${plans ? ' A weekly plan: a plan they host, posted again each week on the same weekday and time with the same details and entry rules, for up to 12 weeks, only at their home or within 3 miles of it; it pauses after two weeks with nobody going.' : ''} A pickup reminder: another household member reminded the night before each pickup day the household set (never from a city schedule nobody confirmed), set by someone who can assign tasks there. Pantopus tells them each time. ${askBar
     ? `Taken care of${screen('rules_settings')}, in the side menu and on Today, lists each one with what happens next, its last runs, Pause and Delete, beside their check-backs, plan alerts and plans that repeat, what was done, and what is off and why. Pause all, at its top, stops all of these until they tap Resume; briefings go on, and nothing is sent late afterwards. You can't pause or resume everything for them.`
-    : `Settings → What Pantopus does for you${screen('rules_settings')} lists each rule with its switch, its last runs, Extend and Delete.`}` : ''}
+    : `Settings → What Pantopus does for you${screen('rules_settings')} lists each rule with its switch, its last runs, Extend and Delete.`}` : ''}${deals && openGigs ? `
+- Paid tasks, with Pantopus helping: someone who wants work says once which jobs fit (kinds of work, distance, days, the least they'd take for an hour after travel) under Find work for me${screen('find_work')}, and gets the open tasks that fit; they choose which bids to send. Someone who posts a task can tap "Let Pantopus handle it" while posting, or on the task: Pantopus then compares the bids, says which fits best and why, and drafts a change to ask for. Only they see their limit or minimum. Pantopus never hires or pays, and sends an offer or a bid only as far as they turned that on in their instructions. ${dealCards ? 'When they ask for one of these in words, draft its card (draft_work_search for work, draft_help_wanted for help they need, draft_bid_help for a task that is up already) from what they said; it always begins with "Assist me", and more is chosen on the sheet behind it. Ask only what the tool says is missing.' : "You can't set these up for them: open the screen, and don't ask them for a limit or a minimum here."}` : ''}${itemDeals && marketplace ? `
+- Buying one thing near them, with Pantopus helping: under Find it for me${screen('find_item')} someone says once what they need (what it must have, delivery or pickup by a day, how far, the most in all), and Pantopus looks until a day they choose, shows what fits at its full price with delivery, and says what a listing doesn't, which they can ask the seller with a tap. A saved search stays an alert unless they do this. Only they see their limit. Pantopus never buys or pays, and makes an offer or asks a seller by itself only if they turned that on. ${dealCards ? 'When someone asks you to find something to buy, draft its card (draft_item_search) from what they said, and with offers on something they sell draft_offer_help; ask only what the tool says is missing.' : "When someone asks you to find something to buy, open that screen; don't ask them for a limit here."}` : ''}
 - Deleting the account is permanent and theirs to do: ${newMenu ? 'Settings, then Delete account' : 'Settings, Visibility preferences, then Delete account at the bottom'}; on the web, Settings, then Delete Account. A task in progress, a payment still being held, or a home where others live has to be settled first.
 - You are an AI assistant and can make mistakes; for anything that matters, the screen it came from is the source.`);
 

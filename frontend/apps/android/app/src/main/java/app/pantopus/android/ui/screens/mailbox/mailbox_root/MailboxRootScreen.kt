@@ -7,8 +7,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -156,6 +158,10 @@ fun MailboxRootScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val localOffers by offersShelf.shelf.collectAsStateWithLifecycle()
     val mailRewards by offersShelf.earn.collectAsStateWithLifecycle()
+    val shelfContext = LocalContext.current
+    LaunchedEffect(offersShelf) {
+        offersShelf.problem.collect { android.widget.Toast.makeText(shelfContext, it, android.widget.Toast.LENGTH_LONG).show() }
+    }
     val localOffersOn by offersShelf.on.collectAsStateWithLifecycle()
     var offerSettingsHome by remember { mutableStateOf<String?>(null) }
     val hero by viewModel.hero.collectAsStateWithLifecycle()
@@ -209,6 +215,7 @@ fun MailboxRootScreen(
                         onOpenRecords = onOpenRecords,
                         onOpenMailTasks = onOpenMailTasks,
                         offerSettings = offerSettingsEntries(homes, localOffersOn) { offerSettingsHome = it },
+                        onBroughtBack = viewModel::refresh,
                     )
                 },
                 modifier = Modifier.fillMaxSize(),
@@ -259,7 +266,8 @@ fun MailboxRootScreen(
                                 onOpen = onOpenSentCard,
                                 onTakeBack = { confirmTakeBack = it },
                             ),
-                        offers = localOffersContent(localOffers, mailRewards, onOpenOffer, onOpenWallet) { offerSettingsHome = it },
+                        offers =
+                            localOffersContent(localOffers, mailRewards, offersShelf, onOpenOffer, onOpenWallet) { offerSettingsHome = it },
                         contentTop = top,
                     )
                 }
@@ -590,6 +598,7 @@ private fun offerSettingsEntries(
 private fun localOffersContent(
     shelf: LocalOffersShelfDto?,
     earn: EarnSummaryDto?,
+    shelfModel: LocalOffersShelfViewModel,
     onOpenOffer: (deliveryId: String, homeId: String?) -> Unit,
     onOpenWallet: () -> Unit,
     openSettings: (homeId: String) -> Unit,
@@ -597,6 +606,8 @@ private fun localOffersContent(
     shelf = shelf,
     earn = earn,
     onOpen = { offer -> onOpenOffer(offer.deliveryId, offer.homeId) },
+    onRemove = shelfModel::remove,
+    onShown = shelfModel::shown,
     // The household's settings belong to a Home; a shelf of notes alone has none to manage.
     onManage = shelf?.homes?.firstOrNull()?.let { home -> { openSettings(home.homeId) } },
     onOpenWallet = onOpenWallet,
@@ -607,6 +618,8 @@ internal class LocalOffersContent(
     val shelf: LocalOffersShelfDto?,
     val earn: EarnSummaryDto?,
     val onOpen: (LocalOfferItemDto) -> Unit,
+    val onRemove: (LocalOfferItemDto) -> Unit,
+    val onShown: (deliveryId: String) -> Unit,
     val onManage: (() -> Unit)?,
     val onOpenWallet: () -> Unit,
 )
@@ -615,11 +628,19 @@ internal class LocalOffersContent(
 private fun LazyListScope.localOffersItems(offers: LocalOffersContent) {
     val shelf = offers.shelf?.takeIf { it.items.isNotEmpty() } ?: return
     item(key = "localOffers", contentType = "localOffers") {
-        LocalOffersShelf(shelf = shelf, onOpen = offers.onOpen, onManage = offers.onManage)
+        LocalOffersShelf(
+            shelf = shelf,
+            onOpen = offers.onOpen,
+            onManage = offers.onManage,
+            onRemove = offers.onRemove,
+            onShown = offers.onShown,
+        )
     }
     offers.earn?.let { earn ->
         item(key = "localOffersEarn", contentType = "localOffersEarn") { MailRewardsMiniCard(earn, offers.onOpenWallet) }
     }
+    // The last piece's × clears the round "Write a letter" button over the end of the list.
+    item(key = "localOffersRoom", contentType = "localOffersRoom") { Spacer(Modifier.height(Spacing.s8)) }
 }
 
 /** Incoming: the pieces by the day they came. */
@@ -870,6 +891,7 @@ private fun MailboxTopBar(
     onOpenRecords: () -> Unit,
     onOpenMailTasks: () -> Unit,
     offerSettings: List<OfferSettingsEntry> = emptyList(),
+    onBroughtBack: () -> Unit = {},
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = Spacing.s1, end = Spacing.s1, top = Spacing.s2, bottom = Spacing.s1),
@@ -906,6 +928,7 @@ private fun MailboxTopBar(
             onOpenRecords = onOpenRecords,
             onOpenMailTasks = onOpenMailTasks,
             offerSettings = offerSettings,
+            onBroughtBack = onBroughtBack,
         )
     }
 }
@@ -921,14 +944,25 @@ private fun MailboxMenu(
     onOpenMailTasks: () -> Unit,
     /** Wave E: each household's offer settings; none (always, while `business_mail_campaigns` is off) draws no row. */
     offerSettings: List<OfferSettingsEntry> = emptyList(),
+    /** A shredded letter came back: the lists are read again. */
+    onBroughtBack: () -> Unit = {},
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var shredded by rememberSaveable { mutableStateOf(false) }
     IconButton(onClick = { expanded = true }, modifier = Modifier.testTag("mailboxRootSettings")) {
         PantopusIconImage(
             icon = PantopusIcon.MoreVertical,
             contentDescription = "Mailbox menu",
             size = 22.dp,
             tint = PantopusColors.appText,
+        )
+    }
+    if (shredded) {
+        RecentlyShreddedSheet(
+            onClose = { broughtBack ->
+                shredded = false
+                if (broughtBack) onBroughtBack()
+            },
         )
     }
     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -954,6 +988,7 @@ private fun MailboxMenu(
         entry("Home records", "homeRecords", onOpenRecords)
         entry("Stamps", "stamps", onOpenStamps)
         entry("Hold my mail", "vacationHold", onOpenVacationHold)
+        entry("Recently shredded", "recentlyShredded") { shredded = true }
         // Wave E: also the way back in once a household has turned local offers off (the shelf is gone then).
         offerSettings.forEach { entry(it.label, it.tag, it.open) }
         // The card table's quiet paper sounds (plan 8.3): on by default, kept on this phone only.

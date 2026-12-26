@@ -155,8 +155,9 @@ const QUORUM_PROPOSAL_FIELDS = {
   FREEZE_HOME: Joi.object({}),
 };
 
-// Who owns the home, who may claim it, and whether its owner lives there or rents it out are for its owners alone.
-const OWNERS_ONLY_CHANGES = ['CHANGE_OWNER_CLAIM_POLICY', 'CHANGE_TENURE_MODE', 'CHANGE_PRIMARY_OWNER'];
+// Who owns the home, who may claim it, whether its owner lives there or rents it out, and freezing it are for its owners
+// alone. Whoever proposes also approves, so an admin's proposal would count as an owner's vote.
+const OWNERS_ONLY_CHANGES = ['CHANGE_OWNER_CLAIM_POLICY', 'CHANGE_TENURE_MODE', 'CHANGE_PRIMARY_OWNER', 'FREEZE_HOME'];
 const OWNERS_ONLY_REFUSAL = { error: 'Only an owner can change this about the home.', code: 'OWNERSHIP_MANAGE_REQUIRED' };
 
 const proposeQuorumSchema = Joi.object({
@@ -2808,7 +2809,7 @@ router.post('/:id/verify-postcard', postcardNoStore, verifyToken, verificationAt
             userId: auth.user_id,
             type: 'challenge_window_opened',
             title: 'New member pending review',
-            body: `${userName} verified via mail code at ${homeData?.name || 'your home'}. You have 7 days to review.`,
+            body: `${userName} verified via mail code at ${homeData?.name || 'your home'}. You have 7 days to say if they don't live there. If nobody answers, they join and see only the overview and tasks until somebody says yes in Members.`,
             icon: '🔔',
             link: `/homes/${homeId}/members`,
             metadata: {

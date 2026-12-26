@@ -168,6 +168,9 @@ fun MailCampaignComposerSheet(
                             .testTag("mailComposer.locked"),
                 )
             }
+            state.madeFrom?.takeIf { it.step == form.step }?.let { made ->
+                NoteLine("info", made.said, Modifier.testTag("mailComposer.madeFrom"), PantopusColors.businessDark)
+            }
             when (form.step) {
                 0 -> {
                     FormatStep(form, viewModel)
@@ -700,6 +703,19 @@ private fun AudienceStep(
         { "mailComposer.byZip.$it" },
     ) { byZip ->
         viewModel.edit { it.copy(byZip = byZip) }
+    }
+    if (state.locations.size > 1) {
+        val chosen = form.locationId ?: (state.locations.firstOrNull { it.isPrimary == true } ?: state.locations.first()).id
+        Overline("Around which location")
+        ChipRow(
+            state.locations.map { it.id },
+            chosen,
+            { id ->
+                val place = state.locations.first { it.id == id }
+                listOfNotNull(place.label, place.address, place.city).firstOrNull { it.isNotBlank() } ?: "Location"
+            },
+            { "mailComposer.location.$it" },
+        ) { id -> viewModel.edit { it.copy(locationId = id) } }
     }
     if (form.byZip) {
         PantopusTextField(

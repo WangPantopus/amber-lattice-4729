@@ -344,6 +344,7 @@ class HomeDashboardViewModel
                     "calendar" to "calendar.view",
                     "view_docs" to "docs.view", "view_emergency" to "emergency.view", "view_packages" to "packages.view",
                     "view_tasks" to "tasks.view", "view_claims" to "ownership.view", "view_property_details" to "home.view",
+                    "guest_passes" to "members.manage", "view_owners" to "ownership.view",
                 )[action]
             // Launch cut: no action into a feature hidden for the first launch.
             return isLaunchAvailableAction(action) && permission?.let(::can) == true

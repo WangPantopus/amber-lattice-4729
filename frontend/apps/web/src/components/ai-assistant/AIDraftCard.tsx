@@ -47,7 +47,9 @@ import { AI_LETTER_DRAFT_KEY, AI_MOMENT_DRAFT_KEY, LETTER_KIND_NAMES, handOffDra
 import { startAssistantCard } from '@/components/mailbox/cards/cardDraft';
 import { cardPicture } from '@/components/mailbox/cards/cardArt';
 import IdeaCard from '@/components/findingThings/IdeaCard';
+import type { deals } from '@pantopus/api';
 import { AIActionCard } from './AIActionCard';
+import DealStartCard from './DealStartCard';
 
 interface AIDraftCardProps {
   draft: AIChatDraft;
@@ -82,10 +84,15 @@ export function AIDraftCard({ draft, onChangeAsk }: AIDraftCardProps) {
       return launchFeatures.mailbox && launchFeatures.holidayCards ? <ChristmasCardDraftCard draft={draft.draft as ChristmasCardChatDraft} /> : null;
     // One tap does it: host or change a plan, add a home task, change notification settings (phase 1, section 4).
     case 'action':
-      return <AIActionCard card={draft.draft as AIActionCardDraft} state={draft.state} />;
+      return <ActionOrDeal card={draft.draft as AIActionCardDraft & { deal?: deals.DealCard }} state={draft.state} />;
     default:
       return null;
   }
+}
+
+/** A search, a comparison or a sale has its whole permission on it; every other action card is as it was. */
+function ActionOrDeal({ card, state }: { card: AIActionCardDraft & { deal?: deals.DealCard }; state: AIChatDraft['state'] }) {
+  return card.card === 'deal_start' && card.deal ? <DealStartCard card={card} deal={card.deal} state={state} /> : <AIActionCard card={card} state={state} />;
 }
 
 // ─── Gig Draft Card ──────────────────────────────────────────

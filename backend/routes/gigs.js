@@ -41,6 +41,21 @@ const paidGigAcceptance = require('../services/gigPaymentAcceptance');
 const gigStop = require('../services/gigStopService');
 const gigEligibility = require('../services/gigEligibility');
 const gigPriceRules = require('../services/gigPriceRules');
+const gigBidList = require('../services/gigBidList');
+const jobScope = require('../services/deals/scope');
+const takeHome = require('../services/deals/takeHome');
+const compareBids = require('../services/deals/compare');
+const dealReserve = require('../services/deals/reserve');
+const badges = require('../services/deals/badge');
+const dealStore = require('../services/deals/store');
+const dealInstructions = require('../services/deals/instructions');
+const { DealError, scopeOn, scopeRoute, dealRoute, dealsOn } = require('../services/deals/switches');
+const { tellOutdated } = require('../services/deals/outdated');
+const dealTalks = require('../services/deals/talk/talks');
+const { gigZone } = require('../services/deals/places');
+const { dealQuestionLimiter } = require('../middleware/rateLimiter');
+const { dollars } = require('../services/deals/words');
+const { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlockedPosters } = require('../services/gig/gigExclusions');
 const gigNewPrice = require('../services/gigNewPrice');
 const { PAYMENT_STATES, getPaymentStateInfo } = require('../stripe/paymentStateMachine');
 const browseCache = require('../services/gig/browseCacheService');
@@ -68,8 +83,6 @@ const {
   serializeTaskPerson,
   withoutAccountPoster,
 } = require('../utils/listingCreatorIdentity');
-const { namingFor } = require('../utils/shownNames');
-const { notEndedYet } = require('../utils/homeAccessPolicy');
 
 // ============ HELPERS ============
 
@@ -232,65 +245,6 @@ async function extractOptionalUserId(req) {
   }
 }
 
-/**
- * Fetch a user's dismissed gig IDs and hidden categories.
- * Returns { dismissedGigIds: Set<string>, hiddenCategories: Set<string> }.
- */
-async function getUserExclusions(userId) {
-  if (!userId) return { dismissedGigIds: new Set(), hiddenCategories: new Set() };
-
-  const [dismissedResult, hiddenResult] = await Promise.all([
-    supabaseAdmin.from('dismissed_gigs').select('gig_id').eq('user_id', userId),
-    supabaseAdmin.from('user_hidden_categories').select('category').eq('user_id', userId),
-  ]);
-
-  const dismissedGigIds = new Set((dismissedResult.data || []).map((r) => String(r.gig_id)));
-  const hiddenCategories = new Set((hiddenResult.data || []).map((r) => canonicalGigCategory(r.category)));
-
-  return { dismissedGigIds, hiddenCategories };
-}
-
-/**
- * Filter an array of gigs, removing dismissed and hidden-category items.
- */
-function applyUserExclusions(gigs, exclusions) {
-  const { dismissedGigIds, hiddenCategories } = exclusions;
-  if (dismissedGigIds.size === 0 && hiddenCategories.size === 0) return gigs;
-  return gigs.filter((g) => {
-    if (dismissedGigIds.has(String(g.id))) return false;
-    if (g.category && hiddenCategories.has(canonicalGigCategory(g.category))) return false;
-    return true;
-  });
-}
-
-function excludeUserOwnedGigs(gigs, userId) {
-  if (!userId) return gigs;
-  return gigs.filter((gig) => String(gig?.user_id || '') !== String(userId));
-}
-
-/**
- * Leave out tasks from anyone the viewer blocked or who blocked the viewer (UserBlock,
- * both directions), matching the poster (user_id) and whoever created the task
- * (created_by). Anonymous viewers are unaffected. A failed block read throws
- * (blockService's unavailable contract), so a caller never lists unfiltered tasks.
- */
-async function excludeBlockedPosters(gigs, viewerId) {
-  if (!viewerId || !Array.isArray(gigs) || gigs.length === 0) return gigs;
-  const blocked = await blockService.blockedUserIds(viewerId);
-  if (blocked.size === 0) return gigs;
-  const isBlocked = (id) => id != null && blocked.has(String(id));
-  let kept = gigs.filter((gig) => !isBlocked(gig?.user_id) && !isBlocked(gig?.created_by));
-  // List RPCs return user_id only; read created_by for the rest.
-  const unread = kept.filter((gig) => gig && gig.created_by === undefined && gig.id).map((gig) => gig.id);
-  if (unread.length > 0) {
-    const { data, error } = await supabaseAdmin.from('Gig').select('id').in('id', unread).in('created_by', [...blocked]);
-    if (error) throw blockService.blockCheckUnavailable();
-    const drop = new Set((data || []).map((row) => String(row.id)));
-    if (drop.size > 0) kept = kept.filter((gig) => !drop.has(String(gig.id)));
-  }
-  return kept;
-}
-
 function summarizeGigBids(bids) {
   const byGigId = {};
 
@@ -434,6 +388,8 @@ function redactGigTracking(gig, canViewPrivateWork = false, viewerId = null) {
     if (forBusiness(safe.created_by)) safe.created_by = safe.user_id;
     if (forBusiness(safe.cancelled_by)) safe.cancelled_by = safe.user_id;
   }
+  // An emergency or a safety concern is told to nobody but Pantopus.
+  if (safe.cancellation_reason) safe.cancellation_reason = gigStop.shownReason(safe.cancellation_reason);
   // Share credentials belong only to the explicit share command. Exact helper
   // coordinates belong to the existing consent-gated active-status reader.
   for (const key of ['status_share_token', 'status_share_expires_at', 'helper_last_location']) delete safe[key];
@@ -461,7 +417,22 @@ function redactGigTracking(gig, canViewPrivateWork = false, viewerId = null) {
 function savedGigReply(gig, canViewPrivateWork = false) {
   const safe = redactGigTracking(gig, canViewPrivateWork);
   if (safe) for (const key of ['exact_location', 'approx_location', 'pickup_location', 'dropoff_location']) delete safe[key];
-  return safe;
+  return safe && withRequirements(safe);
+}
+
+// What the job includes, as everyone reads it. A task from before the list has neither field, as installed apps know it.
+function withRequirements(gig) {
+  const rows = jobScope.requirementRows(gig);
+  if (rows) gig.requirements = rows;
+  else {
+    delete gig.requirements;
+    delete gig.scope_version;
+  }
+  return gig;
+}
+
+function sendDealError(res, err) {
+  return res.status(err.status).json({ error: err.message, code: err.code, ...err.more });
 }
 
 // Exact access and hand-off details, the worker's live acknowledgement, delivery proof and who
@@ -515,7 +486,7 @@ function listedGig(gig, viewerId) {
 
 function serializeGigForViewer(gig, { canViewPrivateWork = false, viewerId = null } = {}) {
   if (!gig) return null;
-  const { creator, acceptedBy, ...safe } = redactGigTracking(gig, canViewPrivateWork, viewerId);
+  const { creator, acceptedBy, ...safe } = withRequirements(redactGigTracking(gig, canViewPrivateWork, viewerId));
   if (!canViewPrivateWork) {
     // Payment details stay with the poster, their managers and the worker, as on GET /:gigId/payment.
     for (const key of ['completion_note', 'completion_photos', 'completion_checklist',
@@ -569,25 +540,6 @@ function serializeGigChangeOrderForViewer(order) {
     ...safe,
     requester: serializeTaskPerson(requester),
     reviewer: serializeTaskPerson(reviewer),
-  };
-}
-
-// The bidder is named by their Local Profile (hydrateTaskPeople, before this), with the track record the poster
-// weighs bids by.
-function serializeGigBidForViewer(bid) {
-  if (!bid) return null;
-  const { bidder, ...safe } = bid;
-  const bidderIdentity = serializeTaskPerson(bidder, { counts: true });
-  return {
-    ...safe,
-    bidder: bidderIdentity ? {
-      ...bidderIdentity,
-      average_rating: bidder?.average_rating ?? null,
-      review_count: bidder?.review_count ?? null,
-      reliability_score: bidder?.reliability_score ?? null,
-      no_show_count: bidder?.no_show_count ?? null,
-      gigs_completed: bidder?.gigs_completed ?? null,
-    } : null,
   };
 }
 
@@ -721,11 +673,33 @@ const bidFields = {
   message: Joi.string().trim().max(2000).allow('', null),
   // This is a human-readable availability note, not an ISO timestamp.
   proposed_time: Joi.string().trim().max(500).allow('', null),
+  // The helper's own time, and what the bid includes (docs/product/deal-agent/02-pilot-contract.md, section 4).
+  starts_at: Joi.date().iso().allow(null),
+  ends_at: Joi.date().iso().allow(null),
+  scope: Joi.object({
+    version: Joi.number().integer().min(1).required(),
+    answers: Joi.array().max(6).items(Joi.object({ key: Joi.string().max(40).required(), answer: Joi.string().valid(...jobScope.ANSWERS).required() })).default([]),
+    extras: Joi.array().max(4).items(Joi.object({
+      key: Joi.string().max(40).required(), quantity: Joi.number().integer().min(1).max(100).default(1), amount_cents: Joi.number().integer().min(1).max(9999999).required(),
+    })).default([]),
+  }).allow(null),
 };
 // at_posted_price: a yes to the price on the screen, refused if the price has moved since instead of read as another one.
-const createBidSchema = Joi.object({ ...bidFields, at_posted_price: Joi.boolean() }).xor('bid_amount', 'amount');
+// `talk`: the bid is the terms both settled on (services/deals/talk); what the poster relies on then comes from the record.
+const settledTalk = Joi.object({ id: Joi.string().uuid().required(), revision: Joi.number().integer().min(1).required() });
+const createBidSchema = Joi.object({ ...bidFields, at_posted_price: Joi.boolean(), talk: settledTalk }).xor('bid_amount', 'amount');
 const editBidSchema = Joi.object(bidFields).oxor('bid_amount', 'amount').min(1);
-const counterBidSchema = Joi.object({ amount: bidAmountSchema.required(), message: bidFields.message });
+const includeKeys = Joi.array().max(6).items(Joi.string().max(40)).unique();
+const counterBidSchema = Joi.object({ amount: bidAmountSchema.required(), message: bidFields.message, include: includeKeys });
+const acceptCounterSchema = Joi.object({ include: includeKeys });
+const bidPreviewSchema = Joi.object({
+  ...bidFields,
+  trip: Joi.object({
+    minutes: Joi.number().integer().min(0).max(1440).default(0), miles: Joi.number().min(0).max(500).default(0),
+    cents_per_mile: Joi.number().integer().min(0).max(1000).default(0), other_minutes: Joi.number().integer().min(0).max(1440).default(0),
+  }),
+}).xor('bid_amount', 'amount');
+const requirementsSchema = Joi.array().max(6).items(Joi.object({ key: Joi.string().max(40).required(), by: Joi.string().valid('helper', 'poster').default('helper') })).allow(null);
 const questionAttachmentsSchema = Joi.array().max(10).items(
   Joi.string().trim().max(4096).uri({ scheme: ['http', 'https'] })
 ).allow(null).default([]);
@@ -843,6 +817,8 @@ const createGigSchema = Joi.object({
   remote_details: remoteDetailsSchema,
   urgent_details: urgentDetailsSchema,
   event_details: eventDetailsSchema,
+  // What the job must include, from the category's list (GET /requirements).
+  requirements: requirementsSchema.optional(),
 
   // For MVP we require an exact-ish location so the map can work.
   // Home posting is supported via origin_home_id.
@@ -967,6 +943,7 @@ function computeCancellationInfo(gig, cancellingUserId) {
 }
 
 const updateGigSchema = Joi.object({
+  requirements: requirementsSchema,
   title: Joi.string().min(5).max(255),
   description: Joi.string().min(10),
   price: gigAmountSchema,
@@ -1296,9 +1273,11 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
 
     const card = await gigPriceRules.cardFor({ engagement_mode, pay_type, price }, effectiveUserId, req.body.hold_payment_method_id);
     if (card.refusal) return res.status(card.refusal.status).json(card.refusal.body);
+    const requirements = await scopeOn(req.user) ? jobScope.cleanRequirements(req.body.requirements, category) : undefined;
 
     const gigData = {
       ...(card.id ? { hold_payment_method_id: card.id } : {}),
+      ...(requirements ? { requirements } : {}),
       title,
       description,
       price,
@@ -1430,7 +1409,9 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
         logistics_details,
         remote_details,
         urgent_details,
-        event_details
+        event_details,
+        requirements,
+        scope_version
       `
       )
       .single();
@@ -1452,6 +1433,7 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
     delete response.exact_location;
     delete response.approx_location;
     response.price_style = gigPriceRules.priceStyle(response);
+    withRequirements(response);
 
     logger.info('Gig created', { gigId: gig.id, userId });
 
@@ -1484,6 +1466,7 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
       gig: response,
     });
   } catch (err) {
+    if (err instanceof DealError) return sendDealError(res, err);
     if (homeTaskSource) return homeTaskGigService.sendError(res, err);
     logger.error('Gig creation error', { error: err.message, userId });
     res.status(500).json({ error: 'Failed to create gig' });
@@ -1853,7 +1836,14 @@ router.get('/my-bids', verifyToken, async (req, res) => {
         countered_at,
         counter_status,
         withdrawal_reason,
-        withdrawn_at
+        withdrawn_at,
+        starts_at,
+        ends_at,
+        scope,
+        scope_version,
+        counter_include,
+        sent_by_rule,
+        by_hand_at
       `
       )
       .eq('user_id', userId)
@@ -1885,7 +1875,7 @@ router.get('/my-bids', verifyToken, async (req, res) => {
     if (gigIds.length > 0) {
       const { data: gigs, error: gigsErr } = await supabaseAdmin
         .from('Gig')
-        .select('id, title, description, price, category, status, user_id, accepted_by, accepted_at, payment_id')
+        .select('id, title, description, price, category, status, user_id, accepted_by, accepted_at, payment_id, payment_status, owner_confirmed_at, requirements, scope_version')
         .in('id', gigIds);
 
       if (gigsErr) {
@@ -1907,14 +1897,17 @@ router.get('/my-bids', verifyToken, async (req, res) => {
     //    Normalize 'assigned' → 'accepted' for backwards compat.
     //    The assignment terms a Start Work call binds (accepted_at, payment_id)
     //    belong to the assigned worker only; other bidders receive them as null.
+    const kept = await dealReserve.keptAmong(safeBids.filter((b) => Array.isArray(gigsById[b.gig_id]?.requirements)));
     const merged = safeBids.map((b) => {
       const gig = gigsById[b.gig_id] || null;
       const viewerIsWorker = Boolean(gig?.accepted_by) && String(gig.accepted_by) === String(userId);
+      // How the payment stands is only read for the badge of a bid.
+      const { requirements: _asked, scope_version: _version, payment_status: _payment, owner_confirmed_at: _confirmed, ...shown } = gig || {};
       return {
-        ...b,
+        ...ownBid(gig, b, 'helper', { reserved: kept.has(b.id) }),
         status: b.status === 'assigned' ? 'accepted' : b.status,
         gig: gig ? {
-          ...gig,
+          ...shown,
           accepted_at: viewerIsWorker ? gig.accepted_at ?? null : null,
           payment_id: viewerIsWorker ? gig.payment_id ?? null : null,
         } : null,
@@ -3217,6 +3210,31 @@ router.get('/price-benchmark', optionalAuth, async (req, res) => {
 });
 
 /**
+ * GET /api/gigs/requirements?category&text
+ * What a job of this kind can include, for the composer and the bid form.
+ * MUST be before /:gigId routes so "requirements" is not matched as a gig ID.
+ */
+/** The rows this person let Pantopus tick for them, and one that could be remembered (services/deals/learn); neither without that switch. */
+async function requirementsOf(user, category, text) {
+  const { use, ...learn } = { use: require('../services/deals/learn/use'), ...require('../services/deals/learn') };
+  const live = await use.liveFor(user);
+  if (!live) return jobScope.catalogue(category, text);
+  const list = jobScope.catalogue(category, text, use.includes(jobScope.catalogue(category).category, live));
+  const now = require('../services/deals/words').at(Date.now(), await require('../services/ai/plainTimes').zoneFor(user.id));
+  return { ...list, suggestion: await learn.suggestionFor(user, (one) => one.key === 'task_includes' && one.scope === list.category, now, now.zoneName).catch(() => null) };
+}
+
+router.get('/requirements', verifyToken, scopeRoute(async (req, res) => {
+  if (typeof req.query.category !== 'string' || !req.query.category) return res.status(400).json({ error: 'category is required' });
+  return res.json(await requirementsOf(req.user, req.query.category, typeof req.query.text === 'string' ? req.query.text : ''));
+}));
+
+/** POST /api/gigs/requirements { category, text }: the same with the task's words, which don't belong in an address. */
+router.post('/requirements', verifyToken, dealQuestionLimiter, validate(Joi.object({
+  category: Joi.string().max(100).required(), text: Joi.string().max(5000).allow('', null),
+}), { hide: ['text'] }), scopeRoute(async (req, res) => res.json(await requirementsOf(req.user, req.body.category, req.body.text || ''))));
+
+/**
  * POST /api/gigs/:gigId/save
  * Save/bookmark a gig for the current user.
  */
@@ -3814,6 +3832,7 @@ router.get('/:id', optionalAuth, async (req, res) => {
       gig.bid_count = bidCount || 0;
     }
 
+    const taskZone = currentUserId && gig.exact_location && await scopeOn(req.user) ? gigZone(gig) : null;
     delete gig.exact_location;
     delete gig.approx_location;
 
@@ -3826,6 +3845,9 @@ router.get('/:id', optionalAuth, async (req, res) => {
     applyLocationPrecision(gig, precision, isOwner);
     gig.locationUnlocked = locationUnlocked;
 
+    // The clock at the task, for a helper who names a time from somewhere else. Read before the exact place is taken out.
+    if (taskZone) gig.time_zone = taskZone;
+
     const canViewPrivateWork = Boolean(currentUserId) && (
       String(gig.accepted_by) === String(currentUserId)
       || (await getGigOwnerAccess(gig.user_id, currentUserId, 'gigs.manage')).allowed
@@ -3835,6 +3857,11 @@ router.get('/:id', optionalAuth, async (req, res) => {
       hydrateListingCreatorIdentities(gig),
       canViewPrivateWork && hydrateTaskPeople([gig], ['acceptedBy']),
     ]);
+    // Who looked is counted, once a person, for the poster's own insights (services/insights/taskPages); the page never waits for it.
+    if (currentUserId && !canViewPrivateWork) {
+      supabaseAdmin.rpc('record_gig_look', { p_gig_id: gig.id, p_user_id: currentUserId })
+        .then(({ error: lookError }) => { if (lookError) logger.warn('gig.look_not_counted', { gigId: gig.id, error: lookError.message }); }, () => {});
+    }
     res.json({ gig: serializeGigForViewer(gig, { canViewPrivateWork, viewerId: currentUserId }) });
   } catch (err) {
     logger.error('Gig fetch error', { error: err.message, gigId: req.params.id });
@@ -3857,7 +3884,7 @@ router.patch('/:id', verifyToken, validate(updateGigSchema), async (req, res) =>
     // Use admin client for existence lookup so RLS visibility does not cause false 404s.
     const { data: existingGig, error: fetchError } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, created_by, beneficiary_user_id, status, updated_at, scheduled_start, time_window_start, time_window_end, price, pay_type, engagement_mode')
+      .select('id, user_id, created_by, beneficiary_user_id, status, updated_at, scheduled_start, time_window_start, time_window_end, price, pay_type, engagement_mode, category, requirements, scope_version')
       .eq('id', id)
       .single();
 
@@ -3878,6 +3905,13 @@ router.patch('/:id', verifyToken, validate(updateGigSchema), async (req, res) =>
     const scheduleError = gigScheduleError({ ...existingGig, ...updateData }, updateData);
     if (scheduleError) return res.status(400).json({ error: scheduleError, code: 'INVALID_SCHEDULE' });
     if (typeof updateData.category === 'string') updateData.category = canonicalGigCategory(updateData.category);
+    const nextCategory = updateData.category ?? existingGig.category;
+    if (updateData.requirements !== undefined) {
+      if (await scopeOn(req.user)) updateData.requirements = jobScope.cleanRequirements(updateData.requirements, nextCategory);
+      else delete updateData.requirements;
+    } else if (existingGig.requirements && nextCategory !== existingGig.category) {
+      updateData.requirements = jobScope.keptFor(existingGig.requirements, nextCategory);
+    }
     const priceEdit = await gigPriceRules.priceEdit(existingGig, updateData);
     if (priceEdit.refusal) return res.status(priceEdit.refusal.status).json(priceEdit.refusal.body);
 
@@ -3928,18 +3962,26 @@ router.patch('/:id', verifyToken, validate(updateGigSchema), async (req, res) =>
       .select()
       .maybeSingle();
 
+    if (error?.message === 'GIG_SCOPE_CHECKOUT') {
+      return res.status(409).json({ code: 'CHECKOUT_OPEN', error: 'You’ve started booking someone for this task. Finish that or go back first.' });
+    }
     if (error) {
       logger.error('Error updating gig', { error: error.message, gigId: id });
       return res.status(500).json({ error: 'Failed to update gig' });
     }
     if (!updatedGig) return res.status(409).json({ error: 'This task changed. Refresh before editing again.' });
     await priceEdit.after();
+    // What the task asks for changed: whoever has a bid waiting confirms it once more.
+    if (updatedGig.requirements && updatedGig.scope_version !== existingGig.scope_version) {
+      tellOutdated(updatedGig).catch((err) => logger.warn('Changed task not told', { gigId: id, error: err.message }));
+    }
 
     browseCache.clear();
     emitGigUpdate(req, id, 'status-change');
 
     res.json({ gig: savedGigReply(updatedGig, true) });
   } catch (err) {
+    if (err instanceof DealError) return sendDealError(res, err);
     logger.error('Gig update error', { error: err.message, gigId: req.params.id });
     res.status(500).json({ error: 'Failed to update gig' });
   }
@@ -3981,6 +4023,7 @@ router.post('/:gigId/bids', verifyToken, validate(createBidSchema), async (req, 
   try {
     const { gigId } = req.params;
     const userId = req.user.id;
+    req.body = await dealTalks.bidBody(req.user, gigId, req.body);
 
     const bidAmountRaw = req.body.bid_amount ?? req.body.amount;
     const bidAmount = bidAmountRaw;
@@ -3996,7 +4039,7 @@ router.post('/:gigId/bids', verifyToken, validate(createBidSchema), async (req, 
     // Use admin to avoid RLS surprises
     const { data: gig, error: gigError } = await supabaseAdmin
       .from('Gig')
-      .select(`id, user_id, status, title, deadline, price, pay_type, engagement_mode, ${gigEligibility.LICENCE_COLUMNS}`)
+      .select(`id, user_id, status, title, deadline, price, pay_type, engagement_mode, ${SCOPE_COLUMNS}, ${gigEligibility.LICENCE_COLUMNS}`)
       .eq('id', gigId)
       .single();
 
@@ -4064,6 +4107,7 @@ router.post('/:gigId/bids', verifyToken, validate(createBidSchema), async (req, 
     }, existingBids || []);
     if (priceRefusal) return res.status(priceRefusal.status).json(priceRefusal.body);
     const setPrice = gigPriceRules.priceStyle(gig) === 'set_price';
+    const answered = bidScopeFields(gig, req.body, Math.round(bidAmount * 100));
 
     // Re-bid cooldown: 5 minutes after withdrawal
     const recentWithdrawal = (existingBids || []).find((b) => {
@@ -4087,7 +4131,8 @@ router.post('/:gigId/bids', verifyToken, validate(createBidSchema), async (req, 
         user_id: userId,
         bid_amount: bidAmount,
         message: message || null,
-        proposed_time: proposed_time || null,
+        ...answered,
+        proposed_time: proposed_time || answered.proposed_time || null,
         status: 'pending',
         expires_at: await gigPriceRules.offerExpiry(gig),
         ...(setPrice ? { posted_price: gig.price } : {}),
@@ -4117,7 +4162,7 @@ router.post('/:gigId/bids', verifyToken, validate(createBidSchema), async (req, 
     if (setPrice) {
       gigPriceRules.notifyOffer(gig, bid).catch((err) => logger.warn('Offer notice failed', { gigId, error: err.message }));
       emitGigUpdate(req, gigId, 'bid-update');
-      return res.status(201).json({ bid: { ...bid, is_suggested_price: gigPriceRules.isSuggested(bid) } });
+      return res.status(201).json({ bid: { ...ownBid(gig, bid), is_suggested_price: gigPriceRules.isSuggested(bid) } });
     }
 
     // ─── Notify gig poster: new bid received ───
@@ -4140,8 +4185,9 @@ router.post('/:gigId/bids', verifyToken, validate(createBidSchema), async (req, 
     });
 
     emitGigUpdate(req, gigId, 'bid-update');
-    res.status(201).json({ bid });
+    res.status(201).json({ bid: ownBid(gig, bid) });
   } catch (err) {
+    if (err instanceof DealError) return sendDealError(res, err);
     if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
     logger.error('Place bid error', { error: err.message });
     res.status(500).json({ error: 'Failed to place bid' });
@@ -4162,7 +4208,7 @@ router.get('/:gigId/bids', verifyToken, async (req, res) => {
     // Use admin client to avoid RLS surprises
     const { data: gig, error: gigError } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, status, category, exact_location, approx_location')
+      .select(gigBidList.GIG_FIELDS)
       .eq('id', gigId)
       .single();
 
@@ -4176,163 +4222,113 @@ router.get('/:gigId/bids', verifyToken, async (req, res) => {
       return res.status(403).json({ error: 'Only the gig poster can view bids' });
     }
 
-    // Offers whose time is up lapse before the poster sees the list.
-    await gigPriceRules.lapseOffers({ gigId }).catch((err) => logger.warn('Offers not lapsed', { gigId, error: err.message }));
-
-    const { data: bids, error: bidsError } = await supabaseAdmin
-      .from('GigBid')
-      .select(
-        `
-        id,
-        gig_id,
-        user_id,
-        bid_amount,
-        posted_price,
-        message,
-        proposed_time,
-        status,
-        created_at,
-        updated_at,
-        expires_at,
-        counter_amount,
-        counter_message,
-        countered_at,
-        counter_status,
-        withdrawal_reason,
-        withdrawn_at,
-        bidder:user_id (
-          id,
-          username,
-          name,
-          first_name,
-          middle_name,
-          last_name,
-          profile_picture_url,
-          average_rating,
-          review_count,
-          reliability_score,
-          no_show_count,
-          gigs_completed
-        )
-      `
-      )
-      .eq('gig_id', gigId)
-      .order('created_at', { ascending: false });
-
-    if (bidsError) {
-      logger.error('Error fetching bids', {
-        message: bidsError.message,
-        details: bidsError.details,
-        hint: bidsError.hint,
-        errorCode: bidsError.code,
-        gigId,
-      });
-      return res.status(500).json({ error: 'Failed to fetch bids' });
-    }
-
-    await hydrateTaskPeople(bids, ['bidder']);
-    // Normalize 'assigned' → 'accepted' for backwards compat
-    const normalizedBids = (bids || []).map((b) => ({
-      ...serializeGigBidForViewer(b),
-      status: b.status === 'assigned' ? 'accepted' : b.status,
-    }));
-
-    // ─── Enrich bids with distance, category completions ───
-    const bidderIds = [...new Set(normalizedBids.map((b) => b.user_id).filter(Boolean))];
-
-    if (bidderIds.length > 0) {
-      // Extract gig coordinates (prefer exact, fall back to approx)
-      const gigPoint = parsePostGISPoint(gig.exact_location || gig.approx_location);
-      const gigLat = gigPoint?.latitude ?? null;
-      const gigLng = gigPoint?.longitude ?? null;
-
-      // Run distance + category completion queries in parallel
-      const hasGigCoords = gigLat != null && gigLng != null;
-      const [homeRows, categoryRows] = await Promise.all([
-        // Batch: fetch primary home coords for each bidder
-        hasGigCoords
-          ? supabaseAdmin
-              .from('HomeOccupancy')
-              .select('user_id, home:home_id(map_center_lat, map_center_lng, location)')
-              .in('user_id', bidderIds)
-              .eq('is_active', true).or(notEndedYet())
-              .order('created_at', { ascending: true })
-              .then(({ data }) => data || [])
-          : Promise.resolve([]),
-        // Batch: count category completions per bidder
-        gig.category
-          ? supabaseAdmin
-              .rpc('count_category_completions', {
-                p_bidder_ids: bidderIds,
-                p_category: gig.category,
-              })
-              .then(({ data }) => data)
-              .catch((err) => { logger.warn('count_category_completions RPC failed', { error: err?.message }); return null; })
-          : Promise.resolve(null),
-      ]);
-
-      // Build distance map from home rows
-      const distanceMap = {};
-      if (hasGigCoords && homeRows.length > 0) {
-        const seen = new Set();
-        for (const row of homeRows) {
-          if (seen.has(row.user_id)) continue;
-          seen.add(row.user_id);
-
-          const home = row.home;
-          if (!home) continue;
-
-          let homeLat = home.map_center_lat;
-          let homeLng = home.map_center_lng;
-          if ((homeLat == null || homeLng == null) && home.location) {
-            const point = parsePostGISPoint(home.location);
-            homeLat = point?.latitude;
-            homeLng = point?.longitude;
-          }
-
-          if (homeLat != null && homeLng != null) {
-            // Whole miles, never under one: finer steps over a few tasks would show a poster where the helper lives.
-            distanceMap[row.user_id] = Math.max(1, Math.round(haversineMiles(gigLat, gigLng, homeLat, homeLng)));
-          }
-        }
-      }
-
-      // Build category completions map
-      const categoryCompletionsMap = {};
-      if (categoryRows) {
-        for (const row of categoryRows) {
-          categoryCompletionsMap[row.user_id] = row.cnt;
-        }
-      } else if (gig.category) {
-        // Fallback: direct query if RPC doesn't exist yet
-        const { data: fallbackRows } = await supabaseAdmin
-          .from('Gig')
-          .select('accepted_by')
-          .in('accepted_by', bidderIds)
-          .eq('category', gig.category)
-          .eq('status', 'completed');
-
-        if (fallbackRows) {
-          for (const row of fallbackRows) {
-            categoryCompletionsMap[row.accepted_by] = (categoryCompletionsMap[row.accepted_by] || 0) + 1;
-          }
-        }
-      }
-
-      // Merge enrichment into each bid
-      for (const bid of normalizedBids) {
-        bid.bidder_distance_miles = distanceMap[bid.user_id] ?? null;
-        bid.bidder_category_completions = categoryCompletionsMap[bid.user_id] ?? 0;
-        bid.bidder_avg_response_minutes = null; // Not tracked yet
-      }
-    }
-
-    res.json({ bids: await gigPriceRules.forPicking(normalizedBids) });
+    res.json({ bids: await gigBidList.load(gig) });
   } catch (err) {
     logger.error('Get bids error', { error: err?.message, stack: err?.stack });
     res.status(500).json({ error: 'Failed to fetch bids' });
   }
 });
+
+// ─── What a bid includes (docs/product/deal-agent/02-pilot-contract.md) ───
+
+const SCOPE_COLUMNS = 'category, estimated_duration, scheduled_start, time_window_start, time_window_end, approx_location, requirements, scope_version';
+const bidChanged = () => new DealError(409, 'BID_CHANGED', 'This bid changed. Look at it again before you book.');
+
+/** The booked bid's own hours, moved to a new start, as long as they were. The task has moved already, so a failure is only noted. */
+async function moveAgreedHours(gigId, helperId, start) {
+  const { data: bid, error } = await supabaseAdmin.from('GigBid').select('id, starts_at, ends_at').eq('gig_id', gigId).eq('user_id', helperId).in('status', ['accepted', 'assigned']).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  const ends = bid?.starts_at && new Date(start.getTime() + Date.parse(bid.ends_at) - Date.parse(bid.starts_at)).toISOString();
+  const moved = ends ? await supabaseAdmin.from('GigBid').update({ starts_at: start.toISOString(), ends_at: ends }).eq('id', bid.id) : {};
+  if (error || moved.error) logger.warn('Agreed hours not moved with the task', { gigId, error: (error || moved.error).message });
+}
+
+/** The columns a bid's time and answers are saved in. An app that sends neither leaves them unknown. */
+function bidScopeFields(gig, body, totalCents) {
+  const time = jobScope.cleanTime(gig, body.starts_at, body.ends_at);
+  return { ...time, ...jobScope.cleanAnswers(gig, body.scope, totalCents), ...(time.starts_at ? { proposed_time: jobScope.timeText(gig, time) } : {}) };
+}
+
+/** A bid as its helper's or the poster's app (`reader`) reads it, the same from every route: on a task that asks for nothing, as before. */
+function ownBid(gig, whole, reader = 'helper', { reserved = false } = {}) {
+  return { ...shownBid(gig, whole), ...badges.onBid(gig, whole, reader, { reserved }) };
+}
+function shownBid(gig, { starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include, sent_by_rule: _rule, by_hand_at: _byHand, ...bid }) {
+  return { ...bid, ...(_rule && !_byHand ? { by_pantopus: true, by_line: 'Pantopus, for you' } : {}), ...jobScope.bidScope(gig, { ...bid, starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include }) };
+}
+
+/** Whether the bid, held for checkout now, still says what it said when it was read. Only a task with a list has answers to compare. */
+async function sameAnswers(gig, bid) {
+  if (!Array.isArray(gig.requirements)) return true;
+  const { data, error } = await supabaseAdmin.from('GigBid').select('scope, scope_version').eq('id', bid.id).maybeSingle();
+  if (error || !data) return false;
+  return data.scope_version === bid.scope_version && jobScope.asked(gig).every((item) => jobScope.answerOf(data, item.key) === jobScope.answerOf(bid, item.key));
+}
+
+/** Why this bid can't be taken as the poster saw it, as an error to send, or null. */
+async function takeRefusal(user, gig, bid, expected) {
+  if (jobScope.isOutdated(gig, bid)) {
+    const name = await loadTaskPersonName(bid.user_id, 'The helper');
+    return new DealError(409, 'BID_OUTDATED', `The task changed after this ${jobScope.offerWord(gig)}. ${name.split(/\s+/)[0]} has to confirm it first.`);
+  }
+  if (bid.status === 'countered' && await scopeOn(user)) {
+    return new DealError(409, 'COUNTER_WAITING', `You’ve asked for ${dollars(Number(bid.counter_amount) * 100)}. Take that back first to hire at ${dollars(Number(bid.bid_amount) * 100)}.`);
+  }
+  // A bid can be open for longer than the hours it names.
+  if (bid.starts_at && bid.status !== 'pending_payment' && Date.parse(bid.starts_at) <= Date.now()) return new DealError(409, 'BID_CHANGED', `The time in this ${jobScope.offerWord(gig)} has passed. Ask for another one.`);
+  if (!expected) return null;
+  // Begun already, by this same tap or before a restart: beginning it is what moved the bid. The amount still has to be the one shown.
+  if (bid.status === 'pending_payment') return Math.round(Number(bid.bid_amount) * 100) === expected.amount_cents ? null : bidChanged();
+  const sameAmount = Math.round(Number(bid.bid_amount) * 100) === expected.amount_cents;
+  return sameAmount && (!expected.updated_at || Date.parse(expected.updated_at) === Date.parse(bid.updated_at)) ? null : bidChanged();
+}
+
+/** The task, for its poster or whoever manages it for a business; anyone else is told nothing of its bids. */
+async function comparedGig(req) {
+  const gig = await compareBids.readGig(req.params.gigId);
+  if (!(await getGigOwnerAccess(gig.user_id, req.user.id, 'gigs.manage')).allowed) throw new DealError(403, 'NOT_YOURS', 'Only the gig poster can view bids');
+  return gig;
+}
+
+/** GET /api/gigs/:gigId/compare: the bids side by side and, for a poster who asked Pantopus, which one fits best. */
+router.get('/:gigId/compare', verifyToken, scopeRoute(async (req, res) => {
+  const gig = await comparedGig(req);
+  res.json(await compareBids.page(gig, { ...await dealInstructions.forTask(req.user, gig.id), reserving: await dealReserve.reserveOn(req.user), viewer: req.user.id }));
+}));
+
+// ─── Reserving one before paying (docs/product/deal-agent/09-commitment-contract.md, section 4) ───
+const reserveRoute = (handler) => dealRoute(dealReserve.reserveOn, () => new DealError(404, 'RESERVE_OFF', 'Not found'), handler);
+
+/** POST /api/gigs/:gigId/bids/:bidId/reserve: refused for a person since the founder's review. Pantopus reserves its own pick (services/deals/autoReserve.js). */
+router.post('/:gigId/bids/:bidId/reserve', verifyToken, reserveRoute(async (req) => {
+  await comparedGig(req);
+  throw dealReserve.refuseByHand();
+}));
+
+/** POST /api/gigs/:gigId/bids/:bidId/reserve/cancel: releases it, for free. */
+router.post('/:gigId/bids/:bidId/reserve/cancel', verifyToken, reserveRoute(async (req, res) => {
+  res.json(await dealReserve.cancel(await comparedGig(req), req.params.bidId));
+}));
+
+/** GET /api/gigs/:gigId/bids/:bidId/reservation: its receipt, also once it is over. The poster's alone. */
+router.get('/:gigId/bids/:bidId/reservation', verifyToken, reserveRoute(async (req, res) => {
+  res.json({ receipt: await dealReserve.receipt(await comparedGig(req), req.params.bidId) });
+}));
+
+/** GET /api/gigs/:gigId/bids/:bidId/counter-draft: a change to ask for, for the poster to edit and send. Nothing is sent. */
+router.get('/:gigId/bids/:bidId/counter-draft', verifyToken, scopeRoute(async (req, res) => {
+  const gig = await comparedGig(req);
+  const { terms } = await dealInstructions.forTask(req.user, gig.id);
+  res.json(await compareBids.counterDraft(gig, req.params.bidId, { must: terms?.must || null, limitCents: terms?.limit_cents || null }));
+}));
+
+/** POST /api/gigs/:gigId/bid-preview: what the helper would take home. Nothing is stored and nobody is told. */
+router.post('/:gigId/bid-preview', verifyToken, dealQuestionLimiter, validate(bidPreviewSchema, { hide: ['trip'] }), scopeRoute(async (req, res) => {
+  const gig = await compareBids.readGig(req.params.gigId);
+  if (gigBiddingClosed(gig)) throw new DealError(409, 'GIG_BID_CLOSED', 'This gig is no longer accepting bids');
+  if (await blockService.isBlocked(gig.user_id, req.user.id)) throw new DealError(403, 'GIG_BID_BLOCKED', 'Cannot bid on this task');
+  const prefs = await dealsOn(req.user) ? await dealStore.helperPrefs(req.user.id) : null;
+  res.json(await takeHome.preview({ gig, userId: req.user.id, body: req.body, prefs }));
+}));
 
 /**
  * PUT /api/gigs/:gigId/bids/:bidId
@@ -4342,6 +4338,7 @@ router.put('/:gigId/bids/:bidId', verifyToken, validate(createBidSchema), async 
   try {
     const { gigId, bidId } = req.params;
     const userId = req.user.id;
+    req.body = await dealTalks.bidBody(req.user, gigId, req.body);
     const bidAmountRaw = req.body.bid_amount ?? req.body.amount;
     const bidAmount = bidAmountRaw;
     const { message, proposed_time } = req.body;
@@ -4370,7 +4367,7 @@ router.put('/:gigId/bids/:bidId', verifyToken, validate(createBidSchema), async 
 
     const { data: gig, error: gigErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, status, deadline, price, pay_type, engagement_mode')
+      .select(`id, user_id, status, deadline, price, pay_type, engagement_mode, ${SCOPE_COLUMNS}`)
       .eq('id', gigId)
       .single();
     if (gigErr || !gig) return res.status(404).json({ error: 'Gig not found' });
@@ -4380,14 +4377,16 @@ router.put('/:gigId/bids/:bidId', verifyToken, validate(createBidSchema), async 
     }
     const edit = await gigPriceRules.offerEdit(gig, userId, bid, { amount: bidAmount, message });
     if (edit.refusal) return res.status(edit.refusal.status).json(edit.refusal.body);
+    const answered = bidScopeFields(gig, req.body, Math.round(bidAmount * 100));
 
     const { data: updatedBid, error: updErr } = await supabaseAdmin
       .from('GigBid')
       .update({
         ...edit.fields,
+        ...answered,
         bid_amount: bidAmount,
         message: message || null,
-        proposed_time: proposed_time || null,
+        proposed_time: proposed_time || answered.proposed_time || null,
         updated_at: new Date().toISOString(),
       })
       .eq('id', bidId)
@@ -4404,8 +4403,9 @@ router.put('/:gigId/bids/:bidId', verifyToken, validate(createBidSchema), async 
     if (!updatedBid) return res.status(409).json({ error: 'This bid changed. Refresh before editing again.' });
 
     emitGigUpdate(req, req.params.gigId, 'bid-update');
-    return res.json({ bid: updatedBid });
+    return res.json({ bid: ownBid(gig, updatedBid) });
   } catch (err) {
+    if (err instanceof DealError) return sendDealError(res, err);
     logger.error('Update bid unexpected error', {
       error: err?.message,
       gigId: req.params.gigId,
@@ -4429,7 +4429,7 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
     // 1) Fetch gig (admin client to avoid RLS surprises)
     const { data: gig, error: gigErr } = await supabaseAdmin
       .from('Gig')
-      .select(`id, user_id, status, accepted_by, title, price, scheduled_start, origin_home_id, ${gigEligibility.LICENCE_COLUMNS}`)
+      .select(`id, user_id, status, accepted_by, title, price, pay_type, engagement_mode, scheduled_start, origin_home_id, requirements, scope_version, ${gigEligibility.LICENCE_COLUMNS}`)
       .eq('id', gigId)
       .single();
 
@@ -4450,7 +4450,7 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
     // 2) Fetch bid and verify it belongs to this gig
     const { data: bid, error: bidErr } = await supabaseAdmin
       .from('GigBid')
-      .select('id, gig_id, user_id, status, bid_amount')
+      .select('id, gig_id, user_id, status, bid_amount, starts_at, updated_at, counter_amount, scope, scope_version')
       .eq('id', bidId)
       .single();
 
@@ -4463,9 +4463,21 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'Bid does not belong to this gig' });
     }
 
+    const { expected } = req.body || {};
+    const moved = await takeRefusal(req.user, gig, bid, expected);
+    if (moved) return sendDealError(res, moved);
+    // Somebody else is reserved: that is let go first.
+    await dealReserve.assertFree(req.user, gig, bid);
+    // Said yes to by the helper's instruction, and their hours went to something else since: nobody is booked for them.
+    await require('../services/deals/accept').assertStands(bid.id);
+
     // Recheck old bids and membership changes before payment or worker assignment.
     if (await onBusinessSide(gig.user_id, bid.user_id)) {
       return res.status(400).json({ error: 'You cannot accept your own task' });
+    }
+    // One of the two may have blocked the other since the bid; which of them isn't said.
+    if (await blockService.isBlocked(gig.user_id, bid.user_id)) {
+      return res.status(409).json({ code: 'BIDDER_NOT_ELIGIBLE', error: "This bidder can't take tasks right now. Choose someone else." });
     }
     // The task may have been edited, or the bidder's age or licence changed, since the bid.
     const refusal = await gigEligibility.takeRefusal(bid.user_id, gig);
@@ -4492,6 +4504,13 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
           code: error.code || 'payment_setup_retry',
         });
       }
+
+      // The helper changed it in the moment between: nothing is booked at a price, or with work left out, that the poster didn't see.
+      if ((Number.isInteger(expected?.amount_cents) && paymentResult.amountCents !== expected.amount_cents) || !(await sameAnswers(gig, bid))) {
+        await paidGigAcceptance.abort(gig, bid, actorUserId).catch((err) => logger.warn('Changed bid not let go', { gigId, bidId, error: err.message }));
+        return sendDealError(res, bidChanged());
+      }
+      void dealReserve.payingChanged(req.user, gigId);
 
       const paymentPayload = paymentResult
         ? {
@@ -4657,7 +4676,7 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
         userId: uid,
         type: 'bid_on_standby',
         title: `Someone else was picked for "${gigTitle}"`,
-        body: 'Your offer still stands until it lapses, in case plans change. You can take it back any time.',
+        body: 'Your offer still stands until it lapses, in case plans change. You can withdraw it any time.',
         icon: '⏳',
         link: `/gigs/${gigId}`,
         metadata: { gig_id: gigId },
@@ -4681,6 +4700,8 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
       paymentIntentId: null,
     });
   } catch (err) {
+    if (err instanceof DealError) return sendDealError(res, err);
+    if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
     logger.error('Accept bid: unexpected error', { error: err?.message, stack: err?.stack });
     return res.status(500).json({ error: 'Failed to accept bid' });
   }
@@ -4787,6 +4808,7 @@ router.post('/:gigId/bids/:bidId/abort-accept', verifyToken, async (req, res) =>
     if (bidErr || !bid) return res.status(404).json({ error: 'Bid not found' });
     try {
       const result = await paidGigAcceptance.abort(gig, bid, actorUserId);
+      void dealReserve.payingChanged(req.user, gigId);
       return res.json({ bid: result.bid, reused: result.reused, message: 'Payment aborted. Bid restored to pending.' });
     } catch (error) {
       return res.status(error.statusCode || 503).json({ error: error.statusCode ? error.message : 'Cancellation is awaiting confirmation. Please retry.', code: error.code || 'payment_cancellation_retry' });
@@ -4898,7 +4920,7 @@ router.post('/:gigId/bids/:bidId/counter', verifyToken, validate(counterBidSchem
     // Verify gig ownership
     const { data: gig, error: gigErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, status, title, deadline, price, pay_type, engagement_mode')
+      .select(`id, user_id, status, title, deadline, price, pay_type, engagement_mode, ${SCOPE_COLUMNS}`)
       .eq('id', gigId)
       .single();
 
@@ -4935,12 +4957,18 @@ router.post('/:gigId/bids/:bidId/counter', verifyToken, validate(counterBidSchem
       return res.status(400).json({ error: 'A counter-offer is already pending on this bid' });
     }
 
+    // What it asks for beside the price, only from this task's own list.
+    const known = new Set(jobScope.asked(gig).map((item) => item.key));
+    const include = req.body.include || [];
+    if (include.some((key) => !known.has(key))) return res.status(400).json({ code: 'REQUIREMENT_UNKNOWN', error: "The task doesn't ask for that. Open it again." });
+
     const nowIso = new Date().toISOString();
     const { data: updatedBid, error: updateErr } = await supabaseAdmin
       .from('GigBid')
       .update({
         counter_amount: parseFloat(amount),
         counter_message: counterMsg || null,
+        counter_include: include.length ? include : null,
         countered_at: nowIso,
         // The bidder sees the bid row: a counter for a business is the business's, never its team member's.
         countered_by: ownerAccess.viaBusiness ? gig.user_id : userId,
@@ -4966,14 +4994,14 @@ router.post('/:gigId/bids/:bidId/counter', verifyToken, validate(counterBidSchem
       userId: bid.user_id,
       type: 'bid_countered',
       title: `Counter-offer on "${gig.title || 'a gig'}"`,
-      body: `The poster countered your $${bid.bid_amount} bid with $${amount}.`,
+      body: `The poster countered your $${bid.bid_amount} bid with $${amount}${include.length ? ' and asks for more' : ''}.`,
       icon: '🤝',
       link: `/gigs/${gigId}`,
       metadata: { gig_id: gigId, counter_amount: amount },
     });
 
     emitGigUpdate(req, gigId, 'bid-update');
-    res.json({ bid: updatedBid });
+    res.json({ bid: ownBid(gig, updatedBid, 'poster') });
   } catch (err) {
     logger.error('Counter-offer error', { error: err.message });
     res.status(500).json({ error: 'Failed to send counter-offer' });
@@ -4984,7 +5012,7 @@ router.post('/:gigId/bids/:bidId/counter', verifyToken, validate(counterBidSchem
  * POST /api/gigs/:gigId/bids/:bidId/counter/accept
  * Bidder accepts a counter-offer
  */
-router.post('/:gigId/bids/:bidId/counter/accept', verifyToken, async (req, res) => {
+router.post('/:gigId/bids/:bidId/counter/accept', verifyToken, validate(acceptCounterSchema), async (req, res) => {
   try {
     const { gigId, bidId } = req.params;
     const userId = req.user.id;
@@ -5006,13 +5034,18 @@ router.post('/:gigId/bids/:bidId/counter/accept', verifyToken, async (req, res) 
 
     const { data: gig, error: gigErr } = await supabaseAdmin
       .from('Gig')
-      .select('user_id, title, status, deadline')
+      .select(`user_id, title, status, deadline, ${SCOPE_COLUMNS}`)
       .eq('id', gigId)
       .single();
 
     if (gigErr || !gig) return res.status(404).json({ error: 'Gig not found' });
     if (gigBiddingClosed(gig) || (bid.expires_at && Date.parse(bid.expires_at) <= Date.now())) {
       return res.status(409).json({ error: 'This counter-offer is no longer available. Refresh the task.' });
+    }
+    // A yes to the price alone is never taken for a yes to more work.
+    const alsoAsked = jobScope.counterRows(gig, bid).map((item) => item.key);
+    if (alsoAsked.length && [...alsoAsked].sort().join() !== [...(req.body.include || [])].sort().join()) {
+      return res.status(409).json({ code: 'COUNTER_HAS_MORE', error: 'This offer also asks for more work. Open it in the newest Pantopus to answer.' });
     }
     if (await blockService.isBlocked(gig.user_id, userId)) return res.status(403).json({ error: 'Cannot respond to this task' });
     if (await onBusinessSide(gig.user_id, userId)) {
@@ -5024,6 +5057,7 @@ router.post('/:gigId/bids/:bidId/counter/accept', verifyToken, async (req, res) 
       .from('GigBid')
       .update({
         bid_amount: bid.counter_amount, // Update bid to the counter amount
+        ...(alsoAsked.length ? jobScope.withIncluded(gig, bid, alsoAsked) : { counter_include: null }),
         counter_status: 'accepted',
         status: 'pending', // Back to pending (counter resolved)
         updated_at: nowIso,
@@ -5057,7 +5091,7 @@ router.post('/:gigId/bids/:bidId/counter/accept', verifyToken, async (req, res) 
     }
 
     emitGigUpdate(req, gigId, 'bid-update');
-    res.json({ bid: updatedBid });
+    res.json({ bid: ownBid(gig, updatedBid) });
   } catch (err) {
     if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
     logger.error('Accept counter error', { error: err.message });
@@ -5091,7 +5125,7 @@ router.post('/:gigId/bids/:bidId/counter/decline', verifyToken, async (req, res)
 
     const { data: gig, error: gigErr } = await supabaseAdmin
       .from('Gig')
-      .select('user_id, title')
+      .select(`user_id, title, ${SCOPE_COLUMNS}`)
       .eq('id', gigId)
       .single();
 
@@ -5105,6 +5139,7 @@ router.post('/:gigId/bids/:bidId/counter/decline', verifyToken, async (req, res)
       .from('GigBid')
       .update({
         counter_status: 'declined',
+        counter_include: null,
         status: 'pending', // Back to original pending bid
         updated_at: nowIso,
       })
@@ -5137,7 +5172,7 @@ router.post('/:gigId/bids/:bidId/counter/decline', verifyToken, async (req, res)
     }
 
     emitGigUpdate(req, gigId, 'bid-update');
-    res.json({ bid: updatedBid });
+    res.json({ bid: ownBid(gig, updatedBid) });
   } catch (err) {
     logger.error('Decline counter error', { error: err.message });
     res.status(500).json({ error: 'Failed to decline counter-offer' });
@@ -5156,7 +5191,7 @@ router.post('/:gigId/bids/:bidId/counter/withdraw', verifyToken, async (req, res
     // Verify gig ownership
     const { data: gig, error: gigErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, title')
+      .select(`id, user_id, title, ${SCOPE_COLUMNS}`)
       .eq('id', gigId)
       .single();
 
@@ -5183,6 +5218,7 @@ router.post('/:gigId/bids/:bidId/counter/withdraw', verifyToken, async (req, res
       .from('GigBid')
       .update({
         counter_status: null,
+        counter_include: null,
         counter_amount: null,
         counter_message: null,
         countered_at: null,
@@ -5215,7 +5251,7 @@ router.post('/:gigId/bids/:bidId/counter/withdraw', verifyToken, async (req, res
     });
 
     emitGigUpdate(req, gigId, 'bid-update');
-    res.json({ bid: updatedBid });
+    res.json({ bid: ownBid(gig, updatedBid, 'poster') });
   } catch (err) {
     logger.error('Withdraw counter error', { error: err.message });
     res.status(500).json({ error: 'Failed to withdraw counter-offer' });
@@ -5281,7 +5317,7 @@ router.delete('/:gigId/bids/:bidId', verifyToken, async (req, res) => {
     // ─── Notify gig poster: bidder withdrew ───
     const { data: gigData } = await supabaseAdmin
       .from('Gig')
-      .select('user_id, title')
+      .select(`user_id, title, ${SCOPE_COLUMNS}`)
       .eq('id', gigId)
       .single();
 
@@ -6063,6 +6099,9 @@ router.post('/:gigId/reschedule', verifyToken, async (req, res) => {
       return res.status(409).json({ error: 'The task was rescheduled meanwhile. Refresh to see the new time.' });
     }
 
+    // The hours they agreed on move with the task: the helper's day, and what Pantopus keeps free for them, go by these.
+    if (gig.accepted_by) await moveAgreedHours(gigId, gig.accepted_by, newStart);
+
     if (gig.accepted_by) {
       createNotification({
         userId: gig.accepted_by,
@@ -6740,7 +6779,8 @@ router.get('/:gigId/timeline', optionalAuth, async (req, res) => {
       gig_id: gigId,
       status,
       is_cancelled: isCancelled,
-      cancellation_reason: (isParticipant && gig.cancellation_reason) || null,
+      // Why is for the two people of the task alone, and a private reason for nobody.
+      cancellation_reason: isParticipant ? gigStop.shownReason(gig.cancellation_reason) : null,
       steps,
     });
   } catch (err) {
@@ -7599,7 +7639,7 @@ router.get('/:id/my-bid', verifyToken, async (req, res) => {
     const { data, error } = await supabaseAdmin
       .from('GigBid')
       .select(
-        'id, gig_id, user_id, bid_amount, posted_price, message, proposed_time, status, created_at, updated_at, expires_at'
+        'id, gig_id, user_id, bid_amount, posted_price, message, proposed_time, status, created_at, updated_at, expires_at, starts_at, ends_at, scope, scope_version, counter_include, counter_amount, counter_message, counter_status, sent_by_rule, by_hand_at'
       )
       .eq('gig_id', gigId)
       .eq('user_id', userId)
@@ -7612,11 +7652,14 @@ router.get('/:id/my-bid', verifyToken, async (req, res) => {
 
     // Normalize 'assigned' → 'accepted' for backwards compat
     const [latest] = data || [];
+    const { data: gig } = latest ? await supabaseAdmin.from('Gig').select(`status, payment_status, owner_confirmed_at, ${SCOPE_COLUMNS}`).eq('id', gigId).maybeSingle() : { data: null };
     const bid = latest
-      ? { ...latest, status: latest.status === 'assigned' ? 'accepted' : latest.status, is_suggested_price: gigPriceRules.isSuggested(latest) }
+      ? { ...ownBid(gig, latest, 'helper', { reserved: Array.isArray(gig?.requirements) && (await dealReserve.keptAmong([latest])).has(latest.id) }), status: latest.status === 'assigned' ? 'accepted' : latest.status, is_suggested_price: gigPriceRules.isSuggested(latest) }
       : null;
     // Another price can be suggested once a task, in whatever offer that was.
-    return res.json({ bid, price_suggested: (data || []).some(gigPriceRules.isSuggested) });
+    // Kept for them while the poster pays (services/deals/reserve.js).
+    const kept = bid && ['pending', 'pending_payment'].includes(bid.status) && await dealReserve.reserveOn(req.user) ? await dealReserve.forHelper(await compareBids.readGig(gigId), bid) : {};
+    return res.json({ bid, price_suggested: (data || []).some(gigPriceRules.isSuggested), ...kept });
   } catch (err) {
     logger.error('My bid fetch error', { error: err.message, gigId, userId });
     return res.status(500).json({ error: 'Failed to fetch my bid' });
@@ -7638,7 +7681,7 @@ router.patch('/:id/my-bid', verifyToken, validate(editBidSchema), async (req, re
     // Only allow editing while pending
     const { data: existing, error: exErr } = await supabaseAdmin
       .from('GigBid')
-      .select('id, status, expires_at, updated_at, bid_amount, message')
+      .select('id, status, expires_at, updated_at, bid_amount, message, starts_at, ends_at, scope, scope_version')
       .eq('gig_id', gigId)
       .eq('user_id', userId)
       .eq('status', 'pending')
@@ -7660,7 +7703,7 @@ router.patch('/:id/my-bid', verifyToken, validate(editBidSchema), async (req, re
 
     const { data: gig, error: gigErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, status, deadline, price, pay_type, engagement_mode')
+      .select(`id, user_id, status, deadline, price, pay_type, engagement_mode, ${SCOPE_COLUMNS}`)
       .eq('id', gigId)
       .single();
     if (gigErr || !gig) return res.status(404).json({ error: 'Gig not found' });
@@ -7676,6 +7719,14 @@ router.patch('/:id/my-bid', verifyToken, validate(editBidSchema), async (req, re
     if (bid_amount !== undefined) patch.bid_amount = bid_amount;
     if (message !== undefined) patch.message = message;
     if (proposed_time !== undefined) patch.proposed_time = proposed_time;
+    const totalCents = Math.round((bid_amount ?? Number(existing.bid_amount)) * 100);
+    if (req.body.starts_at !== undefined || req.body.ends_at !== undefined) {
+      const time = jobScope.cleanTime(gig, req.body.starts_at, req.body.ends_at);
+      Object.assign(patch, time, proposed_time === undefined && time.starts_at ? { proposed_time: jobScope.timeText(gig, time) } : {});
+    }
+    // Only answers that were sent make the bid current again; a new price or time alone leaves them, and their version, as they are.
+    if (req.body.scope !== undefined) Object.assign(patch, jobScope.cleanAnswers(gig, req.body.scope, totalCents));
+    else jobScope.assertExtrasFit(existing.scope, totalCents);
     patch.updated_at = new Date().toISOString();
 
     const { data, error } = await supabaseAdmin
@@ -7694,8 +7745,9 @@ router.patch('/:id/my-bid', verifyToken, validate(editBidSchema), async (req, re
     if (!data) return res.status(409).json({ error: 'This bid changed. Refresh before editing again.' });
 
     emitGigUpdate(req, gigId, 'bid-update');
-    return res.json({ bid: data });
+    return res.json({ bid: ownBid(gig, data) });
   } catch (err) {
+    if (err instanceof DealError) return sendDealError(res, err);
     logger.error('Bid update error', { error: err.message, gigId, userId });
     return res.status(500).json({ error: 'Failed to update bid' });
   }

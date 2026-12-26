@@ -56,12 +56,14 @@ function seesEmergencyInfo({ role, age, permissions, refused = false, setAside =
   return !setAside && EMERGENCY_ROLES.has(role) && age !== 'child' && permissions.includes('home.view');
 }
 
-// What a claim keeps of its role while it steps back for somebody who proved the address (homePermissions
-// claimSetAside): the home's overview and Tasks, never the names, documents or calendar of the people who live there.
-// Keep it aligned with home_effective_access in SQL. The other roles keep their defaults.
-const SET_ASIDE_ROLES = new Set(['admin', 'manager', 'member']);
+// What somebody keeps of their role until a person who lives there says yes to them: the home's overview and Tasks, never
+// the names, documents or calendar of the household. It is for a claim that steps back for somebody who proved the address
+// (homePermissions claimSetAside), and for somebody who proved it themselves and whom nobody at home answered
+// (newcomerUnanswered). Keep it aligned with home_effective_access in SQL. The other roles keep their defaults.
+const SET_ASIDE_ROLES = new Set(['admin', 'manager', 'lease_resident', 'member']);
 const SET_ASIDE_PERMISSIONS = new Set(['home.view', 'tasks.view', 'tasks.edit', 'ownership.view', 'dispute.view', 'quorum.vote', 'quorum.propose']);
-const claimKeeps = (role, permission) => !SET_ASIDE_ROLES.has(role) || SET_ASIDE_PERMISSIONS.has(permission);
+const stepsAside = role => SET_ASIDE_ROLES.has(role);
+const claimKeeps = (role, permission) => !stepsAside(role) || SET_ASIDE_PERMISSIONS.has(permission);
 
 /** A permission list as the database knows it (home_effective_access), for comparing the two readings. */
 const permissionsKey = permissions => JSON.stringify(permissions.filter(permission => permission !== EMERGENCY_VIEW).sort());
@@ -125,5 +127,5 @@ const notEndedYet = () => `access_end_at.is.null,access_end_at.gt.${new Date().t
 
 module.exports = {
   notEndedYet,
-  withoutVerifyChecks, ROLE_RANK, OLD_TO_NEW_PERM, HOME_PERMISSIONS, EMERGENCY_VIEW, seesEmergencyInfo, claimKeeps, permissionsKey, resolveHomeRole,
+  withoutVerifyChecks, ROLE_RANK, OLD_TO_NEW_PERM, HOME_PERMISSIONS, EMERGENCY_VIEW, seesEmergencyInfo, claimKeeps, stepsAside, permissionsKey, resolveHomeRole,
   currentOccupancy, homeAccessExpiresAt, ageAllows, effectiveRole, NON_RESIDENT_ROLES, UNPROVEN_SOURCES };

@@ -574,7 +574,7 @@ function buildProfileFromRecord(home, copy, estimate = null, similar = null) {
     house: houseFromRecord({ ...copy, facts: householdFacts.factsWithEntries(copy.facts, home.niche_data) }),
     cached_at: `${copy.as_of}T12:00:00.000Z`,
     source: 'record',
-    provenance: householdFields.length || lotNote ? { ...provenance, label: `${provenance.label}${householdFields.length ? ', with details you entered' : ''}${lotNote}` } : provenance,
+    provenance: householdFields.length || lotNote ? { ...provenance, label: `${provenance.label}${householdFields.length ? ', with details your household entered' : ''}${lotNote}` } : provenance,
     ...(value != null ? {
       value_title: measured ? 'Estimated value' : 'County market value',
       value_provenance: {

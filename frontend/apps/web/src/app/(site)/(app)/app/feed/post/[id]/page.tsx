@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { CommentThread, EditPostDialog } from '@/components/feed';
+import InsightsLink from '@/components/insights/InsightsLink';
 import UserAvatarLink from '@/components/user/UserAvatarLink';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
 import { PostMediaPreview, resolvePostMediaSlots, useShownMedia } from '@/components/feed/PostMediaGrid';
@@ -621,7 +622,11 @@ export default function PostDetailPage() {
             </div>
 
             {/* Owner / non-owner actions */}
-            <div className="flex items-center gap-1 ml-auto">
+            <div className="flex flex-wrap items-center justify-end gap-1 ml-auto">
+              {madeUpByMe || isOwn ? (
+                <InsightsLink path={`${isPlanPost ? 'plan' : 'post'}/${post.id}`}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-app hover-bg-app rounded-lg transition" />
+              ) : null}
               {isOwn && post.post_type === 'ask_local' && post.state !== 'solved' && (
                 <button
                   onClick={handleResolve}
@@ -632,7 +637,7 @@ export default function PostDetailPage() {
               )}
               {isOwn && isPlanPost && (
                 <Link
-                  href={`/plans/${post.id}`}
+                  href={`/app/plans/${post.id}`}
                   className="px-3 py-1.5 text-xs font-medium text-app-muted hover-bg-app rounded-lg transition"
                 >
                   Open plan

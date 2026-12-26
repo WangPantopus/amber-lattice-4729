@@ -24,7 +24,7 @@ struct LocalOfferOpenParts {
 
 @MainActor
 struct LocalOfferDetailView: View {
-    @State private var viewModel: LocalOfferDetailViewModel
+    @State var viewModel: LocalOfferDetailViewModel
     @State private var isVisible = false
     /// The page's width: the ticket goes beside its actions where it holds two columns.
     @State private var pageWidth: CGFloat = 0
@@ -292,8 +292,11 @@ private extension LocalOfferDetailView {
                     )
                     .pointerHighlight()
             }
+            // The link opens as it would without this; the tap is noted beside it.
+            .simultaneousGesture(TapGesture().onEnded { viewModel.tapped(.website) })
             .accessibilityIdentifier("localOfferDetail.cta")
         }
+        businessCard(offer)
         secondaryRow(offer)
         if let finePrint = offer.creative.finePrint, !finePrint.isEmpty {
             finePrintCard(finePrint)
@@ -367,14 +370,15 @@ private extension LocalOfferDetailView {
                 ) { Task { await viewModel.clip(saveToVault: true) } }
             }
             quietAction(icon: .navigation, title: "Directions", identifier: "localOfferDetail.directions") {
+                viewModel.tapped(.directions)
                 LocalOfferDirections.open(businessName: offer.business.name, place: offer.place)
             }
-            if offer.creative.isCoupon, !offer.isExpired, !offer.isRedeemed, viewModel.homeId != nil {
+            if offer.creative.format != "customer_note", !offer.isExpired, !offer.isRedeemed, viewModel.homeId != nil {
                 quietAction(
                     icon: .users,
                     title: "Share with household",
                     identifier: "localOfferDetail.share",
-                    enabled: !viewModel.isClipping
+                    enabled: !viewModel.isSharing
                 ) { Task { await viewModel.shareWithHousehold() } }
             }
         }

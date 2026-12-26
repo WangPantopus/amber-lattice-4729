@@ -147,7 +147,7 @@ fun PlacePulseScreen(
 
     Column(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg)) {
         PlaceDetailHeader(
-            title = "Today's Pulse",
+            title = "Your address today",
             // The pulse's greeting follows the server's clock, not the viewer's; greet by the device clock, as the Hub does.
             address = if (state is PlacePulseUiState.Loaded) deviceGreeting() else "",
             onBack = onBack,
