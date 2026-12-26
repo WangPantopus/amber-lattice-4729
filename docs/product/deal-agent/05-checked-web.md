@@ -254,6 +254,14 @@ And about 10 AM against 299f942321, with `dev` as it was after the landing:
 address leads back to the search; a handover is as before for both sides, without another time and without a receipt, and canceling releases the hold; a private reason on a late cancellation says nothing
 of a waived fee, and the task is canceled with the $5 it named; the admins' page has its first list alone and no error.
 
+On December 26 at noon against the hold's last version on the server (88ff58de28), in Chrome at the width of a phone. The waits were real: a row was locked in the database while somebody tapped.
+
+- "Try again in a moment" for a pause, "Take this back", "Stop looking" and "Delete": the server's own sentence, nothing changed, and the same tap goes through afterwards. Also when only half of it was done ("What I sent for you is canceled, and the search still runs."): the page then shows exactly that.
+- The receipt after a release has no month. **The page broke on that, and is repaired.**
+- A paused search, and one that is over, go on showing the offers that still stand, and lead to them.
+- A search deleted while a seller had said yes: the seller hears once that it was canceled, and reads "Canceled" on the listing, on the handover and among the offers. **Among the offers the badge was missing, and is there now.**
+- Another time for the handover of something with a hold: suggested and answered from both sides, taken back, taken back while the yes was on its way, and no third change.
+
 ## What a fresh look found
 
 Somebody who hadn't built it read the code against the servers' and found 13 points. All are repaired; the first six were played as they were found, in Chrome.
