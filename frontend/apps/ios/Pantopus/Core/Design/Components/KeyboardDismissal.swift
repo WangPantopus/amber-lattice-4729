@@ -294,8 +294,9 @@ final class KeyboardTapDismissal: NSObject, UIGestureRecognizerDelegate {
         responders(of: touch).contains { ($0 as? UIControl)?.showsMenuAsPrimaryAction == true }
     }
 
-    private static func responders(of touch: UITouch) -> some Sequence<UIResponder> {
-        sequence(first: touch.view as UIResponder?, next: { $0?.next }).lazy.prefix { $0 != nil }.compactMap(\.self)
+    private static func responders(of touch: UITouch) -> [UIResponder] {
+        guard let view = touch.view else { return [] }
+        return Array(sequence(first: view as UIResponder) { $0.next })
     }
 
     /// Notes the scroll views around `view`, and follows their drags. A text
