@@ -14,12 +14,16 @@ import {
 } from './listing-detail.types';
 import { sellerIsVerifiedNeighbor } from '../../constants';
 import type { ListingDetail } from '@pantopus/types';
+import type { deals } from '@pantopus/api';
+import Badge from '@/components/deals/Badge';
 
 interface ListingInfoProps {
   listing: ListingDetail;
+  /** How the sale stands, in the server's own words. Then the page has none of its own beside it ("Pending pickup" of something nobody paid for). */
+  stands?: deals.Badge | null;
 }
 
-export default function ListingInfo({ listing }: ListingInfoProps) {
+export default function ListingInfo({ listing, stands }: ListingInfoProps) {
   const [descExpanded, setDescExpanded] = useState(false);
 
   const description = listing.description || '';
@@ -50,7 +54,7 @@ export default function ListingInfo({ listing }: ListingInfoProps) {
             )}
           </div>
           <div className="flex items-center gap-2">
-            {listing.status && listing.status !== 'active' && (
+            {listing.status === 'pending_pickup' && stands ? <Badge badge={stands} /> : listing.status && listing.status !== 'active' && (
               <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase ${
                 listing.status === 'sold' ? 'bg-red-100 text-red-700' :
                 listing.status === 'pending_pickup' ? 'bg-amber-100 text-amber-700' :

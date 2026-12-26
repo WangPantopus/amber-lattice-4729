@@ -104,10 +104,12 @@ export async function previewBid(gigId: string, terms: BidTerms, trip?: Trip | n
   return post<BidPreview>(`/api/gigs/${encodeURIComponent(gigId)}/bid-preview`, { ...terms, ...(trip ? { trip } : {}) }, QUIET);
 }
 
+/** For whoever missed the notice, for a day: that a reservation is over, and what stays. Never for somebody who ended it themself. */
+export interface EndedReservation { title: string; line: string }
 /** The caller's own newest bid on a task. */
 /** For a helper who is reserved: until when, and that nothing is booked. `state`: "reserved" or "paying". */
 export interface ReservedForMe { badge?: Badge | null; state: string; until: string; title: string; line: string; /** When, and what they'd receive. */ rows?: { label: string; value: string }[] }
-export async function getMyBid(gigId: string): Promise<{ bid: ScopedBid | null; price_suggested?: boolean; /** Absent with `deal_reserve` off. */ reservation?: ReservedForMe | null }> {
+export async function getMyBid(gigId: string): Promise<{ bid: ScopedBid | null; price_suggested?: boolean; /** Absent with `deal_reserve` off. */ reservation?: ReservedForMe | null; ended_reservation?: EndedReservation | null }> {
   return get(`/api/gigs/${encodeURIComponent(gigId)}/my-bid`, undefined, QUIET);
 }
 
@@ -186,6 +188,8 @@ export interface Compare {
   empty: { title: string; line: string } | null;
   /** Who is reserved, above the list. Absent with `deal_reserve` off. */
   reservation?: Reservation | null;
+  /** What became of the last one. */
+  ended_reservation?: EndedReservation | null;
 }
 export async function compareBids(gigId: string): Promise<Compare> {
   return get<Compare>(`/api/gigs/${encodeURIComponent(gigId)}/compare`, undefined, QUIET);

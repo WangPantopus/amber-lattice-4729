@@ -28,6 +28,7 @@ import ItemOffer from '@/components/deals/items/ItemOffer';
 import HaveIt from '@/components/deals/items/HaveIt';
 import { HandoverCard } from '@/components/deals/items/HandoverPage';
 import { useItemTalkChanged } from '@/components/deals/items/useItemTalk';
+import { useInbox } from '@/components/deals/items/useItems';
 import MyOffer, { EndedOffer, LookAgainCard, endedWords } from '@/components/deals/items/MyOffer';
 import ItemTalkWay from '@/components/deals/items/ItemTalkWay';
 import { offersPath } from '@/components/deals/items/paths';
@@ -87,6 +88,11 @@ export default function ListingDetailPage() {
 
     router,
   } = useListingDetail();
+
+  // Something on hold for its buyer: the badge of the offer that was accepted, for whichever of the two is looking.
+  const kept = listing?.status === 'pending_pickup' && !!itemOf(listing);
+  const inbox = useInbox(listingId, kept && isOwner).data;
+  const stands = !kept ? null : (isOwner ? inbox?.offers.find((offer) => offer.status === 'accepted') : existingOffer)?.badge ?? null;
 
   /** Whether terms can still be suggested first hangs on it too. */
   const talksChanged = useItemTalkChanged(listingId);
@@ -171,7 +177,7 @@ export default function ListingDetailPage() {
 
         <ListingGallery images={images} title={listing.title} />
 
-        <ListingInfo listing={listing} />
+        <ListingInfo listing={listing} stands={stands} />
 
         {item && isOwner && !movedTo && !listing.is_wanted && !listing.is_free ? <SellCard listingId={listingId} className="mb-6" /> : null}
         {item && isOwner && listing.status === 'active' ? <WaitingQuestions listingId={listingId} /> : null}
