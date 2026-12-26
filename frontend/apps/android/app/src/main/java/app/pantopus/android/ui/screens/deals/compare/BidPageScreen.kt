@@ -15,7 +15,9 @@ import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.screens.autopilot.SentWords
+import app.pantopus.android.ui.screens.deals.BigPrice
 import app.pantopus.android.ui.screens.deals.DealAction
+import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealCouldntLoad
 import app.pantopus.android.ui.screens.deals.DealFooter
@@ -27,8 +29,9 @@ import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealRow
 import app.pantopus.android.ui.screens.deals.DealRows
 import app.pantopus.android.ui.screens.deals.DealRowsCard
-import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.WhyThisOne
+import app.pantopus.android.ui.screens.deals.cardFrom
 import app.pantopus.android.ui.screens.deals.talk.TalkLink
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
@@ -58,7 +61,7 @@ fun BidPageScreen(
                 // Taken back, or it lapsed, since the list was drawn.
                 else ->
                     DealGroup {
-                        DealCard("This is no longer here", "It was taken back, or it expired.", Modifier.testTag("bid.gone"))
+                        DealCard("This is no longer here", "It was withdrawn, or it expired.", Modifier.testTag("bid.gone"))
                         CareButton("See the others", routes.onBack, Modifier.fillMaxWidth(), kind = CareButtonKind.Outlined)
                     }
             }
@@ -94,6 +97,11 @@ private fun BidBody(
 ) {
     DealGroup {
         BidPerson(bid.person, large = true)
+        ByPantopus(bid.byLine)
+        val card = bid.card ?: cardFrom(bid.totalLine, null)
+        BigPrice(card.price, card.priceNote, Modifier.testTag("bid.price"))
+        DealBadge(bid.badge)
+        WhyThisOne(ui.page?.recommendation?.takeIf { it.bidId == bid.id }?.line, Modifier.testTag("bid.why"))
         bid.userId?.let { id ->
             CareButton(
                 "View profile",
@@ -103,9 +111,6 @@ private fun BidBody(
             )
         }
     }
-    ui.page?.recommendation?.takeIf {
-        it.bidId == bid.id
-    }?.let { DealCard(it.title, it.line, Modifier.testTag("bid.why"), tone = DealTone.Info) }
     DealGroup {
         bid.timeLine?.let { DealHeading(it, Modifier.testTag("bid.time")) }
         ui.clock?.takeIf { bid.timeLine != null }?.let { DealNote(DealWords.atTheTask(it), Modifier.testTag("bid.clock")) }
@@ -124,7 +129,7 @@ private fun BidBody(
     DealGroup {
         bid.feeLine?.let { fee -> DealRowsCard(Modifier.testTag("bid.total"), listOf({ DealRow(fee.label, fee.value, strong = true) })) }
         bid.counterLine?.let { DealNote(it, Modifier.testTag("bid.counterLine")) }
-        bid.talk?.let { TalkLink(it.isLive, it.line, { routes.onTalk(it.id) }, Modifier.testTag("bid.talk")) }
+        bid.talk?.let { TalkLink(it.line, it.badge, { routes.onTalk(it.id) }, Modifier.testTag("bid.talk")) }
         if (bid.propose?.form != null && bid.propose?.canAsk.orEmpty().isNotEmpty()) {
             CareTextAction("Ask what’s missing", { viewModel.askMissing(bid) }, Modifier.testTag("bid.ask"))
         }

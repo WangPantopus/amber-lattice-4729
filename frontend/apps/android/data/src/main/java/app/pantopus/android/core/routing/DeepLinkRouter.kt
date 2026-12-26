@@ -312,8 +312,20 @@ object DeepLinkRouter {
         /** Offers for discussion between two people about it. Whatever the switches say, the server decides who may read it. */
         data class GigTalk(val id: String, val talkId: String) : Destination
 
-        /** What Pantopus does for them on one task, or while it looks for work (`deal_agent`). */
+        /** What Pantopus does for them: on one task, while it looks for work or for an item, or with a sale's offers (`deal_agent`). */
         data class Deal(val id: String) : Destination
+
+        /** A seller's offers on an item (`deal_items`), or one of them. */
+        data class ListingOffers(val id: String, val offerId: String? = null) : Destination
+
+        /** What people want to know about a seller's item; [key] names the question that comes first. */
+        data class ListingQuestions(val id: String, val key: String? = null) : Destination
+
+        /** Offers for discussion between two people about an item. */
+        data class ListingTalk(val id: String, val talkId: String) : Destination
+
+        /** "Find it for me". */
+        data object FindItem : Destination
 
         /** "Find work for me". */
         data object FindWork : Destination
@@ -952,6 +964,25 @@ object DeepLinkRouter {
         return canRoute(path) && isLaunchAvailable(resolveString(normalized))
     }
 
+    private val dealFeature: Set<LaunchFeature>
+        get() = setOf(if (LaunchFeatures.openGigs) LaunchFeature.OPEN_GIGS else LaunchFeature.MARKETPLACE)
+
+    /** A listing, or what stands under it: `/offers`, `/offers/:offer`, `/ask`, `/ask/:key`, `/talks/:talk`. */
+    private fun aboutListing(
+        id: String,
+        segments: List<String>,
+    ): Destination {
+        val rest = segments.drop(2).filter { it.isNotBlank() }
+        val which = rest.getOrNull(1)
+        if (!LaunchFeatures.marketplace || rest.size > 2) return Destination.Listing(id)
+        return when (rest.firstOrNull()) {
+            "offers" -> Destination.ListingOffers(id, which)
+            "ask" -> Destination.ListingQuestions(id, which)
+            "talks" -> if (which == null) Destination.Listing(id) else Destination.ListingTalk(id, which)
+            else -> Destination.Listing(id)
+        }
+    }
+
     // ---- Launch cut (2026-09-27) --------------------------------------------
     // Features hidden for the first launch (core/LaunchFeatures.kt). The
     // resolver stays pure; consumers ask these before they route.
@@ -964,11 +995,15 @@ object DeepLinkRouter {
             is Destination.BeaconProfile, Destination.CreatorInbox, is Destination.FanInbox ->
                 setOf(LaunchFeature.BEACON, LaunchFeature.PERSONAS)
             Destination.ViewAs -> setOf(LaunchFeature.PERSONAS)
-            is Destination.Listing -> setOf(LaunchFeature.MARKETPLACE)
+            is Destination.Listing, is Destination.ListingOffers, is Destination.ListingQuestions, is Destination.ListingTalk,
+            Destination.FindItem,
+            -> setOf(LaunchFeature.MARKETPLACE)
             // `/gigs/new` is the public composer; a gig's detail stays for the task lifecycle.
             is Destination.Gig -> if (destination.id == "new") setOf(LaunchFeature.OPEN_GIGS) else emptySet()
-            is Destination.GigBids, is Destination.GigBid, is Destination.GigTalk, is Destination.Deal, Destination.FindWork ->
+            is Destination.GigBids, is Destination.GigBid, is Destination.GigTalk, Destination.FindWork ->
                 setOf(LaunchFeature.OPEN_GIGS)
+            // About a task or about an item: one of the two is enough, and its page says which it is.
+            is Destination.Deal -> dealFeature
             // The Discover hub (#6) is a rail of open tasks (#4), listings (#3) and posts.
             Destination.DiscoverHub ->
                 setOf(LaunchFeature.BUSINESS_DIRECTORY, LaunchFeature.OPEN_GIGS, LaunchFeature.MARKETPLACE)
@@ -1556,19 +1591,25 @@ object DeepLinkRouter {
                 when {
                     segments.size != 2 || id.isNullOrBlank() -> Destination.Unknown(raw)
                     id == "find-work" -> Destination.FindWork
-                    id == "new" -> if (Paths.queryParam(queryPart, "role") == "helper") Destination.FindWork else Destination.Unknown(raw)
+                    id == "find-item" -> Destination.FindItem
+                    id == "new" ->
+                        when (Paths.queryParam(queryPart, "role")) {
+                            "helper" -> Destination.FindWork
+                            "buyer" -> Destination.FindItem
+                            else -> Destination.Unknown(raw)
+                        }
                     MAIL_UUID.matches(id) -> Destination.Deal(id)
                     else -> Destination.Unknown(raw)
                 }
             }
             "listing", "listings" -> {
                 val id = segments.getOrNull(1)
-                if (id.isNullOrBlank()) Destination.Unknown(raw) else Destination.Listing(id)
+                if (id.isNullOrBlank()) Destination.Unknown(raw) else aboutListing(id, segments)
             }
             "marketplace" -> {
                 // The web listing path `/marketplace/:listingId` (address_revealed).
                 val id = HomeTaskNotificationRoute.canonicalId(segments.getOrNull(1))
-                if (id == null) Destination.Unknown(raw) else Destination.Listing(id)
+                if (id == null) Destination.Unknown(raw) else aboutListing(id, segments)
             }
             "audience" -> {
                 // Persona DM notifications: `/audience/inbox/:membershipId` and
