@@ -30,7 +30,7 @@ import {
 import { markLeavingAuthPage, useLeavingAuthPage } from '@/lib/auth-leaving';
 import { launchFeatures } from '@/lib/featureFlags';
 import { OAUTH_ATTEMPT_UNAVAILABLE_ERROR, beginOAuthAttempt } from '@/lib/oauth-attempt';
-import { rememberPendingSignIn } from '@/lib/pending-sign-in';
+import { rememberPendingSignIn, takeReturnedSignUp } from '@/lib/pending-sign-in';
 import { intentFromPath, stampEntryIntentFromPath } from '@/lib/entryIntent';
 import WithSearchParams, { type SearchParamsProps } from '@/components/auth/WithSearchParams';
 
@@ -71,6 +71,20 @@ function RegisterContent({ searchParams }: SearchParamsProps) {
     if (!prefillEmail) return;
     setFormData((prev) => (prev.email ? prev : { ...prev, email: prefillEmail }));
   }, [prefillEmail]);
+
+  // Back from "Use a different email": everything but the address is as they typed it, the terms as they accepted them.
+  useEffect(() => {
+    const typed = takeReturnedSignUp();
+    if (!typed) return;
+    setFormData((prev) => ({ ...prev, ...typed, confirmPassword: typed.password }));
+    setTermsAccepted(true);
+    // Once the form takes typing again: it is still busy while this page arrives.
+    setTimeout(() => {
+      const field = document.getElementById('email') as HTMLInputElement | null;
+      field?.focus();
+      field?.select();
+    }, 100);
+  }, []);
 
   // Funnel: the register form mounted (fires once per mount; the anon id
   // joins this to the T0 preview events).
@@ -178,7 +192,9 @@ function RegisterContent({ searchParams }: SearchParamsProps) {
         router.push(safeRedirectPath(redirectTo, '/app/place'));
       } else {
         // This tab signs itself in once the email is confirmed (lib/pending-sign-in).
-        rememberPendingSignIn(normalizeEmail(formData.email), formData.password);
+        rememberPendingSignIn(normalizeEmail(formData.email), formData.password, {
+          firstName: formData.firstName, middleName: formData.middleName, lastName: formData.lastName,
+        });
         router.push(authPageHref('/verify-email-sent', redirectTo, { email: normalizeEmail(formData.email) }));
       }
     } catch (err: unknown) {

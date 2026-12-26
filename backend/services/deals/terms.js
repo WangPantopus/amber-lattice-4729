@@ -243,7 +243,7 @@ function posterWords(gig, terms, now) {
       sentence: goalLine(gig, terms, now) || 'Pantopus compares the bids and negotiates for you, inside your limit.',
     } : {
       allowed: scope.offerWord(gig) === 'bid' ? ['Compare bids', 'Draft replies for you to send'] : ['Compare the people who say yes'], never: ['Hire or pay anyone', 'Write to anyone'],
-      others_see: 'Helpers see the task and the time window.', sentence: goalLine(gig, terms, now) || `Pantopus compares the ${scope.offerWord(gig)}s on this task for you.`,
+      others_see: `Helpers see the task and the time window.${terms.limit_cents ? ' Nobody sees your limit.' : ''}`, sentence: goalLine(gig, terms, now) || `Pantopus compares the ${scope.offerWord(gig)}s on this task for you.`,
     }),
     ends_line: `Ends ${words.shortWhen(until, now)}.`,
     ...(terms.auto ? handleWords(gig, terms, now) : {}),
@@ -333,11 +333,11 @@ function automaticWords(terms, until) {
   return {
     allowed: [
       'Look for open tasks that fit', `Say yes to a posted price that leaves you ${rate} or more after the fee and your travel`,
-      ...(talks ? ['Discuss terms, and send the bid once they are settled'] : []), `Keep your hours free for up to ${jobsText(terms.auto.most_jobs)}, with ${terms.buffer_minutes ? words.minutesText(terms.buffer_minutes) : 'no time'} between them`,
+      ...(talks ? ['Discuss terms, and send the bid once they are settled'] : []), `Keep your hours free for up to ${jobsText(terms.auto.most_jobs)}, with ${terms.buffer_minutes ? words.minutesText(terms.buffer_minutes).replace(/ min$/, ' minutes') : 'no time'} between them`,
     ],
     never: ['Take a Need now, licensed or open-ended job, or look after a child', 'Promise work you haven’t said you do', 'Charge or pay anyone', 'Share your minimum, your address or your travel numbers'],
     others_see: 'The poster sees your yes, marked as from Pantopus for you, and picks. Nobody sees your minimum or your travel numbers.',
-    ends_line: `I’ll look until ${until.toFormat('LLL d')} and say yes to up to ${jobsText(terms.auto.most_jobs)}. You hear of each at once, and can withdraw it until they pick.`,
+    ends_line: `I’ll look until ${until.toFormat('LLL d')} and say yes to up to ${jobsText(terms.auto.most_jobs)}. You can withdraw each until they pick.`,
   };
 }
 
@@ -378,4 +378,4 @@ function helperWords(terms, now) {
   };
 }
 
-module.exports = { posterSchema, helperSchema, defaultUntil, forPoster, forHelper, posterWords, helperWords, helperTitle, jobWords, windowText, allDays, DAY_MS, SOONEST_MS };
+module.exports = { mustText, posterSchema, helperSchema, defaultUntil, forPoster, forHelper, posterWords, helperWords, helperTitle, jobWords, windowText, allDays, DAY_MS, SOONEST_MS };

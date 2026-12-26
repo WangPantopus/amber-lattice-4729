@@ -1705,7 +1705,7 @@ function SealStep({
                   className="flex cursor-pointer items-start gap-3 rounded-xl bg-[#fffdf8] p-3.5 text-[#111827]"
                   style={{ border: checked ? `2px solid ${WAX}` : '1px solid #e3d8c3' }}
                 >
-                  <input type="radio" name="arrival" value={option} checked={checked} onChange={() => onArrival(option)} className="mt-1 h-4 w-4 accent-[#8b1d1d]" />
+                  <input type="radio" name="arrival" value={option} checked={checked} onChange={() => onArrival(option)} className="mt-1 h-4 w-4 accent-[#8b1d1d]" style={{ colorScheme: 'light' }} />
                   <span>
                     <span className="block text-[15px] font-semibold leading-5">{choice.title}</span>
                     <span className="block text-[13px] leading-[18px] text-[#4e5563]">{choice.detail}</span>

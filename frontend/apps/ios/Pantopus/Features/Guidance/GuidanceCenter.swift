@@ -275,7 +275,7 @@ final class GuidanceCenter {
     }
 
     /// The screen on top in the window in use: the last one to appear there that is still showing.
-    private var currentScreen: GuidanceScreenEntry? {
+    var currentScreen: GuidanceScreenEntry? {
         screens.last { $0.entry.isInWindowInUse }?.entry
     }
 
