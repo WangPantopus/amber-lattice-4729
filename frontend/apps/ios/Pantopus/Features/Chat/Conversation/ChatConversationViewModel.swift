@@ -3942,6 +3942,31 @@ public final class ChatConversationViewModel {
         }
     }
 
+    /// Kept messages name their people as they were read then. A room's people are read anew each time it opens or
+    /// catches up: their names, as this reader may read them now, go before the kept ones (the website's `namedAsNow`).
+    private func nameSenders(_ names: [String: String]) {
+        var renamed = false
+        let named = messages.map { message -> ChatMessageDTO in
+            guard let sender = message.sender, let name = names[sender.id]?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !name.isEmpty, Self.senderName(of: message) != name else { return message }
+            renamed = true
+            return message.namingSender(name)
+        }
+        guard renamed else { return }
+        messages = named
+        rebuild()
+        scheduleHistorySave()
+    }
+
+    /// The same for a chat with one person, by the name the header has. Only between a person's longer and shorter name
+    /// ("Lena Hart", "Lena H."): a header can also hold a placeholder.
+    private func nameThePersonAsInTheHeader() {
+        guard case let .person(otherUserId) = mode, case let .person(name, _, _, _, _) = counterparty,
+              let kept = messages.last(where: { $0.sender?.id == otherUserId }).flatMap(Self.senderName(of:)),
+              kept.split(separator: " ").first == name.split(separator: " ").first else { return }
+        nameSenders([otherUserId: name])
+    }
+
     /// Delta history still includes a departed member's readable history. Refresh
     /// membership as well as room status so cached conversations become read-only.
     private func refreshRoomAvailability(roomId: String) async {
@@ -3951,6 +3976,9 @@ public final class ChatConversationViewModel {
             )
             let membership = response.room.participants?.first { $0.userId == sendingIdentityId }
             noteBusinessCustomer(in: response.room)
+            nameSenders((response.room.participants ?? []).reduce(into: [:]) { names, person in
+                if let id = person.userId, let name = person.user?.displayName { names[id] = name }
+            })
             group = response.room.group != nil && !isBusinessReply ? response.room : nil
             if response.room.isActive == false {
                 // A Plan's chat and a group have no one person to message instead.
@@ -5474,6 +5502,7 @@ extension ChatConversationViewModel {
         }
         activeRoomIds = Set(messages.map(\.roomId))
         rebuild()
+        nameThePersonAsInTheHeader()
         return true
     }
 
