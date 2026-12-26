@@ -76,6 +76,8 @@ final class SellModel: Identifiable {
     private(set) var stoppedAt: DealProblemPlace?
     private(set) var changedElsewhere: String?
     let title: String
+    /// The thing beside its name, where it is known.
+    @ObservationIgnored var photoUrl: String?
     /// Nil while the listing is still in its form.
     let ref: ItemRef?
     let reader: ItemGoalReader<SellerTerms>

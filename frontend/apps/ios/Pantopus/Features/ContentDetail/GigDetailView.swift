@@ -223,7 +223,7 @@ public struct GigDetailView: View {
                 Task { await viewModel.refreshAfterRefund() }
             },
             content: { target in
-                GigStopView(model: target, reason: target.openingReason, hasPostersPrice: viewModel.hasPostersPrice)
+                GigStopView(model: target, hasPostersPrice: viewModel.hasPostersPrice)
                     // A card sized for this short form in the middle of an iPad window (the height is set: a Form or stack
                     // doesn't pass its content's height to the card); the full sheet on phones, as before.
                     .cardIdealHeight(540)
@@ -641,7 +641,7 @@ public struct GigDetailView: View {
         if stopTarget == nil { viewModel.stopRecovery.refresh() }
     }
 
-    private func presentStop(_ action: GigStopAction, reason: GigStopReason = .changedPlans) {
+    private func presentStop(_ action: GigStopAction, reason: GigStopReason? = nil) {
         stopLifetime = viewModel.makeStopViewModel(action: action)
         stopLifetime?.openingReason = reason
         stopTarget = stopLifetime

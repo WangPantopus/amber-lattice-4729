@@ -19,8 +19,14 @@ struct FindItemGoalFields: View {
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                 VStack(alignment: .leading, spacing: 0) {
                     DealRow(
-                        label: "Kind", value: model.kindText, opens: true, isOpen: model.open == .kind, identifier: "findItem.kind"
+                        label: "Kind",
+                        value: model.kindText,
+                        problem: model.problem("kind"),
+                        opens: true,
+                        isOpen: model.open == .kind,
+                        identifier: "findItem.kind"
                     ) { model.toggle(.kind) }
+                        .id("findItem.at.kind")
                     if model.open == .kind { kinds }
                 }
                 // A day and an end of its own belong to one search.
@@ -219,7 +225,7 @@ struct FindItemRules: View {
                 }
                 .id("findItem.at.must")
                 // Nothing suggests one, so it is asked here.
-                if model.level == .negotiate, model.targetPlace == .rules {
+                if model.negotiates, model.targetPlace == .rules {
                     PlaceRowDivider()
                     FindItemFirstOffer(model: model)
                 }
@@ -269,7 +275,7 @@ private struct FindItemPreferences: View {
                 ) { $0.label }
             }
             if model.reader.seen?.terms.knowsWorth == true, model.terms.priority == .bestValue { worth }
-            if model.level == .negotiate { FindItemNegotiate(model: model) }
+            if model.negotiates { FindItemNegotiate(model: model) }
         }
     }
 

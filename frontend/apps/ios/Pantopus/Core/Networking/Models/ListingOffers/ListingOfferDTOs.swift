@@ -58,6 +58,8 @@ public struct ListingOfferDTO: Decodable, Sendable, Hashable, Identifiable {
     public let badge: DealBadge?
     /// It is kept for its buyer, and how it changes hands; only while the server keeps things like that.
     public let reservation: ItemReservation?
+    /// The buyer's alone, where Pantopus held their card as they had allowed.
+    public var receipt: HoldReceiptLink?
 
     public init(
         id: String,
@@ -108,7 +110,7 @@ public struct ListingOfferDTO: Decodable, Sendable, Hashable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, amount, message, status, buyer, seller, checkout, view, badge, reservation
+        case id, amount, message, status, buyer, seller, checkout, view, badge, reservation, receipt
         case acceptedUntil = "accepted_until"
         case listingId = "listing_id"
         case buyerId = "buyer_id"
@@ -121,6 +123,16 @@ public struct ListingOfferDTO: Decodable, Sendable, Hashable, Identifiable {
         case completedAt = "completed_at"
         case createdAt = "created_at"
         case updatedAt = "updated_at"
+    }
+}
+
+public extension ListingOfferDTO {
+    /// Whether money is held on the buyer's card right now, and not charged. The badge alone doesn't say it: while an answer waits it reads
+    /// "Ready for approval", and on the day itself "Ready for pickup", both over a card that is held.
+    var isCardHeld: Bool {
+        if let state = reservation?.now?.state { return ["held", "asked"].contains(state) }
+        guard status == "accepted" else { return false }
+        return checkout?.state == "authorized" || ["held", "approval", "ready"].contains(badge?.key ?? "")
     }
 }
 

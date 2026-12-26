@@ -84,7 +84,9 @@ struct SellingView: View {
                         .padding(.bottom, Spacing.s5)
                         .placeColumn(stands(item, at: index, in: page) ? .leading : .trailing, order: index + 1)
                 }
-                DealQuietButton(act: DealAct(title: "Sell something", identifier: "selling.sell", run: onSell))
+                DecisionButton(act: Decision.Act(id: "sell", title: "Sell something")) { onSell() }
+                    .padding(.top, Spacing.s2)
+                    .accessibilityIdentifier("selling.sell")
                     .placeColumn(page.items.count > 1 ? .trailing : .leading, order: page.items.count + 1)
             }
         }
