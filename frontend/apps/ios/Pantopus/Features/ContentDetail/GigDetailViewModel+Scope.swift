@@ -77,6 +77,17 @@ extension GigDetailViewModel {
         endedReservation != nil && endedReservation == viewerBid?.id && viewerCanEditBid
     }
 
+    /// The first thing on the page while they are reserved, and once they were (drawings 81B and 57B): the bid itself stands further down.
+    var standing: ContentDetailModule? {
+        if let reserved = viewerReservation {
+            return .standing(ContentDetailStanding(title: reserved.title, line: reserved.line, waits: true))
+        }
+        guard viewerWasReserved else { return nil }
+        return .standing(ContentDetailStanding(
+            title: "You aren\u{2019}t reserved any more.", line: "Your offer still stands.", waits: false
+        ))
+    }
+
     /// Changing a bid that is reserved would end that, so the bar only writes to the poster. "Withdraw" stands with the bid.
     func reservedDock(_ dock: ContentDetailDock) -> ContentDetailDock? {
         guard viewerReservation != nil || viewerIsBeingPaidFor, let message = dock.secondary else { return nil }
@@ -148,7 +159,10 @@ extension GigDetailViewModel {
         return .captionedText(ContentDetailCaptionedText(
             title: "When",
             icon: .calendar,
-            label: [time, DealTimes.name(of: zone, at: from)].compactMap(\.self).joined(separator: " ")
+            label: [
+                [time, DealTimes.name(of: zone, at: from)].compactMap(\.self).joined(separator: " "),
+                gig.estimatedDuration.flatMap(DealTimes.about(hours:))
+            ].compactMap(\.self).joined(separator: " \u{00B7} ")
         ))
     }
 

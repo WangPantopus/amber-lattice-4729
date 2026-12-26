@@ -267,7 +267,8 @@ public final class GigDetailViewModel {
     /// asked for; everything else is `state` unchanged.
     public var displayState: ContentDetailState {
         let state = Self.launchScoped(state, gig: rawGig, viewerUserId: currentUserId)
-        guard case let .loaded(content) = state else { return state }
+        guard case let .loaded(plain) = state else { return state }
+        let content = plain.topped(by: standing)
         if viewerIsWorker, newPriceIsOpen {
             return .loaded(content.replacing(dock: ContentDetailDock(
                 secondary: content.dock.secondary,
@@ -278,7 +279,7 @@ public final class GigDetailViewModel {
             return .loaded(content.replacing(dock: ContentDetailDock(secondary: content.dock.secondary, primary: waitingButton)))
         }
         if let dock = reservedDock(content.dock) ?? talkDock(content.dock) { return .loaded(content.replacing(dock: dock)) }
-        guard hasTipOriginal, content.dock.primary == Self.tipDock.primary else { return state }
+        guard hasTipOriginal, content.dock.primary == Self.tipDock.primary else { return .loaded(content) }
         return .loaded(content.replacing(dock: ContentDetailDock(
             secondary: content.dock.secondary,
             primary: ContentDetailDockButton(label: "Check tip status", icon: .handCoins)

@@ -151,8 +151,14 @@ struct DealAllows: View {
 struct DealSuggested: View {
     let suggestion: DealSuggestion
 
+    /// "Typical here: $40 to $70 for about 1 hour.", not the word twice.
+    private var words: String {
+        guard let line = suggestion.line else { return "\(suggestion.label)." }
+        return line.hasPrefix("Typical: ") ? "\(suggestion.label): \(line.dropFirst(9))" : "\(suggestion.label). \(line)"
+    }
+
     var body: some View {
-        FindItemHint(words: ["\(suggestion.label).", suggestion.line].compactMap(\.self).joined(separator: " "))
+        FindItemHint(words: words)
             .accessibilityIdentifier("deal.suggested")
     }
 }

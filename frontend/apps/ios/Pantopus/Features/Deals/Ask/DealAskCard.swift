@@ -261,9 +261,13 @@ extension GigComposeFormState {
         form.category = task.category.flatMap { name in GigComposeCategory.allCases.first { $0.backendLabel == name } }
         form.requirements = task.requirements?.map { GigRequirementChoice(key: $0.key, by: .helper) }
         form.requirementsCategory = form.category
-        form.scheduleType = task.scheduledStart == nil ? .flexible : .oneTime
-        form.scheduledStartISO = task.scheduledStart
-        form.windowEndISO = task.timeWindowEnd
+        form.scheduleType = DealTimes.date(task.scheduledStart) == nil ? .flexible : .oneTime
+        // The composer reads whole seconds only: a time as the server writes it would count as none.
+        form.scheduledStartISO = DealTimes.date(task.scheduledStart).map(DealTimes.iso)
+        form.windowEndISO = DealTimes.date(task.timeWindowEnd).map(DealTimes.iso)
+        if let hours = task.estimatedDuration { form.pricing.length = GigTaskLength.nearest(to: hours) }
+        // What such a card starts is comparing bids.
+        form.pricing.style = .quotes
         form.instructions = deal.terms ?? PosterTerms()
         // Its kind is known: what was said is looked over from the step after the words, and isn't read by a model again.
         if form.category != nil {

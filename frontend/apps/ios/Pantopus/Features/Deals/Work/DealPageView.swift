@@ -254,6 +254,8 @@ struct DealPageView: View {
             }
             if page.isHelpers, page.state == "on", page.repeats == nil { DealJobs(page: page) { over = .gig($0) } }
             if let item = page.item { found(page, item) }
+            // What it did comes before what the person set (drawing 84B); a repeat and a plan are drawn the other way round.
+            if page.repeats == nil, page.schedule == nil { DealHistory(page: page) }
         }
         .padding(.bottom, Spacing.s3)
     }
@@ -330,7 +332,11 @@ private extension DealPageView {
         } else if page.isBuyers {
             finding = FindItemModel(changing: page)
         } else if page.isSellers {
-            selling = page.item?.ref.map { SellModel(ref: $0, title: page.title) }
+            selling = page.item?.ref.map { ref in
+                let sheet = SellModel(ref: ref, title: page.title)
+                sheet.photoUrl = page.item?.best?.card?.photoUrl
+                return sheet
+            }
         } else if let gigId = page.gigId {
             instructing = LetPantopusModel(gigId: gigId, ruleId: page.id)
         }
@@ -338,13 +344,8 @@ private extension DealPageView {
 
     @ViewBuilder
     func found(_ page: DealPageResponse, _ item: ItemGoalPage) -> some View {
-        if !item.talks.isEmpty {
-            DealOverline(text: "Terms for discussion")
-            ForEach(item.talks) { talk in
-                ItemTalkRow(item: talk) { if let id = talk.listingId { over = .item(.talk(listingId: id, id: talk.id)) } }
-            }
-        }
         if page.isBuyers {
+            discussed(item)
             BuyerGoalSections(
                 page: page,
                 item: item,
@@ -355,7 +356,19 @@ private extension DealPageView {
                 onAsk: { match in Task { await model.ask(about: match) } }
             )
         } else {
+            // The offer to decide on comes before what is only discussed (drawing 31A).
             SellerGoalSections(page: page, item: item) { over = .item($0) }
+            discussed(item)
+        }
+    }
+
+    @ViewBuilder
+    private func discussed(_ item: ItemGoalPage) -> some View {
+        if !item.talks.isEmpty {
+            DealOverline(text: "Terms for discussion")
+            ForEach(item.talks) { talk in
+                ItemTalkRow(item: talk) { if let id = talk.listingId { over = .item(.talk(listingId: id, id: talk.id)) } }
+            }
         }
     }
 
@@ -423,13 +436,6 @@ private extension DealPageView {
             if let schedule = page.schedule {
                 WeekendJobBeside(schedule: schedule, picked: picked, onOpen: { over = .gig($0) }, onBreakdown: { breakdown = $0 })
             }
-            if page.repeats == nil {
-                DealOverline(text: overline(page))
-                DealRowGroup(rows: rows(page), identifier: "deal.terms")
-            } else {
-                RepeatTermsRows(page: page)
-            }
-            if let words = clock(page) { DealNote(text: words).accessibilityIdentifier("deal.clock") }
             if page.isBuyers, page.state != "over", let household = page.household {
                 HomeShare(dealId: page.id, household: household) { words in
                     if let words { model.toast = ToastMessage(text: words, kind: .success) }
@@ -437,15 +443,22 @@ private extension DealPageView {
                     Task { await model.read() }
                 }
             }
+            if page.repeats == nil {
+                DealOverline(text: overline(page))
+                DealRowGroup(rows: rows(page), identifier: "deal.terms")
+            } else {
+                RepeatTermsRows(page: page)
+            }
+            if let words = clock(page) { DealNote(text: words).accessibilityIdentifier("deal.clock") }
             if page.isHelpers, page.state == "on", page.level == .assist, page.repeats == nil {
                 DealNote(text: "I never widen the distance or lower your minimum by myself.")
             }
-            if !page.isHelpers, page.repeats == nil, let promise = page.promise {
+            if page.repeats == nil, let promise = page.promise {
                 DealNote(text: page.isBuyers ? "\(promise) Nobody sees your limit." : promise)
             }
             if let permission = page.permission, permission.takeBack == nil { holdPermission(permission) }
             if !page.isKnown { DealNote(text: DealWords.newer).accessibilityIdentifier("deal.newer") }
-            DealHistory(page: page)
+            if page.repeats != nil || page.schedule != nil { DealHistory(page: page) }
             if canRepeat(page) {
                 DealQuietButton(act: DealAct(title: "Repeat for new tasks", identifier: "deal.repeatTasks") { repeatTasks(page) })
             }
@@ -467,30 +480,5 @@ private extension DealPageView {
     func repeatTasks(_ page: DealPageResponse) {
         guard case let .poster(terms)? = page.terms else { return }
         repeating = .tasks(RepeatTasksModel(gigId: page.gigId, from: terms))
-    }
-
-    func overline(_ page: DealPageResponse) -> String {
-        switch page.role {
-        case "helper": page.weekend == nil ? "Your search" : "Your plan"
-        case "buyer": "What I\u{2019}m looking for"
-        case "seller": "Your instructions"
-        default: page.isKnown ? "Only you see this" : "What you set"
-        }
-    }
-
-    /// A comparison's times are the task's; a search's hours are those at the helper's home.
-    func clock(_ page: DealPageResponse) -> String? {
-        switch page.terms {
-        case let .poster(terms): DealTimes.note(zone: terms.zone)
-        case let .helper(terms): DealTimes.note(zone: terms.zone, place: "your home")
-        case let .buyer(terms): DealTimes.note(zone: terms.zone, place: "your home")
-        case let .seller(terms): DealTimes.note(zone: terms.zone, place: "the item")
-        default: nil
-        }
-    }
-
-    /// The person's own terms, without how they are written down.
-    func rows(_ page: DealPageResponse) -> [DealRowDTO] {
-        page.summary.isEmpty || !page.isKnown ? page.rows : page.summary
     }
 }
