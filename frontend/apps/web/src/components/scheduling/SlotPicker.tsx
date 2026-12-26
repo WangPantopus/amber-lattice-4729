@@ -78,8 +78,6 @@ interface SlotPickerProps {
    * when a handler is passed, so it never shows without doing anything.
    */
   onNotifyMe?: () => void;
-  /** A coming day with no times was tapped. With a handler such a day opens and says so; without one it can't be tapped. */
-  onAskDay?: (day: string) => void;
   /**
    * DST/timezone hint copy to show between the timezone chip and calendar.
    * When set, renders an INFO banner (design Frame 5).
@@ -350,7 +348,6 @@ export default function SlotPicker({
   pillar = "personal",
   disabled = false,
   onNotifyMe,
-  onAskDay,
   dstHint,
   takenSlots,
   composing = false,
@@ -588,16 +585,12 @@ export default function SlotPicker({
             const isToday = cell.key === todayKey;
             const isSelected = cell.key === selectedDay;
             const isPast = cell.key < todayKey;
-            const asks = !available && Boolean(onAskDay) && monthHasSlots && !isPast;
             return (
               <button
                 key={cell.key}
                 type="button"
-                disabled={!(available || asks) || disabled}
-                onClick={() => {
-                  setSelectedDay(cell.key);
-                  if (asks && !isSelected) onAskDay?.(cell.key);
-                }}
+                disabled={!available || disabled}
+                onClick={() => setSelectedDay(cell.key)}
                 aria-pressed={isSelected}
                 aria-label={`${humanDate(cell.key, {
                   weekday: "long",
@@ -615,12 +608,11 @@ export default function SlotPicker({
                     available &&
                     "font-medium text-app-text hover:bg-app-hover",
                   !available &&
-                    !isSelected &&
                     clsx(
-                      asks ? "text-app-text-secondary hover:bg-app-hover" : "cursor-default",
-                      !asks && (isPast
+                      "cursor-default",
+                      isPast
                         ? "text-app-text-muted/40"
-                        : "text-app-text-muted/60"),
+                        : "text-app-text-muted/60",
                     ),
                   !isSelected && isToday && clsx("ring-1 ring-inset", tk.ring),
                 )}
@@ -839,7 +831,7 @@ export default function SlotPicker({
         ) : daySlots.length === 0 ? (
           <div className="rounded-xl border border-app-border bg-app-surface px-4 py-8 text-center">
             <p className="text-sm font-medium text-app-text">
-              No open times this day
+              No times left this day
             </p>
             <button
               type="button"

@@ -125,24 +125,12 @@ export default function PublicSlotPicker({
   // Who does it, where the customer may choose: the times are then the ones that person is free.
   const [hosts, setHosts] = useState<PublicBookingHost[]>([]);
   const [hostId, setHostId] = useState<string | null>(null);
-  const opened = useRef(false);
   const fetchSlots = useCallback(async (range: { from: string; to: string; tz: string }) => {
-    const asked = opened.current ? undefined : "page";
-    opened.current = true;
-    const res = await publicBooking.getPublicSlots(slug, eventTypeSlug, { ...range, ...(asked ? { asked } : {}) });
+    const res = await publicBooking.getPublicSlots(slug, eventTypeSlug, range);
     setHosts(res.hosts ?? []);
     const slots = res.slots ?? [];
     return hostId ? slots.filter((slot) => slot.host_ids?.includes(hostId)) : slots;
   }, [slug, eventTypeSlug, hostId]);
-
-  // A day tapped that has no time: the business learns which days people want, never who asked.
-  const askDay = useCallback((day: string) => {
-    const at = Date.parse(`${day}T12:00:00Z`);
-    const range = { from: new Date(at - 36 * 3_600_000).toISOString(), to: new Date(at + 36 * 3_600_000).toISOString(), tz };
-    publicBooking.getPublicSlots(slug, eventTypeSlug, { ...range, asked: day }).catch(() => {
-      /* Only a count. */
-    });
-  }, [slug, eventTypeSlug, tz]);
 
   // What the person last chose themself, and whether this page is still on screen: the answer to a link's time
   // (below) comes late, and must not move someone who has left or has chosen another time meanwhile.
@@ -269,7 +257,6 @@ export default function PublicSlotPicker({
         onPick={handlePick}
         selected={picked}
         onNotifyMe={() => setWaitlistOpen(true)}
-        onAskDay={askDay}
       />
 
       <WaitlistJoinSheet
