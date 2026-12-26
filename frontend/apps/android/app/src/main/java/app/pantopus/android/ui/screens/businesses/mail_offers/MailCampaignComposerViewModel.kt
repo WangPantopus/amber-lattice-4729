@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.businesses.mail_offers
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.businesses.BusinessLocationDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignFundingSheetDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignOrderTargetDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignOrderTargetOptionDto
@@ -12,6 +13,7 @@ import app.pantopus.android.data.api.models.mailoffers.EstimateReachRequest
 import app.pantopus.android.data.api.models.mailoffers.MailCampaignDto
 import app.pantopus.android.data.api.models.mailoffers.ReachEstimateDto
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.mailoffers.MailOffersRepository
 import app.pantopus.android.data.moments.serverCode
@@ -69,7 +71,7 @@ enum class AudienceSegment(
     val label: String,
 ) {
     All("all", "All verified homes"),
-    NewNeighbors("new_movers_90d", "New neighbors (under 90 days)"),
+    NewNeighbors("new_movers_90d", "Just moved in (under 90 days)"),
     NotYetCustomers("non_customers", "People who haven't visited yet"),
     PastCustomers("returning_customers", "Past customers"),
 }
@@ -92,7 +94,7 @@ data class ComposerForm(
     /** Null: the plain fine print is written for the business. */
     val finePrint: String? = null,
     val byZip: Boolean = false,
-    /** The saved campaign's location, kept as it was chosen; null for a new one (the server takes the main location). */
+    /** The location the ring is drawn around; null until one is picked (the server takes the main location). */
     val locationId: String? = null,
     val radiusMiles: Double = 2.0,
     val zipcodes: String = "",
@@ -147,6 +149,12 @@ data class ComposerForm(
             }
 }
 
+/** A draft a results page made: what is different from the campaign it came from, said on the step it opened on. */
+data class MadeFrom(
+    val said: String,
+    val step: Int,
+)
+
 data class ComposerUiState(
     val form: ComposerForm = ComposerForm(),
     val reach: ReachEstimateDto? = null,
@@ -160,6 +168,9 @@ data class ComposerUiState(
     val done: ComposerDone? = null,
     /** The checkouts "Order on Pantopus" can open, the counter first. */
     val orderTargets: List<CampaignOrderTargetOptionDto> = emptyList(),
+    /** The business's locations, to choose between when there is more than one. */
+    val locations: List<BusinessLocationDto> = emptyList(),
+    val madeFrom: MadeFrom? = null,
     val photoUploading: Boolean = false,
     /** Why the last photo wasn't added, said beside the photo control. */
     val photoError: String? = null,
@@ -192,6 +203,7 @@ class MailCampaignComposerViewModel
     constructor(
         savedStateHandle: SavedStateHandle,
         private val offers: MailOffersRepository,
+        private val businesses: BusinessesRepository,
     ) : ViewModel() {
         private val businessId: String = savedStateHandle.get<String>(BUSINESS_ID_KEY).orEmpty()
 
@@ -242,7 +254,7 @@ class MailCampaignComposerViewModel
 
         fun startOver() {
             leaveMailer()
-            _state.value = ComposerUiState(orderTargets = _state.value.orderTargets)
+            _state.value = ComposerUiState(orderTargets = _state.value.orderTargets, locations = _state.value.locations)
         }
 
         /** Another mailer takes this one's place on the sheet: an answer still on its way is not for the new one. */
@@ -255,26 +267,39 @@ class MailCampaignComposerViewModel
 
         /**
          * The sheet opens on a campaign that was saved before: every answer comes back from the server's `composer`.
-         * A draft can be changed; one waiting for its payment is shown as it is and can only be paid.
+         * A draft can be changed; one waiting for its payment is shown as it is and can only be paid. [step]: `offer` or
+         * `audience`, for a draft a results page made for one change.
          */
-        fun openOn(campaignId: String) {
+        fun openOn(
+            campaignId: String,
+            step: String? = null,
+            said: String? = null,
+        ) {
             _showing.value = true
             leaveMailer()
-            _state.value = ComposerUiState(working = true, orderTargets = _state.value.orderTargets)
+            _state.value = ComposerUiState(working = true, orderTargets = _state.value.orderTargets, locations = _state.value.locations)
             loadOrderTargets()
             viewModelScope.launch {
                 when (val result = offers.campaign(businessId, campaignId)) {
                     is NetworkResult.Success -> {
                         val campaign = result.data
                         budgetPicked = (campaign.composer?.budgetTotalCents ?: campaign.budgetTotalCents) >= BUDGET_FLOOR
+                        val opensOn =
+                            when (step.takeIf { campaign.editable }) {
+                                "offer" -> OFFER_STEP
+                                "audience" -> AUDIENCE_STEP
+                                else -> 0
+                            }
                         _state.update {
                             it.copy(
-                                form = formOf(campaign, it.orderTargets),
+                                form = formOf(campaign, it.orderTargets).copy(step = opensOn),
+                                madeFrom = said?.let { words -> MadeFrom(words, opensOn) },
                                 draft = campaign,
                                 locked = !campaign.editable,
                                 working = false,
                             )
                         }
+                        if (opensOn >= AUDIENCE_STEP) estimate(debounce = false)
                     }
                     is NetworkResult.Failure -> fail(result.error.moneyMessage("Couldn't open this mailer. Please try again."))
                 }
@@ -282,6 +307,10 @@ class MailCampaignComposerViewModel
         }
 
         private fun loadOrderTargets() {
+            viewModelScope.launch {
+                val all = (businesses.locations(businessId) as? NetworkResult.Success)?.data?.locations ?: return@launch
+                _state.update { it.copy(locations = all) }
+            }
             viewModelScope.launch {
                 val targets = (offers.orderTargets(businessId) as? NetworkResult.Success)?.data ?: return@launch
                 _state.update { it.copy(orderTargets = targets) }

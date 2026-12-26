@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -37,6 +38,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
@@ -102,9 +106,22 @@ fun CarePage(
     action: (@Composable (Modifier) -> Unit)? = null,
     width: Dp = PAGE_WIDTH,
     scroll: ScrollState = rememberScrollState(),
+    /**
+     * Stands under the page while it scrolls. At the largest text, on a phone on its side and where it would take more than a
+     * third of the screen it is the last thing on the page.
+     */
+    footer: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val large = largestText
+    val screen = LocalConfiguration.current
+    var footerHeight by remember(screen.fontScale, screen.screenWidthDp, screen.screenHeightDp) { mutableStateOf(0.dp) }
+    val inPage = large || screen.screenHeightDp < LOW_SCREEN_DP || footerHeight * MOST_OF_SCREEN > screen.screenHeightDp.dp
+    val density = LocalDensity.current
+    // As tall in either place, so it stays where it was put.
+    val buttons: @Composable () -> Unit = {
+        footer?.let { Box(Modifier.onSizeChanged { size -> footerHeight = with(density) { size.height.toDp() } }) { it() } }
+    }
     val header: @Composable () -> Unit = { CarePageHeader(title, onBack, subtitle = subtitle, withBack = !large, action = action) }
     val page: @Composable () -> Unit = {
         Column(
@@ -122,16 +139,18 @@ fun CarePage(
                 verticalArrangement = Arrangement.spacedBy(22.dp),
                 content = content,
             )
+            if (inPage) buttons()
         }
     }
     Column(modifier = modifier.fillMaxSize().background(PantopusColors.appBg)) {
         if (large) CareBackBar(onBack) else header()
+        val rest = if (footer != null && !inPage) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxSize()
         if (pull != null) {
             val state = rememberPullToRefreshState()
             PullToRefreshBox(
                 isRefreshing = pull.refreshing,
                 onRefresh = pull.onPull,
-                modifier = Modifier.fillMaxSize(),
+                modifier = rest,
                 state = state,
                 // At rest it isn't on the screen, so a screen reader doesn't stop at "0 percent" either.
                 indicator = {
@@ -140,10 +159,17 @@ fun CarePage(
                 },
             ) { page() }
         } else {
-            page()
+            Box(modifier = rest) { page() }
         }
+        if (!inPage) buttons()
     }
 }
+
+/** Lower than this, pinned buttons would leave the page a strip to scroll in. */
+private const val LOW_SCREEN_DP = 480
+
+/** Pinned buttons may take a third of the screen. */
+private const val MOST_OF_SCREEN = 3
 
 /** "Pause all" or "Turn back on", in the header. */
 @Composable

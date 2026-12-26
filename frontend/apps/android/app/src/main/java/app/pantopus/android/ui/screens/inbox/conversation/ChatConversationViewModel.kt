@@ -855,7 +855,7 @@ class ChatConversationViewModel
                             aiCardStates.reportDone(currentUserId, card.id, itemId, action.id, outcome.link)
                             ChatAICardRun.Done(action.id, outcome.link, outcome.note)
                         }
-                        is AIActionRunner.Outcome.Failed -> ChatAICardRun.Failed(action.id, outcome.message)
+                        is AIActionRunner.Outcome.Failed -> ChatAICardRun.Failed(action.id, outcome.message, outcome.isOver)
                         AIActionRunner.Outcome.NotAllowed ->
                             ChatAICardRun.Failed(action.id, "This card can't be used in this version of Pantopus.")
                         AIActionRunner.Outcome.SessionChanged ->

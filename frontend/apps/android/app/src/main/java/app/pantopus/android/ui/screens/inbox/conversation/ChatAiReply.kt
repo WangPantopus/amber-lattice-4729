@@ -35,11 +35,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.ai.AIComposerDraft
 import app.pantopus.android.ui.screens.autopilot.ideas.IdeaInChat
 import app.pantopus.android.ui.screens.inbox.conversation.ai.AiActionCard
 import app.pantopus.android.ui.screens.inbox.conversation.ai.AiEstimateCard
 import app.pantopus.android.ui.screens.inbox.conversation.ai.AiLinkButtons
+import app.pantopus.android.ui.screens.inbox.conversation.ai.DealStartCard
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardFront
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -49,6 +51,9 @@ import app.pantopus.android.ui.theme.Spacing
 
 /** The app's own form for a new plan. */
 private const val START_PLAN_LINK = "pantopus://plans/new"
+
+/** A card with a whole permission on it takes the room there is. */
+private val DEAL_CARD_WIDTH = 420.dp
 
 @Composable
 internal fun AiReplyBubble(
@@ -68,7 +73,7 @@ internal fun AiReplyBubble(
     Column(
         modifier =
             Modifier
-                .widthIn(max = 300.dp)
+                .widthIn(max = if (body.drafts.any { it.action?.deal != null }) DEAL_CARD_WIDTH else 300.dp)
                 .shadow(elevation = 1.dp, shape = shape, clip = false)
                 .clip(shape)
                 // A15.3 `.bubble.in.ai` — white incoming bubble with hairline border.
@@ -94,6 +99,14 @@ internal fun AiReplyBubble(
                         onOpenLink = actions.onOpenLink,
                         onStartPlan = { actions.onOpenLink(START_PLAN_LINK) },
                         onChangeAsk = { words -> actions.onChangeAsk(draft.id, words) },
+                    )
+                } else if (card?.deal != null) {
+                    DealStartCard(
+                        card = card,
+                        onStart = { action -> actions.onAction(draft, ChatAIActionCard.CARD_SCOPE, action) },
+                        // Back from what it opens returns to this chat.
+                        onOpenLink = { link -> if (actions.canOpen(link)) DeepLinkRouter.handleFromChat(link) },
+                        canOpen = actions.canOpen,
                     )
                 } else if (card != null) {
                     AiActionCard(

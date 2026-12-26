@@ -12,13 +12,25 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const listingOfferService = require('../services/marketplace/listingOfferService');
 const { hydrateListingCreatorIdentities, serializeTaskPerson } = require('../utils/listingCreatorIdentity');
+const { itemsOn, itemsRoute } = require('../services/deals/switches');
+const dealItems = require('../services/deals/items/listing');
+const itemReserve = require('../services/deals/items/reserve');
+const badges = require('../services/deals/badge');
+const { itemReserveOn } = require('../services/deals/reserve');
+const handover = require('../services/marketplace/handover');
 
 // ============ VALIDATION ============
 
 const createOfferSchema = Joi.object({
   amount: Joi.number().min(0).allow(null),
   message: Joi.string().max(500).allow('', null),
-});
+  // How it changes hands, with the item's price in it (docs/product/deal-agent/07-items-contract.md, section 5); `amount` is then not read.
+  terms: Joi.object().unknown(true),
+  // The terms two people settled on: the offer is then exactly that (section 9).
+  talk: Joi.object({ id: Joi.string().uuid().required(), revision: Joi.number().integer().min(1).required() }),
+}).oxor('terms', 'talk');
+/** A refusal as the offer routes answer it, with what a DealError adds. */
+const refused = (err, otherwise) => ({ error: err.status ? err.message : otherwise, ...(err.status && err.code ? { code: err.code } : {}), ...(err.status && err.more ? err.more : {}) });
 
 const counterOfferSchema = Joi.object({
   counterAmount: Joi.number().min(0.01).required(),
@@ -28,7 +40,22 @@ const counterOfferSchema = Joi.object({
 const completeSchema = Joi.object({
   // The seller was paid outside Pantopus: the buyer's card hold is let go, never captured.
   paid_another_way: Joi.boolean(),
+  // The buyer's yes to being charged: the total their page showed (`checkout.confirm.total_cents`).
+  total_cents: Joi.number().integer().min(0),
+  terms_key: Joi.string().pattern(/^[a-f0-9]{16}$/),
 });
+
+/** An offer as one of its two people reads it: what the sale cost the seller is the seller's alone. */
+function shownOffer(offer, userId) {
+  if (!offer) return offer;
+  // How it ended, and what was tried at the door, is said in words (`reservation.now`): who was late, or that somebody blocked somebody, is in here.
+  const { final_fee_cents: fee, ending: _ending, ending_at: _at, ending_note: _note, handover: _handover, ...shown } = offer;
+  // Who ended an accepted one isn't told by its status or its time either: a block reads as a cancellation by the other side.
+  const over = ['letting_go', 'let_go', 'closed'].includes(offer.ending) && offer.status !== 'completed';
+  if (over && offer.ending_note?.by === 'block') shown.status = offer.seller_id === userId ? 'withdrawn' : 'declined';
+  if (over) shown.responded_at = offer.ending_at;
+  return offer.seller_id === userId ? { ...shown, final_fee_cents: fee } : shown;
+}
 
 // ============ MIDDLEWARE ============
 
@@ -42,7 +69,7 @@ async function verifyOfferBelongsToListing(req, res, next) {
 
   const { data: offer } = await supabaseAdmin
     .from('ListingOffer')
-    .select('listing_id')
+    .select('listing_id, handover')
     .eq('id', offerId)
     .single();
 
@@ -52,6 +79,8 @@ async function verifyOfferBelongsToListing(req, res, next) {
   if (offer.listing_id !== listingId) {
     return res.status(400).json({ error: 'Offer does not belong to this listing' });
   }
+  // Somebody was asked, or said something, while the switch was on: that goes on to its end.
+  req.handoverBegun = Boolean(offer.handover);
   next();
 }
 
@@ -61,18 +90,19 @@ async function verifyOfferBelongsToListing(req, res, next) {
  * POST /api/listings/:listingId/offers
  * Create an offer on a listing.
  */
-router.post('/:listingId/offers', verifyToken, validate(createOfferSchema), async (req, res) => {
+router.post('/:listingId/offers', verifyToken, validate(createOfferSchema, { hide: ['terms'] }), async (req, res) => {
   try {
     const { offer } = await listingOfferService.createOffer({
       listingId: req.params.listingId,
       buyerId: req.user.id,
       amount: req.body.amount,
       message: req.body.message,
+      ...(req.body.terms || req.body.talk ? { terms: req.body.terms || null, talk: req.body.talk || null, buyer: req.user } : {}),
     });
     return res.status(201).json({ offer });
   } catch (err) {
     logger.error('Create listing offer failed', { error: err.message, listingId: req.params.listingId });
-    return res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to create offer' });
+    return res.status(err.status || 500).json(refused(err, 'Failed to create offer'));
   }
 });
 
@@ -81,6 +111,17 @@ router.post('/:listingId/offers', verifyToken, validate(createOfferSchema), asyn
  * Get offers for a listing.
  * Seller sees all offers. Buyer sees only their own.
  */
+/** While a card is held the page of the handover says who can cancel: the seller was asked, says the buyer has it, or a person looks at it. */
+const decided = (now) => Boolean(now) && now.state !== 'hold_ended' && !now.cancel;
+/** Leaving a sale after a correction, only while the buyer can still leave it by themself. */
+const viewBeside = (view, now) => (view && decided(now) ? { ...view, controls: view.controls.filter((one) => one.kind !== 'offer_leave') } : view);
+/** The buyer's reservation: what can be canceled as `now` has it, and no card to hold before they have looked at what the seller corrected. */
+function keptBeside(kept, now, view) {
+  if (!('cancel' in kept)) return kept;
+  const next = view?.outdated ? { ...kept, pay: null } : kept;
+  if (!now || now.state === 'hold_ended') return next;
+  return { ...next, cancel: now.cancel && { label: now.cancel.label }, ...(now.cancel ? {} : { lead: now.title }) };
+}
 router.get('/:listingId/offers', verifyToken, async (req, res) => {
   const { listingId } = req.params;
   const userId = req.user.id;
@@ -89,7 +130,7 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
     // Determine if caller is the seller
     const { data: listing, error: listingErr } = await supabaseAdmin
       .from('Listing')
-      .select('user_id, status, is_free, listing_type')
+      .select('*')
       .eq('id', listingId)
       .single();
 
@@ -124,13 +165,33 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
     }));
     await hydrateListingCreatorIdentities(people.flatMap(({ buyer, seller }) => [buyer, seller]));
 
+    // What each one says, in words for its reader (07-items-contract.md, section 5).
+    const views = offers?.length && await itemsOn(req.user) ? await dealItems.viewsOf(listing, offers, { reader: isSeller ? 'seller' : 'buyer' }) : null;
+    const reserving = views && await itemReserveOn(req.user);
     const enriched = await Promise.all(
-      (offers || []).map(async (offer, i) => ({
-        ...offer,
-        ...(!isSeller ? { checkout: await listingOfferService.buyerCheckoutSummary({ offer, listing, buyerId: userId }) } : {}),
+      (offers || []).map(async (offer, i) => {
+        const checkout = !isSeller ? await listingOfferService.buyerCheckoutSummary({ offer, listing, buyerId: userId }) : undefined;
+        const reader = isSeller ? 'seller' : 'buyer';
+        const name = views ? String(serializeTaskPerson(people[i][isSeller ? 'buyer' : 'seller'].creator)?.displayName || '').split(/\s+/)[0] || null : null;
+        // With a card held: how it is handed over, and afterwards what became of it. Unread, the page says less, never something wrong.
+        // What was begun while the switch was on goes on with it off: the agreed hour still counts, and whoever was asked can answer.
+        const shown = reserving || Boolean(views && offer.handover);
+        const { held, ended } = (shown || checkout?.confirm) && offer.status === 'accepted' && !offer.ending ? await handover.holdOf(offer).catch(() => ({ held: null, ended: false })) : { held: null, ended: false };
+        const now = shown ? handover.view(listing, offer, { reader, held, ended, name }) : null;
+        // With an agreed time it opens half an hour before that. Without one it works as it always did.
+        const opens = held && offer.terms?.window?.start ? handover.handoverFrom(offer, held) : null;
+        if (held && checkout?.confirm) checkout.confirm = { ...checkout.confirm, opens_at: opens, enabled: !opens || Date.parse(opens) <= Date.now(), ...(!shown ? {} : { title: 'Have you received and looked at it?', checks: await handover.checksFor(req.user, listing), yes: `Confirm receipt and pay ${checkout.confirm.yes.split(' ').pop()}` }) };
+        const kept = shown ? itemReserve.view(listing, offer, { reader, heldAt: held?.held_at, state: isSeller ? views.get(offer.id).payment?.state : checkout?.state, name: isSeller ? name : String(serializeTaskPerson(people[i].buyer.creator)?.displayName || '').split(/\s+/)[0] || null }) : null;
+        return {
+        ...shownOffer(offer, userId),
+        ...(views ? { view: viewBeside(views.get(offer.id), now), badge: await badges.ofOffer(listing, offer, { reader, payment: isSeller ? views.get(offer.id).payment?.state : checkout?.state, held }) } : {}),
+        ...(!isSeller ? { checkout } : {}),
+        // The item is held for them: until when, and what happens then, for each side in its own words.
+        ...(shown ? { reservation: kept && !offer.ending ? { ...keptBeside(kept, now, views.get(offer.id)), now } : now ? { now } : null } : {}),
         buyer: serializeTaskPerson(people[i].buyer.creator),
         seller: serializeTaskPerson(people[i].seller.creator),
-      }))
+        };
+      })
     );
 
     return res.json({ offers: enriched });
@@ -152,29 +213,108 @@ router.post('/:listingId/offers/:offerId/counter', verifyToken, verifyOfferBelon
       counterAmount: req.body.counterAmount,
       counterMessage: req.body.counterMessage,
     });
-    return res.json({ offer });
+    return res.json({ offer: shownOffer(offer, req.user.id) });
   } catch (err) {
     logger.error('Counter offer failed', { error: err.message, offerId: req.params.offerId });
-    return res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to counter offer' });
+    return res.status(err.status || 500).json(refused(err, 'Failed to counter offer'));
   }
 });
 
 /**
  * POST /api/listings/:listingId/offers/:offerId/accept
- * Seller accepts an offer.
+ * Seller accepts an offer. `terms_key`: which offer they read (`view.terms_key`); another one now answers 409 OFFER_CHANGED.
  */
 router.post('/:listingId/offers/:offerId/accept', verifyToken, verifyOfferBelongsToListing, async (req, res) => {
   try {
+    // A buyer's yes to a counter-offer over their own limit asks once more; `over_limit: true` is that second yes.
+    if (req.body?.over_limit !== true && await itemReserveOn(req.user)) {
+      const [{ data: listing }, { data: offer }] = await Promise.all([supabaseAdmin.from('Listing').select('id, title, item_facts').eq('id', req.params.listingId).maybeSingle(), supabaseAdmin.from('ListingOffer').select('buyer_id, status, counter_amount').eq('id', req.params.offerId).maybeSingle()]);
+      if (listing && offer) await itemReserve.assertUnderLimit(req.user, listing, offer);
+    }
     const { offer } = await listingOfferService.acceptOffer({
       offerId: req.params.offerId,
       userId: req.user.id,
+      termsKey: typeof req.body?.terms_key === 'string' ? req.body.terms_key : null,
     });
-    return res.json({ offer });
+    return res.json({ offer: shownOffer(offer, req.user.id) });
   } catch (err) {
     logger.error('Accept offer failed', { error: err.message, offerId: req.params.offerId });
-    return res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to accept offer' });
+    return res.status(err.status || 500).json(refused(err, 'Failed to accept offer'));
   }
 });
+
+/**
+ * POST /api/listings/:listingId/offers/:offerId/review
+ * The seller corrected something: the buyer keeps their offer, or leaves one that was accepted. Behind `deal_items`.
+ */
+router.post('/:listingId/offers/:offerId/review', verifyToken, verifyOfferBelongsToListing, validate(Joi.object({ facts_version: Joi.number().integer().min(1).required(), keep: Joi.boolean().required() })), itemsRoute(async (req, res) => {
+  try {
+    const { offer } = await listingOfferService.reviewOffer({ offerId: req.params.offerId, buyerId: req.user.id, factsVersion: req.body.facts_version, keep: req.body.keep });
+    return res.json({ offer: shownOffer(offer, req.user.id) });
+  } catch (err) {
+    if (!err.status) logger.error('Review offer failed', { error: err.message, offerId: req.params.offerId });
+    return res.status(err.status || 500).json(refused(err, 'Failed to save this'));
+  }
+}));
+
+/**
+ * POST /api/listings/:listingId/offers/:offerId/let-go
+ * Either side cancels an item that is held, for free. With a card held, a reason is needed after thirty minutes (409 REASON_NEEDED). Behind
+ * `deal_reserve`, as everything about the handover below (docs/product/deal-agent/09-commitment-contract.md, section 6).
+ */
+const listingOf = async (id) => {
+  const { data, error } = await supabaseAdmin.from('Listing').select('id, user_id, title, status, item_facts, handoff, latitude, longitude').eq('id', id).maybeSingle();
+  if (error || !data) throw Object.assign(new Error('Listing not found'), { status: error ? 503 : 404 });
+  return data;
+};
+const handoverRoute = (what, handler) => async (req, res) => {
+  try {
+    if (!(await itemReserveOn(req.user)) && !req.handoverBegun) return res.status(404).json({ error: 'Not found', code: 'RESERVE_OFF' });
+    res.set('Cache-Control', 'private, no-store');
+    return res.json(await handler(req));
+  } catch (err) {
+    if (!err.status) logger.error(`${what} failed`, { error: err.message, offerId: req.params.offerId });
+    return res.status(err.status || 500).json({ ...refused(err, 'Something went wrong. Try again.'), ...(err.status && err.details ? err.details : {}) });
+  }
+};
+router.post('/:listingId/offers/:offerId/let-go', verifyToken, verifyOfferBelongsToListing, validate(Joi.object({ reason: Joi.string().valid(...new Set(Object.values(handover.REASON_KEYS).flat())).allow(null) }), { hide: ['reason'] }), handoverRoute('Cancel', async (req) => {
+  const { offer, problem = false, asked = false } = await listingOfferService.cancelOffer({ offerId: req.params.offerId, userId: req.user.id, reason: req.body?.reason || null });
+  return { offer: shownOffer(offer, req.user.id), asked, problem };
+}));
+
+/** The seller says that the buyer has it: the buyer is asked to confirm, and nothing is charged. To a buyer who canceled it is a no. */
+router.post('/:listingId/offers/:offerId/handed-over', verifyToken, verifyOfferBelongsToListing, handoverRoute('Handed over', async (req) => {
+  const { offer, problem } = await handover.handedOver({ offerId: req.params.offerId, sellerId: req.user.id, listing: await listingOf(req.params.listingId) });
+  return { offer: shownOffer(offer, req.user.id), problem };
+}));
+
+/** The seller still has it: a buyer who canceled is let go now, and a charge that nobody knows about goes back if it went through. */
+router.post('/:listingId/offers/:offerId/still-have', verifyToken, verifyOfferBelongsToListing, handoverRoute('Still have it', async (req) => {
+  const { offer } = await handover.stillHave({ offerId: req.params.offerId, sellerId: req.user.id, listing: await listingOf(req.params.listingId) });
+  return { offer: shownOffer(offer, req.user.id) };
+}));
+
+/** The buyer doesn't have it, while nobody knows what became of the charge: a person looks. */
+router.post('/:listingId/offers/:offerId/dont-have', verifyToken, verifyOfferBelongsToListing, handoverRoute('Don’t have it', async (req) => {
+  const { offer, problem } = await handover.dontHave({ offerId: req.params.offerId, buyerId: req.user.id, listing: await listingOf(req.params.listingId) });
+  return { offer: shownOffer(offer, req.user.id), problem };
+}));
+
+/** The buyer's app fetches the code for a door without a connection. Answers { code, show_from, total_cents, warning }. */
+router.post('/:listingId/offers/:offerId/code', verifyToken, verifyOfferBelongsToListing, validate(Joi.object({ total_cents: Joi.number().integer().min(0).required(), terms_key: Joi.string().pattern(/^[a-f0-9]{16}$/).required() })), handoverRoute('Open code', async (req) => (
+  handover.openCode({ offerId: req.params.offerId, buyerId: req.user.id, listing: await listingOf(req.params.listingId), totalCents: req.body.total_cents, termsKey: req.body.terms_key }))));
+
+/** The seller types it: the buyer's card is charged as by their own tap. 409 CODE_WRONG ({ left }), CODE_LOCKED or CODE_CLOSED. */
+router.post('/:listingId/offers/:offerId/code/confirm', verifyToken, verifyOfferBelongsToListing, validate(Joi.object({ code: Joi.string().pattern(/^\d{6}$/).required() }), { hide: ['code'] }), handoverRoute('Confirm code', async (req) => {
+  const { offer, payment } = await handover.confirmByCode({ offerId: req.params.offerId, sellerId: req.user.id, code: req.body.code });
+  return { offer: shownOffer(offer, req.user.id), payment };
+}));
+
+/** The buyer says that something is wrong. Answers { offer, asked, problem }: `problem` when a person looks, `asked` when the seller has to answer first, neither when the hold was let go. */
+router.post('/:listingId/offers/:offerId/problem', verifyToken, verifyOfferBelongsToListing, validate(Joi.object({ what: Joi.string().valid(...handover.PROBLEM_KEYS).required(), has_it: Joi.boolean().required() })), handoverRoute('Problem', async (req) => {
+  const { offer, problem, asked } = await handover.reportProblem({ offerId: req.params.offerId, buyerId: req.user.id, listing: await listingOf(req.params.listingId), what: req.body.what, hasIt: req.body.has_it });
+  return { offer: shownOffer(offer, req.user.id), asked, problem };
+}));
 
 /**
  * POST /api/listings/:listingId/offers/:offerId/decline
@@ -186,7 +326,7 @@ router.post('/:listingId/offers/:offerId/decline', verifyToken, verifyOfferBelon
       offerId: req.params.offerId,
       sellerId: req.user.id,
     });
-    return res.json({ offer });
+    return res.json({ offer: shownOffer(offer, req.user.id) });
   } catch (err) {
     logger.error('Decline offer failed', { error: err.message, offerId: req.params.offerId });
     return res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to decline offer' });
@@ -203,7 +343,7 @@ router.post('/:listingId/offers/:offerId/withdraw', verifyToken, verifyOfferBelo
       offerId: req.params.offerId,
       buyerId: req.user.id,
     });
-    return res.json({ offer });
+    return res.json({ offer: shownOffer(offer, req.user.id) });
   } catch (err) {
     logger.error('Withdraw offer failed', { error: err.message, offerId: req.params.offerId });
     return res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to withdraw offer' });
@@ -212,8 +352,9 @@ router.post('/:listingId/offers/:offerId/withdraw', verifyToken, verifyOfferBelo
 
 /**
  * POST /api/listings/:listingId/offers/:offerId/complete
- * Either party confirms the transaction is complete. When the buyer paid by card in Pantopus, their hold is captured
- * first: 409 PAYMENT_NOT_READY while it hasn't gone through (the seller may send `paid_another_way: true`), 409
+ * Either party confirms the transaction is complete. A buyer's held card is captured first, and only by their own yes to
+ * its total (`total_cents`, else 409 CONFIRM_TOTAL): from the seller, 409 BUYER_CONFIRMS, and the buyer is asked. 409
+ * PAYMENT_NOT_READY while no card is held for it (the seller may send `paid_another_way: true`), 409
  * PAYMENT_PENDING when Stripe may have taken it and can't say yet (the sale stands, and asking again answers how it ended),
  * 503 PAYMENT_CHECK_FAILED when Stripe can't be asked. Answers { offer, payment: { state, amount_cents } | null }.
  */
@@ -223,12 +364,14 @@ router.post('/:listingId/offers/:offerId/complete', verifyToken, verifyOfferBelo
       offerId: req.params.offerId,
       completedBy: req.user.id,
       paidAnotherWay: req.body?.paid_another_way === true,
+      totalCents: req.body?.total_cents ?? null,
+      termsKey: req.body?.terms_key ?? null,
     });
-    return res.json({ offer, payment });
+    return res.json({ offer: shownOffer(offer, req.user.id), payment });
   } catch (err) {
     logger.error('Complete transaction failed', { error: err.message, offerId: req.params.offerId });
     return res.status(err.status || 500).json({
-      error: err.status ? err.message : 'Failed to complete transaction', ...(err.status && err.code ? { code: err.code } : {}),
+      error: err.status ? err.message : 'Failed to complete transaction', ...(err.status && err.code ? { code: err.code } : {}), ...(err.status && err.details ? err.details : {}),
     });
   }
 });

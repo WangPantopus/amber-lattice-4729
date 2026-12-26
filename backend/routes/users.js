@@ -668,7 +668,8 @@ function authRouteDpop(getOpts, { nativeOnly = false } = {}) {
       }
       return next();
     } catch (err) {
-      logger.error('auth.dpop.middleware_error', { error: err.message, path: req.originalUrl });
+      // Without its query, as in middleware/dpop.js.
+      logger.error('auth.dpop.middleware_error', { error: err.message, path: String(req.originalUrl || '').split('?')[0] });
       return res.status(401).json({ error: 'Invalid DPoP proof', code: 'DPOP_INVALID' });
     }
   };
@@ -6645,6 +6646,14 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     if (giftWordsError) {
       logger.error('Account deletion: gift card notes not cleared', { userId, error: giftWordsError.message });
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
+    }
+
+    // And their email address on the household invitations they used, or that are over: the row stays in the home's
+    // record without it. One still waiting stays as the person who sent it wrote it.
+    for (const theirs of ['accepted_by_user_id', 'invitee_user_id']) {
+      const { error } = await supabaseAdmin.from('HomeInvite').update({ invitee_email: null })
+        .eq(theirs, userId).neq('status', 'pending').not('invitee_email', 'is', null);
+      if (error) return stopDeletion('invitations', 'HomeInvite', error);
     }
 
     // ── 2. Nullify bare FK columns (NO ON DELETE clause) ─────────

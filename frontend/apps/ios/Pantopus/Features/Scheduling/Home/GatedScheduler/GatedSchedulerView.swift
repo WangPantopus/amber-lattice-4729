@@ -57,10 +57,10 @@ struct GatedSchedulerView: View {
                 viewModel.requestAccess()
             } label: {
                 HStack(spacing: 5) {
-                    Icon(.shieldPlus, size: 12, color: Theme.Color.homeDark)
+                    Icon(.shieldPlus, size: 12, color: Theme.Color.home)
                     Text("Ask to manage")
                         .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Theme.Color.homeDark)
+                        .foregroundStyle(Theme.Color.home)
                 }
                 .padding(.horizontal, Spacing.s2)
                 .padding(.vertical, 5)

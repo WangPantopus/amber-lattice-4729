@@ -43,6 +43,17 @@ public enum GigPriceStyle: String, Codable, Sendable, Hashable {
         }
     }
 
+    /// The same ways while `gig_scope` is on (`docs/product/deal-agent/design-revision-2.html`, 01A). Licensed work keeps
+    /// "Get quotes"; it is one kind of task either way.
+    func scopeWords(isLicensed: Bool) -> (label: String, line: String) {
+        switch self {
+        case .setPrice: (label, "People say yes. You pick a helper.")
+        case .needNow: (label, "The first eligible verified helper gets it. A card hold is required.")
+        case .quotes: (isLicensed ? "Get quotes" : "Get bids", "Each helper names a price. You can compare and counter.")
+        case .openBids: (label, subcopy)
+        }
+    }
+
     /// The poster named the price, so nobody bids on it.
     public var hasPostersPrice: Bool {
         self == .setPrice || self == .needNow

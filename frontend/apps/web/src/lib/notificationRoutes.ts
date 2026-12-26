@@ -17,6 +17,8 @@ const TAKEN_CARE_OF_TYPES = new Set(['assistant_memory_review', 'assistant_rule'
 const TABLE_TYPES = new Set(['table_request', 'table_answer', 'table_let_go']);
 // About a refund (contract 14): the order, for whoever asked and for the shop's team.
 const REFUND_TYPES = new Set(['order_refund_answer', 'order_refund_asked']);
+// About a reservation (docs/product/deal-agent/09-commitment-contract.md, section 7): the bids for the poster, the task for the helper.
+const RESERVED_TYPES = new Set(['bid_reserved']);
 
 /** True when the web leaves a notification out: one only the apps open, or one of a feature hidden for the launch. */
 export function isHiddenOnWeb(notification: NotificationTarget & { link?: string | null; context?: string | null }): boolean {
@@ -81,7 +83,7 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
   if (notification?.type && TAKEN_CARE_OF_TYPES.has(notification.type)) return webPathForAppLink(trimmed);
 
   // These come with either address: the app's own, or the website's, which goes on below.
-  if (notification?.type && (REFUND_TYPES.has(notification.type) || TABLE_TYPES.has(notification.type)) && webPathForAppLink(trimmed)) return webPathForAppLink(trimmed);
+  if (notification?.type && (REFUND_TYPES.has(notification.type) || TABLE_TYPES.has(notification.type) || RESERVED_TYPES.has(notification.type)) && webPathForAppLink(trimmed)) return webPathForAppLink(trimmed);
 
   const path = extractPath(trimmed);
   if (!path || !safeInternalPath(path)) return null;
@@ -104,6 +106,10 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
   if (letterMatch && uuid.test(letterMatch[1]) && notification?.type === 'home_mail_removed') {
     return `/app/mailbox/home/${letterMatch[1].toLowerCase()}`;
   }
+
+  // An offer for discussion on a task, for its two people (docs/product/deal-agent/05-negotiation-contract.md, section 12).
+  const talkMatch = path.match(/^\/gigs\/([^/?#]+)\/talks\/([^/?#]+)\/?$/i);
+  if (talkMatch && uuid.test(talkMatch[1]) && uuid.test(talkMatch[2])) return `/app/gigs/${talkMatch[1].toLowerCase()}/talks/${talkMatch[2].toLowerCase()}`;
 
   // An order's own page for whoever placed it, and the business's queue at that order for its team (Wave D).
   const orderMatch = path.match(/^\/order\/([^/?#]+)/i);

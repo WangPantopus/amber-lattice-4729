@@ -69,6 +69,47 @@ function offerAgainAt(rule, personId, now = Date.now()) {
   return again > now ? new Date(again).toISOString() : null;
 }
 
+const TRY_MS = 5000;
+/**
+ * One price under the asking price is looked at at a time, for one person: several sent in the same moment would tell where the floor is by which
+ * of them are turned away. Notes the try before anything about the price is answered. → the rule as it is then, or null while another try of theirs
+ * is being looked at
+ */
+async function takeTurn(rule, personId, now = Date.now()) {
+  let current = rule;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const trying = Object.fromEntries(Object.entries(current.config?.trying || {}).filter(([, at]) => now - Date.parse(at) < TRY_MS));
+    if (trying[personId]) return null;
+    const { data, error } = await supabaseAdmin.from('AgentRule')
+      .update({ config: { ...current.config, trying: { ...trying, [personId]: new Date(now).toISOString() } }, updated_at: new Date().toISOString() })
+      .eq('id', current.id).eq('updated_at', current.updated_at).select(FIELDS).maybeSingle();
+    if (error) throw new Error(`Floor try not noted: ${error.message}`);
+    if (data) return data;
+    // Somebody else's offer, or the owner's change, came first: read again.
+    current = await readFloor(rule.config.dispatch_id);
+    if (!current) return null;
+  }
+  return null;
+}
+
+/** A try that failed before anything was answered about its price: their next one doesn't wait for it. Never throws. */
+async function giveTurnBack(rule, personId) {
+  try {
+    const mine = rule.config.trying[personId];
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const current = await readFloor(rule.config.dispatch_id);
+      if (!current || current.config?.trying?.[personId] !== mine) return;
+      const { [personId]: _over, ...trying } = current.config.trying;
+      const { data, error } = await supabaseAdmin.from('AgentRule').update({ config: { ...current.config, trying }, updated_at: new Date().toISOString() })
+        .eq('id', current.id).eq('updated_at', current.updated_at).select('id').maybeSingle();
+      if (error) throw new Error(error.message);
+      if (data) return;
+    }
+  } catch (err) {
+    logger.warn('dispatch.goods.turn_not_given_back', { ruleId: rule.id, error: err.message });
+  }
+}
+
 /**
  * Notes that an offer under the floor was turned away: only the person and the time (never the amount), the newest
  * fifty, for the wait before another offer under the asking price. Never throws: the offer was already answered.
@@ -88,7 +129,7 @@ async function endFloor(dispatchId) {
   try {
     const rule = await readFloor(dispatchId);
     if (!rule) return;
-    const { turned_away: _gone, ...config } = rule.config || {};
+    const { turned_away: _gone, trying: _tried, ...config } = rule.config || {};
     const { error } = await supabaseAdmin.from('AgentRule')
       .update({ enabled: false, paused_reason: 'ended', config, updated_at: new Date().toISOString() }).eq('id', rule.id);
     if (error) throw new Error(error.message);
@@ -97,4 +138,4 @@ async function endFloor(dispatchId) {
   }
 }
 
-module.exports = { KIND, readFloor, floorCents, setFloor, offerAgainAt, noteTurnedAway, endFloor, summaryFor };
+module.exports = { KIND, readFloor, floorCents, setFloor, offerAgainAt, takeTurn, giveTurnBack, noteTurnedAway, endFloor, summaryFor };

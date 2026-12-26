@@ -187,6 +187,8 @@ fun SignUpScreen(
 
             if (viewModel.arrivedByInvite && state.inviteSender != SignUpViewModel.InviteSender.Invalid) {
                 InvitedNote(SignUpViewModel.invitedLine(state.inviteSender))
+            } else {
+                state.invitationNote?.let { InvitedNote(it) }
             }
 
             OAuthButtonGroup(
@@ -353,7 +355,7 @@ private fun InvitedNote(text: String) {
                 .padding(Spacing.s3)
                 .testTag(SignUpScreenTags.INVITED_BANNER),
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
     ) {
         PantopusIconImage(
             icon = PantopusIcon.UserPlus,

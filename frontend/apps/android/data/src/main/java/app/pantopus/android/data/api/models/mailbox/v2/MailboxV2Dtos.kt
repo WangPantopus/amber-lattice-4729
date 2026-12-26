@@ -377,6 +377,7 @@ data class DrawerMail(
     @Json(name = "on_counter") val onCounter: Boolean = false,
     /** Home mail's Home; null for the person's own mail. */
     @Json(name = "recipient_home_id") val recipientHomeId: String? = null,
+    @Json(name = "recipient_user_id") val recipientUserId: String? = null,
     /** Who the piece is addressed to, when the sender named someone ("The Alder household"). */
     @Json(name = "recipient_name") val recipientName: String? = null,
     /** The bundle a piece came in; the bundle's own piece carries [bundleItemCount]. */
