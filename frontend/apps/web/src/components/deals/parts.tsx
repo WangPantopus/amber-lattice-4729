@@ -3,10 +3,11 @@
 // What the deal agent's screens are made of (docs/product/deal-agent): a choice, rows with a label and a value, a card that
 // says something, a small caption. The buttons, the frame and the sheet are the ones Taken care of and every decision use.
 
-import { useId, useLayoutEffect, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronRight } from 'lucide-react';
 import Link from '@/components/takenCareOf/OnlineLink';
 import { FOCUS } from '@/components/takenCareOf/parts';
+import { usePinned } from './usePinned';
 
 /** The section's name over it: "EVERYONE SEES THIS". */
 export function Caption({ children, id }: { children: ReactNode; id?: string }) {
@@ -112,10 +113,15 @@ export const FIELD = `min-h-[44px] rounded-lg border border-app-border-strong bg
 /** Holds rows that are filled in. */
 export const FIELDS = 'divide-y divide-app-border-subtle rounded-xl border border-app-border bg-app-surface';
 
-/** A sheet's buttons, and over them why one didn't work: in sight at its end while what is above them scrolls. In a window with little height they come after it. */
+/**
+ * A sheet's buttons, and over them why one didn't work: in sight at its end while what is above them scrolls. They come after it where they would take more than
+ * a third of the window (17-founder-review.md, 1.6): with large text, on a turned phone, in a low window.
+ */
 export function SheetButtons({ children, after = false }: { children: ReactNode; /** They come after what has to be read first, and aren't held in sight over it. */ after?: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const pinned = usePinned(box, !after);
   if (after) return <div className="-mx-4 -mb-4 space-y-1 border-t border-app-border-subtle bg-app-surface px-4 pb-3 pt-3 [&>[role=status]]:!mb-2.5">{children}</div>;
-  return <div className="-mx-4 -mb-4 space-y-1 border-t border-app-border-subtle bg-app-surface px-4 pb-3 pt-3 [@media(min-height:561px)]:sticky [@media(min-height:561px)]:-bottom-4 [@media(min-height:561px)]:z-10 [&>[role=status]]:!mb-2.5">{children}</div>;
+  return <div ref={box} data-pinned={pinned} className={`-mx-4 -mb-4 space-y-1 border-t border-app-border-subtle bg-app-surface px-4 pb-3 pt-3 [&>[role=status]]:!mb-2.5 ${pinned ? '[@media(min-height:561px)]:sticky [@media(min-height:561px)]:-bottom-4 [@media(min-height:561px)]:z-10' : ''}`}>{children}</div>;
 }
 
 export const TONES = {

@@ -26,7 +26,7 @@ import { handoverPath, listingPath, offerPath } from './paths';
 import { useHandover } from './useHandover';
 import { INBOX_KEY } from './useItems';
 
-const TONE: Record<string, 'info' | 'warn' | 'good' | 'plain'> = { held: 'info', asked: 'info', problem: 'warn', checking: 'info', paid: 'good', canceled: 'plain' };
+const TONE: Record<string, 'info' | 'warn' | 'good' | 'plain'> = { held: 'info', asked: 'info', problem: 'warn', checking: 'info', hold_ended: 'warn', paid: 'good', canceled: 'plain' };
 /** A seller who is asked something has to answer. */
 const toneFor = (state: string, seller: boolean) => (seller && state === 'asked' ? 'warn' : TONE[state] ?? 'info');
 /** Nothing has happened, and the server's sentence says so. */
@@ -48,6 +48,7 @@ function ProblemSheet({ problem, open, busy, onClose, onSend }: { problem: NonNu
       kind: 'other', name: 'problem', body: (id) => (
         <form className="space-y-3.5" data-testid="handover.problemSheet" onSubmit={(event) => { event.preventDefault(); event.stopPropagation(); if (ready) onSend(String(what), asks && hasIt === true); }}>
           <h2 id={id} tabIndex={-1} className="pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">{problem.title}</h2>
+          {problem.warning ? <InfoCard tone="warn" title={problem.warning} testId="handover.problem.warning" /> : null}
           <div role="radiogroup" aria-labelledby={id} className="space-y-2">{problem.choices.map((one) => <Choice key={one.key} type="radio" name="handover-problem" on={what === one.key} title={one.label} onChange={() => setWhat(one.key)} testId={`handover.problem.${one.key}`} />)}</div>
           {asks ? (
             <div role="radiogroup" aria-labelledby="handover-has-it" className="space-y-2">
@@ -56,7 +57,7 @@ function ProblemSheet({ problem, open, busy, onClose, onSend }: { problem: NonNu
               <Choice type="radio" name="handover-has-it" on={hasIt === false} title={problem.has_it.no} onChange={() => setHasIt(false)} testId="handover.hasIt.no" />
             </div>
           ) : null}
-          <Note>{problem.line}</Note>
+          {ready ? <InfoCard tone="plain" title={(hasIt && asks ? problem.has_it.yes_line : problem.has_it.no_line) ?? problem.line} status testId="handover.problem.follows" /> : null}
           <SheetButtons>
             {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
             <button type="submit" disabled={!ready || busy || offline} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="handover.problem.send">{busy ? 'Sending…' : 'Send'}</button>
@@ -69,21 +70,29 @@ function ProblemSheet({ problem, open, busy, onClose, onSend }: { problem: NonNu
 }
 
 /** Why it is canceled, once the first thirty minutes are over. Nothing is promised before the answer. */
-function CancelSheet({ cancel, seller, open, busy, onClose, onSend }: { cancel: NonNullable<dealItems.HandoverNow['cancel']>; seller: boolean; open: boolean; busy: boolean; onClose: () => void; onSend: (reason: string) => void }) {
+function CancelSheet({ cancel, price, seller, open, busy, onClose, onSend }: { cancel: NonNullable<dealItems.HandoverNow['cancel']>; /** "$230" */ price: string; seller: boolean; open: boolean; busy: boolean; onClose: () => void; onSend: (reason: string) => void }) {
   const offline = !useOnlineStatus().isOnline;
   const [reason, setReason] = useState<string | null>(null);
   useEffect(() => { if (open) setReason(null); }, [open]);
+  const [told, hidden] = [(cancel.reasons ?? []).filter((one) => !one.private), (cancel.reasons ?? []).filter((one) => one.private)];
+  const picked = cancel.reasons?.find((one) => one.key === reason) ?? null;
   return (
     <DecisionSheet onClose={() => { if (!busy) onClose(); }} opened={!open || !cancel.reasons ? null : {
       kind: 'other', name: 'cancel', body: (id) => (
         <form className="space-y-3.5" data-testid="handover.cancelSheet" onSubmit={(event) => { event.preventDefault(); event.stopPropagation(); if (reason) onSend(reason); }}>
           <h2 id={id} tabIndex={-1} className="pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">Why are you canceling?</h2>
-          <div role="radiogroup" aria-labelledby={id} className="space-y-2">{cancel.reasons?.map((one) => <Choice key={one.key} type="radio" name="handover-reason" on={reason === one.key} title={one.label} onChange={() => setReason(one.key)} testId={`handover.reason.${one.key}`} />)}</div>
+          <div role="radiogroup" aria-labelledby={id} className="space-y-3">
+            {[{ title: `The ${seller ? 'buyer' : 'seller'} reads this`, list: told }, { title: 'Only Pantopus sees this', list: hidden }].map((group) => (group.list.length ? (
+              <div key={group.title} className="space-y-2">{hidden.length ? <Caption>{group.title}</Caption> : null}{group.list.map((one) => <Choice key={one.key} type="radio" name="handover-reason" on={reason === one.key} title={one.label} onChange={() => setReason(one.key)} testId={`handover.reason.${one.key}`} />)}</div>
+            ) : null))}
+          </div>
+          {picked ? <Note testId="handover.reads">The {seller ? 'buyer' : 'seller'} reads: “{picked.private ? 'This was canceled.' : `${picked.label}.`}”</Note> : null}
+          {reason === 'safety' || reason === 'safety_concern' ? <InfoCard tone="warn" title="In danger? Call 911." line="You can also block or report them from their profile." testId="handover.safety" /> : null}
           <Note testId="handover.cancelLine">{cancel.line}</Note>
           {cancel.late_line ? <InfoCard tone="warn" title={cancel.late_line} /> : null}
           <SheetButtons>
             {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
-            <button type="submit" disabled={!reason || busy || offline} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="handover.cancel.send">{busy ? 'Saving…' : seller ? 'Cancel this sale' : 'Cancel this purchase'}</button>
+            <button type="submit" disabled={!reason || busy || offline} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="handover.cancel.send">{busy ? 'Saving…' : seller ? 'Cancel this sale' : cancel.asks_seller ? 'Cancel and ask the seller' : `Cancel and release ${price}`}</button>
             <button type="button" onClick={onClose} disabled={busy} className={`w-full justify-center ${TEXT_BUTTON}`}>Keep it</button>
           </SheetButtons>
         </form>
@@ -156,6 +165,7 @@ function Quiet({ label, enabled = true, why, off, onPress, testId, danger = fals
 function BuyerPart({ listingId, offer, now, act, busy, off }: { listingId: string; offer: dealItems.SeenOffer; now: dealItems.HandoverNow; act: Act; busy: string | null; off: boolean }) {
   const { isOnline } = useOnlineStatus();
   const confirm = offer.checkout?.confirm ?? null;
+  const price = dollarsOf(confirm?.total_cents ?? Math.round(Number(offer.amount ?? 0) * 100));
   const [sheet, setSheet] = useState<'problem' | 'cancel' | 'code' | null>(null);
   // The code is theirs for this hold and these terms, on this page alone. A yes that didn't go through uses it up.
   const [held, setHeld] = useState<{ key: string; code: dealItems.HandoverCode } | null>(null);
@@ -188,9 +198,8 @@ function BuyerPart({ listingId, offer, now, act, busy, off }: { listingId: strin
   const cancel = async () => {
     if (!now.cancel) return;
     if (now.cancel.reasons) { setSheet('cancel'); return; }
-    // From the handover time on the seller is asked first, also without a reason.
-    const asksFirst = !!offer.view?.terms?.window && now.problem?.enabled === true;
-    if (await askFirst({ title: 'Cancel this purchase?', description: asksFirst ? 'We ask the seller whether they still have it. If they do, the hold on your card goes. Nothing is charged meanwhile.' : 'The hold on your card goes, and nothing is charged. The item is on sale again.', confirmLabel: now.cancel.label, cancelLabel: 'Keep it', variant: 'destructive' })) await act('cancel', () => dealItems.letGo(listingId, offer.id));
+    // From the handover time on the seller is asked first, also without a reason: the server's line says what follows.
+    if (await askFirst({ title: 'Cancel this purchase?', description: now.cancel.line, confirmLabel: now.cancel.asks_seller ? 'Cancel and ask the seller' : `Cancel and release ${price}`, cancelLabel: 'Keep it', variant: 'destructive' })) await act('cancel', () => dealItems.letGo(listingId, offer.id));
   };
   const goWithout = async () => {
     const asks = now.dont_have;
@@ -203,11 +212,12 @@ function BuyerPart({ listingId, offer, now, act, busy, off }: { listingId: strin
       <div className="space-y-2.5">
         {now.code ? <Quiet label={now.code.label} enabled={now.code.enabled || (!!mine && Date.now() >= Date.parse(mine.show_from))} why={confirm && !now.code.enabled && early === now.code.why ? null : now.code.why} off={busy !== null} onPress={openCode} testId="handover.code" /> : null}
         {now.problem ? <Quiet label={now.problem.label} enabled={now.problem.enabled !== false} why={now.problem.why} off={off} onPress={() => setSheet('problem')} testId="handover.problem" /> : null}
+        {now.way_out && now.dont_have ? <Note testId="handover.wayOut">{now.way_out}</Note> : null}
         {now.dont_have ? <Quiet label={now.dont_have.label} off={off} onPress={() => { void goWithout(); }} testId="handover.dontHave" /> : null}
-        {now.cancel ? <Quiet label={busy === 'cancel' ? 'Saving…' : now.cancel.label} why={now.cancel.reasons ? null : now.cancel.line} off={off} danger onPress={() => { void cancel(); }} testId="handover.cancel" /> : null}
+        {now.cancel ? <Quiet label={busy === 'cancel' ? 'Saving…' : now.cancel.label} why={null} off={off} danger onPress={() => { void cancel(); }} testId="handover.cancel" /> : null}
       </div>
       {now.problem ? <ProblemSheet problem={now.problem} open={sheet === 'problem'} busy={busy === 'problem'} onClose={() => setSheet(null)} onSend={(what, hasIt) => { void act('problem', () => dealItems.reportItemProblem(listingId, offer.id, what, hasIt)).then(() => setSheet(null)); }} /> : null}
-      {now.cancel ? <CancelSheet cancel={now.cancel} seller={false} open={sheet === 'cancel'} busy={busy === 'cancel'} onClose={() => setSheet(null)} onSend={(reason) => { void act('cancel', () => dealItems.letGo(listingId, offer.id, reason)).then(() => setSheet(null)); }} /> : null}
+      {now.cancel ? <CancelSheet cancel={now.cancel} price={price} seller={false} open={sheet === 'cancel'} busy={busy === 'cancel'} onClose={() => setSheet(null)} onSend={(reason) => { void act('cancel', () => dealItems.letGo(listingId, offer.id, reason)).then(() => setSheet(null)); }} /> : null}
       {now.code ? <CodeSheet code={now.code} held={mine} looking={looking} none={noCode} open={sheet === 'code'} onClose={() => setSheet(null)} onProblem={now.problem?.enabled ? () => setSheet('problem') : null} /> : null}
     </>
   );
@@ -223,11 +233,12 @@ function SellerPart({ listingId, offer, now, act, busy, off, said }: { listingId
   const cancel = async () => {
     if (!now.cancel) return;
     if (now.cancel.reasons) { setSheet(true); return; }
-    if (await askFirst({ title: 'Cancel this sale?', description: 'The hold on the buyer’s card goes, and the item is on sale again. They’re told.', confirmLabel: now.cancel.label, cancelLabel: 'Keep it', variant: 'destructive' })) await act('cancel', () => dealItems.letGo(listingId, offer.id));
+    if (await askFirst({ title: 'Cancel this sale?', description: now.cancel.line, confirmLabel: 'Cancel this sale', cancelLabel: 'Keep it', variant: 'destructive' })) await act('cancel', () => dealItems.letGo(listingId, offer.id));
   };
   const enter = async () => { if (code.length === 6) { await act('code', () => dealItems.confirmHandoverCode(listingId, offer.id, code)); setCode(''); } };
   return (
     <>
+      {now.way_out && now.still_have ? <Note testId="handover.wayOut">{now.way_out}</Note> : null}
       {now.still_have ? <button type="button" onClick={() => { void still(); }} disabled={off} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="handover.still">{busy === 'still' ? 'Saving…' : now.still_have.label}</button> : null}
       {now.handed_over ? <Quiet label={busy === 'handed' ? 'Saving…' : now.handed_over.label} enabled={now.handed_over.enabled} why={now.handed_over.why} off={off} onPress={() => { void theyHaveIt(); }} testId="handover.handedOver" /> : null}
       {now.code ? (
@@ -248,8 +259,8 @@ function SellerPart({ listingId, offer, now, act, busy, off, said }: { listingId
           )}
         </div>
       ) : null}
-      {now.cancel ? <Quiet label={busy === 'cancel' ? 'Saving…' : now.cancel.label} why={now.cancel.reasons ? null : now.cancel.line} off={off} danger onPress={() => { void cancel(); }} testId="handover.cancel" /> : null}
-      {now.cancel ? <CancelSheet cancel={now.cancel} seller open={sheet} busy={busy === 'cancel'} onClose={() => setSheet(false)} onSend={(reason) => { void act('cancel', () => dealItems.letGo(listingId, offer.id, reason)).then(() => setSheet(false)); }} /> : null}
+      {now.cancel ? <Quiet label={busy === 'cancel' ? 'Saving…' : now.cancel.label} why={null} off={off} danger onPress={() => { void cancel(); }} testId="handover.cancel" /> : null}
+      {now.cancel ? <CancelSheet cancel={now.cancel} price="" seller open={sheet} busy={busy === 'cancel'} onClose={() => setSheet(false)} onSend={(reason) => { void act('cancel', () => dealItems.letGo(listingId, offer.id, reason)).then(() => setSheet(false)); }} /> : null}
     </>
   );
 }
@@ -326,6 +337,7 @@ export default function HandoverPage({ listingId, offerId }: { listingId: string
                 <div role="status" className={`rounded-2xl border px-4 py-3.5 ${TONES[toneFor(now.state, seller)].box}`}>
                   <h2 ref={top} tabIndex={-1} className="break-words text-[21px] font-bold leading-7 text-app-text outline-none" data-testid="handover.title">{now.title}</h2>
                   <p className="mt-0.5 break-words text-[16px] leading-6 text-app-text" data-testid="handover.line">{now.line}</p>
+                  {now.note ? <p className="mt-0.5 text-[15px] leading-6 text-app-text-secondary" data-testid="handover.note">{now.note}</p> : null}
                 </div>
                 {now.warning ? <InfoCard tone="warn" title={now.warning} testId="handover.warning" /> : null}
                 {said && !atField ? <InfoCard tone="plain" title={said.words} status testId="handover.said" /> : null}

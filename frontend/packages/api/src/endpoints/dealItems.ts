@@ -165,16 +165,22 @@ export interface OfferView {
 interface Asks { label: string; title?: string; body?: string; yes?: string; no?: string }
 /** How an item with a held card is handed over, and for two days what became of it (contract 09, section 5.1). Every sentence is the server's; a part that is null isn't drawn. */
 export interface HandoverNow {
-  /** "held", "asked", "problem", "checking", "paid" or "canceled". */
+  /** "held", "asked", "problem", "checking", "hold_ended", "paid" or "canceled". */
   state: string;
   title: string;
   line: string;
   /** The seller's, in bold, all the time. */
   warning?: string | null;
-  cancel?: { label: string; free_until: string; line: string; reasons: { key: string; label: string }[] | null; late_line: string | null } | null;
+  /** While the bank hasn't answered: what happens by itself, and the way out over its button. */
+  note?: string | null;
+  way_out?: string | null;
+  /** The seller's, while a card is held. */
+  you_receive_cents?: number;
+  /** `asks_seller`: the seller is asked first whether they still have it, and `line` says what follows each answer. A `private` reason is told to nobody but Pantopus. */
+  cancel?: { label: string; free_until: string; asks_seller?: boolean; line: string; reasons: { key: string; label: string; private?: boolean }[] | null; late_line: string | null } | null;
   /** The buyer's has `fetch`, `show_from` and `warning`; the seller's `tries_left`. */
   code?: { label: string; enabled: boolean; why: string | null; fetch?: boolean; show_from?: string; warning?: string; tries_left?: number } | null;
-  problem?: { label: string; enabled?: boolean; why?: string | null; title: string; choices: { key: string; label: string }[]; has_it: { question: string; yes: string; no: string }; line: string } | null;
+  problem?: { label: string; enabled?: boolean; why?: string | null; title: string; /** In bold over the choices. */ warning?: string | null; choices: { key: string; label: string }[]; has_it: { question: string; yes: string; no: string; /** What follows each answer. */ yes_line?: string; no_line?: string }; line: string } | null;
   dont_have?: Asks | null;
   still_have?: Asks | null;
   handed_over?: (Asks & { done: boolean; enabled: boolean; why: string | null }) | null;
@@ -188,6 +194,10 @@ export interface ItemReservation {
   line?: string;
   what_happens?: { title: string; line: string };
   cancel?: { label: string } | null;
+  /** For the buyer while no card is held: the one step that is missing, and a quiet row for any other way. */
+  pay?: { title: string; line: string; button: string; note: string; other: { label: string; line: string } } | null;
+  /** Read before the hold, where no hour is agreed. */
+  before_hold?: string | null;
   others_see?: { title: string; line: string };
   now?: HandoverNow | null;
 }
@@ -427,6 +437,12 @@ export interface SellerTerms {
   /** One automatic yes, from this price for the item. */
   auto?: { from_cents: number } | null;
 }
+/** "You receive $344.25 after the card fee": for this seller and this sale (07-items-contract.md, "Changes"). */
+export interface Sum { amount_cents: number; fee_cents: number; you_receive_cents: number; line: string }
+/** While somebody types a price: what each leaves them, in the order they were asked for. */
+export async function whatYouReceive(cents: number[], least?: number | null): Promise<{ sums: (Sum | null)[]; least: { amount_cents: number; line: string } | null }> {
+  return get('/api/listings/you-receive', { cents: cents.join(','), ...(least ? { least } : {}) }, QUIET);
+}
 interface ItemPreview<T> extends SheetFill {
   /** With `deal_learning`: what came from a remembered preference, and one that is suggested. */
   uses?: Used[];
@@ -459,8 +475,8 @@ export type SellerPreview = ItemPreview<SellerTerms> & {
   strategies: { id: string; title: string; line: string }[];
   /** The least a buyer has to pay for the thing, so that the minimum is left. */
   gross_cents: number | null;
-  /** What a price leaves this seller, by the field it was typed in. Never worked out here. */
-  receive?: Partial<Record<'auto' | 'target' | 'last' | 'ask', { cents: number; you_receive_cents: number } | null>>;
+  /** What each price leaves this seller, and the least that leaves the minimum. Never worked out here. */
+  sums?: { ask: Sum | null; target: Sum | null; last: Sum | null; from: Sum | null; least: { amount_cents: number; line: string } | null };
 };
 interface Changing { id: string; revision: number }
 const changing = (rule?: Changing | null) => (rule ? { rule_id: rule.id, revision: rule.revision } : {});
@@ -553,7 +569,9 @@ export interface BuyerDeal extends ItemDealBase {
 export interface SellerDeal extends ItemDealBase {
   role: 'seller';
   terms: SellerTerms & { zone?: string; listing_id: string };
+  /** null for something private: `ref` says which. */
   listing_id: string;
+  ref?: ItemRef;
   count_line: string | null;
   recommendation: Inbox['recommendation'];
   no_pick: string | null;

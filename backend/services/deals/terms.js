@@ -30,7 +30,9 @@ const MONEY = Joi.number().integer().min(100).max(99999999);
 const LEVELS = ['assist', 'negotiate'];
 const QUESTIONS = ['scope', 'supplies', 'time', 'duration'];
 const posterSchema = Joi.object({
-  level: Joi.string().valid(...LEVELS).default('assist'),
+  // `handle` is stored as a level and `auto` (levels.js): one helper may be reserved by itself (autoReserve.js).
+  level: Joi.string().valid(...LEVELS, levels.HANDLE).default('assist'),
+  auto: Joi.object({ reserve: Joi.boolean().valid(true).default(true) }).allow(null).default(null),
   // What it may offer: the first offer, the last one, and what some more is worth. Under "Assist me" they only shape a suggestion.
   target_cents: MONEY.allow(null).default(null),
   last_cents: MONEY.allow(null).default(null),
@@ -44,7 +46,7 @@ const posterSchema = Joi.object({
   until: Joi.date().iso().allow(null).default(null),
   must_all: Joi.boolean(),
   priority: Joi.string().valid(...compare.PRIORITIES).default('best_value'),
-});
+}).custom(levels.read('target_cents', { reserve: true }));
 const helperSchema = Joi.object({
   // `handle` is stored as a level and `auto` (levels.js).
   level: Joi.string().valid(...LEVELS, levels.HANDLE).default('assist'),
@@ -131,7 +133,7 @@ function clockProblem(windows, zone, now, until) {
 /**
  * The poster's terms for one task: { terms, problems, summary, … }. The task's own times win over the goal's.
  */
-function forPoster(gig, given, now, { negotiation = false, live = null } = {}) {
+function forPoster(gig, given, now, { negotiation = false, reserving = false, live = null } = {}) {
   const zone = places.gigZone(gig);
   const local = words.at(now, zone);
   const problems = [];
@@ -147,25 +149,32 @@ function forPoster(gig, given, now, { negotiation = false, live = null } = {}) {
   if (until.toMillis() <= local.toMillis()) problems.push({ field: 'until', line: 'That time has passed. Choose a later one.' });
   else if (from && until > from) problems.push({ field: 'until', line: `The task starts ${words.shortWhen(from, local)}. Choose an earlier time.` });
   else if (Number.isFinite(deadline) && until.toMillis() > deadline) problems.push({ field: 'until', line: `The task closes ${words.shortWhen(words.at(deadline, zone), local)}. Choose an earlier time.` });
-  const choices = posterLevels(gig, negotiation, given);
+  const choices = posterLevels(gig, negotiation, { ...given, reserving });
+  const handle = Boolean(given.handle || given.auto);
+  if (handle && !reserving) problems.push({ field: 'auto', line: levels.OFF_LINE });
+  if (handle && !given.limit_cents) problems.push({ field: 'limit_cents', line: 'Say the most you’d pay. I never reserve anyone above it.' });
   // Only what the task still asks for can be traded.
   const trades = (given.trades || []).filter((trade) => asked.some((item) => item.key === trade.key && (trade.kind === 'supply' ? item.kind === 'supply' : !must.includes(item.key))));
   const terms = {
     role: 'poster', gig_id: gig.id, level: given.level, limit_cents: given.limit_cents, must, must_all: must.length === keys.length, until: until.toUTC().toISO(), priority: given.priority, zone,
     target_cents: given.target_cents ?? null, last_cents: given.last_cents ?? null, trades, questions: QUESTIONS.filter((kind) => (given.questions || QUESTIONS).includes(kind)),
     // What it was reviewed for: a task that asks for something else needs a new look.
-    ...(given.level === 'negotiate' ? { scope_version: gig.scope_version ?? 1, task_key: compare.taskKey(gig) } : {}),
+    ...(given.auto ? { auto: { reserve: true } } : {}),
+    ...(given.level === 'negotiate' || given.auto ? { scope_version: gig.scope_version ?? 1, task_key: compare.taskKey(gig) } : {}),
     // What they let Pantopus remember (services/deals/learn), where the task's own hours leave a choice.
     ...(live ? use().time(words.taskTimes(gig, zone), given, live) : {}),
   };
   problems.push(...(given.level === 'negotiate' && !choices[1].offered ? [{ field: 'level', line: choices[1].why }] : []), ...posterPriceProblems(terms));
-  return { terms, problems, levels: choices, title: gig.title, ends: until, local, ...posterWords(gig, terms, local) };
+  // One that may reserve goes on for a while after that: the first reservation may run out, and the next best bid gets its turn.
+  const last = Math.min(until.toMillis() + 48 * HOUR_MS, from ? from.toMillis() : Infinity, Number.isFinite(deadline) ? deadline : Infinity);
+  return { terms, problems, levels: choices, title: gig.title, ends: given.auto && last > until.toMillis() ? words.at(last, zone) : until, local, ...posterWords(gig, terms, local) };
 }
 
 /** How much Pantopus does for a poster (levels.js). */
 function posterLevels(gig, negotiation, chosen) {
   const fixed = ['set_price', 'need_now'].includes(gigPriceRules.priceStyle(gig));
-  return levels.list('poster', chosen, { negotiate: !negotiation ? levels.OFF_LINE : fixed ? 'This task has a set price, so there’s nothing to negotiate.' : null, handle: levels.OFF_LINE });
+  return levels.list('poster', chosen, { negotiate: !negotiation ? levels.OFF_LINE : fixed ? 'This task has a set price, so there’s nothing to negotiate.' : null, handle: chosen.reserving ? null : levels.OFF_LINE,
+    also: chosen.level === 'negotiate' && chosen.target_cents ? `I also negotiate, starting at ${words.dollars(chosen.target_cents)}.` : null });
 }
 
 /** The numbers of an instruction have to fit each other, so that nothing it may offer can ever pass the limit. */
@@ -199,6 +208,22 @@ function goalLine(gig, terms, now) {
   return when || what ? `${words.capital([when, what].filter(Boolean).join(', '))}.` : null;
 }
 
+/** What a poster reads before Pantopus may reserve somebody for them (autoReserve.js). */
+function handleWords(gig, terms, now) {
+  const until = words.shortWhen(words.at(terms.until, terms.zone), now);
+  const word = scope.offerWord(gig);
+  const talks = terms.level === 'negotiate';
+  return {
+    allowed: [
+      `Compare every ${word} with what your task asks for`, `Reserve the one I’d recommend for two hours, once your comparing ends (${until}) or sooner when it would run out. Only one that confirms everything, for ${terms.limit_cents ? words.dollars(terms.limit_cents) : 'your total'} or less`,
+      'Reserve the next best one if the first runs out unpaid. After two I stop and ask', ...(talks ? [`Make each helper up to two offers for discussion, starting at ${terms.target_cents ? words.dollars(terms.target_cents) : 'what you aim for'}`] : []),
+    ],
+    never: ['Pay, or hold anything on your card. You pay to book', 'Reserve before 8 AM or after 7 PM, or two people at once', 'Share your limit or your address'],
+    others_see: `The helper reads that Pantopus reserved them for you, until when, and that you haven’t paid yet.${talks ? ' Offers I send are marked as from Pantopus for you.' : ''} Nobody sees your limit.`,
+    sentence: `Pantopus reserves one helper for you, inside your limit. You pay to book.`,
+  };
+}
+
 function posterWords(gig, terms, now) {
   const asked = scope.asked(gig).filter((item) => terms.must_all || (terms.must || []).includes(item.key));
   const until = words.at(terms.until, terms.zone);
@@ -221,6 +246,7 @@ function posterWords(gig, terms, now) {
       others_see: 'Helpers see the task and the time window.', sentence: goalLine(gig, terms, now) || `Pantopus compares the ${scope.offerWord(gig)}s on this task for you.`,
     }),
     ends_line: `Ends ${words.shortWhen(until, now)}.`,
+    ...(terms.auto ? handleWords(gig, terms, now) : {}),
   };
 }
 

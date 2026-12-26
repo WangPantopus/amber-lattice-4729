@@ -27,8 +27,8 @@ function Dollars({ id, value, onChange, placeholder = 'None', testId }: { id: st
   return <span className="flex items-center gap-1.5"><span aria-hidden className="text-[16px] font-semibold text-app-text-secondary">$</span><input id={id} inputMode="decimal" autoComplete="off" placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value.replace(/[^\d.]/g, '').slice(0, 8))} className={`w-24 text-right ${FIELD}`} data-testid={testId} /></span>;
 }
 
-export default function SellForm({ id, title, photos = null, draft, onChange, back, yes, no, start, working, failure, onYes, onNo }: {
-  id: string; title: string; /** "Good condition", when the form was filled from photos. */ photos?: string | null; draft: SellDraft; onChange: (part: Partial<SellDraft>) => void;
+export default function SellForm({ id, title, hidden = false, photos = null, draft, onChange, back, yes, no, start, working, failure, onYes, onNo }: {
+  id: string; title: string; /** A private match: collected only. What isn't offered there isn't drawn. */ hidden?: boolean; /** "Good condition", when the form was filled from photos. */ photos?: string | null; draft: SellDraft; onChange: (part: Partial<SellDraft>) => void;
   /** The terms as the server reads them now. */
   back: { read: dealItems.SellerPreview | null; settled: boolean; error: unknown; again: () => void };
   yes: string; no: string; /** When it starts. */ start: string; working: boolean; failure: { words: string; paused?: boolean } | null; onYes: () => void; onNo: () => void;
@@ -49,11 +49,10 @@ export default function SellForm({ id, title, photos = null, draft, onChange, ba
   // The first offer comes from what such things were sold for, or they say it: then it stands among the rules.
   const first = useFirstOffer(draft.aim, draft.level === 'negotiate' && read && back.settled ? read.suggested?.target_cents ?? null : undefined, (aim) => onChange({ aim }));
   const asking = draft.level === 'negotiate' && first.asked;
-  /** "You receive $344.25 after the card fee": only the server's number, and only for the price that stands there. */
-  const leaves = (field: 'auto' | 'target' | 'last', price: string, words: string) => {
-    const sum = read?.receive?.[field];
-    if (!price.trim() || centsOf(price) === null) return null;
-    return sum && sum.cents === centsOf(price) ? <span className="block font-semibold text-app-text" data-testid={`sell.receive.${field}`}>{words} {dollarsOf(sum.cents)} → You receive {dollarsOf(sum.you_receive_cents)} after the card fee</span> : null;
+  /** "You receive $344.25 after the card fee": the server's own words, and only for the price that stands there. */
+  const leaves = (field: 'from' | 'target' | 'last', price: string, words: string) => {
+    const sum = read?.sums?.[field];
+    return sum && back.settled && sum.amount_cents === centsOf(price) ? <span className="block font-semibold text-app-text" data-testid={`sell.receive.${field}`}>{words} {dollarsOf(sum.amount_cents)} → {sum.line}</span> : null;
   };
   const ready = !!read && back.settled && !problems.length && !Object.keys(wrong).length;
   const press = () => { setTried(true); if (ready) onYes(); else document.querySelector('[data-testid="sell"] [data-problem]')?.scrollIntoView({ block: 'center' }); };
@@ -63,19 +62,18 @@ export default function SellForm({ id, title, photos = null, draft, onChange, ba
   );
   const insideWrong = !!(wrong.last ?? said('last_cents') ?? said('until')) || (!asking && !!(wrong.aim ?? said('target_cents')));
   const asks = read?.summary.find((row) => row.label === 'Asking price')?.value;
-  const least = centsOf(draft.min);
   return (
     <div className="space-y-4" data-testid="sell">
-      <Goal id={id} over="Sell with Pantopus" title={title || 'Your item'} line={asks && asks !== 'Not said' ? `You ask ${asks}` : null} testId="sell.goal" />
+      <Goal id={id} over="Sell with Pantopus" title={title || 'Your item'} line={asks && asks !== 'Not said' ? `You ask ${asks}${read?.sums?.ask ? ` · ${read.sums.ask.line}` : ''}` : null} testId="sell.goal" />
       {photos ? <InfoCard tone="plain" title="From your photos" line={`${photos}. Check the details before posting.`} testId="sell.photos" /> : null}
       {(read?.levels.length ?? 0) > 1 ? <><h3 id={`${id}-level`} className="sr-only">What can I do for you?</h3><Levels id={`${id}-level`} levels={read?.levels ?? []} value={draft.level} onChange={(level) => onChange({ level })} /></> : null}
       <Caption>Your rules</Caption>
       <div className={FIELDS}>
-        <FieldRow label="Minimum after fees" note={<>Only you see it.{read?.gross_cents && back.settled && least && least === read.terms.min_net_cents ? <span className="block font-semibold text-app-text" data-testid="sell.gross">At least {dollarsOf(read.gross_cents)}, so that you receive {dollarsOf(least)}</span> : null}</>} hint={hint(wrong.min ?? said('min_net_cents'))}>
+        <FieldRow label="Minimum after fees" note={<>Only you see it.{read?.sums?.least && back.settled && centsOf(draft.min) === read.terms.min_net_cents ? <span className="block font-semibold text-app-text" data-testid="sell.gross">{read.sums.least.line}</span> : null}</>} hint={hint(wrong.min ?? said('min_net_cents'))}>
           {(field) => <Dollars id={field} value={draft.min} onChange={(min) => onChange({ min })} testId="sell.min" />}
         </FieldRow>
         {handling ? (
-          <FieldRow label="Accept from" note={leaves('auto', draft.autoFrom, 'Buyer offers at least') ?? 'For the item. Delivery isn’t in it.'} hint={hint(wrong.autoFrom ?? said('auto'))}>
+          <FieldRow label="Accept from" note={leaves('from', draft.autoFrom, 'Buyer offers at least') ?? 'For the item. Delivery isn’t in it.'} hint={hint(wrong.autoFrom ?? said('auto'))}>
             {(field) => <Dollars id={field} value={draft.autoFrom} placeholder="" onChange={(autoFrom) => onChange({ autoFrom })} testId="sell.autoFrom" />}
           </FieldRow>
         ) : null}
@@ -87,8 +85,8 @@ export default function SellForm({ id, title, photos = null, draft, onChange, ba
         </FieldRow>
         {asking ? firstOffer : null}
       </div>
-      <Adjust title={negotiating ? undefined : 'Adjust preferences'} line={read?.adjust_line ?? 'Loading and until when'} wrong={insideWrong}>
-        <OneOf label="Loading" options={[...LOADS]} value={draft.loading} onChange={(loading) => onChange({ loading, learned: draft.learned?.filter((one) => one.field !== 'loading') })} testId="sell.loading" />
+      <Adjust title={negotiating ? undefined : 'Adjust preferences'} line={read?.adjust_line ?? (hidden ? 'Until when' : 'Loading and until when')} wrong={insideWrong}>
+        {hidden ? null : <OneOf label="Loading" options={[...LOADS]} value={draft.loading} onChange={(loading) => onChange({ loading, learned: draft.learned?.filter((one) => one.field !== 'loading') })} testId="sell.loading" />}
         {read?.uses?.some((one) => one.field === 'loading') ? <div className="px-3.5 py-2.5"><UsedHere uses={read.uses} field="loading" /></div> : null}
         {negotiating ? (
           <>

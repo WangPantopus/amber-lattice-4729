@@ -114,6 +114,8 @@ async function runPoster(row, now) {
   if (row.config.level === 'negotiate' && (await require('./talk/run').stopIfChanged(row, gig))) return 'suspended';
   await begin(row, now);
   const ends = Date.parse(row.ends_at);
+  // One that may reserve somebody by itself (autoReserve.js) says so when it does, and when it can't.
+  if (row.config.auto) { await moveOn(row, { nextMs: Math.min(now + LOOK_MS, ends) }, now); return undefined; }
   const remindAt = ends - BEFORE_END_MS;
   if (now < remindAt) {
     await moveOn(row, { nextMs: Math.min(remindAt, now + LOOK_MS) }, now);

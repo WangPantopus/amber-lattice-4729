@@ -45,6 +45,8 @@ const NEGOTIATION_KEPT = 'pantopus.dealNegotiation';
 const DEAL_ITEMS_KEPT = 'pantopus.dealItems';
 /** And for `deal_private`: that private matches can be drawn, never whether there is one. */
 const PRIVATE_KEPT = 'pantopus.dealPrivate';
+/** And for `deal_audience_change`: that something that is up can be changed. */
+const AUDIENCE_CHANGE_KEPT = 'pantopus.dealAudienceChange';
 /** And for `deal_household`: that a search can be shared at home, never whether one is. */
 const HOUSEHOLD_KEPT = 'pantopus.dealHousehold';
 
@@ -151,6 +153,12 @@ export const useDealPrivate = (enabled = true): { on: boolean; known: boolean } 
   const items = useDealItems(enabled);
   const hidden = useKeptSwitch('deal_private', PRIVATE_KEPT, enabled && items.on);
   return items.on ? hidden : { on: false, known: items.known };
+};
+/** Changing something that is up between public and private (`deal_audience_change`): a step of its own, later than the rest. */
+export const useAudienceChange = (enabled = true): { on: boolean; known: boolean } => {
+  const hidden = useDealPrivate(enabled);
+  const change = useKeptSwitch('deal_audience_change', AUDIENCE_CHANGE_KEPT, enabled && hidden.on);
+  return hidden.on ? change : { on: false, known: hidden.known };
 };
 /** "Find it for me" and "Sell with Pantopus": `deal_agent` beside `deal_items` and the page that shows and stops them. */
 export const useItemDeals = (enabled = true): { on: boolean; known: boolean } => {

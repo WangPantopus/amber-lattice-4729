@@ -1,0 +1,62 @@
+'use client';
+
+// "Hold $230 on my card" (drawing 83A; 17-founder-review.md, 1.5): the one step that is missing once the seller said yes. The card is typed into
+// Stripe's own form. Nothing is charged here: the hold becomes a payment only by the buyer's own yes when they have the thing. The page says
+// "held" once the server has read it at the bank, never because this form is done.
+
+import { useCallback, useEffect, useState } from 'react';
+import { dealItems, payments } from '@pantopus/api';
+import DecisionSheet from '@/components/decision/DecisionSheet';
+import PayWithStripe from '@/components/money/PayWithStripe';
+import { useOnlineStatus } from '@/components/map/OfflineIndicator';
+import { TEXT_BUTTON } from '@/components/takenCareOf/parts';
+import { InfoCard, Lines, Note, dollarsOf, type Line } from '../parts';
+import { NOT_LOADED, OFFLINE_NOT_SENT, isRefusal, reasonOf } from '../words';
+import { listingPath } from './paths';
+
+const STILL_CHECKING = 'Your bank hasn’t answered yet. Don’t enter your card again: this page changes as soon as we know.';
+const isHeld = (offer: dealItems.SeenOffer | null) => !!offer && (['authorized', 'processing'].includes(offer.checkout?.state ?? '') || offer.reservation?.now?.state === 'held');
+
+export default function HoldCard({ listingId, offerId, title, rows, pay, warning, open, onClose, onHeld }: {
+  listingId: string; offerId: string; title: string; rows: Line[]; pay: NonNullable<dealItems.ItemReservation['pay']>; /** Read before the hold, where no hour is agreed. */ warning?: string | null; open: boolean; onClose: () => void;
+  /** The server has read it at the bank. */ onHeld: () => void;
+}) {
+  const offline = !useOnlineStatus().isOnline;
+  const [sheet, setSheet] = useState<payments.CardSheet | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    if (!open) return undefined;
+    let current = true;
+    setSheet(null); setProblem(null);
+    payments.beginListingPayment(listingId, offerId).then((next) => { if (current) setSheet(next); }, (error) => { if (current) setProblem(isRefusal(error) ? reasonOf(error) : NOT_LOADED); });
+    return () => { current = false; };
+  }, [open, listingId, offerId, round]);
+  /** Asked for a few seconds: the bank's answer reaches the server by itself. */
+  const confirm = useCallback(async () => {
+    for (let i = 0; i < 8; i += 1) {
+      const offer = await dealItems.getSeenOffers(listingId).then((list) => list.offers.find((one) => one.id === offerId) ?? null, () => null);
+      if (isHeld(offer)) return offer;
+      await new Promise((done) => { setTimeout(done, 1500); });
+    }
+    throw new Error(STILL_CHECKING);
+  }, [listingId, offerId]);
+  return (
+    <DecisionSheet onClose={() => { if (!busy) onClose(); }} opened={!open ? null : {
+      kind: 'other', name: sheet ? 'hold' : problem ? 'hold-problem' : 'loading', body: (id) => (
+        <div className="space-y-3.5" data-testid="holdCard">
+          <h2 id={id} tabIndex={-1} className="break-words pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">{pay.button}</h2>
+          <Lines rows={[{ label: 'For', value: title }, ...rows]} testId="holdCard.rows" />
+          <Note>{pay.note}</Note>
+          {warning ? <InfoCard tone="plain" title={warning} testId="holdCard.warning" /> : null}
+          {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
+          {problem ? <InfoCard tone="warn" title={problem} status testId="holdCard.problem"><button type="button" onClick={() => setRound((n) => n + 1)} className={TEXT_BUTTON}>Try again</button></InfoCard>
+            : !sheet ? <p role="status" className="py-4 text-center text-[15px] text-app-text-secondary">Opening the card form…</p>
+              : <PayWithStripe sheet={{ client_secret: sheet.clientSecret, publishable_key: sheet.publishableKey, quote: { total_text: dollarsOf(sheet.amount) } }} returnUrl={typeof window === 'undefined' ? '' : `${window.location.origin}${listingPath(listingId)}`} payLabel={`Hold ${dollarsOf(sheet.amount)} on my card`} afterDecline="Nothing is held, and nothing was charged."
+                  confirm={confirm} onPaid={() => { onHeld(); onClose(); }} onCancel={onClose} onBusy={setBusy} />}
+        </div>
+      ),
+    }} />
+  );
+}
