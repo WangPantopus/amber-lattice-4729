@@ -3,13 +3,15 @@
 /**
  * A poster's "Handle everything" (docs/product/deal-agent/17-founder-review.md, 1.4), on a switch of its own: when the time they named to compare until has come, or
  * sooner when the best bid would run out, Pantopus reserves the bid it would recommend for two hours. Only one that confirmed everything the task asks for,
- * inside their total, between 8 AM and 7 PM by their clock, one at a time and never the same one twice. After two that ran out unpaid it stops and asks. It
+ * inside their total, between 8 AM and 7 PM by their clock, one at a time and never the same one twice. After two that ran out unpaid, or one that they
+ * released, it stops and asks. It
  * never pays, holds or books: that is the poster's own tap. The database asks all of it again (reserve_gig_bid_by_rule).
  */
 
 const crypto = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { hasPermission } = require('../../utils/businessPermissions');
 const gigBidList = require('../gigBidList');
 const pauses = require('../ai/pauses');
 const standing = require('../ai/rules');
@@ -72,10 +74,15 @@ async function consider(row, now = Date.now()) {
   if (!(await onOrThrow(owner))) { await stop(row, 'off'); return null; }
   const gig = await compare.readGig(config.gig_id);
   if (gig.status !== 'open') return null;
+  // Somebody who may not book for this business any more: its job ends the instruction.
+  if (gig.user_id !== row.user_id && !(await hasPermission(gig.user_id, row.user_id, 'gigs.manage'))) return null;
   if (compare.changedSince(config, gig)) { await stop(row, 'changed', gig); return null; }
   const claims = await reserve.ofGig(gig.id);
   if (claims.some((claim) => reserve.isLive(claim, now))) return null;
-  if (claims.filter((claim) => claim.released_reason === 'expired' && Date.parse(claim.created_at) >= Date.parse(config.auto.given_at)).length >= MOST_UNPAID) { await stop(row, 'twice', gig); return null; }
+  const since = claims.filter((claim) => Date.parse(claim.created_at) >= Date.parse(config.auto.given_at));
+  // They released one: the choice is theirs again.
+  if (since.some((claim) => claim.released_reason === 'let_go')) { await stop(row, 'released', gig); return null; }
+  if (since.filter((claim) => claim.released_reason === 'expired').length >= MOST_UNPAID) { await stop(row, 'twice', gig); return null; }
   const bids = await gigBidList.load(gig, { whole: true });
   // The poster is paying for somebody themself.
   if (bids.some((bid) => bid.status === 'pending_payment')) return null;
@@ -112,6 +119,7 @@ async function keep(row, gig, bid, { end, owner }) {
 const STOPPED = {
   off: () => ['I won’t reserve anyone by myself', 'That isn’t available right now. I go on comparing, and you pick.'],
   changed: (gig) => ['Review your instructions', `${gig.title} changed. Read your instructions again if you still want me to reserve someone.`],
+  released: (gig) => ['I stopped reserving', `You released the reservation for ${gig.title}. Pick someone yourself, or allow it again.`],
   twice: (gig) => ['Two reservations ran out', `Nobody was paid for ${gig.title}, so I stopped reserving. Compare the bids and book the one you want.`],
   none: (gig) => ['No bids to reserve', `Nobody has made a bid for ${gig.title} yet. You can give it more time.`],
   none_fits: (gig) => ['Compare the bids yourself', `No bid for ${gig.title} confirms everything inside your total, so I reserved nobody.`],

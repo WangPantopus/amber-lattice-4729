@@ -216,7 +216,7 @@ function handleWords(gig, terms, now) {
   return {
     allowed: [
       `Compare every ${word} with what your task asks for`, `Reserve the one I’d recommend for two hours, once your comparing ends (${until}) or sooner when it would run out. Only one that confirms everything, for ${terms.limit_cents ? words.dollars(terms.limit_cents) : 'your total'} or less`,
-      'Reserve the next best one if the first runs out unpaid. After two I stop and ask', ...(talks ? [`Make each helper up to two offers for discussion, starting at ${terms.target_cents ? words.dollars(terms.target_cents) : 'what you aim for'}`] : []),
+      'Reserve the next best one if the first runs out unpaid. After two, or when you release one, I stop and ask', ...(talks ? [`Make each helper up to two offers for discussion, starting at ${terms.target_cents ? words.dollars(terms.target_cents) : 'what you aim for'}`] : []),
     ],
     never: ['Pay, or hold anything on your card. You pay to book', 'Reserve before 8 AM or after 7 PM, or two people at once', 'Share your limit or your address'],
     others_see: `The helper reads that Pantopus reserved them for you, until when, and that you haven’t paid yet.${talks ? ' Offers I send are marked as from Pantopus for you.' : ''} Nobody sees your limit.`,
