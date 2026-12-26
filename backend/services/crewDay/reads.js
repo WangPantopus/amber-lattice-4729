@@ -80,6 +80,13 @@ const CLOSED_WORDS = {
   done: ['This day is finished', 'Ask the crew when they\'re coming back.'],
 };
 
+/** The last moment to book, with its verb: the group's own deadline while it is still forming. */
+function bookBy(day) {
+  if (!bookings.isTaking(day)) return null;
+  const forming = !day.confirmed_at && day.decide_by && Date.parse(day.decide_by) < Date.parse(day.booking_closes_at);
+  return `${forming ? 'Reserve' : 'Book'} by ${rules.formatDeadline(forming ? day.decide_by : day.booking_closes_at, day.timezone)}`;
+}
+
 /** GET /public/:code: the invitation. */
 async function invitation(code, user = null) {
   const notFound = new CrewDayError(404, 'NOT_FOUND', "This Crew Day isn't available.");
@@ -106,8 +113,8 @@ async function invitation(code, user = null) {
   return {
     ...offer(day), availability: status,
     card: status === 'open' ? commitmentCard(day, taken) : { tone: 'neutral', title, body, progress: null },
-    spots_left: day.show_count || day.confirmed_at ? Math.max(0, day.capacity - taken) : null,
-    crew: store.publicCrew(facts), share_url: shareUrl(day), viewer,
+    spots_left: day.commitment === 'conditional' && day.show_count ? Math.max(0, day.capacity - taken) : null,
+    book_by_line: bookBy(day), crew: store.publicCrew(facts), share_url: shareUrl(day), viewer,
   };
 }
 
@@ -144,7 +151,7 @@ function quoteView(booking, day) {
   return { no: booking.quote_no, total_cents: booking.price_cents, tax_cents: booking.tax_cents, items: booking.line_items, scope: booking.quote_scope, expires_at: booking.quote_expires_at,
     expires_text: rules.formatDeadline(booking.quote_expires_at, day.timezone),
     ...(listed && !booking.add_on_ids.length && option?.usual_price_cents ? { usual_price_cents: option.usual_price_cents } : {}),
-    consent_text: cards.consentText(day, booking.price_cents, day.timezone, booking), cancel_text: 'Cancel free any time before the crew starts the work.',
+    consent_text: cards.consentText(day, booking.price_cents, day.timezone, booking), pay_text: cards.payText(day, booking), cancel_text: 'Cancel free any time before the crew starts the work.',
     if_short_text: day.confirmed_at ? null : `The day needs ${day.min_homes} homes by ${rules.formatDeadline(day.decide_by, day.timezone)}. If it falls short, your request closes and you pay nothing.` };
 }
 
@@ -165,35 +172,43 @@ async function householdPage(booking, given = null) {
   const day = given || await store.getDay(booking.crew_day_id);
   const facts = await factsOf(day);
   const crewName = facts?.name || 'The crew';
-  const [thread, requestPhotos, donePhotos, problemPhotos, receipt] = await Promise.all([
-    threadOf(booking, day, 'household'), photos.signedUrls(booking.request_photo_paths), photos.signedUrls(booking.photo_paths), photos.signedUrls(booking.problem_photo_paths), receiptOf(booking)]);
+  const [thread, requestPhotos, donePhotos, problemPhotos, receipt, closed, rowsOf] = await Promise.all([
+    threadOf(booking, day, 'household'), photos.signedUrls(booking.request_photo_paths), photos.signedUrls(booking.photo_paths), photos.signedUrls(booking.problem_photo_paths), receiptOf(booking),
+    booking.problem_status === 'resolved' ? supabaseAdmin.from('CrewDayEvent').select('data').eq('booking_id', booking.id).eq('kind', 'problem_resolved').order('created_at', { ascending: false }).limit(1) : { data: [] },
+    day.confirmed_at ? new Map() : store.bookingsByDay([day.id])]);
   const taking = bookings.isTaking(day);
+  const outcomeNote = booking.problem_status === 'resolved' ? closed.data?.[0]?.data?.note : null;
+  const forming = isCommitted(booking) && day.status === 'open' && !day.confirmed_at;
   const near = dayOf.nearVisit(booking, day);
   const reserved = isCommitted(booking) || booking.status === 'refunded';
   const live = rules.LIVE.includes(booking.status);
   return {
     id: booking.id, status: booking.status, is_guest: !booking.household_user_id, contact: booking.household_user_id ? null : { name: booking.contact_name, email: booking.contact_email },
-    day: { ...offer(day), status: day.status, crew: store.publicCrew(facts), share_url: shareUrl(day), can_share: ['open'].includes(day.status) && taking },
+    day: { ...offer(day), status: day.status, crew: store.publicCrew(facts), share_url: shareUrl(day), can_share: ['open'].includes(day.status) && taking,
+      // Whether it goes ahead, as the invitation says it: what a home that reserved can still help with.
+      card: forming ? commitmentCard(day, committedIn(rowsOf.get(String(day.id)) || [])) : null },
     state: words.household(booking, day, crewName, { closing: !taking }),
     actions: words.householdActions(booking, day, { near, taking, reportable: problems.reportable(booking, day) }),
     visit: { date: booking.service_date, window_start: rules.hhmm(booking.window_start), window_end: rules.hhmm(booking.window_end), text: words.visitText(booking),
       starts_at: rules.windowStartsAt(booking.service_date, booking.window_start, day.timezone), ends_at: rules.windowEndsAt(booking.service_date, booking.window_end, day.timezone),
       off: booking.status === 'new_dates' || Boolean(booking.missed_at),
       eta_text: booking.status === 'on_the_way' && booking.eta_start ? rules.formatInstantWindow(booking.eta_start, booking.eta_end, day.timezone) : null },
-    address: booking.address_line ? { line: booking.address_line, city: booking.address_city, state: booking.address_state, zip: booking.address_zip } : null,
+    address: booking.address_line ? { line: booking.address_line, city: booking.address_city, state: booking.address_state, zip: booking.address_zip,
+      latitude: booking.latitude, longitude: booking.longitude } : null,
     request: booking.option_id ? { option_id: booking.option_id, add_on_ids: booking.add_on_ids, label: bookings.detailsLabel(booking), note: booking.request_note, photos: requestPhotos } : null,
     quote: quoteView(booking, day),
     agreement: reserved ? { total_cents: booking.price_cents, tax_cents: booking.tax_cents, items: booking.line_items, scope: booking.quote_scope, accepted_at: booking.quote_accepted_at,
-      consent_text: booking.consent_text, card_text: cards.label(booking), card_status: ['paid', 'refunded'].includes(booking.status) ? 'Charged' : booking.hold_state === 'placed' ? 'Hold placed' : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved only' } : null,
-    extra: booking.extra?.status === 'open' ? booking.extra : null,
+      consent_text: booking.consent_text, card_text: cards.label(booking), card_status: ['paid', 'refunded'].includes(booking.status) ? 'Charged' : booking.hold_state === 'placed' ? `${rules.formatMoney(booking.price_cents)} on hold, not charged` : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged' } : null,
+    extra: booking.extra?.status === 'open' ? { ...booking.extra, hold_text: cards.extraConsent(day, booking, booking.extra) } : null,
     proposal: booking.status === 'new_dates' ? datesView(booking.proposal, day) : null,
     access: { note: booking.access_note, gate_ready_at: booking.gate_ready_at },
     work: booking.done_at ? { summary: booking.done_note, photos: donePhotos, done_at: booking.done_at, charge_due_at: booking.charge_due_at } : null,
-    problem: booking.problem_kind ? { status: booking.problem_status, kind: booking.problem_kind, kind_label: problems.KINDS[booking.problem_kind], note: booking.problem_note, photos: problemPhotos, due_at: booking.problem_due_at, resolution: booking.problem_resolution } : null,
+    problem: booking.problem_kind ? { status: booking.problem_status, kind: booking.problem_kind, kind_label: problems.KINDS[booking.problem_kind], note: booking.problem_note, photos: problemPhotos, due_at: booking.problem_due_at, resolution: booking.problem_resolution,
+      outcome_text: words.outcomeText(booking, outcomeNote) } : null,
     problem_kinds: Object.entries(problems.KINDS).map(([key, label]) => ({ key, label })),
     receipt, refunded_cents: booking.refunded_cents, remind_next_season: booking.remind_next_season,
     thread, unread: messages.unread(booking, 'household'), can_message: live || ['refunded', 'declined'].includes(booking.status) || booking.status === 'cancelled',
-    calendar: reserved && booking.status !== 'new_dates' ? { title: `${day.title} with ${crewName}`, location: [booking.address_line, booking.address_city, booking.address_state].filter(Boolean).join(', '),
+    calendar: reserved && !['new_dates', ...rules.WORK_DONE].includes(booking.status) ? { title: `${day.title} with ${crewName}`, location: [booking.address_line, booking.address_city, booking.address_state].filter(Boolean).join(', '),
       notes: [day.prep_note, `Total ${rules.formatMoney(booking.price_cents)}.`].filter(Boolean).join(' ') } : null,
     created_at: booking.created_at,
   };
@@ -304,16 +319,18 @@ const letter = (n) => (n < 26 ? String.fromCharCode(65 + n) : `${letter(Math.flo
 function crewHome(booking, index, day, access) {
   const open = addressOpen(booking, day, access);
   const needsReply = messages.needsReply(booking) && !rules.ENDED.includes(booking.status);
+  const today = rules.todayIn(day.timezone);
+  const works = access.canEdit || access.onRoute;
   return {
     id: booking.id, label: `Home ${letter(index)}`, status: booking.status, state: words.crewHome(booking, day, { needsReply }),
-    actions: words.crewActions(booking, day, { canEdit: access.canEdit, today: booking.service_date === rules.todayIn(day.timezone) }),
-    details: booking.option_id ? bookings.detailsLabel(booking) : null, note: booking.request_note, price_cents: booking.price_cents, scope: booking.quote_scope,
+    actions: works ? words.crewActions(booking, day, { canEdit: access.canEdit, today: booking.service_date === today || Boolean(booking.started_at && booking.service_date < today) }) : [],
+    details: booking.option_id ? bookings.detailsLabel(booking) : null, note: works ? booking.request_note : null, price_cents: booking.price_cents, scope: booking.quote_scope,
     service_date: booking.service_date, visit_text: words.visitText(booking, false), needs_reply: needsReply, unread: messages.unread(booking, 'crew'),
     address: open ? { line: booking.address_line, city: booking.address_city, state: booking.address_state, zip: booking.address_zip, latitude: booking.latitude, longitude: booking.longitude } : null,
     access_note: open && isCommitted(booking) ? booking.access_note : null, has_access_note: Boolean(booking.access_note), gate_ready: Boolean(booking.gate_ready_at),
     extra: booking.extra?.status === 'open' ? booking.extra : null, proposal: booking.status === 'new_dates' ? datesView(booking.proposal, day) : null,
     new_date_choice: booking.new_date_choice?.date || null, route_position: booking.route_position,
-    problem: booking.problem_kind ? { status: booking.problem_status, kind_label: problems.KINDS[booking.problem_kind], note: booking.problem_note } : null,
+    problem: booking.problem_kind ? { status: booking.problem_status, kind_label: problems.KINDS[booking.problem_kind], note: works ? booking.problem_note : null } : null,
   };
 }
 
@@ -359,7 +376,8 @@ async function crewDay(dayId, userId) {
       declined: answers.filter((b) => b.status === 'cancelled').length } : null,
     can: { confirm_early: access.canEdit && day.status === 'open' && !day.confirmed_at && taken > 0, open: access.canEdit && ['draft', 'declined', 'awaiting_crew'].includes(day.status),
       move: access.canEdit && Boolean(day.confirmed_at) && rows.some((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at), message_all: access.canEdit && rows.some((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status)),
-      cancel: access.canEdit && !['cancelled', 'done'].includes(day.status), repeat: access.canEdit && ['done', 'cancelled', 'open', 'in_progress'].includes(day.status), share: ['open'].includes(day.status) },
+      cancel: access.canEdit && Boolean(words.callOff(day, rows)), repeat: access.canEdit && ['done', 'cancelled', 'open', 'in_progress'].includes(day.status), share: ['open'].includes(day.status) },
+    cancel_text: words.callOff(day, rows),
     past_customers: access.canEdit && bookings.isTaking(day) ? (await require('./changes').pastCustomers(day)).length : 0,
     invitations_opened: count || 0,
   };
@@ -384,11 +402,12 @@ async function crewList(businessUserId, userId) {
   const rowsOf = await store.bookingsByDay(list.data.map((d) => d.id));
   const all = list.data.map((day) => ({ day, rows: rowsOf.get(String(day.id)) }));
   const cardsIn = (statuses) => all.filter(({ day }) => statuses.includes(day.status)).map(({ day, rows }) => dayCard(day, rows));
+  const active = cardsIn(['open', 'in_progress', 'pending_review']).reverse();
   const fee = await money.shareOf({ business_user_id: businessUserId }, 10000);
   const [requests, prices] = canEdit ? await Promise.all([require('./requests').waitingFor(businessUserId), days.usualPrices(businessUserId)]) : [[], []];
   return {
     can_edit: canEdit, readiness: { ready: ready.ready, missing: ready.missing, documents_verified: ready.documents_verified }, fee_pct: fee.fee_pct,
-    needs_you: cardsIn(['awaiting_crew', 'declined']), active: cardsIn(['open', 'in_progress', 'pending_review']).reverse(), drafts: cardsIn(['draft']), past: cardsIn(['done', 'cancelled']).slice(0, 50),
+    needs_you: [...cardsIn(['awaiting_crew', 'declined']), ...active.filter((d) => d.needs_reply > 0)], active: active.filter((d) => !d.needs_reply), drafts: cardsIn(['draft']), past: cardsIn(['done', 'cancelled']).slice(0, 50),
     requests, usual_prices: prices,
     services: rules.SERVICE_KEYS.map((key) => ({ key, label: rules.SERVICES[key].label, day_title: rules.SERVICES[key].day, included: rules.SERVICES[key].included })),
     limits: { capacity: rules.CAPACITY.max, horizon_days: rules.HORIZON_DAYS, decide_before_hours: rules.DECIDE_BEFORE_HOURS },

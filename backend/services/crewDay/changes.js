@@ -152,12 +152,21 @@ async function endHomes(day, by, reason, note = null) {
   return ended;
 }
 
+/** What is left of calling off a day: its homes that haven't been worked on end, for the reason the day did. */
+async function endAfterCallingOff(day) {
+  if (day.cancel_reason === 'minimum_not_met' && day.cancelled_by === 'system') return endHomes(day, 'system', 'minimum_not_met');
+  return endHomes(day, day.cancelled_by, day.cancelled_by === 'operator' ? 'operator' : 'crew_cancelled_day', day.cancel_reason);
+}
+
 /** Calls off a whole day (the crew's call, or Pantopus's). Nobody is charged. */
 async function cancelDay(dayId, actorId, { reason, byOperator }) {
   const day = await store.getDay(dayId, { kind: 'offer' });
   if (!byOperator) await days().requireCrew(day, actorId, 'profile.edit');
   else if (!day) throw new CrewDayError(404, 'NOT_FOUND', "We couldn't find that Crew Day.");
-  if (day.status === 'cancelled') return day;
+  if (day.status === 'cancelled') {
+    await endAfterCallingOff(day);
+    return day;
+  }
   if (day.status === 'done') throw new CrewDayError(409, 'NOT_CANCELLABLE', 'This Crew Day is over.');
   const note = bookings().text(reason, 300);
   if (byOperator && !note) throw invalid('Say why, for the crew and the homes.', 'reason');
@@ -204,4 +213,4 @@ async function invitePast(dayId, userId) {
   return { invited: invited.length };
 }
 
-module.exports = { proposeDates, proposeForHome, answerDate, endHomes, cancelDay, pastCustomers, invitePast };
+module.exports = { proposeDates, proposeForHome, answerDate, endHomes, endAfterCallingOff, cancelDay, pastCustomers, invitePast };

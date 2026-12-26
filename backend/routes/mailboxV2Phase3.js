@@ -1661,8 +1661,15 @@ router.get('/memory/year/:year', verifyToken, async (req, res) => {
     const start = DateTime.fromObject({ year, month: 1, day: 1 }, { zone: today.zoneName });
     // Read every page once so totals, breakdowns and senders describe one set.
     // MailPackage is linked by mail_id; it has no recipient_user_id column.
-    const items = await memoryMail(userId, start, start.plus({ years: 1 }),
-      `id, drawer, category, delivered_at, sender_name:sender_display, sender_trust, ${MAIL_SENDER_FIELDS}, package:MailPackage(id)`);
+    // What mail earned them and took off a price: Pay & Wallet's own sums, for the same year in the same time zone.
+    const span = { from: start.toUTC().toISO(), to: start.plus({ years: 1 }).toUTC().toISO() };
+    const { rewardsOf, discountsOf } = require('../services/insights/moneyFacts');
+    const [items, rewards, discounts] = await Promise.all([
+      memoryMail(userId, start, start.plus({ years: 1 }),
+        `id, drawer, category, delivered_at, sender_name:sender_display, sender_trust, ${MAIL_SENDER_FIELDS}, package:MailPackage(id)`),
+      rewardsOf(userId, span),
+      discountsOf(userId, span),
+    ]);
     const drawers = new Map(), types = new Map(), senders = new Map();
     let totalPackages = 0, firstMailDate = null;
     for (const mail of await nameMailSenders(items, userId, { field: 'sender_name' })) {
@@ -1684,7 +1691,8 @@ router.get('/memory/year/:year', verifyToken, async (req, res) => {
     logMailEvent(userId, 'year_in_mail_viewed', null, { year });
     res.json({
       year, total_items: items.length, by_drawer: Object.fromEntries(drawers), by_type: Object.fromEntries(types),
-      top_senders: topSenders, total_packages: totalPackages, total_earned: 0, total_saved: 0,
+      top_senders: topSenders, total_packages: totalPackages,
+      total_earned: rewards.reduce((sum, r) => sum + (Number(r.amount_cents) || 0), 0) / 100, total_saved: (discounts.kinds.mail_coupon || 0) / 100,
       first_mail_date: firstMailDate, most_active_month: null, share_card_url: null,
     });
   } catch (err) {

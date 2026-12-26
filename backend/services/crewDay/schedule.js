@@ -96,6 +96,27 @@ async function runDeadlines({ now = new Date() } = {}) {
       return true;
     });
 
+  // A day called off whose homes weren't all told (the server stopped halfway): the rest end now.
+  const calledOff = await read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').eq('status', 'cancelled')
+    .gte('cancelled_at', new Date(now.getTime() - 30 * 24 * HOUR).toISOString()).lte('cancelled_at', new Date(now.getTime() - 5 * 60 * 1000).toISOString()), 'called_off');
+  await step('called_off_finished', calledOff, async (day) => (await require('./changes').endAfterCallingOff(day)) > 0);
+
+  // A request whose day was called off, or never opened, is the crew's to answer again.
+  const tied = await read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'request').eq('status', 'requested').not('fulfilled_by', 'is', null), 'tied_requests');
+  const tiedTo = await store.daysById(tied.map((r) => r.fulfilled_by));
+  await step('requests_freed', tied, async (request) => {
+    const day = tiedTo.get(String(request.fulfilled_by));
+    const dead = !day || day.status === 'cancelled' || (['draft', 'declined'].includes(day.status) && day.service_date < rules.todayIn(day.timezone, now));
+    if (!dead) return false;
+    const { error } = await supabaseAdmin.from('CrewDay').update({ fulfilled_by: null, updated_at: at }).eq('id', request.id).eq('status', 'requested');
+    if (error) throw store.unavailable('request_freed', error);
+    return true;
+  });
+
+  // A spot that opened, or that the last home asked let go: the next in line hears.
+  const lines = [...new Set((await read(supabaseAdmin.from('CrewDayBooking').select('crew_day_id').eq('status', 'waitlisted'), 'waitlists')).map((b) => String(b.crew_day_id)))];
+  await step('spots_offered', lines.map((id) => ({ id })), async ({ id }) => (await bookings.offerSpots(id)) > 0);
+
   // Homes still asking when booking closes.
   const asking = await read(homes().in('status', ['waitlisted', 'price_pending']), 'still_asking');
   await step('asks_closed', asking, async (b, day) => (!bookings.isTaking(day, now) ? endFor(b.status === 'waitlisted' ? 'no_spot' : 'price_not_ready')(b, day) : false));
@@ -126,7 +147,7 @@ async function runDeadlines({ now = new Date() } = {}) {
   const rowsOf = await store.bookingsByDay(live.map((d) => d.id));
   await step('days_done', live, async (day) => {
     const rows = rowsOf.get(String(day.id));
-    if (rows.some((b) => ['booked', 'new_dates', 'on_the_way', 'done', 'payment_failed'].includes(b.status))) return false;
+    if (rows.some((b) => ['booked', 'new_dates', 'on_the_way', 'done'].includes(b.status))) return false;
     await require('./days').update(day, { status: 'done', completed_at: at, proposed_dates: null }, ['open', 'in_progress']);
     await store.addEvent({ day, actorRole: 'system', kind: 'day_done', visibleTo: 'crew' });
     return true;

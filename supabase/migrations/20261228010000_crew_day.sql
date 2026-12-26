@@ -142,7 +142,9 @@ CREATE TABLE public."CrewDayBooking" (
   code_hash text,
   code_sent_at timestamptz,
   code_expires_at timestamptz,
+  -- Tries in all, and codes sent: neither starts over with a new code.
   code_attempts integer NOT NULL DEFAULT 0 CHECK (code_attempts >= 0),
+  code_sends integer NOT NULL DEFAULT 0 CHECK (code_sends >= 0),
   -- The private link is made from the booking and this number: raising it closes every earlier link.
   link_version integer NOT NULL DEFAULT 1 CHECK (link_version >= 1),
   -- No foreign key on purpose (see CrewDay.request_home_id).
