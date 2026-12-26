@@ -41,7 +41,7 @@ extension CallCenter {
     /// Nobody unlocked the phone in time, or the caller gave up: says why, in the app and on the lock screen.
     func endUnasked() {
         let (ending, endpoint, person) = (call, endpointId, showing?.person)
-        finish(note: "The call ended before Pantopus could use the microphone. Call back and allow it.", stays: true, .failed)
+        finish(note: "The call ended before Pantopus could use the microphone. You can call back.", stays: true, .failed)
         guard let ending else { return }
         if ending.state != .ended { tellEnded(ending.id, endpoint, failed: true) }
         guard let person, UIApplication.shared.applicationState != .active else { return }
