@@ -71,6 +71,13 @@ struct CompareBidPicked: View {
     let onOpen: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    /// "10–11 AM · Brings a rake and bags": the hour stands over it with its day already.
+    private var scope: String? {
+        guard let line = bid.scopeLine, let clock = bid.timeLine?.components(separatedBy: " · ").last,
+              line.hasPrefix("\(clock) · ") else { return bid.scopeLine }
+        return String(line.dropFirst(clock.count + 3))
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             Button(action: onOpen) {
@@ -106,7 +113,7 @@ struct CompareBidPicked: View {
             .accessibilityIdentifier("compareBids.bid.\(bid.id)")
             DealPrice(text: bid.totalLine)
             DealBadgeLabel(badge: bid.badge)
-            ForEach([bid.timeLine, bid.scopeLine, bid.counterLine].compactMap(\.self), id: \.self) { line in
+            ForEach([bid.timeLine, scope, bid.counterLine].compactMap(\.self), id: \.self) { line in
                 Text(line.dotsStay)
                     .scaledFont(16)
                     .foregroundStyle(Theme.Color.appText)

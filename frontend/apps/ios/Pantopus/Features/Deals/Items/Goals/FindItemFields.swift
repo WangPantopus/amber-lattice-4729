@@ -326,7 +326,11 @@ struct FindItemAmount: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             DealAmountRow(
-                label: label, placeholder: "None", text: $text, problem: model.problem(field), identifier: "findItem.\(field)"
+                label: label,
+                placeholder: field == "target_cents" ? "$0" : "None",
+                text: $text,
+                problem: model.problem(field),
+                identifier: "findItem.\(field)"
             )
             if let hint { FindItemHint(words: hint) }
         }

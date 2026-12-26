@@ -66,7 +66,7 @@ extension LetPantopusModel {
             latest = [gig.timeWindowStart ?? gig.scheduledStart, gig.deadline].compactMap { DealTimes.date($0) }.min()
             zone = gig.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
             speaksOfOffers = gig.priceStyle == .setPrice
-            goal = (gig.title ?? seen.title ?? "", Self.when(
+            goal = (gig.title, Self.when(
                 DealTimes.date(gig.timeWindowStart ?? gig.scheduledStart), DealTimes.date(gig.timeWindowEnd), zone: zone
             ))
             choices(in: seen)

@@ -44,18 +44,29 @@ struct DealBadgeLabel: View {
     }
 }
 
-/// "$85 total": the largest thing on a card.
+/// "$85 total": the largest thing on a card. What comes after a dot ("Fees included", "Collected tomorrow") stands under it.
 struct DealPrice: View {
     let text: String
 
+    private var parts: [String] {
+        text.components(separatedBy: " · ")
+    }
+
     var body: some View {
-        Text(text.dotsStay)
-            .scaledFont(28, weight: .bold)
-            .foregroundStyle(Theme.Color.appText)
-            .monospacedDigit()
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 0) {
+            Text(parts[0])
+                .scaledFont(28, weight: .bold)
+                .monospacedDigit()
+            if parts.count > 1 {
+                Text(parts.dropFirst().joined(separator: " · ").dotsStay)
+                    .scaledFont(17, weight: .semibold)
+            }
+        }
+        .foregroundStyle(Theme.Color.appText)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 

@@ -92,7 +92,12 @@ struct SellSheet: View {
 
     @ViewBuilder private var permission: some View {
         if let seen = model.reader.seen {
-            DealAllows(words: DealPermission(seen), isFresh: model.reader.isRead(model.terms), identifier: "sell")
+            // "Handle everything" without its amount allows something else than what it says.
+            DealAllows(
+                words: DealPermission(seen),
+                isFresh: model.reader.isRead(model.terms) && !(model.saysYes && model.terms.auto == nil),
+                identifier: "sell"
+            )
         }
         if let starts { DealNote(text: starts).accessibilityIdentifier("sell.starts") }
         ForEach(model.otherProblems, id: \.self) { DealCard(title: $0, tone: .warning, identifier: "sell.problem") }
@@ -288,9 +293,14 @@ private struct SellAmount: View {
     var isFresh = true
     let field: String
 
+    /// One that has to be said shows an amount to type, one that may stay empty "None".
+    private var placeholder: String {
+        field == "auto" || field == "target_cents" && model.level == .negotiate ? "$0" : "None"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            DealAmountRow(label: label, placeholder: "None", text: $text, problem: model.problem(field), identifier: "sell.\(field)")
+            DealAmountRow(label: label, placeholder: placeholder, text: $text, problem: model.problem(field), identifier: "sell.\(field)")
             if let hint { FindItemHint(words: hint).opacity(isFresh ? 1 : 0.45) }
         }
         .id("sell.at.\(field)")
