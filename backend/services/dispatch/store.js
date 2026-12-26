@@ -156,7 +156,7 @@ function refusalOf(answer, dispatchId) {
     case 'QUOTE_MISMATCH':
       return Object.assign(notFound(), { refusal: answer });
     case 'LICENSE_REQUIRED':
-      return fail(422, 'LICENSE_REQUIRED', 'This job needs a business with an active licence.', extra);
+      return fail(422, 'LICENSE_REQUIRED', 'This job needs a business with an active license.', extra);
     case 'BLOCKED':
     case 'CANDIDATE_TYPE_NOT_ALLOWED':
     case 'NO_OPEN_INVITES':

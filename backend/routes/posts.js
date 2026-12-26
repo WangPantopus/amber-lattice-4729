@@ -2252,8 +2252,8 @@ router.get('/feed', verifyToken, async (req, res) => {
             {
               id: transitionId,
               type: 'transition',
-              title: 'Pulse Is Coming Alive Near You!',
-              body: `${realPostCount} people near you have posted recently. Real conversations are happening \u2014 join in!`,
+              title: 'People near you are posting',
+              body: `${realPostCount} people near you posted lately. Say hello, or ask something.`,
               source: 'Community',
               post_type: 'neighborhood_win',
               cta: 'Say hello to people near you',
