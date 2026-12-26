@@ -33,7 +33,9 @@ struct GroupRosterView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("Message all attendees") { showNudge = true }
-                        Button("Mark no-show", role: .destructive) { showNoShow = true }
+                        if !viewModel.noShowTargets.isEmpty {
+                            Button("Mark no-show", role: .destructive) { showNoShow = true }
+                        }
                     } label: {
                         Icon(.moreVertical, size: 19, color: Theme.Color.appTextStrong)
                     }
@@ -327,16 +329,7 @@ struct GroupRosterView: View {
     // MARK: Presented sheets / overlays
 
     private var nudgeSheet: some View {
-        SendNudgeSheet(
-            viewModel: SendNudgeViewModel(
-                owner: viewModel.owner,
-                bookingId: viewModel.bookingId,
-                eventTitle: "Attendees",
-                eventSubtitle: "\(viewModel.filled) attendee\(viewModel.filled == 1 ? "" : "s")",
-                counts: viewModel.nudgeCounts,
-                client: .shared
-            )
-        ) { showNudge = false }
+        SendNudgeSheet(viewModel: viewModel.nudge()) { showNudge = false }
     }
 
     @ViewBuilder private var noShowOverlay: some View {

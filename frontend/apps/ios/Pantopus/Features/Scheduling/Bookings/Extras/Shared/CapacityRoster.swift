@@ -12,7 +12,8 @@ import SwiftUI
 /// "12 of 16 seats filled · 3 waiting" card with a fill bar and an optional
 /// Confirmed / Pending / Waitlisted stat strip.
 struct CapacityHeaderCard: View {
-    let filled: Int
+    /// Seats taken; nil where no one date is meant (a service's waitlist), so nothing is said of how full it is.
+    let filled: Int?
     let total: Int
     var waiting: Int = 0
     var showStats = false
@@ -21,16 +22,16 @@ struct CapacityHeaderCard: View {
     var accent: Color
 
     private var isFull: Bool {
-        total > 0 && filled >= total
+        total > 0 && (filled ?? 0) >= total
     }
 
     private var fraction: Double {
         guard total > 0 else { return 0 }
-        return min(1, Double(filled) / Double(total))
+        return min(1, Double(filled ?? 0) / Double(total))
     }
 
     private var headline: String {
-        var text = "\(filled) of \(total) seats filled"
+        var text = filled.map { "\($0) of \(total) seats filled" } ?? "\(total) seat\(total == 1 ? "" : "s") each time"
         if waiting > 0 { text += " · \(waiting) waiting" }
         return text
     }
@@ -49,15 +50,17 @@ struct CapacityHeaderCard: View {
                 }
             }
 
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Theme.Color.appSurfaceSunken)
-                    Capsule()
-                        .fill(isFull ? Theme.Color.appTextMuted : accent)
-                        .frame(width: max(0, geo.size.width * fraction))
+            if filled != nil {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Theme.Color.appSurfaceSunken)
+                        Capsule()
+                            .fill(isFull ? Theme.Color.appTextMuted : accent)
+                            .frame(width: max(0, geo.size.width * fraction))
+                    }
                 }
+                .frame(height: 9)
             }
-            .frame(height: 9)
 
             if showStats {
                 HStack(spacing: Spacing.s2) {
