@@ -213,7 +213,7 @@ function pickupRefusal(ctx, reason) {
   if (reason === 'verification_required') {
     const ways = verifyWith();
     return { status: 403, code: 'PAY_AT_PICKUP_VERIFICATION_REQUIRED', details: { verify_with: ways },
-      message: `To pay at pickup, verify ${ways.includes('phone') ? 'your phone number or your home' : 'your home in Pantopus'} first. You can also pay by card.` };
+      message: `To pay at pickup, verify ${ways.includes('phone') ? 'your phone number or your home' : 'your home in Pantopus'} first.${ctx.settings.prepaid_enabled && ctx.payoutReady ? ' You can also pay by card.' : ''}` };
   }
   const [status, code, message, extra] = PICKUP_REFUSALS[reason];
   return { status, code, message, ...(extra || {}) };

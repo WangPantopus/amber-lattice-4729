@@ -101,6 +101,10 @@ export interface CommerceSettings {
   orderable_items?: number;
   items_to_turn_on?: number;
   items_needing_choices?: number;
+  /** Customers don't see the street: the business works from a home and keeps it private. Absent when unknown or from an older server. */
+  address_private?: boolean;
+  /** What a customer must have confirmed to pay at pickup. Absent from an older server. */
+  pay_at_pickup_needs?: 'home' | 'phone_or_home';
   /** catalog.manage, finance.manage, and orders.manage or catalog.manage: what this person may change. */
   can_edit: boolean;
   can_edit_money: boolean;

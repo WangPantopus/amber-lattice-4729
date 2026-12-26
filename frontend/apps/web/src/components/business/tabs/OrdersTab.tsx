@@ -133,6 +133,14 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
         </div>
       </div>
 
+      {/* Without card payments only people who can pay at pickup may order: "Taking orders" alone hid that. */}
+      {settings?.ordering_enabled && !nothingToOrder && !settings.paused && !settings.prepaid_available && settings.pay_at_pickup_available && settings.pay_at_pickup_needs && (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200" data-testid="who-can-order">
+          Only people who confirmed their {settings.pay_at_pickup_needs === 'phone_or_home' ? 'phone number or home' : 'home'} on Pantopus can order now, and they pay you at pickup.{' '}
+          {payoutsHref ? <><Link href={payoutsHref} className="font-semibold underline">Set up card payments</Link> and anybody can order.</> : 'With card payments set up, anybody can order.'}
+        </p>
+      )}
+
       {settings && !settings.ordering_enabled && (
         <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-violet-200 bg-app-business-bg p-5" data-testid="turn-on-ordering">
           <div className="min-w-0 max-w-xl">
