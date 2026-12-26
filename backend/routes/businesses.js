@@ -1172,7 +1172,7 @@ router.get('/my-businesses', verifyToken, async (req, res) => {
     }
 
     // ── Per-business signals for the My businesses cards ────────────────
-    //   team             → active seat count + up to 3 member chips
+    //   team             → how many are on it (nobody who is only invited so far) + up to 3 member chips
     //   stats.open_chats → the business's own unread, active conversations
     //   stats.bookings_this_week → bookings made in the last 7 days, called-off ones left out
     const initialsFrom = (name) => {
@@ -1191,7 +1191,7 @@ router.get('/my-businesses', verifyToken, async (req, res) => {
       const [seatRows, chatRows] = await Promise.all([
         supabaseAdmin
           .from('BusinessSeat')
-          .select('business_user_id, display_name, display_avatar_file_id')
+          .select('business_user_id, display_name, display_avatar_file_id, invite_status')
           .in('business_user_id', businessIds)
           .eq('is_active', true)
           .order('created_at', { ascending: true }),
@@ -1218,6 +1218,7 @@ router.get('/my-businesses', verifyToken, async (req, res) => {
       ]);
 
       for (const seat of (seatRows.data || [])) {
+        if (seat.invite_status === 'pending') continue;
         const team = teamMap[seat.business_user_id]
           || (teamMap[seat.business_user_id] = { count: 0, members: [] });
         team.count += 1;

@@ -47,7 +47,7 @@ final class BusinessProfileViewModelTests: XCTestCase {
         "average_rating": 4.7,
         "review_count": 12,
         "followers_count": 240,
-        "gigs_completed": 0,
+        "gigs_completed": 18,
         "created_at": "2023-04-10T00:00:00.000Z"
       },
       "profile": {
@@ -316,11 +316,11 @@ final class BusinessProfileViewModelTests: XCTestCase {
             return XCTFail("Expected .loaded; got \(vm.state)")
         }
         XCTAssertTrue(content.isNewlyClaimed)
-        XCTAssertEqual(content.stats.map(\.label), ["No reviews yet", "Jobs done", "On Pantopus"])
+        XCTAssertEqual(content.stats.map(\.label), ["No reviews yet", "On Pantopus"])
         XCTAssertEqual(content.stats[0].value, "—")
         XCTAssertEqual(content.stats[0].tint, .muted)
-        XCTAssertEqual(content.stats[2].value, "New")
-        XCTAssertEqual(content.stats[2].tint, .business)
+        XCTAssertEqual(content.stats[1].value, "New")
+        XCTAssertEqual(content.stats[1].tint, .business)
         XCTAssertNil(content.reviewSummary)
         // No public phone and no booking page: Contact stands alone.
         XCTAssertNil(content.dock.secondary)

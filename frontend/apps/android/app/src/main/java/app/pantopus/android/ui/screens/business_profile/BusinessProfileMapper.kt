@@ -233,7 +233,8 @@ object BusinessProfileMapper {
                 )
             }
 
-        val jobsCell = BusinessStatCell(id = "jobs", value = "$jobs", label = "Jobs done")
+        // Most businesses sell or book rather than do posted jobs: "0 Jobs done" on a café says nothing.
+        val jobsCell = if (jobs > 0) BusinessStatCell(id = "jobs", value = "$jobs", label = "Jobs done") else null
 
         val thirdCell =
             if (isNewlyClaimed) {
@@ -242,7 +243,7 @@ object BusinessProfileMapper {
                 BusinessStatCell(id = "followers", value = formatStat(followers), label = "Followers")
             }
 
-        return listOf(ratingCell, jobsCell, thirdCell)
+        return listOfNotNull(ratingCell, jobsCell, thirdCell)
     }
 
     /** The followers stat with the count its own read gives: the profile's number doesn't count business follows. */
