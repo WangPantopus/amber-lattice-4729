@@ -213,6 +213,7 @@ private struct LearningDeclinedRow: View {
                 title.fixedSize(horizontal: false, vertical: true)
                 button
             }
+            .padding(.top, Spacing.s2)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, Spacing.s1)

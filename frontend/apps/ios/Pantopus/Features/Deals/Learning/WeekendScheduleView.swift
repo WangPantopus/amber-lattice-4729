@@ -24,6 +24,14 @@ extension WeekendSchedule.State {
     }
 }
 
+private extension WeekendSchedule {
+    /// The goal is reached, or there are as many jobs as they wanted: nothing has to be changed. Until then other terms may
+    /// find more.
+    var hasStopped: Bool {
+        line.hasSuffix("I stopped looking.")
+    }
+}
+
 struct WeekendScheduleView: View {
     let schedule: WeekendSchedule
     /// The one that stands beside its days, where there is room.
@@ -38,12 +46,16 @@ struct WeekendScheduleView: View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             DealHeading(text: schedule.title).accessibilityIdentifier("schedule.title")
             DealRowGroup(rows: schedule.money.map { DealRowDTO(label: $0.label, value: $0.value) }, identifier: "schedule.money")
-            Text(schedule.line)
-                .scaledFont(16, weight: .semibold)
-                .foregroundStyle(Theme.Color.appText)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("schedule.line")
+            if schedule.hasStopped {
+                DealCard(title: schedule.line, tone: .good, identifier: "schedule.line")
+            } else {
+                Text(schedule.line)
+                    .scaledFont(16, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("schedule.line")
+            }
             ForEach(schedule.days) { day in
                 DealOverline(text: day.day)
                 ForEach(day.rows) { job in
@@ -192,16 +204,11 @@ struct WeekendButtons: View {
                 primary: DealAct(title: button.label, identifier: "schedule.go") { onOpen(job.gigId) },
                 quiet: breakdown
             )
-        } else if !hasStopped {
+        } else if !schedule.hasStopped {
             DealBottomBar(primary: edit ?? breakdown, quiet: edit == nil ? nil : breakdown)
         } else {
             DealBottomBar(primary: breakdown ?? edit, quiet: breakdown == nil ? nil : edit)
         }
-    }
-
-    /// The goal is reached, or there are as many jobs as they wanted: nothing has to be changed. Until then other terms may find more.
-    private var hasStopped: Bool {
-        schedule.line.hasSuffix("I stopped looking.")
     }
 
     private var breakdown: DealAct? {
