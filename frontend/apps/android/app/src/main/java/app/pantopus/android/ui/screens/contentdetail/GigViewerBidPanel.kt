@@ -165,6 +165,17 @@ fun GigViewerBidPanel(
                         )
                     }
                 }
+                // Reserved: they wait or withdraw (81B). Another price would end it, and nobody would see that coming.
+                canEdit && row.reservation != null ->
+                    ViewerBidButton(
+                        label = "Withdraw offer",
+                        icon = PantopusIcon.Trash2,
+                        primary = false,
+                        enabled = !inFlight,
+                        testTag = "gigDetail.yourBid.withdraw",
+                        onClick = { confirmWithdraw = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 canEdit ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
