@@ -299,8 +299,8 @@ struct DealPageView: View {
         case .dealEdit: edit()
         case .repeatEdit, .repeatResume, .repeatAgain: repeating = model.page.flatMap { RepeatSheet(changing: $0) }
         case .dealResume: reviewing = model.page.map { DealReviewModel(page: $0) }
-        case .dealPause: run(control)
-        case .dealEnd, .deleteRule: if control.confirm == nil { run(control) } else { model.asking = control }
+        // A pause asks first where it takes something back that Pantopus sent.
+        case .dealPause, .dealEnd, .deleteRule: if control.confirm == nil { run(control) } else { model.asking = control }
         default: break
         }
     }
