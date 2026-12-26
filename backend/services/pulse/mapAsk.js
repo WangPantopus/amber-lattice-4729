@@ -10,6 +10,7 @@
 //      or answer text, and gracefully falls back to a crisp deterministic summary when AI is off or unavailable.
 
 const logger = require('../../utils/logger');
+const { inWords } = require('../../utils/inWords');
 const { businessMapOn } = require('../businessMap/on');
 const { besides } = require('../businessMap/closest');
 const businessReads = require('../businessMap/reads');
@@ -135,7 +136,7 @@ async function businessesAround(user, box) {
     ...known.map((row) => ({
       kind: 'business',
       title: row.name || row.username,
-      subtitle: [row.categories?.[0], row.primary_city].filter(Boolean).join(' · ') || 'On Pantopus',
+      subtitle: [inWords(row.categories?.[0]), row.primary_city].filter(Boolean).join(' · ') || 'On Pantopus',
       category: row.categories?.[0] || null,
       lat: null,
       lng: null,
