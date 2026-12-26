@@ -172,6 +172,12 @@ extension MomentsComposerModel {
         }
     }
 
+    /// What goes when a picture is discarded.
+    var retakeLoses: String {
+        if MomentsUnsent.shared.out != nil { return MomentsUnsent.discardLoses }
+        return marking.marks.isEmpty ? "How you resized it won't be saved." : "What you drew or wrote on it won't be saved."
+    }
+
     /// What the server said no to, where the person can act on it.
     private func refused(_ failure: MomentsFailure) {
         if failure == .placeNotNearby { venue = nil }

@@ -58,7 +58,11 @@ final class MomentsUnsent {
     private(set) var sending: String?
     /// Why the last try didn't go.
     private(set) var problem: String?
+    /// The one a composer's Post wrote down and the server doesn't have yet: closing the composer asks first.
+    private(set) var out: String?
 
+    /// What "Discard this Moment?" says of one that couldn't be sent.
+    static let discardLoses = "It hasn't been posted. It won't be saved."
     /// How long one is kept.
     private static let day: TimeInterval = 24 * 60 * 60
     /// Words pin where the person is: another try goes only from about the same spot (as on the website).
@@ -78,10 +82,12 @@ final class MomentsUnsent {
         let unsent = MomentUnsent(id: id, account: user.id, created: Date(), parts: kept, losesSound: losesSound)
         guard let data = try? JSONEncoder().encode(unsent) else { return }
         try? data.write(to: Self.file(id, in: root), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        out = id
     }
 
     /// The server has it, or the person let it go. Its files are not this list's to remove.
     func forget(_ id: String) {
+        if out == id { out = nil }
         waiting.removeAll { $0.id == id }
         if let root = try? Self.root() { try? FileManager.default.removeItem(at: Self.file(id, in: root)) }
     }
@@ -112,7 +118,7 @@ final class MomentsUnsent {
 
     /// Sign-out: nothing of the last account's waits.
     func reset() {
-        (waiting, sending, problem) = ([], nil, nil)
+        (waiting, sending, problem, out) = ([], nil, nil, nil)
         if let root = try? Self.root() { try? FileManager.default.removeItem(at: root) }
     }
 

@@ -236,6 +236,9 @@ internal enum class ReinventedSection(
      * instead of landing above the row the list keeps in view.
      */
     Top("top"),
+
+    /** A Moment that couldn't be sent before the app was closed ([UnsentMomentCard]). */
+    Unsent("unsent"),
     NearMe("nearMe"),
 
     /** Eyes on near you (CONTRACT 8f): only once Questions is selected, never beside what opens the tab. */
@@ -264,7 +267,7 @@ internal fun ReinventedPulseState.sections(): List<ReinventedSection> {
     val around = reach == ReinventedPulseViewModel.AROUND
     return ReinventedSection.entries.filter { section ->
         when (section) {
-            ReinventedSection.Top -> true
+            ReinventedSection.Top, ReinventedSection.Unsent -> true
             ReinventedSection.NearMe -> around
             ReinventedSection.EyesOn -> hasKindFilter(ASK_CHIP)
             ReinventedSection.Relics -> hasKindFilter(SPOTS_CHIP)
@@ -287,6 +290,7 @@ private fun SectionRow(
 ) {
     when (section) {
         ReinventedSection.Top -> top?.invoke()
+        ReinventedSection.Unsent -> UnsentMomentCard()
         // "See what's near me" (2026-11-30), on Around me only: no Home and no location shared yet; asked on a tap.
         ReinventedSection.NearMe -> ReinventedNearMeChip(actions.onNearMe)
         ReinventedSection.EyesOn -> EyesOnNearSection(actions.viewer)
