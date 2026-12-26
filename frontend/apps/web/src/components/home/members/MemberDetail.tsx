@@ -329,9 +329,9 @@ export default function MemberDetail({
                     Joined {new Date(joinedDate).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}
                   </p>
                 )}
-                {member?.end_at && (
+                {accessEndsAt && (
                   <p className="text-[10px] text-orange-600 mt-0.5">
-                    Access expires {new Date(member.end_at).toLocaleDateString()}
+                    Has access {accessEndLabel(accessEndsAt)}
                   </p>
                 )}
               </div>
@@ -411,9 +411,9 @@ export default function MemberDetail({
                     </button>
                   </div>
                   <p className="text-[10px] text-app-text-muted mt-0.5">
-                    {accessEndsAt ? `Has access ${accessEndLabel(accessEndsAt)}.` : 'No end day: they keep access until somebody changes it.'}
+                    {!accessEndsAt && 'No end day: they keep access until somebody changes it.'}
                     {accessEndsAt && (
-                      <button onClick={() => saveAccessEnd(null)} disabled={saving} className="ml-1 font-medium text-blue-600 hover:text-blue-700 disabled:opacity-50">
+                      <button onClick={() => saveAccessEnd(null)} disabled={saving} className="font-medium text-blue-600 hover:text-blue-700 disabled:opacity-50">
                         Remove the end day
                       </button>
                     )}
