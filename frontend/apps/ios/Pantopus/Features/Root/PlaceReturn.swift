@@ -36,6 +36,20 @@ private extension [InboxRoute] {
 }
 
 extension RootTabModel {
+    /// A tab came on screen. A page's own Back that returned the person to another tab took this tab off the screen before
+    /// UIKit had told its NavigationStack that the page is gone; it hears that now, in the tab's first layout, and writes its
+    /// path one shorter. A page opened in that same moment was the one taken off: Pay & Wallet, or a card in a chat, opened
+    /// only every second time (seen on 27.0). A thirtieth of a second later the stack is at rest.
+    func comeToRest() {
+        isComingToRest = true
+        comingToRest?.cancel()
+        comingToRest = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(30))
+            guard !Task.isCancelled else { return }
+            self?.isComingToRest = false
+        }
+    }
+
     /// The screen about to open in the Place stack is opened from the tab on screen: Back from it returns here.
     func comesBackHere() {
         guard selected != .place else { return }

@@ -1112,9 +1112,9 @@ public struct HubTabRoot: View {
             // Back on the root (a save, a join or a removal may have changed it).
             if atRoot, navigationReady { Task { await resolvePlaceRoot() } }
         }
-        .onChange(of: rootTabs.selected) { _, _ in
+        .onChange(of: rootTabs.restingTab) { _, _ in
             // Cross-tab dispatch may select this tab *after* the pending
-            // destination landed — re-attempt once ownership arrives.
+            // destination landed — re-attempt once ownership arrives, and the stack is at rest.
             consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs.sceneID))
             consumeMenuActionIfNeeded()
             consumeMailRequestIfNeeded()
@@ -1630,7 +1630,7 @@ public struct HubTabRoot: View {
 
     /// A sub-tab or screens asked for in this Business Mode tab (a link, a side-menu row, Home's buttons).
     private func consumeBusinessRequestIfNeeded() {
-        guard case let .business(tab) = mode, navigationReady, rootTabs.selected == tab,
+        guard case let .business(tab) = mode, navigationReady, rootTabs.restingTab == tab,
               let request = rootTabs.businessRequest, request.tab == tab, request.businessId == businessId else { return }
         rootTabs.businessRequest = nil
         // A setup row names no sub-tab: the one on screen stays under it.
@@ -1647,7 +1647,7 @@ public struct HubTabRoot: View {
     /// `route(forDrawer:)` on top of this stack, "Back to Place" returns to
     /// its root, and the Switch chip opens the Identity Center.
     private func consumeMenuActionIfNeeded() {
-        guard mode == .hub, navigationReady, rootTabs.selected == .place,
+        guard mode == .hub, navigationReady, rootTabs.restingTab == .place,
               let action = rootTabs.pendingMenuAction else { return }
         rootTabs.pendingMenuAction = nil
         switch action {
@@ -1695,7 +1695,7 @@ public struct HubTabRoot: View {
     /// Another tab asked the Mail tab for its top (the side menu's Mailbox
     /// row, the You screen's mail tile) or a screen on it (a Place card).
     private func consumeMailRequestIfNeeded() {
-        guard mode == .mailbox, navigationReady, rootTabs.selected == .mail,
+        guard mode == .mailbox, navigationReady, rootTabs.restingTab == .mail,
               let request = rootTabs.pendingMailRequest else { return }
         rootTabs.pendingMailRequest = nil
         switch request {
@@ -1954,7 +1954,7 @@ public struct HubTabRoot: View {
     }
 
     private func consumeAddHomeRequestIfNeeded() {
-        guard mode == .hub, navigationReady, rootTabs.selected == .place, addHomeRequest != nil else { return }
+        guard mode == .hub, navigationReady, rootTabs.restingTab == .place, addHomeRequest != nil else { return }
         addHomeRequest = nil
         // The sidebar's row stays in view over the screen it opened.
         if rootTabs.showsSidebar, path.last == .addHome { return }
@@ -1967,7 +1967,7 @@ public struct HubTabRoot: View {
     /// Place- and Mail-tab instances consume only while their own tab is
     /// selected, so two mounted instances never race for one destination.
     private func consumeDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
-        guard navigationReady, rootTabs.selected == owningTab else { return }
+        guard navigationReady, rootTabs.restingTab == owningTab else { return }
         // An onChange callback can still carry a value consumed by the
         // mount task in the same frame. Never push that stale value twice.
         let fromChat = router.pendingFromChat
