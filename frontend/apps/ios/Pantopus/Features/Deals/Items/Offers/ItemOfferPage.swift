@@ -208,7 +208,7 @@ private struct ItemOfferNext: View {
                         opens: true,
                         identifier: "itemOffer.address"
                     ) { places.onMessage(offer) }
-                    if ItemOfferButtons.wait(offer) == nil, kept?.now == nil {
+                    if ItemOfferButtons.wait(offer) == nil, kept?.isOnItsPage != true {
                         PlaceRowDivider()
                         // With a card held, the buyer's own yes ends it; this lets the hold go.
                         DealRow(

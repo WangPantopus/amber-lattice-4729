@@ -116,6 +116,15 @@ struct HandoverActions: View {
                 rests: model.rests,
                 identifier: "handover.cancel"
             ) { model.asksToCancel() }
+        } else if !model.isSeller, now.state == "hold_ended", let release = offer.reservation?.cancel {
+            if model.partner != nil { PlaceRowDivider() }
+            HandoverRow(
+                title: release.label,
+                isDestructive: true,
+                isBusy: model.busy == .cancel,
+                rests: model.rests,
+                identifier: "handover.release"
+            ) { model.asksToRelease() }
         }
     }
 

@@ -148,7 +148,7 @@ function rowsOf(listing, terms, { reader, now, expiresAt = null }) {
 function sumFor(cents, rate) {
   if (!(cents > 0)) return null;
   const sum = stripeService.itemFee(cents, rate);
-  return { amount_cents: cents, ...sum, line: `You receive ${words.dollars(sum.you_receive_cents)} after the card fee` };
+  return { amount_cents: cents, ...sum, line: sum.you_receive_cents > 0 ? `You receive ${words.dollars(sum.you_receive_cents)} after the card fee` : 'Too small to be paid by card' };
 }
 /** "At least $372, so that you receive $350." */
 const leastLine = (gross, net) => `At least ${words.dollars(gross)}, so that you receive ${words.dollars(net)}.`;
@@ -251,9 +251,9 @@ function view(listing, offer, { reader, at = new Date(), money = null, why = nul
     outdated: outdated ? { line: seller ? 'You corrected something after this offer. They have to look at it first.' : 'The seller corrected something after your offer.', changes: changes.map(({ key, line }) => ({ key, line })), facts_version: listing.facts_version } : null,
     ...(seller ? {
       lead: loading, line: !terms.handoff ? 'Nothing is said about pickup or delivery.' : window ? `${WAY[terms.handoff]} ${dayIn(window[0], now)} ${words.fromTo(window[0], window[1])}.${terms.handoff === 'pickup' ? ' No delivery needed.' : ''}` : `${WAY[terms.handoff]}, no time said.`,
-      money: money && !free && (soldMoney(offer, price) || { rows: [{ label: 'Buyer offers', value: price }, { label: 'Pantopus fee, if paid by card', value: words.dollars(money.fee_cents) }, { label: 'You receive', value: words.dollars(money.net_cents), strong: true }], fee_cents: money.fee_cents, net_cents: money.net_cents, you_receive_cents: money.net_cents,
+      money: money && !free && (soldMoney(offer, price) || money.net_cents > 0 && { rows: [{ label: 'Buyer offers', value: price }, { label: 'Pantopus fee, if paid by card', value: words.dollars(money.fee_cents) }, { label: 'You receive', value: words.dollars(money.net_cents), strong: true }], fee_cents: money.fee_cents, net_cents: money.net_cents, you_receive_cents: money.net_cents,
         // What the seller suggested instead, by the same sum.
-        counter: offer.status === 'countered' ? sumFor(Math.round(Number(offer.counter_amount) * 100), money.rate) : null }),
+        counter: offer.status === 'countered' ? sumFor(Math.round(Number(offer.counter_amount) * 100), money.rate) : null } || null),
       why, payment, note: open && offer.status === 'pending' ? `${until ? `Decide by ${words.near(until, now)}. ` : ''}${free ? 'It’s held for them once you say yes.' : 'The buyer still needs to arrange payment. Wait for confirmation before handoff.'}` : null,
       controls: open && offer.status === 'pending' ? [{ kind: 'offer_accept', label: free ? 'Give it to them' : `Accept ${price} offer`, style: 'filled', enabled: !outdated, why: outdated ? 'They have to look at what you corrected first.' : null }, { kind: 'offer_decline', label: 'Pass', style: 'plain', enabled: true, why: null }] : [],
     } : {
@@ -266,7 +266,7 @@ function view(listing, offer, { reader, at = new Date(), money = null, why = nul
 const PAYMENT_WORDS = {
   ready: 'Not paid yet. Wait for confirmation before handoff.', retry: 'The card didn’t go through. Wait for confirmation before handoff.', pending: 'Not paid yet. Wait for confirmation before handoff.', processing: 'Checking payment. Don’t hand it over yet.',
   authorized: 'Not paid yet. Their card is held, and you’re paid when they confirm that they have it. Don’t hand it over until this page says Paid.', paid: 'Paid.', refund_pending: 'The payment is being given back.', partially_refunded: 'Part of the payment was given back.', refunded: 'The payment was given back.', disputed: 'The payment is disputed.',
-  unavailable: 'The payment can’t be checked right now. Don’t hand it over yet.',
+  unavailable: 'The payment can’t be checked right now. Don’t hand it over yet.', not_payable: 'It’s too small to pay by card. Agree with them on cash or another way.',
 };
 const paymentView = (summary) => (PAYMENT_WORDS[summary?.state] ? { state: summary.state, confirmed: ['authorized', 'paid'].includes(summary.state), line: PAYMENT_WORDS[summary.state] } : null);
 

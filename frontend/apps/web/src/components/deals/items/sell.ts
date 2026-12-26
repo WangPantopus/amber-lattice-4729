@@ -34,9 +34,10 @@ export function sellDraft(terms: dealItems.SellerTerms & { zone?: string }, save
 /** `zone`: the clock where the item is, in which the day and the hour were typed. */
 export function sellTerms(draft: SellDraft, zone: string | null): dealItems.SellerTerms {
   const from = money(draft.autoFrom);
+  // With "Handle everything" it negotiates only from a first offer of their own: a last one alone allows nothing, so it isn't sent.
   return {
     ...(draft.learned?.length ? { learned: draft.learned } : {}), level: draft.level, min_net_cents: money(draft.min), by: fromField(draft.by, zone)?.toISOString() ?? null, loading: draft.loading === 'open' ? null : draft.loading, strategy: draft.strategy, until: fromField(draft.until, zone)?.toISOString() ?? null,
-    ...(draft.level === 'assist' ? {} : { target_cents: money(draft.aim), last_cents: money(draft.last) }), auto: draft.level === 'handle' && from ? { from_cents: from } : null,
+    ...(draft.level === 'assist' ? {} : { target_cents: money(draft.aim), last_cents: money(draft.aim) || draft.level === 'negotiate' ? money(draft.last) : null }), auto: draft.level === 'handle' && from ? { from_cents: from } : null,
   };
 }
 export function sellWrong(draft: SellDraft): Partial<Record<'min' | 'aim' | 'last' | 'autoFrom', string>> {

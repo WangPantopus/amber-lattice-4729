@@ -82,7 +82,8 @@ async function consider(row, now = Date.now()) {
   if (compare.changedSince(config, gig)) { await stop(row, 'changed', gig); return null; }
   const claims = await reserve.ofGig(gig.id);
   if (claims.some((claim) => reserve.isLive(claim, now))) return null;
-  const since = claims.filter((claim) => Date.parse(claim.created_at) >= Date.parse(config.auto.given_at));
+  // Newest first. Those that had ended when it was allowed are left out by their number: two clocks are never compared.
+  const since = claims.slice(0, Math.max(0, claims.length - (config.auto.before || 0)));
   // They released one: the choice is theirs again.
   if (since.some((claim) => claim.released_reason === 'let_go')) { await stop(row, 'released', gig); return null; }
   if (since.filter((claim) => claim.released_reason === 'expired').length >= MOST_UNPAID) { await stop(row, 'twice', gig); return null; }

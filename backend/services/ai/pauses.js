@@ -82,9 +82,10 @@ async function dueRows(person, build) {
 
 /** Pause everything. Pausing again keeps the first time. */
 async function pause(userId, now = new Date()) {
-  await markPaused(userId, now);
-  // Deals stop one by one too: they wait for their own review, whatever ends this pause. Not sure that they did: not paused.
+  // Deals stop one by one first: they wait for their own review, whatever ends this pause. Not sure that they did: not paused, and the person
+  // hears that it didn't work.
   await require('../deals/store').suspendAll(userId);
+  await markPaused(userId, now);
 }
 
 async function markPaused(userId, now) {

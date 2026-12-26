@@ -27,8 +27,8 @@ export function ProgressLine({ progress }: { progress?: deals.Progress | null })
 }
 
 /** One of those that something repeating started: stopping it stops only this one (10-learning-contract.md, section 8). */
-export function StartedBy({ repeatId }: { repeatId?: string | null }) {
-  return repeatId ? <InfoCard tone="plain" title="It repeats" line="This is one of them. Stopping it here stops only this one." href={dealPath(repeatId)} testId="deal.startedBy" /> : null;
+export function StartedBy({ repeat }: { repeat?: deals.StartedByRepeat | null }) {
+  return repeat ? <InfoCard tone="plain" title={repeat.title} line={repeat.line} href={dealPath(repeat.deal_id)} testId="deal.startedBy" /> : null;
 }
 
 /** What happened, newest first. A few at a time. */

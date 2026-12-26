@@ -7,8 +7,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bookmark, ChevronDown, Lock } from 'lucide-react';
-import { ai } from '@pantopus/api';
+import { ai, type dealLearning } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
+import TouchedList from '@/components/deals/learn/TouchedList';
 import { LEARNING_PATH, preferencePath } from '@/components/deals/learn/paths';
 import { MEMORY_PATH, useLearning } from '@/lib/takenCareOf';
 import Link from './OnlineLink';
@@ -137,6 +138,7 @@ export default function MemoryPage() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [forgetting, setForgetting] = useState<string | 'all' | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [touched, setTouched] = useState<dealLearning.Touched[]>([]);
   const items = memory.data?.items ?? [];
   const alerts = items.some((item) => item.kind === 'plan_alert');
   const reviewDue = items.length > 0 && !!memory.data?.review_due_at && Date.parse(memory.data.review_due_at) <= Date.now();
@@ -172,11 +174,13 @@ export default function MemoryPage() {
     if (!yes) return;
     setForgetting('all');
     try {
-      await ai.forgetAllMemory().catch(async (error) => {
+      const gone = await ai.forgetAllMemory(learning).catch(async (error) => {
         // Only its answer may have got lost: what is remembered now decides.
         const left = isGone(error) ? 0 : (error as { statusCode?: number })?.statusCode ? null : await ai.getMemory(learning).then((now) => now.items.length, () => null);
         if (left !== 0) throw error;
+        return null;
       });
+      setTouched(gone?.touched ?? []);
       toast.success('Pantopus forgot everything');
       await readAgain();
     } catch (error) {
@@ -210,6 +214,7 @@ export default function MemoryPage() {
     <PageFrame title="What Pantopus remembers" back="/app/taken-care-of" testId="memory.screen">
       {privacy}
       {learning ? <div className="mb-4"><RowList><Row title="What I can learn from" line="Choose what I may use to suggest a preference" href={LEARNING_PATH} testId="memory.learning" /></RowList></div> : null}
+      {touched.length ? <div role="status" className="mb-4"><TouchedList touched={touched} /></div> : null}
       {!allowed || (memory.isPending && !memory.isError) ? <RowsWaiting rows={4} label="Loading what Pantopus remembers" />
         : memory.data === undefined ? (
           <CouldNotLoad title="Couldn’t load what Pantopus remembers" body="Check your connection and try again. Nothing was changed." trying={memory.isFetching} onRetry={() => { void memory.refetch(); }} testId="memory.error" />

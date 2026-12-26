@@ -72,12 +72,13 @@ async function alertsOf(userId) {
 
 /** Everything the page and its count rest on. Throws when any of it can't be read. */
 async function facts(userId, now, reader = null, user = null) {
-  const paused = await pauses.pausedAt(userId);
-  const [ruleRows, waiting, plans, alerts, asks, refunds, forecasts, checks, tableRows, deals] = await Promise.all([
-     rules.readRules(userId), followUps.listWaiting(userId), planSeries.waitingOf(userId), alertsOf(userId),
+  // Read beside the rest: only the deals have to know it first.
+  const pausing = pauses.pausedAt(userId);
+  const [paused, ruleRows, waiting, plans, alerts, asks, refunds, forecasts, checks, tableRows, deals] = await Promise.all([
+    pausing, rules.readRules(userId), followUps.listWaiting(userId), planSeries.waitingOf(userId), alertsOf(userId),
     homeAsks.mine(userId, new Date(now)), orderHelp.waitingOf(userId, now), planTell.watched(userId, now), planTell.isOn(userId), tables.mine({ id: userId, role: null }, { now, reader, asking: false }),
     // Deals are for people with their own switches (services/deals). Without the person their role isn't known, and there are none.
-    user ? dealRows.rowsOf(user, { now: DateTime.fromMillis(now, { zone: reader || 'UTC' }), paused }) : { on: false, coming: [], off: [] },
+    user ? pausing.then((since) => dealRows.rowsOf(user, { now: DateTime.fromMillis(now, { zone: reader || 'UTC' }), paused: since })) : { on: false, coming: [], off: [] },
   ]);
   const on = ruleRows.filter((rule) => rule.enabled);
   // A plan on its last date has nothing left to post.
@@ -496,6 +497,9 @@ async function worded(page, now) {
 
 const clockIn = (zone, now) => DateTime.fromJSDate(now, { zone });
 const byNext = (a, b) => (Date.parse(a.next_at) || Infinity) - (Date.parse(b.next_at) || Infinity) || 0;
+// What waits for this person's decision stands first, a reservation before the rest: only rows of the deal agent have a badge (services/deals/rows.js).
+const waits = (one) => ({ reserved: 0, approval: 1 }[one.badge?.key] ?? 2);
+const byDecision = (a, b) => waits(a) - waits(b) || byNext(a, b);
 
 /**
  * What Pantopus does for this person, as rows: what is coming up, soonest first, and what is off. `found` is what they are made
@@ -526,7 +530,7 @@ async function rowsNow(user, now, { weather = true } = {}) {
   const comingUp = [
     ...[...found.on.map((rule) => ruleRow(rule, state)), ...found.waiting.map((item) => checkBackRow(item, { now, state })), ...found.series.map((one) => withForecast(seriesRow(one, { now, state }), weekly.has(one.plan.post_id) ? null : forecastOf.get(one.plan.post_id))), ...found.asks.map((ask) => askRow(ask, { now })),
       ...found.refunds.map((one) => refundRow(one, { now })), ...forecasts.map((one) => forecastRow(one, { now, state })),
-      ...found.tables.map((one) => tableRow(one, { now })), ...found.deals.coming].sort(byNext),
+      ...found.tables.map((one) => tableRow(one, { now })), ...found.deals.coming].sort(byDecision),
     ...found.alerts.map((alert) => alertRow(alert, { now, state })),
   ];
   const off = [

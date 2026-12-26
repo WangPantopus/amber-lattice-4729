@@ -239,6 +239,13 @@ final class HandoverModel {
         )
     }
 
+    /// Nothing is held any more, or not yet: it is given back without a reason.
+    func asksToRelease() {
+        guard let label = offer?.reservation?.cancel?.label else { return }
+        let words = MyItemOfferModel.letsGo(label)
+        asking = Question(step: .cancel, title: words.title, body: words.body, yes: words.yes, no: words.no)
+    }
+
     /// The button says only what surely happens: from the handover time on the seller is asked first.
     var cancelWords: String {
         isSeller ? "Cancel this sale" : now?.cancel?.asksSeller == true ? "Cancel and ask the seller" : "Cancel and release \(price)"

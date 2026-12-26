@@ -7,6 +7,8 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, ChevronRight } from 'lucide-react';
 import Link from '@/components/takenCareOf/OnlineLink';
 import { FOCUS } from '@/components/takenCareOf/parts';
+import type { deals } from '@pantopus/api';
+import Badge from './Badge';
 import { usePinned } from './usePinned';
 
 /** The section's name over it: "EVERYONE SEES THIS". */
@@ -139,8 +141,9 @@ export type Tone = keyof typeof TONES;
 export const toneOf = (tone: string): Tone => (tone in TONES ? tone as Tone : 'plain');
 
 /** A card that says something, or opens something. */
-export function InfoCard({ tone = 'info', title, line, onPress, href, children, status = false, testId }: {
+export function InfoCard({ tone = 'info', title, line, badge, onPress, href, children, status = false, testId }: {
   tone?: Tone; title: string; line?: ReactNode; onPress?: () => void; href?: string | null; children?: ReactNode;
+  /** Where the deal stands, above the words. */ badge?: deals.Badge | null;
   /** It appears while the person is here: said to a screen reader. */
   status?: boolean; testId?: string;
 }) {
@@ -148,6 +151,7 @@ export function InfoCard({ tone = 'info', title, line, onPress, href, children, 
   const opens = !!onPress || !!href;
   const inside = (
     <>
+      {badge ? <Badge badge={badge} className="mb-1.5" /> : null}
       <span className={`block break-words text-[15px] font-bold leading-5 ${look.title}`}>{title}{opens ? <span aria-hidden> ›</span> : null}</span>
       {line ? <span className="mt-0.5 block break-words text-[14px] leading-5 text-app-text-secondary">{line}</span> : null}
       {children}
@@ -157,6 +161,18 @@ export function InfoCard({ tone = 'info', title, line, onPress, href, children, 
   if (href) return <Link href={href} className={`${box} transition hover:brightness-95 ${FOCUS}`} data-testid={testId}>{inside}</Link>;
   if (onPress) return <button type="button" onClick={onPress} className={`${box} transition hover:brightness-95 ${FOCUS}`} data-testid={testId}>{inside}</button>;
   return <div role={status ? 'status' : undefined} className={box} data-testid={testId}>{inside}</div>;
+}
+
+/** To the first thing that is missing or wrong, with the keyboard too: the field it stands under, else its own words. */
+export function toProblem(within: string) {
+  setTimeout(() => {
+    const said = document.querySelector<HTMLElement>(`[data-testid="${within}"] :is([data-problem], [role="alert"], [id$="-hint"], [data-testid$=".autoProblem"])`);
+    if (!said) return;
+    said.scrollIntoView({ block: 'center' });
+    const field = document.getElementById(said.closest('[id$="-hint"]')?.id.replace(/-hint$/, '') ?? '');
+    if (!field) said.tabIndex = -1;
+    (field ?? said).focus({ preventScroll: true });
+  }, 60);
 }
 
 /** One of three, side by side: "Best value | Lowest cost | Soonest". */

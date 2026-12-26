@@ -49,6 +49,11 @@ public struct ItemReservation: Decodable, Sendable, Hashable {
     public let beforeHold: String?
     public let now: HandoverNow?
 
+    /// A card is or was held, and the handover's own page leads. Once the hold has ended it is kept as before the first one.
+    public var isOnItsPage: Bool {
+        now.map { $0.state != "hold_ended" } ?? false
+    }
+
     private enum CodingKeys: String, CodingKey {
         case title, lead, line, cancel, pay, now
         case whatHappens = "what_happens"
