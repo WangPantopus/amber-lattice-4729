@@ -119,6 +119,12 @@ function hoursOn(weather, date, zone) {
 // A day's condition that names rain or snow.
 const WET_SKY = /rain|drizzle|shower|snow|sleet|hail|storm|thunder/;
 
+// "an 87% chance", "a 60% chance": by how the number is said.
+function chanceOf(pct) {
+  const n = Math.round(pct);
+  return `${n === 8 || n === 11 || n === 18 || (n >= 80 && n < 90) ? 'an' : 'a'} ${n}% chance`;
+}
+
 function precipWord(type) {
   return type === 'snow' ? 'snow' : type === 'sleet' ? 'sleet' : 'rain';
 }
@@ -156,7 +162,7 @@ function weatherLines(weather, { zone, now, today }) {
     const dryAhead = !wet && ahead.length >= 3 && ahead.every((hour) => (hour.precip_chance_pct || 0) < 20);
     let text = `${sky ? `${sentenceCase(sky)} today` : 'Today'}, ${range}`;
     if (wet) {
-      text += `, with a ${Math.round(wet.precip_chance_pct)}% chance of ${precipWord(wet.precip_type)} around ${clock(wet.datetime_utc, zone)}`;
+      text += `, with ${chanceOf(wet.precip_chance_pct)} of ${precipWord(wet.precip_type)} around ${clock(wet.datetime_utc, zone)}`;
     } else if (dryAhead) {
       // A day the forecast calls wet whose hours ahead are dry: "Moderate rain today, … and dry" would contradict itself.
       text = WET_SKY.test(sky) ? `${sentenceCase(sky)} earlier today, dry from now on, ${range}` : `${text}, and dry`;
