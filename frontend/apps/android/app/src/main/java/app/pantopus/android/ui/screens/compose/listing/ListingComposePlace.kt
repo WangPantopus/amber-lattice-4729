@@ -45,7 +45,7 @@ internal fun ListingComposeUiState.placeLine(kind: ListingComposeLocationKind): 
             }
         ListingComposeLocationKind.MeetPoint ->
             when {
-                form.meetPoint != null -> if (shows(kind)) PICKED_ON_MAP_LINE else PICKED_LINE
+                form.meetPoint != null -> pickedLine(form.locationLabel, onMap = shows(kind))
                 place.finding -> null
                 else -> UNSEEN_LINE
             }
@@ -53,12 +53,23 @@ internal fun ListingComposeUiState.placeLine(kind: ListingComposeLocationKind): 
 
 private fun ListingComposeUiState.shows(kind: ListingComposeLocationKind): Boolean = form.showsArea && form.locationKind == kind
 
+/** The server keeps back a part of a name that has a number in it: it could be a street address. */
+private fun pickedLine(
+    name: String,
+    onMap: Boolean,
+): String {
+    val pin = if (onMap) " and a pin near it" else ""
+    return if (name.any(Char::isDigit)) {
+        "Buyers nearby can find it. They may see only the town$pin."
+    } else {
+        "Buyers see its name$pin, and those nearby can find it."
+    }
+}
+
 /** Under the saved address also where nothing is said about finding it: a listing that is up, or a home that isn't read yet. */
 internal const val HOME_SHARED = "You share your address yourself, after you say yes."
 private const val HOME_LINE = "Buyers nearby can find it. They may see about how many miles away it is, but not where. $HOME_SHARED"
 private const val HOME_ON_MAP_LINE = "Buyers nearby can find it and see a pin near your home, not at it. $HOME_SHARED"
-private const val PICKED_ON_MAP_LINE = "Buyers see its name and a pin near it, and those nearby can find it."
-private const val PICKED_LINE = "Buyers see its name, and those nearby can find it."
 private const val UNSEEN_LINE = "Buyers searching nearby may not find it."
 
 /**

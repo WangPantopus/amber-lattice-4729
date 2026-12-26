@@ -19,6 +19,7 @@ import app.pantopus.android.data.listing_offers.ListingOffersRepository
 import app.pantopus.android.data.listings.ListingsRepository
 import app.pantopus.android.data.listings.PlacePoint
 import app.pantopus.android.data.payments.PaymentsRepository
+import app.pantopus.android.ui.screens.compose.listing.showsArea
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.marketplace.ListingGradient
 import app.pantopus.android.ui.screens.saved.SavedDoor
@@ -488,6 +489,7 @@ class ListingDetailViewModel
                                 listing.locationName?.takeIf { it.isNotEmpty() }?.let {
                                     add(ContentDetailModule.DetailsGrid.Row("Location", it))
                                 }
+                                pinRow(listing).takeIf { isViewerOwner }?.let(::add)
                             }
                         if (detailRows.isNotEmpty()) {
                             add(
@@ -499,8 +501,8 @@ class ListingDetailViewModel
                                 ),
                             )
                         }
-                        // The seller's own page would have their home itself: it isn't drawn there.
-                        if (!isViewerOwner) aboutWhere(listing)?.let(::add)
+                        // The seller's own page would have their home itself: what buyers see is said there instead.
+                        aboutWhere(listing).takeIf { !isViewerOwner }?.let(::add)
                     }
                 val dock = dock(sold, onHold, isViewerOwner, checkoutButton, myOffer)
                 return ContentDetailContent(
@@ -524,18 +526,28 @@ class ListingDetailViewModel
 
             /** About where it is, where the seller shows it: the server's own point near it, in a circle that has the place in it. */
             private fun aboutWhere(listing: ListingDto): ContentDetailModule.LocationMap? =
-                PlacePoint.of(listing.latitude, listing.longitude)?.let {
+                PlacePoint.of(listing.latitude, listing.longitude)?.takeUnless { isSold(listing) }?.let {
                     ContentDetailModule.LocationMap(
                         latitude = it.latitude,
                         longitude = it.longitude,
                         isApproximate = true,
-                        footnote = "It’s somewhere in this circle. The address isn’t shown. Tap to look around.",
+                        footnote =
+                            if (listing.listingType == "wanted_request") {
+                                ABOUT_WHERE
+                            } else {
+                                "$ABOUT_WHERE The seller shares the address after saying yes."
+                            },
                         radiusMeters = AS_FAR_AS_IT_IS_MOVED,
                     )
                 }
 
-            /** `approx_area` moves a point by up to 0.0075 degrees each way (backend/utils/locationPrivacy.js): in meters, with a little over. */
-            private const val AS_FAR_AS_IT_IS_MOVED = 1_200.0
+            private fun pinRow(listing: ListingDto): ContentDetailModule.DetailsGrid.Row? =
+                ContentDetailModule.DetailsGrid.Row("On the map", "Buyers see a pin near it").takeIf { listing.showsArea == true }
+
+            private const val ABOUT_WHERE = "About where it is, not the exact spot."
+
+            /** `approx_area` moves a point by less than 0.008 degrees each way (backend/utils/locationPrivacy.js): the farthest that is, in meters. */
+            private const val AS_FAR_AS_IT_IS_MOVED = 1_250.0
 
             private fun dock(
                 sold: Boolean,
