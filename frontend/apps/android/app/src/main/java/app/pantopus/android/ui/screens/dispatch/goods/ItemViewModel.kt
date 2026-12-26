@@ -3,6 +3,7 @@ package app.pantopus.android.ui.screens.dispatch.goods
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.deals.PrivateStartDto
 import app.pantopus.android.data.api.models.dispatch.AskPeopleDto
 import app.pantopus.android.data.api.models.dispatch.DepositRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchWindowDto
@@ -17,6 +18,8 @@ import app.pantopus.android.data.dispatch.GoodsRepository
 import app.pantopus.android.data.dispatch.dispatchMessage
 import app.pantopus.android.data.dispatch.isOff
 import app.pantopus.android.data.files.FilesRepository
+import app.pantopus.android.data.moments.serverCode
+import app.pantopus.android.ui.screens.deals.bid.typedDollars
 import app.pantopus.android.ui.screens.dispatch.DispatchPhotoUploads
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -29,6 +32,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 
@@ -44,6 +52,32 @@ enum class ItemSheet {
     val needsPhoto: Boolean get() = this == PickedUp || this == Returned
 }
 
+/**
+ * What an offer on a private match starts with, from the search it was found in (docs/product/deal-agent/08-private-matches-contract.md,
+ * section 3). It is handed over once, never through an address.
+ */
+object ItemOfferPrefill {
+    private var start: Triple<String, PrivateStartDto, Long>? = null
+
+    fun handOver(
+        itemId: String,
+        from: PrivateStartDto,
+    ) {
+        start = Triple(itemId, from, System.currentTimeMillis())
+    }
+
+    internal fun take(itemId: String): PrivateStartDto? =
+        start?.also { start = null }?.takeIf { it.first == itemId && System.currentTimeMillis() - it.third < SOON }?.second
+
+    private const val SOON = 15_000L
+}
+
+/** "It changed while you wrote", with the server's sentence. What was typed stays. */
+data class OfferProblem(
+    val title: String,
+    val line: String,
+)
+
 data class ItemUi(
     val loading: Boolean = true,
     val item: ItemDispatchDto? = null,
@@ -55,6 +89,10 @@ data class ItemUi(
     val slot: DispatchWindowDto? = null,
     val amount: String = "",
     val days: Int = 1,
+    /** The offer was started from a search: the page opens at its form. */
+    val startsAtOffer: Boolean = false,
+    /** Why an offer didn't go out, said over its button. */
+    val offerProblem: OfferProblem? = null,
     val question: String = "",
     val answer: String? = null,
     // The owner approving an offer: how it's handed over and the note.
@@ -111,6 +149,10 @@ class ItemViewModel
 
         val photos = DispatchPhotoUploads(files, viewModelScope)
 
+        /** Set by a page that draws [ItemUi.offerProblem]; else a refusal is said as it always was. */
+        internal var saysRefusalsInPlace = false
+        private var start: PrivateStartDto? = ItemOfferPrefill.take(itemId)
+
         private var loadJob: Job? = null
         private var offerRequest = UUID.randomUUID().toString()
 
@@ -140,6 +182,41 @@ class ItemViewModel
 
         private suspend fun readSlots() {
             (goods.slots(itemId) as? NetworkResult.Success)?.data?.let { slots -> _ui.update { it.copy(slots = slots) } }
+            begin()
+        }
+
+        /** The owner's price and one of the owner's times, from the search it was found in. Nothing is sent by it. */
+        private fun begin() {
+            val from = start ?: return
+            start = null
+            _ui.update { now ->
+                now.copy(
+                    startsAtOffer = true,
+                    amount = now.amount.ifBlank { from.amountCents.takeIf { it > 0 }?.let { typedDollars(it / CENTS) }.orEmpty() },
+                    slot = now.slot ?: now.slots.firstOrNull { it.startAt == from.window?.startAt },
+                )
+            }
+        }
+
+        fun atOffer() = _ui.update { it.copy(startsAtOffer = false) }
+
+        /** Two answers of an offer that aren't the end of it: true when [error] is one of them, and it stands on the page now. */
+        private suspend fun saidInPlace(error: NetworkError): Boolean {
+            if (!saysRefusalsInPlace) return false
+            val line = error.dispatchMessage("")
+            val problem =
+                when (error.serverCode) {
+                    TERMS_CHANGED -> OfferProblem("It changed while you wrote", line)
+                    TOO_SOON ->
+                        OfferProblem(
+                            "Too soon after another one",
+                            listOfNotNull(line, error.retryAt?.let { "From $it." }).joinToString(" "),
+                        )
+                    else -> return false
+                }
+            read()
+            _ui.update { it.copy(offerProblem = problem) }
+            return true
         }
 
         private suspend fun readMatches() {
@@ -178,6 +255,7 @@ class ItemViewModel
             val sale = item.routeMode == GoodsRepository.MODE_SALE
             val amount = if (sale) cents(ui.amount) ?: return later("Enter your offer.") else null
             val days = ui.days.takeIf { item.routeMode == GoodsRepository.MODE_RENT || item.routeMode == GoodsRepository.MODE_BORROW }
+            _ui.update { it.copy(offerProblem = null) }
             act {
                 when (val result = goods.offer(itemId, amount, slot, days, offerRequest)) {
                     is NetworkResult.Success -> {
@@ -194,7 +272,8 @@ class ItemViewModel
                         )
                         read()
                     }
-                    is NetworkResult.Failure -> refused(result.error, "Couldn't send your offer. Try again.")
+                    is NetworkResult.Failure ->
+                        if (!saidInPlace(result.error)) refused(result.error, "Couldn't send your offer. Try again.")
                 }
             }
         }
@@ -437,9 +516,19 @@ class ItemViewModel
             private const val PAYING = "item.paying"
             private const val PAY_DIGEST = "item.payDigest"
             private const val PHOTO_NEEDED = "Add at least one photo of how it looks."
+            private const val TERMS_CHANGED = "TERMS_CHANGED"
+            private const val TOO_SOON = "OFFER_TOO_SOON"
             private const val MAX_QUESTION = 300
             private const val MAX_NOTE = 500
             private const val MAX_MONEY = 8
             private const val CENTS = 100.0
         }
     }
+
+/** "4:15 PM", on the phone's clock, where a refusal says when it can be tried again. */
+private val NetworkError.retryAt: String?
+    get() =
+        runCatching {
+            val at = JSONObject((this as NetworkError.ClientError).body.orEmpty()).getJSONObject("details").getString("retry_at")
+            OffsetDateTime.parse(at).atZoneSameInstant(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("h:mm a", Locale.US))
+        }.getOrNull()

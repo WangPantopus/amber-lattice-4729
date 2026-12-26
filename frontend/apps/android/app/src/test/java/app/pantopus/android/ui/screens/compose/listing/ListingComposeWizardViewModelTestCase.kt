@@ -39,6 +39,7 @@ abstract class ListingComposeWizardViewModelTestCase {
         mockk {
             every { itemsOn } returns MutableStateFlow(false)
             every { itemDealsOn } returns MutableStateFlow(false)
+            every { privateOn } returns MutableStateFlow(false)
         }
     protected val networkMonitor: NetworkMonitor =
         mockk<NetworkMonitor>(relaxed = true).also {
@@ -65,9 +66,8 @@ abstract class ListingComposeWizardViewModelTestCase {
     protected fun makeVm(savedStateHandle: SavedStateHandle = SavedStateHandle()) =
         ListingComposeWizardViewModel(
             repo, savedStateHandle, networkMonitor, aiRepo, uploadRepo, mockk(), mockk(), dealSwitches,
-            mockk(
-                relaxed = true,
-            ),
+            mockk(relaxed = true),
+            mockk(),
         )
 
     protected fun makeEditVm(

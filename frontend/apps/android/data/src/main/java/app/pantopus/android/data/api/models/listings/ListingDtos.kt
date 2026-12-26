@@ -160,6 +160,8 @@ data class CreateListingRequest(
     /** What was confirmed about it, and how it changes hands (`deal_items`). Left out, nothing is said. */
     val item: RawJson? = null,
     val handoff: RawJson? = null,
+    /** `public` from a form that also has private matches; no such form ever posts one here. */
+    val audience: String? = null,
 )
 
 /** Envelope from `POST /api/listings` (status 201). */

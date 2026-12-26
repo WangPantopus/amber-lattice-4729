@@ -292,7 +292,11 @@ private fun TakenCareOrRules(
 ) {
     val findItem = rememberFindItemOpener(nav)
     if (host.on) {
-        TakenCareScreen(host.routes, onFindItem = findItem?.let { open -> { open("", null) } })
+        TakenCareScreen(
+            host.routes,
+            onFindItem = findItem?.let { open -> { open("", null) } },
+            onSelling = rememberSellingOpener(nav),
+        )
     } else {
         RulesSettingsScreen(onBack = onBack)
     }

@@ -54,12 +54,18 @@ internal const val TELL_GROUP = "plan_tell_open"
 /** Letting a held table go can't be taken back: it asks once. */
 internal const val TABLE_LET_GO = "table_let_go"
 
+/** A search somebody at home shared, on the list of whoever joined it (docs/product/deal-agent/11-household-search-contract.md). */
+internal const val DEAL_HOME = "deal_home"
+internal const val HOME_OPEN = "home_open"
+internal const val HOME_LEAVE = "home_leave"
+
 /** The buttons this build knows how to press (contract section 4.1); one it doesn't is left out. */
 internal val AICareControlDto.isKnown: Boolean
     get() =
         when (kind) {
             "open" -> link?.let(DeepLinkRouter::canRoute) == true
             "pause", "turn_on", "extend", "delete_rule", "cancel_check_back", "delete_alert", TAKE_BACK, TAKE_BACK_REFUND -> id != null
+            HOME_LEAVE, HOME_OPEN -> id != null
             TELL_GROUP -> planId != null || id != null
             "table_withdraw", TABLE_LET_GO -> id != null
             // On its row in Off; everything else a deal can do is on its own page.
@@ -68,7 +74,7 @@ internal val AICareControlDto.isKnown: Boolean
         }
 
 /** Controls that take the thing away: its own page closes with it. */
-private val ENDS_IT = setOf("delete_rule", "cancel_check_back", "delete_alert", TAKE_BACK, TAKE_BACK_REFUND)
+private val ENDS_IT = setOf("delete_rule", "cancel_check_back", "delete_alert", HOME_LEAVE, TAKE_BACK, TAKE_BACK_REFUND)
 
 /** What is being saved now, on the page or on one thing. */
 data class TakenCareWork(
@@ -238,6 +244,7 @@ class TakenCareViewModel
                         "delete_rule" -> repo.deleteRule(id)
                         "cancel_check_back" -> repo.cancelCheckBack(id)
                         "delete_alert" -> repo.deleteAlert(id)
+                        HOME_LEAVE -> repo.leaveHomeSearch(id)
                         // Taken back on the card itself, for both of them.
                         TAKE_BACK -> chatItems.act(id, "cancel", emptyMap(), base = null)
                         // Until the shop has answered; the order says what is so after that.

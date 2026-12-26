@@ -15,6 +15,7 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.deals.AskedDto
 import app.pantopus.android.data.api.models.deals.ItemBlockDto
 import app.pantopus.android.data.api.models.deals.MissingFactDto
+import app.pantopus.android.data.api.models.deals.ThingRefDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.ItemsRepository
 import app.pantopus.android.data.deals.isUnheard
@@ -39,7 +40,6 @@ import javax.inject.Inject
 
 /** The most that can be asked at once. */
 private const val MOST = 6
-private const val ASKED = "Asked. You’ll hear when the seller answers."
 
 data class ItemAskUi(
     val ticked: Set<String> = emptySet(),
@@ -58,7 +58,7 @@ class ItemAskViewModel
         private val saved: SavedStateHandle,
         network: NetworkMonitor,
     ) : ViewModel() {
-        private val listingId: String = checkNotNull(saved[LISTING_KEY])
+        internal val thing: ThingRefDto = saved.thing()
         val online: StateFlow<Boolean> = network.isOnline
 
         private val _ui = MutableStateFlow(ItemAskUi(ticked = saved.get<ArrayList<String>>(TICKED).orEmpty().toSet()))
@@ -79,11 +79,11 @@ class ItemAskViewModel
             if (keys.isEmpty() || _ui.value.working) return
             _ui.update { it.copy(working = true, problem = null) }
             viewModelScope.launch {
-                when (val answer = items.ask(listingId, keys)) {
+                when (val answer = items.ask(thing, keys)) {
                     is NetworkResult.Success -> heard(answer.data)
                     is NetworkResult.Failure -> {
                         // Only the answer may have been lost: the listing as it is now says whether they were asked.
-                        val now = (items.item(listingId) as? NetworkResult.Success)?.data?.missing.orEmpty().filter { it.key in keys }
+                        val now = (items.item(thing) as? NetworkResult.Success)?.data?.missing.orEmpty().filter { it.key in keys }
                         if (answer.error.isUnheard && now.isNotEmpty() && now.all { it.asked != null }) {
                             heard(now.map { AskedDto(it.key, it.asked.orEmpty(), it.heard.orEmpty()) })
                         } else {
@@ -101,7 +101,6 @@ class ItemAskViewModel
         }
 
         companion object {
-            const val LISTING_KEY = "listingId"
             private const val TICKED = "itemAsk.ticked"
         }
     }
@@ -115,6 +114,7 @@ internal fun ItemAskPart(
     if (!item.hasQuestions) return
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
+    val whose = viewModel.thing.whose
     val ticked = item.missing.map { it.key }.filter { it in ui.ticked }
     DealGroup(Modifier.testTag("item.ask")) {
         DealLabel("Unanswered questions")
@@ -131,12 +131,12 @@ internal fun ItemAskPart(
                     enabled = item.canAsk && !ui.working && (one.key in ticked || ticked.size < MOST),
                 )
             } else {
-                Answered(one, state, ui.told[one.key]?.line ?: one.heard)
+                Answered(one, state, ui.told[one.key]?.line ?: one.heard, whose)
             }
         }
         ui.problem?.let { DealSaid(it, Modifier.testTag("item.ask.problem")) }
         if (item.canAsk && item.missing.any { (ui.told[it.key]?.state ?: it.asked) == null }) {
-            AskButton(ticked.size, online, ui.working, viewModel::ask)
+            AskButton(ticked.size, online, ui.working, whose, viewModel::ask)
         }
     }
 }
@@ -146,11 +146,12 @@ private fun AskButton(
     count: Int,
     online: Boolean,
     working: Boolean,
+    whose: String,
     onAsk: () -> Unit,
 ) {
     if (!online) DealSaid(DealWords.OFFLINE)
     CareButton(
-        if (count > 1) "Ask the seller ${DealWords.number(count)} things" else "Ask the seller",
+        if (count > 1) "Ask the $whose ${DealWords.number(count)} things" else "Ask the $whose",
         onAsk,
         Modifier.fillMaxWidth().testTag("item.ask.send"),
         kind = CareButtonKind.Outlined,
@@ -167,15 +168,16 @@ private fun Answered(
     one: MissingFactDto,
     state: String,
     line: String?,
+    whose: String,
 ) {
     val tag = Modifier.testTag("item.asked.${one.key}")
     when (state) {
-        MissingFactDto.ASKED -> DealCard(one.question, ASKED, tag, live = true)
-        MissingFactDto.UNSURE -> DealCard(one.question, line?.ifBlank { null } ?: "The seller isn’t sure.", tag)
+        MissingFactDto.ASKED -> DealCard(one.question, "Asked. You’ll hear when the $whose answers.", tag, live = true)
+        MissingFactDto.UNSURE -> DealCard(one.question, line?.ifBlank { null } ?: "The $whose isn’t sure.", tag)
         MissingFactDto.ANSWERED ->
             DealCard(
                 line?.ifBlank { null } ?: one.question,
-                "The seller told you this. It isn’t on the listing.",
+                if (whose == "owner") "The owner told only you this." else "The seller told you this. It isn’t on the listing.",
                 tag,
             )
         else -> DealCard(line?.ifBlank { null } ?: one.question, null, tag)
