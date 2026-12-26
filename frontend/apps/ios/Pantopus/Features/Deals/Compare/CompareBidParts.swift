@@ -220,6 +220,7 @@ struct CompareBidCard: View {
                     .scaledFont(15, weight: .semibold)
                     .foregroundStyle(Theme.Color.primaryInkStrong)
             }
+            WrittenByPantopus(line: bid.byLine)
             if let rating = bid.person.ratingShort ?? bid.person.ratingLine {
                 // The bid's own page says that the home is verified.
                 Text(([rating] + (bid.person.badges ?? []).filter { $0 == "Hired before" }).joined(separator: " · "))
@@ -265,7 +266,7 @@ struct CompareBidCard: View {
     /// One sentence for each part. A star is said as a rating.
     private var spoken: String {
         [
-            bid.person.name, bid.person.ratingLine.map(DealWords.spoken(rating:)),
+            bid.person.name, bid.byLine, bid.person.ratingLine.map(DealWords.spoken(rating:)),
             bid.person.badges?.joined(separator: ", "), bid.totalLine, bid.badge?.label,
             isBeside ? bid.scopeShort : bid.scopeLine, bid.counterLine, why,
             isPicked ? "Pantopus would pick this one" : nil, isBeside ? bid.talk?.line : nil

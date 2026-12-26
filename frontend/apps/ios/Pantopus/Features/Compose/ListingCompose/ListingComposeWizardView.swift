@@ -153,7 +153,12 @@ public struct ListingComposeWizardView: View {
         case .location: ListingComposeLocationStep(viewModel: viewModel)
         case .review:
             if viewModel.isPrivate { PrivateReviewStep(viewModel: viewModel) } else { ListingComposeReviewStep(viewModel: viewModel) }
-        case .success: ListingComposeSuccessStep(sellingLine: viewModel.sellingLine, isPrivate: viewModel.isPrivate(at: .success))
+        case .success:
+            ListingComposeSuccessStep(
+                sellingLine: viewModel.sellingLine,
+                isPrivate: viewModel.isPrivate(at: .success),
+                isFoundNearby: viewModel.isFoundNearby
+            )
         }
     }
 

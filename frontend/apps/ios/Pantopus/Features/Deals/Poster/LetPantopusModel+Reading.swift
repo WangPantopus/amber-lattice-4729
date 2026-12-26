@@ -225,7 +225,10 @@ extension LetPantopusModel {
         readTerms = key
         refusal = nil
         problems = [:]
-        if let line = seen.typical?.line { typical = line }
+        let known = typical
+        // The level's own line names the first offer, so it comes anew with the terms.
+        choices(in: seen)
+        typical = typical ?? known
         let negotiates = negotiation.level == .negotiate
         suggested = negotiates ? seen.suggestion("target_cents") : nil
         targetPlace = DealTargetPlace.after(targetPlace, isNegotiating: negotiates, isSuggested: suggested != nil)

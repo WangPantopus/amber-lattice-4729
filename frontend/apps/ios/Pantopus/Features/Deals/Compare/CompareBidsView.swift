@@ -285,7 +285,7 @@ struct CompareBidsView: View {
 
     @ViewBuilder
     private func rows(_ page: GigCompareResponse, isBeside: Bool) -> some View {
-        if model.hired == nil { stands(page) }
+        if model.hired == nil { stands(page, isBeside: isBeside) }
         if bids.isEmpty {
             if model.hired == nil, talks.isEmpty, let empty = page.empty {
                 EmptyState(icon: .copy, headline: empty.title, subcopy: empty.line ?? "")
@@ -398,7 +398,7 @@ struct CompareBidsView: View {
 private extension CompareBidsView {
     /// Whoever is booked or reserved, over the bids.
     @ViewBuilder
-    func stands(_ page: GigCompareResponse) -> some View {
+    func stands(_ page: GigCompareResponse, isBeside: Bool) -> some View {
         if let booked = page.booked {
             DealCard(
                 title: booked.title,
@@ -409,8 +409,9 @@ private extension CompareBidsView {
                 identifier: "compareBids.booked",
                 action: onOpenTask
             )
+            if let bidId = booked.bidId { ReservationReceiptRow(gigId: model.gigId, bidId: bidId, asksFirst: true) }
         } else if let reservation = page.reservation {
-            ReservedHelperCard(model: model, reservation: reservation, bid: model.bid(reservation.bidId))
+            ReservedHelperCard(model: model, reservation: reservation, bid: model.bid(reservation.bidId), hasBar: !isBeside)
         } else if let released = model.released {
             VStack(alignment: .leading, spacing: Spacing.s1) {
                 let stands = model.bid(released.bidId)?.review.enabled == true

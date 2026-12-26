@@ -24,6 +24,8 @@ struct HandoverView: View {
     @State private var model: HandoverModel
     private let places: HandoverPlaces
     @Environment(\.scenePhase) private var phase
+    /// Under another page it doesn't read, also after the app came back: a new key would start the reading of a covered page again.
+    @State private var isShown = false
 
     init(model: HandoverModel, places: HandoverPlaces) {
         _model = State(initialValue: model)
@@ -64,8 +66,12 @@ struct HandoverView: View {
         .wideColumnsScreen()
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await model.read() }
-        .task(id: phase == .active ? model.rhythm : nil) { if phase == .active { await model.follow(model.rhythm) } }
-        .onChange(of: phase) { _, now in if now == .active { Task { await model.read() } } }
+        .onAppear { isShown = true }
+        .onDisappear { isShown = false }
+        .task(id: isShown && phase == .active ? model.rhythm : nil) {
+            if isShown, phase == .active { await model.follow(model.rhythm) }
+        }
+        .onChange(of: phase) { _, now in if now == .active, isShown { Task { await model.read() } } }
         .sheet(item: $model.sheet) { HandoverSheet(sheet: $0, model: model) }
         .modifier(AsksAtHandover(model: model))
         .accessibilityElement(children: .contain)

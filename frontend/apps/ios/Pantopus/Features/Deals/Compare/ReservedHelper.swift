@@ -14,6 +14,8 @@ struct ReservedHelperCard: View {
     let reservation: GigReservation
     /// As it was read, for the payment step.
     let bid: GigCompareBid?
+    /// A bar at the bottom has the two buttons of a payment that was begun: on a phone.
+    var hasBar = true
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var mayTap: Bool {
@@ -36,6 +38,7 @@ struct ReservedHelperCard: View {
                 // A payment that was begun says so; else the button does.
                 if isPaying { Text(reservation.lead).scaledFont(16) }
                 Text(reservation.line).scaledFont(16)
+                if let why = reservation.why, !why.isEmpty { DealWhy(line: why, identifier: "reserved.why").id(reservation.bidId) }
                 buttons
             }
             .foregroundStyle(Theme.Color.appText)
@@ -69,8 +72,18 @@ struct ReservedHelperCard: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        // One that is being paid has its two buttons at the bottom already.
-        if let bid, !isPaying {
+        if let bid, isPaying, !hasBar {
+            DecisionButton(act: Decision.Act(id: "finish", title: bid.review.label, isBusy: model.busy == bid.id, isEnabled: mayTap)) {
+                Task { await model.book(bid) }
+            }
+            .disabled(!mayTap)
+            .padding(.top, Spacing.s1)
+            .accessibilityIdentifier("reserved.finish")
+            DealQuietButton(
+                act: DealAct(title: "Cancel payment setup", identifier: "reserved.letGo") { Task { await model.letGo(bid) } },
+                rests: !mayTap
+            )
+        } else if let bid, !isPaying {
             DecisionButton(act: Decision.Act(
                 id: "pay",
                 title: reservation.pay.label,
@@ -109,12 +122,18 @@ struct GigNotBooked: View {
 
     @ViewBuilder private var card: some View {
         if let reserved = viewModel.viewerReservation {
-            DealCard(
-                title: reserved.title,
-                line: [viewModel.viewerBid?.proposedTime, reserved.line].compactMap(\.self).joined(separator: "\n"),
-                tone: .warning,
-                identifier: "gigDetail.reserved"
-            )
+            let rows = reserved.rows ?? []
+            // A server that sends no rows says the hour only with the bid.
+            let hour = rows.isEmpty ? viewModel.viewerBid?.proposedTime : nil
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                DealCard(
+                    title: reserved.title,
+                    line: [hour, reserved.line].compactMap(\.self).joined(separator: "\n"),
+                    tone: .warning,
+                    identifier: "gigDetail.reserved"
+                )
+                if !rows.isEmpty { DealRowGroup(rows: rows, identifier: "gigDetail.reserved.rows") }
+            }
         } else if viewModel.viewerIsBeingPaidFor {
             DealCard(
                 title: "They\u{2019}re booking you now.",
@@ -170,12 +189,23 @@ struct AsksToRelease: ViewModifier {
 struct ReservationReceiptRow: View {
     let gigId: String
     let bidId: String
-    var title = "See the receipt"
+    /// Nobody said that this one was ever reserved: it is asked, and without a receipt there is no row.
+    var asksFirst = false
+    @State private var isThere = false
     @State private var isOpen = false
 
     var body: some View {
-        DealQuietButton(act: DealAct(title: title, identifier: "reserved.receipt") { isOpen = true })
-            .sheet(isPresented: $isOpen) { ReservationReceiptSheet(gigId: gigId, bidId: bidId) { isOpen = false } }
+        VStack(spacing: Spacing.s0) {
+            if isThere || !asksFirst {
+                DealQuietButton(act: DealAct(title: "See the receipt", identifier: "reserved.receipt") { isOpen = true })
+            }
+        }
+        .sheet(isPresented: $isOpen) { ReservationReceiptSheet(gigId: gigId, bidId: bidId) { isOpen = false } }
+        .task {
+            guard asksFirst, !isThere else { return }
+            let receipt = GigScopeEndpoints.reservationReceipt(gigId: gigId, bidId: bidId)
+            isThere = await (try? APIClient.shared.request(receipt, as: GigReservationReceiptResponse.self)) != nil
+        }
     }
 }
 

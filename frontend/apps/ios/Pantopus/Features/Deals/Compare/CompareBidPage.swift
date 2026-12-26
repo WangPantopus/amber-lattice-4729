@@ -97,6 +97,10 @@ struct CompareBidPage: View {
                     .dealBox()
                     .accessibilityIdentifier("compareBid.message")
             }
+            // Only where Pantopus was told something for this task could it have been reserved.
+            if model.page?.deal != nil, reserved == nil {
+                ReservationReceiptRow(gigId: model.gigId, bidId: bidId, asksFirst: true).id(bidId)
+            }
         }
     }
 

@@ -219,12 +219,31 @@ seller is asked, a helper withdraws while the poster looks. **After a restart** 
 |---|---|
 | Whoever is reserved can withdraw, but "Update bid" isn't there and the bar only writes to the poster; the poster's list of bids has no "Counter" and "Reject" for that one | A change ends the reservation, and nobody would expect it |
 | While the poster pays, the helper's bid stays on the page with "Wait for confirmation before preparing or leaving." | The page had lost the bid and offered "Place bid" |
-| The pages read again when the notice about a reservation comes and right after its two hours | The task's room isn't told of either |
+| The pages read again when the notice about a reservation comes and right after its two hours, besides the task's own room | A page outside that room hears nothing else, and an older server didn't tell the room |
 | Only the server's "paid" is green. Between the yes and the bank's answer the page says "Checking payment" | An offer counts as completed from the yes on |
 | The code is kept in the device's keychain, for this person and this sale only, and goes with the sale, a sign-out or another account | It charges a card |
 | Blocking from "Safety concern" cancels first, with the reason that only Pantopus sees | A block alone would have left the hold and the question open |
 | "Paid $38" has no "Paid" under it, and a status on a box of its own color stands on white | Nobody saw its edge |
 | The choices of the listing's form grow with the text size | What buyers get to know of the place stands there |
+| A listing goes up from the home they chose as their own, and says which one where they have several | The oldest one could be another |
+| A picked meet point's place isn't kept with an unfinished form | It could be a home, and a sign-out wouldn't have cleared it |
+
+## What two fresh looks found
+
+One reader who didn't know the work read the handover: fifteen points, all repaired. Another read "Handle everything" and where a listing is: fourteen
+points in the app, all repaired. The ones that mattered most: a seller read green before the bank had answered; a
+failed tap at a door without a connection threw the code away; a yes that was refused read like a payment nobody could confirm; a listing that
+moved kept its older place. What the running app showed besides: a reserved helper lost their own bid from the page while the poster paid.
+
+## Not checked
+
+- A real card and Stripe's own form; a bank's page in between.
+- A real iPhone, iPad or Duo; VoiceOver by ear; a real push that tells of a reservation.
+- The address search and the draft from a photo with their real services: both were stand-ins.
+
+## Still weak
+
+- Why Pantopus chose the one it reserved is only there for whoever gave the instruction, and not for a reservation from before that was kept.
 
 ---
 

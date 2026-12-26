@@ -902,7 +902,8 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
             if case let .countered(amount) = status {
                 return .counter(amount: amount)
             }
-            return dto.postedPrice == nil ? .edit : .offer
+            // Changing one that is reserved would end that.
+            return dto.postedPrice == nil && dto.badge?.key != "reserved" ? .edit : .offer
         case MyBidsTab.accepted:
             // "Mark complete" only when the gig is in progress; before
             // that the worker just messages the poster.

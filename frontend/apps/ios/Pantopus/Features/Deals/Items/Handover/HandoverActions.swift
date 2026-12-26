@@ -81,7 +81,10 @@ struct HandoverActions: View {
         if let ask = now.stillHave {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 if let line = now.wayOut { DealNote(text: line).accessibilityIdentifier("handover.wayOut") }
-                HandoverButton(model: model, title: ask.label, step: .stillHave) { Task { await model.asks(.stillHave) } }
+                // While the bank hasn't answered it is only the way out, as "I don't have it" is for the buyer.
+                HandoverButton(model: model, title: ask.label, step: .stillHave, isWayOut: now.wayOut != nil) {
+                    Task { await model.asks(.stillHave) }
+                }
             }
         }
         if let code = now.code, code.enabled { HandoverCodeField(model: model, code: code) }
@@ -152,11 +155,18 @@ private struct HandoverButton: View {
     let model: HandoverModel
     let title: String
     let step: HandoverModel.Step
+    var isWayOut = false
     let action: () -> Void
 
     var body: some View {
         DecisionButton(
-            act: Decision.Act(id: "\(step)", title: title, isBusy: model.busy == step, isEnabled: !model.rests || model.busy == step),
+            act: Decision.Act(
+                id: "\(step)",
+                title: title,
+                style: isWayOut ? .outlined : .filled,
+                isBusy: model.busy == step,
+                isEnabled: !model.rests || model.busy == step
+            ),
             action: action
         )
         .disabled(model.rests)

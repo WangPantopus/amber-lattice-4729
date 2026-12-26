@@ -235,8 +235,8 @@ extension ListingDetailViewModel {
     /// The dock asks "Do you have it?".
     var asksToConfirm: Bool {
         hasCheckoutAction && !isCheckingOut && !isAwaitingConfirmation && !checkoutReadFailed && acceptedOffer?.checkout?.confirm != nil
-            // The handover's own page asks it, with what to look at first.
-            && acceptedOffer?.reservation?.now == nil
+            // The handover's own page asks it, with what to look at first. Only a server without that page leaves it to the question.
+            && acceptedOffer?.reservation == nil
     }
 
     /// With a card held it changes hands on a page of its own, unless the seller corrected something.
@@ -280,7 +280,7 @@ extension ListingDetailViewModel {
         if opensHandover { return .init(label: "Go to the handover", icon: nil) }
         guard let summary = offer.checkout else { return .init(label: "Check payment", icon: .clock) }
         // Their card is held, and only their own yes charges it.
-        if let confirm = summary.confirm, offer.reservation?.now == nil { return .init(label: confirm.yes, icon: nil) }
+        if let confirm = summary.confirm, offer.reservation == nil { return .init(label: confirm.yes, icon: nil) }
         // The seller corrected something: they look at it before they pay.
         if offer.view?.outdated != nil { return .init(label: "Look at your offer", icon: nil) }
         if summary.canContinue, ["ready", "retry", "pending"].contains(summary.state) {

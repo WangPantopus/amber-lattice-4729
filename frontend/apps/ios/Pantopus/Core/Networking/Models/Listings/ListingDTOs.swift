@@ -292,6 +292,9 @@ public struct UpdateListingRequest: Encodable, Sendable {
     public let item: ItemFactsBody?
     public let handoff: ItemHandoff?
 
+    /// Its place was changed to one without a point.
+    public var clearsPoint = false
+
     public init(
         title: String? = nil,
         description: String? = nil,
@@ -347,8 +350,14 @@ public struct UpdateListingRequest: Encodable, Sendable {
         try container.encodeIfPresent(mediaUrls, forKey: .mediaUrls)
         try container.encodeIfPresent(layer, forKey: .layer)
         try container.encodeIfPresent(listingType, forKey: .listingType)
-        try container.encodeIfPresent(latitude, forKey: .latitude)
-        try container.encodeIfPresent(longitude, forKey: .longitude)
+        if clearsPoint {
+            // Moved to somewhere without a point: the older one goes, or searches would still find it there.
+            try container.encodeNil(forKey: .latitude)
+            try container.encodeNil(forKey: .longitude)
+        } else {
+            try container.encodeIfPresent(latitude, forKey: .latitude)
+            try container.encodeIfPresent(longitude, forKey: .longitude)
+        }
         try container.encodeIfPresent(locationName, forKey: .locationName)
         try container.encodeIfPresent(locationPrecision, forKey: .locationPrecision)
         try container.encodeIfPresent(meetupPreference, forKey: .meetupPreference)

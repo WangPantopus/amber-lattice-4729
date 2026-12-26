@@ -42,7 +42,11 @@ struct GigViewerOfferPanel: View {
                 ) { if viewModel.usesScope, let onAnswer { onAnswer(.yes) } else { takePostedPrice(price) } }
             }
             if viewModel.canTakeBackOffer {
-                GigNoteButton(title: "Take it back", isQuiet: true, identifier: "gigDetail.yourOffer.takeBack") {
+                GigNoteButton(
+                    title: isReserved ? "Withdraw offer" : "Take it back",
+                    isQuiet: true,
+                    identifier: "gigDetail.yourOffer.takeBack"
+                ) {
                     confirmsTakingBack = true
                 }
             }
@@ -52,7 +56,13 @@ struct GigViewerOfferPanel: View {
         .confirmationDialog("Take back your offer?", isPresented: $confirmsTakingBack, titleVisibility: .visible) {
             Button("Take it back", role: .destructive) { takeBack() }
             Button("Keep it", role: .cancel) {}
+        } message: {
+            if isReserved { Text("You\u{2019}re reserved. Withdrawing ends that, and they\u{2019}re told. It\u{2019}s free.") }
         }
+    }
+
+    private var isReserved: Bool {
+        viewModel.viewerReservation != nil
     }
 
     private var words: String {
