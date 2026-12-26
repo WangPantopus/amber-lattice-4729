@@ -170,7 +170,8 @@ private fun InboxList(
     routes: OfferInboxRoutes,
 ) {
     DealGroup {
-        DealHeading(inbox.heading, Modifier.testTag("inbox.count"))
+        // Without offers the card below says it.
+        if (inbox.empty == null) DealHeading(inbox.heading, Modifier.testTag("inbox.count"))
         DealNoteAction(inbox.askingLine?.let { "$it ·" }, inbox.title, routes.onListing, Modifier.testTag("inbox.listing"))
     }
     inbox.empty?.let { DealCard(it.title, it.line, Modifier.testTag("inbox.empty")) }
