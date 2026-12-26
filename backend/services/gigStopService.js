@@ -52,7 +52,11 @@ async function originalReason({ gigId, actorId, requestId, reason, reasonNote, r
   }
   return saved.request.reason;
 }
-function project(data) {
+// Why somebody left can be private: only Pantopus reads these, and the other person of the task only that it was cancelled.
+const PRIVATE_REASONS = new Set(['emergency', 'safety_concern']);
+const shownReason = reason => (reason && !PRIVATE_REASONS.has(reason) ? reason : null);
+/** `readerId`: whoever asks. Their own request comes back whole, because their app retries with it. */
+function project(data, readerId = data.request?.actor_id) {
   const r = data.request;
   if (!r?.id || !r.terms) throw fail('STOP_RECEIPT_UNKNOWN', 'The saved stop request is unavailable.', 503);
   const financialStatus = r.state === 'completed' ? r.receipt?.financialStatus
@@ -61,7 +65,7 @@ function project(data) {
   return { requestId: r.id, action: r.action, status: r.state, financialStatus,
     canRetry: data.canRetry === true && r.state === 'pending',
     request: { requestId: r.id, gigId: r.gig_id, actorId: r.actor_id, action: r.action,
-      terms: r.terms, ...reasonDetails(r.reason), rollbackMode: r.rollback_mode || null, financialAction: r.financial_action },
+      terms: r.terms, ...reasonDetails(readerId === r.actor_id ? r.reason : shownReason(r.reason)), rollbackMode: r.rollback_mode || null, financialAction: r.financial_action },
     receipt: r.state === 'completed' ? r.receipt : null };
 }
 async function preview({ gigId, actorId, action }) {
@@ -72,7 +76,7 @@ async function preview({ gigId, actorId, action }) {
     ...(data.feeReason ? { feeStatus: data.feeStatus, feeReason: data.feeReason } : {}) };
 }
 async function readRequest({ gigId, actorId, requestId }) {
-  return project(await rpc('read_gig_stop_request', { p_gig_id: gigId, p_actor_id: actorId, p_request_id: requestId }));
+  return project(await rpc('read_gig_stop_request', { p_gig_id: gigId, p_actor_id: actorId, p_request_id: requestId }), actorId);
 }
 async function readReleaseProof(payment) {
   const intent = assertIntentBinding(payment, await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id));
@@ -407,5 +411,5 @@ async function reconcileFeeStop(paymentId) {
   await rpc('record_gig_stop_evidence', { p_request_id: request.id, p_proof: proof });
   return project(await rpc('finish_gig_stop', { ...args, p_proof: proof }));
 }
-module.exports = { preview, readRequest, execute, readReleaseProof, deliverPending, reconcilePending,
+module.exports = { shownReason, preview, readRequest, execute, readReleaseProof, deliverPending, reconcilePending,
   reserveNoShowFee, chargeNoShowFee, reconcileNoShowFee, reconcileFeeStop, noShowFeeOutcome, notifyPosterNoShow };
