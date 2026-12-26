@@ -1495,8 +1495,8 @@ router.get('/:businessId', verifyToken, async (req, res) => {
 
     // A business made with its owner's own email shows that email, not its internal account address.
     if (isInternalBusinessEmail(bizUser.email)) bizUser.email = businessContactEmail(bizUser.email, profile?.public_email);
-    // What stands for a proven phone number on the server never leaves it.
-    delete bizUser.phone_e164_hash;
+    // What stands for a proven phone number, the payment company's number for the account and how it is secured never leave the server.
+    for (const field of ['phone_e164_hash', 'stripe_customer_id', 'security_prefs', 'sessions_valid_after', 'date_of_birth']) delete bizUser[field];
 
     // A check that fails answers false: the number stays out then too.
     const mayChangeSettings = access.isOwner || await hasPermission(businessId, userId, 'catalog.manage');
