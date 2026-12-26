@@ -43,11 +43,9 @@ struct MailMarginAsk: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityHidden(true)
+                // Beside the number, not under it: the number pad has no Done, and covers what is below.
+                if isChanged { saveButton }
                 field
-            }
-            if isChanged {
-                GhostButton(title: "Save", isLoading: isSaving, isEnabled: typed.isEmpty || percent != nil) { await save() }
-                    .accessibilityIdentifier("mailMargin.save")
             }
             if let line = problem ?? (typed.isEmpty || percent != nil ? nil : "A number from 1 to 100.") {
                 MailOffersNoteLine(icon: .alertCircle, text: line, color: Theme.Color.error)
@@ -61,6 +59,20 @@ struct MailMarginAsk: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mailMargin")
+    }
+
+    private var saveButton: some View {
+        let ready = !isSaving && (typed.isEmpty || percent != nil)
+        return Button { Task { await save() } } label: {
+            Text(isSaving ? "Saving\u{2026}" : "Save")
+                .scaledFont(15, weight: .semibold)
+                .foregroundStyle(ready ? Theme.Color.primaryInk : Theme.Color.appTextMuted)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!ready)
+        .accessibilityIdentifier("mailMargin.save")
     }
 
     /// "$35" while it is asked, "35%" once it is known.

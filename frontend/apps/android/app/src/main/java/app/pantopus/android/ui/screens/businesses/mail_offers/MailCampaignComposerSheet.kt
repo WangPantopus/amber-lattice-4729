@@ -350,11 +350,12 @@ private fun FormatStep(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(format.title, color = PantopusColors.appText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         val tag =
-                            listOfNotNull(
-                                "Free".takeIf { format == CampaignFormat.Note },
-                                "Recommended".takeIf { format == recommended },
-                            ).joinToString(" · ")
-                        if (tag.isNotEmpty()) {
+                            when (format) {
+                                recommended -> "Recommended"
+                                CampaignFormat.Note -> "Free"
+                                else -> null
+                            }
+                        if (tag != null) {
                             Text(
                                 tag,
                                 color = PantopusColors.success,

@@ -53,8 +53,8 @@ struct MailComposerFormatStep: View {
     /// "Recommended" is on what suits the goal they picked; on a coupon until they pick one.
     private func badge(_ format: String) -> String? {
         let suits = viewModel.help?.goals.first { $0.key == viewModel.goal }?.format ?? "coupon"
-        let words = [format == "customer_note" ? "Free" : nil, suits == format ? "Recommended" : nil].compactMap(\.self)
-        return words.isEmpty ? nil : words.joined(separator: " \u{00B7} ")
+        // One word: two are cut off on a phone, and the note says it is free under its name too.
+        return suits == format ? "Recommended" : format == "customer_note" ? "Free" : nil
     }
 
     private func card(_ format: String, icon: PantopusIcon, title: String, detail: String, badge: String?) -> some View {
