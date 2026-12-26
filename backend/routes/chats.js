@@ -1661,7 +1661,7 @@ router.post('/direct', verifyToken, directChatLimiter, validate(createDirectChat
 
     // Block check: prevent direct chat creation between blocked users
     if (await isBlocked(userId, otherUserId)) {
-      return res.status(403).json({ error: 'Unable to message this user' });
+      return res.status(403).json({ error: "You can't message this person." });
     }
 
     if (asBusinessUserId) {
@@ -2407,7 +2407,7 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
       directMemberIds = directMembers.ids.filter((memberId) => memberId !== String(userId));
       const blocked = settled(await ownBlocksRead);
       if (directMemberIds.some((memberId) => blocked.has(memberId))) {
-        return res.status(403).json({ error: 'Unable to message this user' });
+        return res.status(403).json({ error: "You can't message this person." });
       }
     }
 
@@ -2432,7 +2432,7 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
       if (room.type === 'direct') {
         for (const memberId of directMemberIds) {
           if (String(memberId) !== String(asBusinessUserId) && await isBlocked(asBusinessUserId, memberId)) {
-            return res.status(403).json({ error: 'Unable to message this user' });
+            return res.status(403).json({ error: "You can't message this person." });
           }
         }
       }
@@ -2694,7 +2694,7 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     if (error?.code === 'PT403' && /^DIRECT_MESSAGE_(BLOCKED|ACTOR_INVALID)$/.test(String(error.message || '').trim())) {
       incCounter('chat.message.send_failed');
       logger.warn('message_send_blocked_at_persistence', { requestId, roomId, userId, senderUserId, durationMs: Date.now() - sendStartMs });
-      return res.status(403).json({ error: 'Unable to message this user' });
+      return res.status(403).json({ error: "You can't message this person." });
     }
 
     // Backward-compat fallback:
@@ -2834,7 +2834,7 @@ router.put('/messages/:messageId', verifyToken, messageEditLimiter, async (req, 
       for (const other of others) {
         if (await isBlocked(userId, other.user_id)
           || (String(message.user_id) !== String(userId) && await isBlocked(message.user_id, other.user_id))) {
-          return res.status(403).json({ error: 'Unable to message this user' });
+          return res.status(403).json({ error: "You can't message this person." });
         }
       }
     }
@@ -3318,7 +3318,7 @@ router.post('/conversations/:otherUserId/topics', verifyToken, validate(createTo
       isUnpublishedBusiness(otherUserId),
     ]);
     if (blocked) {
-      return res.status(403).json({ error: 'Unable to message this user' });
+      return res.status(403).json({ error: "You can't message this person." });
     }
     if (otherUserError || !otherUser || unpublished) {
       return res.status(404).json({ error: 'User not found' });

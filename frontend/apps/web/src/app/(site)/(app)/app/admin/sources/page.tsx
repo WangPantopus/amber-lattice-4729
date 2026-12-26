@@ -74,7 +74,7 @@ function whyLine(source: Source) {
 
 const RIGHTS: Record<string, string> = {
   civic_full: 'Public record',
-  open_license: 'Open licence',
+  open_license: 'Open license',
   commercial_brief: 'Brief only',
   partner_full: 'Partner',
 };

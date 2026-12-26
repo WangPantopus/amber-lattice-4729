@@ -135,7 +135,7 @@ function categoryOf(row) {
     case 'childcare_licence':
       return sentenceCase(row.trade_facility) || 'Child care';
     case 'liquor_licence':
-      return row.trade_kind === 'cannabis' ? 'Cannabis licence' : 'Liquor licence';
+      return row.trade_kind === 'cannabis' ? 'Cannabis license' : 'Liquor license';
     case 'nonprofit':
       return 'Nonprofit';
     case 'carrier':
@@ -440,13 +440,13 @@ const endsSoon = (iso, today) => Boolean(iso) && iso >= today && iso <= addDays(
 const ended = (iso, today) => Boolean(iso) && iso < today;
 
 const LICENCE_WORDS = {
-  wa_lni_contractor: 'Washington contractor licence',
-  or_ccb: 'Oregon contractor licence',
+  wa_lni_contractor: 'Washington contractor license',
+  or_ccb: 'Oregon contractor license',
   wa_doh_health: 'Washington health credential',
-  wa_del_childcare: 'Washington childcare licence',
-  wa_lcb_liquor: 'Washington liquor licence',
-  or_olcc_liquor: 'Oregon liquor licence',
-  co_liquor: 'Colorado liquor licence',
+  wa_del_childcare: 'Washington childcare license',
+  wa_lcb_liquor: 'Washington liquor license',
+  or_olcc_liquor: 'Oregon liquor license',
+  co_liquor: 'Colorado liquor license',
   tx_mixed_bev: 'Texas mixed beverage permit',
 };
 
@@ -475,7 +475,7 @@ function recordLines(row, today, checked) {
       const taxonomy = (facts.health?.taxonomies || []).find((t) => t.primary) || (facts.health?.taxonomies || [])[0];
       add('health_credential', `Registered health provider · NPI ${number}${taxonomy?.label ? ` · ${taxonomy.label}` : ''}`, 'good');
     } else {
-      const words = LICENCE_WORDS[row.source] || `${label} licence`;
+      const words = LICENCE_WORDS[row.source] || `${label} license`;
       const since = yearOf(facts.licence?.since || row.valid_from);
       const kind = row.kind === 'contractor_licence' ? 'licence' : row.kind;
       if (BAD_STATUS.test(status || '') || ended(until, today)) {

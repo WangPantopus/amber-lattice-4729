@@ -109,7 +109,7 @@ export default function BusinessFileTab({ businessId }: { businessId: string }) 
 
       <p className="flex gap-2 text-sm text-app-secondary">
         <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-        Fixing a line changes what your page says, and it&apos;s shown as your answer. It doesn&apos;t change the state&apos;s record. Licence, bond and insurance lines always show what the state says; you can add your own answer under one.
+        Fixing a line changes what your page says, and it&apos;s shown as your answer. It doesn&apos;t change the state&apos;s record. License, bond and insurance lines always show what the state says; you can add your own answer under one.
       </p>
     </div>
   );
@@ -154,7 +154,7 @@ function TrustCard({ lines, busyKey, errors, answering, onAnswer, onAct }: {
   return (
     <section className="space-y-3 rounded-xl border border-app bg-surface p-4" data-testid="file-trust-card">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-app-secondary">Licence, bond and insurance</h3>
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-app-secondary">License, bond and insurance</h3>
         <StatusPill status={allConfirmed ? 'confirmed' : 'found'} />
       </div>
       <ul className="divide-y divide-app">

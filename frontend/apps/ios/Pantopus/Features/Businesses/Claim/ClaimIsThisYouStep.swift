@@ -76,7 +76,7 @@ struct ClaimIsThisYouStep: View {
         case .mailCode:
             return "To prove it's yours, we'll mail a code to this address. It takes about a week."
         case .document:
-            return "To prove it's yours, you'll upload your licence or registration. A person at Pantopus checks it."
+            return "To prove it's yours, you'll upload your license or registration. A person at Pantopus checks it."
         }
     }
 }
@@ -137,7 +137,7 @@ struct ClaimRecordCard: View {
 
     private var rows: [Row] {
         var rows: [Row] = []
-        if let licence = candidate.licence, !licence.isEmpty { rows.append(Row(label: "Licence", value: licence)) }
+        if let licence = candidate.licence, !licence.isEmpty { rows.append(Row(label: "License", value: licence)) }
         if let what = candidate.whatTheyDo { rows.append(Row(label: "Type", value: what)) }
         if let status = candidate.statusLine { rows.append(Row(label: "Status", value: status, dot: isActive)) }
         if let street = candidate.street, !street.isEmpty { rows.append(Row(label: "Address", value: street)) }
