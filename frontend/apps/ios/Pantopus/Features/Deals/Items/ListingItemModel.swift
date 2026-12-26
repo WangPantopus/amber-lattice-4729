@@ -217,7 +217,11 @@ final class ListingItemModel {
 
     /// Wide, deep and tall, to a tenth of an inch.
     static func size(_ typed: [String], most: Double) -> Result<ItemFactValue, ItemFactProblem> {
-        let sides = typed.compactMap(Double.init).filter { $0 > 0 && $0 <= most }.map { ($0 * 10).rounded() / 10 }
+        var sides: [Double] = []
+        for text in typed {
+            guard let side = Double(text), side > 0, side <= most else { continue }
+            sides.append((side * 10).rounded() / 10)
+        }
         guard sides.count == 3 else { return .failure(ItemFactProblem(words: "Fill in all three, up to \(Int(most)) inches each.")) }
         return .success(.size(ItemSize(wide: sides[0], deep: sides[1], tall: sides[2])))
     }
