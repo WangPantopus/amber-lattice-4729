@@ -50,6 +50,7 @@ struct MyItemOfferSheet: View {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     VStack(alignment: .leading, spacing: Spacing.s1) {
                         DealHeading(text: heading)
+                        DealBadgeLabel(badge: offer.badge)
                         DealNote(text: title)
                     }
                     if let outdated { corrected(outdated) }
@@ -139,8 +140,8 @@ struct MyItemOfferSheet: View {
         if outdated != nil {
             let kept = "Keep it, and you go on as agreed. Until then your card isn\u{2019}t charged."
             return [isAccepted
-                ? "\(kept) Take it back, and the item is on sale again."
-                : "Keep it, and it stays as it is, with this day and hour. Take it back, and it\u{2019}s gone; you can make a new one."]
+                ? "\(kept) Release it, and the item is on sale again."
+                : "Keep it, and it stays as it is, with this day and hour. Withdraw it, and it\u{2019}s gone; you can make a new one."]
         }
         guard isAccepted else { return [] }
         let zone = zone.flatMap(TimeZone.init(identifier:)) ?? .current
@@ -180,7 +181,8 @@ struct MyItemOfferSheet: View {
     }
 
     private var takeBack: DealAct {
-        let title = isCountered && outdated == nil ? "Say no to \(MyItemOfferModel.asked(offer))" : "Take it back"
+        let title = isCountered && outdated == nil ? "Say no to \(MyItemOfferModel.asked(offer))"
+            : isAccepted ? "Release reservation" : "Withdraw offer"
         return act(title, .takeBack, isDestructive: true) { model.asking = MyItemOfferModel.leaves(offer) }
     }
 

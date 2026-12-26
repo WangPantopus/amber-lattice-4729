@@ -205,11 +205,6 @@ struct ItemOffersView: View {
                 ) { open($0) }
             }
             .overlay(alignment: .bottom) { ItemOffersToast(model: model) }
-            if !isBeside, let offer = model.picked {
-                DealBottomBar(primary: DealAct(title: "Review \(ItemOffersModel.price(offer)) offer", identifier: "itemOffers.review") {
-                    open(.offer(offer.id))
-                })
-            }
         }
     }
 
@@ -260,7 +255,7 @@ struct ItemOffersView: View {
     @ViewBuilder
     private func discussed(isBeside: Bool) -> some View {
         if !talks.isEmpty {
-            DealOverline(text: "For discussion")
+            DealOverline(text: "Terms for discussion")
             ForEach(talks) { talk in
                 ItemTalkRow(item: talk, isOpen: isBeside && opened == .talk(talk.id)) { open(.talk(talk.id)) }
                     .id(Opened.talk(talk.id))
@@ -272,18 +267,72 @@ struct ItemOffersView: View {
     private func rows(_ page: ItemInbox, isBeside: Bool) -> some View {
         ForEach(page.offers) { offer in
             let isPicked = page.recommendation?.offerId == offer.id
-            ItemOfferRow(offer: offer, isPicked: isPicked, isOpen: isBeside && isOpen(offer)) { open(.offer(offer.id)) }
-                .id(Opened.offer(offer.id))
-                .arrowKeyHighlight(highlighted == .offer(offer.id))
+            let why = isPicked ? page.recommendation?.line : nil
+            Group {
+                if isPicked, !isBeside {
+                    ItemPickedOffer(offer: offer, why: why) { open(.offer(offer.id)) }
+                } else {
+                    ItemOfferRow(offer: offer, isPicked: isPicked, isOpen: isBeside && isOpen(offer)) { open(.offer(offer.id)) }
+                }
+            }
+            .id(Opened.offer(offer.id))
+            .arrowKeyHighlight(highlighted == .offer(offer.id))
             if let talk = offer.talk {
-                GigTalkCard(isLive: talk.isLive, line: talk.statusLine, identifier: "itemOffers.talk.\(offer.id)") {
+                GigTalkCard(isLive: talk.isLive, line: talk.statusLine, badge: talk.badge, identifier: "itemOffers.talk.\(offer.id)") {
                     open(.talk(talk.id))
                 }
             }
-            if isPicked, let why = page.recommendation, let line = why.line {
-                DealCard(title: why.title, line: line, tone: .info, identifier: "itemOffers.why")
-            }
+            if isBeside, let why { DealWhy(line: why, identifier: "itemOffers.why") }
+            if isPicked, page.offers.count > 1 { DealOverline(text: "Other offers") }
         }
+    }
+}
+
+/// The one Pantopus would accept: who, the price as the largest thing, when it is collected, why, and the only filled button.
+private struct ItemPickedOffer: View {
+    let offer: ItemInboxOffer
+    let why: String?
+    let onOpen: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var how: String {
+        [offer.view.line, offer.view.lead].compactMap(\.self).joined(separator: "\n")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            HStack(spacing: Spacing.s3) {
+                if !typeSize.isAccessibilitySize { BidderFace(person: offer.person, size: 46) }
+                Text(offer.name)
+                    .scaledFont(17, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            DealPrice(text: offer.view.title)
+            DealBadgeLabel(badge: offer.badge)
+            if !how.isEmpty {
+                Text(how.dotsStay)
+                    .scaledFont(15)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let message = offer.message, !message.isEmpty {
+                Text("\u{201C}\(message)\u{201D}")
+                    .scaledFont(15)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .lineLimit(2)
+            }
+            if let why { DealWhy(line: why, identifier: "itemOffers.why") }
+            DecisionButton(
+                act: Decision.Act(id: "review", title: "Review \(ItemOffersModel.price(offer)) offer"),
+                action: onOpen
+            )
+            .padding(.top, Spacing.s1)
+            .accessibilityIdentifier("itemOffers.review")
+        }
+        .dealResultFrame()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("itemOffers.picked")
     }
 }
 
@@ -309,6 +358,7 @@ private struct ItemOfferRow: View {
                     Text(offer.view.title.dotsStay)
                         .scaledFont(17, weight: .bold)
                         .foregroundStyle(Theme.Color.appText)
+                    DealBadgeLabel(badge: offer.badge).padding(.vertical, 2)
                     if let how { quiet(how) }
                     if let message = offer.message, !message.isEmpty {
                         Text("\u{201C}\(message)\u{201D}")
@@ -318,7 +368,7 @@ private struct ItemOfferRow: View {
                     }
                     if let line = offer.noteLine { said(line, Theme.Color.warning) }
                     if offer.view.outdated != nil { said("They have to look at what you corrected first.", Theme.Color.warning) }
-                    if let line = ItemOffersModel.standing(offer) {
+                    if offer.badge == nil, let line = ItemOffersModel.standing(offer) {
                         said(line, offer.hasIt ? Theme.Color.success : Theme.Color.primaryInkStrong)
                     }
                 }

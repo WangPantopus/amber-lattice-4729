@@ -410,7 +410,7 @@ private extension ListingDetailView {
                 onMessage: handleMessage
             )
             if let talk = viewModel.talks?.talks.first {
-                GigTalkCard(isLive: talk.isLive, lead: talk.line, line: talk.statusLine, identifier: "listing.talk") {
+                GigTalkCard(isLive: talk.isLive, lead: talk.line, line: talk.statusLine, badge: talk.badge, identifier: "listing.talk") {
                     offering.talk = ItemOffering.OpenedTalk(id: talk.id)
                 }
                 .padding(.horizontal, Spacing.s5)

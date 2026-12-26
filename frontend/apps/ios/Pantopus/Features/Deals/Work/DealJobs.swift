@@ -83,17 +83,34 @@ struct DealJobs: View {
 /// What it did, newest first.
 struct DealHistory: View {
     let page: DealPageResponse
+    @State private var isWhole = false
 
     var body: some View {
         let said = page.history.filter { $0.line != nil }
         if !said.isEmpty {
-            DealOverline(text: "Lately")
+            DealOverline(text: "What happened")
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-                ForEach(Array(said.enumerated()), id: \.offset) { index, time in
+                ForEach(Array(said.prefix(isWhole ? said.count : Self.first).enumerated()), id: \.offset) { index, time in
                     if index > 0 { PlaceRowDivider() }
-                    TakenCareTimeRow(title: time.day, line: time.line ?? "", link: nil)
+                    TakenCareTimeRow(title: when(time), line: time.line ?? "", link: nil)
                 }
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("deal.history")
+            if said.count > Self.first, !isWhole {
+                DealQuietButton(act: DealAct(title: "Show earlier", identifier: "deal.history.earlier") {
+                    withAnimation(.easeInOut(duration: 0.2)) { isWhole = true }
+                })
+            }
         }
+    }
+
+    private static let first = 5
+
+    /// "Today · 2:10 PM", where its time is on record.
+    private func when(_ time: DealPageResponse.Time) -> String {
+        guard let at = DealTimes.date(time.at) else { return time.day }
+        let clock = at.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: Locale(identifier: "en_US")))
+        return "\(time.day) · \(clock)"
     }
 }

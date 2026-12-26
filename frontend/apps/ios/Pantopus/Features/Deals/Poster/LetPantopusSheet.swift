@@ -2,8 +2,8 @@
 //  LetPantopusSheet.swift
 //  Pantopus
 //
-//  The one sheet for what Pantopus may do for a poster (`docs/product/deal-agent/03-seven-screens.html`, 12, the design's
-//  01B before negotiation exists). It is prefilled, changed in place, and says what the helpers see.
+//  The one sheet for what Pantopus may do for a poster (`docs/product/deal-agent/17-review-screens.html`, 77B): one of the levels, a
+//  few rules, the rest behind one closed row, and the whole permission before the button.
 //
 
 import SwiftUI
@@ -44,8 +44,6 @@ struct LetPantopusSheet: View {
             .scrollDismissesKeyboard(.interactively)
             .bringsRefusalIntoSight(model.refusal)
             .bringsProblemIntoSight(model.stoppedAt)
-            // What it may do is read before it is allowed: then the buttons stand under it.
-            if model.stage == .ready, !model.negotiation.isOn { buttons }
         }
         .background(Theme.Color.appBg)
         .task { await model.read() }
@@ -59,48 +57,72 @@ struct LetPantopusSheet: View {
     }
 
     private var rows: some View {
-        let negotiates = model.negotiation.isOn
-        return VStack(alignment: .leading, spacing: Spacing.s3) {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
             if let changed = model.changedElsewhere {
                 DealCard(title: changed, tone: .warning, identifier: "letPantopus.changed").id(DealProblemPlace.changedElsewhere)
             }
-            DealHeading(text: "What can I do for you?")
-            if !negotiates { DealNote(text: DealWords.promise) }
+            if let goal = model.goal { DealGoal(title: goal.title, line: goal.line, identifier: "letPantopus.goal") }
             DealLevels(choices: levels, chosen: model.negotiation.level, identifier: "letPantopus") { level in
                 Keyboard.close()
                 withAnimation(.easeInOut(duration: 0.2)) { model.negotiation.level = level }
             }
-            PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-                limit.id(LetPantopusModel.Row.limit.place)
-                if negotiates { NegotiatePrices(model: model) }
-                if !model.requirements.isEmpty {
-                    PlaceRowDivider()
-                    must.id(LetPantopusModel.Row.must.place)
+            DealOverline(text: "Your rules")
+            rules
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                Text("What matters most")
+                    .scaledFont(15)
+                    .foregroundStyle(Theme.Color.appText)
+                    .accessibilityAddTraits(.isHeader)
+                DealSegments(choices: DealPriority.allCases, chosen: $model.priority, identifier: "letPantopus.priority") { $0.label }
+            }
+            .dealBox()
+            if model.negotiation.isOn {
+                DealAdjust(
+                    line: model.permission?.adjustLine,
+                    isFresh: model.isReadBack,
+                    isOpen: $model.isAdjusting,
+                    identifier: "letPantopus"
+                ) {
+                    PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+                        if !model.asksFirstOffer {
+                            NegotiateFirstOffer(model: model)
+                            PlaceRowDivider()
+                        }
+                        NegotiateLastOffer(model: model)
+                        NegotiateTrades(model: model, onToggle: toggle)
+                    }
                 }
-                if negotiates { NegotiateTrades(model: model, onToggle: toggle) }
-                PlaceRowDivider()
-                until.id(LetPantopusModel.Row.until.place)
             }
-            DealOverline(text: "What matters most")
-            DealSegments(choices: DealPriority.allCases, chosen: $model.priority, identifier: "letPantopus.priority") { $0.label }
-            if negotiates {
-                permission
-            } else {
-                DealNote(text: "Only you see this limit. Helpers see the task and the time window.")
-                DealCard(title: "You\u{2019}ll pick and pay.", line: model.startsWords, tone: .info, identifier: "letPantopus.pay")
-            }
+            permission
             if let refusal = model.refusal {
                 DealCard(title: refusal, tone: .warning, identifier: "letPantopus.refusal").id(RefusalInSight.place)
                 if model.isFull {
                     DealQuietButton(act: DealAct(title: DealWords.seeRunning, identifier: "letPantopus.running") { seesRunning = true })
                         .showsWhatRuns($seesRunning) { await model.readAgain() }
-                } else if negotiates, model.permission == nil {
+                } else if !model.isReadBack {
                     DealQuietButton(act: DealAct(title: DealWords.tryAgain, identifier: "letPantopus.readAgain") {
                         Task { await model.readAgain() }
                     })
                 }
             }
-            if negotiates { buttons }
+            buttons
+        }
+    }
+
+    private var rules: some View {
+        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+            limit.id(LetPantopusModel.Row.limit.place)
+            // Nothing suggests one, so it is asked here.
+            if model.asksFirstOffer {
+                PlaceRowDivider()
+                NegotiateFirstOffer(model: model)
+            }
+            if !model.requirements.isEmpty {
+                PlaceRowDivider()
+                must.id(LetPantopusModel.Row.must.place)
+            }
+            PlaceRowDivider()
+            until.id(LetPantopusModel.Row.until.place)
         }
     }
 
@@ -112,19 +134,15 @@ struct LetPantopusSheet: View {
         return model.negotiation.isOn ? [first, .negotiate] : [first]
     }
 
-    /// 23B: what it may do and never does, in full, and what helpers see.
+    /// What they get and the whole of what they allow, on every level.
     @ViewBuilder private var permission: some View {
         if let words = model.permission {
             // While newer terms are read back, these are about the older ones.
-            DealPermissionLists(words: words, others: "What helpers see")
-                .opacity(model.isReadBack ? 1 : 0.45)
-            DealCard(
-                title: "You\u{2019}ll pick and pay.",
-                line: [model.startsWords, words.endsLine].compactMap(\.self).joined(separator: " "),
-                tone: .info,
-                identifier: "letPantopus.pay"
-            )
-            DealNote(text: DealWords.promise)
+            DealAllows(words: words, isFresh: model.isReadBack, identifier: "letPantopus")
+            // Only where it doesn't start with this tap.
+            if model.subject == .draft, let starts = model.startsWords {
+                DealNote(text: starts).accessibilityIdentifier("letPantopus.starts")
+            }
         } else if model.refusal == nil {
             DealSkeleton(rows: 3)
         }
@@ -133,7 +151,7 @@ struct LetPantopusSheet: View {
     private var limit: some View {
         VStack(alignment: .leading, spacing: 0) {
             DealAmountRow(
-                label: "Total limit, with fees",
+                label: "Max total, with fees",
                 placeholder: "None",
                 text: $model.limit,
                 wholeOnly: true,
@@ -208,8 +226,7 @@ struct LetPantopusSheet: View {
         DealBottomBar(
             primary: DealAct(
                 title: "Use these instructions",
-                isEnabled: model.negotiation.isOn ? model.isReadBack && NetworkMonitor.shared.isOnline
-                    : model.subject == .draft || NetworkMonitor.shared.isOnline,
+                isEnabled: model.isReadBack && NetworkMonitor.shared.isOnline,
                 isBusy: model.isSaving,
                 identifier: "letPantopus.use"
             ) { use() },
@@ -218,7 +235,8 @@ struct LetPantopusSheet: View {
                 identifier: "letPantopus.manual",
                 run: onManual
             ),
-            isInline: model.negotiation.isOn
+            why: NetworkMonitor.shared.isOnline ? nil : DealWords.offline,
+            isInline: true
         )
     }
 

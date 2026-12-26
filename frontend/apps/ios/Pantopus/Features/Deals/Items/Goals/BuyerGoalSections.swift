@@ -41,7 +41,7 @@ struct BuyerGoalSections: View {
             }
             if !item.offers.isEmpty { offers }
             if !others.isEmpty {
-                DealOverline(text: item.proposal?.kind == "match" ? "Compare others" : page.matchesLine ?? "What fits")
+                DealOverline(text: item.proposal?.kind == "match" ? "Also fits" : page.matchesLine ?? "What fits")
                 ForEach(others) { match in
                     card(match)
                 }
@@ -82,8 +82,10 @@ struct BuyerGoalSections: View {
             ForEach(item.offers) { offer in
                 DealCard(
                     title: offer.title,
-                    line: [offer.line, Self.standing(offer.status), offer.note].compactMap(\.self).joined(separator: ". ")
+                    line: [offer.line, offer.badge == nil ? Self.standing(offer.status) : nil, offer.note]
+                        .compactMap(\.self).joined(separator: ". ")
                         .replacingOccurrences(of: "..", with: "."),
+                    badge: offer.badge,
                     opens: offer.listingId != nil,
                     identifier: "deal.offer.\(offer.id)",
                     action: offer.listingId.map { id in { onOpen(.listing(id)) } }
@@ -103,7 +105,8 @@ struct BuyerGoalSections: View {
     }
 }
 
-/// 03B: every charge, why this one, and the way on.
+/// The one Pantopus would look at first: its full price as the largest thing, one line of what matters, why it is this one behind a
+/// closed row, and the only filled button.
 struct ItemProposalCard: View {
     let proposal: ItemProposal
     let onOpen: (ItemPlace) -> Void
@@ -114,44 +117,65 @@ struct ItemProposalCard: View {
         proposal.needsTitle?.hasPrefix("Not all") != true
     }
 
+    /// "Desk $215 · Delivery $15": what the price is made of, where it is more than one thing.
+    private var charges: String? {
+        let parts = proposal.rows.filter { $0.strong != true }
+        return parts.count < 2 ? nil : parts.map { "\($0.label) \($0.value)" }.joined(separator: " · ")
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            VStack(alignment: .leading, spacing: 2) {
-                Button { if let id = proposal.listingId { onOpen(.listing(id)) } } label: {
-                    HStack(spacing: Spacing.s1) {
-                        Text(proposal.name)
-                            .scaledFont(15, weight: .semibold)
-                            .multilineTextAlignment(.leading)
-                        Icon(.chevronRight, size: 13, strokeWidth: 2.4, color: Theme.Color.primaryInk)
-                            .accessibilityHidden(true)
-                    }
-                    .foregroundStyle(Theme.Color.primaryInk)
-                    .frame(minHeight: 36, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .pointerHighlightsWords()
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Button { if let id = proposal.listingId { onOpen(.listing(id)) } } label: {
+                HStack(spacing: Spacing.s1) {
+                    Text(proposal.name)
+                        .scaledFont(15, weight: .semibold)
+                        .multilineTextAlignment(.leading)
+                    Icon(.chevronRight, size: 13, strokeWidth: 2.4, color: Theme.Color.primaryInk)
+                        .accessibilityHidden(true)
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("deal.proposal.listing")
-                DealHeading(text: proposal.title)
+                .foregroundStyle(Theme.Color.primaryInk)
+                .frame(minHeight: 36, alignment: .leading)
+                .contentShape(Rectangle())
+                .pointerHighlightsWords()
             }
-            if let title = proposal.needsTitle {
-                DealCard(title: title, line: proposal.needsLine, tone: isAll ? .good : .warning, identifier: "deal.proposal.needs")
-            }
-            DealRowGroup(rows: proposal.rows, identifier: "deal.proposal.rows")
-            if let why = proposal.why, !why.isEmpty {
-                DealCard(title: proposal.whyTitle ?? "Why this one", line: why, identifier: "deal.proposal.why")
-            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("deal.proposal.listing")
+            DealPrice(text: proposal.title)
+            DealBadgeLabel(badge: proposal.badge)
+            if let charges { quiet(charges) }
+            needs
+            if let why = proposal.why, !why.isEmpty { DealWhy(line: why, identifier: "deal.proposal.why") }
             if let note = proposal.note { DealNote(text: note) }
             if proposal.talk != nil || proposal.terms != nil {
                 DecisionButton(act: Decision.Act(id: "go", title: proposal.button)) { onGo(proposal) }
+                    .padding(.top, Spacing.s1)
                     .accessibilityIdentifier("deal.proposal.go")
             }
         }
-        .padding(Spacing.s4)
-        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous).strokeBorder(Theme.Color.primary600, lineWidth: 2))
+        .dealResultFrame()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("deal.proposal")
+    }
+
+    /// "Electric, confirmed by the seller. Pickup today from 5 to 6 PM."
+    @ViewBuilder private var needs: some View {
+        if !isAll, let title = proposal.needsTitle {
+            DealCard(title: title, line: proposal.needsLine, tone: .warning, identifier: "deal.proposal.needs")
+        } else if let line = proposal.needsLine ?? proposal.needsTitle {
+            Text(line.dotsStay)
+                .scaledFont(16)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("deal.proposal.needs")
+        }
+    }
+
+    private func quiet(_ words: String) -> some View {
+        Text(words.dotsStay)
+            .scaledFont(14)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -253,23 +277,26 @@ struct SellerGoalSections: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             if let best = item.best, let listingId = item.listingId {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        DealNote(text: best.name)
-                        DealHeading(text: best.view.title)
+                VStack(alignment: .leading, spacing: Spacing.s2) {
+                    HStack(spacing: Spacing.s3) {
+                        BidderFace(person: best.person, size: 46)
+                        Text(best.name)
+                            .scaledFont(17, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    if let why = item.recommendation, let line = why.line {
-                        DealCard(title: why.title, line: line, tone: .info, identifier: "deal.best.why")
-                    }
+                    DealPrice(text: best.view.title)
+                    DealBadgeLabel(badge: best.badge)
+                    if let line = best.view.lead ?? best.view.line { DealNote(text: line) }
+                    if let line = item.recommendation?.line { DealWhy(line: line, identifier: "deal.best.why") }
                     DecisionButton(act: Decision.Act(
                         id: "best",
                         title: best.view.totalCents > 0 ? "Review \(ItemOffersModel.price(best)) offer" : "Review the offer"
                     )) { onOpen(.offers(listingId: listingId, offer: best.id)) }
+                        .padding(.top, Spacing.s1)
                         .accessibilityIdentifier("deal.best.go")
                 }
-                .padding(Spacing.s4)
-                .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous).strokeBorder(Theme.Color.primary600, lineWidth: 2))
+                .dealResultFrame()
             }
             if let words = item.noPick { DealCard(title: words, tone: .warning, identifier: "deal.noPick") }
             if let none = page.none { DealCard(title: none.title, line: none.line, identifier: "deal.none") }

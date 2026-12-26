@@ -83,6 +83,10 @@ final class FindWorkModel: Identifiable {
     }
 
     var open: Row?
+    /// The kinds of work, how far and when, under the goal's own line.
+    var isGoalOpen = false
+    /// "Adjust negotiation preferences".
+    var isAdjusting = false
     var problems: [String: String] = [:]
     /// The first row that keeps the search from starting, once it was tried.
     var stoppedAt: DealProblemPlace?
@@ -164,6 +168,7 @@ final class FindWorkModel: Identifiable {
                 choices(in: seen)
                 // No home to search from is worth saying at once; nothing chosen yet isn't.
                 problems["radius_miles"] = seen.problems?.first { $0.field == "radius_miles" }?.line
+                isGoalOpen = terms.categories.isEmpty
             }
             stage = .ready
         } catch {
@@ -229,16 +234,6 @@ final class FindWorkModel: Identifiable {
         return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 
-    /// "I'll find matches until Jan 8. You choose which bids to send."
-    var endsText: String {
-        guard let until = DealTimes.date(terms.until) else { return "I\u{2019}ll find matches. You choose which bids to send." }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = zone
-        formatter.dateFormat = "MMM d"
-        return "I\u{2019}ll find matches until \(formatter.string(from: until)). You choose which bids to send."
-    }
-
     func toggle(_ category: String) {
         if terms.categories.contains(category) {
             terms.categories.removeAll { $0 == category }
@@ -262,12 +257,12 @@ final class FindWorkModel: Identifiable {
         problems = [:]
         defer { isSaving = false }
         do {
-            // What was read under "What I may do" is what is turned on.
-            if level == .negotiate, isReadBack, !found.isEmpty, !found.contains(where: { $0.code == "ADULT_CONFIRM_NEEDED" }) {
+            // What was read under "What you allow" is what is turned on.
+            if isReadBack, !found.isEmpty, !found.contains(where: { $0.code == "ADULT_CONFIRM_NEEDED" }) {
                 stop(at: found)
                 return nil
             }
-            if level == .negotiate, isReadBack, let cardId {
+            if isReadBack, let cardId {
                 let saved: DealRuleResponse = try await api.request(DealEndpoints.confirm(cardId: cardId))
                 opened = chosen
                 return saved.rule.id
@@ -326,6 +321,8 @@ final class FindWorkModel: Identifiable {
     private func stop(at found: [Seen.Problem]) {
         show(found)
         guard let row = Self.rows.first(where: { problems[$0] != nil }), let words = problems[row] else { return }
+        if ["categories", "radius_miles", "windows", "until"].contains(row) { isGoalOpen = true }
+        if row == "last_cents_per_hour" { isAdjusting = true }
         stoppedAt = DealProblemPlace(id: "findWork.at.\(row)", words: words, tries: (stoppedAt?.tries ?? 0) + 1)
     }
 

@@ -39,7 +39,7 @@ struct ListingItemSections: View {
 
     private var facts: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            DealOverline(text: isMine ? "What you confirmed" : "About this item")
+            DealOverline(text: "Confirmed details")
             ForEach(block.facts) { DealCheckLine(text: $0.text) }
             if !isMine, let note = block.factsNote { DealNote(text: note) }
         }
@@ -49,7 +49,7 @@ struct ListingItemSections: View {
 
     private var missing: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            DealOverline(text: "What it doesn\u{2019}t say")
+            DealOverline(text: "Unanswered questions")
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                 ForEach(Array(block.missing.enumerated()), id: \.element.id) { index, fact in
                     if index > 0 { PlaceRowDivider() }

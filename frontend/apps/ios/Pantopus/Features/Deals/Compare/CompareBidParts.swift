@@ -62,6 +62,72 @@ struct LetPantopusCard: View {
     }
 }
 
+/// The one Pantopus would pick: the person first, the whole price as the largest thing, where it stands, when and what is part of it,
+/// why this one behind a closed row, and the only filled button.
+struct CompareBidPicked: View {
+    let bid: GigCompareBid
+    let why: String?
+    let review: DealAct
+    let onOpen: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Button(action: onOpen) {
+                HStack(alignment: .center, spacing: Spacing.s3) {
+                    if !typeSize.isAccessibilitySize { BidderFace(person: bid.person, size: 56) }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(bid.person.name)
+                            .scaledFont(18, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                        if let rating = bid.person.ratingLine {
+                            Text(rating.dotsStay).scaledFont(14).foregroundStyle(Theme.Color.appTextSecondary)
+                                .accessibilityLabel(DealWords.spoken(rating: rating))
+                        }
+                        if let badges = bid.person.badges, !badges.isEmpty {
+                            Text(badges.joined(separator: " · ").dotsStay)
+                                .scaledFont(13, weight: .semibold)
+                                .foregroundStyle(Theme.Color.success)
+                        }
+                    }
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Icon(.chevronRight, size: 16, strokeWidth: 2.25, color: Theme.Color.appTextMuted)
+                        .accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+                .pointerTextRowHover()
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint("Everything in this bid")
+            .accessibilityIdentifier("compareBids.bid.\(bid.id)")
+            DealPrice(text: bid.totalLine)
+            DealBadgeLabel(badge: bid.badge)
+            ForEach([bid.timeLine, bid.scopeLine, bid.counterLine].compactMap(\.self), id: \.self) { line in
+                Text(line.dotsStay)
+                    .scaledFont(16)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let why { DealWhy(line: why, identifier: "compareBids.why") }
+            if !bid.review.enabled, let why = bid.review.why { DealNote(text: why) }
+            DecisionButton(
+                act: Decision.Act(id: "review", title: review.title, isBusy: review.isBusy, isEnabled: review.isEnabled || review.isBusy),
+                action: review.run
+            )
+            .disabled(!review.isEnabled)
+            .padding(.top, Spacing.s1)
+            .accessibilityIdentifier(review.identifier)
+        }
+        .dealResultFrame()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("compareBids.picked")
+    }
+}
+
 /// One bid in the list: who, how much, when, and what is and isn't part of it.
 struct CompareBidCard: View {
     let bid: GigCompareBid
@@ -115,6 +181,7 @@ struct CompareBidCard: View {
             DealCard(
                 title: bid.totalLine,
                 line: [bid.scopeLine, bid.counterLine, why].compactMap(\.self).joined(separator: "\n").dotsStay,
+                badge: bid.badge,
                 isChosen: isPicked,
                 isComplete: bid.isComplete,
                 opens: true
@@ -141,6 +208,7 @@ struct CompareBidCard: View {
                     .scaledFont(14)
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
+            DealBadgeLabel(badge: bid.badge).padding(.vertical, 1)
             if let scope = bid.scopeShort {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(scope).scaledFont(14).foregroundStyle(Theme.Color.appTextStrong)
@@ -180,8 +248,9 @@ struct CompareBidCard: View {
     private var spoken: String {
         [
             bid.person.name, bid.person.ratingLine.map(DealWords.spoken(rating:)),
-            bid.person.badges?.joined(separator: ", "), bid.totalLine, isBeside ? bid.scopeShort : bid.scopeLine, bid.counterLine,
-            why, isPicked ? "Pantopus would pick this one" : nil, isBeside ? bid.talk?.line : nil
+            bid.person.badges?.joined(separator: ", "), bid.totalLine, bid.badge?.label,
+            isBeside ? bid.scopeShort : bid.scopeLine, bid.counterLine, why,
+            isPicked ? "Pantopus would pick this one" : nil, isBeside ? bid.talk?.line : nil
         ]
         .compactMap { $0?.trimmingCharacters(in: CharacterSet(charactersIn: ". ")) }
         .filter { !$0.isEmpty }

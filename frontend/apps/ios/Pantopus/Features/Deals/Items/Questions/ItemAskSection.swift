@@ -2,7 +2,7 @@
 //  ItemAskSection.swift
 //  Pantopus
 //
-//  "What it doesn't say", for a buyer (`docs/product/deal-agent/12-eight-screens.html`, 29A): they tick what they want to know and ask
+//  The unanswered questions, for a buyer (`docs/product/deal-agent/12-eight-screens.html`, 29A): they tick what they want to know and ask
 //  once. Nobody here is told that others asked, and the seller never learns who did.
 //
 
@@ -86,7 +86,7 @@ struct ItemAskSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            DealOverline(text: "What it doesn\u{2019}t say")
+            DealOverline(text: "Unanswered questions")
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                 ForEach(Array(block.missing.enumerated()), id: \.element.id) { index, fact in
                     if index > 0 { PlaceRowDivider() }

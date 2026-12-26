@@ -48,8 +48,13 @@ public struct BuyerTerms: Codable, Sendable, Hashable {
     public var priority: DealPriority
     /// Nil until someone picks a time: the server's own then applies.
     public var until: String?
-    /// Asks sellers what their listing doesn't say.
-    public var ask: Bool
+    /// Asks sellers what their listing doesn't say. Nil until the person moves the switch: the level decides.
+    public var ask: Bool?
+    /// What more it may cost to have it brought, or today: only for what comes first among those that fit.
+    public var worthDeliveryCents: Int?
+    public var worthTodayCents: Int?
+    /// This server knows the two above.
+    public private(set) var knowsWorth = false
     public var targetCents: Int?
     public var lastCents: Int?
     /// What the same day is worth.
@@ -70,7 +75,6 @@ public struct BuyerTerms: Codable, Sendable, Hashable {
         must = []
         handoff = "either"
         priority = .bestValue
-        ask = true
         canLoad = false
         perDay = 3
         // Its own distance and price limit are filled in where these are left out.
@@ -86,6 +90,8 @@ public struct BuyerTerms: Codable, Sendable, Hashable {
         case targetCents = "target_cents"
         case lastCents = "last_cents"
         case sameDayCents = "same_day_cents"
+        case worthDeliveryCents = "worth_delivery_cents"
+        case worthTodayCents = "worth_today_cents"
         case canLoad = "can_load"
         case perDay = "per_day"
     }
@@ -105,7 +111,10 @@ public struct BuyerTerms: Codable, Sendable, Hashable {
         limitCents = try box.decodeIfPresent(Int.self, forKey: .limitCents)
         priority = (try? box.decodeIfPresent(DealPriority.self, forKey: .priority)) ?? .bestValue
         until = try box.decodeIfPresent(String.self, forKey: .until)
-        ask = try box.decodeIfPresent(Bool.self, forKey: .ask) ?? true
+        ask = try box.decodeIfPresent(Bool.self, forKey: .ask)
+        worthDeliveryCents = try box.decodeIfPresent(Int.self, forKey: .worthDeliveryCents)
+        worthTodayCents = try box.decodeIfPresent(Int.self, forKey: .worthTodayCents)
+        knowsWorth = box.contains(.worthDeliveryCents)
         targetCents = try box.decodeIfPresent(Int.self, forKey: .targetCents)
         lastCents = try box.decodeIfPresent(Int.self, forKey: .lastCents)
         sameDayCents = try box.decodeIfPresent(Int.self, forKey: .sameDayCents)
@@ -131,7 +140,9 @@ public struct BuyerTerms: Codable, Sendable, Hashable {
         if saysLimit { try box.encode(limitCents, forKey: .limitCents) }
         try box.encode(priority, forKey: .priority)
         try box.encodeIfPresent(until, forKey: .until)
-        try box.encode(ask, forKey: .ask)
+        try box.encodeIfPresent(ask, forKey: .ask)
+        try box.encodeIfPresent(worthDeliveryCents, forKey: .worthDeliveryCents)
+        try box.encodeIfPresent(worthTodayCents, forKey: .worthTodayCents)
         guard level == DealLevel.negotiate.rawValue else { return }
         try box.encodeIfPresent(targetCents, forKey: .targetCents)
         try box.encodeIfPresent(lastCents, forKey: .lastCents)
@@ -309,9 +320,11 @@ public struct ItemProposal: Decodable, Sendable, Hashable {
     public let button: String
     public let terms: ItemTerms?
     public let talk: Talk?
+    /// Where a person suggested or settled something; a match nobody spoke about has none.
+    public let badge: DealBadge?
 
     private enum CodingKeys: String, CodingKey {
-        case kind, title, name, rows, why, note, button, terms, talk
+        case kind, title, name, rows, why, note, button, terms, talk, badge
         case listingId = "listing_id"
         case needsTitle = "needs_title"
         case needsLine = "needs_line"
@@ -327,9 +340,11 @@ public struct ItemOwnOffer: Decodable, Sendable, Hashable, Identifiable {
     public let status: String
     public let line: String
     public let note: String?
+    /// Where it stands, in the server's one word.
+    public let badge: DealBadge?
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, status, line, note
+        case id, title, status, line, note, badge
         case listingId = "listing_id"
     }
 }

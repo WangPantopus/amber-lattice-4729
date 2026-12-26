@@ -23,7 +23,6 @@ enum DealWords {
     static let newerAnswer = "There\u{2019}s a newer answer. Look at it first."
     /// It ended while something was being written.
     static let nothingSent = "Nothing was sent."
-    static let promise = "I\u{2019}ll look for the best fit within your rules. You can see what I did and stop new actions at any time."
 
     /// On a deal of a kind this version has no screens for.
     static let newer = "You can pause or stop this one here. To change it or start it again, update Pantopus or open it on the website."
@@ -32,7 +31,7 @@ enum DealWords {
 
     /// What "Assist me" does; on a price the poster set people make offers.
     static func assist(isOffers: Bool) -> String {
-        isOffers ? "Compare offers and draft replies." : "Compare bids and draft replies."
+        isOffers ? "I compare offers and draft replies." : "I compare bids and draft replies."
     }
 
     /// "All four requirements covered": numbers to ten as words.

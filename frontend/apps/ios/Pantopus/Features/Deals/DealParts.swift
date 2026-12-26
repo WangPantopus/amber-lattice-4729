@@ -183,6 +183,8 @@ struct DealCard: View {
     let title: String
     var line: String?
     var tone = Tone.plain
+    /// Where it stands, under the title.
+    var badge: DealBadge?
     var isChosen = false
     /// A green check in its corner: everything asked for is there. Nil: a chosen one has the plain check.
     var isComplete: Bool?
@@ -224,6 +226,7 @@ struct DealCard: View {
                 Text(title)
                     .scaledFont(16, weight: .semibold)
                     .foregroundStyle(ink)
+                DealBadgeLabel(badge: badge).padding(.vertical, 2)
                 if let line, !line.isEmpty {
                     Text(line)
                         .scaledFont(14)
@@ -479,21 +482,5 @@ extension View {
             }
             .presentationSizingPageOnIPad()
         })
-    }
-}
-
-struct DealSkeleton: View {
-    var rows = 4
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            Shimmer(width: 200, height: 22, cornerRadius: Radii.sm)
-            ForEach(0..<rows, id: \.self) { _ in
-                Shimmer(height: 66, cornerRadius: Radii.xl)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Loading")
-        .accessibilityIdentifier("deal.loading")
     }
 }

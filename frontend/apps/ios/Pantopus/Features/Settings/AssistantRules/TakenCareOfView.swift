@@ -304,8 +304,9 @@ struct TakenCareOfView: View {
                 let onRow = isBesideIt ? nil : isOff ? row.ownButton : row.settledButton
                 TakenCareRow(
                     look: isOff ? (isOver(row) ? .over : .off) : .of(row),
-                    title: row.title,
-                    line: row.line,
+                    // What it really did, as the server says it; without that, what happens next.
+                    title: row.progress?.headline ?? row.title,
+                    line: row.progress.map { $0.facts.isEmpty ? row.line : $0.line.dotsStay } ?? row.line,
                     isOpen: isBeside && openPage == page(of: row),
                     button: onRow.map { control in
                         TakenCareRow.RowButton(

@@ -2,8 +2,8 @@
 //  SellSheet.swift
 //  Pantopus
 //
-//  "Sell with Pantopus" (`docs/product/deal-agent/design-revision-2.html`, 04A, and `12-eight-screens.html`, 35): what Pantopus may do
-//  for a seller, read in whole before it is allowed. That the minimum stays private stands right where it is typed.
+//  "Sell with Pantopus" (`docs/product/deal-agent/17-review-screens.html`, 78B): one of three levels, a few rules, and what Pantopus
+//  may do for a seller, read in whole before it is allowed. What is left after the fee stands right where the minimum is typed.
 //
 
 import SwiftUI
@@ -67,39 +67,34 @@ struct SellSheet: View {
             if let changed = model.changedElsewhere {
                 DealCard(title: changed, tone: .warning, identifier: "sell.changed").id(DealProblemPlace.changedElsewhere)
             }
-            DealHeading(text: model.title.isEmpty ? "Your item" : model.title)
+            DealGoal(title: model.title.isEmpty ? "Your item" : model.title, line: model.askingLine, identifier: "sell.goal")
             if let photos = model.photos {
                 DealCard(title: "From your photos", line: "\(photos). Check the details before posting.", identifier: "sell.photos")
             }
-            let everyone = (model.reader.seen?.summary ?? []).filter { ["Who can see it", "Asking price"].contains($0.label) }
-            if !everyone.isEmpty { DealRowGroup(rows: everyone, identifier: "sell.public") }
-            SellFields(model: model)
             if model.levels.count > 1 {
-                DealHeading(text: "What can I do for you?")
                 DealLevels(choices: model.levels, chosen: model.level, identifier: "sell") { level in
                     Keyboard.close()
                     withAnimation(.easeInOut(duration: 0.2)) { model.level = level }
                 }
             }
-            if model.level == .negotiate { SellNegotiate(model: model) }
-            if let automatic = model.automatic { SellAutomatic(model: model, automatic: automatic) }
+            SellRules(model: model)
+            DealAdjust(
+                line: model.reader.seen?.adjustLine,
+                isFresh: model.reader.isRead(model.terms),
+                isOpen: $model.isAdjusting,
+                identifier: "sell"
+            ) { SellPreferences(model: model) }
             permission
             buttons
         }
+        .onChange(of: model.suggestedTarget) { model.fillSuggested() }
     }
 
     @ViewBuilder private var permission: some View {
         if let seen = model.reader.seen {
-            DealPermissionLists(words: DealPermission(seen), others: "What buyers see")
-                .opacity(model.reader.isRead(model.terms) ? 1 : 0.45)
-            DealCard(
-                title: seen.terms.auto == nil ? "You accept." : "I accept only what you allowed.",
-                line: "\(starts)\(seen.endsLine.map { " \($0)" } ?? "")",
-                tone: .info,
-                identifier: "sell.lastWord"
-            )
+            DealAllows(words: DealPermission(seen), isFresh: model.reader.isRead(model.terms), identifier: "sell")
         }
-        DealNote(text: DealWords.promise)
+        if let starts { DealNote(text: starts).accessibilityIdentifier("sell.starts") }
         ForEach(model.otherProblems, id: \.self) { DealCard(title: $0, tone: .warning, identifier: "sell.problem") }
         if let words = model.reader.refusal {
             VStack(spacing: Spacing.s2) {
@@ -117,9 +112,9 @@ struct SellSheet: View {
         }
     }
 
-    private var starts: String {
-        if model.isDraft { return "I\u{2019}ll start when you post the listing." }
-        return model.isChange ? "I\u{2019}ll use the new instructions from now on." : "I\u{2019}ll start now."
+    /// Only where it doesn't start with this tap.
+    private var starts: String? {
+        model.isDraft ? "I\u{2019}ll start when you post the listing." : nil
     }
 
     private var buttons: some View {
@@ -150,29 +145,92 @@ struct SellSheet: View {
     }
 }
 
-/// The least after fees, by when it is gone, who loads, until when to compare, and what counts most.
-private struct SellFields: View {
+/// "Your rules": the least after fees with what it means as a price, from which offer to say yes, by when it is gone, and what
+/// counts most.
+private struct SellRules: View {
     @Bindable var model: SellModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
+            DealOverline(text: "Your rules")
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-                VStack(alignment: .leading, spacing: 0) {
-                    DealAmountRow(
-                        label: "Minimum after fees",
-                        placeholder: "None",
-                        text: $model.minimum,
-                        problem: model.problem("min_net_cents"),
-                        identifier: "sell.minimum"
+                SellAmount(
+                    model: model, label: "Minimum after fees", text: $model.minimum, hint: least, isFresh: isFresh, field: "min_net_cents"
+                )
+                if model.level == .handle {
+                    PlaceRowDivider()
+                    SellAmount(
+                        model: model,
+                        label: "Accept from",
+                        text: $model.yesFrom,
+                        hint: "For the item. Once, and only once.",
+                        field: "auto"
                     )
-                    FindItemHint(words: isPrivate)
                 }
-                .id("sell.at.min_net_cents")
+                // Nothing suggests one, so it is asked here.
+                if model.level == .negotiate, model.suggestedTarget == nil {
+                    PlaceRowDivider()
+                    SellAmount(
+                        model: model,
+                        label: "First offer",
+                        text: $model.target,
+                        hint: "What I come down to first, for the item.",
+                        field: "target_cents"
+                    )
+                }
                 PlaceRowDivider()
-                by
-                PlaceRowDivider()
-                until
+                SellTime(
+                    model: model,
+                    row: .by,
+                    label: "Collect by",
+                    empty: "No day in particular",
+                    usual: 5,
+                    date: Binding(
+                        get: { DealTimes.date(model.terms.by) },
+                        set: { model.terms.by = $0.map(DealTimes.iso) }
+                    )
+                )
             }
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                Text("What matters most")
+                    .scaledFont(15)
+                    .foregroundStyle(Theme.Color.appText)
+                    .accessibilityAddTraits(.isHeader)
+                DealSegments(
+                    choices: ["fast", "balanced", "top"],
+                    chosen: $model.terms.strategy,
+                    identifier: "sell.strategy",
+                    about: "What matters most"
+                ) { ["fast": "Sell fast", "balanced": "Balanced"][$0] ?? "Top price" }
+                if let line = model.reader.seen?.strategies?.first(where: { $0.id == model.terms.strategy })?.line {
+                    Text(line)
+                        .scaledFont(13)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .dealBox()
+            if let words = DealTimes.note(zone: model.zone.identifier, place: "the item") { DealNote(text: words) }
+        }
+    }
+
+    private var isFresh: Bool {
+        model.reader.isRead(model.terms)
+    }
+
+    /// The server's sum for this seller and this sale, right under what it is about.
+    private var least: String {
+        guard let net = model.terms.minNetCents, let price = model.reader.seen?.grossCents else { return "Your minimum stays private." }
+        return "At least \(DealMoney.text(cents: price)), so that you receive \(DealMoney.text(cents: net)). It stays private."
+    }
+}
+
+/// Under "Adjust negotiation preferences": who loads, until when to compare, and the offers of "Negotiate for me".
+private struct SellPreferences: View {
+    @Bindable var model: SellModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 Text("Loading")
                     .scaledFont(15)
@@ -186,85 +244,118 @@ private struct SellFields: View {
                 ) { ["buyer": "Buyer handles it", "seller": "I help"][$0] ?? "Leave open" }
             }
             .dealBox()
-            VStack(alignment: .leading, spacing: Spacing.s2) {
-                DealOverline(text: "Selling strategy")
-                DealSegments(
-                    choices: ["fast", "balanced", "top"],
-                    chosen: $model.terms.strategy,
-                    identifier: "sell.strategy",
-                    about: "Selling strategy"
-                ) { ["fast": "Sell fast", "balanced": "Balanced"][$0] ?? "Top price" }
-                if let line = model.reader.seen?.strategies?.first(where: { $0.id == model.terms.strategy })?.line { DealNote(text: line) }
-            }
-            if let words = DealTimes.note(zone: model.zone.identifier, place: "the item") { DealNote(text: words) }
-        }
-    }
-
-    /// Right where it is typed; and what it means as a price, by the seller's real fee.
-    private var isPrivate: String {
-        let price = model.terms.minNetCents == nil ? nil : model.reader.seen?.grossCents
-        let means = price.map { " It means \(DealMoney.text(cents: $0)) or more for the item, paid by card." }
-        return "Your minimum stays private.\(means ?? "")"
-    }
-
-    private var by: some View {
-        let date = DealTimes.date(model.terms.by)
-        return VStack(alignment: .leading, spacing: 0) {
-            DealRow(
-                label: "Collect by",
-                value: date.map { DealTimes.moment($0, zone: model.zone) } ?? "No day in particular",
-                problem: model.problem("by"),
-                opens: true,
-                isOpen: model.open == .by,
-                identifier: "sell.by"
-            ) {
-                if model.open != .by, date == nil { model.terms.by = DealTimes.iso(evening(5)) }
-                toggle(.by)
-            }
-            if model.open == .by {
-                HStack(spacing: Spacing.s3) {
-                    clock("Collect by", date: date ?? evening(5), identifier: "sell.by.date") { model.terms.by = DealTimes.iso($0) }
-                    Button { model.terms.by = nil } label: {
-                        Text("Leave it out")
-                            .scaledFont(14, weight: .semibold)
-                            .foregroundStyle(Theme.Color.primaryInk)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                            .pointerHighlightsWords()
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("sell.by.clear")
+            PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+                SellTime(
+                    model: model,
+                    row: .until,
+                    label: "Compare until",
+                    empty: "",
+                    usual: 7,
+                    date: Binding(get: { model.until }, set: { model.terms.until = $0.map(DealTimes.iso) })
+                )
+                if model.level == .handle || model.suggestedTarget != nil {
+                    PlaceRowDivider()
+                    SellAmount(model: model, label: "First offer", text: $model.target, hint: firstHint, field: "target_cents")
+                    if model.isTargetSuggested, let suggested = model.suggestedTarget { DealSuggested(suggestion: suggested) }
+                }
+                if model.terms.level == DealLevel.negotiate.rawValue {
+                    PlaceRowDivider()
+                    SellAmount(
+                        model: model,
+                        label: "Last offer",
+                        text: $model.last,
+                        hint: "My second and last one. It can stay empty.",
+                        field: "last_cents"
+                    )
                 }
             }
         }
-        .id("sell.at.by")
     }
 
-    private var until: some View {
+    private var firstHint: String? {
+        if model.level == .handle { return "It can stay empty. With one I also negotiate." }
+        return model.isTargetSuggested ? nil : "What I come down to first, for the item."
+    }
+}
+
+/// An amount on its row, with what it means under it.
+private struct SellAmount: View {
+    let model: SellModel
+    let label: String
+    @Binding var text: String
+    var hint: String?
+    /// What stands under it is the server's, about what is typed now.
+    var isFresh = true
+    let field: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            DealAmountRow(label: label, placeholder: "None", text: $text, problem: model.problem(field), identifier: "sell.\(field)")
+            if let hint { FindItemHint(words: hint).opacity(isFresh ? 1 : 0.45) }
+        }
+        .id("sell.at.\(field)")
+    }
+}
+
+/// A day and an hour behind its row, on the clock where the item is.
+private struct SellTime: View {
+    let model: SellModel
+    let row: SellModel.Row
+    let label: String
+    let empty: String
+    /// So many days from now, where nothing was said.
+    let usual: Int
+    @Binding var date: Date?
+
+    private var field: String {
+        row == .by ? "by" : "until"
+    }
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             DealRow(
-                label: "Compare until",
-                value: model.until.map { DealTimes.moment($0, zone: model.zone) } ?? "",
-                problem: model.problem("until"),
+                label: label,
+                value: date.map { DealTimes.moment($0, zone: model.zone) } ?? empty,
+                problem: model.problem(field),
                 opens: true,
-                isOpen: model.open == .until,
-                identifier: "sell.until"
-            ) { toggle(.until) }
-            if model.open == .until {
-                clock("Compare until", date: model.until ?? evening(7), identifier: "sell.until.date") {
-                    model.terms.until = DealTimes.iso($0)
+                isOpen: model.open == row,
+                identifier: "sell.\(field)"
+            ) {
+                Keyboard.close()
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    // A time that is opened is one they want.
+                    if model.open != row, date == nil { date = evening }
+                    model.open = model.open == row ? nil : row
+                }
+            }
+            if model.open == row {
+                HStack(spacing: Spacing.s3) {
+                    clock
+                    if row == .by {
+                        Button { date = nil } label: {
+                            Text("Leave it out")
+                                .scaledFont(14, weight: .semibold)
+                                .foregroundStyle(Theme.Color.primaryInk)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                                .pointerHighlightsWords()
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("sell.by.clear")
+                    }
                 }
             }
         }
-        .id("sell.at.until")
+        .id("sell.at.\(field)")
     }
 
-    private func clock(_ label: String, date: Date, identifier: String, onPick: @escaping (Date) -> Void) -> some View {
-        let first = min(Date(), date)
+    private var clock: some View {
+        let shown = date ?? evening
+        let first = min(Date(), shown)
         return DatePicker(
             label,
-            selection: Binding(get: { date }, set: { onPick($0) }),
-            in: first...max(first.addingTimeInterval(60 * 24 * 3600), date),
+            selection: Binding(get: { shown }, set: { date = $0 }),
+            in: first...max(first.addingTimeInterval(60 * 24 * 3600), shown),
             displayedComponents: [.date, .hourAndMinute]
         )
         .datePickerStyle(.compact)
@@ -273,88 +364,13 @@ private struct SellFields: View {
         .labelsHidden()
         .tint(Theme.Color.primary600)
         .padding(.bottom, Spacing.s3)
-        .accessibilityIdentifier(identifier)
+        .accessibilityIdentifier("sell.\(field).date")
     }
 
-    private func evening(_ days: Int) -> Date {
+    private var evening: Date {
         let calendar = DealTimes.calendar(model.zone)
-        let day = calendar.date(byAdding: .day, value: days, to: Date()) ?? Date()
+        let day = calendar.date(byAdding: .day, value: usual, to: Date()) ?? Date()
         return calendar.date(bySettingHour: 18, minute: 0, second: 0, of: day) ?? day
-    }
-
-    private func toggle(_ row: SellModel.Row) {
-        Keyboard.close()
-        withAnimation(.easeInOut(duration: 0.2)) { model.open = model.open == row ? nil : row }
-    }
-}
-
-/// "Negotiate for me": what to come down to first, and last.
-private struct SellNegotiate: View {
-    @Bindable var model: SellModel
-
-    var body: some View {
-        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-            VStack(alignment: .leading, spacing: 0) {
-                DealAmountRow(
-                    label: "Come down to first",
-                    placeholder: "$0",
-                    text: $model.target,
-                    problem: model.problem("target_cents"),
-                    identifier: "sell.target"
-                )
-                FindItemHint(words: "My first offer to a buyer, for the item.")
-            }
-            .id("sell.at.target_cents")
-            PlaceRowDivider()
-            VStack(alignment: .leading, spacing: 0) {
-                DealAmountRow(
-                    label: "Last offer",
-                    placeholder: "None",
-                    text: $model.last,
-                    problem: model.problem("last_cents"),
-                    identifier: "sell.last"
-                )
-                FindItemHint(words: "My second and last one. It can stay empty.")
-            }
-            .id("sell.at.last_cents")
-        }
-    }
-}
-
-/// "Say yes for me": one automatic yes, off until the seller turns it on. The buyer always pays by hand.
-private struct SellAutomatic: View {
-    @Bindable var model: SellModel
-    let automatic: ItemAutomatic
-
-    var body: some View {
-        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-            Toggle(isOn: $model.saysYes.animation(.easeInOut(duration: 0.2))) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(automatic.title)
-                        .scaledFont(16, weight: .semibold)
-                        .foregroundStyle(Theme.Color.appText)
-                    Text(automatic.line)
-                        .scaledFont(14)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-            }
-            .tint(Theme.Color.primary600)
-            .padding(.vertical, Spacing.s3)
-            .accessibilityIdentifier("sell.automatic")
-            if model.saysYes {
-                PlaceRowDivider()
-                DealAmountRow(
-                    label: "For the item, at least",
-                    placeholder: "$0",
-                    text: $model.yesFrom,
-                    isStrong: true,
-                    problem: model.problem("auto"),
-                    identifier: "sell.automatic.from"
-                )
-            }
-        }
-        .id("sell.at.auto")
     }
 }
 

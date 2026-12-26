@@ -167,7 +167,7 @@ struct GigDealReviewStep: View {
         DealOverline(text: "Only you see this")
         DealCard(
             title: viewModel.letsNegotiate ? "Negotiate for me" : "Assist me",
-            line: viewModel.letsNegotiate ? "I make offers for discussion. You approve the hire."
+            line: viewModel.letsNegotiate ? "I ask and send proposals. You approve the hire."
                 : DealWords.assist(isOffers: viewModel.priceStyle == .setPrice),
             tone: .info,
             opens: true,

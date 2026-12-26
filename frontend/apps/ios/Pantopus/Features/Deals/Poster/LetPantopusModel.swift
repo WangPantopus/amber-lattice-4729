@@ -66,7 +66,7 @@ final class LetPantopusModel: Identifiable {
             if negotiation.target != oldValue.target { problems[.target] = nil }
             if negotiation.last != oldValue.last { problems[.last] = nil }
             if negotiation.more != oldValue.more { problems[.more] = nil }
-            if negotiation.level != oldValue.level { (permission, readTerms, cardId) = (nil, nil, nil) }
+            if negotiation.level != oldValue.level { (readTerms, cardId) = (nil, nil) }
         }
     }
 
@@ -74,6 +74,14 @@ final class LetPantopusModel: Identifiable {
     var levels: [DealLevelChoice] = []
     /// "Typical: $40 to $70 for about 1 hour. Our estimate, for the work alone."
     var typical: String?
+    /// Where a first offer could come from. Without one it is asked among the rules.
+    var suggested: DealSuggestion?
+    /// A first offer the server suggested, while it stands as it came.
+    private var filledTarget: Int?
+    /// "Leaf cleanup", and when.
+    var goal: (title: String, line: String?)?
+    /// "Adjust negotiation preferences".
+    var isAdjusting = false
     /// What Pantopus may do with the terms that were read last.
     var permission: DealPermission?
     /// Those terms, what is wrong with them, and what turns them on.
@@ -132,6 +140,7 @@ final class LetPantopusModel: Identifiable {
         self.task = task
         speaksOfOffers = isOffers
         api = .shared
+        goal = task?.title.flatMap { $0.isEmpty ? nil : ($0, Self.when(starts, DealTimes.date(task?.timeWindowEnd), zone: .current)) }
         subject = .draft
         stage = .ready
         self.requirements = requirements
@@ -165,6 +174,22 @@ final class LetPantopusModel: Identifiable {
 
     // MARK: What is on the sheet
 
+    /// Its first offer is among the rules, or behind the closed row where one was suggested.
+    var asksFirstOffer: Bool {
+        negotiation.isOn && suggested == nil
+    }
+
+    var isTargetSuggested: Bool {
+        filledTarget != nil && DealMoney.cents(typed: negotiation.target) == filledTarget
+    }
+
+    /// Puts a suggested first offer into its empty field, once.
+    func fillSuggested() {
+        guard negotiation.isOn, let cents = suggested?.cents, filledTarget == nil, negotiation.target.isEmpty else { return }
+        filledTarget = cents
+        negotiation.target = DealMoney.typed(cents: cents)
+    }
+
     var until: Date {
         pickedUntil ?? usualUntil
     }
@@ -194,6 +219,13 @@ final class LetPantopusModel: Identifiable {
         terms.priority = priority
         negotiation.fill(&terms, asked: requirements, must: must)
         return terms
+    }
+
+    /// "Sat, Jan 2 · 9 AM–noon".
+    static func when(_ from: Date?, _ to: Date?, zone: TimeZone) -> String? {
+        guard let from else { return nil }
+        guard let to, to > from else { return DealTimes.moment(from, zone: zone) }
+        return "\(DealTimes.day(from, zone: zone)) · \(DealTimes.range(from, to, zone: zone))"
     }
 
     /// Something here isn't as it opened: a tap beside the sheet keeps it.

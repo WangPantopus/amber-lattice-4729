@@ -260,11 +260,6 @@ final class SavedViewModel: ListOfRowsDataSource {
         )
     }
 
-    /// One just taken off too: its page stays open beside the list, where it can be saved again.
-    func item(ofRow id: String) -> SavedItemDTO? {
-        items.first { $0.key == id }
-    }
-
     private func open(_ item: SavedItemDTO) {
         guard item.available, taken[item.key] == nil else { return }
         onOpen(item)
@@ -393,5 +388,12 @@ private extension SavedViewModel {
                 title: "Let Pantopus handle it", icon: .sparkles, variant: .ghost, identifier: "saved.handle.\(item.itemId)"
             ) { [weak self] in Task { @MainActor in self?.onHandle(item) } }
         ])
+    }
+}
+
+extension SavedViewModel {
+    /// One just taken off too: its page stays open beside the list, where it can be saved again.
+    func item(ofRow id: String) -> SavedItemDTO? {
+        items.first { $0.key == id }
     }
 }

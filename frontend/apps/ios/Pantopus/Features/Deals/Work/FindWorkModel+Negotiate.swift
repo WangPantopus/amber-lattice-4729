@@ -14,8 +14,18 @@ extension FindWorkModel {
         set {
             terms.level = newValue.rawValue
             problems = [:]
-            forgetReading()
+            (readTerms, cardId) = (nil, nil)
         }
+    }
+
+    /// "Yard work", once something was chosen.
+    var goalTitle: String {
+        terms.categories.isEmpty ? "What work do you want?" : categoriesText
+    }
+
+    /// "Sat–Sun · 9–5 · within 15 miles".
+    var goalLine: String {
+        [terms.windows.isEmpty ? nil : windowsText, "within \(radiusText)"].compactMap(\.self).joined(separator: " · ")
     }
 
     func choices(in seen: Seen) {
@@ -38,10 +48,9 @@ extension FindWorkModel {
         if terms.covers.contains(key) { terms.covers.removeAll { $0 == key } } else { terms.covers.append(key) }
     }
 
-    /// What is on the screen, to be read back: with other terms Pantopus may do other things. A search that only finds jobs is
-    /// read when it is opened for a change, for the ways there are.
+    /// What is on the screen, to be read back: with other terms Pantopus may do other things.
     var readBackKey: HelperTerms? {
-        stage == .ready && (level == .negotiate || levels.isEmpty) ? chosen : nil
+        stage == .ready ? chosen : nil
     }
 
     var isReadBack: Bool {
@@ -59,7 +68,7 @@ extension FindWorkModel {
             // Changed meanwhile: what was read is about other terms, and these are read next.
             guard !Task.isCancelled, key == readBackKey else { return }
             choices(in: seen)
-            permission = level == .negotiate ? DealPermission(seen) : nil
+            permission = DealPermission(seen)
             found = seen.problems ?? []
             cardId = seen.cardId
             // The choices that came with it may be the first ones there are.
@@ -76,9 +85,7 @@ extension FindWorkModel {
             }
             forgetReading()
             // "Pantopus can handle 5 at a time. Stop one first."
-            if level == .negotiate || DealWords.code(of: error) != nil {
-                refusal = DealWords.refused(error) == nil ? DealWords.unread : DealWords.words(for: error)
-            }
+            refusal = DealWords.refused(error) == nil ? DealWords.unread : DealWords.words(for: error)
         }
     }
 

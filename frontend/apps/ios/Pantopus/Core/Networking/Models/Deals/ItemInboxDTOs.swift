@@ -100,11 +100,13 @@ public struct ItemInboxOffer: Decodable, Sendable, Hashable, Identifiable {
     public let why: String?
     public let talk: ItemTalkItem?
     public let propose: Propose?
+    /// Where it stands, in the server's one word.
+    public let badge: DealBadge?
     /// Its title, rows, money and buttons.
     public let view: ItemOfferView
 
     private enum CodingKeys: String, CodingKey {
-        case id, status, buyer, message, why, talk, propose
+        case id, status, buyer, message, why, talk, propose, badge
         case counterCents = "counter_cents"
         case updatedAt = "updated_at"
         case expiresAt = "expires_at"
@@ -128,6 +130,7 @@ public struct ItemInboxOffer: Decodable, Sendable, Hashable, Identifiable {
         why = try box.decodeIfPresent(String.self, forKey: .why)
         talk = try box.decodeIfPresent(ItemTalkItem.self, forKey: .talk)
         propose = try box.decodeIfPresent(Propose.self, forKey: .propose)
+        badge = try box.decodeIfPresent(DealBadge.self, forKey: .badge)
         view = try ItemOfferView(from: decoder)
     }
 
@@ -163,13 +166,15 @@ public struct ItemTalkItem: Decodable, Sendable, Hashable, Identifiable {
     public let line: String
     /// "Your answer. Open until Wed at 4 PM."
     public let statusLine: String
+    /// Where it stands, in the server's one word.
+    public let badge: DealBadge?
 
     public var isLive: Bool {
         GigTalkState.isLive(state)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, with, state, line
+        case id, with, state, line, badge
         case listingId = "listing_id"
         case waitingOn = "waiting_on"
         case statusLine = "status_line"

@@ -235,6 +235,8 @@ struct GigTalkCard: View {
     /// "$85 on the table", in bold before the rest.
     var lead: String?
     let line: String
+    /// Where it stands, in the server's word.
+    var badge: DealBadge?
     let identifier: String
     let action: () -> Void
 
@@ -251,9 +253,10 @@ struct GigTalkCard: View {
         Button(action: action) {
             HStack(alignment: .center, spacing: Spacing.s3) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(isLive ? "For discussion" : "Discussion ended")
+                    Text(isLive ? "Terms for discussion" : "Discussion ended")
                         .scaledFont(16, weight: .semibold)
                         .foregroundStyle(Theme.Color.primaryInkStrong)
+                    DealBadgeLabel(badge: badge).padding(.vertical, 1)
                     words
                         .scaledFont(14)
                         .foregroundStyle(Theme.Color.appTextSecondary)
@@ -306,6 +309,7 @@ struct GigTalkItemRow: View {
                         quiet(rating).accessibilityLabel(DealWords.spoken(rating: item.with.ratingLine ?? rating))
                     }
                     if !isBeside { price }
+                    DealBadgeLabel(badge: item.badge).padding(.vertical, 2)
                     quiet(item.statusLine)
                 }
                 .multilineTextAlignment(.leading)

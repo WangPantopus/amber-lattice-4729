@@ -81,7 +81,6 @@ struct DealReviewSheet: View {
                 .padding(.top, Spacing.s2)
                 .padding(.bottom, Spacing.s6)
             }
-            if model.stage == .ready { buttons }
         }
         .background(Theme.Color.appBg)
         .task { await model.read() }
@@ -114,7 +113,7 @@ struct DealReviewSheet: View {
     }
 
     private var buttons: some View {
-        DealBottomBar(primary: model.onlyLooks ? nil : start, quiet: model.page?.isEditable == true ? change : close)
+        DealBottomBar(primary: model.onlyLooks ? nil : start, quiet: model.page?.isEditable == true ? change : close, isInline: true)
     }
 
     private var start: DealAct {
@@ -147,16 +146,21 @@ struct DealReviewSheet: View {
             }
             DealRowGroup(rows: model.summary, identifier: "dealReview.summary")
             if !model.allowed.isEmpty {
-                DealOverline(text: "Pantopus may")
+                DealOverline(text: "What you allow")
                 DealMarkedList(lines: model.allowed, isNo: false)
             }
             if !model.never.isEmpty {
-                DealOverline(text: "Pantopus never")
+                DealOverline(text: "Never")
                 DealMarkedList(lines: model.never, isNo: true)
             }
-            if let words = model.othersSee { DealNote(text: words) }
+            if let words = model.othersSee {
+                DealOverline(text: "What others see")
+                DealNote(text: words)
+            }
             if let words = model.endsLine { DealNote(text: words) }
             if model.page?.isEditable == false { DealNote(text: DealWords.elsewhere).accessibilityIdentifier("dealReview.elsewhere") }
+            // After what it allows, never pinned over it.
+            buttons
         }
     }
 }

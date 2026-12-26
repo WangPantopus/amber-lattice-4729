@@ -2,30 +2,33 @@
 //  FindItemFields.swift
 //  Pantopus
 //
-//  The rows of "Find it for me" (`docs/product/deal-agent/design-revision-2.html`, 03A): what it is and must have, how and by when it
-//  is wanted, how far, and what it may cost. Nothing here is ever widened by Pantopus itself.
+//  The rows of "Buy with Pantopus" (`docs/product/deal-agent/17-review-screens.html`, 78A): the goal, two rules, and the rest behind one
+//  closed row. Nothing here is ever widened by Pantopus itself.
 //
 
 import SwiftUI
 
-struct FindItemFields: View {
+/// What it is, by when, how far and until when: the goal's own rows.
+struct FindItemGoalFields: View {
     @Bindable var model: FindItemModel
     @FocusState private var isTyping: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             words
-            what
-            how
-            limits
-            VStack(alignment: .leading, spacing: Spacing.s2) {
-                DealOverline(text: "Priority")
-                DealSegments(
-                    choices: [DealPriority.bestValue, .soonest, .lowestCost],
-                    chosen: $model.terms.priority,
-                    identifier: "findItem.priority",
-                    about: "Priority"
-                ) { $0.label }
+            PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+                VStack(alignment: .leading, spacing: 0) {
+                    DealRow(
+                        label: "Kind", value: model.kindText, opens: true, isOpen: model.open == .kind, identifier: "findItem.kind"
+                    ) { model.toggle(.kind) }
+                    if model.open == .kind { kinds }
+                }
+                PlaceRowDivider()
+                by
+                PlaceRowDivider()
+                radius
+                PlaceRowDivider()
+                until
             }
             if let words = DealTimes.note(zone: model.zone.identifier, place: "your home") { DealNote(text: words) }
         }
@@ -62,50 +65,18 @@ struct FindItemFields: View {
         .id("findItem.at.query")
     }
 
-    private var what: some View {
-        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-            VStack(alignment: .leading, spacing: 0) {
-                DealRow(label: "Kind", value: model.kindText, opens: true, isOpen: model.open == .kind, identifier: "findItem.kind") {
-                    toggle(.kind)
-                }
-                if model.open == .kind { kinds }
-            }
-            PlaceRowDivider()
-            VStack(alignment: .leading, spacing: 0) {
-                DealRow(
-                    label: "Must have",
-                    value: model.mustText,
-                    problem: model.problem("must"),
-                    opens: true,
-                    isOpen: model.open == .must,
-                    identifier: "findItem.must"
-                ) { toggle(.must) }
-                if model.open == .must { FindItemMusts(model: model) }
-            }
-            .id("findItem.at.must")
-            PlaceRowDivider()
-            picker("Condition", chosen: model.terms.condition ?? "", choices: Self.conditions, identifier: "findItem.condition") {
-                model.terms.condition = $0.isEmpty ? nil : $0
-            }
-        }
-    }
-
-    private static let conditions = [
-        ("", "Any"), ("new", "New"), ("like_new", "Like new or better"), ("good", "Good or better"), ("fair", "Fair or better")
-    ]
-
     private var kinds: some View {
         VStack(alignment: .leading, spacing: 0) {
-            picker(
-                "Category",
+            FindItemPicker(
+                label: "Category",
                 chosen: model.category ?? "",
                 choices: [("", "Any")] + ListingCategory.allCases.map { ($0.rawValue, $0.label) },
                 identifier: "findItem.category"
             ) { model.choose(category: $0.isEmpty ? nil : $0) }
             if let kinds = model.list?.kinds, !kinds.isEmpty {
                 PlaceRowDivider()
-                picker(
-                    "What it is",
+                FindItemPicker(
+                    label: "What it is",
                     chosen: model.kind ?? "",
                     choices: [("", "Any")] + kinds.map { ($0.kind, $0.label) },
                     identifier: "findItem.kindOf"
@@ -116,68 +87,10 @@ struct FindItemFields: View {
         .padding(.leading, Spacing.s3)
     }
 
-    /// One of several behind its row.
-    private func picker(
-        _ label: String,
-        chosen: String,
-        choices: [(value: String, label: String)],
-        identifier: String,
-        onChoose: @escaping (String) -> Void
-    ) -> some View {
-        Menu {
-            Picker(label, selection: Binding(get: { chosen }, set: { onChoose($0) })) {
-                ForEach(choices, id: \.value) { Text($0.label).tag($0.value) }
-            }
-        } label: {
-            DealRow(label: label, value: choices.first { $0.value == chosen }?.label ?? "Any", opens: true)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(identifier)
-    }
-
-    // MARK: How, by when, how far, how much
-
-    private var how: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text("How do you want it?")
-                .scaledFont(15)
-                .foregroundStyle(Theme.Color.appText)
-                .accessibilityAddTraits(.isHeader)
-            DealSegments(
-                choices: ["delivery", "pickup", "either"],
-                chosen: $model.terms.handoff,
-                identifier: "findItem.way",
-                about: "How do you want it?"
-            ) { ["delivery": "Delivery", "pickup": "Pickup"][$0] ?? "Either" }
-        }
-        .dealBox()
-    }
+    // MARK: By when, how far
 
     private var byLabel: String {
         ["delivery": "Delivery by", "pickup": "Pickup by"][model.terms.handoff] ?? "Pickup or delivery by"
-    }
-
-    private var limits: some View {
-        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-            by
-            PlaceRowDivider()
-            radius
-            PlaceRowDivider()
-            VStack(alignment: .leading, spacing: 0) {
-                DealAmountRow(
-                    label: "Max total",
-                    placeholder: "None",
-                    text: $model.limit,
-                    problem: model.problem("limit_cents"),
-                    identifier: "findItem.limit"
-                )
-                FindItemHint(words: "With delivery. Only you see it.")
-            }
-            .id("findItem.at.limit_cents")
-            PlaceRowDivider()
-            until
-        }
     }
 
     private var by: some View {
@@ -190,10 +103,10 @@ struct FindItemFields: View {
                 opens: true,
                 isOpen: model.open == .by,
                 identifier: "findItem.by"
-            ) { toggle(.by) }
+            ) { model.toggle(.by) }
             if model.open == .by {
                 HStack(spacing: Spacing.s3) {
-                    clock(byLabel, date: date ?? evening(3), identifier: "findItem.by.date") { model.terms.by = DealTimes.iso($0) }
+                    clock(byLabel, date: date ?? model.evening(3), identifier: "findItem.by.date") { model.terms.by = DealTimes.iso($0) }
                     if date != nil {
                         Button { model.terms.by = nil } label: {
                             Text("Leave it out")
@@ -220,7 +133,7 @@ struct FindItemFields: View {
                 opens: true,
                 isOpen: model.open == .radius,
                 identifier: "findItem.radius"
-            ) { toggle(.radius) }
+            ) { model.toggle(.radius) }
             if model.open == .radius {
                 DealStepper(
                     label: "Search within",
@@ -241,9 +154,9 @@ struct FindItemFields: View {
                 opens: true,
                 isOpen: model.open == .until,
                 identifier: "findItem.until"
-            ) { toggle(.until) }
+            ) { model.toggle(.until) }
             if model.open == .until {
-                clock("Stop looking", date: model.until ?? evening(7), identifier: "findItem.until.date") {
+                clock("Stop looking", date: model.until ?? model.evening(7), identifier: "findItem.until.date") {
                     model.terms.until = DealTimes.iso($0)
                 }
             }
@@ -268,27 +181,178 @@ struct FindItemFields: View {
         .accessibilityIdentifier(identifier)
     }
 
-    /// 5 PM so many days from now, at their home.
-    private func evening(_ days: Int) -> Date {
-        let calendar = DealTimes.calendar(model.zone)
-        let day = calendar.date(byAdding: .day, value: days, to: Date()) ?? Date()
-        return calendar.date(bySettingHour: 17, minute: 0, second: 0, of: day) ?? day
-    }
-
     private func problem(_ words: String) -> some View {
         Text(words)
             .scaledFont(13, weight: .medium)
             .foregroundStyle(Theme.Color.error)
             .fixedSize(horizontal: false, vertical: true)
     }
+}
 
-    private func toggle(_ row: FindItemModel.Row) {
-        Keyboard.close()
-        withAnimation(.easeInOut(duration: 0.2)) {
-            // A time that is opened is one they want.
-            if row == .by, model.open != .by, model.terms.by == nil { model.terms.by = DealTimes.iso(evening(3)) }
-            model.open = model.open == row ? nil : row
+/// "Your rules": what it may cost and what it must have, then the closed row for the rest.
+struct FindItemRules: View {
+    @Bindable var model: FindItemModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            DealOverline(text: "Your rules")
+            PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+                FindItemAmount(
+                    model: model, label: "Max total", text: $model.limit, hint: "With delivery. Only you see it.", field: "limit_cents"
+                )
+                PlaceRowDivider()
+                VStack(alignment: .leading, spacing: 0) {
+                    DealRow(
+                        label: "Must have",
+                        value: model.mustText,
+                        problem: model.problem("must"),
+                        opens: true,
+                        isOpen: model.open == .must,
+                        identifier: "findItem.must"
+                    ) { model.toggle(.must) }
+                    if model.open == .must { FindItemMusts(model: model) }
+                }
+                .id("findItem.at.must")
+                // Nothing suggests one, so it is asked here.
+                if model.level == .negotiate, model.suggestedTarget == nil {
+                    PlaceRowDivider()
+                    FindItemAmount(model: model, label: "First offer", text: $model.target, hint: "With delivery.", field: "target_cents")
+                }
+            }
+            DealAdjust(
+                line: model.reader.seen?.adjustLine,
+                isFresh: model.reader.isRead(model.terms),
+                isOpen: $model.isAdjusting,
+                identifier: "findItem"
+            ) { FindItemPreferences(model: model) }
         }
+    }
+}
+
+/// Under "Adjust negotiation preferences": how it is wanted, what counts most, whether sellers are asked, and what is offered.
+private struct FindItemPreferences: View {
+    @Bindable var model: FindItemModel
+
+    private static let conditions = [
+        ("", "Any"), ("new", "New"), ("like_new", "Like new or better"), ("good", "Good or better"), ("fair", "Fair or better")
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            segments("How do you want it?") {
+                DealSegments(
+                    choices: ["delivery", "pickup", "either"],
+                    chosen: $model.terms.handoff,
+                    identifier: "findItem.way",
+                    about: "How do you want it?"
+                ) { ["delivery": "Delivery", "pickup": "Pickup"][$0] ?? "Either" }
+            }
+            PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+                FindItemPicker(
+                    label: "Condition", chosen: model.terms.condition ?? "", choices: Self.conditions, identifier: "findItem.condition"
+                ) { model.terms.condition = $0.isEmpty ? nil : $0 }
+                PlaceRowDivider()
+                asking
+            }
+            segments("What matters most") {
+                DealSegments(
+                    choices: [DealPriority.bestValue, .soonest, .lowestCost],
+                    chosen: $model.terms.priority,
+                    identifier: "findItem.priority",
+                    about: "What matters most"
+                ) { $0.label }
+            }
+            if model.reader.seen?.terms.knowsWorth == true, model.terms.priority == .bestValue { worth }
+            if model.level == .negotiate { FindItemNegotiate(model: model) }
+        }
+    }
+
+    private func segments(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Text(title)
+                .scaledFont(15)
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityAddTraits(.isHeader)
+            content()
+        }
+        .dealBox()
+    }
+
+    private var asking: some View {
+        Toggle(isOn: $model.asks) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Ask sellers what their listing doesn\u{2019}t say")
+                    .scaledFont(15)
+                    .foregroundStyle(Theme.Color.appText)
+                Text("A seller reads the question, never who asked it.")
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .tint(Theme.Color.primary600)
+        .padding(.vertical, Spacing.s3)
+        .accessibilityIdentifier("findItem.ask")
+    }
+
+    /// Only for what comes first among those that fit.
+    private var worth: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            DealOverline(text: "Worth to you")
+            PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+                if model.terms.handoff == "either" {
+                    FindItemAmount(
+                        model: model, label: "More for delivery, up to", text: $model.worthDelivery, field: "worth_delivery_cents"
+                    )
+                    PlaceRowDivider()
+                }
+                FindItemAmount(
+                    model: model, label: "More for having it today, up to", text: $model.worthToday, field: "worth_today_cents"
+                )
+            }
+            DealNote(text: "Only you see this. Nothing over your total is shown.")
+        }
+    }
+}
+
+/// An amount on its row, with what it means under it.
+struct FindItemAmount: View {
+    let model: FindItemModel
+    let label: String
+    @Binding var text: String
+    var hint: String?
+    let field: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            DealAmountRow(
+                label: label, placeholder: "None", text: $text, problem: model.problem(field), identifier: "findItem.\(field)"
+            )
+            if let hint { FindItemHint(words: hint) }
+        }
+        .id("findItem.at.\(field)")
+    }
+}
+
+/// One of several behind its row.
+private struct FindItemPicker: View {
+    let label: String
+    let chosen: String
+    let choices: [(value: String, label: String)]
+    let identifier: String
+    let onChoose: (String) -> Void
+
+    var body: some View {
+        Menu {
+            Picker(label, selection: Binding(get: { chosen }, set: { onChoose($0) })) {
+                ForEach(choices, id: \.value) { Text($0.label).tag($0.value) }
+            }
+        } label: {
+            DealRow(label: label, value: choices.first { $0.value == chosen }?.label ?? "Any", opens: true)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -316,7 +380,7 @@ private struct FindItemMusts: View {
             if model.facts.isEmpty {
                 DealNote(text: "Choose what kind of thing it is first.")
             } else {
-                DealNote(text: "Only what a seller confirmed counts.\(model.terms.ask ? " What a listing doesn\u{2019}t say, I ask." : "")")
+                DealNote(text: "Only what a seller confirmed counts.\(model.asks ? " What a listing doesn\u{2019}t say, I ask." : "")")
                 ForEach(model.facts) { fact($0) }
             }
         }
@@ -372,73 +436,5 @@ private struct FindItemMusts: View {
 
     private func typed(_ key: String) -> Binding<String> {
         Binding(get: { model.must[key] ?? "" }, set: { model.must[key] = $0 })
-    }
-}
-
-/// "How I negotiate": the first offer, the last one, what the same day is worth, and how many sellers in a day.
-struct FindItemNegotiate: View {
-    @Bindable var model: FindItemModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            DealOverline(text: "How I negotiate")
-            PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-                amount("Aim for", $model.target, "My first offer, with delivery.", field: "target_cents", placeholder: "$0")
-                PlaceRowDivider()
-                amount("Last offer", $model.last, "My second and last one. It can stay empty.", field: "last_cents")
-                PlaceRowDivider()
-                amount(
-                    "More for the same day",
-                    $model.sameDay,
-                    "Up to this much more to have it today. It can stay empty.",
-                    field: "same_day_cents"
-                )
-                PlaceRowDivider()
-                Toggle(isOn: $model.terms.canLoad) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("I can load it").scaledFont(15).foregroundStyle(Theme.Color.appText)
-                        Text("Then I may offer that, too.").scaledFont(13).foregroundStyle(Theme.Color.appTextSecondary)
-                    }
-                }
-                .tint(Theme.Color.primary600)
-                .padding(.vertical, Spacing.s3)
-                .accessibilityIdentifier("findItem.canLoad")
-                PlaceRowDivider()
-                perDay
-            }
-        }
-    }
-
-    private func amount(
-        _ label: String, _ text: Binding<String>, _ hint: String, field: String, placeholder: String = "None"
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            DealAmountRow(
-                label: label,
-                placeholder: placeholder,
-                text: text,
-                problem: model.problem(field),
-                identifier: "findItem.\(field)"
-            )
-            FindItemHint(words: hint)
-        }
-        .id("findItem.at.\(field)")
-    }
-
-    private var perDay: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            DealRow(
-                label: "Sellers a day, at most",
-                value: "\(model.terms.perDay)",
-                opens: true,
-                isOpen: model.open == .perDay,
-                identifier: "findItem.perDay"
-            ) { withAnimation(.easeInOut(duration: 0.2)) { model.open = model.open == .perDay ? nil : .perDay } }
-            if model.open == .perDay {
-                DealStepper(label: "Sellers a day", value: $model.terms.perDay, range: 1...5, identifier: "findItem.perDay.stepper") {
-                    "\($0) \($0 == 1 ? "seller" : "sellers")"
-                }
-            }
-        }
     }
 }

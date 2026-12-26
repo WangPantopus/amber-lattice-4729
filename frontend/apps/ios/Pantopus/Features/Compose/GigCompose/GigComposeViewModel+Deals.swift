@@ -189,7 +189,7 @@ extension GigComposeViewModel {
         return terms
     }
 
-    /// "Assist me. Compare bids and draft replies."
+    /// "Assist me. I compare bids and draft replies."
     var instructionsLine: String {
         letsNegotiate ? "Negotiate for me." : "Assist me. \(DealWords.assist(isOffers: priceStyle == .setPrice))"
     }
@@ -216,7 +216,7 @@ extension GigComposeViewModel {
         let until = DealTimes.date(terms.until) ?? instructionTime?.until
             ?? LetPantopusModel.usual(starts: starts, closes: nil, now: Date())
         let moment = [DealTimes.moment(until, zone: zone), DealTimes.name(of: zone, at: until)].compactMap(\.self).joined(separator: " ")
-        var rows = [DealRowDTO(label: "Total limit, with fees", value: terms.limitCents.map(DealMoney.text(cents:)) ?? "None")]
+        var rows = [DealRowDTO(label: "Max total, with fees", value: terms.limitCents.map(DealMoney.text(cents:)) ?? "None")]
         if !asked.isEmpty {
             rows.append(DealRowDTO(label: "Must include", value: GigRequirementWords.line(chosen: must, of: asked.count)))
         }

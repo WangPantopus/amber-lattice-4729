@@ -58,9 +58,9 @@ final class MyItemOfferModel {
         if offer.status == "accepted" {
             return Question(
                 step: .takeBack,
-                title: "Leave this sale?",
+                title: "Release this reservation?",
                 body: "The item goes back on sale, and the seller is told.",
-                yes: "Take it back",
+                yes: "Release it",
                 no: "Keep it"
             )
         }
@@ -69,16 +69,16 @@ final class MyItemOfferModel {
             return Question(
                 step: .takeBack,
                 title: "Say no to \(asked(offer))?",
-                body: "Your own \(mine)offer is taken back with it. You can make a new one.",
+                body: "Your own \(mine)offer is withdrawn with it. You can make a new one.",
                 yes: "Say no",
                 no: "Not yet"
             )
         }
         return Question(
             step: .takeBack,
-            title: "Take your offer back?",
+            title: "Withdraw your offer?",
             body: "The seller can\u{2019}t accept it any more. You can make a new one.",
-            yes: "Take it back",
+            yes: "Withdraw offer",
             no: "Keep it"
         )
     }
@@ -155,7 +155,7 @@ final class MyItemOfferModel {
     private static func done(_ step: Step, _ offer: ListingOfferDTO) -> String {
         switch step {
         case .keep: "Your offer stays as it is."
-        case .takeBack: "Taken back."
+        case .takeBack: "Withdrawn."
         case .agree: "You agreed on \(asked(offer))."
         case .haveIt:
             if let cents = offer.checkout?.confirm?.totalCents {

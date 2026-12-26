@@ -38,7 +38,7 @@ struct GigTalkPageView: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            if !isBeside { DealTopBar(title: model.page?.title ?? "For discussion", onBack: places.onBack) }
+            if !isBeside { DealTopBar(title: model.page?.title ?? "Terms for discussion", onBack: places.onBack) }
             ScrollViewReader { proxy in
                 ScrollView {
                     content
@@ -94,7 +94,9 @@ struct GigTalkPageView: View {
                 DealUnread(words: words) { await model.read() }
                 if words == DealWords.gone {
                     DealNote(text: "It has ended, or it\u{2019}s between other people.").multilineTextAlignment(.center)
-                    TakenCareWideButton(title: model.isItem ? "See the listing" : "See the task", identifier: "talk.task", action: places.onOpenTask)
+                    TakenCareWideButton(
+                        title: model.isItem ? "See the listing" : "See the task", identifier: "talk.task", action: places.onOpenTask
+                    )
                 }
             }
             .padding(.top, Spacing.s16)
@@ -228,7 +230,12 @@ private struct GigTalkHead: View {
                 if !typeSize.isAccessibilitySize { profile }
             }
             VStack(alignment: .leading, spacing: 1) {
-                DealOverline(text: page.status.label, isHeader: false)
+                // The server's word for where it stands; an older one only had its label.
+                if let badge = page.badge {
+                    DealBadgeLabel(badge: badge).padding(.bottom, 2)
+                } else {
+                    DealOverline(text: page.status.label, isHeader: false)
+                }
                 Text(page.status.line)
                     .scaledFont(16)
                     .foregroundStyle(Theme.Color.appText)

@@ -282,6 +282,8 @@ public struct GigTalkPage: Decodable, Sendable, Hashable {
     /// Counts up with each step: a step says which one it answers.
     public let revision: Int
     public let status: Status
+    /// Where it stands, in the server's one word.
+    public let badge: DealBadge?
     /// The page is read again when this has passed.
     public let answerBy: String?
     public let steps: [Step]
@@ -300,7 +302,7 @@ public struct GigTalkPage: Decodable, Sendable, Hashable {
     public let timeZone: String?
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, you, with, state, revision, status, steps, turns, note, money, question, form, send, agent, controls
+        case id, title, you, with, state, revision, status, badge, steps, turns, note, money, question, form, send, agent, controls
         case gigId = "gig_id"
         case listingId = "listing_id"
         case answerBy = "answer_by"
@@ -320,6 +322,7 @@ public struct GigTalkPage: Decodable, Sendable, Hashable {
         state = try box.decode(String.self, forKey: .state)
         revision = try box.decode(Int.self, forKey: .revision)
         status = try box.decode(Status.self, forKey: .status)
+        badge = try box.decodeIfPresent(DealBadge.self, forKey: .badge)
         answerBy = try box.decodeIfPresent(String.self, forKey: .answerBy)
         steps = try box.decode([Step].self, forKey: .steps)
         onTable = try box.decode(Int.self, forKey: .onTable)
@@ -369,6 +372,8 @@ public struct GigTalkItem: Decodable, Sendable, Hashable, Identifiable {
     public let line: String
     /// "Your answer. Open until Sat at 4 PM."
     public let statusLine: String
+    /// Where it stands, in the server's one word.
+    public let badge: DealBadge?
     /// Which task, on a deal's own page.
     public let title: String?
 
@@ -377,7 +382,7 @@ public struct GigTalkItem: Decodable, Sendable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, with, state, line, title
+        case id, with, state, line, title, badge
         case gigId = "gig_id"
         case waitingOn = "waiting_on"
         case statusLine = "status_line"

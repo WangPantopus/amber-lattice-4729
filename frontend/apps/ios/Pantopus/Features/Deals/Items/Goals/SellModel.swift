@@ -47,15 +47,19 @@ final class SellModel: Identifiable {
     }
 
     var target = "" {
-        didSet { if target != oldValue { terms.targetCents = DealMoney.cents(typed: target) } }
+        didSet {
+            guard target != oldValue else { return }
+            terms.targetCents = DealMoney.cents(typed: target)
+            if saysYes { negotiateBesides() }
+        }
     }
 
     var last = "" {
         didSet { if last != oldValue { terms.lastCents = DealMoney.cents(typed: last) } }
     }
 
-    /// "Say yes for me", and from which price for the item.
-    var saysYes = false {
+    /// "Handle everything": one automatic yes, and from which price for the item.
+    private(set) var saysYes = false {
         didSet { if saysYes != oldValue { setAutomatic() } }
     }
 
@@ -64,6 +68,10 @@ final class SellModel: Identifiable {
     }
 
     var open: Row?
+    /// "Adjust negotiation preferences".
+    var isAdjusting = false
+    /// A first offer the server suggested, while it stands as it came.
+    private var filledTarget: Int?
     private(set) var hasTried = false
     private(set) var stoppedAt: DealProblemPlace?
     private(set) var changedElsewhere: String?
@@ -116,17 +124,58 @@ final class SellModel: Identifiable {
         opened != nil && terms != opened
     }
 
+    /// One of the three. On the wire the third is one of the others with `auto` beside it.
     var level: DealLevel {
-        get { DealLevel(rawValue: terms.level) ?? .assist }
-        set { terms.level = newValue.rawValue }
+        get { saysYes ? .handle : DealLevel(rawValue: terms.level) ?? .assist }
+        set {
+            guard newValue == .handle else {
+                saysYes = false
+                return terms.level = newValue.rawValue
+            }
+            // It negotiates besides only from a first offer the seller sets: a suggested one goes.
+            if isTargetSuggested { (target, filledTarget) = ("", nil) }
+            saysYes = true
+            negotiateBesides()
+        }
+    }
+
+    private func negotiateBesides() {
+        terms.level = (terms.targetCents == nil ? DealLevel.assist : .negotiate).rawValue
     }
 
     var levels: [DealLevelChoice] {
-        DealLevelChoice.from(reader.seen?.levels).filter { $0.isOffered || $0.id == level }
+        var levels = DealLevelChoice.from(reader.seen?.levels, handles: true).filter { $0.isOffered || $0.id == level }
+        if !levels.contains(where: { $0.id == .handle }), reader.seen?.automatic?.offered == true || saysYes {
+            levels.append(.handle)
+        }
+        // "I also negotiate, starting at $400."
+        guard saysYes, let cents = terms.targetCents, let index = levels.firstIndex(where: { $0.id == .handle }) else { return levels }
+        let handle = levels[index]
+        let line = "\(handle.line) I also negotiate, starting at \(DealMoney.text(cents: cents))."
+        levels[index] = DealLevelChoice(id: .handle, title: handle.title, line: line, isOffered: handle.isOffered)
+        return levels
     }
 
-    var automatic: ItemAutomatic? {
-        reader.seen?.automatic.flatMap { $0.offered ? $0 : nil }
+    /// Where a first offer could come from. Without one it is asked among the rules.
+    var suggestedTarget: DealSuggestion? {
+        level == .negotiate ? reader.seen?.suggested?["target_cents"] ?? nil : nil
+    }
+
+    /// It stands as it was suggested, so where it comes from stands beside it.
+    var isTargetSuggested: Bool {
+        filledTarget != nil && filledTarget == terms.targetCents
+    }
+
+    /// Puts a suggested first offer into its empty field, once.
+    func fillSuggested() {
+        guard let cents = suggestedTarget?.cents, filledTarget == nil, target.isEmpty else { return }
+        filledTarget = cents
+        target = DealMoney.typed(cents: cents)
+    }
+
+    /// "You ask $450".
+    var askingLine: String? {
+        reader.seen?.summary.first { $0.label == "Asking price" }.map { "You ask \($0.value)" }
     }
 
     /// The clock where the item is.
@@ -200,7 +249,7 @@ final class SellModel: Identifiable {
     /// What is missing is said once they tried; what can't be, at once.
     func problem(_ field: String) -> String? {
         if field == "auto", saysYes, terms.auto == nil {
-            return yesFrom.isEmpty ? hasTried ? "Say from which price." : nil : "Check this amount."
+            return yesFrom.isEmpty ? hasTried ? "Say from which offer." : nil : "Check this amount."
         }
         guard let line = reader.problem(field) else { return nil }
         return field == "target_cents" && !hasTried && target.isEmpty ? nil : line
@@ -215,6 +264,7 @@ final class SellModel: Identifiable {
         hasTried = true
         guard reader.isRead(terms) else { return false }
         if let row = Self.rows.first(where: { problem($0) != nil }), let words = problem(row) {
+            if ["until", "last_cents"].contains(row) || row == "target_cents" && (saysYes || suggestedTarget != nil) { isAdjusting = true }
             stoppedAt = DealProblemPlace(id: "sell.at.\(row)", words: words, tries: (stoppedAt?.tries ?? 0) + 1)
             return false
         }

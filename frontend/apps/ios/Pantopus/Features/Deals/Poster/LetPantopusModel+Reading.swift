@@ -3,8 +3,8 @@
 //  Pantopus
 //
 //  What the server says of the instructions on the sheet, and turning them on (`docs/product/deal-agent/02-pilot-contract.md`,
-//  section 8, and `05-negotiation-contract.md`, section 7). With "Negotiate for me" the terms are read back a moment after each
-//  change: what Pantopus may do stands above the button, and only that reading can be turned on.
+//  section 8, and `05-negotiation-contract.md`, section 7). The terms are read back a moment after each change: what Pantopus may do
+//  stands above the button, and only that reading can be turned on.
 //
 
 import Foundation
@@ -66,6 +66,9 @@ extension LetPantopusModel {
             latest = [gig.timeWindowStart ?? gig.scheduledStart, gig.deadline].compactMap { DealTimes.date($0) }.min()
             zone = gig.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
             speaksOfOffers = gig.priceStyle == .setPrice
+            goal = (gig.title ?? seen.title ?? "", Self.when(
+                DealTimes.date(gig.timeWindowStart ?? gig.scheduledStart), DealTimes.date(gig.timeWindowEnd), zone: zone
+            ))
             choices(in: seen)
             opened = terms
             // What was never said isn't wrong yet.
@@ -92,7 +95,7 @@ extension LetPantopusModel {
             if DealWords.code(of: error) != nil {
                 // "Pantopus can handle 5 at a time. Stop one first."
                 refuse(DealWords.words(for: error), for: error)
-            } else if negotiation.isOn {
+            } else {
                 // What it may do has to be read before it can be allowed.
                 refuse(DealWords.unread, for: error)
             }
@@ -102,6 +105,7 @@ extension LetPantopusModel {
     /// The ways to be helped, and what such work usually costs.
     private func choices(in seen: Seen) {
         typical = seen.typical?.line
+        suggested = seen.suggested?["target_cents"] ?? nil
         levels = DealLevelChoice.from(seen.levels).compactMap { choice in
             // In gray only where the task is why, or where it is what was chosen; before there is a task, not at all.
             if !choice.isOffered, subject == .draft || !speaksOfOffers && negotiation.level != choice.id { return nil }
@@ -168,9 +172,9 @@ extension LetPantopusModel {
         return wanted
     }
 
-    /// What is on the screen while Pantopus is to negotiate; nil while there is nothing to read back.
+    /// What is on the screen; nil while there is nothing to read back.
     var readBackKey: PosterTerms? {
-        stage == .ready && negotiation.isOn && !levels.isEmpty ? wanted : nil
+        stage == .ready && !levels.isEmpty ? wanted : nil
     }
 
     /// What stands under the terms is about exactly these.
@@ -218,11 +222,12 @@ extension LetPantopusModel {
         refusal = nil
         problems = [:]
         if let line = seen.typical?.line { typical = line }
+        suggested = negotiation.isOn ? seen.suggested?["target_cents"] ?? nil : nil
+        fillSuggested()
     }
 
     /// For a draft: whether the terms can be kept as they are. What is wrong stands at its row.
     func mayKeep() -> Bool {
-        guard negotiation.isOn else { return true }
         stop(at: found)
         return isReadBack && found.isEmpty
     }
@@ -231,7 +236,7 @@ extension LetPantopusModel {
 
     /// True once the server said so.
     func save() async -> Bool {
-        guard case let .task(gigId, _) = subject, !isSaving else { return false }
+        guard case .task = subject, !isSaving else { return false }
         guard NetworkMonitor.shared.isOnline else {
             refusal = DealWords.offline
             return false
@@ -242,7 +247,9 @@ extension LetPantopusModel {
         problems = [:]
         defer { isSaving = false }
         do {
-            guard let card = try await cardToSave(gigId: gigId) else { return false }
+            guard isReadBack else { return false }
+            stop(at: found)
+            guard let card = cardId else { return false }
             let _: DealRuleResponse = try await api.request(DealEndpoints.confirm(cardId: card))
             return true
         } catch {
@@ -261,23 +268,12 @@ extension LetPantopusModel {
         }
     }
 
-    /// "Negotiate for me" is turned on by the reading that was shown; "Assist me" is read back first.
-    private func cardToSave(gigId: String) async throws -> String? {
-        if negotiation.isOn {
-            guard isReadBack else { return nil }
-            stop(at: found)
-            return cardId
-        }
-        let seen = try await preview(wanted, gigId: gigId)
-        stop(at: seen.problems ?? [])
-        return seen.cardId
-    }
-
     /// They can't be used like this: the rows say why, and the first of them comes into sight.
     private func stop(at found: [Seen.Problem]) {
         show(found)
         let rows: [Row] = [.limit, .target, .last, .must, .more, .until]
         guard let row = rows.first(where: { problems[$0] != nil }), let words = problems[row] else { return }
+        if row == .last || row == .more || row == .target && !asksFirstOffer { isAdjusting = true }
         stoppedAt = DealProblemPlace(id: row.place, words: words, tries: (stoppedAt?.tries ?? 0) + 1)
     }
 

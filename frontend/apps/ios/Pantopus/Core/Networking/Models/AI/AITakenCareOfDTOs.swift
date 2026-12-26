@@ -149,7 +149,7 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
 
     public let id: String
     /// `weekly_plan`, `pickup_reminder`, `repeating_plan`, `check_back`, `plan_alert`, `home_ask`, `refund_ask`,
-    /// `plan_weather`, `table`, `deal_work` or `deal_bids`.
+    /// `plan_weather`, `table`, `deal_work`, `deal_bids`, `deal_buy` or `deal_sell`.
     public let kind: String
     public let title: String
     /// What happens next, or why it is off.
@@ -166,9 +166,11 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
     public let revision: Int?
     /// On a plan's row: `dry`, `likely` (rain or snow), or nil.
     public let weather: String?
+    /// What a deal did so far, from what is on record.
+    public let progress: DealProgress?
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, title, line, state, detail, lately, controls, weather, revision
+        case id, kind, title, line, state, detail, lately, controls, weather, revision, progress
         case dealId = "deal_id"
     }
 

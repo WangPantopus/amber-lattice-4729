@@ -203,6 +203,7 @@ struct DealPageView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("deal.doing")
                 }
+                if let progress = page.progress, !progress.facts.isEmpty { DealProgressLine(progress: progress) }
                 if let sentence = page.sentence {
                     Text(sentence.dotsStay)
                         .scaledFont(16)
@@ -228,7 +229,7 @@ struct DealPageView: View {
     @ViewBuilder
     private func found(_ page: DealPageResponse, _ item: ItemGoalPage) -> some View {
         if !item.talks.isEmpty {
-            DealOverline(text: "For discussion")
+            DealOverline(text: "Terms for discussion")
             ForEach(item.talks) { talk in
                 ItemTalkRow(item: talk) { if let id = talk.listingId { over = .item(.talk(listingId: id, id: talk.id)) } }
             }
@@ -250,16 +251,13 @@ struct DealPageView: View {
 
     // MARK: Its buttons
 
-    /// The filled one and the quiet one at the bottom: with nothing that fits, changing the search comes first.
+    /// The filled one and the quiet one at the bottom: with nothing that fits, changing the search comes first. While it runs there
+    /// is no next step of its own: pausing and changing it stand quietly at the end.
     private func mainKinds(_ page: DealPageResponse) -> [AITakenCareRowDTO.Control.Kind] {
         if !page.isKnown { return [.dealPause] }
         if page.none != nil { return [.dealEdit, .dealEnd] }
-        if model.control(.dealPause) != nil, page.level == .negotiate { return [.dealPause, .dealEdit] }
-        if model.control(.dealPause) != nil {
-            return page.isHelpers || page.item != nil ? [.dealPause, .dealEdit] : [.dealOpen, .dealPause]
-        }
         if model.control(.dealResume) != nil { return [.dealResume, .dealEdit] }
-        return []
+        return page.isHelpers || page.item != nil || model.control(.dealPause) == nil ? [] : [.dealOpen]
     }
 
     @ViewBuilder
@@ -273,8 +271,7 @@ struct DealPageView: View {
         }
     }
 
-    /// What the bottom bar doesn't hold, at the end of the page.
-    @ViewBuilder
+    /// What the bottom bar doesn't hold, in one quiet line at the end of the page: "Change search · Pause · Stop looking".
     private func otherButtons(_ page: DealPageResponse) -> some View {
         let main = mainKinds(page)
         let rest = page.controls.filter { control in
@@ -282,19 +279,7 @@ struct DealPageView: View {
             // The page it would open is this one, and so are its discussions.
             return kind != .dealTalk && !(kind == .dealOpen && (page.isHelpers || page.item != nil))
         }
-        if !rest.isEmpty {
-            VStack(spacing: 10) {
-                ForEach(rest) { control in
-                    TakenCareWideButton(
-                        title: control.label,
-                        style: control.style == "destructive" ? .destructive : .plain,
-                        isEnabled: model.busy == nil && (control.known == .dealOpen || NetworkMonitor.shared.isOnline),
-                        identifier: "deal.control.\(control.kind)"
-                    ) { tap(control) }
-                }
-            }
-            .padding(.top, Spacing.s3)
-        }
+        return DealQuietRow(acts: rest.map { act($0, label: nil) }).padding(.top, Spacing.s2)
     }
 
     private func act(_ control: AITakenCareRowDTO.Control, label: String?) -> DealAct {
@@ -302,6 +287,7 @@ struct DealPageView: View {
             title: label ?? control.label,
             isEnabled: control.known == .dealOpen || NetworkMonitor.shared.isOnline,
             isBusy: model.busy != nil && model.busy == control.known,
+            isDestructive: control.style == "destructive",
             identifier: "deal.control.\(control.kind)"
         ) { tap(control) }
     }
@@ -356,7 +342,7 @@ private extension DealPageView {
     /// The discussions this one instruction speaks in.
     @ViewBuilder
     func talks(_ page: DealPageResponse) -> some View {
-        DealOverline(text: "For discussion")
+        DealOverline(text: "Terms for discussion")
         ForEach(page.talks) { item in
             GigTalkItemRow(item: item, namesTask: page.isHelpers) { over = .talk(gigId: item.gigId, id: item.id) }
         }
@@ -374,7 +360,6 @@ private extension DealPageView {
             if !page.isHelpers, let promise = page.promise {
                 DealNote(text: page.isBuyers ? "\(promise) Nobody sees your limit." : promise)
             }
-            if page.isKnown, page.state == "on" { DealNote(text: DealWords.promise).accessibilityIdentifier("deal.promise") }
             if !page.isKnown { DealNote(text: DealWords.newer).accessibilityIdentifier("deal.newer") }
             DealHistory(page: page)
             otherButtons(page)

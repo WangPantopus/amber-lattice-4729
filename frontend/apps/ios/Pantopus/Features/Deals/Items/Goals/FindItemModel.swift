@@ -61,7 +61,21 @@ final class FindItemModel: Identifiable {
         didSet { if must != oldValue { terms.must = musts() } }
     }
 
+    var worthDelivery = "" {
+        didSet { if worthDelivery != oldValue { terms.worthDeliveryCents = DealMoney.cents(typed: worthDelivery) } }
+    }
+
+    var worthToday = "" {
+        didSet { if worthToday != oldValue { terms.worthTodayCents = DealMoney.cents(typed: worthToday) } }
+    }
+
     var open: Row?
+    /// What it is, by when and how far, under the goal's own line.
+    var isGoalOpen: Bool
+    /// "Adjust negotiation preferences".
+    var isAdjusting = false
+    /// A first offer the server suggested, while it stands as it came.
+    private var filledTarget: Int?
     private(set) var hasTried = false
     private(set) var stoppedAt: DealProblemPlace?
     private(set) var list: ItemFactList?
@@ -82,6 +96,7 @@ final class FindItemModel: Identifiable {
     init(start: FindItemStart = FindItemStart(), api: APIClient = .shared) {
         self.start = start
         self.api = api
+        isGoalOpen = (start.query ?? "").isEmpty && start.category == nil && start.savedSearchId == nil
         terms = BuyerTerms(query: start.query, category: start.category, savedSearchId: start.savedSearchId)
         reader = ItemGoalReader(role: "buyer", api: api)
     }
@@ -90,6 +105,7 @@ final class FindItemModel: Identifiable {
     init(changing page: DealPageResponse, api: APIClient = .shared) {
         start = FindItemStart()
         self.api = api
+        isGoalOpen = false
         reader = ItemGoalReader(role: "buyer", api: api)
         reader.rule = (page.id, page.revision)
         if case let .buyer(given)? = page.terms { terms = given } else { terms = BuyerTerms() }
@@ -139,10 +155,14 @@ final class FindItemModel: Identifiable {
         // Until someone picks one, the server's own end moves with what they choose.
         if !isChange { given.until = nil }
         if !isChange, start.savedSearchId == nil || given.kind == nil { given.kind = terms.kind }
+        // The level decides whether sellers are asked, until the switch is moved.
+        if !isChange { given.ask = nil }
         limit = DealMoney.typed(cents: given.limitCents)
         target = DealMoney.typed(cents: given.targetCents)
         last = DealMoney.typed(cents: given.lastCents)
         sameDay = DealMoney.typed(cents: given.sameDayCents)
+        worthDelivery = DealMoney.typed(cents: given.worthDeliveryCents)
+        worthToday = DealMoney.typed(cents: given.worthTodayCents)
         must = Self.typed(given.must)
         given.saysLimit = true
         terms = given
@@ -170,6 +190,37 @@ final class FindItemModel: Identifiable {
         await read()
         changedElsewhere = words
         stoppedAt = .changed(words, after: stoppedAt)
+    }
+
+    // MARK: What stands on the sheet
+
+    /// "Within 10 miles, by Sat · 5 PM".
+    var goalLine: String {
+        let by = DealTimes.date(terms.by).map { "by \(DealTimes.moment($0, zone: zone))" }
+        return ["Within \(FindWorkModel.miles(terms.radiusMiles ?? 10))", by].compactMap(\.self).joined(separator: ", ")
+    }
+
+    /// Whether sellers are asked, as the server read it.
+    var asks: Bool {
+        get { terms.ask ?? reader.seen?.terms.ask ?? false }
+        set { terms.ask = newValue }
+    }
+
+    /// Where a first offer could come from. Without one it is asked among the rules.
+    var suggestedTarget: DealSuggestion? {
+        level == .negotiate ? reader.seen?.suggested?["target_cents"] ?? nil : nil
+    }
+
+    /// It stands as it was suggested, so where it comes from stands beside it.
+    var isTargetSuggested: Bool {
+        filledTarget != nil && filledTarget == terms.targetCents
+    }
+
+    /// Puts a suggested first offer into its empty field, once.
+    func fillSuggested() {
+        guard let cents = suggestedTarget?.cents, filledTarget == nil, target.isEmpty else { return }
+        filledTarget = cents
+        target = DealMoney.typed(cents: cents)
     }
 
     // MARK: What it is
@@ -304,6 +355,8 @@ final class FindItemModel: Identifiable {
     private func stop() {
         guard let row = Self.rows.first(where: { reader.problem($0) != nil }), let words = reader.problem(row) else { return }
         if row == "must" { open = .must }
+        if ["query", "by", "radius_miles", "until"].contains(row) { isGoalOpen = true }
+        if ["last_cents", "same_day_cents"].contains(row) || row == "target_cents" && suggestedTarget != nil { isAdjusting = true }
         stoppedAt = DealProblemPlace(id: "findItem.at.\(row)", words: words, tries: (stoppedAt?.tries ?? 0) + 1)
     }
 
@@ -336,5 +389,24 @@ final class FindItemModel: Identifiable {
             return nil
         }
         return "Search saved. We\u{2019}ll tell you when a match is posted."
+    }
+}
+
+extension FindItemModel {
+    /// Opens a row's editor, and closes the one that was open.
+    func toggle(_ row: Row) {
+        Keyboard.close()
+        withAnimation(.easeInOut(duration: 0.2)) {
+            // A time that is opened is one they want.
+            if row == .by, open != .by, terms.by == nil { terms.by = DealTimes.iso(evening(3)) }
+            open = open == row ? nil : row
+        }
+    }
+
+    /// 5 PM so many days from now, at their home.
+    func evening(_ days: Int) -> Date {
+        let calendar = DealTimes.calendar(zone)
+        let day = calendar.date(byAdding: .day, value: days, to: Date()) ?? Date()
+        return calendar.date(bySettingHour: 17, minute: 0, second: 0, of: day) ?? day
     }
 }

@@ -2,8 +2,9 @@
 //  FindItemView.swift
 //  Pantopus
 //
-//  "Find it for me" (`docs/product/deal-agent/design-revision-2.html`, 03A). A saved search is only an alert until its owner says more:
-//  "Save search only" always stands beside starting. On a big screen what is looked for and what Pantopus may do stand side by side.
+//  "Buy with Pantopus" (`docs/product/deal-agent/17-review-screens.html`, 78A, and `design-revision-2.html`, 03A). A saved search is only
+//  an alert until its owner says more: "Save search only" always stands beside starting. On a big screen what is looked for and what
+//  Pantopus may do stand side by side.
 //
 
 import SwiftUI
@@ -51,7 +52,7 @@ struct FindItemView: View {
             if isSheet {
                 DealSheetBar(title: "Change search", isBusy: model.reader.isSaving) { onBack() }
             } else {
-                DealTopBar(title: "Find it for me", onBack: onBack)
+                DealTopBar(title: "Buy with Pantopus", onBack: onBack)
             }
             ScrollView {
                 Group {
@@ -67,7 +68,8 @@ struct FindItemView: View {
                 .padding(.bottom, Spacing.s8)
             }
             .scrollDismissesKeyboard(.interactively)
-            .bringsRefusalIntoSight(model.reader.refusal ?? model.savedAlert)
+            // One they have already is said where they typed it.
+            .bringsRefusalIntoSight(model.reader.existing == nil ? model.reader.refusal ?? model.savedAlert : nil)
             .bringsProblemIntoSight(model.stoppedAt)
         }
         .background(Theme.Color.appBg)
@@ -78,6 +80,7 @@ struct FindItemView: View {
             if model.stage == .ready { await model.reader.readBack(model.terms) }
         }
         .task(id: model.neededList) { await model.readList() }
+        .onChange(of: model.suggestedTarget) { model.fillSuggested() }
         .onChange(of: model.stage) { _, stage in if case let .exists(id) = stage { onFound(id) } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("findItem")
@@ -90,8 +93,28 @@ struct FindItemView: View {
                     DealCard(title: changed, tone: .warning, identifier: "findItem.changed").id(DealProblemPlace.changedElsewhere)
                 }
                 if model.needsHome { noHome }
-                DealHeading(text: heading)
-                FindItemFields(model: model)
+                DealGoal(
+                    title: heading,
+                    line: model.isGoalOpen ? nil : model.goalLine,
+                    problem: model.isGoalOpen ? nil : model.problem("by") ?? model.problem("until"),
+                    isOpen: model.isGoalOpen,
+                    identifier: "findItem.goal",
+                    onToggle: {
+                        Keyboard.close()
+                        withAnimation(.easeInOut(duration: 0.2)) { model.isGoalOpen.toggle() }
+                    },
+                    content: { FindItemGoalFields(model: model) }
+                )
+                if let id = model.reader.existing, let words = model.reader.refusal {
+                    DealCard(title: words, tone: .warning, opens: true, identifier: "findItem.exists") { onFound(id) }
+                }
+                if model.levels.count > 1 {
+                    DealLevels(choices: model.levels, chosen: model.level, identifier: "findItem") { level in
+                        Keyboard.close()
+                        withAnimation(.easeInOut(duration: 0.2)) { model.level = level }
+                    }
+                }
+                FindItemRules(model: model)
             }
             .padding(.bottom, Spacing.s3)
             .placeColumn(.leading, order: 0)
@@ -127,45 +150,15 @@ struct FindItemView: View {
 
     private var permission: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            if model.levels.count > 1 {
-                DealHeading(text: "What can I do for you?")
-                DealLevels(choices: model.levels, chosen: model.level, identifier: "findItem") { level in
-                    Keyboard.close()
-                    withAnimation(.easeInOut(duration: 0.2)) { model.level = level }
-                }
-            }
-            if model.level == .negotiate { FindItemNegotiate(model: model) }
-            PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-                Toggle(isOn: $model.terms.ask) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Ask sellers what their listing doesn\u{2019}t say")
-                            .scaledFont(15)
-                            .foregroundStyle(Theme.Color.appText)
-                        Text("A seller reads the question, never who asked it.")
-                            .scaledFont(13)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-                .tint(Theme.Color.primary600)
-                .padding(.vertical, Spacing.s3)
-                .accessibilityIdentifier("findItem.ask")
-            }
             if let seen = model.reader.seen {
-                DealPermissionLists(words: DealPermission(seen), others: "What sellers see")
-                    .opacity(model.reader.isRead(model.terms) ? 1 : 0.45)
-                if let line = seen.endsLine {
-                    DealNote(text: "\(line) \(model.level == .negotiate ? "You approve before I buy." : "You make every offer.")")
-                        .accessibilityIdentifier("findItem.ends")
-                }
+                DealAllows(words: DealPermission(seen), isFresh: model.reader.isRead(model.terms), identifier: "findItem")
             }
-            DealNote(text: DealWords.promise)
             ForEach(model.otherProblems, id: \.self) { DealCard(title: $0, tone: .warning, identifier: "findItem.problem") }
             if let savedOnly {
                 DealCard(title: savedOnly, tone: .good, identifier: "findItem.savedOnly")
                 DealBottomBar(primary: DealAct(title: "Done", identifier: "findItem.done") { onBack() }, isInline: true)
             } else {
-                if let words = model.reader.refusal ?? model.savedAlert { refusal(words) }
+                if model.reader.existing == nil, let words = model.reader.refusal ?? model.savedAlert { refusal(words) }
                 buttons
             }
         }
@@ -173,18 +166,12 @@ struct FindItemView: View {
 
     private func refusal(_ words: String) -> some View {
         VStack(spacing: Spacing.s2) {
-            DealCard(
-                title: words,
-                tone: .warning,
-                opens: model.reader.existing != nil,
-                identifier: "findItem.refusal",
-                action: model.reader.existing.map { id in { onFound(id) } }
-            )
+            DealCard(title: words, tone: .warning, identifier: "findItem.refusal")
             if model.reader.isFull {
                 DealQuietButton(act: DealAct(title: DealWords.seeRunning, identifier: "findItem.running") { seesRunning = true })
                     .showsWhatRuns($seesRunning) { await model.reader.readBack(model.terms) }
             }
-            if !model.reader.isRead(model.terms), !model.reader.isFull, model.reader.existing == nil, model.savedAlert == nil {
+            if !model.reader.isRead(model.terms), !model.reader.isFull, model.savedAlert == nil {
                 DealQuietButton(act: DealAct(title: DealWords.tryAgain, identifier: "findItem.readAgain") {
                     Task { await model.reader.readBack(model.terms) }
                 })

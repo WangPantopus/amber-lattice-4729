@@ -178,9 +178,16 @@ public struct DealPreviewResponse<Terms: Decodable & Sendable & Hashable>: Decod
     public let strategies: [ItemStrategy]?
     public let grossCents: Int?
     public let automatic: ItemAutomatic?
+    /// Three check marks: what they get. They change with the level.
+    public let get: [String]?
+    /// "Starts at $70 · asks about four things"; nil where this level has nothing to adjust.
+    public let adjustLine: String?
+    /// By the term's name; nil for one the sheet has to ask.
+    public let suggested: [String: DealSuggestion?]?
 
     private enum CodingKeys: String, CodingKey {
-        case revision, title, terms, summary, allowed, never, problems, levels, typical, strategies, automatic
+        case revision, title, terms, summary, allowed, never, problems, levels, typical, strategies, automatic, get, suggested
+        case adjustLine = "adjust_line"
         case grossCents = "gross_cents"
         case coversOptions = "covers_options"
         case cardId = "card_id"
@@ -253,6 +260,8 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
     }
 
     public struct Time: Decodable, Sendable, Hashable {
+        /// When it was, exactly.
+        public let at: String?
         public let day: String
         public let line: String?
     }
@@ -314,6 +323,8 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
     public let wouldOffer: [WouldOffer]
     /// What a buyer's or a seller's has beside all this.
     public let item: ItemGoalPage?
+    /// What it did so far, from what is on record.
+    public let progress: DealProgress?
 
     public var isHelpers: Bool {
         role == "helper"
@@ -354,6 +365,7 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case id, role, state, revision, title, sentence, line, rows, summary, promise, matches, none, terms, controls, history, link, talks
+        case progress
         case wouldOffer = "would_offer"
         case statusLine = "status_line"
         case matchesLine = "matches_line"
@@ -391,6 +403,7 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
         link = try container.decodeIfPresent(String.self, forKey: .link)
         talks = isWork ? try container.decodeIfPresent([GigTalkItem].self, forKey: .talks) ?? [] : []
         wouldOffer = isWork ? try container.decodeIfPresent([WouldOffer].self, forKey: .wouldOffer) ?? [] : []
+        progress = try container.decodeIfPresent(DealProgress.self, forKey: .progress)
         gigId = try? container.nestedContainer(keyedBy: TermsKeys.self, forKey: .terms).decodeIfPresent(String.self, forKey: .gigId)
         terms = switch role {
         case "helper": try container.decodeIfPresent(HelperTerms.self, forKey: .terms).map(Terms.helper)

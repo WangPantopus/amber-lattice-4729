@@ -162,19 +162,6 @@ public struct GigCounterInclude: Decodable, Sendable, Hashable, Identifiable {
     }
 }
 
-/// A label and its value, as the server writes both.
-public struct DealRowDTO: Decodable, Sendable, Hashable {
-    public let label: String
-    public let value: String
-    public let strong: Bool?
-
-    public init(label: String, value: String, strong: Bool? = nil) {
-        self.label = label
-        self.value = value
-        self.strong = strong
-    }
-}
-
 // MARK: - What the helper takes home
 
 /// The helper's own numbers for one trip. Theirs alone: they are sent for the sum and kept nowhere.
@@ -389,13 +376,14 @@ public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
         public let waitingOn: String?
         /// "Waiting for Alex. Open until Sat at 4 PM."
         public let line: String
+        public let badge: DealBadge?
 
         public var isLive: Bool {
             GigTalkState.isLive(state)
         }
 
         private enum CodingKeys: String, CodingKey {
-            case id, state, line
+            case id, state, line, badge
             case waitingOn = "waiting_on"
         }
     }
@@ -425,6 +413,8 @@ public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
     /// What came of one: "Alex said no to $80."
     public let counterLine: String?
     public let status: String?
+    /// Where it stands, in the server's one word.
+    public let badge: DealBadge?
     public let propose: Propose?
     public let talk: Talk?
 
@@ -439,7 +429,7 @@ public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, person, rows, extras, message, review, counter, status, propose, talk
+        case id, person, rows, extras, message, review, counter, status, badge, propose, talk
         case userId = "user_id"
         case updatedAt = "updated_at"
         case amountCents = "amount_cents"

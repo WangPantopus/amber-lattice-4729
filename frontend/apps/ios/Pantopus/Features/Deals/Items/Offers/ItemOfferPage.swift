@@ -48,13 +48,13 @@ struct ItemOfferPage: View {
         .accessibilityIdentifier("itemOffer.page")
     }
 
-    /// It ran out, was taken back, or somebody else has the item.
+    /// It ran out, was withdrawn, or somebody else has the item.
     private var gone: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             DealCard(
                 title: "This offer isn\u{2019}t here any more.",
                 line: model.taken.map { "\($0.acceptedBy == "pantopus" ? "I" : "You") accepted \($0.firstName)\u{2019}s." }
-                    ?? "It ran out, was taken back, or you passed on it.",
+                    ?? "It ran out, was withdrawn, or you passed on it.",
                 identifier: "itemOffer.gone"
             )
             if !isBeside {
@@ -85,11 +85,11 @@ struct ItemOfferPage: View {
                 DealRowGroup(rows: money.rows, identifier: "itemOffer.money")
             }
             if let talk = offer.talk {
-                GigTalkCard(isLive: talk.isLive, lead: talk.line, line: talk.statusLine, identifier: "itemOffer.talk") {
+                GigTalkCard(isLive: talk.isLive, lead: talk.line, line: talk.statusLine, badge: talk.badge, identifier: "itemOffer.talk") {
                     onOpenTalk(talk.id)
                 }
             }
-            if let why = offer.why { DealCard(title: "Why I\u{2019}d accept", line: why, tone: .info, identifier: "itemOffer.why") }
+            if let why = offer.why { DealWhy(line: why, identifier: "itemOffer.why") }
             if let line = offer.noteLine { DealCard(title: line, tone: .warning, identifier: "itemOffer.note") }
             if let note = offer.view.note { DealNote(text: note).accessibilityIdentifier("itemOffer.decide") }
             if offer.hasIt { ItemOfferNext(model: model, offer: offer, places: places) }
@@ -102,7 +102,8 @@ struct ItemOfferPage: View {
     private func head(_ offer: ItemInboxOffer) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if isBeside { DealOverline(text: "Review buyer\u{2019}s offer", isHeader: false) }
-            DealHeading(text: offer.view.title)
+            DealPrice(text: offer.view.title)
+            DealBadgeLabel(badge: offer.badge)
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s1))
                 : AnyLayout(HStackLayout(alignment: .center, spacing: Spacing.s3))

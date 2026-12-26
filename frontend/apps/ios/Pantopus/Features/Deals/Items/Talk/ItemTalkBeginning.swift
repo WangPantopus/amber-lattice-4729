@@ -103,6 +103,7 @@ struct ItemTalkRow: View {
                     Text(item.line.dotsStay)
                         .scaledFont(16, weight: .bold)
                         .foregroundStyle(Theme.Color.appText)
+                    DealBadgeLabel(badge: item.badge).padding(.vertical, 2)
                     Text(item.statusLine.dotsStay)
                         .scaledFont(14)
                         .foregroundStyle(Theme.Color.appTextSecondary)
