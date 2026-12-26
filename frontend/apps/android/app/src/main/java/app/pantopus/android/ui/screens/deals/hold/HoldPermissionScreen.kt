@@ -4,6 +4,8 @@ package app.pantopus.android.ui.screens.deals.hold
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -13,6 +15,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -21,6 +25,7 @@ import app.pantopus.android.data.api.models.deals.CardHoldSheetDto
 import app.pantopus.android.data.api.models.deals.HoldPermissionDto
 import app.pantopus.android.data.api.models.deals.HoldRangeDto
 import app.pantopus.android.data.api.models.deals.HoldSheetDto
+import app.pantopus.android.ui.components.CareCard
 import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.components.TimeOnlyPickerDialog
@@ -47,6 +52,7 @@ import app.pantopus.android.ui.screens.deals.HourBoxes
 import app.pantopus.android.ui.screens.deals.work.time
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
+import app.pantopus.android.ui.theme.PantopusColors
 
 /** The ways from the two yeses of a buyer. */
 class HoldPermissionRoutes(
@@ -273,18 +279,23 @@ private fun Cards(
     AnimatedVisibility(open) {
         DealGroup {
             hold.cards.forEach { card ->
-                DealChoice(
-                    card.label,
-                    card.why ?: card.line,
-                    chosen = card.id == draft.cardId,
-                    onChoose = {
-                        viewModel.change(draft.copy(cardId = card.id))
-                        open = false
-                    },
-                    modifier = Modifier.testTag("hold.card.${card.id}"),
-                    enabled = card.can,
-                    radio = true,
-                )
+                val tag = Modifier.testTag("hold.card.${card.id}")
+                if (card.can) {
+                    DealChoice(
+                        card.label,
+                        card.line,
+                        chosen = card.id == draft.cardId,
+                        onChoose = {
+                            viewModel.change(draft.copy(cardId = card.id))
+                            open = false
+                        },
+                        modifier = tag,
+                        radio = true,
+                    )
+                } else {
+                    // Nothing to choose: it has no circle, and says why.
+                    DealCard(card.label, card.why, tag)
+                }
             }
             if (hold.noCard == null) CareTextAction("Add another card", onAddCard, Modifier.testTag("hold.addCard"))
         }
@@ -306,7 +317,7 @@ private fun HoursStep(
     Range("Saturday and Sunday", weekend, "hold.weekend") { weekend = it }
     problem?.let { DealProblem(it) }
     hold.hours.anyHour?.let { DealCard(it.title.orEmpty(), it.line, tone = DealTone.Good) }
-    hold.hours.waits?.let { DealCard(it.title.orEmpty(), if (problem == null) waitsWords(week) else null, tone = DealTone.Info) }
+    hold.hours.waits?.takeIf { problem == null }?.let { DealCard(it.title.orEmpty(), waitsWords(week), tone = DealTone.Info) }
     hold.hours.line?.takeIf { it != problem }?.let { DealNote(it) }
     DealButtons(
         DealAction(
@@ -353,8 +364,10 @@ private fun WordsStep(
 ) {
     val words = ui.words ?: return
     DealHeading("Read this before you say yes")
-    DealCard(words.text, null, Modifier.testTag("hold.words"))
-    DealNote("Next I ask you to prove that it’s you. You can take this back at any time on the page of your search.")
+    CareCard(Modifier.testTag("hold.words")) {
+        Text(words.text, fontSize = 16.sp, lineHeight = 24.sp, color = PantopusColors.appText, modifier = Modifier.padding(16.dp))
+    }
+    DealNote("Next I ask you to prove that it’s you. Until something is reserved, you can take this back on the page of your search.")
     DealButtons(
         DealAction(words.button, viewModel::allow, enabled = online, busy = ui.working, tag = "hold.yes"),
         quiet = DealAction("Change something", { viewModel.go(HoldStep.Card) }, busy = ui.working, tag = "hold.change"),
