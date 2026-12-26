@@ -148,7 +148,7 @@ public enum MyBidsStatus: Sendable, Hashable {
 public enum MyBidsFooter: Sendable, Hashable {
     /// Active bid: ghost "Withdraw" (destructive) + primary "Edit bid".
     case edit
-    /// Active offer on a set price: "Take it back" + "View details". There
+    /// Active offer on a set price: "Take it back" ("Withdraw" where the deal agent is on) + "View details". There
     /// is no amount to edit: the task's page has the yes and the one suggestion.
     case offer
     /// Countered bid awaiting the bidder's response: destructive
@@ -181,12 +181,15 @@ public struct WithdrawSheetTarget: Identifiable, Sendable {
     public let gigTitle: String
     /// An offer on a set price rather than a bid.
     public let isOffer: Bool
+    /// The deal agent's words: an offer is withdrawn, not taken back.
+    public let isDeal: Bool
 
-    public init(id: String, gigId: String, gigTitle: String, isOffer: Bool = false) {
+    public init(id: String, gigId: String, gigTitle: String, isOffer: Bool = false, isDeal: Bool = false) {
         self.id = id
         self.gigId = gigId
         self.gigTitle = gigTitle
         self.isOffer = isOffer
+        self.isDeal = isDeal
     }
 }
 
@@ -549,7 +552,9 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     public func requestWithdraw(_ dto: BidDTO) {
         guard let gigId = dto.gigId else { return }
         let title = dto.gig?.title ?? "this task"
-        withdrawTarget = WithdrawSheetTarget(id: dto.id, gigId: gigId, gigTitle: title, isOffer: dto.postedPrice != nil)
+        withdrawTarget = WithdrawSheetTarget(
+            id: dto.id, gigId: gigId, gigTitle: title, isOffer: dto.postedPrice != nil, isDeal: dto.badge != nil
+        )
     }
 
     /// Cancel the sheet without performing a withdrawal.
@@ -994,7 +999,7 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
             chips: [chip],
             metaTail: metaTail(for: dto, status: projection.status, now: now),
             highlight: highlight(for: projection),
-            footer: footer(for: projection.footer, callbacks: callbacks, bidId: dto.id)
+            footer: footer(for: projection.footer, callbacks: callbacks, bidId: dto.id, isDeal: dto.badge != nil)
         )
     }
 
@@ -1087,7 +1092,8 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     private static func footer(
         for variant: MyBidsFooter,
         callbacks: RowCallbacks,
-        bidId: String = ""
+        bidId: String = "",
+        isDeal: Bool = false
     ) -> RowFooter? {
         switch variant {
         case .none:
@@ -1110,7 +1116,7 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
         case .offer:
             return RowFooter(actions: [
                 RowFooterAction(
-                    title: "Take it back",
+                    title: isDeal ? "Withdraw" : "Take it back",
                     icon: .x,
                     variant: .destructive,
                     identifier: "myBids.offer_\(bidId).takeBack",

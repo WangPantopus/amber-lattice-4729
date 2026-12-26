@@ -332,6 +332,23 @@ private final class WindowProbe {
     }
 }
 
+/// Whether a screen is the one on top of its stack, for one that reads again by the clock: asked each time, since a covered
+/// screen can be told that it appears (`WindowProbe`).
+@MainActor
+final class ScreenOnTop {
+    fileprivate let probe = WindowProbe()
+
+    var isOnTop: Bool {
+        probe.isTopNavigationScreen
+    }
+}
+
+extension View {
+    func watched(by screen: ScreenOnTop) -> some View {
+        background(WindowProbeView(probe: screen.probe, onAttach: {}, onDetach: {}))
+    }
+}
+
 private struct WindowProbeView: UIViewRepresentable {
     let probe: WindowProbe
     let onAttach: @MainActor () -> Void
