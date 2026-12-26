@@ -623,6 +623,15 @@ export default function ReinventedPulse() {
     studioMaking.current = null;
     setCreating(true);
   }, []);
+  // "My old Moments" in a search (`?atlas=1`): My Atlas opens with the page, once.
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    if (query.get('atlas') !== '1') return;
+    query.delete('atlas');
+    const rest = query.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${rest ? `?${rest}` : ''}`);
+    setView('atlas');
+  }, []);
   // The assistant's "Create Post", and "Ask on Pulse" (`?compose=1`): the Post opens with the words they left for it
   // (PostComposer reads `ai_post_draft`), and the word leaves the address. In two steps, so that it is asked for once the
   // window that shows it is listening, also when the page was opened at this address.

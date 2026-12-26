@@ -247,6 +247,12 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
   const [usernamePromptOpen, setUsernamePromptOpen] = useState(false);
   // The profile with sources: the owner's share sheet (board 21), and "Save as PDF" printing the visitor's page.
   const [shareSheetOpen, setShareSheetOpen] = useState(false);
+  // `?share=1` (a search for "share my profile"): Share your profile opens with their own page, once.
+  useEffect(() => {
+    if (!ownerHome || new URLSearchParams(window.location.search).get('share') !== '1') return;
+    setShareSheetOpen(true);
+    window.history.replaceState(window.history.state, '', window.location.pathname);
+  }, [ownerHome]);
   const [printWhenReady, setPrintWhenReady] = useState(false);
   // The session is readable only in the browser, so the server and the first frame draw the header alone; the
   // actions and posts follow once it is known (signed out never flashes for someone signed in, or the reverse).
