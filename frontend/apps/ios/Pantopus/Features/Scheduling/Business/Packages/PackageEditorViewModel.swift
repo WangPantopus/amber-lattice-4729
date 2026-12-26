@@ -10,9 +10,9 @@
 //  Backend note: the packages table has no `description` or `expiry` column
 //  (POST /packages accepts name/sessions_count/price_cents/currency/event_type_id/
 //  is_active only) and `event_type_id` is a single uuid (null = all services).
-//  The design's Description/Expiry cards + multi-select tiles are therefore not
-//  persisted and are omitted here (flagged for a backend follow-up). Price 0 is
-//  a valid free package server-side, so we don't enforce price > 0.
+//  The design's Description/Expiry cards + multi-select tiles are therefore
+//  omitted, as on the website: a choice nobody keeps is worse than none. The
+//  price has to be above $0, as there.
 //
 
 import Foundation
@@ -33,20 +33,6 @@ final class PackageEditorViewModel {
     /// Number shown in the locked-state warning note ("N people own credits").
     private(set) var activeBuyerCount = 0
 
-    /// Expiry window for purchased credits (design's `Segmented`). View-only
-    /// for now — the packages table has no `expiry` column, so the selection is
-    /// not sent on save (see the backend note). Persistence is deferred.
-    enum Expiry: String, CaseIterable, Equatable {
-        case ninetyDays, oneYear, never
-        var label: String {
-            switch self {
-            case .ninetyDays: "90 days"
-            case .oneYear: "1 year"
-            case .never: "Never"
-            }
-        }
-    }
-
     // MARK: Inputs
 
     let owner: SchedulingOwner
@@ -57,18 +43,12 @@ final class PackageEditorViewModel {
     // MARK: Editable fields
 
     var name = ""
-    /// Free-text "what's included" blurb (design's Description field). View-only:
-    /// no `description` column on the packages table, so it is not persisted on
-    /// save (deferred to a backend follow-up). Default empty.
-    var packageDescription = ""
     var sessionsCount = 5
     var priceText = ""
     /// Single eligible event type (`nil` = all services). The design tiles read
     /// as a multi-select; the wire only carries one `event_type_id`, so this
     /// stays single-select until a backend array lands (deferred).
     var selectedEventTypeId: String?
-    /// Credit-expiry window. View-only (no `expiry` column) — see `Expiry`.
-    var expiry: Expiry = .oneYear
     var isActive = true
 
     // MARK: State
@@ -77,6 +57,7 @@ final class PackageEditorViewModel {
     private(set) var saving = false
     private(set) var eventTypes: [EventTypeDTO] = []
     private(set) var nameError = false
+    private(set) var priceError = false
     /// Inline save failure. Mutation errors must NOT flip `phase` to `.error`
     /// — that unmounts the form, and the error screen's Retry re-runs `load()`,
     /// which re-seeds every field from the server and silently discards the
@@ -196,10 +177,13 @@ final class PackageEditorViewModel {
             return
         }
         nameError = false
+        // A forgotten price would sell the sessions for nothing (the website's rule and words).
+        let priceCents = SchedulingMoney.parseCents(priceText) ?? 0
+        priceError = priceCents <= 0
+        guard !priceError else { return }
         saveError = nil
         saving = true
         defer { saving = false }
-        let priceCents = SchedulingMoney.parseCents(priceText) ?? 0
         let trimmedName = name.trimmingCharacters(in: .whitespaces)
         do {
             if let packageId {

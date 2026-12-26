@@ -305,8 +305,8 @@ export default function PackageEditor({
 
             {!isNew && (
               <Note tone="info" icon={Info}>
-                Changing the price creates a new Stripe price. Current buyers
-                keep their terms.
+                A new price is for new buyers. Those who bought already keep
+                theirs.
               </Note>
             )}
 
