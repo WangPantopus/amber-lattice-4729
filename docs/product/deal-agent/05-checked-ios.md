@@ -1,6 +1,6 @@
-# The checklist on iPhone, iPad and the iPhone Duo: phases 1 to 3
+# The checklist on iPhone, iPad and the iPhone Duo: phases 1 to 4
 
-Phase 3 is the last part of this page. First, every line of [the checklist](./01-checklist.md) that the iOS app builds in phases 1 and 2, ticked after it was seen in the running
+Phases 3 and 4 are the last parts of this page. First, every line of [the checklist](./01-checklist.md) that the iOS app builds in phases 1 and 2, ticked after it was seen in the running
 app against a local backend and database (December 25, 2026): on an iPhone, on a 13" iPad (the whole screen, half of it and a phone's
 width) and on the iPhone Duo (closed, half folded and open), with two people. Like [the website's list](./05-checked-web.md) it is a
 file of its own, so that the sessions for the web, iOS and Android don't edit the same rows. Everything is behind `gig_scope` and
@@ -120,3 +120,73 @@ all repaired.
 - Pantopus answers after about five minutes. The page doesn't say so while it waits.
 - On an iPad the number pad is the system's small one beside the field; the first tap elsewhere only closes it.
 - A search that negotiates still says "Negotiating for you" while the switch is off. The line is the server's.
+
+# Phase 4: buying and selling, private matches, the founder's review, and a search of the home
+
+Seen on December 25, 2026 on an iPhone, a 13" iPad and the iPhone Duo with three made-up people, on a local backend and database. Built from
+[contract 07](./07-items-contract.md), [08](./08-private-matches-contract.md) and [11](./11-household-search-contract.md), and from
+[the founder's review](./17-founder-review.md), which wins where they differ. Behind `deal_items`, `deal_private` and `deal_household`, all off.
+
+| Line | Where in the app | Seen |
+|---|---|---|
+| 05.1, 05.2, 20.1 | "Find it for me" in the Marketplace, in Taken care of, on a saved search and on a quiet heads-up. "Save search only" stands beside "Start looking" | ✓ |
+| 05.3, 05.5 | A search's page: the one that fits best with its full price, the others, what isn't said and can be asked, "Nothing fits yet" with "Change search" and "Stop" | ✓ |
+| 06.1, 06.2 | "Sell with Pantopus" on a listing, its offers and the listing's form; who can see it is chosen before it goes up; only what the seller taps is a fact | ✓ |
+| 06.3, 06.4 | What people want to know, once for each question: Yes, No, Unsure, "Add to its facts" that starts unchecked, or skipped | ✓ |
+| 07.1, 07.2, 07.4 | An offer with payment, pickup and loading, read back before it is sent; the seller's side with what is left after the fee; the yes, and the payment as its own step | ✓ (without a real card) |
+| 08.2 | Taken care of and Needs you for buying and selling, with what Pantopus did so far | ✓ |
+| 20.2 | A listing from photos: the review page, the kind of thing and its facts (the draft itself needs an AI key) | ✓ |
+| 20.6 | Private matches in a search, "Ask the owner", the thing's own page, "Selling" with both kinds of offers | ✓ |
+| R1.1 | "Private match" stays chosen whatever goes wrong; only a tap on "Review as a public listing" changes it | ✓ |
+| R1.3 | Three levels for a poster, a helper and a seller, two for a buyer; one of them chosen | ✓ |
+| R1.4a | The server's own status on every row and page of a deal, none where it sends none; an unpaid agreement is amber | ✓ |
+| R2.1 | The short sheet for all four roles: the goal, the level, a few rules, one closed row, what is allowed, then the button | ✓ |
+| R1.5 | What is left of an amount, in the server's words, right under it while it is typed: the listing's price, the minimum, "Accept from", the first and last offer, what is asked for instead | ✓ |
+| R2.2 | The thing's photo or a drawing of its kind, the final price as the largest thing, "$45 below asking" where the server has it, the status, one line, "Why I chose this one" closed | ✓ (no result with a difference in the test data) |
+| R2.5 | Search, "Selling" and the home's search; changing who can see something later isn't there | ✓ |
+| R3.3 | "Your December with Pantopus" by its link; its row in Taken care of comes in the month after | ✓ (the row itself: not seen) |
+| The home’s search (no number) | "Just mine" and "Our home's", the question for whoever starts the same, joining, its page, and what is left once it is taken back | ✓ |
+| R2.3 | The new words | ✓ (the server still says "Aim for" in places) |
+| R1.6 | The largest text on the short sheets and a search's page on the iPhone, on "Selling", an offer and "Suggest a change" on the open Duo; the main button is always in reach; what is typed stays through a fold | ✓ (the largest text on the iPad: not seen) |
+| R3.1 | What Pantopus did, on the rows of Taken care of and on a deal's page | ✓ |
+| R3.2 | One filled card from Ask Pantopus, its sheet filled in, and the composer where the words end | ✓ (the cards were put into a test conversation) |
+| 29.1, 30.1 | Offers beside the open offer on the iPad and the open Duo, one side of the fold each; what is open stays through folding, what is typed stays through a turn | ✓ |
+
+## Decided on iOS
+
+| Decision | Why |
+|---|---|
+| The review of a private match is the last step of the form for a listing, not a sheet over it | The form already ends in a review, and Back leads to what has to be changed |
+| A form that was private and was left comes back private; its minimum and hours lie in the file no backup holds | Kept without the choice, it would come back as a public listing |
+| From a private match to a public listing, what was confirmed is suggested again and has to be tapped | It was said to people it fits, not to everyone |
+| "Selling" opens from My listings, and is a page of the tab's own list | Opened from inside that page it drew itself without end on an iPad |
+| On a big screen "Selling" has what waits for an answer in the first column and the rest in the second | One wide column left half of the open Duo empty |
+| A private offer opens over "Selling"; a public one on its own page | A private one has no name, no chat and nothing to change: yes or no |
+| Whoever starts what somebody at home shared is asked once, when nobody is typing, and again only at "Start looking" | The question takes the place of the form |
+| Without a photo a small drawing stands for the thing: a sofa, a chair, a desk lamp, a bed, a bicycle | Never an empty box, and a house for a desk misleads |
+| What is left of an amount stands under it only once the server has answered for exactly that amount | An older sum under a newer number would be wrong |
+| Before a listing is posted for everyone, an unconfirmed "Put it up privately" from the same form is looked up | The same thing would stand in both places, and nobody would say so |
+| A first or last offer whose row isn't on the sheet isn't sent, in all four roles | Left from "Negotiate for me", it blocked "Find work for me" with a line about a row that wasn't there |
+| In the composer, "Negotiate for me" is turned on after the post only if what it may do reads word for word as it did on the sheet, and it ends when "Only you see this" said. Otherwise the task is up, the instructions aren't, and a button opens the sheet | Nobody had compared it, and a draft can lie for days between the two |
+| "First offer" gets its place once, after the first reading with "Negotiate for me" | It moved behind the closed row while somebody typed in it |
+
+## What a fresh look found
+
+One reviewer who didn't know the work read all of it beside the founder's review and the contracts: sixteen points, all repaired. The three that mattered
+most: a thing that could stand as a private match and a public listing at once, facts from a private form of one iPad window in the public form
+of another, and a yes to an offer that was told before the server showed it.
+
+## Not checked
+
+- A real card: the payment was tried with a stand-in for Stripe, whose sheet can't open. Delivery offers were read, not paid.
+- A real iPhone, iPad or Duo; VoiceOver by ear.
+- What the assistant makes of a sentence, and a listing's draft from photos (no AI key locally).
+- A phone that loses its connection between the two steps of "Put it up privately". The code looks it up; it wasn't cut there.
+
+## Still weak
+
+- "Sell with Pantopus" on a private match starts with an empty minimum, although its owner has just said one on the form. The server doesn't fill it in.
+- "Save draft" on the form that starts with photos closes it and keeps nothing, on both phones. That is older than this work and the same in `dev`. What was typed does come back after the app was closed, a private one as private.
+- Who can see something that is already up can't be changed on the phones, as decided: it is taken down and put up again.
+- The handover of phase 5 (the code at the door, "Something is wrong", reasons for canceling) isn't on the phones yet.
+- A seller's own bids on tasks show no "You receive" yet beyond what the bid form has always had.

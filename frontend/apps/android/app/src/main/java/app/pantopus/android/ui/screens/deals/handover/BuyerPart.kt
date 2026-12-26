@@ -84,6 +84,7 @@ internal fun BuyerPart(
                 ui.ticked,
                 viewModel::tick,
                 waitsUntil = now.problem?.why ?: now.code?.why,
+                online = online,
                 free = free,
                 busy = ui.busy == YES,
             ) {
@@ -105,6 +106,7 @@ private fun Confirm(
     ticked: Set<String>,
     onTick: (String) -> Unit,
     waitsUntil: String?,
+    online: Boolean,
     free: Boolean,
     busy: Boolean,
     onYes: () -> Unit,
@@ -132,7 +134,13 @@ private fun Confirm(
         enabled = free && confirm.enabled && all,
         busy = busy,
     )
-    val why = if (!confirm.enabled) waitsUntil else "Look at each of these first.".takeIf { !all }
+    val why =
+        when {
+            !confirm.enabled -> waitsUntil
+            !online -> "This needs a connection. Without one, use the code below."
+            !all -> "Look at each of these first."
+            else -> null
+        }
     why?.let { DealNote(it, Modifier.fillMaxWidth().testTag("handover.yes.why"), align = TextAlign.Center) }
 }
 
@@ -158,7 +166,7 @@ private fun AtTheDoor(
                 onCode,
                 "handover.code",
                 enabled = (code.enabled || inHand) && ui.busy == null,
-                why = code.why.takeIf { it != said },
+                why = code.why.takeIf { it != said && it != now.problem?.why },
             )
         }
         now.problem?.let {
@@ -167,7 +175,7 @@ private fun AtTheDoor(
                 { opened = PROBLEM },
                 "handover.problem",
                 enabled = free && it.enabled,
-                why = it.why.takeIf { why -> why != said },
+                why = it.why,
             )
         }
         now.dontHave?.let {
@@ -356,7 +364,7 @@ private fun OtherWays(
     var open by rememberSaveable { mutableStateOf(false) }
     val other = kept.pay?.other
     // Nobody knows, or a card is held and its page couldn't be read: nothing here may end the sale beside it.
-    val asksBank = kept.state != "reserved"
+    val asksBank = kept.state != KeptReservationDto.RESERVED
     // Once a card was tried only the seller can say that it was paid another way: the server refuses the buyer's word.
     val byHand = !asksBank && ui.now == null && ui.offer?.checkout?.paymentStatus == null
     val rows =

@@ -49,6 +49,7 @@ extension ListingComposeWizardViewModel {
         guard asksItem, [.titleCategory, .conditionDescription, .price, .review].contains(currentStep) else { return true }
         if currentStep == .titleCategory, !isSnapReviewStep { return true }
         item.isFree = form.priceKind == .free || form.category == .free
+        item.isPrivate = isPrivate
         let isRight = item.check(isTrying: true)
         if !isRight, currentStep == .review {
             errorMessage = "Something in \u{201C}About this item\u{201D} or the hours isn\u{2019}t right yet."

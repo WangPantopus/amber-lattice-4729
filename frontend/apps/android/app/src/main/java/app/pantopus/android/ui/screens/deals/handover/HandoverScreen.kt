@@ -282,6 +282,8 @@ private fun What(
     offer: KeptOfferDto,
 ) = DealGroup {
     ui.title?.takeIf { ui.isSeller || ui.now != null }?.let { DealLabel(it) }
+    // Nothing is owed and nobody is expected any more.
+    if (ui.now?.state == HandoverNowDto.CANCELED) return@DealGroup
     val rows = offer.view?.rows.orEmpty().ifEmpty { listOf(LabeledValueDto("Payment total", dollars(offer.cents))) }
     DealRows(rows, Modifier.testTag("handover.rows"))
     // Once a card is held, the page says it with the payment's own fee.

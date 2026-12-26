@@ -111,20 +111,21 @@ enum UnfinishedInstructions {
         let owner: String
         let savedAt: Date
         let terms: PosterTerms
+        let read: DealReadPermission?
     }
 
     private static let file = PhoneOnlyFile(name: "unfinished")
     /// By the form they belong to; read once.
     private static var all: [String: Kept] = file.read().flatMap { try? JSONDecoder().decode([String: Kept].self, from: $0) } ?? [:]
 
-    static func terms(for form: String) -> PosterTerms? {
-        guard let kept = all[form], kept.owner == ScreenStore.accountKey, !SavedDrafts.isOver(kept.savedAt) else { return nil }
-        return kept.terms
+    static func fill(_ form: inout GigComposeFormState, for key: String) {
+        guard let kept = all[key], kept.owner == ScreenStore.accountKey, !SavedDrafts.isOver(kept.savedAt) else { return }
+        (form.instructions, form.instructionsRead) = (kept.terms, kept.read)
     }
 
-    static func keep(_ terms: PosterTerms?, for form: String) {
-        guard all[form]?.terms != terms else { return }
-        all[form] = terms.map { Kept(owner: ScreenStore.accountKey, savedAt: Date(), terms: $0) }
+    static func keep(_ terms: PosterTerms?, read: DealReadPermission? = nil, for form: String) {
+        guard all[form]?.terms != terms || all[form]?.read != read else { return }
+        all[form] = terms.map { Kept(owner: ScreenStore.accountKey, savedAt: Date(), terms: $0, read: read) }
         save()
     }
 
@@ -137,38 +138,6 @@ enum UnfinishedInstructions {
 
     private static func save() {
         file.write(all.isEmpty ? nil : try? JSONEncoder().encode(all))
-    }
-}
-
-/// What a seller confirmed on a listing they are still writing, with the hours somebody is at home. Beside the form, which waits with
-/// its window, for the same reason as the instructions above.
-@MainActor
-enum UnfinishedItem {
-    private struct Kept: Codable {
-        let owner: String
-        let savedAt: Date
-        let draft: ListingItemDraft
-    }
-
-    private static let file = PhoneOnlyFile(name: "unfinished-item")
-    private static var kept: Kept? = file.read().flatMap { try? JSONDecoder().decode(Kept.self, from: $0) }
-
-    static var draft: ListingItemDraft? {
-        guard let kept, kept.owner == ScreenStore.accountKey, !SavedDrafts.isOver(kept.savedAt) else { return nil }
-        return kept.draft
-    }
-
-    static func keep(_ draft: ListingItemDraft?) {
-        let wanted = draft.flatMap { $0.isEmpty ? nil : $0 }
-        guard kept?.draft != wanted else { return }
-        kept = wanted.map { Kept(owner: ScreenStore.accountKey, savedAt: Date(), draft: $0) }
-        file.write(kept.flatMap { try? JSONEncoder().encode($0) })
-    }
-
-    static func keepOnly(_ stays: (String) -> Bool) {
-        guard let kept, !stays(kept.owner) || SavedDrafts.isOver(kept.savedAt) else { return }
-        self.kept = nil
-        file.write(nil)
     }
 }
 

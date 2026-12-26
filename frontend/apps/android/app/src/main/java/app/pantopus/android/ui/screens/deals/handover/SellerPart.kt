@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.ai.AICareConfirmDto
 import app.pantopus.android.data.api.models.deals.HandoverCodeWayDto
 import app.pantopus.android.data.api.models.deals.HandoverNowDto
+import app.pantopus.android.data.api.models.deals.KeptReservationDto
 import app.pantopus.android.data.deals.HandoverStep
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
@@ -72,38 +73,60 @@ internal fun SellerPart(
     val now = kept.now
     ui.offer?.view?.outdated?.let { DealCard(it.line, null, Modifier.testTag("handover.outdated"), tone = DealTone.Warn) }
     if (now == null || ui.isBeforeTheHold) {
-        if (kept.state == "reserved") NotPaidYet(ui, free, viewModel)
+        if (kept.state == KeptReservationDto.RESERVED) NotPaidYet(ui, free, viewModel)
         return
     }
     var opened by rememberSaveable(now.mark) { mutableStateOf<String?>(null) }
+    var typing by rememberSaveable(now.mark) { mutableStateOf(false) }
     val close = { opened = null }
+    val code = now.code
+    if (typing && code?.enabled == true) {
+        // Alone while it is typed: nothing beside it ends the sale or says that they have it.
+        CodeForm(ui, code, free, onClose = { typing = false }) { digits -> viewModel.send(CODE, HandoverStep.Code(digits)) }
+        return
+    }
+    SellerSteps(ui, now, free, viewModel, onCode = { typing = true }) { opened = it }
+    Opened(opened, now, ui, free, close, viewModel)
+}
+
+/** What the seller can say, the buyer's code first (59B): it is the way at a door without a connection. */
+@Composable
+@Suppress("LongParameterList")
+private fun SellerSteps(
+    ui: HandoverUi,
+    now: HandoverNowDto,
+    free: Boolean,
+    viewModel: HandoverViewModel,
+    onCode: () -> Unit,
+    onOpen: (String) -> Unit,
+) {
     DealGroup {
         now.stillHave?.let {
             now.wayOut?.let { out -> DealNote(out, Modifier.testTag("handover.wayOut")) }
             CareButton(
                 it.label,
-                { if (it.title != null) opened = STILL else viewModel.send(STILL, HandoverStep.StillHave) },
+                { if (it.title != null) onOpen(STILL) else viewModel.send(STILL, HandoverStep.StillHave) },
                 Modifier.fillMaxWidth().testTag("handover.still"),
                 kind = CareButtonKind.Filled,
                 enabled = free,
                 busy = ui.busy == STILL,
             )
         }
+        now.code?.let { WaitingButton(it.label, onCode, "handover.enterCode", enabled = free && it.enabled, why = it.why) }
         now.handedOver?.let {
             WaitingButton(
                 it.label,
-                { opened = HANDED },
+                { onOpen(HANDED) },
                 "handover.handed",
                 enabled = free && it.enabled,
                 busy = ui.busy == HANDED,
                 why = it.why,
             )
         }
-        now.code?.let { CodeField(ui, it, free) { digits -> viewModel.send(CODE, HandoverStep.Code(digits)) } }
         now.cancel?.let {
             WaitingButton(
                 it.label,
-                { opened = CANCEL },
+                { onOpen(CANCEL) },
                 "handover.cancel",
                 enabled = free,
                 busy = ui.busy == CANCEL,
@@ -111,7 +134,6 @@ internal fun SellerPart(
             )
         }
     }
-    Opened(opened, now, ui, free, close, viewModel)
 }
 
 @Composable
@@ -142,19 +164,15 @@ private fun Opened(
 /** The small way beside the buyer's own yes: their six digits, typed here. The bold line stands over it all the time. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CodeField(
+private fun CodeForm(
     ui: HandoverUi,
     way: HandoverCodeWayDto,
     free: Boolean,
+    onClose: () -> Unit,
     onCode: (String) -> Unit,
 ) {
-    var typing by rememberSaveable { mutableStateOf(false) }
     // Not kept when the app is put away.
     var digits by remember { mutableStateOf("") }
-    if (!typing || !way.enabled) {
-        WaitingButton(way.label, { typing = true }, "handover.enterCode", enabled = free && way.enabled, why = way.why)
-        return
-    }
     val ready = free && digits.length == DIGITS
     val send = {
         if (ready) {
@@ -213,7 +231,7 @@ private fun CodeField(
             enabled = ready,
             busy = ui.busy == CODE,
         )
-        CareTextAction("Not now", { typing = false }, Modifier.fillMaxWidth().testTag("handover.codeClose"), enabled = ui.busy == null)
+        CareTextAction("Not now", onClose, Modifier.fillMaxWidth().testTag("handover.codeClose"), enabled = ui.busy == null)
     }
 }
 

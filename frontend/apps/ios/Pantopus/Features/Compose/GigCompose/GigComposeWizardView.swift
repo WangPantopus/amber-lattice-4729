@@ -133,8 +133,8 @@ public struct GigComposeWizardView: View {
         .sheet(item: $bindable.instructing) { model in
             LetPantopusSheet(
                 model: model,
-                onUse: { viewModel.useInstructions($0) },
-                onManual: { viewModel.useInstructions(nil) },
+                onUse: { viewModel.useInstructions($0, from: model) },
+                onManual: { viewModel.useInstructions(nil, from: model) },
                 onClose: { viewModel.instructing = nil }
             )
         }
@@ -200,7 +200,7 @@ public struct GigComposeWizardView: View {
             storedForm = ""
         } else if let data = storedForm.data(using: .utf8),
                   var snapshot = try? JSONDecoder().decode(GigComposeFormState.self, from: data) {
-            snapshot.instructions = UnfinishedInstructions.terms(for: storedFormKey)
+            UnfinishedInstructions.fill(&snapshot, for: storedFormKey)
             viewModel.restore(from: snapshot, draftId: storedFormDraft.isEmpty ? nil : storedFormDraft)
         }
         // Apply the route's preselected category last — `restore(from:)`
@@ -217,8 +217,8 @@ public struct GigComposeWizardView: View {
     private func persist() {
         var form = viewModel.form
         if storedFormKey.isEmpty { storedFormKey = UUID().uuidString }
-        UnfinishedInstructions.keep(form.instructions, for: storedFormKey)
-        form.instructions = nil
+        UnfinishedInstructions.keep(form.instructions, read: form.instructionsRead, for: storedFormKey)
+        (form.instructions, form.instructionsRead) = (nil, nil)
         guard let data = try? JSONEncoder().encode(form),
               let json = String(data: data, encoding: .utf8)
         else { return }

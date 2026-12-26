@@ -138,7 +138,9 @@ final class IconTests: XCTestCase {
         // The Studio's Draw ("Pulse, reinvented"): the highlighter, the eraser and the eyedropper.
         "highlighter", "eraser", "pipette",
         // Voice calls: hang up, the microphone off, and a call that came in, went out or was missed.
-        "phone-off", "mic-off", "phone-incoming", "phone-outgoing", "phone-missed"
+        "phone-off", "mic-off", "phone-incoming", "phone-outgoing", "phone-missed",
+        // The deal agent: what a thing for sale is, where it has no photo.
+        "sofa", "armchair", "lamp-desk", "bike"
     ]
 
     func testInventoryMatches() {

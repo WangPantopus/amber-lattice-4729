@@ -15,6 +15,8 @@ public enum DealLevel: String, Codable, Sendable, Hashable {
     case assist
     /// It makes offers for discussion inside the instruction. The person hires, or sends the bid.
     case negotiate
+    /// It also says one yes by itself, inside the rules. As terms it is one of the other two with `auto` beside it.
+    case handle
 }
 
 /// What Pantopus may ask the other person about.
