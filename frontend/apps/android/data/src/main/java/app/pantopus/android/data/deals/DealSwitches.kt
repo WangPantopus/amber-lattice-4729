@@ -25,12 +25,14 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The deal agent's two switches (docs/product/deal-agent/02-pilot-contract.md, section 1), read the way `taken_care_of` is: at
+ * The deal agent's switches (docs/product/deal-agent/02-pilot-contract.md, section 1), read the way `taken_care_of` is: at
  * launch, when the app comes back and on a change of account, with the last answer kept per account. No answer, an error or
- * a server that doesn't know the name mean off. Both also need this build's `open_gigs`, and without it neither is asked for.
+ * a server that doesn't know the name mean off. All also need this build's `open_gigs`, and without it none is asked for.
  *
  * - [scopeOn] (`gig_scope`): what a job must include, the answers in a bid, the take-home estimate and Compare bids.
  * - [dealsOn] (`deal_agent`): the instructions, the searches and the recommendation, beside `gig_scope` and `taken_care_of`.
+ * - [talksOn] (`deal_negotiation`, 05-negotiation-contract.md): offers for discussion, beside `gig_scope`. "Negotiate for me"
+ *   needs [dealsOn] as well.
  */
 @Singleton
 class DealSwitches
@@ -44,6 +46,7 @@ class DealSwitches
         private data class Said(
             val scope: Boolean = false,
             val deals: Boolean = false,
+            val talks: Boolean = false,
         )
 
         private val prefs: SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -61,6 +64,9 @@ class DealSwitches
             combine(said, takenCare.on) { now, simpler -> now.scope && now.deals && simpler }
                 .stateIn(jobs, SharingStarted.Eagerly, false)
 
+        val talksOn: StateFlow<Boolean> =
+            said.map { it.scope && it.talks }.stateIn(jobs, SharingStarted.Eagerly, false)
+
         /** The signed-in account: an unsent bid is kept for it alone. */
         val account: String? get() = userId
 
@@ -74,25 +80,36 @@ class DealSwitches
                         reading?.cancel()
                         userId = id
                         said.value =
-                            if (id == null) Said() else Said(prefs.getBoolean(id + SCOPE, false), prefs.getBoolean(id + DEALS, false))
+                            if (id == null) {
+                                Said()
+                            } else {
+                                val (scope, deals, talks) = listOf(SCOPE, DEALS, TALKS).map { prefs.getBoolean(id + it, false) }
+                                Said(scope, deals, talks)
+                            }
                         refresh()
                     }
                 }
             }
         }
 
-        /** The app came to the foreground: read both again. */
+        /** The app came to the foreground: read them again. */
         fun refresh() {
             val id = userId ?: return
             if (reading?.isActive == true) return
             reading =
                 jobs.launch {
                     val scope = read(GIG_SCOPE) ?: return@launch
-                    // The second counts only beside the first.
+                    // The others count only beside the first.
                     val deals = if (scope) read(DEAL_AGENT) else false
+                    val talks = if (scope) read(DEAL_NEGOTIATION) else false
                     if (userId != id) return@launch
-                    said.update { Said(scope, deals ?: it.deals) }
-                    prefs.edit().putBoolean(id + SCOPE, scope).putBoolean(id + DEALS, said.value.deals).apply()
+                    said.update { Said(scope, deals ?: it.deals, talks ?: it.talks) }
+                    prefs
+                        .edit()
+                        .putBoolean(id + SCOPE, scope)
+                        .putBoolean(id + DEALS, said.value.deals)
+                        .putBoolean(id + TALKS, said.value.talks)
+                        .apply()
                 }
         }
 
@@ -113,8 +130,10 @@ class DealSwitches
             private const val PREFS = "pantopus.deals.flags"
             private const val GIG_SCOPE = "gig_scope"
             private const val DEAL_AGENT = "deal_agent"
+            private const val DEAL_NEGOTIATION = "deal_negotiation"
             private const val SCOPE = ".scope"
             private const val DEALS = ".deals"
+            private const val TALKS = ".talks"
 
             /** [scopeOn] as it is now, for the words of a list's rows ("2 bids" or "2 quotes"). */
             @Volatile var isScopeOn: Boolean = false
