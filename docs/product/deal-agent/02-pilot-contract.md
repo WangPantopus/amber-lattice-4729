@@ -251,7 +251,7 @@ The sheet opens from the composer's price step and, for a task that is posted, f
 | Row | Field | Notes |
 |---|---|---|
 | **Assist me** · "Compare bids and draft replies." | `level: "assist"` | The only choice until phase 3, already chosen. **Don't show "Negotiate for me".** |
-| Total limit, with fees | `limit_cents` | Optional. Whole dollars, above 0 |
+| Max total, with fees | `limit_cents` | Optional. Whole dollars, above 0 |
 | Must include | `must` | The task's requirements, all chosen at first |
 | Compare until | `until` | Prefilled by the server: 4 PM the day before the job starts; when that is less than 3 hours away, an hour before it; without a day, 48 hours from now. Never past the start or the task's deadline |
 | What matters most | `priority` | `best_value` (first), `lowest_cost`, `soonest` |
@@ -271,7 +271,7 @@ The answer writes no permission:
 ```json
 { "card_id": "…", "expires_at": "…", "revision": 1,
   "terms": { "…": "as the server understood them, with every default filled in" },
-  "summary": [ { "label": "Total limit, with fees", "value": "$90" }, { "label": "Must include", "value": "Bags + haul-away" }, { "label": "Compare until", "value": "Fri · 4 PM" } ],
+  "summary": [ { "label": "Max total, with fees", "value": "$90" }, { "label": "Must include", "value": "Bags + haul-away" }, { "label": "Compare until", "value": "Fri · 4 PM" } ],
   "allowed": ["Compare bids", "Draft replies for you to send"], "never": ["Hire or pay anyone", "Write to anyone"],
   "others_see": "Helpers see the task and the time window.", "ends_line": "Ends Fri at 4 PM.", "problems": [] }
 ```

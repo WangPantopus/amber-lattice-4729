@@ -159,7 +159,7 @@ function view(row, read, { now: at, paused }) {
   const controls = over ? [
     control('delete_rule', 'Delete', { style: 'destructive', id: row.id, confirm: { title: 'Delete this?', body: 'Pantopus forgets what it did here. Your offers, sales and payments stay.', yes: 'Delete', no: 'Keep it' } }),
   ] : [
-    control('deal_open', buyer ? 'See what fits' : 'Compare offers', { link: buyer ? dealLink(row) : thingLink(config) }),
+    control('deal_open', buyer ? 'See what fits' : 'See the offers', { link: buyer ? dealLink(row) : thingLink(config) }),
     ...(settled ? [control('deal_talk', 'See the settled terms', { link: `pantopus://listings/${settled.subject_id}/talks/${settled.id}`, on_row: true })] : open ? [control('deal_talk', 'See the discussions', { link: buyer ? dealLink(row) : thingLink(config) })] : []),
     ...(row.enabled ? [control('deal_pause', `Pause this ${noun}`, { style: 'filled', id: row.id })] : withAll ? [] : [control('deal_resume', 'Review and start again', { style: 'filled', id: row.id, on_row: true })]),
     control('deal_edit', buyer ? 'Change search' : 'Change instructions', { id: row.id }),
@@ -359,8 +359,10 @@ async function dealOf(user, readRule) {
 
 /** For Needs you: offers to compare, new ones that fit, and this person's own offers on items that changed: plain facts. */
 async function waitingFor(user, now = Date.now()) {
-  const out = { offers: [], matches: [], outdated: [], talks: await talksWaiting(user, now) };
+  const out = { offers: [], matches: [], outdated: [], talks: [] };
+  // Asked first: while it is off, nothing of a deal is read for anybody.
   if (!(await itemsOn(user))) return out;
+  out.talks = await talksWaiting(user, now);
   if (await itemDealsOn(user)) {
     const rows = (await store.mine(user.id)).filter((row) => isItemRole(row) && row.enabled);
     const read = await readFor(rows);
