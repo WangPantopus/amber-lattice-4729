@@ -223,8 +223,11 @@ data class ItemDraft(
                 else -> value?.toString()
             }
 
-        private fun pairsOf(said: JSONObject?): Map<String, String> =
-            said?.keys()?.asSequence()?.associateWith { key: String -> said.getString(key) } ?: emptyMap()
+        private fun pairsOf(said: JSONObject?): Map<String, String> {
+            val pairs = mutableMapOf<String, String>()
+            said?.keys()?.forEach { key -> pairs[key.toString()] = said.getString(key.toString()) }
+            return pairs
+        }
 
         fun fromJson(json: String?): ItemDraft? =
             json?.let {
