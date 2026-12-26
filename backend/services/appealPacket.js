@@ -96,7 +96,7 @@ function filingOf({ appeal, found }, noticeDate, now = new Date()) {
 /** A comparison with when its value can be questioned, for a home that has no packet (services/taxAppeal.js). */
 function withFiling(packet, state, fips, noticeDate) {
   const appeal = packet.appeal || appealFor(state, fips);
-  return { ...packet, appeal, filing: packet.filing || filingOf({ appeal, found: packet.found }, noticeDate) };
+  return { ...packet, appeal, filing: filingOf({ appeal, found: packet.found }, noticeDate) };
 }
 
 /** Where a county taxes a home on less than its market value (Texas's homestead cap), a lower market value above that changes nothing. */
