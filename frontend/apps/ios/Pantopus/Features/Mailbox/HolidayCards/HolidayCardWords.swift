@@ -145,7 +145,7 @@ enum HolidayCardWords {
         }
         if card.byLink {
             if card.status == "claimed" { return "\(who) opened your link and has your card." }
-            if card.status == "expired" { return "Nobody opened your link in 90 days." }
+            if card.status == "expired" { return "Nobody saved it to a mailbox in 90 days." }
             return card.arrival == .sealedChristmas
                 ? "It waits for someone to open your link and join. Then it’s in their mailbox and opens on Christmas morning."
                 : "It waits for someone to open your link and join."
@@ -192,7 +192,7 @@ enum HolidayCardWords {
     /// Until when it can be taken back, on this phone's clock; nil once it can't.
     static func takeBackLine(_ card: SentHolidayCard, calendar: Calendar = .current) -> String? {
         guard card.canTakeBack else { return nil }
-        if card.byEmail { return card.byLink ? "You can take it back until someone opens it." : "You can take it back until they open it." }
+        if card.byEmail { return "You can take it back until \(card.byLink ? "someone saves" : "they save") it to a mailbox." }
         let until = "\(clockTime(card.takeBackUntil, calendar: calendar)) \(shortDay(card.takeBackUntil, calendar: calendar))"
         return "You can take it back until \(until), when the carrier picks it up."
     }
@@ -219,10 +219,10 @@ enum HolidayCardWords {
             return postageEnabled ? stampsLine(stamps, linkFree: linkFree) : "Pick a picture and write a note. One card a day."
         }
         if today.byLink {
-            return today.status == "claimed" ? "Someone opened your link and has it." : "Waiting for someone to open your link."
+            return today.status == "claimed" ? "Someone opened your link and has it." : "Waiting for someone to save it to a mailbox."
         }
         if today.byEmail {
-            return today.status == "claimed" ? "They joined Pantopus and have it." : "Waiting for them to open the email."
+            return today.status == "claimed" ? "They joined Pantopus and have it." : "Waiting for them to save it to a mailbox."
         }
         if today.status == "delivered" { return "In their mailbox now." }
         if today.arrival == .christmasMorning { return "Arrives on Christmas morning." }
@@ -363,7 +363,7 @@ enum HolidayCardWords {
     /// The take-back note under the choices. Before it's sent their clock
     /// isn't known here; the sent card says the time on this one.
     static func sealNote(byEmail: Bool) -> String {
-        byEmail ? "You can take it back until they open it." : "You can take it back until the carrier picks it up at 7 a.m. their time."
+        "You can take it back until \(byEmail ? "they save it to a mailbox" : "the carrier picks it up at 7 a.m. their time")."
     }
 
     /// The take-back note for a list: each card comes back on its own.
@@ -371,9 +371,10 @@ enum HolidayCardWords {
         let people = entries.contains { !$0.isEmail }
         let emails = entries.contains(where: \.isEmail)
         if people, emails {
-            return "You can take each card back until the carrier picks it up at 7 a.m. their time, or by email until they open it."
+            return "You can take each card back until the carrier picks it up at 7 a.m. their time, "
+                + "or by email until they save it to a mailbox."
         }
-        guard people else { return "You can take each card back until they open it." }
+        guard people else { return "You can take each card back until they save it to a mailbox." }
         return "You can take each card back until the carrier picks it up at 7 a.m. their time."
     }
 
@@ -396,7 +397,7 @@ enum HolidayCardWords {
         }
     }
 
-    static let sealNoteByLink = "You can take it back until someone opens it."
+    static let sealNoteByLink = "You can take it back until someone saves it to a mailbox."
 
     /// A card to a person that comes right away (cards-next 3.3).
     static let rightAwayNote = "This card delivers right away, so it can’t be taken back after you seal it."

@@ -27,10 +27,7 @@ enum AuthValidation {
     static func password(_ value: String) -> String? {
         if value.isEmpty { return "Password is required." }
         if value.count < 12 { return "Password must be at least 12 characters." }
-        let hasLetter = value.range(of: "[A-Za-z]", options: .regularExpression) != nil
-        let hasDigit = value.range(of: "[0-9]", options: .regularExpression) != nil
-        if !hasLetter { return "Password must include at least one letter." }
-        if !hasDigit { return "Password must include at least one number." }
+        if value.count > 128 { return "Password must be 128 characters or fewer." }
         return nil
     }
 
@@ -91,11 +88,17 @@ enum AuthValidation {
     /// 0..3 strength bucket: 0 empty / 1 weak / 2 fair / 3 strong.
     static func passwordStrength(_ value: String) -> Int {
         if value.isEmpty { return 0 }
-        let hasLetter = value.range(of: "[A-Za-z]", options: .regularExpression) != nil
-        let hasDigit = value.range(of: "[0-9]", options: .regularExpression) != nil
-        let hasSymbol = value.range(of: "[^A-Za-z0-9]", options: .regularExpression) != nil
-        if value.count < 12 || !hasLetter || !hasDigit { return 1 }
-        if value.count >= 12, hasSymbol { return 3 }
-        return 2
+        if value.count < 12 { return 1 }
+        return value.count < 16 ? 2 : 3
+    }
+
+    /// The rule and how the password stands, in words (as the website says it).
+    static func passwordHint(_ value: String) -> String {
+        switch passwordStrength(value) {
+        case 0: "Use at least 12 characters. A few words together are a strong choice."
+        case 1: "Too short. Use at least 12 characters."
+        case 2: "Good start. Longer is even better."
+        default: "Strong password length."
+        }
     }
 }

@@ -15,34 +15,6 @@
 
 import Foundation
 
-/// Account type segmented-control choice. Mirrors `AccountType` on
-/// `AuthManager`; kept local so the view binds against a `Hashable` enum
-/// without exporting `AuthManager.AccountType`.
-public enum SignUpAccountTypeChoice: String, Hashable, Sendable, CaseIterable, Identifiable {
-    case personal
-    case business
-
-    public var id: String {
-        rawValue
-    }
-
-    /// Display label rendered in the segmented control.
-    public var label: String {
-        switch self {
-        case .personal: "Personal"
-        case .business: "Business"
-        }
-    }
-
-    /// Project to the AuthManager type used by the API call.
-    public var asAccountType: AccountType {
-        switch self {
-        case .personal: .personal
-        case .business: .business
-        }
-    }
-}
-
 /// Fields tracked by the signup form. Identifiers double as
 /// `accessibilityIdentifier` suffixes (`signUpEmailField`, etc).
 public enum SignUpField: String, Hashable, Sendable, CaseIterable {
@@ -79,7 +51,6 @@ public final class SignUpViewModel {
     public var city: String = ""
     public var state: String = ""
     public var zipcode: String = ""
-    public var accountType: SignUpAccountTypeChoice = .personal
     public var inviteCode: String = ""
     public var agreedToTerms: Bool = false
 
@@ -232,7 +203,8 @@ public final class SignUpViewModel {
                 city: Self.nilIfEmpty(city.trimmingCharacters(in: .whitespaces)),
                 state: Self.nilIfEmpty(state.trimmingCharacters(in: .whitespaces)),
                 zipcode: Self.nilIfEmpty(zipcode.trimmingCharacters(in: .whitespaces)),
-                accountType: accountType.asAccountType,
+                // Everybody signs up as themselves; a business is added later (List your business).
+                accountType: .personal,
                 inviteCode: inviteCode.isEmpty ? nil : inviteCode.trimmingCharacters(in: .whitespaces)
             )
             didSucceed = true
@@ -245,13 +217,6 @@ public final class SignUpViewModel {
         }
     }
 
-    /// Blocked because the OAuth callback can only ever produce a Personal
-    /// account: `backend/routes/users.js` `ensureOAuthUserProfile` inserts
-    /// `account_type: 'individual'` unconditionally. Mirrors Android
-    /// `SignUpViewModel.oauthBusinessMessage`.
-    public static let oauthBusinessMessage =
-        "Business accounts must be created with email. Switch Account type to Personal to continue with Google or Apple."
-
     /// Blocked because the browser flow never sends the form, so the 18+
     /// gate the email path enforces would be skipped. Mirrors Android
     /// `SignUpViewModel.oauthTermsMessage`.
@@ -259,13 +224,11 @@ public final class SignUpViewModel {
         "Agree to the Terms and Privacy Policy before continuing with Google or Apple."
 
     /// The subset of `submit`'s validation the OAuth path can still honour:
-    /// account type (the backend hardcodes Personal), the 18+ date-of-birth
-    /// gate, and the Terms agreement. Nothing else on the form is sent by
+    /// the 18+ date-of-birth gate and the Terms agreement. Nothing else on the form is sent by
     /// the browser flow, so nothing else is gated. Returns the banner copy
     /// when the attempt must not start. Identical on Android
     /// (`SignUpViewModel.oauthPrerequisiteMessage`).
     func oauthPrerequisiteMessage() -> String? {
-        if accountType == .business { return Self.oauthBusinessMessage }
         if let dateOfBirthError = AuthValidation.dateOfBirthOptional(dateOfBirth) {
             hasAttemptedSubmit = true
             fieldErrors[.dateOfBirth] = dateOfBirthError

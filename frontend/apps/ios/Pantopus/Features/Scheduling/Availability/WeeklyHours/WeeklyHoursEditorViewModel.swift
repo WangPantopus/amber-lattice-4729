@@ -48,6 +48,8 @@ final class WeeklyHoursEditorViewModel {
     // Editable state
     var scheduleName: String = ""
     var timezoneId: String = SchedulingTime.deviceTimeZoneIdentifier
+    /// The hours moved from New York time to the zone of this person's home: said once.
+    private(set) var zoneMoved = false
     var lockTimezone: Bool = true
     var days: [DayHours] = []
     /// How many changed days and holidays the schedule has, as the page that sets them lists them.
@@ -137,6 +139,7 @@ final class WeeklyHoursEditorViewModel {
             }
             scheduleName = schedule.name ?? "Working hours"
             timezoneId = schedule.timezone ?? SchedulingTime.deviceTimeZoneIdentifier
+            zoneMoved = schedule.zoneMoved ?? false
             lockTimezone = timezoneId == SchedulingTime.deviceTimeZoneIdentifier
             loadedName = scheduleName
             loadedTimezone = timezoneId
@@ -228,6 +231,12 @@ final class WeeklyHoursEditorViewModel {
                 ranges: isWeekday ? [.nineToFive] : []
             )
         }
+    }
+
+    /// They read it. The hours stay as they are.
+    func acknowledgeZoneMoved() async {
+        zoneMoved = false
+        let _: EmptyResponse? = try? await client.request(SchedulingEndpoints.markScheduleZoneSeen(id: scheduleId))
     }
 
     func changeTimezone(_ identifier: String) {

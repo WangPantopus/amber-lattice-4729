@@ -554,7 +554,9 @@ extension PulsePostDetailView {
             }
         } else if viewModel.canSharePost {
             // Opens the Repost chooser (contract §2).
-            Button(viewModel.isReposted ? "Undo repost" : "Repost") { viewModel.openRepostChooser() }
+            if viewModel.canRepost {
+                Button(viewModel.isReposted ? "Undo repost" : "Repost") { viewModel.openRepostChooser() }
+            }
         }
         if viewModel.isOwner {
             authorOptions

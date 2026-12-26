@@ -44,17 +44,15 @@ final class SignUpViewModelTests: XCTestCase {
         XCTAssertNil(vm.validate(.email))
     }
 
-    func test_password_required_min_length_letter_digit() {
+    func test_password_required_and_length_only() {
         let vm = SignUpViewModel()
         XCTAssertEqual(vm.validate(.password), "Password is required.")
         vm.password = "short1"
         XCTAssertEqual(vm.validate(.password), "Password must be at least 12 characters.")
-        vm.password = "123456789012"
-        XCTAssertEqual(vm.validate(.password), "Password must include at least one letter.")
-        vm.password = "abcdefghijkl"
-        XCTAssertEqual(vm.validate(.password), "Password must include at least one number.")
-        vm.password = "strongpass12"
+        vm.password = "river otter lamp" // no number: the server doesn't ask for one
         XCTAssertNil(vm.validate(.password))
+        vm.password = String(repeating: "a", count: 129)
+        XCTAssertEqual(vm.validate(.password), "Password must be 128 characters or fewer.")
     }
 
     func test_confirmPassword_must_match() {
@@ -189,7 +187,7 @@ final class SignUpViewModelTests: XCTestCase {
         XCTAssertEqual(vm.passwordStrength, 1)
         vm.password = "passw0rdpass"
         XCTAssertEqual(vm.passwordStrength, 2)
-        vm.password = "strongerpass1!"
+        vm.password = "a much longer one"
         XCTAssertEqual(vm.passwordStrength, 3)
     }
 
@@ -334,7 +332,6 @@ final class SignUpViewModelTests: XCTestCase {
         vm.city = "Cambridge"
         vm.state = "MA"
         vm.zipcode = "02139"
-        vm.accountType = .personal
         vm.agreedToTerms = true
     }
 }
