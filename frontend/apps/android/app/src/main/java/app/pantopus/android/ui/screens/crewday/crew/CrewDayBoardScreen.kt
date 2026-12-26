@@ -295,10 +295,12 @@ private fun Route(
                 day.routes.forEach { CrewDayPill("${it.dateText} (${it.total})", it.date == route.date, { onDate(it.date) }) }
             }
         }
+        // Someone who isn't on the route gets its homes with nothing to do; once all are done there is nothing to order.
+        val canOrder = route.stops.size > 1 && route.done < route.total && route.stops.any { it.actions.isNotEmpty() }
         route.stops.forEachIndexed { at, home ->
             Column {
                 HomeRow(home, at = at + 1) { actions.onOpenHome(home.id, null) }
-                if (route.stops.size > 1 && route.done < route.total) {
+                if (canOrder) {
                     MoveStop(home, at, route.stops.size, enabled = busy == null) { to ->
                         val ids = route.stops.map { it.id }.toMutableList()
                         ids.add(to, ids.removeAt(at))

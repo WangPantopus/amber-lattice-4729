@@ -104,7 +104,7 @@ class CrewDayInvitationViewModel
                     if (first) details.begin(code, result.data.priceOptions)
                 }
                 is NetworkResult.Failure ->
-                    if (_state.value.loaded == null) _state.value = CrewDayUiState.Error(result.error.crewDayMessage)
+                    if (_state.value.loaded == null) _state.value = CrewDayUiState.Error(result.error)
             }
         }
 

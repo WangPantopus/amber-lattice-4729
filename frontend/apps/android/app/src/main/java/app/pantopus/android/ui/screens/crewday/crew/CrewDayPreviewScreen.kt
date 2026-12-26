@@ -63,7 +63,7 @@ fun CrewDayPreviewScreen(
         onPauseOrDispose { }
     }
     LaunchedEffect(Unit) { viewModel.done.collect { if (it.key == CrewDayBoardViewModel.OPEN) onOpened() } }
-    CrewDayPage("What homes will see", onBack, state, viewModel::load, "crewDay.previewPage", toast, crew = true) { day ->
+    CrewDayPage("Preview", onBack, state, viewModel::load, "crewDay.previewPage", toast, crew = true) { day ->
         // The tab bar under this page already clears the phone's own bar; only what is left of it counts.
         val density = LocalDensity.current
         val window = LocalView.current.rootView

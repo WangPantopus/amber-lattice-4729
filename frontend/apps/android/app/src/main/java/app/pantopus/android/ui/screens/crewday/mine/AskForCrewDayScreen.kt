@@ -98,7 +98,7 @@ class AskForCrewDayViewModel
                                     .mapNotNull { home -> home.address?.takeIf(String::isNotBlank)?.let { CrewDayOwnHome(home.id, it) } },
                             )
                     is NetworkResult.Failure ->
-                        if (_state.value !is CrewDayUiState.Loaded) _state.value = CrewDayUiState.Error(result.error.crewDayMessage)
+                        if (_state.value !is CrewDayUiState.Loaded) _state.value = CrewDayUiState.Error(result.error)
                 }
             }
         }

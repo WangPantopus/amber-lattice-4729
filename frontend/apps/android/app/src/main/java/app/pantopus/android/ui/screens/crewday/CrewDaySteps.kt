@@ -23,9 +23,13 @@ import kotlinx.coroutines.launch
 sealed interface CrewDayUiState<out T> {
     data object Loading : CrewDayUiState<Nothing>
 
+    /** [closed]: the server answered, and this page isn't there or isn't for this person, so asking again won't help. */
     data class Error(
         val message: String,
-    ) : CrewDayUiState<Nothing>
+        val closed: Boolean = false,
+    ) : CrewDayUiState<Nothing> {
+        constructor(error: NetworkError) : this(error.crewDayMessage, error is NetworkError.Forbidden || error is NetworkError.NotFound)
+    }
 
     data class Loaded<T>(
         val data: T,
@@ -77,7 +81,7 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
         when (val result = read()) {
             is NetworkResult.Success -> if (!quiet || mayRefresh) show(result.data)
             is NetworkResult.Failure ->
-                if (_state.value !is CrewDayUiState.Loaded) _state.value = CrewDayUiState.Error(result.error.crewDayMessage)
+                if (_state.value !is CrewDayUiState.Loaded) _state.value = CrewDayUiState.Error(result.error)
         }
     }
 

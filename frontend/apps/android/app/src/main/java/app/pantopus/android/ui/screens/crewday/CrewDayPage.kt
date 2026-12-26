@@ -34,6 +34,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.network.NetworkMonitor
+import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.LocalHostedInTab
 import app.pantopus.android.ui.components.OfflineBannerHost
@@ -44,6 +45,7 @@ import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBarAction
 import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
@@ -90,7 +92,18 @@ fun <T> CrewDayPage(
                 CompositionLocalProvider(LocalHostedInTab provides crew) {
                     when (state) {
                         CrewDayUiState.Loading -> CrewDaySkeleton()
-                        is CrewDayUiState.Error -> ErrorState(message = state.message, onRetry = onRetry)
+                        is CrewDayUiState.Error ->
+                            if (state.closed) {
+                                EmptyState(
+                                    icon = PantopusIcon.Info,
+                                    headline = "You can't open this",
+                                    subcopy = state.message,
+                                    ctaTitle = "Go back",
+                                    onCta = onBack,
+                                )
+                            } else {
+                                ErrorState(message = state.message, onRetry = onRetry)
+                            }
                         is CrewDayUiState.Loaded -> content(state.data)
                     }
                 }

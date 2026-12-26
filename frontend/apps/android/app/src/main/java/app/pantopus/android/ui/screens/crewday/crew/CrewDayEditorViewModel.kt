@@ -145,7 +145,7 @@ class CrewDayEditorViewModel
                 val day = from?.let { repository.day(it) }
                 val refused = (list as? NetworkResult.Failure)?.error ?: (day as? NetworkResult.Failure)?.error
                 if (refused != null) {
-                    _state.value = CrewDayUiState.Error(refused.crewDayMessage)
+                    _state.value = CrewDayUiState.Error(refused)
                 } else if (list is NetworkResult.Success) {
                     start(list.data, (day as? NetworkResult.Success)?.data)
                 }
