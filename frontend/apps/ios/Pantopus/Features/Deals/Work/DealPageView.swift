@@ -481,29 +481,4 @@ private extension DealPageView {
         guard case let .poster(terms)? = page.terms else { return }
         repeating = .tasks(RepeatTasksModel(gigId: page.gigId, from: terms))
     }
-
-    func overline(_ page: DealPageResponse) -> String {
-        switch page.role {
-        case "helper": page.weekend == nil ? "Your search" : "Your plan"
-        case "buyer": "What I\u{2019}m looking for"
-        case "seller": "Your instructions"
-        default: page.isKnown ? "Only you see this" : "What you set"
-        }
-    }
-
-    /// A comparison's times are the task's; a search's hours are those at the helper's home.
-    func clock(_ page: DealPageResponse) -> String? {
-        switch page.terms {
-        case let .poster(terms): DealTimes.note(zone: terms.zone)
-        case let .helper(terms): DealTimes.note(zone: terms.zone, place: "your home")
-        case let .buyer(terms): DealTimes.note(zone: terms.zone, place: "your home")
-        case let .seller(terms): DealTimes.note(zone: terms.zone, place: "the item")
-        default: nil
-        }
-    }
-
-    /// The person's own terms, without how they are written down.
-    func rows(_ page: DealPageResponse) -> [DealRowDTO] {
-        page.summary.isEmpty || !page.isKnown ? page.rows : page.summary
-    }
 }

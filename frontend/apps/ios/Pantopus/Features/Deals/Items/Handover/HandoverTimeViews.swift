@@ -17,7 +17,9 @@ extension HandoverModel {
     /// The suggestion is gone after either answer, whoever was first: only the agreed hour says which time counts now.
     func answerTime(_ what: HandoverTimeBody.What, _ open: HandoverTime.Open) async {
         let before = offer?.view?.terms?.window
-        guard await sendTime(HandoverTimeBody(what: what, id: open.id)), now != nil, now?.time?.open?.id != open.id else { return }
+        guard await sendTime(HandoverTimeBody(what: what, id: open.id)), let now, now.time?.open?.id != open.id else { return }
+        // One that was canceled or paid meanwhile says so itself.
+        guard now.state == "held" else { return }
         let isMoved = offer?.view?.terms?.window != before
         if what == .yes, !isMoved {
             said = Said(step: .time, words: "That suggestion isn\u{2019}t open any more. The time you had stands.")

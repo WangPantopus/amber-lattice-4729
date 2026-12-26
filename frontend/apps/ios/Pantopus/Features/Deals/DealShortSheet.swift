@@ -162,3 +162,16 @@ struct DealSuggested: View {
             .accessibilityIdentifier("deal.suggested")
     }
 }
+
+extension View {
+    /// "Taken care of" over this screen, to stop something there. What is being written under it stays.
+    func showsWhatRuns(_ isShown: Binding<Bool>, onClosed: @escaping () async -> Void) -> some View {
+        sheet(isPresented: isShown, onDismiss: { Task { await onClosed() } }, content: {
+            NavigationStack {
+                AssistantRulesScreen { isShown.wrappedValue = false }
+                    .readableColumn()
+            }
+            .presentationSizingPageOnIPad()
+        })
+    }
+}

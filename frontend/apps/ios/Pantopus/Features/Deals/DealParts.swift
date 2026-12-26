@@ -261,7 +261,8 @@ struct DealCard: View {
                 Icon(.check, size: 18, strokeWidth: 2.6, color: isComplete == nil ? Theme.Color.primaryInk : Theme.Color.success)
                     .accessibilityHidden(true)
             } else if opens || isChoice {
-                Icon(isChoice ? .circle : .chevronRight, size: 16, strokeWidth: 2.25, color: tone == .plain ? Theme.Color.appTextMuted : ink)
+                let chevron = tone == .plain ? Theme.Color.appTextMuted : ink
+                Icon(isChoice ? .circle : .chevronRight, size: 16, strokeWidth: 2.25, color: chevron)
                     .padding(.top, 2)
                     .accessibilityHidden(true)
             }
@@ -490,18 +491,5 @@ struct DealUnread: View {
         if words == DealWords.gone { return nil }
         if isFull { return EmptyState.CTA(title: DealWords.seeRunning) { seesRunning = true } }
         return EmptyState.CTA(title: DealWords.tryAgain) { await retry() }
-    }
-}
-
-extension View {
-    /// "Taken care of" over this screen, to stop something there. What is being written under it stays.
-    func showsWhatRuns(_ isShown: Binding<Bool>, onClosed: @escaping () async -> Void) -> some View {
-        sheet(isPresented: isShown, onDismiss: { Task { await onClosed() } }, content: {
-            NavigationStack {
-                AssistantRulesScreen { isShown.wrappedValue = false }
-                    .readableColumn()
-            }
-            .presentationSizingPageOnIPad()
-        })
     }
 }
