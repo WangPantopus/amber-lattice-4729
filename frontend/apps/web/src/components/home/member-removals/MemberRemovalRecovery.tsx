@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useQuery } from '@tanstack/react-query';
+import { myHomesQuery } from '@/lib/myHomes';
 import { useRemoval } from './useRemoval';
 import { removalMessage, validRemovalInput, type RemovalSummary } from './removalModel';
 import { usernameHandle } from '@pantopus/utils';
@@ -85,12 +87,17 @@ export default function MemberRemovalRecovery({ homeId, targetId, self = false }
     <p className="text-sm text-app-text-secondary">If you close this before a removal finishes, you can check it later from My Homes.</p>
   </div>;
 }
+/** A home without a name of its own is told by its address. */
+function HomeAddress({ id }: { id: string }) {
+  const { data } = useQuery(myHomesQuery());
+  return <>{data?.homes?.find((home) => home.id === id)?.address || 'This home'}</>;
+}
 function ReviewSummary({ summary, historical = false }: { summary: RemovalSummary; historical?: boolean }) {
   const t = summary.target;
   // Their name, else a username they chose; a made-up username (user_…) is never shown.
   const name = t.display_name || usernameHandle(t.username) || t.name || 'Selected household member';
   return <dl className="space-y-2 text-sm">
-    <div><dt className="font-medium">Home</dt><dd className="break-words">{summary.home.name || 'Selected Home'}</dd></div>
+    <div><dt className="font-medium">Home</dt><dd className="break-words">{summary.home.name || <HomeAddress id={summary.home.id} />}</dd></div>
     <div><dt className="font-medium">Member</dt><dd className="break-words">{name}{t.is_self ? ' (you)' : ''}</dd></div>
     <div><dt className="font-medium">Role</dt><dd>{t.role_base === 'lease_resident' ? 'Resident' : t.role_base ? t.role_base.charAt(0).toUpperCase() + t.role_base.slice(1).replaceAll('_', ' ') : 'Not recorded'}</dd></div>
     {t.access_start_at && <div><dt>Access starts</dt><dd>{new Date(t.access_start_at).toLocaleString()}</dd></div>}
