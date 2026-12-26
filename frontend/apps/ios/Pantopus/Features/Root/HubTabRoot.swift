@@ -48,6 +48,8 @@ public enum HubRoute: Hashable {
     /// The Home's record page ("Your home's record"), from the Home profile or
     /// the `/homes/:id/record` link.
     case homeRecord(homeId: String)
+    /// "Tax appeal" for a Home of theirs; their default one without an id.
+    case taxAppeal(homeId: String?)
     /// Pets sub-screen for a specific home (T5.2.1).
     case homePets(homeId: String)
     /// Emergency info sub-screen for a specific home (T6.4b / P17).
@@ -1478,7 +1480,7 @@ public struct HubTabRoot: View {
     /// Back, title and settings in one row (founder request 2026-11-07).
     static func drawsOwnHeader(_ route: HubRoute) -> Bool {
         switch route {
-        case .homeDashboard, .homeRecord, .savePlace, .maintenanceDetail, .billDetail, .pollDetail, .calendarEventDetail, .emergencyItem,
+        case .homeDashboard, .homeRecord, .taxAppeal, .savePlace, .maintenanceDetail, .billDetail, .pollDetail, .calendarEventDetail, .emergencyItem,
              .documentDetail, .packageDetail, .homePhotos, .trustedNeighbors, .propertyDetails,
              .helpCenter, .publicProfile, .homeSettings, .homeSecurity, .homeOwnershipSecurity,
              .homeNotifications, .privacySettings, .knownBusinesses, .notificationSettings, .assistantMemory, .assistantRules,
@@ -1811,6 +1813,7 @@ public struct HubTabRoot: View {
         case .activityHub: return .activityHub(segment: nil)
         case .activeNow: return .activityHub(segment: .active)
         case .takenCareOf: return .assistantRules
+        case .taxAppeal: return .taxAppeal(homeId: nil)
         case .settings: return .menu
         case .helpSupport: return .helpCenter
         // The switcher's "Add a business".
@@ -1818,6 +1821,17 @@ public struct HubTabRoot: View {
         default:
             return homeId.isEmpty ? businessRoute(forDrawer: destination, businessId: businessId)
                 : homeRoute(forDrawer: destination, homeId: homeId, homeName: homeName)
+        }
+    }
+
+    /// Where a card's button on Tax appeal leads.
+    static func route(forTaxAppeal place: TaxAppealDestination) -> HubRoute {
+        switch place {
+        case .addHome: .addHome
+        case let .confirmOwner(homeId): .claimOwnership(homeId: homeId)
+        case let .claimStatus(homeId): .waitingRoom(homeId: homeId)
+        case let .money(homeId): .placeDetail(homeId: homeId, group: .money)
+        case let .homeRecord(homeId): .homeRecord(homeId: homeId)
         }
     }
 
@@ -2098,6 +2112,10 @@ public struct HubTabRoot: View {
             _ = router.consume()
         case .assistantRules:
             path.append(.assistantRules)
+            _ = router.consume()
+        case let .taxAppeal(homeId):
+            // Back from the payment page: the page it was opened from is still there, and asks about the payment itself.
+            if case .taxAppeal = path.last {} else { path.append(.taxAppeal(homeId: homeId)) }
             _ = router.consume()
         case .createBusiness:
             path.append(.createBusiness)
@@ -4878,6 +4896,8 @@ public struct HubTabRoot: View {
             AssistantMemoryView { Task { @MainActor in pop() } }
         case .assistantRules:
             AssistantRulesScreen { Task { @MainActor in pop() } }
+        case let .taxAppeal(homeId):
+            TaxAppealView(homeId: homeId, onBack: { pop() }, onOpen: { place in push(Self.route(forTaxAppeal: place)) })
         case .dataExport:
             DataExportView { Task { @MainActor in pop() } }
         case .blockedUsers:
@@ -4940,7 +4960,8 @@ public struct HubTabRoot: View {
                         // A locked section's "Verify address" opens the same doors as the dashboard's verify sheet.
                         push(Self.verifyRoute(method, homeId: homeId))
                     },
-                    onOpenVerificationStatus: { push(.waitingRoom(homeId: homeId)) }
+                    onOpenVerificationStatus: { push(.waitingRoom(homeId: homeId)) },
+                    onOpenTaxAppeal: { push(.taxAppeal(homeId: homeId)) }
                 ),
                 // The Today page's "Open your ballot": back to Your Place, at its ballot card.
                 onOpenBallot: {
@@ -5059,6 +5080,7 @@ public struct HubTabRoot: View {
             viewModel: PlaceDashboardViewModel(
                 homeId: homeId,
                 onOpenDetail: { group in path.append(.placeDetail(homeId: homeId, group: group)) },
+                onOpenTaxAppeal: { path.append(.taxAppeal(homeId: homeId)) },
                 onOpenPulse: { path.append(.placePulse(homeId: homeId)) },
                 onSelectHome: { id in openPlaceRoot(homeId: id) },
                 onAddPlace: { path.append(.addHome) },

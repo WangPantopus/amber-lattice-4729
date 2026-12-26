@@ -25,6 +25,8 @@ struct MagazineCalendarEvent: Identifiable, Hashable {
     let location: String?
     let notes: String?
     let url: URL?
+    /// The calendar alerts as it starts (a reminder the person asked for).
+    var alertsAtStart = false
 
     @MainActor
     init?(id: String, upcoming: AroundYouUpcomingDTO) {
@@ -67,6 +69,7 @@ struct MagazineCalendarEvent: Identifiable, Hashable {
         event.location = location
         event.notes = notes
         event.url = url
+        if alertsAtStart { event.addAlarm(EKAlarm(relativeOffset: 0)) }
         return event
     }
 }
