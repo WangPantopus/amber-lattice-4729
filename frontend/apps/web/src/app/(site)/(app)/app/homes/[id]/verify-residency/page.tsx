@@ -312,7 +312,7 @@ export default function VerifyResidencyPage() {
                 <Info size={16} strokeWidth={2} aria-hidden className="mt-0.5 shrink-0" />If the document matches your name and home address, you may be verified right away. Otherwise, a reviewer will check it.
               </p>
               <p className="flex items-start gap-2 text-[13px] text-app-text-secondary">
-                <Lock size={15} strokeWidth={2} aria-hidden className="mt-0.5 shrink-0" />Cover account numbers if you like. We only read the name, address and date.
+                <Lock size={15} strokeWidth={2} aria-hidden className="mt-0.5 shrink-0" />Cover account numbers if you like. Pantopus AI reads it for the name, address and date. It runs on Claude, made by Anthropic.
               </p>
               <button
                 type="button"

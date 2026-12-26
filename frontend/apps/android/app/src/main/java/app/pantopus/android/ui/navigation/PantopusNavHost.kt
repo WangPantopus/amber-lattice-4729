@@ -29,6 +29,7 @@ import app.pantopus.android.core.routing.PendingDeepLinkStore
 import app.pantopus.android.core.security.AppLockHost
 import app.pantopus.android.core.security.StepUpHost
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.ui.components.AiNoticeHost
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.guidance.GuidanceRoot
@@ -147,6 +148,8 @@ fun PantopusNavHost(viewModel: RootViewModel = hiltViewModel()) {
                         // sheet) for the 403 STEP_UP_REQUIRED interceptor and
                         // the Devices / delete-account flows.
                         StepUpHost(coordinator = viewModel.stepUpCoordinator)
+                        // Who runs Pantopus AI, before its first use on any screen.
+                        AiNoticeHost()
                     }
             }
         }

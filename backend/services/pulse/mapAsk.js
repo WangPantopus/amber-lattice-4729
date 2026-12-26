@@ -379,7 +379,8 @@ function buildDeterministicAnswer({ q, intent, refs, fallbackTime, fallbackCount
 /** Optional grounded Claude synthesis over the exact numbered visible items. Fails open to null. */
 async function synthesizeWithAi({ userId, q, box, time, refs, byRefId }) {
   if (!refs.length) return null;
-  if (!(await aiSetting.aiOn(userId))) return null;
+  // A setting that can't be read makes no call.
+  if (!(await aiSetting.aiOnOrThrow(userId).catch(() => false))) return null;
 
   // eslint-disable-next-line global-require
   const { checkChatBudget } = require('../ai/assistantBudget');
@@ -504,7 +505,7 @@ function filterVisibleMap(mapData, topicWords) {
  * Backward-compatible `{ matches, more }` plus `{ intent, answer, fallback_time, fallback_count }`.
  * `center`: what "nearby" is counted from.
  */
-async function askMapEnhanced(user, { q, box, time = 'live', center }) {
+async function askMapEnhanced(user, { q, box, time = 'live', center, withoutAi = false }) {
   const cleanQ = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 100);
   const intent = classifyIntent(cleanQ);
   const topicWords = extractTopicWords(cleanQ);
@@ -573,7 +574,7 @@ async function askMapEnhanced(user, { q, box, time = 'live', center }) {
 
   let answer = null;
   if (refs.length > 0 && shouldUseAi(intent, cleanQ)) {
-    answer = await synthesizeWithAi({ userId: String(user.id), q: cleanQ, box, time, refs, byRefId });
+    answer = withoutAi ? null : await synthesizeWithAi({ userId: String(user.id), q: cleanQ, box, time, refs, byRefId });
   }
   if (!answer) {
     answer = buildDeterministicAnswer({
