@@ -148,21 +148,23 @@ function BuyerPart({ deal, onChanged }: { deal: dealItems.BuyerDeal; onChanged: 
 
 function SellerPart({ deal }: { deal: dealItems.SellerDeal }) {
   const { best } = deal;
+  /** Something only people it fits can see: its offers are on its own page. */
+  const hidden = deal.ref?.type === 'private' ? privatePath(deal.ref.id) : null;
   return (
     <>
       {best ? (
         <section aria-labelledby="deal-best" className="space-y-3 rounded-2xl border-2 border-primary-600 bg-app-surface p-4" data-testid="deal.best">
           <div>
-            <p className="text-[15px] leading-5 text-app-text-secondary">{best.buyer?.displayName ?? 'Someone'}</p>
+            <p className="text-[15px] leading-5 text-app-text-secondary">{best.buyer?.displayName ?? (hidden ? (best as { who_line?: string }).who_line : null) ?? 'Someone'}</p>
             <h3 id="deal-best" className="mt-0.5 break-words text-[24px] font-bold leading-8 tracking-tight text-app-text">{best.title}</h3>
           </div>
           {deal.recommendation?.line ? <InfoCard title={deal.recommendation.title} line={deal.recommendation.line} /> : null}
-          <Link href={offerPath(deal.listing_id, best.id)} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="deal.best.go">Review {best.total_cents ? `${dollarsOf(best.total_cents)} ` : 'the '}offer</Link>
+          <Link href={hidden ?? offerPath(deal.listing_id, best.id)} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="deal.best.go">Review {best.total_cents ? `${dollarsOf(best.total_cents)} ` : 'the '}offer</Link>
         </section>
       ) : null}
       {deal.no_pick ? <InfoCard tone="warn" title={deal.no_pick} testId="deal.noPick" /> : null}
       {deal.none ? <InfoCard tone="plain" title={deal.none.title} line={deal.none.line} testId="deal.none" /> : null}
-      {deal.link ? <Link href={offersPath(deal.listing_id)} className={`w-full ${QUIET_BUTTON}`} data-testid="deal.allOffers">{deal.count_line ? `${deal.count_line}: see them all` : 'See your offers'}</Link> : null}
+      {deal.link ? <Link href={hidden ?? offersPath(deal.listing_id)} className={`w-full ${QUIET_BUTTON}`} data-testid="deal.allOffers">{deal.count_line ? `${deal.count_line}: see them all` : 'See your offers'}</Link> : null}
       {deal.evidence?.line && deal.state === 'on' ? <div className="space-y-1"><Caption>Prices around here</Caption><Note testId="deal.evidence">{deal.evidence.line}</Note></div> : null}
     </>
   );
@@ -176,7 +178,7 @@ export default function ItemDealView({ deal, titled, busy, readAt, updating, onG
   const buyer = deal.role === 'buyer';
   const over = deal.state === 'over';
   const withAll = deal.state === 'paused' && !deal.controls.some((control) => control.kind === 'deal_resume');
-  const listing = buyer ? null : listingPath(deal.listing_id);
+  const listing = buyer ? null : deal.ref?.type === 'private' ? privatePath(deal.ref.id) : listingPath(deal.listing_id);
   const now = (
     <>
       <ItemTalks talks={deal.talks} seller={!buyer} />
@@ -204,7 +206,7 @@ export default function ItemDealView({ deal, titled, busy, readAt, updating, onG
         {titled ? null : <h2 className="break-words text-[22px] font-bold leading-8 text-app-text">{deal.title}</h2>}
         {/* "Nothing fits yet." stands below, whole. */}
         {buyer && deal.none ? null : <p className="mt-0.5 break-words text-[16px] leading-6 text-app-text" data-testid="deal.line">{deal.line}</p>}
-        {listing ? <Link href={listing} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="deal.listing">See the listing</Link> : null}
+        {listing ? <Link href={listing} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="deal.listing">{deal.role === 'seller' && deal.ref ? 'See the private match' : 'See the listing'}</Link> : null}
         {withAll ? <Link href={TAKEN_CARE_OF_PATH} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="deal.resumeAll">Resume in Taken care of</Link> : null}
       </div>
       <ClockNote zone={deal.terms.zone} where={buyer ? 'at your home' : 'where it is'} />

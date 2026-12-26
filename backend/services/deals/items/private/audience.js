@@ -19,6 +19,7 @@ const goodsViews = require('../../../dispatch/goods/views');
 const people = require('../../../dispatch/goods/people');
 const { cleanWindows } = require('../../../dispatch/goods/slots');
 const { CATEGORIES, LIMITS } = require('../../../dispatch/goods/policy');
+const { CATEGORY_LABELS } = require('../../../marketplace/savedSearchWords');
 const dispatchStore = require('../../../dispatch/store');
 const { fail } = require('../../../dispatch/errors');
 const words = require('../../words');
@@ -27,7 +28,7 @@ const facts = require('../facts');
 const handoff = require('../handoff');
 const offers = require('../offers');
 
-const { DealError, privateOn, OFF } = require('../../switches');
+const { DealError, privateOn, audienceChangeOn, OFF } = require('../../switches');
 const { asItem, link, ref } = require('./find');
 const own = require('./facts');
 const { MODES, WAITING, PROMISED, LABEL } = require('./inbox');
@@ -46,7 +47,7 @@ async function refusals(user, { category, priced, homeId = null }) {
   const tried = async (step, field, needs) => { try { await step(); return true; } catch (err) { if (!err.statusCode || err.statusCode >= 500) throw err; out.push({ field, line: err.message, needs }); return false; } };
   await tried(() => people.assertAdult(user.id), null, 'age');
   if (!(await tried(() => people.homeOf(user.id, homeId), null, 'home'))) out[out.length - 1].line = 'A private match needs your verified home: it’s where people collect it.';
-  if (category && !CATEGORIES.includes(category)) out.push({ field: 'category', line: 'This kind of thing can only be a public listing.', needs: 'category' });
+  if (category && !CATEGORIES.includes(category)) out.push({ field: 'category', line: `${CATEGORY_LABELS[category] || 'This kind of thing'} can’t be a private match.`, needs: 'category' });
   if (priced) {
     if (!(await require('../../../dispatch/flag').paidGoodsFor(user))) out.push({ field: 'price_cents', line: 'For now only something free can be a private match.', needs: 'free' });
     else await tried(() => goodsMoney.assertPayeeReady(user.id), null, 'payouts');
@@ -54,14 +55,35 @@ async function refusals(user, { category, priced, homeId = null }) {
   return out;
 }
 
+/**
+ * What stands under "Private match" for somebody who chose it and can't have it (17-founder-review.md, 1.1): the reason, that nothing went up, and what to
+ * do. It stays chosen, and only a form that was opened as a public one, by its own last button, posts anything.
+ */
+const HELPS = { category: 'Choose another category', home: 'Verify your home', payouts: 'Set up payouts' };
+const NOTHING_WENT_UP = 'Nothing was posted, and it isn’t public.';
+function standsStill({ line, needs }) {
+  const [title, more] = needs === 'home' ? ['A private match needs your verified home', 'It’s where people collect it.'] : [line.replace(/\.$/, ''), null];
+  return {
+    title, line: [more, NOTHING_WENT_UP, needs === 'category' ? 'Choose what to do.' : null].filter(Boolean).join(' '), note: 'Your photos and answers stay here.',
+    buttons: [...(HELPS[needs] ? [{ kind: needs, label: HELPS[needs] }] : []), { kind: 'public', label: 'Review as a public listing' }],
+  };
+}
+/** Asked to post or save something as private at an address that only knows public ones: refused, always, and never answered with a public one. */
+async function neverPublic(user, { category = null, free = false, editing = false }) {
+  const on = await privateOn(user).catch(() => false);
+  const [first = null] = on ? await refusals(user, { category, priced: !free }).catch(() => []) : [];
+  const line = !on ? 'Private matches aren’t available right now.' : first ? first.line : editing ? 'This is a public listing.' : 'A private match goes up from its own review.';
+  return { error: `${line} ${editing ? 'Nothing was changed.' : NOTHING_WENT_UP}`, code: 'PRIVATE_NOT_POSSIBLE', needs: first?.needs || null };
+}
+
 /** GET /api/listings/audiences: "Who can see it", before anything is posted. */
 async function choices(user, { category = null, free = false }) {
-  const [first = null] = await refusals(user, { category, priced: !free });
+  const [[first = null], changes] = await Promise.all([refusals(user, { category, priced: !free }), audienceChangeOn(user)]);
   return {
-    title: 'Who can see it', suggested: 'public', note: 'You can change this later. It’s then reviewed again, and open offers end.',
+    title: 'Who can see it', suggested: 'public', note: changes ? 'You can change this later. It’s then reviewed again, and open offers end.' : 'Choose before it goes up. To change it later, take it down and put it up again.',
     audiences: [
       { value: 'public', label: LABEL.public, line: 'Anyone looking nearby can find it, with your name on it.', offered: true, why: null, needs: null },
-      { value: 'private', label: LABEL.private, line: 'Only verified neighbors it fits can see it. No page anyone can open, and no name or address until a pickup is booked.', offered: !first, why: first?.line || null, needs: first?.needs || null },
+      { value: 'private', label: LABEL.private, line: 'Only verified neighbors it fits can see it. No page anyone can open, and no name or address until a pickup is booked.', offered: !first, why: first?.line || null, needs: first?.needs || null, blocked: first ? standsStill(first) : null },
     ],
   };
 }
@@ -108,8 +130,12 @@ async function preview(user, form, at = new Date()) {
   let kept = null;
   try { kept = item ? facts.clean(item, { category }) : null; } catch (err) { if (!(err instanceof DealError)) throw err; say('item', err.message); }
   const { floor, gross } = await floorOf(user, { ...form, price_cents: price });
+  // What is left of each amount, by the real fee for this seller: never worked out by an app.
+  const [atPrice, atFloor] = await Promise.all([price, floor].map((cents) => (cents ? goodsMoney.payeeGets('item_sale', cents, user.id) : null)));
+  const left = (one) => `You receive ${words.dollars(one.payee_gets_cents)} after the card fee`;
   if (floor && floor > price) say(gross === floor ? 'min_net_cents' : 'floor_cents', gross === floor ? `At ${words.dollars(price)} you’d be left with less than that after fees.` : `That’s more than the ${words.dollars(price)} you ask.`);
   else if (floor && floor < LIMITS.min_price_cents) say('floor_cents', `The lowest is ${words.dollars(LIMITS.min_price_cents)}.`);
+  if (replaces && !(await audienceChangeOn(user))) throw OFF.audience();
   const leaving = replaces ? await reviewPublic(user, replaces.listing_id, at) : null;
   if (leaving?.problems.length) problems.unshift(...leaving.problems);
   else if (leaving && leaving.review_key !== replaces.review_key) problems.unshift({ field: 'replaces', line: 'Something about the listing changed. Look at what ends once more.', needs: 'review' });
@@ -122,9 +148,11 @@ async function preview(user, form, at = new Date()) {
     audience: 'private', audience_line: LABEL.private, title: title || 'Your item', problems,
     rows: [
       { label: 'Who can see it', value: LABEL.private }, { label: 'Asking price', value: free ? 'Free' : price ? words.dollars(price) : 'Not said' },
+      ...(atPrice ? [{ label: 'You receive', value: `${words.dollars(atPrice.payee_gets_cents)} after the card fee` }] : []),
       ...(free ? [] : [{ label: 'Minimum after fees', value: form.min_net_cents ? words.dollars(form.min_net_cents) : 'None' }, { label: 'Turn away offers under', value: floor ? words.dollars(floor) : price ? `${words.dollars(price)}, what you ask` : 'What you ask' }]),
       { label: 'Pickup', value: cleanWindows(weekly) ? handoff.windowsText({ windows }) : 'Not said' }, { label: 'Who collects it', value: runner ? 'The buyer, or someone nearby they ask' : 'Only the buyer' }, { label: 'Up until', value: now.plus({ days: LIMITS.open_item_days }).toFormat('ccc, LLL d') },
     ],
+    sums: { price: atPrice ? `A buyer pays ${words.dollars(price)} → ${left(atPrice)}` : null, least: atFloor ? `A buyer offers ${words.dollars(floor)} → ${left(atFloor)}` : null },
     facts: kept ? facts.rows({ item_facts: kept }).map(({ key, label, text }) => ({ key, label, text })) : [],
     others_see: `Verified neighbors it fits see it, its price${kept && Object.keys(kept.facts).length ? ', what you confirmed' : ''} and about how far it is. Nobody sees your name or address before a pickup is booked${free ? '' : ', or the least you’d take'}.`,
     runner_note: runner ? 'Someone nearby may collect it for the buyer as a favor, without pay. They read your address only while they’re on their way.' : null,
@@ -207,6 +235,7 @@ async function reviewPrivate(user, dispatchId) {
 }
 /** POST /api/listings/audience/review */
 async function review(user, { from, to }) {
+  if (!(await audienceChangeOn(user))) throw OFF.audience();
   if ((from.type === 'listing') !== (to === 'private')) throw new DealError(400, 'AUDIENCE_SAME', from.type === 'listing' ? 'It’s a public listing already.' : 'It’s a private match already.');
   const { posts: _posts, ...said } = from.type === 'listing' ? await reviewPublic(user, from.id) : await reviewPrivate(user, from.id);
   return said;
@@ -272,6 +301,8 @@ async function beforeUp(user, row, replaces) {
     await endOpen(user, listing);
     return row;
   }
+  // One that was begun is finished above, with this switch on or off.
+  if (!(await audienceChangeOn(user))) throw OFF.audience();
   const { problems, review_key: key } = await reviewPublic(user, listing.id);
   if (problems.length) throw refused('AUDIENCE_BLOCKED', problems[0].line);
   if (key !== replaces.review_key) throw again();
@@ -297,6 +328,8 @@ async function leavingPrivate(user, { id, review_key: given }) {
   const moved = row.scope_packet.moved_to;
   if (moved?.listing_id) throw new DealError(409, 'ALREADY_PUBLIC', 'You made this a public listing already.', { listing_id: moved.listing_id });
   if (moved && Date.parse(moved.at) > Date.now() - MOVING_MS) throw new DealError(409, 'AUDIENCE_MOVING', 'This is being changed right now. Look again in a moment.');
+  // One that was begun can always be finished; a new one only while changing is open.
+  if (!moved && !(await audienceChangeOn(user))) throw OFF.audience();
   // Down already, by an attempt that stopped after it: there is nothing left to end.
   const down = row.status === 'cancelled' && Date.parse(row.updated_at) > Date.now() - DAY_MS;
   if (!down && problems.length) throw new DealError(409, 'AUDIENCE_BLOCKED', problems[0].line);
@@ -332,4 +365,4 @@ async function movedOf(listing, user) {
   return twin ? { moved_to: { ref: ref(twin.id), line: 'This is a private match now.', link: link(twin.id) } } : {};
 }
 
-module.exports = { choices, preview, review, beforeUp, leavingPrivate, twinOf, movedOf, fromWeekly, toWeekly };
+module.exports = { choices, neverPublic, preview, review, beforeUp, leavingPrivate, twinOf, movedOf, fromWeekly, toWeekly };
