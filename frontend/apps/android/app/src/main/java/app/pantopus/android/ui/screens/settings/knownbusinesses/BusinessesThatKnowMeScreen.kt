@@ -63,7 +63,7 @@ const val BUSINESSES_THAT_KNOW_ME_TAG = "businessesThatKnowMe.screen"
 
 private const val FALLBACK_NOTE =
     "These businesses keep a record of you because you paid, booked or joined something with them. They see your " +
-        "first name and what you bought. Never your address, phone or email."
+        "first name and what you bought, and your whole name on a booking or an invoice. Never your address, phone or email."
 
 /**
  * "Businesses that know me" (board U1), from Settings → Privacy: each business that keeps a record of the person, with
