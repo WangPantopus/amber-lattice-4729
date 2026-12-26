@@ -50,7 +50,7 @@ final class ItemAskModel {
         defer { isAsking = false }
         do {
             let response: ItemAskResponse = try await api.request(ListingItemEndpoints.ask(listingId: listingId, keys: keys))
-            told = Dictionary(response.answers.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+            told = Dictionary(response.answers.map { ($0.key, $0) }) { first, _ in first }
             ticked = []
             return true
         } catch {

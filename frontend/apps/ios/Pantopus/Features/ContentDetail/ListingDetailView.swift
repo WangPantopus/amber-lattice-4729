@@ -128,9 +128,8 @@ public struct ListingDetailView: View {
             model: waiting,
             listing: viewModel.rawListing,
             isMine: viewModel.isOwnedByMe,
-            opens: opensQuestion,
-            onChanged: { Task { await viewModel.refresh() } }
-        ))
+            opens: opensQuestion
+        ) { Task { await viewModel.refresh() } })
         .modifier(SellsItem(selling: $selling, deal: $openedDeal) { words in
             if let words { toast = ToastMessage(text: words, kind: .success) }
             Task { await waiting.read(viewModel.rawListing) }
