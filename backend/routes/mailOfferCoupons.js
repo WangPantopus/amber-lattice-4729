@@ -145,10 +145,7 @@ router.get('/:deliveryId', savedGate, async (req, res) => {
   try {
     const loaded = await deliveries.readableDelivery(req.params.deliveryId, req.offerUser.id, { allowExpired: true });
     const redemption = await redemptions.redemptionForDelivery(loaded, req.offerUser.id);
-    // Why it came, and what they may say about it. The offer stands without them.
-    const why = await savings.whyFor(loaded).catch(() => null);
-    const offer = await deliveries.offerView(loaded, redemption, req.offerUser);
-    res.json({ offer: { ...offer, why, feedback: loaded.delivery.feedback || null, feedback_choices: loaded.delivery.home_id ? savings.CHOICES : [] } });
+    res.json({ offer: await deliveries.offerView(loaded, redemption, req.offerUser) });
   } catch (err) {
     sendError(res, err, 'Failed to load this offer', 'Offer read error');
   }

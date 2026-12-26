@@ -471,7 +471,8 @@ export default function BusinessDashboardPage() {
         {tabAllowed && tab === 'mail' && business && (
           <MailOffersTab businessId={businessId} business={business} profile={profile} locations={locations} canManage={can('ads.manage')}
             onScan={canScanCoupons ? () => setScanOpen(true) : null}
-            onOrderingSettings={opens('orders') && commerceSettings ? () => router.push(`${businessTabHref(businessId, 'orders')}&panel=settings`) : null} />
+            onOrderingSettings={opens('orders') && commerceSettings ? () => router.push(`${businessTabHref(businessId, 'orders')}&panel=settings`) : null}
+            onPunchCard={opens('loyalty') && can('catalog.manage') ? () => router.push(businessTabHref(businessId, 'loyalty')) : null} />
         )}
         {tabAllowed && tab === 'customers' && <CustomersTab businessId={businessId} access={customerAccess} />}
         {tabAllowed && tab === 'loyalty' && <LoyaltyTab businessId={businessId} canEdit={can('catalog.manage')} />}

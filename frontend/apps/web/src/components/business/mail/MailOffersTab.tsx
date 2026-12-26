@@ -4,10 +4,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ChevronRight, Mailbox, MessageSquareHeart, Plus, Ticket } from 'lucide-react';
 import { mailCampaigns } from '@pantopus/api';
-import type { BusinessLocation, BusinessProfile, BusinessUser, MailCampaign } from '@pantopus/api';
+import type { BusinessLocation, BusinessProfile, BusinessUser, MailCampaign, mailCampaigns as mailCampaignTypes } from '@pantopus/api';
 import { apiError, formatCents } from '@/components/money/money';
 import CampaignComposer from './CampaignComposer';
 import CampaignDashboard, { campaignStatusTone, campaignStatusWords } from './CampaignDashboard';
+import MailTotals, { NinetyDays } from './MailTotals';
 
 const VERIFIED = new Set(['document_verified', 'government_verified']);
 
@@ -20,9 +21,9 @@ function day(iso: string): string {
 /**
  * Mail & Offers (Wave E): the business's mail campaigns to verified homes nearby and its free notes to its own
  * customers. The list, the four-step composer (`view=new`, or `draft=<id>` to go on with one, on a `step` when it says so)
- * and one campaign's results (`campaign=<id>`) share the tab. Shown only while `business_mail_campaigns` is on for the person.
+ * one campaign's results (`campaign=<id>`) and the 90-day totals (`view=totals`) share the tab. Shown only while `business_mail_campaigns` is on for the person.
  */
-export default function MailOffersTab({ businessId, business, profile, locations, canManage, onScan, onOrderingSettings }: {
+export default function MailOffersTab({ businessId, business, profile, locations, canManage, onScan, onOrderingSettings, onPunchCard }: {
   businessId: string;
   business: BusinessUser;
   profile: BusinessProfile | null;
@@ -32,14 +33,18 @@ export default function MailOffersTab({ businessId, business, profile, locations
   onScan: (() => void) | null;
   /** Opens the ordering settings; null for someone who can't. */
   onOrderingSettings: (() => void) | null;
+  /** Opens the punch card; null for someone who can't set one up. */
+  onPunchCard: (() => void) | null;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const campaignId = searchParams.get('campaign');
   const draftId = searchParams.get('draft');
   const composing = searchParams.get('view') === 'new' || Boolean(draftId);
+  const adding = searchParams.get('view') === 'totals';
 
   const [campaigns, setCampaigns] = useState<MailCampaign[] | null>(null);
+  const [summary, setSummary] = useState<mailCampaignTypes.MailSummaryCard | null>(null);
   const [error, setError] = useState('');
 
   const go = useCallback((params: Record<string, string>) => {
@@ -52,16 +57,17 @@ export default function MailOffersTab({ businessId, business, profile, locations
   const load = useCallback(async () => {
     const turn = ++listRead.current;
     try {
-      const { campaigns: list } = await mailCampaigns.listMailCampaigns(businessId, { limit: 50 });
+      const { campaigns: list, card } = await mailCampaigns.listMailCampaigns(businessId, { limit: 50 });
       if (turn !== listRead.current) return;
       setCampaigns(list);
+      setSummary(card ?? null);
       setError('');
     } catch (e) {
       if (turn === listRead.current) setError(apiError(e).message);
     }
   }, [businessId]);
   // Read again whenever the list comes back into view (a campaign was just made, paid for or ended).
-  useEffect(() => { if (!composing && !campaignId) void load(); }, [load, composing, campaignId]);
+  useEffect(() => { if (!composing && !campaignId && !adding) void load(); }, [load, composing, campaignId, adding]);
 
   // For a draft a results page just made: what is different from the campaign it came from.
   const [madeFrom, setMadeFrom] = useState<{ id: string; said: string } | null>(null);
@@ -96,8 +102,13 @@ export default function MailOffersTab({ businessId, business, profile, locations
   if (campaignId) {
     return (
       <CampaignDashboard key={campaignId} businessId={businessId} campaignId={campaignId} canManage={canManage} onBack={() => go({})}
-        onDraft={(id, step, said) => { setMadeFrom({ id, said }); go({ draft: id, step }); }} onScan={onScan} onOrderingSettings={onOrderingSettings} />
+        onDraft={(id, step, said) => { setMadeFrom({ id, said }); go({ draft: id, step }); }} onScan={onScan} onOrderingSettings={onOrderingSettings}
+        onTotals={() => go({ view: 'totals' })} onPunchCard={onPunchCard} />
     );
+  }
+
+  if (adding) {
+    return <MailTotals businessId={businessId} onBack={() => go({})} onNewDraft={canManage && ready ? (kind) => go({ view: 'new', offer: kind }) : null} />;
   }
 
   if (composing && canManage) {
@@ -109,6 +120,7 @@ export default function MailOffersTab({ businessId, business, profile, locations
     return (
       <CampaignComposer key={draft?.id || 'new'} businessId={businessId} business={business} verified={verified} locations={locations}
         draft={draft} openOn={searchParams.get('step') === 'audience' ? 'audience' : searchParams.get('step') === 'offer' ? 'offer' : null}
+        startWith={searchParams.get('offer')} onOrderingSettings={onOrderingSettings}
         madeFrom={madeFrom && madeFrom.id === draftId ? madeFrom.said : null} onClose={() => go({})} onDone={(id) => go({ campaign: id })} />
     );
   }
@@ -149,6 +161,8 @@ export default function MailOffersTab({ businessId, business, profile, locations
           </p>
         </div>
       ) : (
+        <>
+        {summary ? <NinetyDays summary={summary} onOpen={() => go({ view: 'totals' })} /> : null}
         <ul className="divide-y divide-app-border-subtle overflow-hidden rounded-2xl border border-app-border bg-app-surface" data-testid="campaign-list">
           {campaigns.map((campaign) => {
             const draft = campaign.status === 'draft';
@@ -168,9 +182,10 @@ export default function MailOffersTab({ businessId, business, profile, locations
                     </span>
                     <span className="block truncate text-xs text-app-text-secondary">
                       {FORMAT_WORDS[campaign.format] || campaign.format}
-                      {campaign.format !== 'customer_note' && campaign.budget_total_cents > 0 ? ` · ${formatCents(campaign.budget_total_cents)} budget` : ''}
+                      {campaign.results?.money ? ` · ${campaign.results.money}` : campaign.format !== 'customer_note' && campaign.budget_total_cents > 0 ? ` · ${formatCents(campaign.budget_total_cents)} budget` : ''}
                       {draft ? ` · edited ${day(campaign.updated_at)}` : ` · ${campaign.dispatch_completed_at ? `delivered to ${campaign.delivered_count == null ? 'fewer than 10' : campaign.delivered_count.toLocaleString()}` : `arrives ${day(campaign.deliver_at)}`}`}
                     </span>
+                    {campaign.results?.result ? <span className="mt-0.5 block text-[13px] font-semibold tabular-nums text-app-text">{campaign.results.result}</span> : null}
                   </span>
                   <span className={`flex-shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${campaignStatusTone(campaign.status)}`}>{draft ? 'Draft · continue' : unpaid ? 'Waiting for payment · continue' : campaignStatusWords(campaign.status)}</span>
                   <ChevronRight className="h-4 w-4 flex-shrink-0 text-app-text-secondary" aria-hidden="true" />
@@ -179,6 +194,7 @@ export default function MailOffersTab({ businessId, business, profile, locations
             );
           })}
         </ul>
+        </>
       )}
     </div>
   );

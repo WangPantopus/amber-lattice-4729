@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { BadgeCheck, ChevronDown, Settings2, X } from 'lucide-react';
+import Link from 'next/link';
+import { BadgeCheck, ChevronDown, ChevronRight, Settings2, Tag, X } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { mailCampaigns, type LocalOfferItem, type LocalOffersShelf as Shelf } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
@@ -10,6 +11,7 @@ import { mailboxKeys } from '@/lib/mailbox-queries';
 import type { MailboxHome } from '@/types/mailbox';
 import { BusinessMark } from './CouponTicket';
 import OfferSettingsSheet from './OfferSettingsSheet';
+import { useSavings } from './SavingsPage';
 import useOffersSeen from './useOffersSeen';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
 
@@ -50,6 +52,7 @@ export default function LocalOffersShelf({ shelf, homes, selectedId, onOpen }: {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const seenRef = useOffersSeen();
+  const { data: savings } = useSavings(!collapsed);
 
   useEffect(() => {
     try { setCollapsed(window.localStorage.getItem(COLLAPSED_KEY) === '1'); } catch { /* storage off: it starts open */ }
@@ -188,6 +191,13 @@ export default function LocalOffersShelf({ shelf, homes, selectedId, onOpen }: {
           </p>
         ) : null}
       </div>
+      {savings?.line ? (
+        <Link href="/app/mailbox/home/offers/savings" className="mt-2.5 flex min-h-[48px] items-center gap-2.5 rounded-2xl border border-app-border bg-app-surface px-3.5 text-sm font-semibold text-app-text hover:bg-app-hover" data-testid="savings-line">
+          <Tag className="h-4 w-4 flex-shrink-0 text-app-text-secondary" aria-hidden="true" />
+          <span className="min-w-0 flex-1">{savings.line}</span>
+          <ChevronRight className="h-4 w-4 flex-shrink-0 text-app-text-secondary" aria-hidden="true" />
+        </Link>
+      ) : null}
       <OfferSettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} homes={sheetHomes} />
     </section>
   );

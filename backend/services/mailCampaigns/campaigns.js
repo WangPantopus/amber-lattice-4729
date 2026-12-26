@@ -221,6 +221,9 @@ async function buildDraft(businessUserId, actorUserId, input, now = new Date()) 
 
   const creativeIn = input.creative || {};
   if (!creativeIn.headline) throw invalid('Write a headline.', 'creative.headline');
+  // A notice template's blanks (forecast.js): "We’re closed [day]" never goes out like that.
+  const blank = ['headline', 'subline', 'body'].find((part) => /\[[^\]]+\]/.test(creativeIn[part] || ''));
+  if (blank && input.format !== 'coupon') throw invalid('Fill in the words in [brackets] first.', `creative.${blank}`);
   let offer = null;
   if (input.format === 'coupon') {
     checkOffer(input.offer);

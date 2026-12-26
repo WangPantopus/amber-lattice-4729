@@ -82,7 +82,7 @@ function lineFor(campaign, budget, now = new Date()) {
     parts = [shown.opened ? `${num(shown.opened)} opened` : null, c.counted && shown.website ? `${num(shown.website)} tapped` : null];
   } else if (c.coupon) {
     const opened = shown.opened && shown.delivered ? `${Math.round((shown.opened / shown.delivered) * 100)}% opened` : null;
-    parts = [opened || (reads ? `${num(reads)} read it` : null), `${num(uses)} used`];
+    parts = uses || opened || reads ? [opened || (reads ? `${num(reads)} read it` : null), `${num(uses)} used`] : ['Not read yet'];
   } else {
     parts = [reads ? `${num(reads)} read it` : 'Not read yet', shown.either ? `${num(shown.either)} tapped` : null];
   }
