@@ -63,6 +63,10 @@ extension String {
         replacingOccurrences(of: " · ", with: "\u{00A0}· ")
             .replacingOccurrences(of: " \u{00D7} ", with: "\u{00A0}\u{00D7}\u{00A0}")
             .replacingOccurrences(of: "\u{2013}", with: "\u{2060}\u{2013}\u{2060}")
+            // "8 AM–8 PM" breaks after the dash, never inside an hour.
+            .replacingOccurrences(of: " AM", with: "\u{00A0}AM")
+            .replacingOccurrences(of: " PM", with: "\u{00A0}PM")
+            .replacingOccurrences(of: "M\u{2060}\u{2013}\u{2060}", with: "M\u{2060}\u{2013}")
     }
 }
 
