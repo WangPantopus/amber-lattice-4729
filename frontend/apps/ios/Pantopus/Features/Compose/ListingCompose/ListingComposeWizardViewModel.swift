@@ -101,6 +101,8 @@ final class ListingComposeWizardViewModel: WizardModel {
 
     /// Where the seller's home is, for "Use my saved address" (`ListingComposePlace.swift`).
     var homePlace = ListingHomePlace.unasked
+    /// Which home that is, for somebody with several.
+    var homeName: String?
     @ObservationIgnored var homeReading: Task<Void, Never>?
     /// The place was chosen here: editing leaves it alone otherwise.
     var hasChangedPlace = false
@@ -626,7 +628,7 @@ final class ListingComposeWizardViewModel: WizardModel {
             }
         case let .edit(listingId, _):
             guard await saveItem(listingId: listingId, category: backendCategory) else { return }
-            let request = UpdateListingRequest(
+            var request = UpdateListingRequest(
                 title: trimmedTitle,
                 description: trimmedDescription,
                 price: price,
@@ -648,6 +650,7 @@ final class ListingComposeWizardViewModel: WizardModel {
                 item: movesItem(to: backendCategory) ? item.itemBody : nil,
                 handoff: movesItem(to: backendCategory) ? item.handoff : nil
             )
+            request.clearsPoint = hasChangedPlace && !isPrivate && sentPoint == nil
             do {
                 let response: UpdateListingResponse = try await api.request(
                     ListingsEndpoints.update(id: listingId, body: request)

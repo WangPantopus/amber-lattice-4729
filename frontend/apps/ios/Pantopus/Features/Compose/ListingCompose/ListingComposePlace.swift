@@ -42,7 +42,7 @@ extension ListingComposeWizardViewModel {
         sendsPlace && form.locationKind == .savedAddress
     }
 
-    /// The primary home's saved point, as the task form reads it (`GET /api/homes/primary`).
+    /// The point of the home they open Pantopus on: the one they chose, where they have several.
     func findHomePoint() async {
         guard needsHomePoint, homePlace == .unasked || homePlace == .unread else { return }
         let reading = homeReading ?? Task { await readHomePoint() }
@@ -53,8 +53,10 @@ extension ListingComposeWizardViewModel {
 
     private func readHomePoint() async {
         do {
-            let response: PrimaryHomeResponse = try await api.request(HomesEndpoints.primary())
-            let point = response.home?.location
+            let response: MyHomesResponse = try await api.request(HomesEndpoints.myHomes())
+            let home = response.homes.first { $0.id == response.defaultHomeId }
+            let point = home?.location
+            homeName = response.homes.count > 1 ? home.map { $0.home.address ?? $0.areaLabel } : nil
             homePlace = ListingComposePoint(latitude: point?.latitude, longitude: point?.longitude).map(ListingHomePlace.at) ?? .missing
         } catch {
             homePlace = .unread
@@ -82,10 +84,15 @@ extension ListingComposeWizardViewModel {
         sentPoint == nil ? nil : "neighborhood_only"
     }
 
-    /// The meet point's name, not one that was typed before the saved address was chosen.
+    /// The meet point's name, not one that was typed before the saved address was chosen. Empty takes back the one that is up.
     var sentLocationName: String? {
-        guard form.locationKind != .savedAddress || isEditMode, !form.locationLabel.isEmpty else { return nil }
-        return form.locationLabel
+        if form.locationKind == .savedAddress, !isEditMode || hasChangedPlace { return isEditMode ? "" : nil }
+        return form.locationLabel.isEmpty ? nil : form.locationLabel
+    }
+
+    /// Whether a search nearby can find what just went up.
+    var isFoundNearby: Bool {
+        isEditMode || sentPoint != nil
     }
 
     /// What buyers get to know, under each of the two choices.
@@ -93,12 +100,18 @@ extension ListingComposeWizardViewModel {
         guard !isEditMode || hasChangedPlace else { return kind.subtitle }
         switch kind {
         case .savedAddress:
-            return homePlace == .missing || homePlace == .unread
-                ? Self.hardToFind
-                : "Buyers nearby can find it. They may see about how many miles away it is, but not where. "
-                + "We\u{2019}ll share your address after a buyer commits."
+            if homePlace == .missing || homePlace == .unread { return Self.hardToFind }
+            // Only where there are several is it said which.
+            return (homeName.map { "\($0). " } ?? "")
+                + "Buyers nearby can find it. They may see about how many miles away it is, but not where. "
+                + "You share your address yourself, after you say yes."
         case .meetPoint:
-            if form.meetPoint != nil { return "Buyers see its name, and those nearby can find it." }
+            if form.meetPoint != nil {
+                // The server keeps back a part of a name that has a number in it: it could be a street address.
+                return form.locationLabel.contains(where: \.isNumber)
+                    ? "Buyers nearby can find it. They may see only the town."
+                    : "Buyers see its name, and those nearby can find it."
+            }
             return form.locationLabel.isEmpty ? kind.subtitle : Self.hardToFind
         }
     }

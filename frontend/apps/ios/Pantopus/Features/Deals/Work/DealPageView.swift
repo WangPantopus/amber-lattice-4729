@@ -73,6 +73,7 @@ struct DealPageView: View {
         .background(Theme.Color.appBg)
         .wideColumnsScreen()
         .task { await model.read() }
+        .task { await GigRoom.hearReservations { await model.read() } }
         // Started again, or paused, from the list.
         .onChange(of: known) { Task { await model.read() } }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.read() } } }

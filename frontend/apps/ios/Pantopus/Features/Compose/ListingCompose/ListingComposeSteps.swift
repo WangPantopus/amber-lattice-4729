@@ -257,7 +257,7 @@ public enum ListingComposeLocationKind: String, CaseIterable, Codable, Sendable,
 
     public var subtitle: String {
         switch self {
-        case .savedAddress: "We'll share it after a buyer commits."
+        case .savedAddress: "You share it yourself, after you say yes."
         case .meetPoint: "Park, plaza, or storefront within walking distance."
         }
     }
@@ -401,7 +401,7 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
         case deliveryEnabled
         case locationKind
         case locationLabel
-        case meetPoint
+        // Not `meetPoint`: a point stays off the disk, where a sign-out wouldn't clear it. Picked again, it is back.
         case backendCategory
         case ingredients
         case bestByDay
@@ -424,7 +424,7 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
         deliveryEnabled = try container.decodeIfPresent(Bool.self, forKey: .deliveryEnabled) ?? false
         locationKind = try container.decodeIfPresent(ListingComposeLocationKind.self, forKey: .locationKind)
         locationLabel = try container.decodeIfPresent(String.self, forKey: .locationLabel) ?? ""
-        meetPoint = try container.decodeIfPresent(ListingComposePoint.self, forKey: .meetPoint)
+        meetPoint = nil
         backendCategory = try container.decodeIfPresent(String.self, forKey: .backendCategory)
         ingredients = try container.decodeIfPresent(String.self, forKey: .ingredients) ?? ""
         bestByDay = try container.decodeIfPresent(String.self, forKey: .bestByDay)

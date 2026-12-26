@@ -56,10 +56,10 @@ enum GigRoom {
         }
     }
 
-    /// Pantopus reserved somebody, or that is over: the notice about it is all that says so, and the task's room stays quiet.
+    /// Pantopus reserved somebody, that is over, or they were booked: a page outside the task's room has only the notice about it.
     static func hearReservations(onChange: @escaping @MainActor () async -> Void) async {
         let notices = SocketClient.shared.events(named: "notification:new", as: NotificationSignal.self)
-        for await notice in notices where notice.type == "bid_reserved" {
+        for await notice in notices where ["bid_reserved", "bid_accepted"].contains(notice.type) {
             await onChange()
         }
     }

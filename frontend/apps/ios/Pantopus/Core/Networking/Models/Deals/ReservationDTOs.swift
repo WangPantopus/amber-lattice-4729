@@ -69,6 +69,12 @@ public extension GigCompareResponse {
         public let badge: DealBadge?
         /// "See the booking".
         public let button: String?
+        public let bidId: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case title, line, badge, button
+            case bidId = "bid_id"
+        }
     }
 
     /// The poster's own instruction for this task.

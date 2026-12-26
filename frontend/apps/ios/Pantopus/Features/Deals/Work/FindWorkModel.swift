@@ -287,7 +287,8 @@ final class FindWorkModel: Identifiable {
         defer { isSaving = false }
         do {
             // What was read under "What you allow" is what is turned on.
-            if isReadBack, !found.isEmpty, !found.contains(where: { $0.code == "ADULT_CONFIRM_NEEDED" }) {
+            // Payouts are set up elsewhere, so that is asked anew.
+            if isReadBack, !needsPayouts, !found.isEmpty, !found.contains(where: { $0.code == "ADULT_CONFIRM_NEEDED" }) {
                 stop(at: found)
                 return nil
             }
@@ -359,8 +360,13 @@ final class FindWorkModel: Identifiable {
 
     func show(_ found: [DealPreviewResponse<HelperTerms>.Problem]) {
         for problem in found {
+            // It has its own way out, which stands over the buttons.
+            if problem.code == "payout_onboarding_required" {
+                needsPayouts = true
+                refusal = problem.line
+                continue
+            }
             if let field = problem.field, Self.rows.contains(field) { problems[field] = problem.line } else { refusal = problem.line }
-            if problem.code == "payout_onboarding_required" { needsPayouts = true }
         }
         if problems["categories"] != nil { open = .categories } else if problems["covers"] != nil { open = .covers }
     }
