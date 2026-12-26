@@ -569,8 +569,11 @@ export interface WeekendSchedule {
 }
 /** A job Pantopus said yes to for a helper. `state`: "waiting", "asked" (the poster wants a change) or "booked". */
 export interface DealYes { badge?: Badge | null; gig_id: string; bid_id: string; title: string; line: string; state: string; state_line: string; link: string }
+/** On one that something repeating started (contract 10): which one, and the way to it. */
+export interface StartedByRepeat { deal_id: string; title: string; line: string; link?: string | null }
 export interface Deal {
   id: string;
+  repeat?: StartedByRepeat | null;
   progress?: Progress | null;
   /** "handle" where it also agrees to one thing by itself. */
   chosen_level?: Level;

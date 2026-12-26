@@ -208,7 +208,7 @@ export default function ItemDealView({ deal, titled, busy, readAt, updating, onG
         {listing ? <Link href={listing} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="deal.listing">{deal.role === 'seller' && deal.ref ? 'See the private match' : 'See the listing'}</Link> : null}
         {withAll ? <Link href={TAKEN_CARE_OF_PATH} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="deal.resumeAll">Resume in Taken care of</Link> : null}
       </div>
-      <StartedBy repeatId={(deal.terms as { repeat_id?: string | null }).repeat_id} />
+      <StartedBy repeat={deal.repeat} />
       <ProgressLine progress={deal.progress} />
       <ClockNote zone={deal.terms.zone} where={buyer ? 'at your home' : 'where it is'} />
       {wide && !buyer ? <>{terms}{now}</> : <>{now}{terms}</>}
