@@ -1,11 +1,18 @@
 // ============================================================
 // MONTHLY RECEIPT SERVICE — Personalized monthly value summary
 // Computes earnings, spending, marketplace, community & reputation
-// stats for a given user and month.
+// stats for a given user and month, in the person's own time zone.
+// Its money is Pay & Wallet's own summary (services/insights/moneyFacts):
+// every kind of payment, after fees and refunds. The apps show that money
+// in Pay & Wallet only; a profile shows the community part.
 // ============================================================
 
 const supabaseAdmin = require('../config/supabaseAdmin');
-const { getEarningsForUser } = require('./earningsService');
+const periods = require('./insights/period');
+const { earnedOf, spentOf, goodOf } = require('./insights/moneyFacts');
+
+/** A summary kept before it counted every kind of payment has no version, and is worked out again when asked for. */
+const VERSION = 2;
 
 const MONTH_LABELS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -20,8 +27,11 @@ const MONTH_LABELS = [
  * @returns {Promise<object>} receipt
  */
 async function computeMonthlyReceipt(userId, year, month) {
-  const startDate = new Date(Date.UTC(year, month - 1, 1)).toISOString();
-  const endDate = new Date(Date.UTC(year, month, 1)).toISOString(); // first instant of next month (exclusive)
+  const zone = await periods.zoneOf(userId);
+  // `endDate`: first instant of next month (exclusive), where the person is.
+  const { from: startDate, to: endDate } = periods.monthOf(year, month, zone);
+  const { from: prevStart } = month === 1 ? periods.monthOf(year - 1, 12, zone) : periods.monthOf(year, month - 1, zone);
+  const span = { from: startDate, to: endDate };
 
   const [
     earningsResult,
@@ -32,22 +42,16 @@ async function computeMonthlyReceipt(userId, year, month) {
     freeClaimedResult,
     postsResult,
     connectionsResult,
-    neighborsHelpedResult,
+    goodResult,
     userResult,
     reviewsThisMonthResult,
     prevMonthReviewsResult,
   ] = await Promise.allSettled([
-    // 0 — EARNINGS (worker)
-    getEarningsForUser(userId, startDate, endDate),
+    // 0 — EARNINGS: tasks, tips, bookings, sales and the rest, after fees
+    earnedOf(userId, span),
 
-    // 1 — SPENDING (poster): completed gigs the user posted
-    supabaseAdmin
-      .from('Gig')
-      .select('price')
-      .eq('user_id', userId)
-      .eq('status', 'completed')
-      .gte('owner_confirmed_at', startDate)
-      .lt('owner_confirmed_at', endDate),
+    // 1 — SPENDING: everything they paid for, after refunds
+    spentOf(userId, span),
 
     // 2 — Top category for gigs worked
     supabaseAdmin
@@ -102,14 +106,8 @@ async function computeMonthlyReceipt(userId, year, month) {
       .gte('accepted_at', startDate)
       .lt('accepted_at', endDate),
 
-    // 8 — COMMUNITY: neighbors helped (gigs completed as worker)
-    supabaseAdmin
-      .from('Gig')
-      .select('id', { count: 'exact', head: true })
-      .eq('accepted_by', userId)
-      .eq('status', 'completed')
-      .gte('owner_confirmed_at', startDate)
-      .lt('owner_confirmed_at', endDate),
+    // 8 — COMMUNITY: the people they finished a task for
+    goodOf(userId, span),
 
     // 9 — REPUTATION: current user rating
     supabaseAdmin
@@ -127,25 +125,20 @@ async function computeMonthlyReceipt(userId, year, month) {
       .lt('created_at', endDate),
 
     // 11 — REPUTATION: reviews received previous month (for rating_change)
-    (() => {
-      const prevStart = new Date(Date.UTC(year, month - 2, 1)).toISOString();
-      const prevEnd = startDate; // first instant of current month
-      return supabaseAdmin
-        .from('Review')
-        .select('rating')
-        .eq('reviewee_id', userId)
-        .gte('created_at', prevStart)
-        .lt('created_at', prevEnd);
-    })(),
+    supabaseAdmin
+      .from('Review')
+      .select('rating')
+      .eq('reviewee_id', userId)
+      .gte('created_at', prevStart)
+      .lt('created_at', startDate),
   ]);
 
   // --- Extract earnings ---
-  let earningsTotal = 0;
-  let earningsGigCount = 0;
-  if (earningsResult.status === 'fulfilled' && earningsResult.value) {
-    earningsTotal = earningsResult.value.total_earned_cents || 0;
-    earningsGigCount = earningsResult.value.total_payments || 0;
-  }
+  // Money that couldn't be read is an error, never "$0" in a summary that is kept and emailed.
+  if (earningsResult.status === 'rejected') throw earningsResult.reason;
+  if (spendingResult.status === 'rejected') throw spendingResult.reason;
+  const earningsTotal = earningsResult.value.total_cents;
+  const earningsGigCount = earningsResult.value.tasks_paid;
 
   // --- Top category ---
   let topCategory = null;
@@ -163,15 +156,8 @@ async function computeMonthlyReceipt(userId, year, month) {
   }
 
   // --- Spending ---
-  let spendingTotal = 0;
-  let spendingGigCount = 0;
-  if (spendingResult.status === 'fulfilled' && spendingResult.value?.data) {
-    const rows = spendingResult.value.data;
-    spendingGigCount = rows.length;
-    for (const row of rows) {
-      spendingTotal += Math.round((Number(row.price) || 0) * 100);
-    }
-  }
+  const spendingTotal = spendingResult.value.total_cents;
+  const spendingGigCount = spendingResult.value.tasks_paid;
 
   // --- Marketplace ---
   const listingsSold = listingsSoldResult.status === 'fulfilled'
@@ -191,8 +177,7 @@ async function computeMonthlyReceipt(userId, year, month) {
     ? (postsResult.value?.count ?? 0) : 0;
   const connectionsMade = connectionsResult.status === 'fulfilled'
     ? (connectionsResult.value?.count ?? 0) : 0;
-  const neighborsHelped = neighborsHelpedResult.status === 'fulfilled'
-    ? (neighborsHelpedResult.value?.count ?? 0) : 0;
+  const neighborsHelped = goodResult.status === 'fulfilled' ? goodResult.value.people_helped : 0;
 
   // --- Reputation ---
   const userData = userResult.status === 'fulfilled' ? userResult.value?.data : null;
@@ -219,7 +204,7 @@ async function computeMonthlyReceipt(userId, year, month) {
   if (earningsTotal > 0 && neighborsHelped > 0) {
     highlight = `You earned $${earningsDollars} and helped ${neighborsHelped} ${neighborsHelped === 1 ? 'person' : 'people'}!`;
   } else if (earningsTotal > 0) {
-    highlight = `You earned $${earningsDollars} from ${earningsGigCount} gig${earningsGigCount === 1 ? '' : 's'} this month!`;
+    highlight = `You earned $${earningsDollars} this month!`;
   } else if (neighborsHelped > 0) {
     highlight = `You helped ${neighborsHelped} ${neighborsHelped === 1 ? 'person' : 'people'} this month!`;
   } else if (postsCreated > 0) {
@@ -229,6 +214,7 @@ async function computeMonthlyReceipt(userId, year, month) {
   }
 
   return {
+    version: VERSION,
     period: { year, month, label: `${MONTH_LABELS[month - 1]} ${year}` },
     earnings: {
       total_cents: earningsTotal,
@@ -258,4 +244,4 @@ async function computeMonthlyReceipt(userId, year, month) {
   };
 }
 
-module.exports = { computeMonthlyReceipt };
+module.exports = { computeMonthlyReceipt, VERSION };
