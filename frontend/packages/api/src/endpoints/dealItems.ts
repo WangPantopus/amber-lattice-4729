@@ -210,7 +210,7 @@ export interface ItemReservation {
   cancel?: { label: string } | null;
   /** For the buyer while no card is held: the one step that is missing, and a quiet row for any other way. */
   pay?: { title: string; line: string; button: string; note: string; other: { label: string; line: string } } | null;
-  /** Read before the hold, where no hour is agreed. */
+  /** The buyer's, while nothing is held: when Pantopus holds the card by itself, or why it doesn't; without an agreed hour, a caution about that. */
   before_hold?: string | null;
   others_see?: { title: string; line: string };
   now?: HandoverNow | null;

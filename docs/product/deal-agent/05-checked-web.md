@@ -243,6 +243,13 @@ And about 9 AM against 8322e6d124 and b8744471e7, where a pause no longer cancel
 - After the pause the buyer is asked once, though the job ran twice. The notice leads to the item, where it can be reserved by hand or released. It was released; nothing was charged.
 - A search that a repeating one started has the line instead of the buttons, and "Pause all" names each offer that is taken back.
 
+And about 10 AM against 299f942321, with `dev` as it was after the landing:
+
+- After two late cancellations the page about a hold says so and until which day, asks nothing about a card, and lets reserving without a hold go on.
+- With $80 of the month left and $250 a purchase, that is said above the button and once more beside the words. With $50 a purchase it is not.
+- After the seller's yes the listing and the offer say when Pantopus holds the card, or why it doesn't ("Your card has changed since you allowed it. …"), before the way by hand. The seller reads nothing of it.
+- With items switched off while a card was held, the listing still led to the handover, its page and the receipt opened, for the seller too. Any other handover or receipt led away without a trace.
+
 ## What a fresh look found
 
 Somebody who hadn't built it read the code against the servers' and found 13 points. All are repaired; the first six were played as they were found, in Chrome.

@@ -5,7 +5,7 @@
 // buyer's own yes charges the card: here, or as a code they give the seller at a door without a connection.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { dealItems, listings } from '@pantopus/api';
 import DecisionSheet from '@/components/decision/DecisionSheet';
@@ -20,7 +20,7 @@ import { useDealItems } from '@/lib/takenCareOf';
 import PurchaseReceipt from '../hold/PurchaseReceipt';
 import Badge from '../Badge';
 import ClockNote from '../ClockNote';
-import { useDealPage } from '../guard';
+import { ALWAYS, useDealPage } from '../guard';
 import { DEAL_KEY } from '../keys';
 import { Caption, Choice, FIELD, InfoCard, Lines, Note, SheetButtons, TONES, dollarsOf } from '../parts';
 import { useHeld } from '../useHeld';
@@ -316,7 +316,9 @@ function Nothing({ listingId, offer, seller, said }: { listingId: string; offer:
 export default function HandoverPage({ listingId, offerId }: { listingId: string; offerId: string }) {
   const client = useQueryClient();
   const pathname = usePathname();
-  const allowed = useDealPage(useDealItems(), pathname, listingPath(listingId));
+  const router = useRouter();
+  const items = useDealItems();
+  const allowed = useDealPage(ALWAYS, pathname, listingPath(listingId));
   const me = useMe().data?.id ?? null;
   const offline = !useOnlineStatus().isOnline;
   const { query, offer, again } = useHandover(listingId, allowed, offerId);
@@ -331,6 +333,10 @@ export default function HandoverPage({ listingId, offerId }: { listingId: string
   /** The same without a time that was suggested: that moves the page, and changes nothing about a question that is open over it. */
   const moved = useHeld(now ? standing(now, false) : query.data ? 'gone' : undefined);
   const seller = !!offer && !!me && offer.seller_id === me;
+  // What is held keeps this page while items are switched off. Without it there is no trace of the page then.
+  const nothing = query.data ? !now && !offer?.receipt : [403, 404].includes(statusOf(query.error) ?? 0);
+  const away = nothing && !items.on;
+  useEffect(() => { if (away && items.known) router.replace(listingPath(listingId)); }, [away, items.known, router, listingId]);
   /** One step, then the page as the server has it. True when it went. */
   const act: Act = async (what, send) => {
     // A suggestion that came or went in the meantime is no proof that something else went through.
@@ -379,7 +385,7 @@ export default function HandoverPage({ listingId, offerId }: { listingId: string
   return (
     <PageFrame title={title} back={seller ? offerPath(listingId, offerId) : listingPath(listingId)} testId="handover.screen">
       {failed && ![403, 404].includes(statusOf(query.error) ?? 0) ? <CouldNotLoad title={NOT_LOADED} body="It may be your connection, or it may be us." trying={query.isFetching} onRetry={() => { void query.refetch(); }} testId="handover.error" />
-        : !query.data && !failed ? <RowsWaiting rows={3} label="Loading the handover" />
+        : away || (!query.data && !failed) ? <RowsWaiting rows={3} label="Loading the handover" />
           : !offer || !now ? <Nothing listingId={listingId} offer={offer} seller={seller} said={said?.words ?? null} />
             : (
               <div className="space-y-4" data-testid="handover" data-state={now.state} data-side={seller ? 'seller' : 'buyer'}>

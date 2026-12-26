@@ -3,20 +3,27 @@
 // "See permission and receipt" (06B; 09-commitment-contract.md, section 10.5): what the buyer allowed, in the words they read, and what happened with their card.
 // The buyer's own alone. Nothing is changed here.
 
+import { useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { dealHolds } from '@pantopus/api';
 import { CouldNotLoad, PageFrame, RowsWaiting } from '@/components/takenCareOf/parts';
 import { TAKEN_CARE_OF_PATH, useItemDeals } from '@/lib/takenCareOf';
-import { useDealPage } from '../guard';
+import { ALWAYS, useDealPage } from '../guard';
 import { Caption, InfoCard, Lines, Note } from '../parts';
 import { DEAL_KEY } from '../keys';
 import { NOT_LOADED, statusOf } from '../words';
 import { receiptPath } from './paths';
 
 export default function ReceiptPage({ offerId }: { offerId: string }) {
-  const allowed = useDealPage(useItemDeals(), receiptPath(offerId), TAKEN_CARE_OF_PATH);
+  const router = useRouter();
+  const deals = useItemDeals();
+  const allowed = useDealPage(ALWAYS, receiptPath(offerId), TAKEN_CARE_OF_PATH);
   const read = useQuery({ queryKey: [...DEAL_KEY, 'receipt', offerId], queryFn: () => dealHolds.getHoldReceipt(offerId), enabled: allowed, staleTime: 0, retry: (count, error) => count < 1 && (statusOf(error) ?? 500) >= 500 });
   const receipt = read.data;
+  // What somebody allowed stays readable for them, whatever is switched off since. Without a receipt there is no trace of the page then.
+  const away = statusOf(read.error) === 404 && !deals.on;
+  useEffect(() => { if (away && deals.known) router.replace(TAKEN_CARE_OF_PATH); }, [away, deals.known, router]);
   return (
     <PageFrame title="Permission and receipt" back={TAKEN_CARE_OF_PATH} testId="receipt.screen">
       {receipt ? (
@@ -34,7 +41,7 @@ export default function ReceiptPage({ offerId }: { offerId: string }) {
           </section>
           <Note>Only you see this page.</Note>
         </div>
-      ) : read.isError ? (statusOf(read.error) === 404 ? <InfoCard tone="plain" title="This isn’t here any more." status testId="receipt.gone" />
+      ) : read.isError && !away ? (statusOf(read.error) === 404 ? <InfoCard tone="plain" title="This isn’t here any more." status testId="receipt.gone" />
         : <CouldNotLoad title={NOT_LOADED} body="It may be your connection, or it may be us." trying={read.isFetching} onRetry={() => { void read.refetch(); }} testId="receipt.error" />) : <RowsWaiting rows={5} label="Loading" />}
     </PageFrame>
   );

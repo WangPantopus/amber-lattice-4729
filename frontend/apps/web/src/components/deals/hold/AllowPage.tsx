@@ -25,7 +25,7 @@ import { allowPath } from './paths';
 import TakeBack from './TakeBack';
 
 /** What was read is no longer so: it is read again, and they choose anew. */
-const STALE = ['SEARCH_CHANGED', 'TEXT_CHANGED', 'CARD_NOT_FOUND', 'CARD_NOT_CREDIT', 'SEARCH_PAUSED', 'SEARCH_OVER', 'AGREED', 'HOLD_OPEN'];
+const STALE = ['SEARCH_CHANGED', 'TEXT_CHANGED', 'CARD_NOT_FOUND', 'CARD_NOT_CREDIT', 'SEARCH_PAUSED', 'SEARCH_OVER', 'AGREED', 'HOLD_OPEN', 'RESTING', 'REPEATS'];
 type Step = 'reserve' | 'hold' | 'hours' | 'words';
 
 function Sheets({ dealId, sheet, notice, onNotice, onAgain }: { dealId: string; sheet: dealHolds.HoldSheet; /** Why they choose anew: it outlives the sheet it was said on. */ notice: string | null; onNotice: (words: string | null) => void; onAgain: () => Promise<dealHolds.HoldSheet | null> }) {
@@ -109,12 +109,25 @@ function Sheets({ dealId, sheet, notice, onNotice, onAgain }: { dealId: string; 
       <h2 id="hold-title" tabIndex={-1} className="px-1 text-[22px] font-bold leading-8 text-app-text outline-none [overflow-wrap:anywhere]">This is what you allow</h2>
       <p className="whitespace-pre-line break-words rounded-xl border border-app-border bg-app-surface p-4 text-[16px] leading-7 text-app-text" data-testid="hold.text">{words.read.text}</p>
       <Note>These words are kept with it, exactly as they stand here.</Note>
+      {words.read.line ? <InfoCard tone="warn" title={words.read.line} testId="hold.monthLeft" /> : null}
       {said}
       <div className="space-y-2.5">
         <button type="button" onClick={() => { void verify(); }} disabled={off} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="hold.verify">{busy === 'allow' ? 'Saving…' : words.read.button}</button>
         <button type="button" onClick={() => go(words.choice.hold ? 'hold' : 'reserve')} disabled={busy !== null} className={`w-full ${QUIET_BUTTON}`} data-testid="hold.back">Change something</button>
       </div>
       <StepUpPasswordModal request={asks} hasPassword={hasPassword} onResolve={(proof) => { setAsks(null); if (proof) void allow(proof); }} />
+    </div>
+  );
+  // After two late cancellations: nothing about a card is asked, and reserving one goes on.
+  if (step === 'hold' && hold.blocked) return (
+    <div className="space-y-4" data-testid="hold.resting">
+      <h2 id="hold-title" tabIndex={-1} className="px-1 text-[22px] font-bold leading-8 text-app-text outline-none [overflow-wrap:anywhere]">{hold.title}</h2>
+      <InfoCard tone="warn" title={hold.blocked.line} testId="hold.restingLine" />
+      {said}
+      <div className="space-y-2.5">
+        <button type="button" onClick={() => { void readWords(false); }} disabled={off} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="hold.askFirst">{busy === 'words' ? 'One moment…' : hold.ask}</button>
+        <button type="button" onClick={() => go('reserve')} disabled={busy !== null} className={`w-full justify-center ${TEXT_BUTTON}`}>Back</button>
+      </div>
     </div>
   );
   if (step === 'hold') return (
@@ -133,6 +146,7 @@ function Sheets({ dealId, sheet, notice, onNotice, onAgain }: { dealId: string; 
       <Lines rows={[{ label: 'Used this month', value: hold.used.text }, { label: 'Hours', value: sameHours(hours.week, hours.weekend) ? rangeText(hours.week) : <><span className="block">Mon–Fri {rangeText(hours.week)}</span><span className="block">Sat–Sun {rangeText(hours.weekend)}</span></>, onPress: () => go('hours'), testId: 'hold.openHours' }]} />
       <Choice on={automatic} title={hold.option.title} line={hold.option.line} onChange={(on) => { setProblem(null); setAutomatic(on); }} testId="hold.option" />
       {hold.notes.map((note) => (note.title ? <InfoCard key={note.line} tone="plain" title={note.title} line={note.line} /> : <Note key={note.line}>{note.line}</Note>))}
+      {hold.used.line ? <InfoCard tone="warn" title={hold.used.line} testId="hold.monthLine" /> : null}
       {said}
       <div className="space-y-2.5">
         <button type="button" onClick={() => { void readWords(true); }} disabled={off || !automatic} aria-describedby={automatic ? undefined : 'hold-why-not'} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="hold.allow">{busy === 'words' && automatic ? 'One moment…' : hold.allow}</button>

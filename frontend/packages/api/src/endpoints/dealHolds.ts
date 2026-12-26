@@ -36,7 +36,8 @@ export interface HoldSheet {
   given: HoldPermission | null;
   reserve: { title: string; rows: { label: string; value: string }[]; option: Words; note: Words; footer: string; next: string; ask: string };
   hold: {
-    title: string; cards: HoldCard[]; no_card: string | null; per_purchase: Limit; month: Limit; used: { cents: number; text: string };
+    title: string; cards: HoldCard[]; /** No hold can be allowed now: `RESTING`, after two late cancellations. Reserving without one can. */ blocked?: { code: string; line: string } | null; no_card: string | null;
+    per_purchase: Limit; month: Limit; used: { cents: number; text: string; /** Less of the month is left than one purchase may cost. */ line?: string | null };
     hours: { week: HoldRange & { text: string }; weekend: HoldRange & { text: string }; widest: HoldRange; title: string; any_hour: Words; waits: Words; line: string };
     option: Words; notes: { title: string | null; line: string }[]; text_version: number; allow: string; ask: string;
   };
@@ -48,7 +49,7 @@ export interface HoldChoice {
   hold: { card_id: string; per_purchase_cents: number; month_cents: number; text_version: number; hours: HoldHours } | null;
 }
 /** The exact words, to be read before they prove who they are. `text_key` goes back with the yes. */
-export interface HoldWords { text: string; text_key: string; text_version: number; button: string }
+export interface HoldWords { text: string; text_key: string; text_version: number; button: string; /** What is left of the month they chose, when one purchase may not fit any more. */ line?: string | null }
 export interface HoldReceipt {
   offer_id: string; title: string; price: string; parts: string | null; free_until: string | null; card_until: string | null;
   month: { text: string; line: string }; allowed: { text: string; text_version: number; given: string; verified: string; card: string };
