@@ -44,7 +44,9 @@ struct ListingOfferCards: View {
             return DealCard(
                 title: total.map { "You agreed on \($0)" } ?? "The seller said yes",
                 line: "See the day, the hour and what comes next.",
-                tone: .good,
+                // Green is for what is paid or done: where it stands says the rest.
+                tone: .info,
+                badge: offer.badge,
                 opens: true,
                 identifier: "listing.agreed",
                 action: onOpen

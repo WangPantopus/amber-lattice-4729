@@ -409,7 +409,8 @@ private extension ListingDetailView {
                 onOpen: { offering.showOwn(viewModel.ownOffer) },
                 onMessage: handleMessage
             )
-            if let talk = viewModel.talks?.talks.first {
+            // Once an offer came of it, that offer says where it stands.
+            if let talk = viewModel.talks?.talks.first, talk.isLive || viewModel.ownOffer == nil && viewModel.endedOffer == nil {
                 GigTalkCard(isLive: talk.isLive, lead: talk.line, line: talk.statusLine, badge: talk.badge, identifier: "listing.talk") {
                     offering.talk = ItemOffering.OpenedTalk(id: talk.id)
                 }
