@@ -533,10 +533,12 @@ internal fun PlaceDashboardContent(
                 // Per-home ticks and dismissal are keyed by id; never let the
                 // empty default (previews, snapshots) collapse households together.
                 if (homeId.isNotBlank()) {
+                    val setPickupDay = LocalSetPickupDay.current.takeIf { claim == null }
                     JustMovedCard(
                         homeId = homeId,
                         moveInDate = moveInDate,
-                        onOpenDetail = onOpenDetail,
+                        // Its one step on Today is "Set your pickup day".
+                        onOpenDetail = { if (it == PlaceDetailGroup.TODAY && setPickupDay != null) setPickupDay() else onOpenDetail(it) },
                         onOpenMailDay = onOpenMailDay,
                         modifier = Modifier.placeColumn().padding(horizontal = 16.dp).padding(top = 12.dp),
                         // Ticks "Set your pickup day" itself once the calendar runs on the household's own day.

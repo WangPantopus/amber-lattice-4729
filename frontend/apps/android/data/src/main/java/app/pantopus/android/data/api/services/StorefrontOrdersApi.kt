@@ -11,6 +11,8 @@ import app.pantopus.android.data.api.models.orders.DeclineOrderRequest
 import app.pantopus.android.data.api.models.orders.DeclineRefundAskRequest
 import app.pantopus.android.data.api.models.orders.ItemStockRequest
 import app.pantopus.android.data.api.models.orders.ItemStockResponse
+import app.pantopus.android.data.api.models.orders.MakeOrderableRequest
+import app.pantopus.android.data.api.models.orders.MakeOrderableResponse
 import app.pantopus.android.data.api.models.orders.MyOrdersResponse
 import app.pantopus.android.data.api.models.orders.OrderHelpRequest
 import app.pantopus.android.data.api.models.orders.OrderPreviewDto
@@ -157,6 +159,13 @@ interface StorefrontOrdersApi {
         @Path("itemId") itemId: String,
         @Body body: ItemStockRequest,
     ): ItemStockResponse
+
+    /** `catalog.edit`: let people order these items. */
+    @POST("api/businesses/{businessId}/catalog/items/orderable")
+    suspend fun makeOrderable(
+        @Path("businessId") businessId: String,
+        @Body body: MakeOrderableRequest,
+    ): MakeOrderableResponse
 
     /** `orders.manage` or `catalog.edit`. */
     @GET("api/businesses/{businessId}/commerce-settings")

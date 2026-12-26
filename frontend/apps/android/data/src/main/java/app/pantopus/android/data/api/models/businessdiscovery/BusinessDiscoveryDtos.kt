@@ -57,15 +57,10 @@ data class BusinessDiscoveryItem(
     @Json(name = "founding_badge") val foundingBadge: Boolean? = null,
     /** Wave D: what it sells that fits the search, at most three; null without one, or from an older server. */
     @Json(name = "matched_items") val matchedItems: List<MatchedItemDto>? = null,
-    /** It takes jobs from people nearby, so it can be asked for a quote. */
-    @Json(name = "accepts_gigs") val acceptsGigs: Boolean = false,
-    /** Up to two things it features: what kind they are says what the business is for. */
-    @Json(name = "catalog_preview") val catalogPreview: List<CatalogPreviewDto> = emptyList(),
-)
-
-/** One featured thing in a search row (`catalog_preview`). */
-@JsonClass(generateAdapter = true)
-data class CatalogPreviewDto(
-    @Json(name = "name") val name: String? = null,
-    @Json(name = "kind") val kind: String? = null,
+    /** People can order something from it now; null from an older server, which is no promise. */
+    @Json(name = "takes_orders") val takesOrders: Boolean? = null,
+    /** Its live booking page with something to book on it. */
+    @Json(name = "booking_slug") val bookingSlug: String? = null,
+    /** Its page has "Ask for a quote". */
+    @Json(name = "can_ask_quote") val canAskQuote: Boolean? = null,
 )
