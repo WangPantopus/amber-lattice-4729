@@ -14,8 +14,8 @@ struct HandoverSheet: View {
 
     private var heading: String {
         switch sheet {
-        case .problem: model.now?.problem?.label ?? "Something is wrong"
-        case .cancel: model.isSeller ? "Cancel this sale" : "Cancel this purchase"
+        case .problem: model.title ?? model.now?.problem?.label ?? "Something is wrong"
+        case .cancel: model.title ?? (model.isSeller ? "Cancel this sale" : "Cancel this purchase")
         case .code: "Your code"
         }
     }
@@ -36,10 +36,27 @@ struct HandoverSheet: View {
         .background(Theme.Color.appBg)
         .keepsTypedWords(false, isBusy: model.busy != nil)
         .closesOnEscape(enabled: model.busy == nil, perform: close)
-        .cardIdealHeight(640)
+        // On an iPad the card is as tall as what it holds, so its button is in sight.
+        .cardIdealHeight(sheet == .code ? 560 : 860)
         .presentationDetentsFittingContentOnIPad([.large])
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("handover.sheet.\(sheet.rawValue)")
+    }
+}
+
+/// What happens next, in the server's words: its first sentence leads.
+private struct HandoverFollows: View {
+    let words: String
+    let identifier: String
+
+    var body: some View {
+        let end = words.range(of: ". ")
+        DealCard(
+            title: end.map { String(words[..<$0.lowerBound]) } ?? words,
+            line: end.map { String(words[$0.upperBound...]) },
+            tone: .info,
+            identifier: identifier
+        )
     }
 }
 
@@ -63,6 +80,13 @@ private struct HandoverProblem: View {
         return (asks && hasIt == true ? problem.hasIt.yesLine : problem.hasIt.noLine) ?? problem.line
     }
 
+    /// What the gray button waits for.
+    private var why: String? {
+        if !NetworkMonitor.shared.isOnline { return DealWords.offline }
+        if what == nil { return "Choose what\u{2019}s wrong first." }
+        return follows == nil ? "Say whether you have it." : nil
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
@@ -78,7 +102,7 @@ private struct HandoverProblem: View {
                     DealCard(title: problem.hasIt.yes, isChosen: hasIt == true, identifier: "handover.hasIt.yes") { hasIt = true }
                     DealCard(title: problem.hasIt.no, isChosen: hasIt == false, identifier: "handover.hasIt.no") { hasIt = false }
                 }
-                if let follows { DealCard(title: follows, tone: .info, identifier: "handover.problem.follows") }
+                if let follows { HandoverFollows(words: follows, identifier: "handover.problem.follows") }
                 DealBottomBar(
                     primary: DealAct(
                         title: "Send",
@@ -87,7 +111,8 @@ private struct HandoverProblem: View {
                         identifier: "handover.problem.send"
                     ) { send() },
                     quiet: DealAct(title: "Not now", identifier: "handover.problem.notNow", run: onClose),
-                    why: NetworkMonitor.shared.isOnline ? nil : DealWords.offline,
+                    why: why,
+                    isNextStep: NetworkMonitor.shared.isOnline,
                     // What follows is read before it is sent.
                     isInline: true
                 )
@@ -110,7 +135,6 @@ private struct HandoverCancel: View {
     let cancel: HandoverNow.Cancel
     let onClose: () -> Void
     @State private var reason: HandoverNow.Choice?
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var them: String {
         model.isSeller ? "The buyer" : "The seller"
@@ -121,31 +145,28 @@ private struct HandoverCancel: View {
     }
 
     var body: some View {
-        VStack(spacing: Spacing.s0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    DealHeading(text: "Why are you canceling?")
-                    if cancel.privateReasons != nil { DealOverline(text: "\(them) reads this") }
-                    choices(cancel.reasons ?? [])
-                    if let own = cancel.privateReasons {
-                        DealOverline(text: own.line.hasSuffix(".") ? String(own.line.dropLast()) : own.line)
-                        choices(own.choices)
-                    }
-                    if let reason {
-                        DealNote(text: "\(them) reads: \u{201C}\(isPrivate ? "This was canceled." : "\(reason.label).")\u{201D}")
-                            .accessibilityIdentifier("handover.reads")
-                    }
-                    if let safety = reason?.safety { HandoverSafety(safety: safety, person: model.partner) }
-                    DealCard(title: cancel.line, tone: .info, identifier: "handover.cancel.line")
-                    if let late = cancel.lateLine { DealCard(title: late, tone: .warning, identifier: "handover.cancel.late") }
-                    if typeSize.isAccessibilitySize { buttons(isInline: true) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                DealHeading(text: "Why are you canceling?")
+                if cancel.privateReasons != nil { DealOverline(text: "\(them) reads this") }
+                choices(cancel.reasons ?? [])
+                if let own = cancel.privateReasons {
+                    DealOverline(text: own.line.hasSuffix(".") ? String(own.line.dropLast()) : own.line)
+                    choices(own.choices)
                 }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.vertical, Spacing.s2)
+                if let reason {
+                    DealNote(text: "\(them) reads: \u{201C}\(isPrivate ? "This was canceled." : "\(reason.label).")\u{201D}")
+                        .accessibilityIdentifier("handover.reads")
+                }
+                if let safety = reason?.safety { HandoverSafety(model: model, safety: safety, reason: reason?.key ?? "") }
+                HandoverFollows(words: cancel.line, identifier: "handover.cancel.line")
+                if let late = cancel.lateLine { DealCard(title: late, tone: .warning, identifier: "handover.cancel.late") }
+                buttons
             }
-            .scrollBounceBehavior(.basedOnSize)
-            if !typeSize.isAccessibilitySize { buttons(isInline: false) }
+            .padding(.horizontal, Spacing.s4)
+            .padding(.vertical, Spacing.s2)
         }
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     private func choices(_ list: [HandoverNow.Choice]) -> some View {
@@ -158,7 +179,7 @@ private struct HandoverCancel: View {
         }
     }
 
-    private func buttons(isInline: Bool) -> some View {
+    private var buttons: some View {
         DealBottomBar(
             primary: DealAct(
                 title: model.cancelWords,
@@ -167,20 +188,36 @@ private struct HandoverCancel: View {
                 identifier: "handover.cancel.send"
             ) { if let reason { Task { await model.cancel(because: reason.key) } } },
             quiet: DealAct(title: "Keep it", identifier: "handover.cancel.keep", run: onClose),
-            why: NetworkMonitor.shared.isOnline ? nil : DealWords.offline,
-            isInline: isInline
+            why: !NetworkMonitor.shared.isOnline ? DealWords.offline : reason == nil ? "Choose a reason first." : nil,
+            isNextStep: NetworkMonitor.shared.isOnline,
+            // What happens to the hold is read before the tap, on a small window too.
+            isInline: true
         )
     }
 }
 
 /// "In danger? Call 911.", with blocking and reporting beside it.
 private struct HandoverSafety: View {
+    let model: HandoverModel
     let safety: HandoverNow.Choice.Safety
-    let person: ListingOfferUserDTO?
+    /// Goes along with the block.
+    let reason: String
     @State private var asksToBlock = false
     @State private var isBlocked = false
     @State private var isReporting = false
     @State private var words: String?
+
+    private var person: ListingOfferUserDTO? {
+        model.partner
+    }
+
+    /// A block ends the sale as a cancellation does: from the handover time on the seller is asked first.
+    private var hold: String {
+        if model.isSeller { return "The hold on their card is released, as with a cancellation." }
+        return model.now?.cancel?.asksSeller == true
+            ? "As with a cancellation, we first ask whether they still have it, and release the hold on your card then."
+            : "The hold on your card is released, as with a cancellation."
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
@@ -201,10 +238,7 @@ private struct HandoverSafety: View {
             Button(safety.block, role: .destructive) { Task { await block() } }
             Button("Not now", role: .cancel) {}
         } message: {
-            Text(
-                "They can\u{2019}t write to you or see your things. A hold on a card between you is released like a cancellation, "
-                    + "and they read only \u{201C}This was canceled.\u{201D}"
-            )
+            Text("They can\u{2019}t write to you or see your things. \(hold) They read only \u{201C}This was canceled.\u{201D}")
         }
         .sheet(isPresented: $isReporting) {
             if let person {
@@ -230,7 +264,7 @@ private struct HandoverSafety: View {
             act: DealAct(title: isBlocked ? "Blocked" : safety.block, isDestructive: true, identifier: "handover.block") {
                 asksToBlock = true
             },
-            rests: isBlocked,
+            rests: isBlocked || model.busy != nil,
             isTight: isTight
         )
         DealQuietButton(act: DealAct(title: safety.report, identifier: "handover.report") { isReporting = true }, isTight: isTight)
@@ -238,12 +272,8 @@ private struct HandoverSafety: View {
 
     private func block() async {
         guard let person else { return }
-        do {
-            _ = try await APIClient.shared.request(BlocksEndpoints.block(userId: person.id), as: EmptyResponse.self)
-            (isBlocked, words) = (true, nil)
-        } catch {
-            words = DealWords.words(for: error)
-        }
+        words = await model.block(person.id, because: reason)
+        isBlocked = words == nil
     }
 }
 

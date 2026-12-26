@@ -55,6 +55,8 @@ public struct ListingOffersView: View {
                 onReview: { viewModel.requestLeaveReview($0.asListingOffer) }
             )
         )
+        // `dismiss` is another one after every step of the stack, and with it this page would be.
+        .pushedPage([viewModel.listingId, opens ?? ""])
     }
 
     private var list: some View {

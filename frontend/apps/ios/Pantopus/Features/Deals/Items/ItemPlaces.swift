@@ -98,6 +98,12 @@ struct ItemPlaceView: View {
     @State private var next: ItemPlace?
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
 
+    /// What the page is made from.
+    private struct Kept: Hashable {
+        let place: ItemPlace
+        let says: String?
+    }
+
     private static var me: String {
         if case let .signedIn(user) = AuthManager.shared.state { return user.id }
         return ""
@@ -105,6 +111,8 @@ struct ItemPlaceView: View {
 
     var body: some View {
         page
+            // Most of these open pages of their own.
+            .pushedPage(Kept(place: place, says: says))
             .navigationDestination(item: $next) { place in
                 ItemPlaceView(place: place) { next = nil }
                     .readableColumn()

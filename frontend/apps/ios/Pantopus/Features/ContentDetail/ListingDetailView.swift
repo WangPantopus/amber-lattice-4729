@@ -159,7 +159,8 @@ public struct ListingDetailView: View {
             return
         }
         if viewModel.hasCheckoutAction {
-            if let offer = viewModel.ownOffer, offer.view?.outdated != nil {
+            // What holding the card means is read on their own offer first.
+            if let offer = viewModel.ownOffer, offer.view?.outdated != nil || offer.reservation?.pay != nil {
                 offering.showOwn(offer)
             } else {
                 Task { await pay() }
@@ -430,9 +431,11 @@ private extension ListingDetailView {
             }
         } else if DealItemsFlags.shared.isOn, let listing = viewModel.rawListing {
             if let handover = viewModel.handover, let now = handover.reservation?.now {
-                HandoverCard(now: now, isSeller: true) { offering.handover = handover.id }
-                    .padding(.horizontal, Spacing.s5)
-                    .padding(.top, Spacing.s4)
+                HandoverCard(now: now, kept: handover.reservation, badge: handover.badge, isSeller: true) {
+                    offering.handover = handover.id
+                }
+                .padding(.horizontal, Spacing.s5)
+                .padding(.top, Spacing.s4)
             }
             if !waiting.questions.isEmpty {
                 WaitingQuestions(questions: waiting.questions) { waiting.answer($0, listingId: listing.id) }

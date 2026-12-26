@@ -49,8 +49,8 @@ final class HandoverModel {
     }
 
     let listingId: String
-    /// Nil: whichever is under way.
-    let offerId: String?
+    /// Nil: whichever is under way. Once one was found the page stays with it, wherever it stands.
+    private var offerId: String?
     private(set) var title: String?
     private(set) var stage = Stage.reading
     private(set) var offer: ListingOfferDTO?
@@ -130,9 +130,18 @@ final class HandoverModel {
         return nil
     }
 
-    /// The newest with something to say.
+    /// The newest with something to say. One that was canceled says so for two days, but not over another that goes on.
     static func underWay(in offers: [ListingOfferDTO]) -> ListingOfferDTO? {
-        offers.filter { $0.reservation?.now != nil }.max { ($0.updatedAt ?? "") < ($1.updatedAt ?? "") }
+        let shown = offers.filter { $0.reservation?.now != nil }
+        let live = shown.filter { $0.reservation?.now?.state != "canceled" }
+        return (live.isEmpty ? shown : live).max { ($0.updatedAt ?? "") < ($1.updatedAt ?? "") }
+    }
+
+    /// Without a name for one: what goes on, else whoever it is kept for, else what became of the last.
+    private static func chosen(in offers: [ListingOfferDTO]) -> ListingOfferDTO? {
+        let found = underWay(in: offers)
+        guard found == nil || found?.reservation?.now?.state == "canceled" else { return found }
+        return offers.first { $0.status == "accepted" } ?? found
     }
 
     private static func key(_ now: HandoverNow?) -> String? {
@@ -147,7 +156,7 @@ final class HandoverModel {
         do {
             let list: ListingOffersResponse = try await api.request(ListingOffersEndpoints.list(listingId: listingId))
             guard read == number else { return }
-            take(offerId.map { id in list.offers.first { $0.id == id } } ?? Self.underWay(in: list.offers))
+            take(offerId.map { id in list.offers.first { $0.id == id } } ?? Self.chosen(in: list.offers))
         } catch {
             guard read == number, !Task.isCancelled else { return }
             // What was there stays; its buttons ask the server anyway.
@@ -162,17 +171,29 @@ final class HandoverModel {
         let before = Self.key(now)
         let isFirst = stage != .ready
         offer = fresh
+        offerId = fresh?.id ?? offerId
         stage = .ready
         if !isFirst, before != Self.key(now) { settle() }
         // Other terms are looked at anew.
         if tickedFor != confirm?.termsKey { (ticked, tickedFor) = ([], confirm?.termsKey) }
-        if sheet == .cancel, now?.cancel?.reasons == nil || sheet == .problem && now?.problem == nil { sheet = nil }
+        if !hasPlace(sheet) { sheet = nil }
         keepCode()
+    }
+
+    /// What an open sheet speaks of is still there: a code that was used, or a problem somebody else ended, closes it.
+    private func hasPlace(_ sheet: Sheet?) -> Bool {
+        switch sheet {
+        case .cancel: now?.cancel?.reasons != nil
+        case .problem: now?.problem != nil
+        case .code: now?.code != nil
+        case nil: true
+        }
     }
 
     private func settle() {
         isSettling = true
-        asking = nil
+        // What was asked or refused spoke of the state before.
+        (asking, said) = (nil, nil)
         AccessibilityNotification.Announcement(now?.title ?? "").post()
         Task {
             try? await Task.sleep(for: .milliseconds(1500))
@@ -225,6 +246,13 @@ final class HandoverModel {
             yes: cancelWords,
             no: "Keep it"
         )
+    }
+
+    /// Nothing is held any more, or not yet: it is given back without a reason.
+    func asksToRelease() {
+        guard let label = offer?.reservation?.cancel?.label else { return }
+        let words = MyItemOfferModel.letsGo(label)
+        asking = Question(step: .cancel, title: words.title, body: words.body, yes: words.yes, no: words.no)
     }
 
     /// The button says only what surely happens: from the handover time on the seller is asked first.
@@ -291,8 +319,9 @@ final class HandoverModel {
             offerId: id,
             body: CompleteListingOfferBody(totalCents: confirm.totalCents, termsKey: confirm.termsKey)
         ))
-        // A yes that didn't go through uses the code up: another one counts then.
-        if !went { forgetCode() }
+        // A yes that didn't go through may have used the code up. The next reading brings the one that counts; until then, and without
+        // a connection, the digits that are here stay.
+        if !went { codeKey = nil }
         return went
     }
 
@@ -305,18 +334,20 @@ final class HandoverModel {
         let checkout = CheckoutCoordinator(buttonLabel: pay.button)
         switch await checkout.pay(CheckoutRequest(listingId: listingId, offerId: id)) {
         case .paid:
-            if let me = Self.me { checkout.markListingConfirmationPending(userId: me, listingId: listingId, offerId: id) }
             for _ in 0..<8 where now?.state != "held" {
                 await read()
                 if now?.state != "held" { try? await Task.sleep(for: .milliseconds(1500)) }
             }
-            if now?.state != "held" { said = Said(step: .hold, words: Self.bankIsSilent) }
-            return now?.state == "held"
+            guard now?.state != "held" else { return true }
+            // The listing asks after it as well, until the bank has answered.
+            if let me = Self.me { checkout.markListingConfirmationPending(userId: me, listingId: listingId, offerId: id) }
+            said = Said(step: .hold, words: Self.bankIsSilent)
+            return false
         case .canceled:
             return false
         case let .declined(message), let .failed(message):
-            said = Said(step: .hold, words: message)
             await read()
+            said = Said(step: .hold, words: message)
             return false
         }
     }
@@ -359,13 +390,40 @@ final class HandoverModel {
     }
 }
 
+// MARK: - Blocking
+
+extension HandoverModel {
+    /// Their hold goes as with a cancellation. The reason they chose goes along first, for Pantopus alone. Answers why it didn't work.
+    func block(_ person: String, because reason: String) async -> String? {
+        guard busy == nil, let id = offer?.id else { return DealWords.unsure }
+        guard NetworkMonitor.shared.isOnline else { return DealWords.offline }
+        busy = .cancel
+        defer { busy = nil }
+        let letGo = ListingOffersEndpoints.letGo(listingId: listingId, offerId: id, reason: reason)
+        let went = await (try? api.request(letGo, as: ListingOfferResponse.self)) != nil
+        do {
+            _ = try await api.request(BlocksEndpoints.block(userId: person), as: EmptyResponse.self)
+            await read()
+            return nil
+        } catch {
+            let words = "They aren\u{2019}t blocked yet. \(DealWords.words(for: error))"
+            await read()
+            // The sheet may have closed with the cancellation: then the page says it.
+            if went { said = Said(step: .cancel, words: words) }
+            return words
+        }
+    }
+}
+
 // MARK: - The code
 
 extension HandoverModel {
     /// It can be shown: from the handover time on, by this phone's own clock.
     func showsCode(at moment: Date) -> Bool {
-        guard let code, !isAskingForCode, let from = DealTimes.date(code.showFrom) else { return false }
-        return moment >= from
+        guard let code, !isAskingForCode else { return false }
+        // The server says that it is time, whatever this phone's clock says.
+        if now?.code?.enabled == true { return true }
+        return DealTimes.date(code.showFrom).map { moment >= $0 } ?? false
     }
 
     /// Why there are no digits.
@@ -387,23 +445,18 @@ extension HandoverModel {
         sheet = .code
         guard NetworkMonitor.shared.isOnline, codeWanted != nil else { return }
         isAskingForCode = true
-        let asked = Task { await getCode() }
         Task {
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask { await asked.value }
-                group.addTask { try? await Task.sleep(for: .seconds(3)) }
-                await group.next()
-                group.cancelAll()
-            }
+            await getCode()
+            isAskingForCode = false
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(3))
             isAskingForCode = false
         }
     }
 
-    /// It counts for this hold, this total and these terms.
     private var codeWanted: (key: String, body: HandoverTotalBody)? {
-        guard !isSeller, now?.code?.fetch == true, let confirm else { return nil }
-        let body = HandoverTotalBody(totalCents: confirm.totalCents, termsKey: confirm.termsKey)
-        return ("\(confirm.termsKey)|\(confirm.totalCents)", body)
+        isSeller ? nil : offer.flatMap(KeptHandoverCodes.wanted)
     }
 
     /// As soon as there is a hold it comes onto this phone, hidden; once it counts for nothing it goes.
@@ -422,10 +475,14 @@ extension HandoverModel {
             let endpoint = ListingOffersEndpoints.handoverCode(listingId: listingId, offerId: id, body: wanted.body)
             let fresh: HandoverCode = try await api.request(endpoint)
             (code, codeKey) = (fresh, wanted.key)
-            KeptHandoverCodes.keep(fresh, listingId: listingId, offerId: id)
+            KeptHandoverCodes.keep(fresh, for: wanted.key, listingId: listingId, offerId: id)
         } catch {
-            // A refusal takes the old one away; without a connection it stays.
-            if DealWords.refused(error) != nil { forgetCode() }
+            // Only a refusal of this code takes the old one away; without a connection, or asked too often, it stays.
+            switch error as? APIError {
+            case .forbidden, .notFound: forgetCode()
+            case let .clientError(status, _) where status == 409: forgetCode()
+            default: break
+            }
         }
     }
 

@@ -150,7 +150,8 @@ struct MyItemOfferSheet: View {
     private var notes: [String] {
         if outdated != nil {
             let kept = "Keep it, and you go on as agreed. Until then your card isn\u{2019}t charged."
-            let words = isAccepted
+            // With a card held the question before it says what becomes of the hold.
+            let words = offer.reservation?.now?.cancel != nil ? kept : isAccepted
                 ? "\(kept) Release it, and the item is on sale again."
                 : "Keep it, and it stays as it is, with this day and hour. Withdraw it, and it\u{2019}s gone; you can make a new one."
             return [words]
@@ -195,7 +196,7 @@ struct MyItemOfferSheet: View {
 
     private var takeBack: DealAct {
         let title = isCountered && outdated == nil ? "Say no to \(MyItemOfferModel.asked(offer))"
-            : isAccepted ? "Release reservation" : "Withdraw offer"
+            : isAccepted ? offer.reservation?.now?.cancel?.label ?? "Release reservation" : "Withdraw offer"
         return act(title, .takeBack, isDestructive: true) { model.asking = MyItemOfferModel.leaves(offer) }
     }
 
@@ -237,9 +238,9 @@ struct MyItemOfferSheet: View {
         }
     }
 
-    /// Without a card either of the two marks it done; one that is on its way is the server's to finish.
+    /// Without a card either of the two marks it done. Once a card was tried the server takes only the seller's word for another way.
     private var endsByHand: Bool {
-        ["", "ready", "retry", "pending", "not_payable"].contains(offer.checkout?.state ?? "")
+        ["", "ready", "not_payable"].contains(offer.checkout?.state ?? "")
     }
 }
 

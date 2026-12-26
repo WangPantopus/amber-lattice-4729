@@ -16,6 +16,8 @@ struct HandoverPlaces {
     let onMessage: @MainActor (ListingOfferUserDTO) -> Void
     /// The buyer's own offer, to look at what the seller corrected.
     let onLookAgain: @MainActor () -> Void
+    /// It stands somewhere else now: a list beside this page says so too.
+    var onChanged: @MainActor () -> Void = {}
 }
 
 struct HandoverView: View {
@@ -50,12 +52,15 @@ struct HandoverView: View {
                     if before != nil { withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(HandoverStanding.place, anchor: .top) } }
                 }
                 .onChange(of: model.said) { _, said in
-                    if said != nil { withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(HandoverSaid.place, anchor: .center) } }
+                    guard let said else { return }
+                    withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(HandoverSaid.place, anchor: .center) }
+                    AccessibilityNotification.Announcement(said.words).post()
                 }
             }
         }
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
+        .onChange(of: model.offer?.badge) { before, _ in if before != nil { places.onChanged() } }
         .wideColumnsScreen()
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await model.read() }
@@ -98,7 +103,7 @@ struct HandoverView: View {
 
     private func top(_ offer: ListingOfferDTO, _ now: HandoverNow) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            HandoverStanding(now: now, isSeller: model.isSeller).id(HandoverStanding.place)
+            HandoverStanding(now: now, badge: offer.badge, isSeller: model.isSeller).id(HandoverStanding.place)
             if let warning = now.warning { DealCard(title: warning, tone: .warning, identifier: "handover.warning") }
             // A wrong code is said at its field.
             if let said = model.said, !(said.step == .code && now.code?.enabled == true) { HandoverSaid(words: said.words) }
@@ -119,6 +124,7 @@ struct HandoverStanding: View {
     static let place = "handover.standing"
 
     let now: HandoverNow
+    let badge: DealBadge?
     let isSeller: Bool
 
     /// Green only for what is paid. Somebody who is asked something has to answer.
@@ -137,6 +143,7 @@ struct HandoverStanding: View {
             Text(now.title)
                 .scaledFont(21, weight: .bold)
                 .accessibilityAddTraits(.isHeader)
+            DealBadgeLabel(badge: badge)
             Text(now.line).scaledFont(16)
             if let note = now.note {
                 Text(note)
@@ -166,14 +173,25 @@ struct HandoverSaid: View {
 /// The way to the page: on the listing, on the buyer's own offer and on the seller's.
 struct HandoverCard: View {
     let now: HandoverNow
+    let kept: ItemReservation?
+    /// Nil where it stands on the page already.
+    var badge: DealBadge?
     let isSeller: Bool
     let onOpen: () -> Void
+
+    /// A seller reads that it isn't paid, and not to hand it over, wherever this card stands.
+    private var line: String {
+        guard isSeller else { return now.line }
+        if now.state == "held", let line = kept?.line { return line }
+        return [now.line, now.warning].compactMap(\.self).joined(separator: " ")
+    }
 
     var body: some View {
         DealCard(
             title: now.title,
-            line: now.line,
+            line: line,
             tone: HandoverStanding.tone(now, isSeller: isSeller),
+            badge: badge,
             opens: true,
             identifier: "handover.card",
             action: onOpen
@@ -186,9 +204,22 @@ private struct HandoverIsOver: View {
     let model: HandoverModel
     let onLookAgain: @MainActor () -> Void
 
+    /// Kept for its buyer, without a card.
+    private var kept: ItemReservation? {
+        model.offer?.status == "accepted" ? model.offer?.reservation : nil
+    }
+
     private var words: (title: String, line: String?) {
         guard let offer = model.offer else {
             return ("There\u{2019}s nothing to hand over here.", "It may be someone else\u{2019}s, or it\u{2019}s gone.")
+        }
+        // In the server's words: "Not paid yet. Don't set off before this page says Card held."
+        if let kept, let title = kept.pay?.line ?? kept.title { return (title, kept.pay == nil ? kept.line : kept.beforeHold) }
+        // The switch may have gone off under it; the hold hasn't.
+        if offer.status == "accepted", offer.checkout?.state == "authorized" || offer.badge?.key == "held" {
+            return model.isSeller
+                ? ("Their card is held for this.", "You haven\u{2019}t been paid yet. Don\u{2019}t hand it over until it says Paid.")
+                : ("Your card is held for this.", "You\u{2019}re charged only when you confirm that you have it: on the listing.")
         }
         switch offer.status {
         case "accepted":
@@ -196,7 +227,8 @@ private struct HandoverIsOver: View {
                 ? "You haven\u{2019}t been paid in Pantopus. Don\u{2019}t hand it over unless you were paid another way."
                 : "Nothing was charged. Agree with the seller on how you pay before you take it.")
         case "completed":
-            return ("This sale is done.", nil)
+            let isDone = offer.badge.map { ["paid", "completed"].contains($0.key) } ?? true
+            return (isDone ? "This sale is done." : "This sale is over.", nil)
         default:
             return ("This was let go.", model.isSeller ? "Don\u{2019}t hand it over." : "Your card isn\u{2019}t charged for it.")
         }
@@ -208,9 +240,17 @@ private struct HandoverIsOver: View {
             DealCard(
                 title: words.title,
                 line: words.line,
-                tone: model.offer?.status == "accepted" && model.isSeller ? .warning : .plain,
+                tone: model.offer?.status == "accepted" ? .warning : .plain,
+                badge: model.offer?.badge,
                 identifier: "handover.none"
             )
+            if let pay = kept?.pay { HandoverHold(model: model, pay: pay) }
+            if !model.isSeller, let release = kept?.cancel {
+                DealQuietButton(
+                    act: DealAct(title: release.label, isDestructive: true, identifier: "handover.release") { model.asksToRelease() },
+                    rests: model.rests
+                )
+            }
             DealQuietButton(act: DealAct(title: "See the listing", identifier: "handover.listing", run: onLookAgain))
         }
         .padding(.top, Spacing.s4)

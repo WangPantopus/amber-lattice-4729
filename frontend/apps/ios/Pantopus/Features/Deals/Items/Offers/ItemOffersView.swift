@@ -152,7 +152,8 @@ struct ItemOffersView: View {
                     onMessage: { person in
                         if let offer = model.offer(id) { places.onMessage(offer) } else { places.onOpenPerson(person.id) }
                     },
-                    onLookAgain: onClose
+                    onLookAgain: onClose,
+                    onChanged: { Task { await model.read() } }
                 )
             )
         case let .talk(id):
@@ -254,7 +255,7 @@ struct ItemOffersView: View {
                     if !isBeside { DealHeading(text: model.heading) }
                     DealNote(text: [page.title, page.askingLine].compactMap(\.self).joined(separator: " \u{00B7} "))
                     if let ended, let now = ended.reservation?.now {
-                        HandoverCard(now: now, isSeller: true) { open(.handover(ended.id)) }
+                        HandoverCard(now: now, kept: ended.reservation, badge: ended.badge, isSeller: true) { open(.handover(ended.id)) }
                     }
                     if let empty = page.empty {
                         EmptyState(icon: .handCoins, headline: empty.title, subcopy: empty.line ?? "")

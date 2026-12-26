@@ -55,3 +55,32 @@ public struct GigReservationReceipt: Decodable, Sendable, Hashable {
     public let state: String
     public let rows: [DealRowDTO]
 }
+
+public extension GigCompareResponse {
+    /// Somebody is booked for this task.
+    struct Booked: Decodable, Sendable, Hashable {
+        /// "You booked Jamie".
+        public let title: String
+        public let line: String?
+        public let badge: DealBadge?
+        /// "See the booking".
+        public let button: String?
+    }
+
+    /// The poster's own instruction for this task.
+    struct Deal: Decodable, Sendable, Hashable {
+        public let id: String
+        /// `on`, `paused` or `over`.
+        public let state: String?
+        public let revision: Int?
+        /// `assist` or `negotiate`.
+        public let level: String?
+        /// `handle` where it also reserves one helper by itself.
+        public let chosenLevel: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case id, state, revision, level
+            case chosenLevel = "chosen_level"
+        }
+    }
+}

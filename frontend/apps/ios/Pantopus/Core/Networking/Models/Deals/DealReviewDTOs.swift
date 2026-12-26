@@ -31,6 +31,8 @@ public struct DealBadge: Decodable, Sendable, Hashable {
     public let label: String
     /// `gray`, `blue`, `amber` or `green`.
     public let tone: String?
+    /// "Your $230 was given back."
+    public let line: String?
 }
 
 /// "Finding your standing desk": what is on record, at most four facts, as sentences. Nil where there is nothing to say.

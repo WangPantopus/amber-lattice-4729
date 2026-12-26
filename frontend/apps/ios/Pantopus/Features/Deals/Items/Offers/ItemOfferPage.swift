@@ -134,12 +134,12 @@ struct ItemOfferPage: View {
     /// What was answered, and where the payment stands.
     @ViewBuilder
     private func state(_ offer: ItemInboxOffer) -> some View {
-        if let line = ItemOffersModel.standing(offer) {
+        if !model.isBeingPaid(offer), let line = ItemOffersModel.standing(offer) {
             DealCard(title: line, tone: offer.status == "completed" ? .good : .info, identifier: "itemOffer.standing")
         }
         if let now = model.kept[offer.id]?.now {
             // With a card held it changes hands on a page of its own.
-            HandoverCard(now: now, isSeller: true) { places.onHandover(offer.id) }
+            HandoverCard(now: now, kept: model.kept[offer.id], isSeller: true) { places.onHandover(offer.id) }
         } else if offer.status == "accepted", let kept = model.kept[offer.id], let title = kept.title {
             DealCard(title: title, line: kept.line, tone: .warning, identifier: "itemOffer.reserved")
         } else if let payment = offer.view.payment {
@@ -208,7 +208,7 @@ private struct ItemOfferNext: View {
                         opens: true,
                         identifier: "itemOffer.address"
                     ) { places.onMessage(offer) }
-                    if ItemOfferButtons.wait(offer) == nil, kept?.now == nil {
+                    if ItemOfferButtons.wait(offer) == nil, kept?.isOnItsPage != true {
                         PlaceRowDivider()
                         // With a card held, the buyer's own yes ends it; this lets the hold go.
                         DealRow(
@@ -230,7 +230,7 @@ private struct ItemOfferNext: View {
                     }
                 }
                 DealNote(text: "You share your exact address in Messages, when you\u{2019}re ready.")
-            } else {
+            } else if !model.isBeingPaid(offer) {
                 PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                     DealRow(label: "How was \(offer.firstName)?", value: "Leave a review", opens: true, identifier: "itemOffer.review") {
                         places.onReview(offer)
