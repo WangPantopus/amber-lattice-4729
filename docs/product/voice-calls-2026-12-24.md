@@ -15,10 +15,10 @@ Android. Voice only, two people only. The founder's steps are in [NEXT_STEPS.md]
    a restart of the server isn't heard.
 5. **End.** The message says how it went: "Voice call, 4 min", "Missed voice call". "Call back" on it calls them.
 
-**The first call ever, answered on a locked phone.** Neither system shows its question about the microphone while the phone is
-locked. An iPhone takes the call at once, so the caller sees "Connecting…"; its lock screen says "Unlock to talk to Maya", and
-the sound starts when the microphone is allowed. Not unlocked within 25 seconds, the call ends as "couldn't connect", with the
-reason in the app and in a notice. An Android phone asks to be unlocked first and goes on ringing until the microphone is allowed.
+**The first call ever, answered on a locked phone.** An iPhone shows its question about the microphone only once it is
+unlocked. It takes the call at once, so the caller sees "Connecting…"; its lock screen says "Unlock to talk to Maya", and the
+sound starts when the microphone is allowed. Not unlocked within 25 seconds, the call ends as "couldn't connect", with the
+reason in the app and in a notice. Android asks over the lock screen, and for the PIN after "Allow" (seen on Android 14).
 
 ## Rules
 
