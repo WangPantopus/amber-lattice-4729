@@ -228,6 +228,10 @@ Seen again with private matches and the search of the whole home beside it: "Rep
 row then says "Repeats every week"; "Whose search is it?" leaves a search that repeats, and nothing is shared; a kind of work forgotten from
 an open form for work and for the weekend; the listing's form with "Who can see it" and a remembered loading, forgotten from there.
 
+Held beside drawings 65 to 76 once more, as the iPhone was: what waits for a decision (71B) and a search that forgetting paused (73B) are amber
+cards, a reached goal (74B) is a green one, the page of something that repeats has its headline (70A), "Missed" stands on lines of its own, the
+question before forgetting names the preference (73), and an end in another year says its year (69A).
+
 ## Decided on Android
 
 | Decision | Why |
