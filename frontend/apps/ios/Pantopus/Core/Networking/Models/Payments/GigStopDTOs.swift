@@ -248,7 +248,8 @@ struct GigStopProgress: Decodable {
               action == request.action, expected == nil || expected == request,
               ["pending", "needs_review", "completed"].contains(status),
               [
-                  "none", "release_pending", "released", "refund_pending", "refunded", "fee_pending", "fee_charged", "fee_review", "needs_review"
+                  "none", "release_pending", "released", "refund_pending", "refunded", "fee_pending", "fee_charged", "fee_review",
+                  "needs_review"
               ].contains(financialStatus),
               !canRetry || request.actorId == actor else { return false }
         if status != "completed" { return receipt == nil }
