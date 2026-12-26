@@ -55,6 +55,7 @@ struct CompareBidPage: View {
     private func content(_ bid: GigCompareBid) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             head(bid)
+            DealBadgeLabel(badge: bid.badge)
             if let time = bid.timeLine {
                 Text(time)
                     .scaledFont(16)

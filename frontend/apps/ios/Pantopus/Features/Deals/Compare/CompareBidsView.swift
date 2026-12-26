@@ -307,6 +307,7 @@ struct CompareBidsView: View {
                             isBeside: isBeside,
                             isOpen: isBeside && isOpen(bid),
                             isPicked: isPicked,
+                            isUnderBest: model.best != nil,
                             tellsWhy: !bids.contains(where: \.isBeingPaid)
                         ) { open(.bid(bid.id)) }
                     }
