@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.compose.listing
 import androidx.lifecycle.SavedStateHandle
 import app.pantopus.android.data.api.models.common.RawJson
 import app.pantopus.android.data.api.models.deals.ItemPreviewResponse
+import app.pantopus.android.data.api.models.deals.ThingRefDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.DealsRepository
 import app.pantopus.android.data.deals.ItemsRepository
@@ -187,7 +188,7 @@ internal class ListingComposeSell(
     suspend fun start(listingId: String) {
         val shown = state.value.sell.chosen ?: return
         val draft = state.value.sell.form.draft
-        val now = (items.previewSell(listingId, draft.terms(offered), null) as? NetworkResult.Success)?.data
+        val now = (items.previewSell(ThingRefDto.listing(listingId), draft.terms(offered), null) as? NetworkResult.Success)?.data
         val card = now?.cardId?.takeIf { state.value.sell.stale == null && now.permission == shown.permission }
         val answer = card?.let { deals.save(it) }
         val lost = (answer as? NetworkResult.Failure)?.error?.isUnheard == true

@@ -36,18 +36,14 @@ class SellCardViewModel
         private val switches: DealSwitches,
         saved: SavedStateHandle,
     ) : ViewModel() {
-        private val listingId: String = checkNotNull(saved[LISTING_KEY])
+        private val thing = saved.thing()
         val on: StateFlow<Boolean> = switches.itemDealsOn
         private val _inbox = MutableStateFlow<OfferInboxDto?>(null)
         val inbox: StateFlow<OfferInboxDto?> = _inbox.asStateFlow()
 
         fun load() {
             if (!switches.itemDealsOn.value) return
-            viewModelScope.launch { (items.inbox(listingId) as? NetworkResult.Success)?.let { _inbox.value = it.data } }
-        }
-
-        companion object {
-            const val LISTING_KEY = "listingId"
+            viewModelScope.launch { (items.inbox(thing) as? NetworkResult.Success)?.let { _inbox.value = it.data } }
         }
     }
 
@@ -77,16 +73,21 @@ internal fun SellCard(
     val deal = inbox.deal?.takeIf { it.state != DealPageResponse.OVER }
     when {
         inbox.status !in STANDING -> Unit
-        deal != null ->
+        deal != null -> {
+            // On a private match it only compares: each offer is answered by hand.
+            val isPrivate = inbox.ref?.isPrivate == true
+            val does = if (isPrivate) "Pantopus compares your offers" else "Pantopus handles your offers"
+            val pick = (inbox.recommendation?.line ?: inbox.noPick).takeIf { isPrivate }
             DealCard(
-                if (deal.state == DealPageResponse.ON) "Pantopus handles your offers" else "Paused: Pantopus handles your offers",
-                "See what it does, change it or stop it.",
+                if (deal.state == DealPageResponse.ON) does else "Paused: $does",
+                pick ?: "See what it does, change it or stop it.",
                 Modifier.testTag("sell.running"),
                 tone = DealTone.Info,
                 onClick = { routes.onDeal(deal.id) },
             )
-        // Something free has no minimum to keep.
-        inbox.status == ACTIVE && inbox.askingLine != null ->
+        }
+        // Something free has no minimum to keep, and no prices to compare. A private match says "Free" where a listing says nothing.
+        inbox.status in TAKING && inbox.askingLine?.startsWith("Free") == false ->
             DealCard(
                 "Sell with Pantopus",
                 "Set a private minimum and let me compare offers. You accept.",
@@ -97,5 +98,6 @@ internal fun SellCard(
     }
 }
 
-private const val ACTIVE = "active"
-private val STANDING = setOf(ACTIVE, "pending_pickup")
+/** Offers can still come: a listing, or a private match. */
+private val TAKING = setOf("active", "routing", "offers_ready")
+private val STANDING = TAKING + "pending_pickup"
