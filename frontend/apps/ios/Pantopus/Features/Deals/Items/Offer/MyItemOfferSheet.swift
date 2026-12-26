@@ -140,8 +140,8 @@ struct MyItemOfferSheet: View {
         if outdated != nil {
             let kept = "Keep it, and you go on as agreed. Until then your card isn\u{2019}t charged."
             let words = isAccepted
-                ? "\(kept) Take it back, and the item is on sale again."
-                : "Keep it, and it stays as it is, with this day and hour. Take it back, and it\u{2019}s gone; you can make a new one."
+                ? "\(kept) Release it, and the item is on sale again."
+                : "Keep it, and it stays as it is, with this day and hour. Withdraw it, and it\u{2019}s gone; you can make a new one."
             return [words]
         }
         guard isAccepted else { return [] }
