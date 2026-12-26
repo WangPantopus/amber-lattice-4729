@@ -198,7 +198,7 @@ async function householdPage(booking, given = null) {
     request: booking.option_id ? { option_id: booking.option_id, add_on_ids: booking.add_on_ids, label: bookings.detailsLabel(booking), note: booking.request_note, photos: requestPhotos } : null,
     quote: quoteView(booking, day),
     agreement: reserved ? { total_cents: booking.price_cents, tax_cents: booking.tax_cents, items: booking.line_items, scope: booking.quote_scope, accepted_at: booking.quote_accepted_at,
-      consent_text: booking.consent_text, card_text: cards.label(booking), card_status: ['paid', 'refunded'].includes(booking.status) ? 'Charged' : booking.hold_state === 'placed' ? `${rules.formatMoney(booking.price_cents)} on hold, not charged` : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged' } : null,
+      consent_text: booking.consent_text, card_text: cards.label(booking), card_status: ['paid', 'refunded'].includes(booking.status) ? 'Charged' : booking.hold_state === 'placed' ? `${rules.formatMoney(booking.price_cents)} on hold, not charged` : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged', card_change_text: words.cardChange(booking) } : null,
     extra: booking.extra?.status === 'open' ? { ...booking.extra, hold_text: cards.extraConsent(day, booking, booking.extra) } : null,
     proposal: booking.status === 'new_dates' ? datesView(booking.proposal, day) : null,
     access: { note: booking.access_note, gate_ready_at: booking.gate_ready_at },

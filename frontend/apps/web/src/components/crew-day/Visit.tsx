@@ -77,6 +77,17 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
       if (['CHANGED', 'QUOTE_CHANGED', 'DEADLINE_PASSED', 'QUOTE_EXPIRED'].includes(String(apiError(error).code))) crewDays.readVisit(id, who).then((r) => setVisit(r.booking)).catch(() => {});
     } finally { setBusy(''); }
   };
+  /** Sends the reservation. Refused, it reads the visit again: a new price is reviewed and ticked anew, and with nothing left to reserve the page says why. */
+  const reserve = async (quote: NonNullable<Visit['quote']>, setupId: string) => {
+    try {
+      return await crewDays.reserve(id, { quote_no: quote.no, total_cents: quote.total_cents, consent: true, setup_intent_id: setupId }, who);
+    } catch (error) {
+      const now = await crewDays.readVisit(id, who).then((r) => r.booking).catch(() => null);
+      if (now) setVisit(now);
+      if (now && !now.quote) { setSheet(null); setProblem(apiError(error).message); }
+      throw error;
+    }
+  };
   // Straight from the code or the price check: the review opens by itself, with everything they need to decide.
   useEffect(() => {
     if (window.location.hash !== '#reserve') return;
@@ -198,13 +209,13 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
               <li><strong className="font-semibold text-app-text">Cancelling:</strong> {quote.cancel_text}</li>
               {quote.if_short_text && <li><strong className="font-semibold text-app-text">If it falls short:</strong> {quote.if_short_text}</li>}
             </ul>
-            <CardForm bookingId={id} who={who} consent={quote.consent_text} button={`Reserve for ${dollars(quote.total_cents)}`}
-              send={(setupId) => crewDays.reserve(id, { quote_no: quote.no, total_cents: quote.total_cents, consent: true, setup_intent_id: setupId }, who)}
+            <CardForm bookingId={id} who={who} consent={quote.consent_text} consentTo={quote.no} button={`Reserve for ${dollars(quote.total_cents)}`}
+              send={(setupId) => reserve(quote, setupId)}
               onDone={(booking) => { setVisit(booking); setSheet(null); window.scrollTo({ top: 0 }); }} />
           </div>
         )}
       </BottomSheet>
-      <BottomSheet open={sheet === 'card'} onClose={() => setSheet(null)} title={visit.status === 'payment_failed' ? 'Pay with another card' : 'Update your card'} subhead={total !== null ? `${dollars(total)}, ${visit.status === 'payment_failed' ? 'charged now for finished work' : 'held now, charged after the work'}` : undefined} tall fill className={longSheet}>
+      <BottomSheet open={sheet === 'card'} onClose={() => setSheet(null)} title={visit.status === 'payment_failed' ? 'Pay with another card' : 'Update your card'} subhead={agreement?.card_change_text} tall fill className={longSheet}>
         <div className="pb-4"><CardForm bookingId={id} who={who} button={visit.status === 'payment_failed' ? `Pay ${dollars(total ?? 0)}` : 'Use this card'} send={(setupId) => crewDays.changeCard(id, { setup_intent_id: setupId }, who)} onDone={(booking) => { setVisit(booking); setSheet(null); }} /></div>
       </BottomSheet>
       <BottomSheet open={sheet === 'details'} onClose={() => setSheet(null)} title={visit.request ? 'Change my details' : 'Check my price'} tall fill className={longSheet}>

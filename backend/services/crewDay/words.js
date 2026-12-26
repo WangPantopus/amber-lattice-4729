@@ -199,6 +199,14 @@ const OUTCOMES = { released: 'Closed by Pantopus support', resolved: 'Closed by 
 /** How a report ended, with support's own note. */
 const outcomeText = (b, note) => (b.problem_status === 'resolved' ? `${OUTCOMES[b.problem_resolution] || OUTCOMES.resolved}${note ? `: ${note}` : '.'}` : null);
 
+/** What another card does the moment it is given: pays finished work, takes over the hold, or waits for the hold to come. */
+function cardChange(b) {
+  const total = rules.formatMoney(b.price_cents);
+  if (b.status === 'payment_failed') return `${total}, charged now for finished work.`;
+  return b.hold_state === 'placed' || b.hold_state === 'failed' ? `${total}, held now, charged after the work.`
+    : `${total}. The card is saved now, held a day or two before the visit and charged after the work.`;
+}
+
 /** Where a whole day stands, for its crew. */
 function crewDay(day, rows) {
   const committed = rows.filter((b) => rules.COMMITTED.includes(b.status)).length;
@@ -262,4 +270,4 @@ function threadLine(event, day, side) {
   }
 }
 
-module.exports = { household, householdActions, crewHome, crewActions, crewDay, threadLine, visitText, count, endedText, isOwnQuote, callOff, outcomeText };
+module.exports = { household, householdActions, crewHome, crewActions, crewDay, threadLine, visitText, count, endedText, isOwnQuote, callOff, outcomeText, cardChange };
