@@ -209,6 +209,7 @@ public final class RootTabModel {
     /// Currently selected tab. Starts at `openingTab`.
     public var selected: RootTab = .place {
         didSet {
+            if selected != oldValue { comeToRest() }
             // Messages opens over the tab it was opened from (the chat
             // button, a link, a "Message" button): Back returns there.
             if selected == .messages, oldValue != .messages { messagesReturnTab = oldValue }
@@ -218,6 +219,16 @@ public final class RootTabModel {
             if selected != .messages, oldValue == .messages { linkedChat = nil }
         }
     }
+
+    /// The tab on screen, but nil for the moment its stack needs to come to rest (`comeToRest()`): a page asked for from
+    /// another tab opens then.
+    var restingTab: RootTab? {
+        isComingToRest ? nil : selected
+    }
+
+    /// Set by `comeToRest()` alone.
+    var isComingToRest = false
+    @ObservationIgnored var comingToRest: Task<Void, Never>?
 
     /// The chat a tap on another tab opened, while it shows: Back from it returns there (`PlaceReturn.swift`).
     var linkedChat: LinkedChat?
