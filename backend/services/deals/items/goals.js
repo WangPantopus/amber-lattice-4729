@@ -147,8 +147,8 @@ function buyerWords(terms, now) {
 
 // ─── Selling ───────────────────────────────────────────────────────────────
 
-/** The seller's goal for one item. `feePct`: their real rate, which turns what they want to be left with into a price. `hidden`: only people it fits can see it. */
-function forSeller(listing, given, now, { negotiation = false, automatic = false, feePct, live = null, raw = null, hidden = false }) {
+/** The seller's goal for one item. `rate`: their real rate, which turns what they want to be left with into a price. `hidden`: only people it fits can see it. */
+function forSeller(listing, given, now, { negotiation = false, automatic = false, rate, live = null, raw = null, hidden = false }) {
   const zone = handoff.zoneOf(listing);
   const local = words.at(now, zone);
   const problems = [];
@@ -157,14 +157,14 @@ function forSeller(listing, given, now, { negotiation = false, automatic = false
   const by = given.by ? words.at(given.by, zone) : null;
   const closest = by || dayAt(local.plus({ days: 14 }), 21);
   const until = given.until ? words.at(given.until, zone) : closest;
-  const gross = least ? offers.grossFor(least, feePct) : null;
+  const gross = least ? offers.grossFor(least, rate) : null;
   const filled = live ? use().loading(listing, raw, given, live) : { loading: given.loading };
   if (listing.status !== 'active') problems.push({ field: null, line: 'This isn’t for sale right now.' });
   if (offers.isFree(listing) || listing.is_wanted || !ask) problems.push({ field: null, line: !hidden ? 'Name a price on the listing first.' : offers.isFree(listing) ? 'This is free, so there are no prices to compare.' : 'Name a price first.' });
   if (by && by <= local) problems.push({ field: 'by', line: 'That time has passed. Choose a later one.' });
   if (until <= local) problems.push({ field: 'until', line: 'That time has passed. Choose a later one.' });
   else if (until > local.plus({ days: 60 })) problems.push({ field: 'until', line: `Choose a day before ${local.plus({ days: 60 }).toFormat('LLL d')}.` });
-  if (gross && ask && gross > ask) problems.push({ field: 'min_net_cents', line: `At ${words.dollars(ask)} you’d be left with ${words.dollars(stripeService.calculateFees(ask, feePct).amountToPayee)} after fees.` });
+  if (gross && ask && gross > ask) problems.push({ field: 'min_net_cents', line: `At ${words.dollars(ask)} you’d be left with ${words.dollars(stripeService.itemFee(ask, rate).you_receive_cents)} after fees.` });
   if (level === 'negotiate') {
     if (!negotiation) problems.push({ field: 'level', line: OFF_LINE });
     if (!target) problems.push({ field: 'target_cents', line: 'Say what you’d come down to first.' });
@@ -238,16 +238,16 @@ async function forPrivate(user, subject, given, now) {
   const row = subject.type === 'private' ? await require('./private/goal').ownThing(user.id, subject.id) : null;
   if (subject.type === 'private' && !row) throw new DealError(404, 'ITEM_NOT_FOUND', 'This isn’t here any more.');
   const listing = row ? require('./private/goal').asSold(row) : draftListing(user, subject);
-  return { ...forSeller(listing, { ...given, loading: null, auto: null }, now, { feePct: await stripeService.getEffectiveFeeRate(user.id), hidden: true }), ...(row ? { listing } : {}) };
+  return { ...forSeller(listing, { ...given, loading: null, auto: null }, now, { rate: await stripeService.itemRate(user.id), hidden: true }), ...(row ? { listing } : {}) };
 }
 
 /** What instructions.js asks of either: the terms read again for the person, with every default filled in. */
 async function understood(user, { role, subject, given, raw = null }, now, { negotiation, live = null }) {
   if (role === 'seller' && (subject?.type === 'private' || subject?.audience === 'private')) return forPrivate(user, subject, given, now);
   if (role === 'seller') {
-    if (subject?.type === 'listing_draft') return forSeller(draftListing(user, subject), given, now, { negotiation, feePct: await stripeService.getEffectiveFeeRate(user.id), automatic: await require('./auto').autoOn(user), live, raw });
-    const [listing, feePct] = await Promise.all([listingFor(user.id, subject?.id), stripeService.getEffectiveFeeRate(user.id)]);
-    return { ...forSeller(listing, given, now, { negotiation, feePct, automatic: await require('./auto').autoOn(user), live, raw }), listing };
+    if (subject?.type === 'listing_draft') return forSeller(draftListing(user, subject), given, now, { negotiation, rate: await stripeService.itemRate(user.id), automatic: await require('./auto').autoOn(user), live, raw });
+    const [listing, rate] = await Promise.all([listingFor(user.id, subject?.id), stripeService.itemRate(user.id)]);
+    return { ...forSeller(listing, given, now, { negotiation, rate, automatic: await require('./auto').autoOn(user), live, raw }), listing };
   }
   // While the switch is off the heads-up is only kept with the goal, not looked at.
   const linking = Boolean(given.watch_id) && await privateOn(user);
