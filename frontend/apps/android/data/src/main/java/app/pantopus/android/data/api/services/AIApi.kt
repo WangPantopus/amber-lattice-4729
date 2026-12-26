@@ -247,4 +247,10 @@ interface AIApi {
     suspend fun deleteRule(
         @Path("id") id: String,
     ): Unit
+
+    /** Leaves a search somebody at home shared, or takes an ended one off the list (204). Route `backend/routes/ai.js`. */
+    @DELETE("api/ai/home-searches/{id}")
+    suspend fun leaveHomeSearch(
+        @Path("id") id: String,
+    ): Unit
 }

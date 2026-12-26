@@ -217,17 +217,21 @@ public struct ContentDetailDock: Sendable, Hashable {
     public let secondary: ContentDetailDockButton?
     public let primary: ContentDetailDockButton
     public let quiet: ContentDetailDockButton?
+    /// What the lesser choice is, under it.
+    public let quietNote: String?
     /// False when there is nothing to press but the second button: it has the bar to itself.
     public let showsPrimary: Bool
 
     public init(
         secondary: ContentDetailDockButton? = nil,
         primary: ContentDetailDockButton,
-        quiet: ContentDetailDockButton? = nil
+        quiet: ContentDetailDockButton? = nil,
+        quietNote: String? = nil
     ) {
         self.secondary = secondary
         self.primary = primary
         self.quiet = quiet
+        self.quietNote = quietNote
         showsPrimary = true
     }
 
@@ -236,6 +240,7 @@ public struct ContentDetailDock: Sendable, Hashable {
         secondary = button
         primary = button
         quiet = nil
+        quietNote = nil
         showsPrimary = false
     }
 }

@@ -8,7 +8,7 @@ const router = express.Router();
 const rateLimit = require('express-rate-limit');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const stripeService = require('../stripe/stripeService');
-const { publicPayment, payeePayment, paymentRowAmounts, publicGigFee, capturedFeeCents } = require('../stripe/gigPaymentProof');
+const { publicPayment, payerPayment, payeePayment, paymentRowAmounts, publicGigFee, capturedFeeCents } = require('../stripe/gigPaymentProof');
 const verifyToken = require('../middleware/verifyToken');
 const { requireAdmin } = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
@@ -18,6 +18,8 @@ const logger = require('../utils/logger');
 const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
 const { getRequestSessionScope, requireExpectedSessionScope } = require('../utils/requestSessionScope');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
+const { itemsOn } = require('../services/deals/switches');
+const itemFacts = require('../services/deals/items/facts');
 
 // The other person on a payment goes by their Local Profile, as on the task or in the chat; a business, or anyone
 // without one, by the account (services/chatPeople.js). The caller's own side keeps the account row.
@@ -288,7 +290,7 @@ function checkoutIdempotencyKey({ payerId, checkout, letGo = 0 }) {
     return `payment-intent:gig:${checkout.gigId}:${payerId}:${checkout.amount}`;
   }
   // Stripe answers the same key with the same intent: after a hold was let go, the next try needs one of its own.
-  return `payment-intent:listing-offer:${checkout.listingId}:${checkout.offerId}:${payerId}:${checkout.amount}${letGo ? `:${letGo}` : ''}`;
+  return `payment-intent:listing-offer:${checkout.listingId}:${checkout.offerId}:${payerId}:${checkout.amount}:${checkout.itemRate?.pct}+${checkout.itemRate?.fixed_cents}${letGo ? `:${letGo}` : ''}`;
 }
 
 async function resolveAcceptedGigBid({ gigId, acceptedBy }) {
@@ -359,7 +361,7 @@ async function resolveGigCheckout({ payerId, gigId }) {
 async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
   const { data: offer, error: offerError } = await supabaseAdmin
     .from('ListingOffer')
-    .select('id, listing_id, buyer_id, seller_id, amount, status')
+    .select('id, listing_id, buyer_id, seller_id, amount, status, terms, facts_version')
     .eq('id', offerId)
     .single();
 
@@ -373,12 +375,13 @@ async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
     throw paymentRouteError(403, 'Only the buyer can pay for this offer');
   }
   if (offer.status !== 'accepted') {
-    throw paymentRouteError(409, 'Offer must be accepted before payment');
+    // The buyer reads it: what became of the offer, and that their card has nothing to do with it.
+    throw Object.assign(paymentRouteError(409, ['pending', 'countered'].includes(offer.status) ? 'The seller hasn’t accepted this offer yet. Nothing was held.' : offer.status === 'completed' ? 'This was bought already. Nothing more was held.' : 'This offer isn’t open any more. Nothing was held.'), { offerCode: 'OFFER_NOT_OPEN' });
   }
 
   const { data: listing, error: listingError } = await supabaseAdmin
     .from('Listing')
-    .select('id, user_id, title, status')
+    .select('id, user_id, title, status, item_facts, handoff, price, is_free, facts_version, facts_changed, condition')
     .eq('id', listingId)
     .single();
 
@@ -392,6 +395,10 @@ async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
   // accepted before that fix are still active.
   if (!['active', 'pending_pickup'].includes(listing.status)) {
     throw paymentRouteError(409, 'Listing is not payable');
+  }
+  // Nobody pays for something other than they agreed to: they look at what the seller corrected first (07-items-contract.md, section 5).
+  if (offer.facts_version != null && await itemsOn(payerId) && itemFacts.isOutdated(listing, offer)) {
+    throw Object.assign(paymentRouteError(409, 'The seller corrected something about this item. Look at it before you pay.'), { offerCode: 'OFFER_OUTDATED' });
   }
 
   const amount = dollarsToCents(offer.amount);
@@ -413,6 +420,9 @@ async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
     description: `Pantopus listing: ${listing.title || listingId}`,
     orderMetadata,
     metadata: { ...orderMetadata },
+    itemRate: await stripeService.itemRate(offer.seller_id),
+    // The parts of the price, for the page that charges it. They always add up to `amount` (keep_listing_offer_terms).
+    breakdown: offer.terms ? { item_cents: offer.terms.item_cents, delivery_cents: offer.terms.delivery_cents, total_cents: amount } : null,
   };
 }
 
@@ -469,7 +479,8 @@ async function resolveExistingCheckoutIntent({ payerId, checkout }) {
   }
 
   const payment = activePayments.find((candidate) => paymentHasSameTerms(candidate, { payerId, checkout }));
-  if (!payment) return checkout.listingId && existingPayments.length ? { letGo: existingPayments.length } : null;
+  // One that was begun before keeps the fee it was begun with, also on a new hold for the same offer.
+  if (!payment) return checkout.listingId && existingPayments.length ? { letGo: existingPayments.length, feeAsBefore: existingPayments.some((one) => !one.metadata?.fee_rate) } : null;
 
   const status = paymentStatus(payment);
   if (BLOCKING_CHECKOUT_PAYMENT_STATUSES.has(status)) {
@@ -517,6 +528,12 @@ async function resolveExistingCheckoutIntent({ payerId, checkout }) {
   throw paymentRouteError(409, `Checkout already has a payment in ${status || 'unknown'} state`);
 }
 
+/** Nobody is charged for a sale whose fee would leave its seller nothing. What the fee is stays the seller's: the buyer reads that it is too small. One that was begun before goes on. */
+function assertLeavesSeller({ checkout, existing }) {
+  if (!checkout.itemRate || existing?.result || existing?.feeAsBefore || stripeService.itemFee(checkout.amount, checkout.itemRate).you_receive_cents > 0) return;
+  throw Object.assign(paymentRouteError(409, 'This is too small to pay by card. Agree with the seller on cash or another way.'), { offerCode: 'TOO_SMALL_FOR_CARD' });
+}
+
 async function linkGigCheckoutPayment({ checkout, result }) {
   if (!checkout.gigId || !result?.paymentId) return;
 
@@ -541,6 +558,15 @@ async function linkGigCheckoutPayment({ checkout, result }) {
     // payment and links it again.
     throw paymentRouteError(503, 'Payment could not be saved. Please try again.');
   }
+}
+
+/** The seller may have taken the item back while Stripe was asked: a payment for an offer that ended is let go, not handed over. */
+async function assertStillAccepted({ checkout, result }) {
+  if (!checkout.offerId || !result?.paymentId) return;
+  const { data: offer, error } = await supabaseAdmin.from('ListingOffer').select('status, ending').eq('id', checkout.offerId).maybeSingle();
+  if (error || (offer?.status === 'accepted' && !offer.ending)) return;
+  await stripeService.cancelAuthorization(result.paymentId).catch((err) => logger.error('A payment for an ended offer was not let go', { paymentId: result.paymentId, error: err.message }));
+  throw Object.assign(paymentRouteError(409, 'This offer isn’t open any more. Nothing was charged.'), { offerCode: 'OFFER_NOT_OPEN' });
 }
 
 // ============ CONNECT ACCOUNT ROUTES ============
@@ -677,6 +703,7 @@ router.post('/intent', verifyToken, validate(createPaymentSchema), async (req, r
     const payerId = req.user.id;
     const checkout = await resolveCheckoutPayment({ payerId, body: req.body });
     const existingIntent = await resolveExistingCheckoutIntent({ payerId, checkout });
+    assertLeavesSeller({ checkout, existing: existingIntent });
 
     const result = existingIntent?.result || await stripeService.createPaymentIntentForGig({
       payerId,
@@ -688,10 +715,12 @@ router.post('/intent', verifyToken, validate(createPaymentSchema), async (req, r
       existingPaymentId: existingIntent?.existingPaymentId,
       metadata: checkout.metadata,
       description: checkout.description,
+      itemRate: checkout.itemRate && !existingIntent?.feeAsBefore ? checkout.itemRate : null,
       idempotencyKey: existingIntent?.existingPaymentId ? undefined : checkoutIdempotencyKey({ payerId, checkout, letGo: existingIntent?.letGo }),
     });
 
     await linkGigCheckoutPayment({ checkout, result });
+    await assertStillAccepted({ checkout, result });
 
     // The mobile PaymentSheet needs the buyer's Stripe customer + a
     // short-lived ephemeral key to render saved cards (and save new ones).
@@ -711,12 +740,13 @@ router.post('/intent', verifyToken, validate(createPaymentSchema), async (req, r
     res.status(existingIntent?.reused ? 200 : 201).json({
       clientSecret: result.clientSecret,
       paymentIntentId: result.paymentIntentId,
-      payment: publicPayment(result.payment),
+      payment: payerPayment(result.payment),
       paymentId: result.paymentId,
       customer,
       ephemeralKey,
       publishableKey: process.env.STRIPE_PUBLISHABLE_KEY || null,
       amount: checkout.amount,
+      ...(checkout.breakdown ? { breakdown: checkout.breakdown } : {}),
       reused: !!existingIntent?.reused,
     });
 
@@ -725,7 +755,8 @@ router.post('/intent', verifyToken, validate(createPaymentSchema), async (req, r
     const status = err.status || 500;
     res.status(status).json({
       error: status >= 500 ? 'Failed to create payment intent' : err.message,
-      message: err.message
+      message: err.message,
+      ...(err.offerCode ? { code: err.offerCode } : {}),
     });
   }
 });
@@ -805,7 +836,7 @@ router.get('/', verifyToken, paymentHistoryReadLimiter, async (req, res) => {
       const isSender = String(payment?.payer_id || '') === String(userId);
       const { payerCents: payerAmount, payeeCents: payeeAmount } = paymentRowAmounts(payment);
       return {
-        ...withNamedParties(isSender ? publicPayment(payment) : payeePayment(payment), people, payment, userId),
+        ...withNamedParties(isSender ? payerPayment(payment) : payeePayment(payment), people, payment, userId),
         amount_cents: isSender ? payerAmount : payeeAmount,
         ...(notes.has(payment.id) ? { refund_note: notes.get(payment.id) } : {}),
         _isSender: isSender,
@@ -860,6 +891,7 @@ router.get('/history', verifyToken, paymentHistoryReadLimiter, async (req, res) 
           payee_id,
           amount_total,
           amount_to_payee,
+          refunded_amount,
           currency,
           payment_status,
           payment_type,
@@ -913,7 +945,7 @@ router.get('/history', verifyToken, paymentHistoryReadLimiter, async (req, res) 
       const isSender = String(payment?.payer_id || '') === String(userId);
       const { payerCents: payerAmount, payeeCents: payeeAmount } = paymentRowAmounts(payment);
       // metadata is read only to recognize a charged fee; this stream never returned it.
-      const { metadata: _metadata, ...visible } = publicPayment(payment);
+      const { metadata: _metadata, ...visible } = isSender ? payerPayment(payment) : publicPayment(payment);
       return {
         ...withNamedParties(visible, people, payment, userId),
         id: payment.id,
@@ -977,7 +1009,8 @@ router.get('/history', verifyToken, paymentHistoryReadLimiter, async (req, res) 
  * Create refund
  */
 function refundError(res, err) {
-  return res.status(err.statusCode || 503).json({ error: err.message, code: err.code,
+  // The Marketplace's own refusals say it as `status` (listingOfferService.js).
+  return res.status(err.statusCode || err.status || 503).json({ error: err.message, code: err.code,
     ...(err.refundRequest ? { refundRequest: err.refundRequest } : {}) });
 }
 router.get('/:paymentId/refunds', verifyToken, async (req, res) => {
@@ -1016,6 +1049,11 @@ const adminRefundSchema = Joi.object({
 
 router.post('/:paymentId/admin-refund', verifyToken, requireAdmin, validate(adminRefundSchema), async (req, res) => {
   try {
+    // A card that is only held for a Marketplace item: the one row that decides how its sale ends comes first.
+    const { data: payment, error: paymentError } = await supabaseAdmin.from('Payment').select('id, payment_status, metadata').eq('id', req.params.paymentId).maybeSingle();
+    if (paymentError) return res.status(503).json({ error: 'This payment could not be checked. Try again.' });
+    const ended = await require('../services/marketplace/listingOfferService').letGoByPantopus(payment, req.user.id);
+    if (ended) return res.status(ended.settled ? 200 : 202).json({ success: ended.settled, released: ended.settled });
     const result = await require('../services/paymentRefundService').create({
       amount: req.body.amount, reason: req.body.reason, description: req.body.description, requestId: req.body.requestId,
       paymentId: req.params.paymentId, actorId: req.user.id, actorMode: 'admin',
@@ -1341,7 +1379,7 @@ router.get('/:paymentId', verifyToken, async (req, res) => {
     }
 
     // A charged poster-fault fee: the fee, the released rest and the worker share.
-    const visible = payment.payer_id === userId ? publicPayment(payment) : payeePayment(payment);
+    const visible = payment.payer_id === userId ? payerPayment(payment) : payeePayment(payment);
     const [people, notes] = await Promise.all([paymentPeople([payment], userId), refundNotes([payment], userId)]);
     res.json({ payment: { ...withNamedParties(visible, people, payment, userId), gig_fee: publicGigFee(payment), ...(notes.has(payment.id) ? { refund_note: notes.get(payment.id) } : {}) } });
 

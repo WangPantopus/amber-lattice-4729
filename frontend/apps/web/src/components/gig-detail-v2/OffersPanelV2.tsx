@@ -9,6 +9,7 @@ interface OffersPanelV2Props {
   onAcceptOffer: (offerId: string) => void;
   onDeclineOffer: (offerId: string) => void;
   loading: boolean;
+  acceptLabel?: string;
 }
 
 const INITIAL_SHOW = 3;
@@ -19,6 +20,7 @@ export default function OffersPanelV2({
   onAcceptOffer,
   onDeclineOffer,
   loading,
+  acceptLabel,
 }: OffersPanelV2Props) {
   const [expanded, setExpanded] = useState(false);
 
@@ -68,6 +70,7 @@ export default function OffersPanelV2({
             gig={gig}
             onAccept={onAcceptOffer}
             onDecline={onDeclineOffer}
+            acceptLabel={acceptLabel}
           />
         ))}
       </div>

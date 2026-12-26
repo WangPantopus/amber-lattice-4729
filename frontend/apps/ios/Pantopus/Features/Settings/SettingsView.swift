@@ -190,9 +190,9 @@ public struct SettingsView: View {
         case .storageData:
             StorageDataView { popLast() }
         case .assistantMemory:
-            AssistantMemoryView { popLast() }
+            AssistantMemoryView { popLast() }.pushedPage("assistantMemory")
         case .assistantRules:
-            AssistantRulesScreen { popLast() }
+            AssistantRulesScreen { popLast() }.pushedPage("assistantRules")
         default:
             EmptyView()
         }

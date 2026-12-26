@@ -263,6 +263,7 @@ data class GigsDraftBanner(
     val count: Int,
     /** Title of the oldest draft (the one Post now / Discard act on). */
     val title: String,
+    val id: String = "",
 )
 
 /**

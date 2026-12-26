@@ -3,14 +3,17 @@
 import { useRouter } from 'next/navigation';
 import { Search, MapPin } from 'lucide-react';
 import type { SearchScope } from './discoverTypes';
+import SearchElsewhere from './SearchElsewhere';
 import { launchFeatures } from '@/lib/featureFlags';
 
 // ── Empty State ──────────────────────────────────────────────
-export function EmptyState({ category, scope, needsLocation = false }: {
+export function EmptyState({ category, scope, needsLocation = false, searched = false }: {
   category?: string;
   scope: SearchScope;
   /** No location yet, so no search ran: don't claim "No results found". */
   needsLocation?: boolean;
+  /** Words were typed: what isn't searched here is named, with the way to it. */
+  searched?: boolean;
 }) {
   const router = useRouter();
   const href = category ? `/app/gigs/new?category=${category}` : '/app/gigs-v2/new';
@@ -35,6 +38,7 @@ export function EmptyState({ category, scope, needsLocation = false }: {
           Post a Task
         </button>
       )}
+      {searched && !needsLocation && <SearchElsewhere className="mx-auto max-w-sm text-app-muted" />}
     </div>
   );
 }

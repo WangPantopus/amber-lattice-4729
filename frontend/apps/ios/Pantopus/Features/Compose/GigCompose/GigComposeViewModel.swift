@@ -151,6 +151,9 @@ final class GigComposeViewModel: WizardModel, WizardDraftSaving {
     /// are mirrored into `form.photoIds` so they survive restore.
     private(set) var attachments: [GigComposeAttachment] = []
 
+    /// "What must the job include?" is being read before its step opens.
+    private(set) var isReadingIncludes = false
+
     /// Photos dropped from another app are still coming in: they aren't in `attachments` yet.
     var isLoadingDrop = false
     /// The same for photos chosen in the library: how many choices are still being read.
@@ -161,6 +164,14 @@ final class GigComposeViewModel: WizardModel, WizardDraftSaving {
 
     /// The price step's typical range and saved cards.
     let priceStep: GigPriceStepModel
+
+    /// What a job of this kind can include, "Let Pantopus handle it" while its sheet is open, and what came of the
+    /// instructions once the task was posted (`GigComposeViewModel+Deals`).
+    let includes: GigRequirementList
+    var instructing: LetPantopusModel?
+    let instructionSaver: DealInstructionSaver
+    /// When comparing would end, as the server said it for this draft.
+    var instructionTime: InstructionTime?
 
     /// P6c — identity-picker rows: Personal plus one row per business
     /// seat from `GET /api/businesses/my-businesses`. Stays `[.personal]`
@@ -180,7 +191,7 @@ final class GigComposeViewModel: WizardModel, WizardDraftSaving {
 
     // MARK: - Private dependencies
 
-    private let api: APIClient
+    let api: APIClient
     private let uploader: MultipartUploader
     private let location: any LocationProviding
     private let draftQueue: any GigDraftQueueing
@@ -205,7 +216,7 @@ final class GigComposeViewModel: WizardModel, WizardDraftSaving {
     /// P6c — id of the draft this wizard already stashed in the queue,
     /// so repeated offline submits replace rather than duplicate, and a
     /// later successful post removes it.
-    private var queuedDraftId: String?
+    private(set) var queuedDraftId: String?
 
     /// One-shot guard around the my-businesses identity fetch.
     private var identitiesLoaded = false
@@ -231,15 +242,19 @@ final class GigComposeViewModel: WizardModel, WizardDraftSaving {
         self.draftQueue = draftQueue
         self.isOnlineProvider = isOnlineProvider
         priceStep = GigPriceStepModel(api: api)
+        includes = GigRequirementList(api: api)
+        instructionSaver = DealInstructionSaver(api: api)
         form = initialState
         seedAttachmentsFromPhotoIds()
     }
 
     /// Replace the in-memory form state from scene storage on first
     /// appear. No-op once the wizard has progressed past the restore.
-    func restore(from snapshot: GigComposeFormState) {
+    func restore(from snapshot: GigComposeFormState, draftId: String? = nil) {
         guard form == .empty else { return }
         form = snapshot
+        // It went on with a saved draft before the system closed the app: posting it still takes that one along.
+        queuedDraftId = draftId
         seedAttachmentsFromPhotoIds()
     }
 
@@ -260,15 +275,16 @@ extension GigComposeViewModel {
     var chrome: WizardChrome {
         let step = currentStep
         return WizardChrome(
-            title: "Post a task",
+            title: step == .review && usesScope ? "Review task" : "Post a task",
             progressLabel: progressLabel(for: step),
             progressFraction: progressFraction(for: step),
             leading: leadingControl(for: step),
             primaryCTALabel: primaryCTALabel(for: step),
-            primaryCTAEnabled: primaryEnabled(for: step) && !isSubmitting,
+            primaryCTAEnabled: primaryEnabled(for: step) && !isSubmitting && !isReadingIncludes,
             primaryCTAIdentifier: step == .describe ? "gigCompose.cta.reviewPost" : "wizardPrimaryCTA",
             secondaryCTA: secondaryCTA(for: step),
-            isSubmitting: isSubmitting,
+            secondaryCTAPlacement: usesScope && [.includes, .budget, .review].contains(step) ? .belowAsLink : .beside,
+            isSubmitting: isSubmitting || isReadingIncludes,
             dirty: dirtyForCloseConfirm,
             showsProgressBar: step != .success
         )
@@ -303,6 +319,13 @@ extension GigComposeViewModel {
         case .describe where form.composeMode == .magic:
             // "Pick category" ghost — drop into the manual archetype picker.
             setComposeMode(.manual)
+        case .includes:
+            skipIncludes()
+            goOn(from: .includes)
+        case .budget where usesScope, .review where usesScope:
+            // The way shown as chosen is kept with it, so the draft can be posted as it stands.
+            if form.pricing.style == nil { form.pricing.style = priceStyle }
+            saveDraftConfirmed()
         default:
             break
         }
@@ -640,15 +663,21 @@ extension GigComposeViewModel {
     func selectScheduleType(_ type: GigComposeScheduleType) {
         form.scheduleType = type
         // Clear the date when leaving "one-time" so it can't bleed past.
-        if type != .oneTime { form.scheduledStartISO = nil }
+        if type != .oneTime {
+            form.scheduledStartISO = nil
+            form.windowEndISO = nil
+        }
     }
 
     func setScheduledStart(_ date: Date?) {
+        // Another start keeps how long after it the task can still be done.
+        let room = windowEnd.flatMap { end in starts.map { end.timeIntervalSince($0) } }
         if let date {
             form.scheduledStartISO = ISO8601DateFormatter().string(from: date)
         } else {
             form.scheduledStartISO = nil
         }
+        form.windowEndISO = date.flatMap { date in room.map { DealTimes.iso(date.addingTimeInterval($0)) } }
     }
 
     func selectLocationMode(_ mode: GigComposeLocationMode) {
@@ -750,7 +779,9 @@ extension GigComposeViewModel {
     // MARK: - State transitions
 
     var currentStep: GigComposeStep {
-        GigComposeStep(rawValue: form.step) ?? .describe
+        let step = GigComposeStep(rawValue: form.step) ?? .describe
+        // A draft kept on a step this person no longer has.
+        return step == .includes && !usesScope ? .budget : step
     }
 
     /// True when the active step's inputs are valid enough to advance.
@@ -768,7 +799,14 @@ extension GigComposeViewModel {
             if form.composeMode == .magic { prefillFromMagicDraft() }
             transition(to: .fillGaps)
         case .fillGaps:
-            transition(to: .budget)
+            if usesScope {
+                isReadingIncludes = true
+                await readIncludes()
+                isReadingIncludes = false
+            }
+            goOn(from: .fillGaps)
+        case .includes:
+            goOn(from: .includes)
         case .budget:
             // The way shown as chosen is the way it is posted, also when nobody tapped it.
             form.pricing.style = priceStyle
@@ -873,8 +911,19 @@ extension GigComposeViewModel {
     }
 
     private func goBack() {
-        guard let previous = GigComposeStep(rawValue: form.step - 1) else { return }
-        transition(to: previous)
+        guard let index = steps.firstIndex(of: currentStep), index > 0 else { return }
+        transition(to: steps[index - 1])
+    }
+
+    /// The step after this one, as this task's steps are.
+    private func goOn(from step: GigComposeStep) {
+        guard let index = steps.firstIndex(of: step) else { return transition(to: .budget) }
+        transition(to: steps[min(index + 1, steps.count - 1)])
+    }
+
+    /// Back to a step whose row was tapped on Review task.
+    func goTo(_ step: GigComposeStep) {
+        transition(to: step)
     }
 
     private func transition(to step: GigComposeStep) {
@@ -882,7 +931,7 @@ extension GigComposeViewModel {
         errorMessage = nil
         infoMessage = nil
         noteMessage = nil
-        if let stepNumber = step.stepNumber {
+        if let stepNumber = number(of: step) {
             Analytics.track(
                 .screenComposeGigWizardStepViewed(
                     stepNumber: stepNumber,
@@ -1050,6 +1099,8 @@ extension GigComposeViewModel {
             nearbyHelpers = response.nearbyHelpers ?? 0
             transition(to: .success)
             startUndoCountdown(windowMs: response.gig.undoWindowMs ?? 10000)
+            // The task is up; only now do the poster's instructions start, and its success doesn't wait for them.
+            Task { await startInstructions() }
             if let checklistLink {
                 // The task is posted; its success actions don't wait for the link.
                 isSubmitting = false
@@ -1084,6 +1135,20 @@ extension GigComposeViewModel {
     /// this wizard's earlier stash so repeat failures never duplicate.
     private func stashOfflineDraft() {
         queuedDraftId = draftQueue.enqueue(form, replacing: queuedDraftId)
+    }
+
+    /// The newest draft this person saved, while the form is still empty: the first step offers to go on with it.
+    var savedDraft: GigPendingDraft? {
+        form.hasAnyData ? nil : draftQueue.drafts.last
+    }
+
+    /// Goes on with a saved draft, every choice as it was. Saving it again replaces it.
+    func open(_ draft: GigPendingDraft) {
+        // Only how to begin was chosen so far, or the card wouldn't be there.
+        form = .empty
+        restore(from: draft.form)
+        queuedDraftId = draft.id
+        if form.requirementsCategory != nil { Task { await readIncludes(ticks: false) } }
     }
 
     /// "Save draft" on the close confirm — stash + dismiss. The feed's
@@ -1136,6 +1201,7 @@ extension GigComposeViewModel {
             undoCountdownTask?.cancel()
             undoSecondsRemaining = 0
             createdGigId = nil
+            Task { await instructionSaver.forget() }
             transition(to: .review)
             infoMessage = "Task undone"
         } catch {
@@ -1165,21 +1231,21 @@ extension GigComposeViewModel {
     // MARK: - Chrome derivation
 
     private func progressLabel(for step: GigComposeStep) -> WizardProgressLabel {
-        if let stepNumber = step.stepNumber {
-            return .stepOf(current: stepNumber, total: GigComposeStep.progressTotal)
+        if let stepNumber = number(of: step) {
+            return .stepOf(current: stepNumber, total: steps.count)
         }
         return .hidden
     }
 
     private func progressFraction(for step: GigComposeStep) -> Double? {
-        guard let stepNumber = step.stepNumber else { return nil }
-        return Double(stepNumber) / Double(GigComposeStep.progressTotal)
+        guard let stepNumber = number(of: step) else { return nil }
+        return Double(stepNumber) / Double(steps.count)
     }
 
     private func leadingControl(for step: GigComposeStep) -> WizardLeadingControl {
         switch step {
         case .describe, .success: .close
-        case .fillGaps, .budget, .review: .back
+        case .fillGaps, .includes, .budget, .review: .back
         }
     }
 
@@ -1191,6 +1257,8 @@ extension GigComposeViewModel {
                 // Manual path: the disabled CTA carries the nudge copy
                 // until a tile is selected.
                 : (form.category == nil ? "Pick a category to continue" : "Continue")
+        case .includes: "Next"
+        case .budget where usesScope: "Review task"
         case .fillGaps, .budget: "Continue"
         case .review: "Post task"
         case .success: "View task"
@@ -1208,6 +1276,10 @@ extension GigComposeViewModel {
                 identifier: "gigCompose.cta.pickCategory",
                 icon: .layoutGrid
             )
+        case .includes:
+            WizardSecondaryCTA(label: "Skip this", identifier: "gigCompose.cta.skipIncludes")
+        case .budget where usesScope, .review where usesScope:
+            WizardSecondaryCTA(label: "Save draft", identifier: "gigCompose.cta.saveDraft")
         default:
             nil
         }
@@ -1221,6 +1293,8 @@ extension GigComposeViewModel {
             form.composeMode == .magic ? form.detectedArchetype != nil : form.category != nil
         case .fillGaps:
             hasValidFillGaps
+        case .includes:
+            includes.answer != nil
         case .budget:
             form.pricing.isComplete(for: priceStyle)
         case .review:
@@ -1440,7 +1514,7 @@ public struct GigChecklistLink: Hashable, Sendable {
 extension GigComposeViewModel: WizardStepNaming {
     /// The steps' short names, listed down the left of the wizard on a big screen (`WizardShell`).
     var stepNames: [String] {
-        Self.stepNameList
+        asksWhatItIncludes ? Self.stepNameList.prefix(2) + ["What's included"] + Self.stepNameList.suffix(2) : Self.stepNameList
     }
 
     private static let stepNameList = ["Describe it", "Details", "Price", "Review"]

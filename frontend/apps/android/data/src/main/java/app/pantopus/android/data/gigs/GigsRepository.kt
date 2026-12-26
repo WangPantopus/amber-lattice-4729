@@ -1,5 +1,8 @@
 package app.pantopus.android.data.gigs
 
+import app.pantopus.android.data.api.models.deals.AcceptBidBody
+import app.pantopus.android.data.api.models.deals.AcceptCounterBody
+import app.pantopus.android.data.api.models.deals.ExpectedBidDto
 import app.pantopus.android.data.api.models.gigs.AnswerGigQuestionBody
 import app.pantopus.android.data.api.models.gigs.AskGigQuestionBody
 import app.pantopus.android.data.api.models.gigs.BoostGigResponse
@@ -214,7 +217,9 @@ class GigsRepository
         suspend fun acceptBid(
             gigId: String,
             bidId: String,
-        ): NetworkResult<GigBidAcceptResponse> = safeApiCall { api.acceptBid(gigId, bidId) }
+            /** The bid as it was on the screen (Compare bids): one that moved since is refused and nothing begins. */
+            expected: ExpectedBidDto? = null,
+        ): NetworkResult<GigBidAcceptResponse> = safeApiCall { api.acceptBid(gigId, bidId, AcceptBidBody(expected)) }
 
         /** `POST /api/gigs/:gigId/bids/:bidId/reject` — poster rejects a bid. */
         suspend fun rejectBid(
@@ -228,14 +233,18 @@ class GigsRepository
             bidId: String,
             amount: Double,
             message: String? = null,
+            /** More of what the job includes, by its keys. */
+            include: List<String>? = null,
         ): NetworkResult<GigBidMutationResponse> =
-            safeApiCall { api.counterBid(gigId, bidId, CounterBidBody(amount = amount, message = message)) }
+            safeApiCall { api.counterBid(gigId, bidId, CounterBidBody(amount = amount, message = message, include = include)) }
 
         /** `POST .../counter/accept` — bidder takes the poster's counter amount. */
         suspend fun acceptCounterOffer(
             gigId: String,
             bidId: String,
-        ): NetworkResult<GigBidMutationResponse> = safeApiCall { api.acceptCounterOffer(gigId, bidId) }
+            /** What the counter also asks for, as it was shown. */
+            include: List<String>? = null,
+        ): NetworkResult<GigBidMutationResponse> = safeApiCall { api.acceptCounterOffer(gigId, bidId, AcceptCounterBody(include)) }
 
         /** `POST .../counter/decline` — bidder declines; original bid stands. */
         suspend fun declineCounterOffer(

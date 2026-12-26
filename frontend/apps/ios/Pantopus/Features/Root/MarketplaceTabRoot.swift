@@ -194,6 +194,7 @@ public struct MarketplaceTabRoot: View {
                     Task { @MainActor in path.removeAll { _ in true } }
                 }
             )
+            .pushedPage(listingId)
             // A listing link that replaces the open listing (a deep link while a detail is shown) must
             // build a new detail; without its own identity SwiftUI keeps the previous listing on screen.
             .id(listingId)
@@ -238,6 +239,7 @@ public struct MarketplaceTabRoot: View {
                     }
                 )
             )
+            .pushedPage(listingId)
         case let .publicProfile(userId):
             PublicProfileView(
                 userId: userId,

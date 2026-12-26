@@ -28,12 +28,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.data.api.models.gigs.GigPriceStyle
 import app.pantopus.android.data.api.models.gigs.PriceBenchmarkDto
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.gigs.GigsRepository
 import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.screens.deals.DealChoice
+import app.pantopus.android.ui.screens.deals.DealLabel
+import app.pantopus.android.ui.screens.gigs.asksForBids
 import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTextStyle
@@ -68,10 +73,12 @@ internal fun GigPriceFields(
     onPrice: (String) -> Unit,
     /** The ways on offer: a business can't post Need now here, because only the person's own cards can be read. */
     ways: List<GigEngagementMode> = GigEngagementMode.entries,
+    /** The kind of work: licensed work asks for quotes, everything else for bids (`gig_scope`). */
+    category: String? = null,
     holdCard: @Composable () -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        PriceStepQuestion("How long will it take?")
+        PriceStepQuestion(if (DealSwitches.isScopeOn) "How long?" else "How long will it take?")
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
             verticalArrangement = Arrangement.spacedBy(Spacing.s2),
@@ -82,15 +89,20 @@ internal fun GigPriceFields(
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        PriceStepQuestion("How do you want to find someone?")
+        if (DealSwitches.isScopeOn) DealLabel("How to set the price") else PriceStepQuestion("How do you want to find someone?")
         ways.forEach { way ->
-            RadioRow(
-                label = way.label,
-                subcopy = way.subcopy,
-                isSelected = choice.way == way,
-                testTag = "gigPrice.style.${way.tag}",
-                onTap = { onWay(way) },
-            )
+            val tag = "gigPrice.style.${way.tag}"
+            if (DealSwitches.isScopeOn) {
+                DealChoice(way.labelFor(category), way.subcopyNow, choice.way == way, { onWay(way) }, Modifier.testTag(tag))
+            } else {
+                RadioRow(
+                    label = way.labelFor(category),
+                    subcopy = way.subcopyNow,
+                    isSelected = choice.way == way,
+                    testTag = tag,
+                    onTap = { onWay(way) },
+                )
+            }
         }
     }
     if (choice.way.asksPrice) {
@@ -98,6 +110,22 @@ internal fun GigPriceFields(
         if (choice.way == GigEngagementMode.InstantAccept) holdCard()
     }
 }
+
+/** "Get bids", but "Get quotes" for licensed work: one kind of task with two names. While `gig_scope` is off, today's names. */
+internal fun GigEngagementMode.labelFor(category: String?): String =
+    if (this == GigEngagementMode.Quotes && asksForBids(GigPriceStyle.QUOTES, category ?: "Other")) "Get bids" else label
+
+private val GigEngagementMode.subcopyNow: String
+    get() =
+        if (!DealSwitches.isScopeOn) {
+            subcopy
+        } else {
+            when (this) {
+                GigEngagementMode.CuratedOffers -> "People say yes. You pick a helper."
+                GigEngagementMode.InstantAccept -> "The first eligible verified helper gets it. A card hold is required."
+                GigEngagementMode.Quotes -> "Each helper names a price. You can compare and counter."
+            }
+        }
 
 /** The price, the amounts that fill it in with a tap ("Custom" goes to the field instead), and the typical range. */
 @OptIn(ExperimentalLayoutApi::class)

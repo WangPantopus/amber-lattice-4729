@@ -42,7 +42,7 @@ const logger = require('../utils/logger');
 const { financialWriteLimiter } = require('../middleware/rateLimiter');
 const { clientIpKey } = require('../utils/clientIpKey');
 const { isStripeFault } = require('../services/businessMoney/shared');
-const { checkBusinessPermission } = require('../utils/businessPermissions');
+const { checkBusinessPermission, getBusinessPrimaryOwnerId } = require('../utils/businessPermissions');
 const { actingForBusiness, audit } = require('../services/businessActing');
 const guestCheckout = require('../services/guestCheckout');
 const orders = require('../services/businessCommerce/orders');
@@ -207,10 +207,12 @@ const has = async (req, permission) => (await checkBusinessPermission(req.params
 
 /** What this member of the team may see and do with orders and the ordering settings. */
 async function permsOf(req) {
-  const [manage, refund, finance, catalog] = await Promise.all([
+  const [manage, refund, finance, catalog, primaryOwner] = await Promise.all([
     has(req, 'orders.manage'), has(req, 'finance.manage'), has(req, 'finance.view'), has(req, 'catalog.manage'),
+    getBusinessPrimaryOwnerId(req.params.businessId).catch(() => null),
   ]);
-  return { manage, refund, finance, settings: { manage: catalog, money: refund, pause: manage } };
+  // `payouts`: may set up the business's payout account (requirePrimaryOwner, routes/businesses.js).
+  return { manage, refund, finance, payouts: refund && primaryOwner === req.user.id, settings: { manage: catalog, money: refund, pause: manage } };
 }
 
 async function teamOrder(req, res) {

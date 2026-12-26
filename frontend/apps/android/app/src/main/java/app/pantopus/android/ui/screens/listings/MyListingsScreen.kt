@@ -1,16 +1,20 @@
 package app.pantopus.android.ui.screens.listings
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
+import app.pantopus.android.ui.screens.settings.rules.SellingEntry
 import app.pantopus.android.ui.screens.shared.list_of_rows.FabAction
 import app.pantopus.android.ui.screens.shared.list_of_rows.FabVariant
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsScreen
 import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.Spacing
 
 /**
  * `GET /api/listings/me` wrapped in the List-of-Rows archetype
@@ -23,6 +27,8 @@ fun MyListingsScreen(
     onOpenListing: (String) -> Unit,
     onCompose: () -> Unit,
     onBack: (() -> Unit)? = null,
+    /** Everything they sell, public and private; null while private matches are off. */
+    onSelling: (() -> Unit)? = null,
     viewModel: MyListingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -49,5 +55,7 @@ fun MyListingsScreen(
                 onClick = onCompose,
             ),
         onBack = onBack,
+        // Under the tabs, also over an empty list: somebody who sells only privately has nothing in it.
+        customHeader = onSelling?.let { open -> { SellingEntry(open, Modifier.padding(Spacing.s4)) } },
     )
 }

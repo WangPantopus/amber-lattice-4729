@@ -25,6 +25,7 @@ import app.pantopus.android.data.api.models.aroundyou.StorySourcePreviewDto
 import app.pantopus.android.data.api.models.aroundyou.StoryThumbnailDto
 import app.pantopus.android.data.api.models.aroundyou.StoryTimelineEntryDto
 import app.pantopus.android.data.api.models.common.TolerantJsonAdapterFactory
+import app.pantopus.android.data.api.models.deals.TolerantDeals
 import app.pantopus.android.data.api.models.feed.AroundYouStoryFacts
 import app.pantopus.android.data.api.models.feed.FeedConversation
 import app.pantopus.android.data.api.models.feed.FeedPost
@@ -269,6 +270,8 @@ object NetworkModule {
             // display vocabularies decode unknown values to UNKNOWN.
             .add(app.pantopus.android.data.api.models.place.PlaceSectionEnvelopeAdapterFactory())
             .add(app.pantopus.android.data.api.models.place.PlaceEnumAdapterFactory)
+            // The deal agent's answers: a null reads as missing, an odd line is left out (deals/TolerantDeals.kt).
+            .add(TolerantDeals)
             // Pulse build S2: a newer backend may add post types, enum values and fields, or send null for a field.
             // Posts, one post, comments and notifications read around that instead of failing the whole reply.
             .add(
