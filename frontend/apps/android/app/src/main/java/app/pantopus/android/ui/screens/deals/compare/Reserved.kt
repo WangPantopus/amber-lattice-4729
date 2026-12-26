@@ -65,7 +65,11 @@ internal fun ReservedCard(
     val bid = page.bids.firstOrNull { it.id == reserved.bidId }
     val name = page.nameFor(reserved.bidId, reserved.title)
     ResultCard(
-        card = bid?.card ?: DealCardDto(bid?.totalLine.orEmpty()),
+        // Until when stands out; the day and what it covers follow (81A).
+        card =
+            (bid?.card ?: DealCardDto(bid?.totalLine.orEmpty())).let { card ->
+                card.copy(whenLine = reserved.title, completeLine = listOfNotNull(card.whenLine, card.completeLine).joinToString(" · "))
+            },
         badge = reserved.badge,
         modifier = Modifier.testTag("compare.reserved"),
         who =
@@ -75,7 +79,7 @@ internal fun ReservedCard(
                     ByPantopus(it.byLine)
                 }
             },
-        lines = listOfNotNull(reserved.title, reserved.lead, reserved.line),
+        lines = listOfNotNull(reserved.lead, reserved.line),
         action =
             reserved.pay?.let {
                 DealAction(it.label, { viewModel.payReserved(reserved.bidId) }, enabled = free, tag = "compare.payReserved")

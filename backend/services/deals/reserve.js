@@ -121,7 +121,7 @@ function viewForPoster(gig, bid, claim, now = Date.now()) {
       { label: 'When', value: from ? `${words.nearDay(from, words.at(now, zone))} · ${words.range(from, to)}` : words.taskWhen(gig, zone, words.at(now, zone)) },
       ...(claim.reserved_cap_cents && claim.reserved_cap_cents !== claim.reserved_cents ? [{ label: 'Your limit', value: words.dollars(claim.reserved_cap_cents) }] : []),
     ],
-    what_happens: { title: `What happens at ${until}`, line: `${name} is free again, and nothing is charged.${stays ? ` Their ${scope.offerWord(gig)} stays open until ${clock(gig, bid.expires_at, now)}, and you can still book it.` : ''}` },
+    what_happens: { title: `What happens ${/^\d|^noon|^midnight/.test(until) ? `at ${until}` : until}`, line: `${name} is free again, and nothing is charged.${stays ? ` Their ${scope.offerWord(gig)} stays open until ${clock(gig, bid.expires_at, now)}, and you can still book it.` : ''}` },
     pay: { label: `Pay ${price} and book` }, cancel: paying ? null : { label: 'Release reservation' },
     others_see: { title: `What ${name} sees`, line: `Pantopus reserved you until ${until}. You haven’t paid yet, and they can take other work.` },
   };
