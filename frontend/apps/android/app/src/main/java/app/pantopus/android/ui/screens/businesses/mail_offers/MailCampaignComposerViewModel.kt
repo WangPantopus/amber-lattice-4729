@@ -419,6 +419,12 @@ class MailCampaignComposerViewModel
                 )
             }
 
+        /** The morning a check suggested ("2027-01-10"); anything else changes nothing. */
+        fun deliverOn(day: String?) {
+            val morning = day?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return
+            edit { it.copy(deliverOn = morning) }
+        }
+
         /** Where the button leads. Words of their own stay; ones a link brought give way to this link's. */
         fun leadTo(link: ComposerLinkDto) {
             val brought = _state.value.help?.links.orEmpty().map { it.words }

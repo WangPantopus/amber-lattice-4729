@@ -1111,7 +1111,7 @@ private fun BudgetStep(
             onRetry = viewModel::retryForecast,
             onOrderingSettings = onOrderingSettings,
             onChangeDay = { day ->
-                day?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.let { morning -> viewModel.edit { it.copy(deliverOn = morning) } }
+                viewModel.deliverOn(day)
                 scope.launch { dayChoice.bringIntoView() }
             },
         )

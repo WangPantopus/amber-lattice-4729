@@ -28,26 +28,34 @@ New in part 1's page: a tile's `sub`; a section's `ask` (`{ label, value, sub }`
 ## Decisions made while building
 
 - **A shop's groups show with the rest of them or not at all.** New and already customers, came back and didn't, came back without a
-  discount: each part shows only when it and what is left are each nobody or ten and more. 60,000 made-up shops gave nothing away.
+  discount: each part shows only when it and what is left are each nobody or ten and more, and so is what a longer time adds to a
+  shorter one (60 days beside 30, all time beside the last 90 days). 80,000 made-up shops gave nothing away.
+- **Who came back moves in whole tens,** from the earliest, so one more person never shows by themselves.
 - **A use in the store is no person.** A scan names the account that clipped the coupon, not who came in, so those uses count as uses
-  and sales, and never in who is new or who came back.
+  and sales, and never in who is new or who came back. Online it is who paid or ordered, not who clipped.
+- **New means a first purchase on Pantopus,** and the page says so: a regular who always paid cash counts as new.
 - **Coming back** counts only people whose 30, 60 or 90 days have all passed. It is a payment, a finished order or booking, or a
   punch-card stamp, never the purchase the coupon was used on.
 - **One pattern, once three coupons have been read,** and only when the difference is beyond chance.
 - **Profit is asked once, in dollars of a $100 sale,** and is an estimate everywhere it shows. Goods and labor are a share of the full
-  price, so a discount comes out of what is kept.
+  price, so a discount comes out of what is kept. Nothing is said while a booking is part paid.
+- **"Same homes, no extra sales"** waits until the coupon is over, and compares sales as well as uses.
+- **A reminder goes to whoever asked,** and not at all when the shop has sent something since.
 - **The forecast is a range.** It uses the shares of the shop's own last three mailings once they went to 50 homes or more, and says when it
-  is our first estimate. The usual sale needs ten sales before it is used.
+  is our first estimate. A mailing whose budget ran out isn't used: how many more would have read it isn't known. The usual sale needs
+  ten sales before it is used.
+- **When most homes are still resting** from the last mailing there is no forecast, only the first morning that reaches them, one tap away.
+  Under 25 homes nothing is said about them at all.
 - **Homes that had the last mailing are said in words, never as a number:** an exact one, while the owner moves the area, would say
   which homes are which. The checks never stop anyone from paying.
 - **A notice has [brackets]** for what only the shop knows, and doesn't go out with one left in.
-- **What a home says about a piece never reaches the shop,** not even in a reach number. "Not for me" and "Fewer like this" keep the
+- **What a home says about a piece never reaches the shop,** not in a reach number, and not as "Dismissed". "Not for me" and "Fewer like this" keep the
   business away for 60 days, "Not for me" also takes the piece off the shelf, and "Already a customer" keeps its offers for new
   customers away.
 - **Your savings is the person's own,** in the time zone of their mailbox: coupons, punch-card rewards and group deals on plans. A store use
-  with no amount makes it "at least". Money for reading mail is earned and is never in it.
+  with no amount makes it "at least", and a purchase that was paid back in full counts for nothing. Money for reading mail is earned and is never in it.
 
 ## Database
 
-`20261226110000_mail_intelligence.sql`: `BusinessProfile.default_margin_pct`, `CampaignDelivery.feedback` and `feedback_at`, and two functions
-only the server may call, `mail_campaign_billed_reads` and `business_mail_people`. No new table.
+`20261226110000_mail_intelligence.sql`: `BusinessProfile.default_margin_pct` (never in the profile other people read), `CampaignDelivery.feedback` and
+`feedback_at`, one index, and two functions only the server may call, `mail_campaign_billed_reads` and `business_mail_people`. No new table.
