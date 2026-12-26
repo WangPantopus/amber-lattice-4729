@@ -73,3 +73,11 @@ export const getCards = (messageIds: string[]) =>
 
 export const act = (messageId: string, action: string, input?: Record<string, unknown>) =>
   post<{ card: ChatItemCard | null }>('/api/chat/items/act', { message_id: messageId, action, input });
+
+/** A time two people agreed on in their chat, for "Make it a plan". */
+export interface AgreedTime { id: string; title: string; starts_at: string; time_zone: string | null; with: { id: string; name: string }; plan_id: string | null }
+export const getAgreedTime = async (messageId: string) =>
+  (await get<{ agreed: AgreedTime }>(`/api/chat/items/agreed/${encodeURIComponent(messageId)}`)).agreed;
+/** The plan that came of it: from then on the card in the chat opens it, for both. */
+export const setAgreedPlan = async (messageId: string, planId: string) =>
+  (await post<{ agreed: AgreedTime }>(`/api/chat/items/agreed/${encodeURIComponent(messageId)}/plan`, { plan_id: planId })).agreed;

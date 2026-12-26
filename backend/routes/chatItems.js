@@ -156,4 +156,24 @@ router.post('/act', byPerson(30), answer(async (req) => {
   return { card: cards.get(messageId)?.item || null };
 }));
 
+/** A message in one of this person's own chats, not a business's: a plan is theirs. */
+async function ownMessage(req, messageId) {
+  if (!chatItems.isUuid(messageId)) throw refuse(404, 'NOT_FOUND', "This isn't available.");
+  const { data: message, error } = await supabaseAdmin.from('ChatMessage').select(MESSAGE_COLUMNS).eq('id', messageId).eq('deleted', false).maybeSingle();
+  if (error) throw error;
+  if (!message || !(await readable([message], req.user.id)).length) throw refuse(404, 'NOT_FOUND', "This isn't available.");
+  const { identity } = await roomFor(req, message.room_id);
+  if (String(identity) !== String(req.user.id)) throw refuse(404, 'NOT_FOUND', "This isn't available.");
+  return message;
+}
+
+// "Make it a plan", on a time two people agreed on: what the plan form starts with, and the plan that came of it.
+router.get('/agreed/:messageId', byPerson(60), answer(async (req) => ({
+  agreed: await chatItems.agreedTime({ message: await ownMessage(req, req.params.messageId), identityUserId: String(req.user.id) }),
+})));
+router.post('/agreed/:messageId/plan', byPerson(30), answer(async (req) => {
+  if (!chatItems.isUuid(req.body?.plan_id)) throw refuse(400, 'BAD_REQUEST', "That didn't work. Please try again.");
+  return { agreed: await chatItems.madeIntoPlan({ message: await ownMessage(req, req.params.messageId), identityUserId: String(req.user.id), planId: String(req.body.plan_id) }) };
+}));
+
 module.exports = router;
