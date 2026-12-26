@@ -271,20 +271,45 @@ class GigStopCoordinator(
             if (!owns(ticket)) return@operation
             when (response) {
                 is NetworkResult.Success -> accept(current, response.data, request.requestId, request, ticket)
-                is NetworkResult.Failure -> {
-                    if (retiresAccess(response.error)) throw response.error
-                    if (!recoverConflict(
-                            current,
-                            response.error,
-                            request,
-                            ticket,
-                        )
-                    ) {
-                        error("The result is not confirmed. Check status to recover this request before trying another action.")
-                    }
-                }
+                is NetworkResult.Failure -> notConfirmed(current, response.error, request, ticket, isNew = state.request == null)
             }
         }
+    }
+
+    private suspend fun notConfirmed(
+        current: Target,
+        problem: NetworkError,
+        request: GigStopRequest,
+        ticket: Int,
+        isNew: Boolean,
+    ) {
+        if (retiresAccess(problem)) throw problem
+        if (recoverConflict(current, problem, request, ticket)) return
+        if (isNew && forgetRefused(current, problem, request, ticket)) return
+        error("The result is not confirmed. Check status to recover this request before trying another action.")
+    }
+
+    /**
+     * The terms changed between reading and confirming. The server says so about a request it keeps, too: only one that was just sent for the
+     * first time, and that isn't there, is forgotten. Then the new terms are read, and nothing goes on without another confirmation.
+     */
+    private suspend fun forgetRefused(
+        current: Target,
+        error: NetworkError,
+        refused: GigStopRequest,
+        ticket: Int,
+    ): Boolean {
+        if (error !is NetworkError.ClientError || error.code != HttpURLConnection.HTTP_CONFLICT) return false
+        if (runCatching { conflictAdapter.fromJson(error.body.orEmpty()) }.getOrNull()?.code != "STOP_TERMS_CHANGED") return false
+        val there = repository.request(current.gigId, refused.requestId)
+        if (there !is NetworkResult.Failure || there.error != NetworkError.NotFound) return false
+        if (!owns(ticket)) return true
+        store.complete(current.key, refused, canCommit = { ownsCommit(ticket) })
+        // Without the old terms on the page: if the new ones can't be read now, there is nothing to confirm.
+        _state.value = _state.value.copy(request = null, preview = null, recoveryAvailable = false)
+        fetchPreview(current, refused.action, ticket)
+        if (owns(ticket)) _state.value = _state.value.copy(error = "This changed a moment ago. Read it again before you confirm.")
+        return true
     }
 
     private suspend fun fetchPreview(
