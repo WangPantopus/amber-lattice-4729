@@ -81,6 +81,7 @@ struct UniversalSearchBefore: View {
                     }
                     kinds.placeColumn(.trailing, order: 1)
                 }
+                if activeTab == .people { UniversalSearchInviteButton().padding(.top, Spacing.s5) }
             }
             .wideColumnsMargins()
             .padding(.bottom, Spacing.s4)
