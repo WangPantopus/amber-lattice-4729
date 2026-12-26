@@ -51,6 +51,8 @@ const near = (time, now) => (time.hasSame(now, 'day') ? hour(time) : nearDay(tim
 const fromTo = (from, to) => `from ${range(from, to).replace('–', ' to ')}`;
 /** "Fri at 4 PM" */
 const shortWhen = (time, now) => `${shortDay(time, now)} at ${hour(time)}`;
+/** An end that falls on midnight, by the day it ends: "Thu at 11:59 PM", never "Fri at midnight", which can be read either way. */
+const endWhen = (time, now) => shortWhen(time.hour === 0 && time.minute === 0 ? time.minus({ minutes: 1 }) : time, now);
 /** "Friday at 4 PM" */
 const longWhen = (time, now) => `${longDay(time, now)} at ${hour(time)}`;
 
@@ -87,4 +89,4 @@ function taskWhen(gig, zone, now) {
   return `${shortDay(from, now)} · ${to && to.diff(from).toMillis() < DAY_MS ? range(from, to) : hour(from)}`;
 }
 
-module.exports = { at, numberWord, plural, listed, capital, lower, dollars, hour, range, shortDay, longDay, nearDay, nearHours, near, fromTo, shortWhen, longWhen, dueWhen, minutesText, lengthText, taskTimes, taskWhen, DAY_MS };
+module.exports = { at, numberWord, plural, listed, capital, lower, dollars, hour, range, shortDay, longDay, nearDay, nearHours, near, fromTo, shortWhen, endWhen, longWhen, dueWhen, minutesText, lengthText, taskTimes, taskWhen, DAY_MS };

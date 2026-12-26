@@ -109,7 +109,7 @@ function view(row, read, { now: at, paused }) {
   else if (!helper && read.reserved.get(config.gig_id)) line = read.reserved.get(config.gig_id);
   else if (!helper && config.auto && until <= now) line = 'Choosing who to reserve. You pay to book.';
   else if (talking.settled) line = `Terms settled with ${talking.name}. ${talking.sent ? (helper ? 'They pick and pay next' : 'Their bid is in: you pick and pay') : helper ? 'Send your bid' : 'They send the bid next'}. Nothing is booked.`;
-  else if (talking.open) line = `Discussing terms with ${words.numberWord(talking.open).toLowerCase()} ${helper ? words.plural(talking.open, 'poster') : words.plural(talking.open, 'helper')}. Ends ${words.shortWhen(until, now)}.${helper ? '' : ' You pick and pay.'}`;
+  else if (talking.open) line = `Discussing terms with ${words.numberWord(talking.open).toLowerCase()} ${helper ? words.plural(talking.open, 'poster') : words.plural(talking.open, 'helper')}. Ends ${words.shortWhen(until, now)}.${helper ? '' : config.auto ? ' You pay to book.' : ' You pick and pay.'}`;
   else if (yeses.length) line = `I said yes to ${words.numberWord(yeses.length).toLowerCase()} ${words.plural(yeses.length, 'job')}. ${yeses.length === 1 ? 'The poster picks' : 'The posters pick'}.${booked ? ` ${booked} booked.` : ''}`;
   else if (helper && config.plan) {
     const schedule = read.schedules.get(row.id);
@@ -136,7 +136,7 @@ function view(row, read, { now: at, paused }) {
     detail: {
       sentence: said ? said.sentence : 'The task this was about is gone.',
       next: state === 'on' && until > now ? `Ends ${words.shortWhen(until, now)}` : null,
-      note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : helper && config.auto ? 'I say yes only inside what you allowed. Nobody sees your minimum or your travel numbers.' : config.level === 'negotiate' ? (helper ? 'You send every bid yourself. Nobody sees your minimum or your aim.' : 'You pick and pay. Nobody sees your limit.') : helper ? 'You choose which bids to send. Nobody sees your minimum or your travel numbers.' : 'You pick and pay. Only you see your limit.',
+      note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : helper && config.auto ? 'I say yes only inside what you allowed. Nobody sees your minimum or your travel numbers.' : !helper && config.auto ? 'You pay to book. Nobody sees your limit.' : config.level === 'negotiate' ? (helper ? 'You send every bid yourself. Nobody sees your minimum or your aim.' : 'You pick and pay. Nobody sees your limit.') : helper ? 'You choose which bids to send. Nobody sees your minimum or your travel numbers.' : 'You pick and pay. Only you see your limit.',
     },
     lately: [], controls,
   };
@@ -152,7 +152,9 @@ async function rowsOf(user, { now, paused }) {
   if (!gigs && !items) return { on: false, coming: [], off: [] };
   // What repeats has one row, which speaks for what it started (services/deals/learn/repeatRows.js). Without that switch each stands by itself.
   const repeating = await learningOn(user) ? await require('./learn/repeatRows').rowsOf(user, { now, paused }) : null;
-  const all = (await store.mine(user.id)).filter((row) => !repeating || !row.config.repeat_id);
+  // One that runs while the one that started it is off stands by itself: its owner started it again by hand, and has to find it, and Pause all with it.
+  const speaks = new Set((repeating || []).filter((one) => one.state !== 'off').map((one) => one.deal_id));
+  const all = (await store.mine(user.id)).filter((row) => !repeating || !row.config.repeat_id || (!speaks.has(row.config.repeat_id) && row.enabled && !store.isOver(row)));
   const rows = gigs ? all.filter((row) => !board.isItemRole(row)) : [];
   const read = rows.length ? await readFor(rows, null, { telling: true }) : null;
   const shown = new Map([...rows.map((row) => view(row, read, { now, paused: Boolean(paused) })), ...(items ? await board.rowsOf(user, all, { now, paused: Boolean(paused) }) : [])].map((one) => [one.deal_id, one]));

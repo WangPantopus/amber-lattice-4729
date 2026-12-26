@@ -4,6 +4,7 @@
 // ============================================================
 
 import type { LearningBlock } from './dealLearning';
+import type { Progress } from './deals';
 import { get, post, patch, del, getApiBaseUrl, fetchAuthHeaders, refreshAuthSession } from '../client';
 import type {
   AIDraftGigRequest,
@@ -611,6 +612,8 @@ export interface TakenCareRow {
   revision?: number;
   /** "assist", or "negotiate" when it also makes offers for discussion. */
   level?: string;
+  /** On a deal's row that is on: what was really done so far. */
+  progress?: Progress | null;
   link?: string | null;
   /** On a buyer's search that others at home can see: "Shared with your home". */
   home_line?: string;
@@ -629,6 +632,8 @@ export interface TakenCareReceipt {
 }
 
 export interface TakenCareOf {
+  /** In the month after, once something was completed in it. One quiet row, without a dot or a count. */
+  recap?: { title: string; link: string } | null;
   as_of: string;
   time_zone: string;
   paused: { since: string; line: string } | null;

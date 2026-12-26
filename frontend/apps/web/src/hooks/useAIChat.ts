@@ -36,7 +36,7 @@ const BASE_CARDS = [
   'identity',
   'dispatch',
 ];
-const aiCards = () => (takenCareOfOn() ? [...BASE_CARDS, 'ask_bar', 'memory', 'follow_up', 'rules', ...(findingThingsOn() ? ['idea', 'order'] : []), ...(itemDealsOn() ? ['item_deals'] : []), ...(dealAgentOn() ? ['deals'] : [])] : BASE_CARDS);
+const aiCards = () => (takenCareOfOn() ? [...BASE_CARDS, 'ask_bar', 'memory', 'follow_up', 'rules', ...(findingThingsOn() ? ['idea', 'order'] : []), ...(itemDealsOn() ? ['item_deals'] : []), ...(dealAgentOn() ? ['deals'] : []), ...(dealAgentOn() || itemDealsOn() ? ['deal_card'] : [])] : BASE_CARDS);
 
 /** A message of the person's from history: their words, or a line for photos or documents sent alone. */
 function sentText(item: AIHistoryItem): string {

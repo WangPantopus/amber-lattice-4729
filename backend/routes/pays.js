@@ -8,7 +8,7 @@ const router = express.Router();
 const rateLimit = require('express-rate-limit');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const stripeService = require('../stripe/stripeService');
-const { publicPayment, payeePayment, paymentRowAmounts, publicGigFee, capturedFeeCents } = require('../stripe/gigPaymentProof');
+const { publicPayment, payerPayment, payeePayment, paymentRowAmounts, publicGigFee, capturedFeeCents } = require('../stripe/gigPaymentProof');
 const verifyToken = require('../middleware/verifyToken');
 const { requireAdmin } = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
@@ -344,7 +344,8 @@ async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
     throw paymentRouteError(403, 'Only the buyer can pay for this offer');
   }
   if (offer.status !== 'accepted') {
-    throw paymentRouteError(409, 'Offer must be accepted before payment');
+    // The buyer reads it: what became of the offer, and that their card has nothing to do with it.
+    throw Object.assign(paymentRouteError(409, ['pending', 'countered'].includes(offer.status) ? 'The seller hasn’t accepted this offer yet. Nothing was held.' : offer.status === 'completed' ? 'This was bought already. Nothing more was held.' : 'This offer isn’t open any more. Nothing was held.'), { offerCode: 'OFFER_NOT_OPEN' });
   }
 
   const { data: listing, error: listingError } = await supabaseAdmin
@@ -528,7 +529,7 @@ async function assertStillAccepted({ checkout, result }) {
   const { data: offer, error } = await supabaseAdmin.from('ListingOffer').select('status, ending').eq('id', checkout.offerId).maybeSingle();
   if (error || (offer?.status === 'accepted' && !offer.ending)) return;
   await stripeService.cancelAuthorization(result.paymentId).catch((err) => logger.error('A payment for an ended offer was not let go', { paymentId: result.paymentId, error: err.message }));
-  throw paymentRouteError(409, 'This offer has ended. Nothing was charged.');
+  throw Object.assign(paymentRouteError(409, 'This offer isn’t open any more. Nothing was charged.'), { offerCode: 'OFFER_NOT_OPEN' });
 }
 
 // ============ CONNECT ACCOUNT ROUTES ============
@@ -701,7 +702,7 @@ router.post('/intent', verifyToken, validate(createPaymentSchema), async (req, r
     res.status(existingIntent?.reused ? 200 : 201).json({
       clientSecret: result.clientSecret,
       paymentIntentId: result.paymentIntentId,
-      payment: publicPayment(result.payment),
+      payment: payerPayment(result.payment),
       paymentId: result.paymentId,
       customer,
       ephemeralKey,
@@ -797,7 +798,7 @@ router.get('/', verifyToken, paymentHistoryReadLimiter, async (req, res) => {
       const isSender = String(payment?.payer_id || '') === String(userId);
       const { payerCents: payerAmount, payeeCents: payeeAmount } = paymentRowAmounts(payment);
       return {
-        ...withNamedParties(isSender ? publicPayment(payment) : payeePayment(payment), people, payment, userId),
+        ...withNamedParties(isSender ? payerPayment(payment) : payeePayment(payment), people, payment, userId),
         amount_cents: isSender ? payerAmount : payeeAmount,
         ...(notes.has(payment.id) ? { refund_note: notes.get(payment.id) } : {}),
         _isSender: isSender,
@@ -905,7 +906,7 @@ router.get('/history', verifyToken, paymentHistoryReadLimiter, async (req, res) 
       const isSender = String(payment?.payer_id || '') === String(userId);
       const { payerCents: payerAmount, payeeCents: payeeAmount } = paymentRowAmounts(payment);
       // metadata is read only to recognize a charged fee; this stream never returned it.
-      const { metadata: _metadata, ...visible } = publicPayment(payment);
+      const { metadata: _metadata, ...visible } = isSender ? payerPayment(payment) : publicPayment(payment);
       return {
         ...withNamedParties(visible, people, payment, userId),
         id: payment.id,
@@ -1337,7 +1338,7 @@ router.get('/:paymentId', verifyToken, async (req, res) => {
     }
 
     // A charged poster-fault fee: the fee, the released rest and the worker share.
-    const visible = payment.payer_id === userId ? publicPayment(payment) : payeePayment(payment);
+    const visible = payment.payer_id === userId ? payerPayment(payment) : payeePayment(payment);
     const [people, notes] = await Promise.all([paymentPeople([payment], userId), refundNotes([payment], userId)]);
     res.json({ payment: { ...withNamedParties(visible, people, payment, userId), gig_fee: publicGigFee(payment), ...(notes.has(payment.id) ? { refund_note: notes.get(payment.id) } : {}) } });
 

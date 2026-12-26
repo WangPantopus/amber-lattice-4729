@@ -16,7 +16,7 @@ import { DEAL_KEY } from '../keys';
 import { InfoCard } from '../parts';
 import { dealPath } from '../paths';
 import { samePermission, useReadBack } from '../Permission';
-import { NOT_CONFIRMED, NOT_LOADED, codeOf, isRefusal, reasonOf } from '../words';
+import { NOT_CONFIRMED, NOT_LOADED, codeOf, hasRunOut, isRefusal, reasonOf } from '../words';
 import { forgetSelling, sellDraft, sellTerms, sellWrong, takeSelling, type SellDraft } from './sell';
 import SellForm from './SellForm';
 import { INBOX_KEY, useInbox } from './useItems';
@@ -25,13 +25,13 @@ export default function SellSheet({ listingId, hidden = false, open, ruleId = nu
   listingId: string; /** It is a private match, and `listingId` is its own id. */ hidden?: boolean; open: boolean; /** The one that is changed. */ ruleId?: string | null; /** What they chose while posting it, when it couldn't be turned on. */ start?: SellDraft | null; onClose: () => void; onSaved?: () => void;
 }) {
   const client = useQueryClient();
-  const preview = (terms: dealItems.SellerTerms, rule?: { id: string; revision: number } | null) => (hidden ? privateItems.previewSellPrivate(listingId, terms, rule) : dealItems.previewSell(listingId, terms, rule));
-  const [first, setFirst] = useState<{ title: string; zone: string | null; rule: { id: string; revision: number } | null; negotiable: boolean; automatic: boolean } | null>(null);
+  const [first, setFirst] = useState<{ title: string; zone: string | null; rule: { id: string; revision: number } | null } | null>(null);
   const [draft, setDraft] = useState<SellDraft | null>(null);
   const [lost, setLost] = useState<{ words: string; full: boolean } | null>(null);
   const [failure, setFailure] = useState<{ words: string; paused?: boolean } | null>(null);
   const [working, setWorking] = useState(false);
   const [round, setRound] = useState(0);
+  const preview = (terms: dealItems.SellerTerms, rule?: { id: string; revision: number } | null) => (hidden ? privateItems.previewSellPrivate(listingId, terms, rule) : dealItems.previewSell(listingId, terms, rule));
   useEffect(() => {
     if (!open) return undefined;
     let current = true;
@@ -43,7 +43,7 @@ export default function SellSheet({ listingId, hidden = false, open, ruleId = nu
       const now = own?.role === 'seller' && own.state !== 'over' ? own : null;
       if (!current) return;
       setDraft(start ?? (now ? sellDraft(now.terms, true) : sellDraft(read.terms, false)));
-      setFirst({ title: read.title, zone: read.terms.zone ?? null, rule: now ? { id: now.id, revision: now.revision } : null, negotiable: read.levels.some((level) => level.id === 'negotiate' && level.offered), automatic: read.automatic?.offered ?? false });
+      setFirst({ title: read.title, zone: read.terms.zone ?? null, rule: now ? { id: now.id, revision: now.revision } : null });
     })().catch((error) => {
       if (!current) return;
       if (codeOf(error) === 'DEALS_OFF') { void client.invalidateQueries({ queryKey: ['featureFlag', 'deal_agent'] }); onClose(); } else setLost({ words: isRefusal(error) ? reasonOf(error) : NOT_LOADED, full: codeOf(error) === 'DEAL_LIMIT' });
@@ -51,8 +51,8 @@ export default function SellSheet({ listingId, hidden = false, open, ruleId = nu
     return () => { current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, listingId, ruleId, start, round]);
-  const terms = first && draft ? sellTerms(draft, first.zone, first) : null;
-  const readable = !!draft && !Object.keys(sellWrong(draft)).some((key) => key !== 'autoFrom');
+  const terms = first && draft ? sellTerms(draft, first.zone) : null;
+  const readable = !!draft && !Object.keys(sellWrong(draft)).length;
   const back = useReadBack(open && terms && readable ? JSON.stringify([terms, first?.rule]) : null, () => preview(terms as dealItems.SellerTerms, first?.rule));
   const save = async () => {
     if (!terms || !back.read?.card_id || !back.settled || working) return;
@@ -70,7 +70,8 @@ export default function SellSheet({ listingId, hidden = false, open, ruleId = nu
       onClose();
     } catch (error) {
       setFailure({ words: isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED, paused: ['PAUSED_ALL', 'DEAL_LIMIT'].includes(codeOf(error) ?? '') });
-      if (['DEAL_CHANGED', 'TERMS_CHANGED', 'CARD_EXPIRED'].includes(codeOf(error) ?? '')) setRound((n) => n + 1);
+      // Ran out: read once more, with everything that was typed. Changed elsewhere: what is saved now.
+      if (hasRunOut(error)) back.again(); else if (codeOf(error) === 'DEAL_CHANGED') setRound((n) => n + 1);
     } finally {
       setWorking(false);
     }

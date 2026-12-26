@@ -13,11 +13,11 @@ import { webPathForAppLink } from '@/lib/appLinks';
 import { Choice, InfoCard } from '../parts';
 import { FIND_ITEM_PATH, FIND_WORK_PATH } from '../paths';
 import { NOT_CONFIRMED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf } from '../words';
-import { useLearningChanged } from './learning';
+import { backTo, useLearningChanged } from './learning';
 import { keepRepeat } from './handed';
 import { REPEAT_TASKS_PATH } from './paths';
 
-export default function AgainCard({ again }: { again: dealLearning.Again }) {
+export default function AgainCard({ again, onAnswered }: { again: dealLearning.Again; /** Answered on this visit: it stays there. */ onAnswered?: () => void }) {
   const router = useRouter();
   const offline = !useOnlineStatus().isOnline;
   const changed = useLearningChanged();
@@ -31,10 +31,11 @@ export default function AgainCard({ again }: { again: dealLearning.Again }) {
   const send = async (answer: 'yes' | 'no', reasons: string[]) => {
     if (busy) return;
     setBusy(true); setProblem(null);
-    try { setMine(await dealLearning.answerAgain({ type: mine.type, id: mine.id, answer, reasons })); } catch (error) {
+    const at = document.activeElement as HTMLElement | null;
+    try { setMine(await dealLearning.answerAgain({ type: mine.type, id: mine.id, answer, reasons })); onAnswered?.(); } catch (error) {
       if (codeOf(error) === 'NOTHING_TO_ANSWER') { setGone(true); await changed(); return; }
       setProblem(isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED);
-    } finally { setBusy(false); }
+    } finally { setBusy(false); backTo(at); }
   };
   const takeBack = async () => {
     if (busy) return;

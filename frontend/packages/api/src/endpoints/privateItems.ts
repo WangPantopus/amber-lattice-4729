@@ -7,7 +7,7 @@
 
 import { apiRequest, get, post, put } from '../client';
 import type { FactValue, HandoffWindow, Inbox, InboxOffer, ItemFacts, ItemQuestion, OfferControl, SellerPreview, SellerTerms } from './dealItems';
-import type { MoneyRow } from './deals';
+import type { Badge, MoneyRow, ResultCard } from './deals';
 
 const QUIET = { suppressDevErrorOverlay: true };
 const at = (id: string) => `/api/listings/private/${encodeURIComponent(id)}`;
@@ -18,6 +18,7 @@ export interface ItemRef { type: 'listing' | 'private'; id: string }
 
 /** A private thing that fits, or would if its owner said more (`fit`: "ask"). */
 export interface PrivateMatch {
+  card?: ResultCard | null;
   ref: ItemRef;
   audience: 'private';
   audience_line: string;
@@ -43,7 +44,11 @@ export interface PrivateMatch {
 }
 export interface PrivateOfferStart { amount_cents: number | null; window: { start_at: string; end_at: string } }
 export interface PrivateProposal {
+  card?: ResultCard | null;
   kind: string;
+  badge?: Badge | null;
+  photos?: { url: string }[];
+  below_asking?: { cents: number; line: string } | null;
   ref: ItemRef;
   audience: 'private';
   audience_line: string;
@@ -166,13 +171,15 @@ export interface PrivateForm {
   /** The public listing it takes the place of, as it was reviewed. */
   replaces?: { listing_id: string; review_key: string } | null;
 }
+/** What a seller receives of an amount, by the server alone. */
+export interface SellerSum { amount_cents: number; fee_cents: number; you_receive_cents: number; line: string }
 export interface PrivateReview {
   audience_line: string;
   title: string;
   problems: { field: string | null; line: string; needs: string | null }[];
   rows: { label: string; value: string }[];
   /** What is left of each amount after the card fee, by the server. */
-  sums?: { price: string | null; least: string | null };
+  sums?: { ask: SellerSum | null; floor: SellerSum | null; least: { amount_cents: number; line: string } | null };
   facts: { key: string; label: string; text: string }[];
   others_see: string;
   runner_note: string | null;

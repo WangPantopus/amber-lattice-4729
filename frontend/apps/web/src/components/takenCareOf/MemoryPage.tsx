@@ -172,11 +172,16 @@ export default function MemoryPage() {
     if (!yes) return;
     setForgetting('all');
     try {
-      await ai.forgetAllMemory();
+      await ai.forgetAllMemory().catch(async (error) => {
+        // Only its answer may have got lost: what is remembered now decides.
+        const left = isGone(error) ? 0 : (error as { statusCode?: number })?.statusCode ? null : await ai.getMemory(learning).then((now) => now.items.length, () => null);
+        if (left !== 0) throw error;
+      });
       toast.success('Pantopus forgot everything');
       await readAgain();
     } catch (error) {
       toast.error(wordsFor(error, 'Couldn’t forget them. Try again.'));
+      void readAgain();
     } finally {
       setForgetting(null);
     }

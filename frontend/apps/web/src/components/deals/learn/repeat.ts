@@ -37,7 +37,7 @@ export function repeatWrong(draft: RepeatDraft): Partial<Record<'mostEach' | 'mo
   if (!draft.on) return {};
   const count = (typed: string, most: number) => /^\d+$/.test(typed) && Number(typed) >= 1 && Number(typed) <= most;
   return {
-    ...(count(draft.mostEach, 10) ? {} : { mostEach: 'From 1 to 10.' }), ...(!draft.most.trim() || count(draft.most, 260) ? {} : { most: 'Check this number.' }),
+    ...(count(draft.mostEach, 10) ? {} : { mostEach: 'From 1 to 10.' }), ...(!draft.most.trim() || count(draft.most, 100) ? {} : { most: 'From 1 to 100.' }),
     ...(!draft.cap.trim() || (centsOf(draft.cap) ?? 0) >= 100 ? {} : { cap: 'Check this amount.' }), ...(draft.quiet && draft.from === draft.to ? { quiet: 'Quiet hours need a beginning and an end.' } : {}),
   };
 }

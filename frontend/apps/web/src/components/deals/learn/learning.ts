@@ -25,3 +25,6 @@ export function useLearningChanged(): (gone?: string) => Promise<void> {
     await client.invalidateQueries({ queryKey: ['assistant'], predicate: (query) => !gone || !query.queryKey.includes(gone) });
   }, [client]);
 }
+
+/** A button that waited lost the keyboard: it goes back there once it can be pressed again, unless it went somewhere else meanwhile. */
+export const backTo = (at: HTMLElement | null) => { setTimeout(() => { if (at?.isConnected && (!document.activeElement || document.activeElement === document.body)) at.focus({ preventScroll: true }); }, 80); };

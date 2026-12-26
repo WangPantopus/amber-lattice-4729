@@ -770,7 +770,7 @@ function QuickComposerContent() {
         <ReviewTask open={sheet === 'review'} onClose={() => setSheet(null)} task={publicTask} mine={mine} level={handled?.level} onPost={() => { void handlePost(); }} onSaveDraft={() => { void keepDraft(); }} posting={posting} failure={sheet === 'review' ? postError || null : null} />
       ) : null}
       {canHandle ? (
-        <DraftInstructions negotiable={negotiable} task={draftSubject({ category: draftCategory, requirements: job.requirements, hours: choice.hours, from: startsAt, to: endsAt, place: selectedLocation })} open={sheet === 'instructions'} onClose={() => setSheet(null)} value={terms} onUse={(next) => { setTerms(next); setSheet(null); }} onManual={() => { setTerms(null); setSheet(null); }}
+        <DraftInstructions goal={{ title: publicTask?.title || 'Your task', line: publicTask?.line }} negotiable={negotiable} task={draftSubject({ category: draftCategory, requirements: job.requirements, hours: choice.hours, from: startsAt, to: endsAt, place: selectedLocation })} open={sheet === 'instructions'} onClose={() => setSheet(null)} value={terms} onUse={(next) => { setTerms(next); setSheet(null); }} onManual={() => { setTerms(null); setSheet(null); }}
           asked={job.asked} until={compareAt} latest={startsAt ?? null} />
       ) : null}
     </div>

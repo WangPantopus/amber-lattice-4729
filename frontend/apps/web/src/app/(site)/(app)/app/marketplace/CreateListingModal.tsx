@@ -37,6 +37,7 @@ import { useCoversFab } from '@/components/fabCover';
 import { useHeld } from '@/components/deals/useHeld';
 import { codeOf, isRefusal } from '@/components/deals/words';
 import { useMe } from '@/lib/me';
+import YouReceive from '@/components/deals/items/YouReceive';
 import { useDealItems, useDealPrivate, useItemDeals } from '@/lib/takenCareOf';
 import { useRouter } from 'next/navigation';
 import type { SnapSellListingBootstrap } from './snapSellTypes';
@@ -603,7 +604,8 @@ export default function CreateListingModal({
                       className="w-full pl-7 pr-3 py-2.5 rounded-lg border border-app-border text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
                     />
                   </div>
-                  {hidden && sums.read?.sums?.price && price ? <p role="status" className={`mt-1.5 text-sm font-semibold text-app-text ${sums.settled ? '' : 'opacity-50'}`} data-testid="listing.sum">{sums.read.sums.price}</p> : null}
+                  {!hidden && offersItem && !isFree ? <YouReceive cents={centsOf(price)} className="mt-1.5" /> : null}
+                  {hidden && sums.read?.sums?.ask && price ? <p role="status" className={`mt-1.5 text-sm font-semibold text-app-text ${sums.settled ? '' : 'opacity-50'}`} data-testid="listing.sum">{sums.read.sums.ask.line}</p> : null}
                   {priceSuggestion && (
                     <p className="text-xs text-app-text-muted mt-1">
                       Suggested: ${priceSuggestion.low}&ndash;${priceSuggestion.high}
@@ -660,7 +662,7 @@ export default function CreateListingModal({
 
               {offersItem ? <div id="facts" data-part="item"><FactFields sees={hidden ? 'Only people it fits will see your answer. It stays a private match.' : undefined} list={facts} draft={item} onChange={changeItem} failed={factList.isError} onRetry={() => { void factList.refetch(); }} /></div> : null}
 
-              {hidden ? <div data-part="min_net_cents floor_cents pickup_windows access_kind"><PrivateTermsFields terms={hiddenTerms} onChange={(part) => setHiddenTerms((now) => ({ ...now, ...part }))} priceCents={isFree ? null : centsOf(price)} sum={sums.read?.sums?.least ?? null} settled={sums.settled} wrong={sums.settled ? sums.read?.problems.find((one) => one.field === 'min_net_cents')?.line : undefined} /></div> : null}
+              {hidden ? <div data-part="min_net_cents floor_cents pickup_windows access_kind"><PrivateTermsFields terms={hiddenTerms} onChange={(part) => setHiddenTerms((now) => ({ ...now, ...part }))} priceCents={isFree ? null : centsOf(price)} sum={sums.read?.sums?.least?.line ?? null} settled={sums.settled} wrong={sums.settled ? sums.read?.problems.find((one) => one.field === 'min_net_cents')?.line : undefined} /></div> : null}
 
               {/* Meetup preference */}
               {template?.layer === 'goods' && !hidden && (

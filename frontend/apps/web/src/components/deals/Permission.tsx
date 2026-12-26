@@ -25,26 +25,30 @@ function List({ lines, no = false, mark }: { lines: string[]; no?: boolean; mark
   );
 }
 
-/** `others`: "What helpers see". */
-export default function Permission({ words, others, mark }: { words: Allowed; others: string; /** A line that lets it say yes by itself stands out. */ mark?: (line: string) => boolean }) {
+/** Whole and word for word, right before the button that allows it. `more`: what the server says beside what others see. */
+export default function Permission({ words, more, ends, mark }: { words: Allowed; more?: (string | null | undefined)[]; /** Until when. */ ends?: string | null; /** A line that lets it say yes by itself stands out. */ mark?: (line: string) => boolean }) {
   return (
     <div className="space-y-3" data-testid="permission">
-      <Caption>What I may do</Caption>
+      <Caption>What you allow</Caption>
       <List lines={words.allowed} mark={mark} />
-      <Caption>What I never do</Caption>
+      <Caption>Never</Caption>
       <List lines={words.never} no />
-      <Caption>{others}</Caption>
-      <Note testId="permission.others">{words.others_see}</Note>
+      <Caption>What others see</Caption>
+      <Note testId="permission.others">{[words.others_see, ...(more ?? [])].filter(Boolean).join(' ')}</Note>
+      {ends ? <Note testId="permission.ends">{ends}</Note> : null}
     </div>
   );
 }
 
-/** The ways to be helped. One that isn't offered is there only with its reason, in gray. */
-export function Levels({ id, levels, value, onChange }: { id: string; levels: NonNullable<deals.DealPreview['levels']>; value: deals.Level; onChange: (level: deals.Level) => void }) {
-  const shown = levels.filter((level) => level.offered || level.why);
+/** What the server says of a level whose switch is off. */
+const UNAVAILABLE = 'This isn’t available right now.';
+/** The ways to be helped, and exactly one of them chosen. One that isn't offered is there only with its reason, in gray. */
+export function Levels({ id, levels, value, onChange }: { id: string; levels: deals.LevelChoice[]; value: deals.Level; onChange: (level: deals.Level) => void }) {
+  // A reason nobody can do anything about is no reason to show it (17-founder-review.md, drawing 77).
+  const shown = levels.filter((level) => level.offered || (level.why && level.why !== UNAVAILABLE));
   return (
     <div role="radiogroup" aria-labelledby={id} className="space-y-2.5" data-testid="levels">
-      {shown.map((level) => <Choice key={level.id} type="radio" name={`${id}-level`} on={value === level.id} disabled={!level.offered} title={level.title} line={level.offered ? level.line : level.why} onChange={() => onChange(level.id as deals.Level)} testId={`level.${level.id}`} />)}
+      {shown.map((level) => <Choice key={level.id} type="radio" name={`${id}-level`} on={value === level.id} disabled={!level.offered} title={level.title} line={level.offered ? value === level.id && level.also ? <>{level.line} <span className="block">{level.also}</span></> : level.line : level.why} onChange={() => onChange(level.id as deals.Level)} testId={`level.${level.id}`} />)}
     </div>
   );
 }
@@ -53,6 +57,8 @@ export function Levels({ id, levels, value, onChange }: { id: string; levels: No
  * The terms as the server reads them, a moment after the last change. `key`: what is on the screen, null while there is
  * nothing to read. `settled`: the reading is of exactly that.
  */
+/** Its own time to be read again when somebody comes back to the page: a preference may have been forgotten on another device. */
+const AWAY_MS = 10_000;
 export function useReadBack<T>(key: string | null, read: () => Promise<T>): { read: T | null; settled: boolean; error: unknown; again: () => void } {
   const [now, setNow] = useState<{ key: string; read: T } | null>(null);
   const [failed, setFailed] = useState<{ key: string; error: unknown } | null>(null);
@@ -69,6 +75,14 @@ export function useReadBack<T>(key: string | null, read: () => Promise<T>): { re
     }, first.current ? 0 : PAUSE_MS);
     return () => { current = false; clearTimeout(timer); };
   }, [key, round]);
+  const at = useRef(0);
+  useEffect(() => { if (now) at.current = Date.now(); }, [now]);
+  useEffect(() => {
+    const back = () => { if (!document.hidden && at.current && Date.now() - at.current > AWAY_MS) setRound((n) => n + 1); };
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('focus', back);
+    return () => { document.removeEventListener('visibilitychange', back); window.removeEventListener('focus', back); };
+  }, []);
   // What was read before is about other terms: when these can't be read, that is what is said, not the older lists.
   const error = failed && failed.key === key ? failed.error : null;
   return { read: key && !error ? now?.read ?? null : null, settled: !!key && !error && now?.key === key, error, again: useCallback(() => { setFailed(null); setRound((n) => n + 1); }, []) };

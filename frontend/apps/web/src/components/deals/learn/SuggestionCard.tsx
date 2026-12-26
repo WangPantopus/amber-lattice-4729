@@ -10,12 +10,17 @@ import { QUIET_BUTTON } from '@/components/takenCareOf/parts';
 import { toast } from '@/components/ui/toast-store';
 import { InfoCard } from '../parts';
 import { OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf } from '../words';
-import { NOTHING_CHANGED, NOT_AGAIN, REMEMBERED, useLearningChanged } from './learning';
+import { CHECK_MEMORY, NOTHING_CHANGED, NOT_AGAIN, REMEMBERED, useLearningChanged } from './learning';
 
-export default function SuggestionCard({ suggestion, onAnswered }: {
+/** Nobody knows whether it went. */
+class Lost extends Error {}
+
+export default function SuggestionCard({ suggestion, onAnswered, onStale }: {
   suggestion: dealLearning.Suggestion;
   /** What they chose, once it is saved. "once" keeps nothing: a sheet sets its own field. */
   onAnswered?: (answer: 'remember' | 'once' | 'no') => void;
+  /** It isn't what the server would suggest now: the sheet reads it again. */
+  onStale?: () => void;
 }) {
   const offline = !useOnlineStatus().isOnline;
   const changed = useLearningChanged();
@@ -27,15 +32,21 @@ export default function SuggestionCard({ suggestion, onAnswered }: {
     if (busy) return;
     setBusy(choice); setProblem(null);
     try {
-      await dealLearning.answerSuggestion({ id: suggestion.id, seen: suggestion.seen, answer: choice });
+      await dealLearning.answerSuggestion({ id: suggestion.id, seen: suggestion.seen, answer: choice }).catch(async (error) => {
+        if (isRefusal(error)) throw error;
+        // Only the answer may have got lost: what is remembered now says whether it went.
+        const now = await dealLearning.getLearning().catch(() => null);
+        if (!now) throw new Lost();
+        if (now.suggestion?.id === suggestion.id) throw error;
+      });
       toast.success(choice === 'remember' ? REMEMBERED : choice === 'no' ? NOT_AGAIN : 'Just this time. Nothing was kept.');
       setGone(suggestion.seen);
       onAnswered?.(choice);
       await changed();
     } catch (error) {
       // It says something else by now: the new words come with the next reading.
-      if (codeOf(error) === 'SUGGESTION_CHANGED') await changed();
-      setProblem(isRefusal(error) ? reasonOf(error) : NOTHING_CHANGED);
+      if (codeOf(error) === 'SUGGESTION_CHANGED') { onStale?.(); await changed(); }
+      setProblem(isRefusal(error) ? reasonOf(error) : error instanceof Lost ? CHECK_MEMORY : NOTHING_CHANGED);
     } finally {
       setBusy(null);
     }
@@ -43,6 +54,7 @@ export default function SuggestionCard({ suggestion, onAnswered }: {
   return (
     <section aria-label="A suggestion" className="space-y-3 rounded-2xl border border-primary-200 bg-primary-50 p-4 dark:border-primary-800" data-testid="suggestion" data-id={suggestion.id}>
       <div className="space-y-1">
+        <p className="text-[13px] font-bold uppercase tracking-wide text-app-text-secondary">A suggestion</p>
         <h3 className="break-words text-[17px] font-bold leading-6 text-app-text">{suggestion.title}</h3>
         <p className="text-[15px] leading-6 text-app-text-secondary">{suggestion.source_line}</p>
         <p className="text-[15px] leading-6 text-app-text">{suggestion.does}</p>

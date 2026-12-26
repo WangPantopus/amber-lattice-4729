@@ -185,7 +185,7 @@ function endedView(offer, { seller, who, price, problem, ms }) {
   const why = reasonLine(note.why);
   // Whoever canceled knows it. The other one reads the reason, never that it was late, and nothing of a block.
   const said = ['buyer', 'seller'].includes(note.by) && note.by !== (seller ? 'seller' : 'buyer') && why ? `${who} said: “${why}” ` : '';
-  const card = note.why === 'still_have' ? 'The seller still has it, so you don’t pay for it. If your card was charged, all of it goes back to you.' : { letting_go: note.unclear_at ? 'We’re checking that the hold on your card is gone.' : 'We’re releasing the hold on your card.', let_go: `We’ve released your card hold. ${BANK}`, closed: 'Nothing was charged.' }[offer.ending];
+  const card = note.why === 'still_have' ? 'The seller still has it, so you don’t pay for it. If your card was charged, all of it goes back to you.' : note.held !== true ? 'Nothing was charged.' : { letting_go: note.unclear_at ? 'We’re checking that the hold on your card is gone.' : 'We’re releasing the hold on your card.', let_go: `We’ve released your card hold. ${BANK}`, closed: 'Nothing was charged.' }[offer.ending];
   // What the seller's own reason did to the listing.
   const off = seller && note.by === 'seller' ? { sold_elsewhere: ' It’s marked as sold.', broken_or_changed: ' It’s off sale until you put it back.' }[note.why] || '' : '';
   return { state: 'canceled', title: 'This was canceled', line: `${said}${seller ? `Don’t hand it over.${off}` : card}` };
