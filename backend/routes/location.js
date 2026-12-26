@@ -11,6 +11,7 @@ const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const Joi = require('joi');
 const logger = require('../utils/logger');
+const homeListService = require('../services/homeListService');
 const { homeNameFor } = require('../utils/homeMailAccess');
 const { ensureRegionCoverage } = require('../services/seederProvisioningService');
 const { clearHubTodayCache } = require('../services/context/providerOrchestrator');
@@ -96,15 +97,14 @@ router.get('/', verifyToken, async (req, res) => {
       supabaseAdmin.rpc('get_user_business_locations', { p_user_id: userId }),
       supabaseAdmin.from('HomeOccupancy').select('home_id, verification_status, verification_source, home:home_id(name, created_by_user_id)')
         .eq('user_id', userId).eq('is_active', true).or(notEndedYet()),
-      supabaseAdmin.from('UserNotificationPreferences').select('default_home_id').eq('user_id', userId).maybeSingle(),
     ]);
     for (const result of results) if (result.error) throw result.error;
-    const [{ data: vlRow }, { data: recentRows }, { data: homeRows }, { data: bizLocRows }, { data: occupancies }, { data: prefs }] = results;
-    // The home they chose as theirs comes first, then the oldest: Android's Plans hosts at the first one.
-    const homes = [...(homeRows || [])]
-      .sort((a, b) => (b.home_id === prefs?.default_home_id) - (a.home_id === prefs?.default_home_id));
+    const [{ data: vlRow }, { data: recentRows }, { data: homeRows }, { data: bizLocRows }, { data: occupancies }] = results;
     // A home whose household hasn't let them in goes by the address they gave, not by its own name.
     const homeNames = new Map((occupancies || []).map((row) => [String(row.home_id), homeNameFor(userId, row.home, row)]));
+    // Oldest first, but the home they chose as theirs before the others, as in GET /api/homes/my-homes.
+    const chosen = (homeRows || []).length > 1 ? await homeListService.chosenFirst(userId) : null;
+    const homes = [...(homeRows || [])].sort((a, b) => (b.home_id === chosen) - (a.home_id === chosen));
 
     res.json({
       viewingLocation: formatVL(vlRow),
