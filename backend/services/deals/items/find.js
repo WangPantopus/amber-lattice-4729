@@ -17,6 +17,7 @@ const facts = require('./facts');
 const handoff = require('./handoff');
 const offers = require('./offers');
 const evidence = require('./evidence');
+const cards = require('../card');
 const questions = require('./questions');
 const result = require('./result');
 const badges = require('../badge');
@@ -278,6 +279,8 @@ function matchView(item, terms, now, { photos = null } = {}) {
   // Only a listing whose seller chose a kind has a list to ask from.
   const listed = facts.kindOf(listing) === terms.kind;
   return {
+    // What it shows first (../card.js). Its reason, if it is the one, stands on the proposal.
+    card: cards.ofThing(listing, { cents: packet ? item.total : offers.isFree(listing) ? 0 : item.price || null, handoff: packet ? item.way : null, from: at?.[0], to: at?.[1], now, photo: photos?.[0]?.url, complete: item.fit === 'yes' ? cards.completeOf(item.said, terms.kind) : null }),
     listing_id: listing.id, title: listing.title, ...(photos ? { photos } : {}), asking: result.askingOf(listing), below_asking: null, fit: item.fit, headline: packet && item.fit !== 'ask' ? offers.buyerTitle(packet, now) : item.price ? words.dollars(item.price) : null, total_cents: item.total,
     rows: packet ? offers.rowsOf(listing, packet, { reader: 'buyer', now }).filter((row) => row.label !== 'Loading') : [], condition: facts.conditionText(listing),
     when_line: at ? `${item.way === 'delivery' ? 'Delivery' : 'Pickup'} ${offers.dayIn(at[0], now.setZone(zone))} ${words.fromTo(at[0], at[1])}` : null, place_line: `${item.miles} mi`,
@@ -292,9 +295,12 @@ function proposalView(best, found, terms, now, { evidenceLine, prefer = null, wo
   const view = matchView(best, terms, now, { photos });
   const met = (best.said || []).filter((one) => one.answer === 'yes').map(({ must }) => words.lower(facts.mustText(terms.kind, must)));
   const needs = [met.length ? `${words.capital(words.listed(met))}, confirmed by the seller.` : null, view.when_line ? `${view.when_line}.` : null].filter(Boolean);
+  const why = [worth, cheaperLine(best, found.outside, terms), preferLine(prefer), evidenceLine].filter(Boolean).join(' ');
   return {
+    card: { ...view.card, why: [needs.join(' '), why].filter(Boolean).join(' ') || null },
+    // Theirs to send: nobody spoke about it yet, and their decision is what is missing.
     kind: 'match', badge: badges.badge('approval'), photos, asking: view.asking, below_asking: null, listing_id: best.listing.id, title: view.headline, name: best.listing.title, needs_title: 'Matches your requirements', needs_line: needs.join(' '), rows: view.rows.filter((row) => !['Pickup', 'Delivered'].includes(row.label)),
-    why_title: 'Why this one', why: [worth, cheaperLine(best, found.outside, terms), preferLine(prefer), evidenceLine].filter(Boolean).join(' '), note: 'This is the seller’s own price. Nothing is sent until you send it.', button: 'Review offer', terms: view.terms, talk: null, link: view.link,
+    why_title: 'Why this one', why, note: 'This is the seller’s own price. Nothing is sent until you send it.', button: 'Review offer', terms: view.terms, talk: null, link: view.link,
   };
 }
 /**
@@ -307,11 +313,17 @@ function talkProposal(listing, thread, step, terms, now, { settled, until, link,
   const met = (terms.must || []).filter((must) => facts.meets(listing, must) === 'yes').map((must) => words.lower(facts.mustText(terms.kind, must)));
   const by = words.longWhen(words.at(until, terms.zone), now);
   const hours = packet.window && offers.localWindow(packet);
+  const needs = [other ? DIFFERS[other] : null, met.length ? `${words.capital(words.listed(met))}, confirmed by the seller.` : null, hours ? `${packet.handoff === 'delivery' ? 'Delivery' : 'Pickup'} ${offers.dayIn(hours[0], now.setZone(packet.window.zone))} ${words.fromTo(hours[0], hours[1])}.` : null].filter(Boolean).join(' ');
+  const why = [listing.price && packet.item_cents < Math.round(Number(listing.price) * 100) ? `They ask ${words.dollars(Number(listing.price) * 100)} on the listing.` : null, evidenceLine].filter(Boolean).join(' ');
   return {
+    // Only what differs is said of one that isn't all they asked for: over the total is over the total, whatever else fits.
+    card: cards.ofThing(listing, {
+      cents: packet.total_cents, handoff: packet.handoff, from: hours?.[0], to: hours?.[1], now, photo: photos[0]?.url, difference: result.belowAsking(listing, packet)?.line, why: [needs, why].filter(Boolean).join(' ') || null,
+      complete: other ? DIFFERS[other].replace(/\.$/, '') : cards.completeOf(mustsOf(listing, terms, null), terms.kind),
+    }),
     // Either way it is theirs to send or to answer.
     kind: settled ? 'settled' : 'suggested', badge: badges.badge('approval'), photos, asking: result.askingOf(listing), below_asking: result.belowAsking(listing, packet), listing_id: listing.id, title: offers.buyerTitle(packet, now), name: listing.title, needs_title: other ? 'Not all you asked for' : 'Matches your requirements',
-    needs_line: [other ? DIFFERS[other] : null, met.length ? `${words.capital(words.listed(met))}, confirmed by the seller.` : null, hours ? `${packet.handoff === 'delivery' ? 'Delivery' : 'Pickup'} ${offers.dayIn(hours[0], now.setZone(packet.window.zone))} ${words.fromTo(hours[0], hours[1])}.` : null].filter(Boolean).join(' '),
-    rows, why_title: 'Why this one', why: [listing.price && packet.item_cents < Math.round(Number(listing.price) * 100) ? `They ask ${words.dollars(Number(listing.price) * 100)} on the listing.` : null, evidenceLine].filter(Boolean).join(' '),
+    needs_line: needs, rows, why_title: 'Why this one', why,
     note: `${step.side === 'seller' ? 'Seller proposed these terms.' : 'You both like these terms.'} Review by ${by}.`, button: 'Review agreement', terms: null, talk: { id: thread.id, revision: step.revision }, link,
   };
 }
