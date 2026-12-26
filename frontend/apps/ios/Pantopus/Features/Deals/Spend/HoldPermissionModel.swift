@@ -138,6 +138,13 @@ final class HoldPermissionModel {
         return "Only \(left) is left this month."
     }
 
+    /// What that means for a hold, over the buttons, as long as the amounts are the ones it was said for. Others get theirs with the words.
+    var monthLine: String? {
+        guard let hold = sheet?.hold, DealMoney.cents(typed: month) == hold.month.cents,
+              DealMoney.cents(typed: perPurchase) == hold.perPurchase.cents else { return nil }
+        return hold.used.line
+    }
+
     /// Said over the buttons, like a refusal.
     func say(_ words: String) {
         (refusal, refusedField) = (words, nil)
@@ -260,7 +267,13 @@ final class HoldPermissionModel {
             await read()
             step = .payment
             holds = false
-        case "SEARCH_CHANGED":
+        case "RESTING":
+            await read()
+            step = .payment
+            holds = false
+            // The sheet says it then, in place of the choice.
+            if sheet?.hold.blocked != nil { return }
+        case "SEARCH_CHANGED", "REPEATS":
             await read()
             step = .reserve
             (reserves, holds) = (false, false)

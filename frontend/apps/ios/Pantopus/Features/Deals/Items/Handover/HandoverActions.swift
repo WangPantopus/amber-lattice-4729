@@ -63,11 +63,12 @@ struct HandoverActions: View {
                 ) { model.sheet = .problem }
                 PlaceRowDivider()
             }
-            if offer.receipt != nil {
-                HoldReceiptRow(offer: offer)
-                PlaceRowDivider()
-            }
             last(message: "Message the seller")
+            // Under "Cancel for free" (drawing 06B).
+            if offer.receipt != nil {
+                PlaceRowDivider()
+                HoldReceiptRow(offer: offer)
+            }
         }
     }
 

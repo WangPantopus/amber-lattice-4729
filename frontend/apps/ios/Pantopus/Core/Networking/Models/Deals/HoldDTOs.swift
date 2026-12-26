@@ -79,9 +79,11 @@ public struct HoldPermissionSheet: Decodable, Sendable, Hashable {
         /// They can choose less, never more.
         public let mostCents: Int?
         public let text: String
+        /// Of the month: that less is left than one purchase may cost, by the amounts the sheet opens with.
+        public let line: String?
 
         private enum CodingKeys: String, CodingKey {
-            case cents, text
+            case cents, text, line
             case mostCents = "most_cents"
         }
     }
@@ -105,6 +107,8 @@ public struct HoldPermissionSheet: Decodable, Sendable, Hashable {
     public struct Hold: Decodable, Sendable, Hashable {
         public let title: String
         public let cards: [Card]
+        /// No hold can be allowed now: after two late cancellations Pantopus rests. Reserving one without a hold stays possible.
+        public let blocked: Blocked?
         public let noCard: String?
         public let perPurchase: Amount
         public let month: Amount
@@ -117,7 +121,7 @@ public struct HoldPermissionSheet: Decodable, Sendable, Hashable {
         public let ask: String
 
         private enum CodingKeys: String, CodingKey {
-            case title, cards, month, used, hours, option, notes, allow, ask
+            case title, cards, blocked, month, used, hours, option, notes, allow, ask
             case noCard = "no_card"
             case perPurchase = "per_purchase"
             case textVersion = "text_version"
@@ -195,9 +199,11 @@ public struct HoldPermissionWords: Decodable, Sendable, Hashable {
     public let text: String
     public let textKey: String
     public let button: String
+    /// That less is left of the month they chose than one purchase may cost.
+    public let line: String?
 
     private enum CodingKeys: String, CodingKey {
-        case text, button
+        case text, button, line
         case textKey = "text_key"
     }
 }
@@ -237,7 +243,8 @@ public struct HoldReceipt: Decodable, Sendable, Hashable {
     public let parts: String?
     public let freeUntil: String?
     public let cardUntil: String?
-    public let month: Month
+    /// Nil when nothing is held or was charged for it.
+    public let month: Month?
     public let allowed: Allowed
     public let confirmed: [Confirmed]
     public let happened: [Step]
