@@ -353,7 +353,8 @@ private extension AssistantMemoryView {
         BesideListNote(
             icon: .bookmark,
             title: "What Pantopus remembers",
-            line: "Pick one to change its words here.",
+            line: viewModel.rows.contains { !$0.isPreference }
+                ? "Pick one to change its words here." : "Pick one to see why I use it.",
             identifier: "memory.besidePlaceholder"
         )
     }
