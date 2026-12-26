@@ -21,10 +21,10 @@ const STRATEGIES = ['fast', 'balanced', 'top'];
 const FAR = Number.MAX_SAFE_INTEGER;
 
 /** What an offer comes to for this seller: { total, net, end, inTime, loads }. Pure. */
-function measure(offer, terms, feePct) {
+function measure(offer, terms, rate) {
   const said = offers.termsOf(offer);
   // For the item itself: a delivery's price is for bringing it, and the seller's own prices are for the item.
-  const net = offers.netFor(said, feePct);
+  const net = offers.netFor(said, rate);
   const end = said.window ? Date.parse(said.window.end) : FAR;
   const by = terms?.by ? Date.parse(terms.by) : null;
   return {
@@ -93,8 +93,8 @@ async function openOffers(listing) {
 }
 /** Every open offer measured by this seller's terms, or by none. */
 async function measured(listing, terms) {
-  const [list, feePct] = await Promise.all([openOffers(listing), stripeService.getEffectiveFeeRate(listing.user_id)]);
-  return list.map((offer) => ({ ...measure(offer, terms, feePct), current: offer.status === 'pending' && !facts.isOutdated(listing, offer) }));
+  const [list, rate] = await Promise.all([openOffers(listing), stripeService.itemRate(listing.user_id)]);
+  return list.map((offer) => ({ ...measure(offer, terms, rate), current: offer.status === 'pending' && !facts.isOutdated(listing, offer) }));
 }
 
 /** Whoever has it: the accepted offer, or the one it was sold by, first in the list. With where the payment stands, for the seller alone. */
