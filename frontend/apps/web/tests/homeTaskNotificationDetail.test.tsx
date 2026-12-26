@@ -1,4 +1,6 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render as mount, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactElement } from 'react';
 import * as api from '@pantopus/api';
 import HomeTaskPage from '../src/app/(site)/(app)/app/homes/[id]/tasks/[taskId]/page';
 import HomeTaskNotificationDetail from '../src/components/home/HomeTaskNotificationDetail';
@@ -9,6 +11,7 @@ const actor = 'ddf18400-0000-4000-8000-000000000001';
 let token: string | null = 'opening-token';
 let origin = 'https://synthetic.invalid';
 let changed: () => void;
+jest.mock('../src/lib/myHomes', () => ({ myHomesQuery: () => ({ queryKey: ['homes'], queryFn: async () => ({ homes: [] }) }) }));
 jest.mock('next/navigation', () => ({ useParams: () => ({ id: home, taskId }) }));
 jest.mock('@pantopus/api', () => ({
   get: jest.fn(), users: { getMyProfile: jest.fn() },
@@ -32,6 +35,10 @@ function visibility(value: 'hidden' | 'visible') {
   document.dispatchEvent(new Event('visibilitychange'));
 }
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
+const client = new QueryClient();
+const wrapped = (ui: ReactElement) => <QueryClientProvider client={client}>{ui}</QueryClientProvider>;
+const render = (ui: ReactElement) => { const view = mount(wrapped(ui)); return { ...view, rerender: (next: ReactElement) => view.rerender(wrapped(next)) }; };
+
 beforeEach(() => {
   jest.clearAllMocks(); token = 'opening-token'; origin = 'https://synthetic.invalid';
   localStorage.clear(); localStorage.setItem(api.AUTH_SESSION_CHANGE_KEY, 'opening-session');

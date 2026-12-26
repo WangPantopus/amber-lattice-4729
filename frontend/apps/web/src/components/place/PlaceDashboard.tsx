@@ -11,6 +11,7 @@
 'use client';
 
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import DocumentInReviewNote from '@/components/homes/DocumentInReviewNote';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
@@ -194,6 +195,7 @@ export default function PlaceDashboard({ openVerify = false }: {
       {/* Hub absorption (Phase 1 follow-up): the setup checklist lives on the
           place page now, in wedge order (claim → verify → profile). A claim in
           review has its own status instead. */}
+      {!claim && shownHomeId ? <DocumentInReviewNote homeId={shownHomeId} className="mb-4" /> : null}
       {checklistInTime.current ? checklistCard : null}
       <div className="mb-4"><button className={`text-sm text-primary-700 dark:text-primary-300 ${HIT_AREA.text}`} onClick={() => router.push('/app/place?savedPlace=all')}>Saved address previews</button></div>
       <PlaceDashboardView
