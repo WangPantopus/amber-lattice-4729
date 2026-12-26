@@ -136,7 +136,7 @@ The buyer cancels while the seller types the code. The seller cancels while the 
 - Five wrong tries lock it for good. Then only the buyer's own tap is left. The tries are counted for the purchase, in the database, across all devices. It isn't stored at all: the server works it out from a key of its own, one that is there already, so that nobody has to put a new secret anywhere.
 - **Nobody confirms for the buyer:** not the AI, not the seller, not a message in a chat, not a job, not somebody at Pantopus.
 
-**Late or not at all.** Both can agree on a new time, as long as it ends 24 hours before the hold does. If nobody says anything, both are asked when the time is over, "Did you get it?" and "Do they have it?", and the hold is let go a day after the agreed time. Not when the seller has said "they have it": then a person looks. Nothing is charged. The seller hears in the same words that they were not paid.
+**Late or not at all.** Both can agree on a new time before the agreed one begins, as long as it ends 24 hours before the hold does ([09-commitment-contract.md](./09-commitment-contract.md), section 11.1). Afterwards the item may have changed hands, and only the person who looks can set one. If nobody says anything, both are asked when the time is over, "Did you get it?" and "Do they have it?", and the hold is let go a day after the agreed time. Not when the seller has said "they have it": then a person looks. Nothing is charged. The seller hears in the same words that they were not paid.
 
 ## 9. "Something is wrong"
 

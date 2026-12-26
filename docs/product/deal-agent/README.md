@@ -182,6 +182,13 @@ Where the design left something open, or the app already does it another way.
 | 140 | The privacy page asks the server at each visit what is in use, for anybody at all, and says no word of the rest. When the server can’t be asked it says all of it | “Never sends a bid” must not stand there for an hour after `deal_auto_work` goes on. Every paragraph says “where this is available”, so too much is still true |
 | 141 | A buyer’s page promises “You confirm every purchase.” in place of drawing 03A’s “You approve before I buy.” | Pantopus never buys anything for them, so the old sentence promised something that isn’t there |
 | 142 | On Taken care of a seller’s row has “Ready for approval” as well once an offer fits, though drawing 84A shows it on the poster’s alone | The rule under the drawing: the row that needs a decision stands first and has the badge |
+| 151 | A new handover time is agreed on before the old one begins, never after, and not for a sale without an agreed hour | With a later hour a buyer who has the item already could cancel without the seller being asked. The person who looks can still set one |
+| 152 | Each side can suggest five times, and two changes a sale are counted together | A suggestion sends a notice. Two changes were asked for; the five are so that nobody is flooded |
+| 153 | The late fee's waiver has a switch of its own, `deal_fee_waiver`, and holds for every task | The fee isn't the deal agent's. Off, nobody is charged differently than before |
+| 154 | "Ask us to look at it" cancels the task at once, and the hold stays until somebody has decided. When nobody has in two days, or twelve hours before the bank's end, there is no fee | A helper shouldn't wait for our answer, and nobody pays because we were slow |
+| 155 | A helper reads "No cancellation fee comes." after every late cancellation that costs nothing | If only a private reason had that sentence, the sentence would tell of it |
+| 156 | "Once in 12 months" is counted for the person who cancels, also when they act for a business | Counted for the business, a colleague would read that somebody had an emergency |
+| 157 | `deal_fee_waiver` is only switched on when no server from before it runs any more | An older one would finish a request it finds half done by charging the fee |
 
 ## Kept for later phases
 

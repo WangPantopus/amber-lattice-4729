@@ -71,7 +71,8 @@ captured zero-fee cancellation uses the existing protected full-remaining refund
 request and remains pending until that exact refund succeeds. Nonzero fees,
 started work, no-show execution, released worker earnings, disputes and unknown
 historical provider attempts return explicit review restrictions. Fees are
-never silently waived or labeled charged. Close requires an actually open,
+never silently waived or labeled charged (a private reason that waives one is
+the section below). Close requires an actually open,
 unassigned task with no unresolved payment or checkout.
 
 Account deletion: a person who made a stop can delete their account once none
@@ -83,3 +84,25 @@ receive a request without an actor. When a task goes with its owner's account,
 its money-free receipts go with it; a stop tied to a payment is kept and the
 deletion is refused. The other person's stop notice is still delivered after
 the actor's account is gone.
+
+## A late fee that a private reason waives
+
+Behind `deal_fee_waiver`, off: without it nothing here applies. The words and
+the apps' part are in `docs/product/deal-agent/09-commitment-contract.md`,
+section 11.2.
+
+`stop-preview?reason=emergency|safety_concern` returns the terms for that
+reason. Waived: `policyFeeCents` is 0, `financialAction` is `release`, `refund`
+or `none`, `feeStatus` is `not_charged` and `feeReason` is `WAIVED`. A command
+with these terms and another reason answers `STOP_TERMS_CHANGED`. A client that
+sends the fee's own terms with a reason that waives it gets these same terms
+back with `financialAction: 'fee'`; the hold is released, never captured, and
+the receipt is the one for a hold that was gone, with `feeReason: 'WAIVED'`.
+
+`askAboutFee: true` beside `reason: 'emergency'` and the fee's own terms ends
+the task and leaves the hold until a person has decided. The command completes
+with `financialStatus: 'fee_review'` and `feeStatus: 'open'`; `feeReview`
+belongs to its actor alone. Once decided, the receipt reads as any other of a
+fee: `fee_charged` or `released`. `askAboutFee` is part of the request's
+identity on a retry. While it is open the Payment stays `authorized` on a
+cancelled task; only `settle_gig_late_fee` ends it, with the provider's proof.
