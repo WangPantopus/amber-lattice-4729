@@ -91,13 +91,12 @@ fun HandoverScreen(
     LaunchedEffect(ui.turns) { if (ui.turns > 0) scroll.animateScrollTo(0) }
     LaunchedEffect(ui.said) { if (ui.said != null && ui.said?.what != CODE) scroll.animateScrollTo(0) }
     CardForm(viewModel)
-    val way = ui.now?.code
-    if (showsCode && !ui.isSeller && (way != null || ui.failed && ui.code != null)) {
-        CodePage(ui, way, online, onBack = { showsCode = false })
+    if (showsCode && ui.hasCodePage) {
+        CodePage(ui, ui.now?.code, online, onBack = { showsCode = false })
         return
     }
     CarePage(
-        title = if (ui.offer == null) "Handover" else if (ui.isSeller) "Handover to ${ui.other}" else ui.title ?: "Handover",
+        title = ui.heading,
         onBack = routes.onBack,
         modifier = Modifier.testTag("handover.page"),
         pull = rememberCarePull(ui.loading && ui.busy == null, viewModel::load),
@@ -111,33 +110,47 @@ fun HandoverScreen(
             }
             !ui.isRead -> CareRowsPlaceholder(rows = 4)
             offer?.reservation == null -> NothingHere(ui, routes.onListing)
-            else -> {
-                Top(ui, offer)
-                Said(ui, online)
-                What(ui, offer)
-                if (ui.isSeller) {
-                    SellerPart(ui, online, viewModel)
-                } else {
-                    BuyerPart(
-                        ui,
-                        online,
-                        viewModel,
-                        onListing = routes.onListing,
-                        onCode = {
-                            viewModel.lookForCode()
-                            showsCode = true
-                        },
-                    )
+            else ->
+                Kept(ui, offer, online, viewModel, routes) {
+                    viewModel.lookForCode()
+                    showsCode = true
                 }
-                ui.otherId?.let { person ->
-                    CareTextAction(
-                        if (ui.isSeller) "Message ${ui.other}" else "Message the seller",
-                        { routes.onMessage(person, offer.otherName(ui.isSeller), ui.title.orEmpty()) },
-                        Modifier.fillMaxWidth().testTag("handover.chat"),
-                    )
-                }
-            }
         }
+    }
+}
+
+private val HandoverUi.heading: String
+    get() = if (isSeller && offer != null) "Handover to $other" else title?.takeIf { offer != null } ?: "Handover"
+
+/** The buyer's alone; also while the page itself can't be read, when one is on this phone. */
+private val HandoverUi.hasCodePage: Boolean
+    get() = !isSeller && (now?.code != null || (failed && code != null))
+
+/** Where it stands, what it is about, and what this one of the two can do. */
+@Composable
+@Suppress("LongParameterList")
+private fun Kept(
+    ui: HandoverUi,
+    offer: KeptOfferDto,
+    online: Boolean,
+    viewModel: HandoverViewModel,
+    routes: HandoverRoutes,
+    onCode: () -> Unit,
+) {
+    Top(ui, offer)
+    Said(ui, online)
+    What(ui, offer)
+    if (ui.isSeller) {
+        SellerPart(ui, online, viewModel)
+    } else {
+        BuyerPart(ui, online, viewModel, onListing = routes.onListing, onCode = onCode)
+    }
+    ui.otherId?.let { person ->
+        CareTextAction(
+            if (ui.isSeller) "Message ${ui.other}" else "Message the seller",
+            { routes.onMessage(person, offer.otherName(ui.isSeller), ui.title.orEmpty()) },
+            Modifier.fillMaxWidth().testTag("handover.chat"),
+        )
     }
 }
 

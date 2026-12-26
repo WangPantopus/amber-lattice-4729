@@ -28,8 +28,6 @@ import app.pantopus.android.ui.screens.deals.bid.otherClockName
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.time.Instant
-import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -41,6 +39,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.time.Instant
+import javax.inject.Inject
 
 /** Why a step didn't happen, and which: a wrong code is said at its field. */
 data class HandoverSaid(

@@ -37,9 +37,9 @@ import app.pantopus.android.ui.screens.deals.items.price
 import app.pantopus.android.ui.screens.deals.items.stands
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.theme.Spacing
+import kotlinx.coroutines.flow.StateFlow
 import java.time.Duration
 import java.time.Instant
-import kotlinx.coroutines.flow.StateFlow
 
 /*
  * What an item's facts, hours and offers add to its listing's page (docs/product/deal-agent/07-items-contract.md). All of it
@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.StateFlow
  */
 
 /** The ways from a listing to what the deal agent adds to it. */
+@Suppress("LongParameterList")
 class ListingItemRoutes(
     /** The listing's form, on one of its steps. */
     val onEditAt: (listingId: String, step: ListingComposeStep) -> Unit,

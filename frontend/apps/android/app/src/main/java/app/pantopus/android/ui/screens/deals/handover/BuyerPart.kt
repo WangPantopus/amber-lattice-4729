@@ -117,7 +117,6 @@ private fun AtTheDoor(
 ) {
     var opened by rememberSaveable(now.mark) { mutableStateOf<String?>(null) }
     val close = { opened = null }
-    val price = dollars(ui.offer?.checkout?.confirm?.totalCents ?: ui.offer?.cents ?: 0)
     // The same moment stands under the first button already.
     val said = ui.offer?.checkout?.confirm?.takeIf { !it.enabled }?.let { now.problem?.why ?: now.code?.why }
     DealGroup {
@@ -156,6 +155,21 @@ private fun AtTheDoor(
             )
         }
     }
+    Opened(opened, ui, now, free, close, viewModel)
+}
+
+/** The sheet or question of the button that was pressed. */
+@Composable
+@Suppress("LongParameterList")
+private fun Opened(
+    opened: String?,
+    ui: HandoverUi,
+    now: HandoverNowDto,
+    free: Boolean,
+    close: () -> Unit,
+    viewModel: HandoverViewModel,
+) {
+    val price = dollars(ui.offer?.checkout?.confirm?.totalCents ?: ui.offer?.cents ?: 0)
     val problem = now.problem
     val cancel = now.cancel
     when {
