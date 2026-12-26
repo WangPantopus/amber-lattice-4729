@@ -176,6 +176,7 @@ export default function PrivacyPage() {
               { label: 'Your general area', detail: 'Your city and, if you share your location with the app, an approximate location, so answers fit where you are.' },
               { label: 'Help writing a Christmas card', detail: "When you tap Help me write it on a card: the first names of the people the card is to, anything you ask it to mention, what you have written so far and the caption of the picture you picked. Pantopus does not keep the notes it suggests; the note you send is kept with your card like any note you type." },
               { label: 'The note above your mail', detail: 'The first time you open a letter, bill or notice, its text, so that AI can write the short note above it ("Pantopus read this for you"). Christmas cards are not sent.' },
+              { label: 'Your morning brief', detail: "If you turned Suggestions on: what's on your day, such as your plans and what's due at home." },
               { label: 'Lost and found', detail: "The words of lost, found and missing-pet posts near each other, compared so that we can tell you about a likely match. We don't add names, photos or places." },
               { label: 'Questions about your record', detail: 'When someone asks Pantopus AI about your record, the lines of it they can already see. You can also stop these questions with "Let people ask about my record".' },
               { label: 'Things you mark in a photo', detail: 'The first time someone taps a thing you marked in your photo, that part of the photo, to say what it likely is.' },
@@ -184,7 +185,7 @@ export default function PrivacyPage() {
               { label: 'The words of your post', detail: "When you tap Post, the words of your post and what kind of post it is are checked by AI for a heated tone, and a Heads-up for whether it is about a crime. You see what the check found and can change your post or post it anyway." },
             ]} />
             <p>
-              The note above your mail, lost and found, questions about your record and things you mark in a photo start without a request from you. Turning Pantopus AI off in Settings stops them.
+              The note above your mail, your morning brief, lost and found, questions about your record and things you mark in a photo start without a request from you. Turning Pantopus AI off in Settings stops them.
             </p>
             <p>
               The checks of names, words and pictures are there for everyone&apos;s safety. They run for everyone, also when Pantopus AI is off in Settings.
