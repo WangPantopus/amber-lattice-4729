@@ -26,7 +26,10 @@ struct BuyerGoalSections: View {
 
     /// What stands in the frame isn't repeated under it.
     private var others: [ItemMatch] {
-        item.matches.filter { !(item.proposal?.kind == "match" && $0.listingId == item.proposal?.listingId) }
+        item.matches.filter { match in
+            guard let proposal = item.proposal, proposal.kind == "match" else { return true }
+            return match.id != proposal.ref?.id ?? proposal.listingId
+        }
     }
 
     var body: some View {
@@ -53,6 +56,7 @@ struct BuyerGoalSections: View {
                 }
             }
             if let note = page.matchesNote { DealNote(text: note).accessibilityIdentifier("deal.matchesNote") }
+            if let line = item.privateLine { DealNote(text: line).accessibilityIdentifier("deal.privateLine") }
         }
     }
 
@@ -62,13 +66,20 @@ struct BuyerGoalSections: View {
             wantsDelivery: wantsDelivery,
             isAsking: asking == match.id,
             onOpen: onOpen,
-            onReview: onReview,
+            onReview: { match in
+                guard let id = match.privateId else { return onReview(match) }
+                PrivateOfferHandover.keep(match.offer, for: id)
+                onOpen(.privately(id))
+            },
             onAsk: onAsk
         )
     }
 
     private func go(_ proposal: ItemProposal) {
-        if let talk = proposal.talk, let listingId = proposal.listingId {
+        if let id = proposal.privateId {
+            PrivateOfferHandover.keep(proposal.offer, for: id)
+            onOpen(.privately(id))
+        } else if let talk = proposal.talk, let listingId = proposal.listingId {
             onOpen(.talk(listingId: listingId, id: talk.id))
         } else {
             onReviewProposal(proposal)
@@ -86,9 +97,9 @@ struct BuyerGoalSections: View {
                         .compactMap(\.self).joined(separator: ". ")
                         .replacingOccurrences(of: "..", with: "."),
                     badge: offer.badge,
-                    opens: offer.listingId != nil,
+                    opens: offer.place != nil,
                     identifier: "deal.offer.\(offer.id)",
-                    action: offer.listingId.map { id in { onOpen(.listing(id)) } }
+                    action: offer.place.map { place in { onOpen(place) } }
                 )
             }
         }
@@ -125,7 +136,8 @@ struct ItemProposalCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            Button { if let id = proposal.listingId { onOpen(.listing(id)) } } label: {
+            PrivateLabel(words: proposal.audienceLine)
+            Button { if let place = proposal.place { onOpen(place) } } label: {
                 HStack(spacing: Spacing.s1) {
                     Text(proposal.name)
                         .scaledFont(15, weight: .semibold)
@@ -146,7 +158,7 @@ struct ItemProposalCard: View {
             needs
             if let why = proposal.why, !why.isEmpty { DealWhy(line: why, identifier: "deal.proposal.why") }
             if let note = proposal.note { DealNote(text: note) }
-            if proposal.talk != nil || proposal.terms != nil {
+            if proposal.talk != nil || proposal.terms != nil || proposal.privateId != nil {
                 DecisionButton(act: Decision.Act(id: "go", title: proposal.button)) { onGo(proposal) }
                     .padding(.top, Spacing.s1)
                     .accessibilityIdentifier("deal.proposal.go")
@@ -198,7 +210,7 @@ private struct ItemMatchCard: View {
 
     /// What the headline doesn't say: which item, or its price; and where.
     private var under: String {
-        [match.fits ? match.title : price, match.placeLine].compactMap(\.self).joined(separator: " \u{00B7} ")
+        [match.fits ? match.title : price, match.placeLine, match.ownerLine].compactMap(\.self).joined(separator: " \u{00B7} ")
     }
 
     private var lines: [String] {
@@ -210,9 +222,11 @@ private struct ItemMatchCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button { if let id = match.listingId { onOpen(.listing(id)) } } label: {
+            Button { if let place = match.place { onOpen(place) } } label: {
                 HStack(alignment: .top, spacing: Spacing.s3) {
+                    PrivateThumbnail(photo: match.photos.first)
                     VStack(alignment: .leading, spacing: 2) {
+                        PrivateLabel(words: match.audienceLine)
                         Text((match.fits ? match.headline ?? match.title : match.title).dotsStay)
                             .scaledFont(16, weight: .semibold)
                             .foregroundStyle(Theme.Color.appText)
@@ -239,11 +253,11 @@ private struct ItemMatchCard: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("deal.item.\(match.id)")
-            if match.fits, match.terms != nil {
+            if match.fits, match.terms != nil || match.privateId != nil {
                 link("Review offer", hint: match.title, identifier: "deal.item.review.\(match.id)") { onReview(match) }
             } else if !match.fits, !match.missing.isEmpty, !match.asked {
                 link(
-                    isAsking ? "Sending\u{2026}" : "Ask the seller",
+                    isAsking ? "Sending\u{2026}" : match.privateId == nil ? "Ask the seller" : "Ask the owner",
                     hint: match.missing.map(\.question).joined(separator: " "),
                     identifier: "deal.item.ask.\(match.id)"
                 ) { onAsk(match) }
@@ -314,5 +328,25 @@ struct SellerGoalSections: View {
                 DealNote(text: line).accessibilityIdentifier("deal.evidence")
             }
         }
+    }
+}
+
+// Where each opens: a private thing on its own page, everything else on its listing.
+
+private extension ItemMatch {
+    var place: ItemPlace? {
+        privateId.map(ItemPlace.privately) ?? listingId.map(ItemPlace.listing)
+    }
+}
+
+private extension ItemProposal {
+    var place: ItemPlace? {
+        privateId.map(ItemPlace.privately) ?? listingId.map(ItemPlace.listing)
+    }
+}
+
+private extension ItemOwnOffer {
+    var place: ItemPlace? {
+        privateId.map(ItemPlace.privately) ?? listingId.map(ItemPlace.listing)
     }
 }

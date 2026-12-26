@@ -37,7 +37,9 @@ final class DealPageModel {
         let read = number
         if page == nil { stage = .reading }
         do {
-            let fresh: DealPageResponse = try await api.request(DealEndpoints.page(id: id))
+            let fresh: DealPageResponse = try await api.request(
+                DealEndpoints.page(id: id, withPrivate: DealPrivateFlags.shared.isOn)
+            )
             guard read == number else { return }
             page = fresh
             stage = .ready
@@ -57,15 +59,16 @@ final class DealPageModel {
 
     /// Asks a seller what their listing doesn't say about what this search needs. Who asked is never said.
     func ask(about match: ItemMatch) async {
-        guard askingAbout == nil, let listingId = match.listingId, !match.missing.isEmpty else { return }
+        let keys = match.missing.map(\.key)
+        let endpoint = match.privateId.map { PrivateItemEndpoints.ask(id: $0, keys: keys) }
+            ?? match.listingId.map { ListingItemEndpoints.ask(listingId: $0, keys: keys) }
+        guard askingAbout == nil, let endpoint, !keys.isEmpty else { return }
         askingAbout = match.id
         defer { askingAbout = nil }
         do {
-            let answer: ItemAskResponse = try await api.request(
-                ListingItemEndpoints.ask(listingId: listingId, keys: match.missing.map(\.key))
-            )
+            let answer: ItemAskResponse = try await api.request(endpoint)
             let only = answer.answers.count == 1 ? answer.answers.first?.line : nil
-            toast = ToastMessage(text: only ?? "Asked. You\u{2019}ll hear when the seller answers.", kind: .success)
+            toast = ToastMessage(text: only ?? "Asked. You\u{2019}ll hear when the \(match.privateId == nil ? "seller" : "owner") answers.", kind: .success)
         } catch {
             toast = ToastMessage(text: DealWords.words(for: error), kind: .error)
         }

@@ -68,6 +68,8 @@ struct ListingPartScreen: View {
 
 enum ItemPlace: Hashable {
     case listing(String)
+    /// Something only people it fits can see. Its page is the one it always had.
+    case privately(String)
     /// The seller's own listing, with what people want to know over it.
     case questions(listingId: String, key: String?)
     /// A seller's list, at one offer where it is named.
@@ -107,6 +109,8 @@ struct ItemPlaceView: View {
         switch place {
         case let .listing(id):
             listing(ListingDetailViewModel(listingId: id))
+        case let .privately(id):
+            DispatchDetailView(dispatchId: id, onBack: onBack)
         case let .questions(id, key):
             listing(ListingDetailViewModel(listingId: id), asks: .some(key))
         case let .talk(listingId, id):

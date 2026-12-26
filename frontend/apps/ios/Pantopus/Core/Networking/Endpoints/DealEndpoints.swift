@@ -124,8 +124,9 @@ public enum DealEndpoints {
     }
 
     /// `GET /api/ai/deals/:id` — a deal's own page, with the jobs that fit. Route `backend/routes/ai.js:886`.
-    public static func page(id: String) -> Endpoint {
-        Endpoint(method: .get, path: "/api/ai/deals/\(id)")
+    /// `private=1` only from an app that draws private matches: else the server says that there is more.
+    public static func page(id: String, withPrivate: Bool = false) -> Endpoint {
+        Endpoint(method: .get, path: "/api/ai/deals/\(id)", query: withPrivate ? ["private": "1"] : [:])
     }
 
     /// `POST /api/ai/deals/:id/end` — over for good; it stands in Off for a month. Route `backend/routes/ai.js:890`.

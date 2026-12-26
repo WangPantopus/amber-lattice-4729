@@ -260,9 +260,22 @@ public struct ItemMatch: Decodable, Sendable, Hashable, Identifiable {
     public let wordsMissing: [String]
     /// The seller's own price and hour, for the review.
     public let terms: ItemTerms?
+    /// Which one it is. Nil from a server without private matches: then it is a listing.
+    public let ref: ItemRef?
+    /// "Private match", or nil.
+    public let audienceLine: String?
+    public let photos: [PrivatePhoto]
+    /// "From a verified neighbor". Who it is isn't said anywhere.
+    public let ownerLine: String?
+    public let offer: PrivateOfferStart?
 
     public var id: String {
-        listingId ?? title
+        ref?.id ?? listingId ?? title
+    }
+
+    /// Only people it fits can see it: its page and its offers are its own.
+    public var privateId: String? {
+        ref.flatMap { $0.isPrivate ? $0.id : nil }
     }
 
     public var fits: Bool {
@@ -270,7 +283,9 @@ public struct ItemMatch: Decodable, Sendable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case title, fit, headline, condition, has, missing, asked, why, terms
+        case title, fit, headline, condition, has, missing, asked, why, terms, ref, photos, offer
+        case audienceLine = "audience_line"
+        case ownerLine = "owner_line"
         case listingId = "listing_id"
         case totalCents = "total_cents"
         case whenLine = "when_line"
@@ -294,6 +309,11 @@ public struct ItemMatch: Decodable, Sendable, Hashable, Identifiable {
         why = try box.decodeIfPresent(String.self, forKey: .why)
         wordsMissing = try box.decodeIfPresent([String].self, forKey: .wordsMissing) ?? []
         terms = try box.decodeIfPresent(ItemTerms.self, forKey: .terms)
+        ref = try box.decodeIfPresent(ItemRef.self, forKey: .ref)
+        audienceLine = try box.decodeIfPresent(String.self, forKey: .audienceLine)
+        photos = try box.decodeIfPresent([PrivatePhoto].self, forKey: .photos) ?? []
+        ownerLine = try box.decodeIfPresent(String.self, forKey: .ownerLine)
+        offer = try box.decodeIfPresent(PrivateOfferStart.self, forKey: .offer)
     }
 }
 
@@ -322,9 +342,19 @@ public struct ItemProposal: Decodable, Sendable, Hashable {
     public let talk: Talk?
     /// Where a person suggested or settled something; a match nobody spoke about has none.
     public let badge: DealBadge?
+    public let ref: ItemRef?
+    /// "Private match", or nil.
+    public let audienceLine: String?
+    public let offer: PrivateOfferStart?
+
+    /// Only people it fits can see it: its page and its offers are its own.
+    public var privateId: String? {
+        ref.flatMap { $0.isPrivate ? $0.id : nil }
+    }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, title, name, rows, why, note, button, terms, talk, badge
+        case kind, title, name, rows, why, note, button, terms, talk, badge, ref, offer
+        case audienceLine = "audience_line"
         case listingId = "listing_id"
         case needsTitle = "needs_title"
         case needsLine = "needs_line"
@@ -342,9 +372,15 @@ public struct ItemOwnOffer: Decodable, Sendable, Hashable, Identifiable {
     public let note: String?
     /// Where it stands, in the server's one word.
     public let badge: DealBadge?
+    public let ref: ItemRef?
+
+    /// Only people it fits can see it.
+    public var privateId: String? {
+        ref.flatMap { $0.isPrivate ? $0.id : nil }
+    }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, status, line, note, badge
+        case id, title, status, line, note, badge, ref
         case listingId = "listing_id"
     }
 }
@@ -364,9 +400,12 @@ public struct ItemGoalPage: Decodable, Sendable, Hashable {
     public let noPick: String?
     public let best: ItemInboxOffer?
     public let evidence: ItemInbox.Evidence?
+    /// "This includes private matches near your home. Their owners never learn that you're looking."
+    public let privateLine: String?
 
     private enum CodingKeys: String, CodingKey {
         case proposal, matches, ask, offers, talks, recommendation, best, evidence
+        case privateLine = "private_line"
         case listingId = "listing_id"
         case countLine = "count_line"
         case noPick = "no_pick"
@@ -385,6 +424,7 @@ public struct ItemGoalPage: Decodable, Sendable, Hashable {
         noPick = try box.decodeIfPresent(String.self, forKey: .noPick)
         best = try box.decodeIfPresent(ItemInboxOffer.self, forKey: .best)
         evidence = try box.decodeIfPresent(ItemInbox.Evidence.self, forKey: .evidence)
+        privateLine = try box.decodeIfPresent(String.self, forKey: .privateLine)
     }
 }
 

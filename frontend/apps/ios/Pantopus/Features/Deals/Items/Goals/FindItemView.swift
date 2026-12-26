@@ -152,6 +152,9 @@ struct FindItemView: View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             if let seen = model.reader.seen {
                 DealAllows(words: DealPermission(seen), isFresh: model.reader.isRead(model.terms), identifier: "findItem")
+                if DealPrivateFlags.shared.isOn {
+                    ForEach([seen.privateLine, seen.linkedLine].compactMap(\.self), id: \.self) { DealNote(text: $0) }
+                }
             }
             ForEach(model.otherProblems, id: \.self) { DealCard(title: $0, tone: .warning, identifier: "findItem.problem") }
             if let savedOnly {

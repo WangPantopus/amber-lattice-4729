@@ -184,12 +184,17 @@ public struct DealPreviewResponse<Terms: Decodable & Sendable & Hashable>: Decod
     public let get: [String]?
     /// "Starts at $70 · asks about four things"; nil where this level has nothing to adjust.
     public let adjustLine: String?
+    /// That private matches are part of it, and what becomes of the heads-up it began from.
+    public let privateLine: String?
+    public let linkedLine: String?
     /// By the term's name; nil for one the sheet has to ask.
     public let suggested: [String: DealSuggestion?]?
 
     private enum CodingKeys: String, CodingKey {
         case revision, title, terms, summary, allowed, never, problems, levels, typical, strategies, automatic, get, suggested
         case adjustLine = "adjust_line"
+        case privateLine = "private_line"
+        case linkedLine = "linked_line"
         case grossCents = "gross_cents"
         case coversOptions = "covers_options"
         case cardId = "card_id"
