@@ -21,6 +21,7 @@ import { askFirst } from '@/components/takenCareOf/useSettling';
 import { toast } from '@/components/ui/toast-store';
 import { useDealAgent, useGigScope } from '@/lib/takenCareOf';
 import AskForChange from './AskForChange';
+import { takeAsked } from './asked';
 import ClockNote from './ClockNote';
 import { useDealPage } from './guard';
 import { HandleItCard, TaskInstructions } from './Instructions';
@@ -229,7 +230,9 @@ export default function CompareBids({ gigId, talkId = null }: { gigId: string; t
   const [question, setQuestion] = useState<{ bidId: string; name: string; line: string; items: deals.AskItem[] } | null>(null);
   const step = useTalkStep(gigId);
   const [profiles, setProfiles] = useState(false);
-  const [instructing, setInstructing] = useState(false);
+  // From a card in "Ask Pantopus" about this task: its sheet opens with everything the card had.
+  const [askedFor] = useState(() => takeAsked('poster', gigId));
+  const [instructing, setInstructing] = useState(!!askedFor);
   const gig = useQuery({ queryKey: [...COMPARE_KEY, gigId, 'task'], queryFn: () => gigs.getGigById(gigId), enabled: allowed });
   // On a set price people make offers, not bids.
   const setPrice = (gig.data as unknown as { price_style?: string } | undefined)?.price_style === 'set_price';
@@ -369,7 +372,7 @@ export default function CompareBids({ gigId, talkId = null }: { gigId: string; t
           </div>
         ),
       } : null} />
-      {dealsOn && gig.data ? <TaskInstructions gigId={gigId} category={(gig.data as unknown as { category?: string }).category} asked={asked} open={instructing} onClose={() => setInstructing(false)} /> : null}
+      {dealsOn && gig.data ? <TaskInstructions gigId={gigId} category={(gig.data as unknown as { category?: string }).category} asked={asked} start={askedFor?.terms as deals.PosterTerms | undefined} said={askedFor?.said} open={instructing} onClose={() => setInstructing(false)} /> : null}
     </div>
   );
 }

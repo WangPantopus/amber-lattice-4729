@@ -25,7 +25,7 @@ import UsedHere from './learn/Uses';
 import { NO_NEGOTIATING, POSTER_LEVELS, QUESTIONS, askText, moreText, negotiateFrom, negotiateLines, negotiateProblems, negotiateTerms, provideText, tradeable, type NegotiateDraft } from './negotiate';
 import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, OpenRow, SheetButtons, centsOf, numberWord } from './parts';
 import Permission, { Levels, samePermission, useReadBack } from './Permission';
-import { Adjust, Goal, WhatYouGet, useFirstOffer } from './sheet';
+import { Adjust, Goal, WhatYouGet, useFirstOffer, useSaid } from './sheet';
 import { fromField, momentText, toField } from './times';
 import { NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf } from './words';
 
@@ -77,7 +77,7 @@ export function untilProblem(draft: DraftTerms | null, latest: Date | null): str
 }
 
 interface FormProps {
-  id: string; value: DraftTerms; onChange: (next: DraftTerms) => void; asked: Asked[]; until: Date;
+  id: string; /** What a request in words filled in. */ from?: ReturnType<typeof useSaid>; value: DraftTerms; onChange: (next: DraftTerms) => void; asked: Asked[]; until: Date;
   /** What it is about: the task, and when. */
   goal: { title: string; line?: string | null };
   /** The latest moment there still is something to compare: the start, or the deadline. */
@@ -103,7 +103,7 @@ function Dollars({ id, value, onChange, wrong = false, placeholder = 'None', tes
   );
 }
 
-function Form({ id, value, onChange, asked, until, goal, latest, start, yes, no, working, onYes, onNo, problems, failure, offline = false, paused = false, back, only = false, prefer = null, preferLine = null, more: beneath = null }: FormProps) {
+function Form({ id, from, value, onChange, asked, until, goal, latest, start, yes, no, working, onYes, onNo, problems, failure, offline = false, paused = false, back, only = false, prefer = null, preferLine = null, more: beneath = null }: FormProps) {
   const { read } = back;
   const negotiating = value.level !== 'assist';
   // What is missing is said once they tried to go on; what doesn't fit together, at once.
@@ -118,7 +118,7 @@ function Form({ id, value, onChange, asked, until, goal, latest, start, yes, no,
   const said = (field: string) => all.find((problem) => problem.field === field)?.line;
   const fields = ['limit_cents', 'must', 'until', 'target_cents', 'last_cents', 'trades'];
   const general = all.filter((problem, i) => !fields.includes(problem.field ?? '') && problem.code !== 'ADULT_CONFIRM_NEEDED' && all.findIndex((one) => one.line === problem.line) === i);
-  const set = (part: Partial<DraftTerms>) => onChange({ ...value, ...part });
+  const set = (part: Partial<DraftTerms>) => { from?.changed(part); onChange({ ...value, ...part }); };
   // The first offer comes from the typical price, or they say it: then it stands among the rules.
   const first = useFirstOffer(value.target, value.level === 'negotiate' && read && back.settled ? read.suggested?.target_cents ?? null : undefined, (target) => set({ target }));
   const asking = value.level === 'negotiate' && first.asked;
@@ -138,7 +138,7 @@ function Form({ id, value, onChange, asked, until, goal, latest, start, yes, no,
       <Levels id={id} levels={(read?.levels ?? POSTER_LEVELS.slice(0, only ? 1 : 2)).filter((level) => !only || level.id === 'assist')} value={value.level} onChange={(level) => set({ level })} />
       <Caption>Your rules</Caption>
       <div className={FIELDS}>
-        <FieldRow label="Max total, with fees" note="Only you see it." hint={limitWrong ? 'Use whole dollars, above $0.' : said('limit_cents')}>
+        <FieldRow label="Max total, with fees" tag={from?.tag('limit_cents')} note="Only you see it." hint={limitWrong ? 'Use whole dollars, above $0.' : said('limit_cents')}>
           {(field) => <Dollars id={field} value={value.limit} wrong={limitWrong} onChange={(limit) => set({ limit })} testId="instructions.limit" />}
         </FieldRow>
         {asked.length ? (
@@ -147,7 +147,7 @@ function Form({ id, value, onChange, asked, until, goal, latest, start, yes, no,
             {asked.map((item) => <Choice key={item.key} on={!value.mustNot.includes(item.key)} title={item.label} onChange={(on) => set({ mustNot: on ? value.mustNot.filter((key) => key !== item.key) : [...value.mustNot, item.key] })} testId={`instructions.must.${item.key}`} />)}
           </OpenRow>
         ) : null}
-        <FieldRow label="Compare until" hint={untilWrong ?? said('until')}>
+        <FieldRow label="Compare until" tag={from?.tag('until')} hint={untilWrong ?? said('until')}>
           {(field) => <input id={field} type="datetime-local" value={value.until ?? toField(until)} max={toField(latest)} aria-invalid={!!untilWrong} onChange={(event) => set({ until: event.target.value || null })} className={`max-w-full ${FIELD}`} data-testid="instructions.until" />}
         </FieldRow>
         <FieldRow label="What matters most">
@@ -208,8 +208,12 @@ function Form({ id, value, onChange, asked, until, goal, latest, start, yes, no,
   );
 }
 
+/** Which of the server's fields each of the draft's own is. */
+const FIELD_OF = { limit: 'limit_cents', until: 'until', priority: 'priority', mustNot: 'must' };
+
 /** In a composer: the choices stay with the draft, and nothing starts. */
-export function DraftInstructions({ open, onClose, value, onUse, onManual, asked, until, latest, negotiable = false, task, goal }: {
+export function DraftInstructions({ open, onClose, value, onUse, onManual, asked, until, latest, negotiable = false, task, goal, said }: {
+  /** Filled in by what they said in the assistant. */ said?: string[];
   /** The task as it will be called, and when. */ goal: { title: string; line?: string | null };
   open: boolean; onClose: () => void; value: DraftTerms | null; onUse: (next: DraftTerms) => void; onManual: () => void; asked: Asked[]; until: Date; latest: Date | null;
   /** Helpers name a price here, and the switch for it is on. */
@@ -221,12 +225,13 @@ export function DraftInstructions({ open, onClose, value, onUse, onManual, asked
   useEffect(() => { if (open) setNow(asItIs(value ?? NO_TERMS, negotiable)); }, [open, value, negotiable]);
   const offline = !useOnlineStatus().isOnline;
   const terms = termsFor(now, asked, until);
+  const from = useSaid(said, FIELD_OF);
   // Every level is read back: a refusal is better heard now than after the task is posted.
-  const back = useReadBack(open ? JSON.stringify([terms, task]) : null, () => deals.previewDraft(task, terms));
+  const back = useReadBack(open ? JSON.stringify([terms, task]) : null, () => deals.previewDraft(task, terms, from.left));
   return (
     <DecisionSheet onClose={onClose} opened={open ? {
       kind: 'other', name: 'instructions', body: (id) => (
-        <Form id={id} value={now} onChange={setNow} asked={asked} until={until} goal={goal} latest={latest} start="I’ll start when you post the task." yes="Use these instructions" no="Keep it manual"
+        <Form id={id} from={from} value={now} onChange={setNow} asked={asked} until={until} goal={goal} latest={latest} start="I’ll start when you post the task." yes="Use these instructions" no="Keep it manual"
           working={false} onYes={() => onUse(now)} onNo={onManual} problems={[]} failure={null} back={back} only={!negotiable} offline={offline} />
       ),
     } : null} />
@@ -234,7 +239,7 @@ export function DraftInstructions({ open, onClose, value, onUse, onManual, asked
 }
 
 /** For a task that is posted: read back by the server, then turned on or changed as it was shown. `rule`: the one being changed. */
-export function TaskInstructions({ gigId, when = null, category = null, asked: rows, open, onClose, onSaved, rule = null, start = null }: { gigId: string; /** "Saturday, 9 AM–noon", where the page knows it. */ when?: string | null; /** What they had chosen already, when it couldn't be saved: it opens with that, the limit too. */ start?: deals.PosterTerms | null; /** For the short names of what it includes. */ category?: string | null; asked: Asked[]; open: boolean; onClose: () => void; onSaved?: () => void; rule?: { id: string; revision: number } | null }) {
+export function TaskInstructions({ gigId, when = null, category = null, asked: rows, open, onClose, onSaved, rule = null, start = null, said }: { gigId: string; /** `start` was filled in by what they said in the assistant: these fields. */ said?: string[]; /** "Saturday, 9 AM–noon", where the page knows it. */ when?: string | null; /** What they had chosen already, when it couldn't be saved: it opens with that, the limit too. */ start?: deals.PosterTerms | null; /** For the short names of what it includes. */ category?: string | null; asked: Asked[]; open: boolean; onClose: () => void; onSaved?: () => void; rule?: { id: string; revision: number } | null }) {
   const client = useQueryClient();
   const offline = !useOnlineStatus().isOnline;
   const [read, setRead] = useState<{ title: string; until: Date; rule: { id: string; revision: number } | null; uses: dealLearning.Used[]; suggestion: dealLearning.Suggestion | null } | null>(null);
@@ -296,13 +301,14 @@ export function TaskInstructions({ gigId, when = null, category = null, asked: r
       {read.rule ? null : <InfoCard tone="plain" title="Repeat this" line="Use these for each new task you post. You still pick and pay each time." testId="instructions.repeat" onPress={() => { keepRepeat('poster', { limit_cents: draft.limit.trim() ? centsOf(draft.limit) : null, priority: draft.priority }, { categories: category ? [category] : [] }); onClose(); router.push(REPEAT_TASKS_PATH); }} />}
     </>
   );
-  const back = useReadBack(open && read ? JSON.stringify([terms, read.rule]) : null, () => deals.previewForTask(gigId, terms as deals.PosterTerms, read?.rule));
+  const from = useSaid(said, FIELD_OF);
+  const back = useReadBack(open && read ? JSON.stringify([terms, read.rule]) : null, () => deals.previewForTask(gigId, terms as deals.PosterTerms, read?.rule, from.left));
   const save = async () => {
     if (!read || !terms || working) return;
     setWorking(true); setFailure(null); setProblems([]);
     try {
       const shown = back.settled ? back.read : null;
-      const preview = shown?.card_id && Date.parse(shown.expires_at ?? '') > Date.now() + 60_000 ? shown : await previewAsking(() => deals.previewForTask(gigId, terms, read.rule));
+      const preview = shown?.card_id && Date.parse(shown.expires_at ?? '') > Date.now() + 60_000 ? shown : await previewAsking(() => deals.previewForTask(gigId, terms, read.rule, from.left));
       if (!preview.card_id) { setProblems(preview.problems); return; }
       if (!samePermission(back.read, preview)) { back.again(); setFailure('What I may do has changed. Read it once more.'); return; }
       await deals.startDeal(preview.card_id);
@@ -323,7 +329,7 @@ export function TaskInstructions({ gigId, when = null, category = null, asked: r
   return (
     <DecisionSheet onClose={onClose} opened={open ? {
       kind: 'other', name: read ? 'instructions' : 'loading', body: (id) => (read
-        ? <Form id={id} value={draft} onChange={setValue} asked={asked} until={read.until} goal={{ title: read.title, line: when }} latest={null} start={read.rule ? 'I’ll use the new instructions from now on.' : 'I’ll start now.'} yes="Use these instructions" no={read.rule ? 'Leave it as it is' : 'Keep it manual'}
+        ? <Form id={id} from={from} value={draft} onChange={setValue} asked={asked} until={read.until} goal={{ title: read.title, line: when }} latest={null} start={read.rule ? 'I’ll use the new instructions from now on.' : 'I’ll start now.'} yes="Use these instructions" no={read.rule ? 'Leave it as it is' : 'Keep it manual'}
             working={working} onYes={() => { void save(); }} onNo={onClose} problems={problems} failure={failure} paused={paused} offline={offline}
             back={back} only={!negotiation} prefer={prefer} preferLine={draft.preferTime ? TIMES[draft.preferTime] : 'Nothing goes first at the same price'} more={beneath} />
         : (

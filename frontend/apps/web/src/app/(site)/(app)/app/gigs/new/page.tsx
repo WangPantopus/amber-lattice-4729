@@ -20,7 +20,8 @@ import { useDealAgent, useGigScope, useNegotiation } from '@/lib/takenCareOf';
 import { useMe } from '@/lib/me';
 import { draftStamp, dropDraft, readDraft, saveDraft, takeOver } from '@/components/deals/drafts';
 import JobIncludes, { NO_TAPS, tapsOf, useJobIncludes, type JobTaps } from '@/components/deals/JobIncludes';
-import { DraftInstructions, HandleItCard, asItIs, draftLines, termsFor, untilProblem, type DraftTerms } from '@/components/deals/Instructions';
+import { takeAskedTask } from '@/components/deals/asked';
+import { DraftInstructions, HandleItCard, NO_TERMS, asItIs, draftLines, termsFor, untilProblem, type DraftTerms } from '@/components/deals/Instructions';
 import { draftSubject, levelOf } from '@/components/deals/negotiate';
 import ReviewTask, { DraftOffer, StartingCard, alsoPublic, mayReplaceDraft, useStartAfterPosting, type PublicTask } from '@/components/deals/ReviewTask';
 import { compareUntil, endOf, fromField, lengthText, momentText, timeField, toField, whenText } from '@/components/deals/times';
@@ -95,6 +96,8 @@ function PostTaskPageContent() {
   const [until, setUntil] = useState('');
   const [taps, setTaps] = useState<JobTaps>(NO_TAPS);
   const [terms, setTerms] = useState<DraftTerms | null>(null);
+  /** The terms a request in words filled in. */
+  const [filledBy, setFilledBy] = useState<string[]>([]);
   const [sheet, setSheet] = useState<'instructions' | 'review' | null>(null);
   const [offered, setOffered] = useState<{ savedAt: number; data: FullDraft } | null>(null);
   /** The edited task as it is saved, and how many bids wait on it. */
@@ -107,6 +110,19 @@ function PostTaskPageContent() {
   const handover = useMemo(() => { try { return (JSON.parse(searchParams.get('prefill') ?? 'null') as { handover?: string } | null)?.handover ?? null; } catch { return null; } }, [searchParams]);
   useEffect(() => {
     if (!scope || !me || isEditMode) return;
+    // From a card in "Ask Pantopus": the task as it was understood, and what Pantopus may do once it is posted. Nothing is posted by it.
+    const said = takeAskedTask();
+    if (said) {
+      const { task, terms: allowed } = said;
+      setTitle(task.title); setDescription(task.description ?? ''); setCategory(task.category);
+      setChoice((now) => ({ ...now, way: 'quotes', hours: task.estimated_duration ?? now.hours }));
+      setFrom(toField(task.time_window_start ?? task.scheduled_start)); setUntil(toField(task.time_window_end).slice(11));
+      setTaps({ ...NO_TAPS, ticked: Object.fromEntries(task.requirements.map(({ key }) => [key, true])) });
+      setTerms({ ...NO_TERMS, limit: allowed.limit_cents ? String(allowed.limit_cents / 100) : '', priority: allowed.priority ?? 'best_value' });
+      setFilledBy(said.said);
+      if (searchParams.get('sheet') === 'instructions') setSheet('instructions');
+      return;
+    }
     const given = takeOver<{ taps: JobTaps; terms: DraftTerms | null; from: string; until: string }>(handover, me);
     if (given) { setTaps(given.taps); setTerms(given.terms); setFrom(given.from); setUntil(given.until); } else if (!searchParams.get('prefill')) setOffered(readDraft<FullDraft>(DRAFT, me));
   }, [scope, me, isEditMode, handover, searchParams]);
@@ -1084,7 +1100,7 @@ function PostTaskPageContent() {
             onPost={() => { reviewed.current = true; void handleSubmit(); }} />
         ) : null}
         {canHandle ? (
-          <DraftInstructions goal={{ title: publicTask.title || 'Your task', line: publicTask.line }} negotiable={negotiable} task={draftSubject({ category, requirements: job.requirements, hours: choice.hours, from: startsAt, to: endsAt, deadline: closesAt, place: selectedLocation })} open={sheet === 'instructions'} onClose={() => setSheet(null)} value={terms} onUse={(next) => { setTerms(next); setSheet(null); }} onManual={() => { setTerms(null); setSheet(null); }}
+          <DraftInstructions key={filledBy.join()} said={filledBy} goal={{ title: publicTask.title || 'Your task', line: publicTask.line }} negotiable={negotiable} task={draftSubject({ category, requirements: job.requirements, hours: choice.hours, from: startsAt, to: endsAt, deadline: closesAt, place: selectedLocation })} open={sheet === 'instructions'} onClose={() => setSheet(null)} value={terms} onUse={(next) => { setTerms(next); setSheet(null); }} onManual={() => { setTerms(null); setSheet(null); }}
             asked={job.asked} until={compareAt} latest={startsAt ?? closesAt} />
         ) : null}
       </main>

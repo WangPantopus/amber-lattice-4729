@@ -25,7 +25,8 @@ import { DEAL_KEY } from '../keys';
 import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, OneOf, OpenRow, centsOf } from '../parts';
 import { dealPath, homeSearchPath } from '../paths';
 import Permission, { Levels, samePermission, useReadBack } from '../Permission';
-import { Adjust, Goal, WhatYouGet, useFirstOffer } from '../sheet';
+import { takeAsked } from '../asked';
+import { Adjust, Goal, WhatYouGet, useFirstOffer, useSaid } from '../sheet';
 import { fromField, momentText, toField } from '../times';
 import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf } from '../words';
 import { CONDITION_CHOICES, WAY_LABELS, findDraft, findTerms, findWrong, mustsOf, takeHanded, type FindDraft } from './find';
@@ -45,7 +46,10 @@ function Dollars({ id, value, onChange, placeholder = 'None', testId }: { id: st
   return <span className="flex items-center gap-1.5"><span aria-hidden className="text-[16px] font-semibold text-app-text-secondary">$</span><input id={id} inputMode="decimal" autoComplete="off" placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value.replace(/[^\d.]/g, '').slice(0, 8))} className={`w-24 text-right ${FIELD}`} data-testid={testId} /></span>;
 }
 
-function FindForm({ start, saved, zone, repeat: firstRepeat, repeated, onDone, onReload }: { start: FindDraft; saved: Saved | null; /** "Repeat this": its row, and what is saved of it. */ repeat: RepeatDraft; repeated: dealLearning.RepeatTerms | null; /** The clock at their home. */ zone: string | null; onDone: (id: string) => void; onReload: () => void }) {
+/** Which of the server's fields each of the form's own is. */
+const FIELD_OF = { query: 'query', kind: 'kind', category: 'category', must: 'must', condition: 'condition', way: 'handoff', by: 'by', radius: 'radius_miles', limit: 'limit_cents', priority: 'priority' };
+
+function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repeated, onDone, onReload }: { start: FindDraft; /** Filled in by what they said in the assistant. */ said?: string[]; saved: Saved | null; /** "Repeat this": its row, and what is saved of it. */ repeat: RepeatDraft; repeated: dealLearning.RepeatTerms | null; /** The clock at their home. */ zone: string | null; onDone: (id: string) => void; onReload: () => void }) {
   const client = useQueryClient();
   const router = useRouter();
   const offline = !useOnlineStatus().isOnline;
@@ -55,7 +59,8 @@ function FindForm({ start, saved, zone, repeat: firstRepeat, repeated, onDone, o
   const [failure, setFailure] = useState<{ words: string; id?: string; paused?: boolean; stale?: boolean } | null>(null);
   /** The kind and the category the server understood last: the musts are that kind's. */
   const [understood, setUnderstood] = useState<{ kind: string | null; category: string | null }>({ kind: start.kind, category: start.category });
-  const change = (part: Partial<FindDraft>) => { setFailure(null); setDraft((now) => ({ ...now, ...part })); };
+  const from = useSaid(filled, FIELD_OF);
+  const change = (part: Partial<FindDraft>) => { setFailure(null); from.changed(part); setDraft((now) => ({ ...now, ...part })); };
   /** "Just mine" or "Our home's", once they touched it (11-household-search-contract.md, section 3). */
   const [whose, setWhose] = useState<homeSearches.Whose>();
   const shared = whose === undefined ? undefined : whose === 'home';
@@ -76,7 +81,7 @@ function FindForm({ start, saved, zone, repeat: firstRepeat, repeated, onDone, o
   const readable = !Object.keys(wrong).length && !!must && !(repeating && Object.keys(repeatWrong(again)).length);
   const terms = findTerms(repeating ? { ...draft, by: '', until: '' } : draft, must ?? [], zone);
   const clock = repeating ? repeatTerms(again, zone, repeated) : null;
-  const read = () => dealItems.previewFind(terms, saved, repeating ? undefined : shared, clock);
+  const read = () => dealItems.previewFind(terms, saved, repeating ? undefined : shared, clock, from.left);
   const back = useReadBack(readable ? JSON.stringify([terms, saved, repeating ? null : shared, clock]) : null, read);
   const household = repeating ? null : back.read?.household;
   const existing = !saved && !apart && household?.existing && !household.existing.joined ? household.existing : null;
@@ -177,7 +182,7 @@ function FindForm({ start, saved, zone, repeat: firstRepeat, repeated, onDone, o
       {noHome ? <InfoCard tone="warn" title="Add your home to search near it." line="The distance is counted from your home. Nobody sees it." testId="findItem.noHome"><Link href="/app/homes/new" className={TEXT_BUTTON}>Add your home</Link></InfoCard> : null}
       {!saved && household?.existing?.joined ? <JoinedAlready found={household.existing} /> : null}
       <Goal headingRef={heading_} title={heading} line={[`Within ${draft.radius || '?'} miles`, ...(!repeating && draft.by ? [`by ${momentText(fromField(draft.by, zone) ?? new Date())}`] : [])].join(' · ')} open={goal} onToggle={() => setGoal(!goal)} testId="findItem.goal">
-        <FieldRow label="One of these" note={draft.searchId ? 'From your saved search.' : undefined} hint={hint(said('query'))}>
+        <FieldRow label="One of these" tag={from.tag('query')} note={draft.searchId ? 'From your saved search.' : undefined} hint={hint(said('query'))}>
           {(id) => <input id={id} type="text" autoComplete="off" maxLength={100} placeholder="Standing desk" value={draft.query} onChange={(event) => change({ query: event.target.value })} onBlur={askNow} className={`min-w-0 flex-1 basis-48 ${FIELD}`} data-testid="findItem.query" />}
         </FieldRow>
         <OpenRow label="Kind" value={kindLabel ?? (understood.category ? LISTING_CATEGORIES.find((one) => one.key === understood.category)?.label ?? 'Any' : 'Any')} testId="findItem.kind">
@@ -193,10 +198,10 @@ function FindForm({ start, saved, zone, repeat: firstRepeat, repeated, onDone, o
           </div>
           <Note>I look only among things of this kind.</Note>
         </OpenRow>
-        {repeating ? null : <FieldRow label={`${draft.way === 'either' ? 'Pickup or delivery' : WAY_LABELS[draft.way]} by`} note={draft.by ? undefined : 'Empty: no day in particular.'} hint={hint(said('by'))}>
+        {repeating ? null : <FieldRow label={`${draft.way === 'either' ? 'Pickup or delivery' : WAY_LABELS[draft.way]} by`} tag={from.tag('by')} note={draft.by ? undefined : 'Empty: no day in particular.'} hint={hint(said('by'))}>
           {(id) => <input id={id} type="datetime-local" value={draft.by} onChange={(event) => change({ by: event.target.value })} className={`max-w-full ${FIELD}`} data-testid="findItem.by" />}
         </FieldRow>}
-        <FieldRow label="Search within" hint={hint(wrong.radius)}>
+        <FieldRow label="Search within" tag={from.tag('radius_miles')} hint={hint(wrong.radius)}>
           {(id) => <span className="flex items-center gap-1.5 text-[15px] text-app-text-secondary"><input id={id} inputMode="numeric" autoComplete="off" value={draft.radius} onChange={(event) => change({ radius: event.target.value.replace(/\D/g, '').slice(0, 2) })} className={`w-20 text-right ${FIELD}`} data-testid="findItem.radius" />miles</span>}
         </FieldRow>
         {repeating ? null : <FieldRow label="Stop looking" hint={hint(said('until'))}>
@@ -207,10 +212,10 @@ function FindForm({ start, saved, zone, repeat: firstRepeat, repeated, onDone, o
       {(back.read?.levels.length ?? 0) > 1 ? <><h2 id="find-item-level" className="sr-only">What can I do for you?</h2><Levels id="find-item-level" levels={back.read?.levels ?? []} value={draft.level} onChange={(level) => change({ level })} /></> : null}
       <Caption>Your rules</Caption>
       <div className={FIELDS}>
-        <FieldRow label={draft.way === 'pickup' ? 'Max total' : 'Max total, delivered'} note="Only you see it." hint={hint(wrong.limit)}>
+        <FieldRow label={draft.way === 'pickup' ? 'Max total' : 'Max total, delivered'} tag={from.tag('limit_cents')} note="Only you see it." hint={hint(wrong.limit)}>
           {(id) => <Dollars id={id} value={draft.limit} onChange={(limit) => change({ limit })} testId="findItem.limit" />}
         </FieldRow>
-        <OpenRow label="Must have" value={count ? mustLine ?? `${count} ${count === 1 ? 'thing' : 'things'}` : 'Nothing in particular'} hint={hint(must === null && facts ? 'Check the numbers here.' : said('must'))} testId="findItem.must">
+        <OpenRow label="Must have" tag={from.tag('must')} value={count ? mustLine ?? `${count} ${count === 1 ? 'thing' : 'things'}` : 'Nothing in particular'} hint={hint(must === null && facts ? 'Check the numbers here.' : said('must'))} testId="findItem.must">
           {facts?.length ? <><Note>Only what a seller confirmed counts.{asks ? ' What a listing doesn’t say, I ask.' : ''}</Note><div className={FIELDS}><MustFields facts={facts} must={draft.must} onChange={(next) => change({ must: next })} /></div></> : <Note>{understood.kind ? 'Loading…' : 'Choose what kind of thing it is first.'}</Note>}
         </OpenRow>
         {openOffer ? firstOffer : null}
@@ -281,7 +286,7 @@ export default function FindItem({ id = null }: { id?: string | null }) {
   const watch = params.get('watch');
   const wantsRepeat = params.get('repeat') === '1';
   const allowed = useDealPage(useItemDeals(), pathname, '/app/marketplace');
-  const [read, setRead] = useState<{ start: FindDraft; saved: Saved | null; zone: string | null; repeat: RepeatDraft; repeated: dealLearning.RepeatTerms | null } | null>(null);
+  const [read, setRead] = useState<{ start: FindDraft; said?: string[]; saved: Saved | null; zone: string | null; repeat: RepeatDraft; repeated: dealLearning.RepeatTerms | null } | null>(null);
   const [failed, setFailed] = useState(false);
   const [refused, setRefused] = useState<{ words: string; full: boolean } | null>(null);
   const [round, setRound] = useState(0);
@@ -295,11 +300,13 @@ export default function FindItem({ id = null }: { id?: string | null }) {
       const handed = now || search || watch ? null : takeHanded();
       // "Repeat this" after something went well, or the one that repeats already.
       const kept = now || !wantsRepeat ? null : takeRepeat('buyer');
+      // From a card in "Ask Pantopus": with everything it had.
+      const asked = now || search || watch || kept ? null : takeAsked('buyer');
       const repeated = (now?.terms as { repeat?: dealLearning.RepeatTerms } | undefined)?.repeat ?? null;
       // What the server would fill in: its defaults, a saved search's own words, or what runs now. It gives no permission.
-      const first = await dealItems.previewFind(now ? now.terms : search ? { saved_search_id: search } : watch ? { watch_id: watch } : kept?.terms ?? handed ?? {}, now ? { id: now.id, revision: now.revision } : null, undefined, repeated);
+      const first = await dealItems.previewFind(now ? now.terms : search ? { saved_search_id: search } : watch ? { watch_id: watch } : kept?.terms ?? (asked?.terms as dealItems.BuyerTerms | undefined) ?? handed ?? {}, now ? { id: now.id, revision: now.revision } : null, undefined, repeated);
       const clock = first.terms.zone ?? null;
-      if (current) setRead({ repeated, repeat: repeated ? repeatDraft(repeated, clock) : { ...(kept ? repeatDraft(kept.repeat, clock) : NO_REPEAT), on: wantsRepeat && !now }, zone: first.terms.zone ?? null, start: findDraft(first.terms, !!now, first.terms.zone ?? null), saved: now ? { id: now.id, revision: now.revision } : null });
+      if (current) setRead({ said: asked?.said, repeated, repeat: repeated ? repeatDraft(repeated, clock) : { ...(kept ? repeatDraft(kept.repeat, clock) : NO_REPEAT), on: wantsRepeat && !now }, zone: first.terms.zone ?? null, start: findDraft(first.terms, !!now, first.terms.zone ?? null), saved: now ? { id: now.id, revision: now.revision } : null });
     })().catch((error) => {
       if (!current) return;
       // It runs already: that one is what they mean.

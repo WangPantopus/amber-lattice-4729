@@ -55,6 +55,19 @@ export function WhatYouGet({ lines }: { lines?: string[] }) {
   );
 }
 
+/**
+ * "You said so", beside a field a request in words filled in, until it is changed (19-short-sheet-contract.md, section 1). `of`: which of the server's fields each of
+ * the sheet's own belongs to. `left` is what goes with the next preview.
+ */
+export function useSaid(first: string[] | undefined, of: Record<string, string>) {
+  const [left, setLeft] = useState(first ?? []);
+  return {
+    left,
+    tag: (field: string) => (left.includes(field) ? 'You said so' : null),
+    changed: (part: object) => { const gone = Object.keys(part).map((key) => of[key]); if (left.some((field) => gone.includes(field))) setLeft(left.filter((field) => !gone.includes(field))); },
+  };
+}
+
 const typedOf = (value: unknown) => (typeof value === 'number' && value > 0 ? String(value / 100) : '');
 
 /**

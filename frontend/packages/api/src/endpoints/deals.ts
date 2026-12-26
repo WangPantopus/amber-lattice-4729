@@ -472,9 +472,36 @@ export type DealPreview = PosterPreview | HelperPreview;
 interface Changing { id: string; revision: number }
 const changing = (rule?: Changing | null) => (rule ? { rule_id: rule.id, revision: rule.revision } : {});
 
+// ─── From "Ask Pantopus" to one filled card (19-short-sheet-contract.md, section 3) ───
+
+/** A task the assistant drafted from what somebody said. It is posted by its own button in the composer. */
+export interface AskedTask { title: string; description?: string; category: string; requirements: { key: string }[]; estimated_duration: number | null; schedule_type: string; scheduled_start: string | null; time_window_start: string | null; time_window_end: string | null }
+/** On an action card of kind "deal_start": the whole permission beside its lines. */
+export interface DealCard {
+  role: 'buyer' | 'helper' | 'poster' | 'seller';
+  lead: string;
+  allowed: string[];
+  never: string[];
+  others_see: string;
+  private_line?: string | null;
+  ends_line: string;
+  adjust?: { label: string; link: string | null } | null;
+  /** Only for something that isn't posted yet: the way to the composer, and what fills it. */
+  review?: { label: string; link: string };
+  task?: AskedTask;
+  terms?: Partial<PosterTerms>;
+  said?: string[];
+}
+/** What stands behind a card, for its sheet. `410` once it was used or is over. */
+export interface CardBehind { card_id: string; role: string; subject: { type: string; id: string } | null; terms: Record<string, unknown>; said: string[]; expires_at: string }
+export async function behindCard(cardId: string): Promise<CardBehind> {
+  return get<CardBehind>(`/api/ai/deals/cards/${encodeURIComponent(cardId)}`, undefined, QUIET);
+}
+/** The names of the terms a request in words filled in, never the words. */
+const filledBy = (said?: string[]) => (said?.length ? { said } : {});
 /** Reads the terms back. It gives no permission. */
-export async function previewForTask(gigId: string, terms: Partial<PosterTerms>, rule?: Changing | null): Promise<PosterPreview> {
-  return post<PosterPreview>('/api/ai/deals/preview', { role: 'poster', subject: { type: 'gig', id: gigId }, terms, ...changing(rule), ...deviceZone() }, QUIET);
+export async function previewForTask(gigId: string, terms: Partial<PosterTerms>, rule?: Changing | null, said?: string[]): Promise<PosterPreview> {
+  return post<PosterPreview>('/api/ai/deals/preview', { role: 'poster', subject: { type: 'gig', id: gigId }, terms, ...changing(rule), ...filledBy(said), ...deviceZone() }, QUIET);
 }
 /** A task as it is being written: enough to say what an instruction would mean. */
 export interface DraftSubject {
@@ -492,12 +519,12 @@ export interface DraftSubject {
   location: { latitude: number; longitude: number } | null;
 }
 /** The same reading before there is a task. It never has a `card_id`: nothing is stored, and nothing can be turned on. */
-export async function previewDraft(task: DraftSubject, terms: Partial<PosterTerms>): Promise<PosterPreview> {
-  return post<PosterPreview>('/api/ai/deals/preview', { role: 'poster', subject: { type: 'draft', ...task }, terms, ...deviceZone() }, QUIET);
+export async function previewDraft(task: DraftSubject, terms: Partial<PosterTerms>, said?: string[]): Promise<PosterPreview> {
+  return post<PosterPreview>('/api/ai/deals/preview', { role: 'poster', subject: { type: 'draft', ...task }, terms, ...filledBy(said), ...deviceZone() }, QUIET);
 }
 /** `repeat`: "Repeat this" is on, with its clock and caps. */
-export async function previewSearch(terms: Partial<HelperTerms>, rule?: Changing | null, repeat?: RepeatTerms | null): Promise<HelperPreview> {
-  return post<HelperPreview>('/api/ai/deals/preview', { role: 'helper', subject: null, terms, ...(repeat ? { repeat } : {}), ...changing(rule), ...deviceZone() }, QUIET);
+export async function previewSearch(terms: Partial<HelperTerms>, rule?: Changing | null, repeat?: RepeatTerms | null, said?: string[]): Promise<HelperPreview> {
+  return post<HelperPreview>('/api/ai/deals/preview', { role: 'helper', subject: null, terms, ...(repeat ? { repeat } : {}), ...changing(rule), ...filledBy(said), ...deviceZone() }, QUIET);
 }
 /** Instructions for each new task they post: no task yet, so no subject. */
 export async function previewForTasks(terms: Partial<PosterTerms>, repeat: RepeatTerms, rule?: Changing | null): Promise<PosterPreview> {

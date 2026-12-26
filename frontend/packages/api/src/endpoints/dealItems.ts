@@ -484,8 +484,8 @@ export type SellerPreview = ItemPreview<SellerTerms> & {
 interface Changing { id: string; revision: number }
 const changing = (rule?: Changing | null) => (rule ? { rule_id: rule.id, revision: rule.revision } : {});
 /** Reads the terms back. It gives no permission. */
-export async function previewFind(terms: BuyerTerms, rule?: Changing | null, /** "Our home's" or "Just mine", once it was chosen. Not chosen, it stays as it is. */ sharedAtHome?: boolean, /** "Repeat this" is on, with its clock and caps. */ repeat?: RepeatTerms | null): Promise<BuyerPreview> {
-  return post<BuyerPreview>('/api/ai/deals/preview', { role: 'buyer', subject: null, terms, ...(repeat ? { repeat } : {}), ...(sharedAtHome === undefined ? {} : { share_home: sharedAtHome }), ...changing(rule), ...deviceZone() }, QUIET);
+export async function previewFind(terms: BuyerTerms, rule?: Changing | null, /** "Our home's" or "Just mine", once it was chosen. Not chosen, it stays as it is. */ sharedAtHome?: boolean, /** "Repeat this" is on, with its clock and caps. */ repeat?: RepeatTerms | null, /** Filled in by a request in words. */ said?: string[]): Promise<BuyerPreview> {
+  return post<BuyerPreview>('/api/ai/deals/preview', { role: 'buyer', subject: null, terms, ...(repeat ? { repeat } : {}), ...(said?.length ? { said } : {}), ...(sharedAtHome === undefined ? {} : { share_home: sharedAtHome }), ...changing(rule), ...deviceZone() }, QUIET);
 }
 export async function previewSell(listingId: string, terms: SellerTerms, rule?: Changing | null): Promise<SellerPreview> {
   return post<SellerPreview>('/api/ai/deals/preview', { role: 'seller', subject: { type: 'listing', id: listingId }, terms, ...changing(rule), ...deviceZone() }, QUIET);

@@ -29,7 +29,8 @@ import UsedHere from './learn/Uses';
 import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, OpenRow, SheetButtons, Stepper, centsOf } from './parts';
 import { dealPath } from './paths';
 import Permission, { Levels, samePermission, useReadBack } from './Permission';
-import { Adjust, Goal, WhatYouGet, useFirstOffer } from './sheet';
+import { takeAsked } from './asked';
+import { Adjust, Goal, WhatYouGet, useFirstOffer, useSaid } from './sheet';
 import { fromField, toField } from './times';
 import WindowFields, { windowText, windowsProblem } from './WindowFields';
 import { NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf } from './words';
@@ -98,7 +99,10 @@ function Availability({ id, search, onSave, onBack }: { id: string; search: Sear
 
 const number = (text: string, most: number) => /^\d+$/.test(text) && Number(text) <= most;
 
-function SearchForm({ start, uses, suggestion, repeat: firstRepeat, repeated, saved, home, levels, most, onDone, onReload }: { uses: dealLearning.Used[]; suggestion: dealLearning.Suggestion | null; /** "Repeat this": its row, and what is saved of it. */ repeat: RepeatDraft; repeated: (dealLearning.RepeatTerms & { zone?: string }) | null; /** How many jobs "Handle everything" may be for. */ most: number; onReload: () => void; levels: deals.LevelChoice[] | null; start: Search; saved: { id: string; revision: number; until: string | null } | null; /** Without one there is nothing to search near. */ home: boolean; onDone: (id: string) => void }) {
+/** Which of the server's fields each of the form's own is. */
+const FIELD_OF = { categories: 'categories', radius: 'radius_miles', windows: 'windows', rate: 'min_net_cents_per_hour' };
+
+function SearchForm({ start, said: filled, uses, suggestion, repeat: firstRepeat, repeated, saved, home, levels, most, onDone, onReload }: { /** Filled in by what they said in the assistant. */ said?: string[]; uses: dealLearning.Used[]; suggestion: dealLearning.Suggestion | null; /** "Repeat this": its row, and what is saved of it. */ repeat: RepeatDraft; repeated: (dealLearning.RepeatTerms & { zone?: string }) | null; /** How many jobs "Handle everything" may be for. */ most: number; onReload: () => void; levels: deals.LevelChoice[] | null; start: Search; saved: { id: string; revision: number; until: string | null } | null; /** Without one there is nothing to search near. */ home: boolean; onDone: (id: string) => void }) {
   const client = useQueryClient();
   const offline = !useOnlineStatus().isOnline;
   const [typedNow, setSearch] = useState(start);
@@ -120,7 +124,8 @@ function SearchForm({ start, uses, suggestion, repeat: firstRepeat, repeated, sa
   const [problems, setProblems] = useState<deals.DealProblem[]>([]);
   const [failure, setFailure] = useState<{ words: string; id?: string; stale?: boolean; paused?: boolean } | null>(null);
   const [working, setWorking] = useState(false);
-  const change = (part: Partial<Search>) => { setProblems([]); setFailure(null); setSearch((now) => ({ ...now, ...part })); };
+  const from = useSaid(filled, FIELD_OF);
+  const change = (part: Partial<Search>) => { setProblems([]); setFailure(null); from.changed(part); setSearch((now) => ({ ...now, ...part })); };
   const said = (...fields: string[]) => problems.find((problem) => fields.includes(problem.field ?? ''))?.line;
   /** What can't be read as it is typed. What the server says about the rest stands at the same fields, and doesn't stop another try. */
   const bad = {
@@ -140,7 +145,7 @@ function SearchForm({ start, uses, suggestion, repeat: firstRepeat, repeated, sa
   // Read back as it is written: what it may do stands above the button, and only that can be turned on.
   const terms = termsOf(search, saved?.until ?? null);
   const clock = repeating ? repeatTerms(again, repeated?.zone ?? null, repeated) : null;
-  const back = useReadBack(readable ? JSON.stringify([terms, saved, clock]) : null, () => deals.previewSearch(terms, saved, clock));
+  const back = useReadBack(readable ? JSON.stringify([terms, saved, clock]) : null, () => deals.previewSearch(terms, saved, clock, from.left));
   const options = back.read?.covers_options ?? [];
   const covered = options.flatMap((group) => group.items).filter((item) => search.covers.includes(item.key)).map((item) => item.label);
   const live = (field: string, filled: boolean) => (tried || filled ? back.read?.problems.find((problem) => problem.field === field)?.line : undefined) ?? said(field);
@@ -156,7 +161,7 @@ function SearchForm({ start, uses, suggestion, repeat: firstRepeat, repeated, sa
     setWorking(true); setProblems([]); setFailure(null);
     try {
       const shown = back.settled ? back.read : null;
-      const preview = shown?.card_id && Date.parse(shown.expires_at ?? '') > Date.now() + 60_000 ? shown : await previewAsking(() => deals.previewSearch(terms, saved, clock));
+      const preview = shown?.card_id && Date.parse(shown.expires_at ?? '') > Date.now() + 60_000 ? shown : await previewAsking(() => deals.previewSearch(terms, saved, clock, from.left));
       if (preview.card_id && !samePermission(back.read, preview)) { back.again(); setFailure({ words: 'What I may do has changed. Read it once more.' }); return; }
       if (!preview.card_id) {
         setProblems(preview.problems);
@@ -217,7 +222,7 @@ function SearchForm({ start, uses, suggestion, repeat: firstRepeat, repeated, sa
       {offered.length > 1 ? <><h2 id="find-work-level" className="sr-only">What can I do for you?</h2><Levels id="find-work-level" levels={offered} value={level} onChange={(next) => change({ level: next })} /></> : null}
       <Caption>Your rules</Caption>
       <div className={FIELDS}>
-        <FieldRow label="Minimum net rate" note="After the fee, travel and costs. Only you see it." hint={wrong.rate ?? (handling && live('min_net_cents_per_hour', false) ? <span data-problem>{live('min_net_cents_per_hour', false)}</span> : undefined)}>
+        <FieldRow label="Minimum net rate" tag={from.tag('min_net_cents_per_hour')} note="After the fee, travel and costs. Only you see it." hint={wrong.rate ?? (handling && live('min_net_cents_per_hour', false) ? <span data-problem>{live('min_net_cents_per_hour', false)}</span> : undefined)}>
           {(field) => <span className="flex items-center gap-1.5 text-[15px] text-app-text-secondary"><span aria-hidden>$</span><input id={field} inputMode="decimal" autoComplete="off" placeholder="None" value={search.rate} aria-describedby={`${field}-unit`} onChange={(event) => change({ rate: event.target.value.replace(/[^\d.]/g, '').slice(0, 7) })} className={`w-20 text-right ${FIELD}`} data-testid="findWork.rate" /><span id={`${field}-unit`}>/ hour</span></span>}
         </FieldRow>
         {handling ? <FieldRow label="Jobs, at most">{(field) => <Stepper id={field} value={search.mostJobs} most={most} name="jobs" onChange={(mostJobs) => change({ mostJobs })} testId="findWork.mostJobs" />}</FieldRow> : null}
@@ -275,7 +280,7 @@ export default function FindWork({ id = null }: { id?: string | null }) {
   const pathname = usePathname();
   const wantsRepeat = useSearchParams().get('repeat') === '1';
   const allowed = useDealPage(useDealAgent(), pathname, '/app/gigs');
-  const [read, setRead] = useState<{ start: Search; saved: { id: string; revision: number; until: string | null } | null; home: boolean; levels: deals.LevelChoice[] | null; most: number; uses: dealLearning.Used[]; suggestion: dealLearning.Suggestion | null; repeat: RepeatDraft; repeated: dealLearning.RepeatTerms | null } | null>(null);
+  const [read, setRead] = useState<{ start: Search; said?: string[]; saved: { id: string; revision: number; until: string | null } | null; home: boolean; levels: deals.LevelChoice[] | null; most: number; uses: dealLearning.Used[]; suggestion: dealLearning.Suggestion | null; repeat: RepeatDraft; repeated: dealLearning.RepeatTerms | null } | null>(null);
   const [failed, setFailed] = useState(false);
   /** As many as there can be: one has to end before a search can be written. */
   const [full, setFull] = useState<string | null>(null);
@@ -290,8 +295,9 @@ export default function FindWork({ id = null }: { id?: string | null }) {
       // What the server would fill in: its defaults, or what is saved. It gives no permission.
       const repeated = (now?.terms as { repeat?: dealLearning.RepeatTerms } | undefined)?.repeat ?? null;
       const kept = now || !wantsRepeat ? null : takeRepeat('helper');
-      const first = await deals.previewSearch(now ? now.terms : (kept?.terms as Partial<deals.HelperTerms> | undefined) ?? {}, now ? { id: now.id, revision: now.revision } : null, repeated);
-      if (current) setRead({ start: typed(first.terms, !!now), saved: now ? { id: now.id, revision: now.revision, until: now.terms.until } : null, home: !first.problems.some((problem) => problem.field === 'radius_miles'), levels: first.levels ?? null, most: first.automatic?.most ?? 1, uses: first.uses ?? [], suggestion: first.suggestion ?? null, repeated, repeat: repeated ? repeatDraft(repeated, repeated.zone ?? null) : { ...(kept ? repeatDraft(kept.repeat, null) : NO_REPEAT), on: wantsRepeat && !now } });
+      const asked = now || kept ? null : takeAsked('helper');
+      const first = await deals.previewSearch(now ? now.terms : ((kept ?? asked)?.terms as Partial<deals.HelperTerms> | undefined) ?? {}, now ? { id: now.id, revision: now.revision } : null, repeated);
+      if (current) setRead({ said: asked?.said, start: typed(first.terms, !!now), saved: now ? { id: now.id, revision: now.revision, until: now.terms.until } : null, home: !first.problems.some((problem) => problem.field === 'radius_miles'), levels: first.levels ?? null, most: first.automatic?.most ?? 1, uses: first.uses ?? [], suggestion: first.suggestion ?? null, repeated, repeat: repeated ? repeatDraft(repeated, repeated.zone ?? null) : { ...(kept ? repeatDraft(kept.repeat, null) : NO_REPEAT), on: wantsRepeat && !now } });
     })().catch((error) => {
       if (!current) return;
       if (codeOf(error) === 'DEALS_OFF') void client.invalidateQueries({ queryKey: ['featureFlag', 'deal_agent'] });

@@ -63,8 +63,13 @@ export function Lines({ rows, testId }: { rows: Line[]; testId?: string }) {
   );
 }
 
+/** "Typical here", "You said so": where what stands in a field comes from. */
+function From({ children }: { children: ReactNode }) {
+  return <span className="ml-2 inline-block rounded-full bg-app-surface-sunken px-2 text-[13px] font-semibold leading-5 text-app-text-secondary" data-testid="from">{children}</span>;
+}
+
 /** A row that opens in place, among others that are filled in. */
-export function OpenRow({ label, value, long = false, hint, children, startOpen = false, testId }: { label: string; value: ReactNode; /** Written out under the label. */ long?: boolean; hint?: ReactNode; children: ReactNode; startOpen?: boolean; testId?: string }) {
+export function OpenRow({ label, tag, value, long = false, hint, children, startOpen = false, testId }: { label: string; /** Where it comes from. */ tag?: string | null; value: ReactNode; /** Written out under the label. */ long?: boolean; hint?: ReactNode; children: ReactNode; startOpen?: boolean; testId?: string }) {
   const [open, setOpen] = useState(startOpen);
   return (
     <div>
@@ -73,7 +78,7 @@ export function OpenRow({ label, value, long = false, hint, children, startOpen 
           <span className="flex w-full items-center justify-between gap-3"><span className="min-w-0"><span className="block text-[15px] leading-5 text-app-text">{label}</span><span className="mt-0.5 block break-words text-[14px] font-semibold leading-5 text-app-text">{value}</span></span><ChevronRight aria-hidden className={`h-4 w-4 shrink-0 text-app-text-muted ${open ? 'rotate-90' : ''}`} strokeWidth={2.25} /></span>
         ) : (
           <>
-            <span className="text-[15px] text-app-text">{label}</span>
+            <span className="text-[15px] text-app-text">{label}{tag ? <From>{tag}</From> : null}</span>
             <span className="flex min-w-0 items-center gap-1 text-right text-[15px] font-semibold text-app-text"><span className="min-w-0 break-words">{value}</span><ChevronRight aria-hidden className={`h-4 w-4 shrink-0 text-app-text-muted ${open ? 'rotate-90' : ''}`} strokeWidth={2.25} /></span>
           </>
         )}
@@ -101,7 +106,7 @@ export function FieldRow({ label, tag, hint, note, children, id: own }: { label:
   return (
     <div className="px-3.5 py-2">
       <div className="flex min-h-[44px] flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <label htmlFor={id} className="text-[15px] text-app-text">{label}{tag ? <span className="ml-2 inline-block rounded-full bg-app-surface-sunken px-2 text-[13px] font-semibold leading-5 text-app-text-secondary" data-testid="from">{tag}</span> : null}</label>
+        <label htmlFor={id} className="text-[15px] text-app-text">{label}{tag ? <From>{tag}</From> : null}</label>
         {children(id)}
       </div>
       {note ? <p id={noteId} className="pb-1 text-[14px] leading-5 text-app-text-secondary">{note}</p> : null}
