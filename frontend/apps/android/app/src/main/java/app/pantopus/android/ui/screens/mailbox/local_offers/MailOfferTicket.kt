@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -122,7 +123,20 @@ fun MailOfferTicket(
     }
 }
 
+/** The pills in a line; under each other at large text, where a wrapped line isn't measured and the terms were cut off. */
 @OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TicketPills(pills: @Composable () -> Unit) {
+    if (LocalDensity.current.fontScale > 1.2f) {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) { pills() }
+    } else {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+            verticalArrangement = Arrangement.spacedBy(Spacing.s1),
+        ) { pills() }
+    }
+}
+
 @Composable
 private fun TicketBody(
     model: MailOfferTicketModel,
@@ -136,7 +150,7 @@ private fun TicketBody(
             modifier = Modifier.weight(1f).padding(Spacing.s4),
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+            TicketPills {
                 if (model.verified) {
                     TicketPill(
                         text = model.verificationText?.takeIf { it.isNotBlank() } ?: "Verified business",

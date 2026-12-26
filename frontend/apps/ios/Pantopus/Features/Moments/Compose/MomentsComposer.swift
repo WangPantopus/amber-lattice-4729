@@ -88,7 +88,7 @@ struct MomentsComposer: View {
             Button("Keep editing", role: .cancel) {}
                 .accessibilityIdentifier("moments.compose.keep")
         } message: {
-            Text("What you wrote won't be saved.")
+            Text(MomentsUnsent.shared.out == nil ? "What you wrote won't be saved." : MomentsUnsent.discardLoses)
         }
         // Retake on a photo with marks, or a placed one (`+Marks`): on the model, so a fold keeps the question.
         .alert(
@@ -100,7 +100,7 @@ struct MomentsComposer: View {
             Button("Keep editing", role: .cancel) {}
                 .accessibilityIdentifier("moments.post.retake.keep")
         } message: {
-            Text(model.marking.marks.isEmpty ? "How you resized it won't be saved." : "What you drew or wrote on it won't be saved.")
+            Text(model.retakeLoses)
         }
         // A fold or a turn switches layouts at once.
         .readsMomentsDuoScreen(Binding(get: { duo }, set: { screen in
@@ -112,9 +112,10 @@ struct MomentsComposer: View {
         .accessibilityIdentifier("moments.compose")
     }
 
-    /// Close asks first when a written card would be lost.
+    /// Close asks first when a written card would be lost, or a Moment that couldn't be sent.
     private func close() {
-        if model.draft == nil, !model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        let written = model.draft == nil && !model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if written || MomentsUnsent.shared.out != nil {
             asksDiscard = true
         } else {
             leave()

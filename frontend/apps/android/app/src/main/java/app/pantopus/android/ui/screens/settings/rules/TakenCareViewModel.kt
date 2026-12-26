@@ -21,6 +21,7 @@ import app.pantopus.android.data.tables.TableRequestsRepository
 import app.pantopus.android.data.takencare.TakenCareFeature
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.ToastMessage
+import app.pantopus.android.ui.screens.deals.work.DealControls
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -53,19 +54,27 @@ internal const val TELL_GROUP = "plan_tell_open"
 /** Letting a held table go can't be taken back: it asks once. */
 internal const val TABLE_LET_GO = "table_let_go"
 
+/** A search somebody at home shared, on the list of whoever joined it (docs/product/deal-agent/11-household-search-contract.md). */
+internal const val DEAL_HOME = "deal_home"
+internal const val HOME_OPEN = "home_open"
+internal const val HOME_LEAVE = "home_leave"
+
 /** The buttons this build knows how to press (contract section 4.1); one it doesn't is left out. */
 internal val AICareControlDto.isKnown: Boolean
     get() =
         when (kind) {
             "open" -> link?.let(DeepLinkRouter::canRoute) == true
             "pause", "turn_on", "extend", "delete_rule", "cancel_check_back", "delete_alert", TAKE_BACK, TAKE_BACK_REFUND -> id != null
+            HOME_LEAVE, HOME_OPEN -> id != null
             TELL_GROUP -> planId != null || id != null
             "table_withdraw", TABLE_LET_GO -> id != null
+            // On its row in Off; everything else a deal can do is on its own page.
+            DealControls.RESUME -> id != null
             else -> false
         }
 
 /** Controls that take the thing away: its own page closes with it. */
-private val ENDS_IT = setOf("delete_rule", "cancel_check_back", "delete_alert", TAKE_BACK, TAKE_BACK_REFUND)
+private val ENDS_IT = setOf("delete_rule", "cancel_check_back", "delete_alert", HOME_LEAVE, TAKE_BACK, TAKE_BACK_REFUND)
 
 /** What is being saved now, on the page or on one thing. */
 data class TakenCareWork(
@@ -171,6 +180,19 @@ class TakenCareViewModel
         fun resumeAll() =
             all("Resuming…", done = "Everything is back on. Nothing is sent late.", worked = { it.paused == null }) { repo.resume() }
 
+        /** From the question that names the deals: true only once the server has said that it is paused. */
+        suspend fun pauseAllNow(): Boolean =
+            withContext(NonCancellable) {
+                when (val result = repo.pause()) {
+                    is NetworkResult.Success -> result.data.paused != null
+                    is NetworkResult.Failure -> {
+                        if (result.error == NetworkError.NotFound) feature.serverSaysOff()
+                        // It may have gone through: the page, read again, decides.
+                        whatThePageSays { it.paused != null } == Told.Worked
+                    }
+                }
+            }
+
         private fun all(
             working: String,
             done: String?,
@@ -222,6 +244,7 @@ class TakenCareViewModel
                         "delete_rule" -> repo.deleteRule(id)
                         "cancel_check_back" -> repo.cancelCheckBack(id)
                         "delete_alert" -> repo.deleteAlert(id)
+                        HOME_LEAVE -> repo.leaveHomeSearch(id)
                         // Taken back on the card itself, for both of them.
                         TAKE_BACK -> chatItems.act(id, "cancel", emptyMap(), base = null)
                         // Until the shop has answered; the order says what is so after that.

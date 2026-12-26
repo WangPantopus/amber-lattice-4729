@@ -5,13 +5,23 @@ package app.pantopus.android.ui.screens.mailbox.local_offers
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.mailoffers.EarnSummaryDto
+import app.pantopus.android.data.api.models.mailoffers.LocalOfferItemDto
 import app.pantopus.android.data.api.models.mailoffers.LocalOffersShelfDto
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.mailbox.MailboxRepository
 import app.pantopus.android.data.mailoffers.MailOffersRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -27,8 +37,33 @@ class LocalOffersShelfViewModel
         private val mailbox: MailboxRepository,
         private val offers: MailOffersRepository,
     ) : ViewModel() {
+        private val removed = MutableStateFlow<Set<String>>(emptySet())
+
         /** Null while the switch is off, the household turned offers off, or nothing is on the shelf. */
-        val shelf: StateFlow<LocalOffersShelfDto?> = mailbox.localOffersShelf
+        val shelf: StateFlow<LocalOffersShelfDto?> =
+            combine(mailbox.localOffersShelf, removed) { shown, gone -> shown?.without(gone) }
+                .stateIn(viewModelScope, SharingStarted.Eagerly, mailbox.localOffersShelf.value)
+
+        private val _problem = MutableSharedFlow<String>(extraBufferCapacity = 1)
+
+        /** Why a piece couldn't be taken off. */
+        val problem: SharedFlow<String> = _problem.asSharedFlow()
+
+        /** The shelf's ×: the piece leaves at once, and comes back if the server couldn't take it off. */
+        fun remove(item: LocalOfferItemDto) {
+            if (item.deliveryId in removed.value) return
+            removed.update { it + item.deliveryId }
+            viewModelScope.launch {
+                val answer = offers.dismiss(item.deliveryId, stopBusiness = false)
+                if (answer is NetworkResult.Failure) {
+                    removed.update { it - item.deliveryId }
+                    _problem.emit(answer.error.moneyMessage("Couldn't remove that offer. Try again."))
+                }
+            }
+        }
+
+        /** A piece was on screen, for the business's totals. */
+        fun shown(deliveryId: String) = offers.noteOnScreen(deliveryId)
 
         private val _earn = MutableStateFlow<EarnSummaryDto?>(null)
 
@@ -53,3 +88,9 @@ class LocalOffersShelfViewModel
             }
         }
     }
+
+private fun LocalOffersShelfDto.without(gone: Set<String>): LocalOffersShelfDto {
+    if (gone.isEmpty()) return this
+    val left = items.filter { it.deliveryId !in gone }
+    return if (left.size == items.size) this else copy(count = left.size, unreadCount = left.count { it.unread }, items = left)
+}

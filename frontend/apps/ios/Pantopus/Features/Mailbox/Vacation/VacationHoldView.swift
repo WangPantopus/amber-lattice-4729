@@ -539,7 +539,7 @@ private struct VacationToggleRow: View {
                 LockedChip()
                     .accessibilityIdentifier("\(identifier).locked")
             } else {
-                Toggle("", isOn: Binding(
+                Toggle(label, isOn: Binding(
                     get: { isOn },
                     set: { onChange($0) }
                 ))

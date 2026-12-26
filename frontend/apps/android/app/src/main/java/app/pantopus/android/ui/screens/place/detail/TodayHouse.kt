@@ -66,8 +66,6 @@ data class LeadNote(
 
 /** What the page adds to the card under the picture. */
 data class TodayHouseCard(
-    /** Tasks "Coming up at home" lists on the same screen: they show in one place only. */
-    val agendaTaskIds: Set<String>,
     /** A pickup evening: "Garbage and recycling", and the way to the pickup schedule, as the bins. Null on other days. */
     val pickup: Pair<String, () -> Unit>?,
     /** The person has a home here: with nothing to list the card says so instead of hiding, once that is known. */
@@ -77,15 +75,13 @@ data class TodayHouseCard(
 /** Tasks "Coming up at home" may also list (AI assistant phase 3 brief section 3, decision 2). */
 private val AGENDA_TASK_TYPES = setOf("task_overdue", "task_assigned")
 
-/** The "Needs you" rows that show: a task the agenda lists on the same screen is left out. */
-fun needsYouShown(
-    items: List<AINeedsYouItemDto>?,
-    agendaTaskIds: Set<String>,
-): List<AINeedsYouItemDto> = items.orEmpty().filterNot { it.type in AGENDA_TASK_TYPES && it.subject?.id in agendaTaskIds }
+/** The household tasks "Needs you" has: what is the person's own stands there, and "Coming up at home" leaves it out. */
+fun needsYouTaskIds(items: List<AINeedsYouItemDto>?): Set<String> =
+    items.orEmpty().filter { it.type in AGENDA_TASK_TYPES }.mapNotNull { it.subject?.id }.toSet()
 
 /** What the picture shows, from the same facts the card under it lists. */
-internal fun TodayHouse.sky(agendaTaskIds: Set<String>): SkyHouse {
-    val first = needsYouShown(needsYou, agendaTaskIds).firstOrNull()
+internal fun TodayHouse.sky(): SkyHouse {
+    val first = needsYou?.firstOrNull()
     return SkyHouse(
         mailbox = mailbox,
         onMail = onOpenMail.takeIf { mailbox && unopenedMail > 0 },

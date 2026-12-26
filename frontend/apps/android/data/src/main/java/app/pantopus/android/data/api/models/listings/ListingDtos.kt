@@ -2,6 +2,8 @@
 
 package app.pantopus.android.data.api.models.listings
 
+import app.pantopus.android.data.api.models.common.RawJson
+import app.pantopus.android.data.api.models.deals.ItemBlockDto
 import app.pantopus.android.data.api.models.gigs.GigCreator
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
@@ -55,6 +57,8 @@ data class ListingDto(
     /** Food & Baked Goods: what its seller has to give. `bestByDate` is a calendar day ([ListingBestByDay]). */
     val ingredients: List<String>? = null,
     @Json(name = "best_by_date") val bestByDate: String? = null,
+    /** What its seller confirmed and when it changes hands, from a server with `deal_items` on; null on list rows. */
+    val item: ItemBlockDto? = null,
 )
 
 /**
@@ -147,12 +151,19 @@ data class CreateListingRequest(
     val longitude: Double? = null,
     val locationName: String? = null,
     val locationAddress: String? = null,
+    /** `neighborhood_only` with a point: a search nearby finds it, and nobody is given the point. */
+    val locationPrecision: String? = null,
     val meetupPreference: String? = null,
     val deliveryAvailable: Boolean = false,
     val isWanted: Boolean = false,
     /** An offer of food needs both; the server refuses it without them. */
     val ingredients: List<String>? = null,
     val bestByDate: String? = null,
+    /** What was confirmed about it, and how it changes hands (`deal_items`). Left out, nothing is said. */
+    val item: RawJson? = null,
+    val handoff: RawJson? = null,
+    /** What was chosen, from a form that also has private matches. This address refuses `private` and posts nothing then. */
+    val audience: String? = null,
 )
 
 /** Envelope from `POST /api/listings` (status 201). */
@@ -181,11 +192,20 @@ data class UpdateListingRequest(
     val layer: String? = null,
     val listingType: String? = null,
     val locationName: String? = null,
+    /** Only when the person changed the place; `null` in it takes the older point away. */
+    val latitude: RawJson? = null,
+    val longitude: RawJson? = null,
+    val locationPrecision: String? = null,
     val meetupPreference: String? = null,
     val deliveryAvailable: Boolean? = null,
     val isWanted: Boolean? = null,
     val ingredients: List<String>? = null,
     val bestByDate: String? = null,
+    /** Only together with another category; otherwise they are saved on their own (`PUT …/item`). */
+    val item: RawJson? = null,
+    val handoff: RawJson? = null,
+    /** `public` while private matches are on: this address never makes one of a listing. */
+    val audience: String? = null,
 )
 
 /** Envelope from `PATCH /api/listings/:id`. */

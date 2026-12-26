@@ -6,8 +6,10 @@ import app.pantopus.android.data.api.models.gigs.GigChangeOrderDto
 import app.pantopus.android.data.api.models.gigs.GigDto
 import app.pantopus.android.data.api.models.gigs.GigPriceStyle
 import app.pantopus.android.data.api.models.offers.BidDto
+import app.pantopus.android.ui.screens.gigs.asksForBids
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.gigs.gigMoney
+import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.theme.PantopusIcon
 import java.util.Locale
 
@@ -45,6 +47,13 @@ internal fun setPriceDock(
         quiet = ContentDetailDockButton("Suggest a different price").takeUnless { priceSuggested },
     )
 }
+
+/** While this helper is reserved, or the poster pays for their bid: it is the payment that is waited for, and nothing is to be sent. */
+internal fun payingDock(): ContentDetailDock =
+    ContentDetailDock(
+        secondary = ContentDetailDockButton(label = "Message", icon = PantopusIcon.Send),
+        primary = ContentDetailDockButton(label = "Waiting for payment", enabled = false),
+    )
 
 /** After accepting a Need now task: whether the money is there yet, so nobody sets off for nothing. */
 internal fun needNowLine(
@@ -139,7 +148,7 @@ internal object GigPriceCopy {
     fun answerLabel(gig: GigDto): String =
         when (gig.priceStyle) {
             GigPriceStyle.SET_PRICE -> "I'll do it for ${gigMoney(gig.price ?: 0.0)}"
-            GigPriceStyle.QUOTES -> "Send a quote"
+            GigPriceStyle.QUOTES -> "Send a ${offerWord(gig.priceStyle, category = gig.category)}"
             else -> "Place bid"
         }
 
@@ -153,7 +162,7 @@ internal object GigPriceCopy {
         when (gig.priceStyle) {
             GigPriceStyle.SET_PRICE -> "Set price"
             GigPriceStyle.NEED_NOW -> "Need now"
-            GigPriceStyle.QUOTES -> "Quotes"
+            GigPriceStyle.QUOTES -> if (asksForBids(gig.priceStyle, gig.category)) "Bids" else "Quotes"
             else -> gig.engagementMode?.takeIf { it.isNotEmpty() }?.replace('_', ' ')?.replaceFirstChar { it.uppercase() }
         }
 
@@ -162,7 +171,10 @@ internal object GigPriceCopy {
         when (gig.priceStyle) {
             GigPriceStyle.SET_PRICE -> "Be the first to say yes" to "Review the task and say yes to the price if you can help."
             GigPriceStyle.NEED_NOW -> "Needed now" to "The first person with a verified home who accepts gets it."
-            GigPriceStyle.QUOTES -> "Be the first to send a quote" to "Review the task and send a quote if you can help."
+            GigPriceStyle.QUOTES ->
+                offerWord(gig.priceStyle, category = gig.category).let { word ->
+                    "Be the first to send a $word" to "Review the task and send a $word if you can help."
+                }
             else -> "Be the first to bid" to "Review the task and send an offer if you can help."
         }
 }

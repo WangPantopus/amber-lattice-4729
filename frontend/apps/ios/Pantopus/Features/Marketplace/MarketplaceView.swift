@@ -60,6 +60,7 @@ public struct MarketplaceView: View {
                         above: barsInRow ? Spacing.s3 : Spacing.s0
                     )
                 }
+                if !isInitialLoading { FindItemButton(search: viewModel.search) }
                 content
             }
             .background(Theme.Color.appBg)

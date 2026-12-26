@@ -38,6 +38,7 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.mailoffers.EarnSummaryDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.mailoffers.MailOffersRepository
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -192,7 +193,7 @@ fun MailRewardsWalletSection(
                         checkedThumbColor = PantopusColors.appTextInverse,
                         checkedTrackColor = PantopusColors.success,
                     ),
-                modifier = Modifier.testTag("mailRewards.optIn"),
+                modifier = Modifier.switchName("Earn from verified local mailers").testTag("mailRewards.optIn"),
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = Modifier.fillMaxWidth()) {
