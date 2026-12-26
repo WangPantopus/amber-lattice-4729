@@ -106,7 +106,7 @@ export async function previewBid(gigId: string, terms: BidTerms, trip?: Trip | n
 
 /** The caller's own newest bid on a task. */
 /** For a helper who is reserved: until when, and that nothing is booked. `state`: "reserved" or "paying". */
-export interface ReservedForMe { badge?: Badge | null; state: string; until: string; title: string; line: string }
+export interface ReservedForMe { badge?: Badge | null; state: string; until: string; title: string; line: string; /** When, and what they'd receive. */ rows?: { label: string; value: string }[] }
 export async function getMyBid(gigId: string): Promise<{ bid: ScopedBid | null; price_suggested?: boolean; /** Absent with `deal_reserve` off. */ reservation?: ReservedForMe | null }> {
   return get(`/api/gigs/${encodeURIComponent(gigId)}/my-bid`, undefined, QUIET);
 }
@@ -161,6 +161,8 @@ export interface Reservation {
   /** null while the payment is open. */
   cancel: { label: string } | null;
   others_see: { title: string; line: string };
+  /** Why Pantopus chose this one, as it was when it chose. null where it isn't theirs to read. */
+  why?: string | null;
 }
 export interface Compare {
   /** Once somebody is booked: it stands where the recommendation stood. */
