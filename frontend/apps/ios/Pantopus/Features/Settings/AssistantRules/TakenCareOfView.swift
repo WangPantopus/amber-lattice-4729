@@ -206,7 +206,7 @@ struct TakenCareOfView: View {
             VStack(alignment: .leading, spacing: Spacing.s0) {
                 bar.scrolling
                 if let page = viewModel.page {
-                    if page.empty { empty } else { sections(page, isBeside: isBeside) }
+                    if page.empty, page.learning == nil { empty } else { sections(page, isBeside: isBeside) }
                     if page.empty, page.deals { findWork }
                     if let row = page.awayRow { away(row) }
                 } else if viewModel.couldNotRead {
@@ -270,7 +270,8 @@ struct TakenCareOfView: View {
             TakenCareHeading(title: TakenCareSentences.comingUp)
             rows(page.comingUp, isBeside: isBeside)
         }
-        if page.hasEarlier || !page.doneToday.isEmpty || page.doneProblem != nil {
+        learning(page, .suggestion, isBeside: isBeside)
+        if page.hasDone {
             done(page, isBeside: isBeside)
         }
         if !page.off.isEmpty {
@@ -317,6 +318,7 @@ struct TakenCareOfView: View {
                         ) { press(control) }
                     },
                     isMuted: row.state == "paused",
+                    mark: row.badge,
                     identifier: "takenCare.row.\(row.kind)"
                 ) { show(page(of: row), isBeside: isBeside) }
             }
@@ -366,10 +368,30 @@ struct TakenCareOfView: View {
                 }
             }
         }
+        learning(page, .done, isBeside: isBeside)
         if page.hasEarlier, typeSize.isAccessibilitySize {
             TakenCareWideButton(title: TakenCareSentences.earlier, identifier: "takenCare.earlier", action: earlier.run)
                 .padding(.top, Spacing.s3)
         }
+    }
+}
+
+private extension TakenCareOfView {
+    func learning(_ page: AITakenCareOfResponse, _ part: LearningInCare.Part, isBeside: Bool) -> some View {
+        LearningInCare(
+            block: page.learning,
+            part: part,
+            onSaid: { viewModel.toast = ToastMessage(text: $0, kind: .success) },
+            onRead: { Task { await viewModel.load() } },
+            onOpen: { follow($0, isBeside: isBeside) }
+        )
+    }
+
+    /// A deal that has a row here opens as that row does; everything else where its link leads.
+    func follow(_ link: String, isBeside: Bool) {
+        guard !viewModel.hasJustClosed else { return }
+        let row = link.contains("://deals/") ? link.split(separator: "/").last.flatMap { viewModel.row("deal:\($0)") } : nil
+        if let row { show(page(of: row), isBeside: isBeside) } else { PagesOver.open(link, over: pages, tabs: tabs) }
     }
 }
 

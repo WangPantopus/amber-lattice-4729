@@ -64,6 +64,8 @@ struct TakenCareRow: View {
     var isMuted = false
     /// Tapped, and being asked about: the chevron makes way for that.
     var isWorking = false
+    /// A decision is missing, in the word its deal has everywhere.
+    var mark: DealBadge?
     let identifier: String
     let onOpen: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -185,6 +187,7 @@ struct TakenCareRow: View {
                     .scaledFont(14)
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
+            if mark != nil { DealBadgeLabel(badge: mark).padding(.top, 3) }
         }
         .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)

@@ -156,3 +156,85 @@ struct AssistantMemoryPane: View {
         onClose()
     }
 }
+
+/// The one-field editor for a fact's words.
+struct AssistantMemoryEditor: View {
+    let row: AssistantMemoryViewModel.Row
+    let onSave: (String) async -> String?
+    let onCancel: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var text: String
+    @State private var error: String?
+    @State private var isSaving = false
+    @FocusState private var focused: Bool
+    /// The bar, a fact of five lines, its count and the note: an iPad's card can't read it through the stack.
+    @ScaledMetric(relativeTo: .body) private var formHeight: CGFloat = 290
+
+    init(
+        row: AssistantMemoryViewModel.Row,
+        draft: String?,
+        onSave: @escaping (String) async -> String?,
+        onCancel: @escaping () -> Void
+    ) {
+        self.row = row
+        self.onSave = onSave
+        self.onCancel = onCancel
+        _text = State(initialValue: draft ?? row.fact)
+    }
+
+    private var trimmed: String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var canSave: Bool {
+        !isSaving && trimmed.count >= 3 && trimmed.count <= 280 && trimmed != row.fact
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                AssistantMemoryFields(text: $text, count: trimmed.count, error: error, focused: $focused)
+            }
+            .background(Theme.Color.appBg)
+            .sendsOnCommandReturn("Save", enabled: canSave, isSending: isSaving) { Task { await save() } }
+            .mailClosesOnEscape("Cancel", dropsWords: text != row.fact, perform: cancel)
+            .navigationTitle("Edit")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", action: cancel)
+                        .disabled(isSaving)
+                        .accessibilityIdentifier("memory.editor.cancel")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isSaving ? "Saving\u{2026}" : "Save") {
+                        Task { await save() }
+                    }
+                    .disabled(!canSave)
+                    .accessibilityIdentifier("memory.editor.save")
+                }
+            }
+        }
+        .frame(idealHeight: formHeight)
+        // While it is being saved it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(text != row.fact, isBusy: isSaving)
+        .presentationDetentsFittingContentOnIPad([.medium, .large])
+        .onAppear { focused = true }
+        .onChange(of: text) { _, _ in error = nil }
+    }
+
+    private func cancel() {
+        onCancel()
+        dismiss()
+    }
+
+    private func save() async {
+        isSaving = true
+        defer { isSaving = false }
+        if let message = await onSave(trimmed) {
+            error = message
+        } else {
+            dismiss()
+        }
+    }
+}

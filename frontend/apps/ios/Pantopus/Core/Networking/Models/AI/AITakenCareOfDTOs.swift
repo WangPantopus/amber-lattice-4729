@@ -37,9 +37,11 @@ public struct AITakenCareOfResponse: Decodable, Sendable, Hashable {
     public let deals: Bool
     /// "Your December", in the month after, when something was completed in it.
     public let recap: DealRecapRow?
+    /// One question, one suggestion and the week behind, for people with `deal_learning`.
+    public let learning: LearningBlock?
 
     fileprivate enum CodingKeys: String, CodingKey {
-        case paused, count, empty, off, deals, recap
+        case paused, count, empty, off, deals, recap, learning
         case comingUp = "coming_up"
         case doneToday = "done_today"
         case doneProblem = "done_problem"
@@ -62,10 +64,18 @@ public extension AITakenCareOfResponse {
         awayRow = container.lenient(AwayRow.self, forKey: .awayRow)
         deals = (try? container.decodeIfPresent(Bool.self, forKey: .deals)) ?? false
         recap = container.lenient(DealRecapRow.self, forKey: .recap)
+        learning = container.lenient(LearningBlock.self, forKey: .learning).flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 
 /// One thing Pantopus does for the person, and the page about it.
+public extension AITakenCareOfResponse {
+    /// Something for "Done today", or before it.
+    var hasDone: Bool {
+        hasEarlier || !doneToday.isEmpty || doneProblem != nil || learning?.again != nil || learning?.week != nil
+    }
+}
+
 public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
     public struct Detail: Decodable, Sendable, Hashable {
         public let sentence: String
@@ -176,9 +186,11 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
     public let progress: DealProgress?
     /// "Shared with your home", on its owner's own row.
     public let homeLine: String?
+    /// Only while this person's decision is what is missing.
+    public let badge: DealBadge?
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, title, line, state, detail, lately, controls, weather, revision, progress
+        case id, kind, title, line, state, detail, lately, controls, weather, revision, progress, badge
         case homeLine = "home_line"
         case dealId = "deal_id"
     }
