@@ -193,18 +193,17 @@ struct CrewDayPageView: View {
     }
 
     private func facts(_ day: CrewDayDetailDTO) -> some View {
-        CrewDayPanel(title: "This day") {
-            CrewDayRows(rows: [
-                .init(label: "Spots", value: "\(day.card.committed) of \(day.capacity) filled"),
-                .init(
-                    label: "Goes ahead",
-                    value: goesAhead(day.offer)
-                ),
-                .init(label: "Booking closes", value: day.offer.bookingClosesText),
-                .init(label: "Found by", value: day.discoverable ? "Link and people nearby" : "Link only"),
-                .init(label: "Invitation opened", value: CrewDayCount.times(day.invitationsOpened))
-            ])
-        }
+        CrewDayPanel(title: "This day") { CrewDayRows(rows: factRows(day)) }
+    }
+
+    private func factRows(_ day: CrewDayDetailDTO) -> [CrewDayRows.Row] {
+        var rows: [CrewDayRows.Row] = [.init(label: "Spots", value: "\(day.card.committed) of \(day.capacity) filled")]
+        // A day that was called off goes nowhere.
+        if day.status != "cancelled" { rows.append(.init(label: "Goes ahead", value: goesAhead(day.offer))) }
+        rows.append(.init(label: "Booking closes", value: day.offer.bookingClosesText))
+        rows.append(.init(label: "Found by", value: day.discoverable ? "Link and people nearby" : "Link only"))
+        rows.append(.init(label: "Invitation opened", value: CrewDayCount.times(day.invitationsOpened)))
+        return rows
     }
 }
 

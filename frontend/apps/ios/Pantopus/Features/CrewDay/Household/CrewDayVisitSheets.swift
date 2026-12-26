@@ -18,7 +18,11 @@ struct CrewDayVisitSheet: View {
     var body: some View {
         switch sheet {
         case .reserve:
-            if let quote = visit.quote { CrewDayReserveSheet(visit: visit, quote: quote, model: model).id(quote.no) }
+            if let quote = visit.quote {
+                CrewDayReserveSheet(visit: visit, quote: quote, model: model)
+                    // A tick is for the price and the words it was given to: either one changed asks again.
+                    .id("\(quote.no) \(quote.consentText)")
+            }
         case .card: CrewDayCardSheet(visit: visit, model: model)
         case .details: CrewDayDetailsSheet(visit: visit, model: model)
         case .access: CrewDayAccessSheet(visit: visit, model: model)

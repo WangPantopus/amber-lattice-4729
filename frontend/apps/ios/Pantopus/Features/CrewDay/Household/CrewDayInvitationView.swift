@@ -144,7 +144,7 @@ struct CrewDayInvitationView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
             }
-            if !isCrew, mine == nil {
+            if !isCrew, mine == nil, !["cancelled", "fell_through"].contains(day.availability) {
                 CrewDayIconButton(title: "Ask \(offer.crew?.name ?? "the crew")", icon: .messageCircle) { model.open(.ask) }
                     .accessibilityIdentifier("crewDay.invitation.ask")
             }

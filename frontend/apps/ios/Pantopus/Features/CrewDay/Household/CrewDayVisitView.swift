@@ -154,7 +154,7 @@ struct CrewDayVisitView: View {
     private func perform(_ key: String, visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> (@MainActor () -> Void)? {
         switch key {
         case "receipt":
-            guard let receipt = visit.receipt, !receipt.invoiceId.isEmpty else { return nil }
+            guard let receipt = visit.receipt, receipt.path != nil, !receipt.invoiceId.isEmpty else { return nil }
             return { open(.invoice(id: receipt.invoiceId)) }
         case "ask_another_day":
             return { withAnimation { proxy.scrollTo(Self.thread, anchor: .top) } }

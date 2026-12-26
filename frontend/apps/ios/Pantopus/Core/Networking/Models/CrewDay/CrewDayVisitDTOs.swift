@@ -115,8 +115,11 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
 
     struct Receipt: Decodable, Hashable {
         @Kept var invoiceId: String
+        /// Nil while the receipt isn't in this account: its page wouldn't open here.
+        @KeptPart var path: String?
 
         private enum CodingKeys: String, CodingKey {
+            case path
             case invoiceId = "invoice_id"
         }
     }
