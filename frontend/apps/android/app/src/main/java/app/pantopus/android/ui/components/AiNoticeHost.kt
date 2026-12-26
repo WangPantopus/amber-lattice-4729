@@ -21,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
@@ -28,10 +29,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import app.pantopus.android.core.security.findFragmentActivity
 import app.pantopus.android.data.ai.AiNotice
 import app.pantopus.android.data.ai.AiNoticeCopy
+import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -45,6 +51,7 @@ class AiNoticeViewModel
     @Inject
     constructor(
         val notice: AiNotice,
+        val network: NetworkMonitor,
     ) : ViewModel()
 
 /**
@@ -57,11 +64,18 @@ fun AiNoticeHost(viewModel: AiNoticeViewModel = hiltViewModel()) {
     val notice = viewModel.notice
     val asking by notice.asking.collectAsStateWithLifecycle()
     val why by notice.why.collectAsStateWithLifecycle()
+    val activity = LocalContext.current.findFragmentActivity()
     DisposableEffect(notice) {
         notice.attach()
-        onDispose { notice.detach() }
+        onDispose { notice.detach(comesBack = activity?.isChangingConfigurations == true) }
     }
-    LaunchedEffect(notice) { notice.comesFirst() }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(notice, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            notice.cameToFront()
+            viewModel.network.isOnline.collect { online -> if (online) notice.settle() }
+        }
+    }
     if (!asking) return
     ModalBottomSheet(
         onDismissRequest = { notice.answer(false) },

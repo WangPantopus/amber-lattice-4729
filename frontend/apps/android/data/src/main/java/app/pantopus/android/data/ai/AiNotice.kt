@@ -1,18 +1,25 @@
 package app.pantopus.android.data.ai
 
 import android.content.Context
+import app.pantopus.android.data.api.models.ai.AINoticeAnswer
+import app.pantopus.android.data.api.models.ai.AINoticeResponse
 import app.pantopus.android.data.api.net.ApiOrigin
 import app.pantopus.android.data.api.services.AIApi
 import app.pantopus.android.data.auth.AuthRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Protocol
@@ -52,6 +59,7 @@ object AiNoticeCopy {
  * for everybody. iOS: `Core/Networking/AINotice.swift`.
  */
 @Singleton
+@Suppress("TooManyFunctions") // the notice, its answer and what the server knows of it, in one place
 class AiNotice
     @Inject
     constructor(
@@ -61,7 +69,26 @@ class AiNotice
         private val api: Provider<AIApi>,
     ) {
         private val prefs = context.applicationContext.getSharedPreferences("pantopus_ai_notice", Context.MODE_PRIVATE)
-        private val oneAtATime = Mutex()
+
+        // Its own: who asked first may leave while others still wait for the same answer.
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        private val lock = Any()
+
+        /** The notice being decided, for everyone who asks meanwhile. */
+        private var deciding: Deferred<Boolean>? = null
+
+        /** What is being sent to the server, or asked of it, and for whom. */
+        private var hearing: Pair<String, Deferred<AINoticeResponse?>>? = null
+
+        /** Goes up with every answer given here: what the server said before it doesn't count any more. */
+        private var answers = 0
+
+        /** The account the server was asked about since the app came to the front, and the one it answered for. */
+        @Volatile
+        private var asked: String? = null
+
+        @Volatile
+        private var heard: String? = null
 
         /** "Not now" during this run, by account: a search isn't interrupted a second time. */
         private val saidNotNow = mutableSetOf<String>()
@@ -83,13 +110,20 @@ class AiNotice
         @Volatile
         private var hosts = 0
 
+        /** The screen is being made again (the phone turned, folded or changed its look): the question stays open. */
+        @Volatile
+        private var comesBack = false
+
         fun attach() {
             hosts += 1
+            comesBack = false
         }
 
-        fun detach() {
+        fun detach(comesBack: Boolean) {
             hosts -= 1
-            if (hosts <= 0) answer(false)
+            if (hosts > 0) return
+            this.comesBack = comesBack
+            if (!comesBack) answer(false)
         }
 
         /** "Continue" (true), or "Not now". */
@@ -99,25 +133,34 @@ class AiNotice
 
         fun saidNotNowThisRun(): Boolean = account()?.let { synchronized(saidNotNow) { it in saidNotNow } } == true
 
-        /** Whether the person agreed; asks when they haven't been asked. One notice at a time: others wait for its answer. */
-        @Suppress("ReturnCount") // one per way the answer is already known
+        /** Whether the person agreed; asks when they haven't been asked. One notice at a time: others share its answer. */
         suspend fun allows(why: String? = null): Boolean {
             // Signed out, the server refuses by itself.
             val id = account() ?: return true
-            if (prefs.getBoolean(id, false)) return true
-            return oneAtATime.withLock {
-                if (prefs.getBoolean(id, false)) return@withLock true
-                // Pressed on another phone, or on this one before the app was installed again.
-                if (keptByServer()) {
-                    prefs.edit().putBoolean(id, true).apply()
-                    return@withLock true
-                }
-                if (hosts > 0) prefs.edit().putBoolean(SHOWN + id, true).apply()
-                _why.value = why
-                val agreed = ask() && account() == id
-                if (agreed) agreed() else synchronized(saidNotNow) { saidNotNow += id }
-                agreed
+            if (agreedHere(id) && asked == id) {
+                settle()
+                return true
             }
+            val decision =
+                synchronized(lock) {
+                    deciding?.takeIf { it.isActive } ?: scope.async { decide(id, why) }.also { deciding = it }
+                }
+            return decision.await()
+        }
+
+        private suspend fun decide(
+            id: String,
+            why: String?,
+        ): Boolean {
+            // Pressed on another phone, or taken back there. When the server can't be asked, what this phone knows stays.
+            hear()
+            if (account() != id) return false
+            if (agreedHere(id)) return true
+            if (hosts > 0 || comesBack) prefs.edit().putBoolean(SHOWN + id, true).apply()
+            _why.value = why
+            val agreed = ask() && account() == id
+            if (agreed) agreed() else synchronized(saidNotNow) { saidNotNow += id }
+            return agreed
         }
 
         /**
@@ -126,8 +169,8 @@ class AiNotice
          */
         suspend fun isAgreed(): Boolean {
             val id = account() ?: return false
-            standing()
-            return prefs.getBoolean(id, false)
+            hear()
+            return agreedHere(id)
         }
 
         /** Whether Pantopus AI may write what this person switched on, such as Suggestions. */
@@ -143,9 +186,7 @@ class AiNotice
 
         /** The server's word on it; null when it can't be asked. */
         suspend fun standing(): Standing? {
-            val id = account() ?: return null
-            val kept = quietly { api.get().notice() } ?: return null
-            prefs.edit().putBoolean(id, kept.agreed).apply()
+            val kept = hear() ?: return null
             return when {
                 kept.on == false -> Standing.Off
                 kept.agreed -> Standing.Ready
@@ -162,47 +203,117 @@ class AiNotice
             return !prefs.getBoolean(SHOWN + id, false) && standing() == Standing.WaitsForOk
         }
 
-        /**
-         * Signed in: tells the server once per account that this app asks first. Until "Continue", the server starts
-         * nothing with the AI by itself either (the morning brief, lost and found, somebody's question about their record).
-         */
-        suspend fun comesFirst() {
-            val id = account() ?: return
-            if (prefs.getBoolean(TOLD + id, false)) return
-            val agreed = quietly { api.get().noticeComesFirst().agreed } ?: return
-            prefs.edit().putBoolean(TOLD + id, true).apply()
-            if (agreed) prefs.edit().putBoolean(id, true).apply()
+        /** Another phone may have taken the yes back while the app was away: the server is asked again. */
+        fun cameToFront() {
+            asked = null
+            heard = null
+            settle()
         }
 
-        /** Pantopus AI turned off in Settings: the next use asks again, on every phone that asks the server. */
-        suspend fun takeBack() {
+        /**
+         * Signed in, back in front, back online, or at the next request that matters: sends what the server hasn't
+         * confirmed, and asks whether the yes kept here still stands. Nothing to do once it has answered.
+         */
+        fun settle() {
             val id = account() ?: return
-            prefs.edit().remove(id).apply()
-            quietly { api.get().takeBackNotice().agreed }
+            val confirmed = prefs.getBoolean(TOLD + id, false) && waiting(id) == null
+            if (!confirmed || (agreedHere(id) && heard != id)) scope.launch { hear() }
+        }
+
+        /** Pantopus AI turned off in Settings: the next use asks again, on every phone. */
+        suspend fun takeBack() {
+            keep(account() ?: return, yes = false)
+            hear()
         }
 
         /** "Continue" here, or "Turn on" under Suggestions, whose notice says the same. */
         suspend fun agreed() {
             val id = account() ?: return
             synchronized(saidNotNow) { saidNotNow -= id }
-            prefs.edit().putBoolean(id, true).apply()
-            quietly { api.get().agreeToNotice().agreed }
+            keep(id, yes = true)
+            hear()
+        }
+
+        private fun agreedHere(id: String): Boolean = prefs.getBoolean(id, false)
+
+        /** An answer given here waits until the server confirms it. */
+        private fun keep(
+            id: String,
+            yes: Boolean,
+        ) = synchronized(lock) {
+            answers += 1
+            prefs.edit().putBoolean(id, yes).putLong(WAITING + id, if (yes) System.currentTimeMillis() else TAKEN_BACK).apply()
+        }
+
+        /** The answer the server hasn't confirmed: when "Continue" was pressed, or [TAKEN_BACK]. */
+        private fun waiting(id: String): Long? = if (prefs.contains(WAITING + id)) prefs.getLong(WAITING + id, TAKEN_BACK) else null
+
+        /** The server's word, once it has what waits here; null when it can't be asked. One at a time: others wait for it. */
+        private suspend fun hear(): AINoticeResponse? {
+            val id = account() ?: return null
+            val current =
+                synchronized(lock) {
+                    hearing?.takeIf { it.first == id }?.second ?: scope.async { exchange(id) }.also { hearing = id to it }
+                }
+            return current.await()
+        }
+
+        private suspend fun exchange(id: String): AINoticeResponse? {
+            while (true) {
+                val before = synchronized(lock) { answers }
+                val kept = withTimeoutOrNull(ANSWER_WITHIN_MS) { quietly { send(id) } }?.takeIf { account() == id }
+                val done =
+                    synchronized(lock) {
+                        // Answered here meanwhile: that goes next.
+                        val counts = kept == null || answers == before
+                        if (counts) finish(id, kept)
+                        counts
+                    }
+                if (done) return kept
+            }
+        }
+
+        /** With the lock held, so who comes after this starts anew. */
+        private fun finish(
+            id: String,
+            kept: AINoticeResponse?,
+        ) {
+            if (hearing?.first == id) hearing = null
+            if (kept != null) {
+                prefs.edit().remove(WAITING + id).putBoolean(TOLD + id, true).putBoolean(id, kept.agreed).apply()
+                heard = id
+            }
+            // Last: with it, a yes kept here counts again.
+            asked = id
+        }
+
+        /**
+         * What waits first; then, once per account, that this app asks first: until "Continue", the server starts nothing
+         * with the AI by itself either (the morning brief, lost and found, somebody's question about their record).
+         */
+        private suspend fun send(id: String): AINoticeResponse? {
+            val waits = waiting(id)
+            return when {
+                account() != id -> null
+                waits == TAKEN_BACK -> api.get().takeBackNotice()
+                waits != null -> api.get().agreeToNotice(AINoticeAnswer((System.currentTimeMillis() - waits).coerceAtLeast(0)))
+                prefs.getBoolean(TOLD + id, false) -> api.get().notice()
+                else -> api.get().noticeComesFirst()
+            }
         }
 
         private suspend fun ask(): Boolean {
-            if (hosts <= 0) return false
-            val waiting = CompletableDeferred<Boolean>()
-            answer = waiting
+            if (hosts <= 0 && !comesBack) return false
+            val pressed = CompletableDeferred<Boolean>()
+            answer = pressed
             _asking.value = true
             return try {
-                waiting.await()
+                pressed.await()
             } finally {
                 _asking.value = false
                 answer = null
             }
         }
-
-        private suspend fun keptByServer(): Boolean = quietly { api.get().notice().agreed } == true
 
         @Suppress("TooGenericExceptionCaught") // no answer (offline, an older server) only means the notice is shown
         private suspend fun <T> quietly(read: suspend () -> T): T? =
@@ -220,6 +331,11 @@ class AiNotice
         private companion object {
             const val TOLD = "comesFirst."
             const val SHOWN = "shown."
+            const val WAITING = "waiting."
+            const val TAKEN_BACK = 0L
+
+            /** A use of Pantopus AI waits this long at most for the server's word. */
+            const val ANSWER_WITHIN_MS = 8_000L
         }
     }
 
@@ -233,6 +349,7 @@ class AiNoticeInterceptor(
         if (!origin.matches(request.url)) return chain.proceed(request)
         val path = request.url.encodedPath
         if (startsByItself(request.method, path)) {
+            notice.settle()
             return chain.proceed(request.newBuilder().header(HEADER, "notice").build())
         }
         if (request.method != "POST") return chain.proceed(request)

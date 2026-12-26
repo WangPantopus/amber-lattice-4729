@@ -15,32 +15,63 @@ final class AINoticePrompter {
     static let shared = AINoticePrompter()
 
     private var window: UIWindow?
+    /// The app's window the notice is over (`\.appSceneID`).
+    private var sceneID: String?
+    private var why: String?
     private var continuation: CheckedContinuation<Bool, Never>?
+
+    private init() {
+        // A window that has closed takes the notice with it: "Not now" for everyone who waits for its answer.
+        _ = NotificationCenter.default.addObserver(forName: UIScene.didDisconnectNotification, object: nil, queue: .main) { note in
+            MainActor.assumeIsolated {
+                let closed = (note.object as? UIScene)?.session.persistentIdentifier
+                if closed != nil, closed == AINoticePrompter.shared.sceneID { AINoticePrompter.shared.finish(false) }
+            }
+        }
+    }
 
     /// True for "Continue"; false for "Not now", or with no window to show it in. `why` leads where it comes by itself.
     func ask(why: String?) async -> Bool {
         guard continuation == nil, let scene = AppScenes.current else { return false }
         return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             self.continuation = continuation
-            let host = UIHostingController(rootView: AINoticeCard(why: why) { [weak self] agreed in self?.finish(agreed) })
-            host.view.backgroundColor = .clear
-            host.view.accessibilityViewIsModal = true
-            let notice = UIWindow(windowScene: scene)
-            // Above the app's own sheets, below the app-lock seal.
-            notice.windowLevel = .alert
-            notice.rootViewController = host
-            notice.isHidden = false
-            notice.makeKey()
-            window = notice
+            self.why = why
+            show(over: scene)
         }
+    }
+
+    /// The AI was used in another of the app's windows while the notice is up: it comes to the one the person is using.
+    func comeToWindowInUse() {
+        guard continuation != nil, let scene = AppScenes.current, scene.session.persistentIdentifier != sceneID else { return }
+        putAway()
+        show(over: scene)
+    }
+
+    private func show(over scene: UIWindowScene) {
+        let host = UIHostingController(rootView: AINoticeCard(why: why) { [weak self] agreed in self?.finish(agreed) })
+        host.view.backgroundColor = .clear
+        host.view.accessibilityViewIsModal = true
+        let notice = UIWindow(windowScene: scene)
+        // Above the app's own sheets, below the app-lock seal.
+        notice.windowLevel = .alert
+        notice.rootViewController = host
+        notice.isHidden = false
+        notice.makeKey()
+        window = notice
+        sceneID = scene.session.persistentIdentifier
+    }
+
+    private func putAway() {
+        window?.isHidden = true
+        window?.rootViewController = nil
+        window = nil
+        sceneID = nil
     }
 
     private func finish(_ agreed: Bool) {
         let pending = continuation
         continuation = nil
-        window?.isHidden = true
-        window?.rootViewController = nil
-        window = nil
+        putAway()
         pending?.resume(returning: agreed)
     }
 }

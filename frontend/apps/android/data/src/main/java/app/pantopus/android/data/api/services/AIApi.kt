@@ -18,6 +18,7 @@ import app.pantopus.android.data.api.models.ai.AIMemoryListResponse
 import app.pantopus.android.data.api.models.ai.AIMemoryReviewedResponse
 import app.pantopus.android.data.api.models.ai.AINeedsTodayResponse
 import app.pantopus.android.data.api.models.ai.AINeedsYouResponse
+import app.pantopus.android.data.api.models.ai.AINoticeAnswer
 import app.pantopus.android.data.api.models.ai.AINoticeResponse
 import app.pantopus.android.data.api.models.ai.AIPostDraftResponse
 import app.pantopus.android.data.api.models.ai.AIRuleChangeBody
@@ -51,7 +52,9 @@ interface AIApi {
 
     /** "Continue" on it. "Not now" is never sent. */
     @POST("api/ai/notice")
-    suspend fun agreeToNotice(): AINoticeResponse
+    suspend fun agreeToNotice(
+        @Body body: AINoticeAnswer,
+    ): AINoticeResponse
 
     /** Pantopus AI turned off in Settings: the next use asks again. */
     @DELETE("api/ai/notice")

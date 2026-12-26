@@ -77,7 +77,19 @@ async function keepNotice(userId, agreed, options = {}) {
   if (error) throw new Error(`Failed to keep the answer to the Pantopus AI notice: ${error.message}`);
 }
 
-const agreeToNotice = (userId) => keepNotice(userId, true);
+/**
+ * They pressed Continue. `waitedMs`: how long ago, for an answer their phone couldn't send at once. The strictest wins: a
+ * "no" kept since then, by another phone, stays.
+ */
+async function agreeToNotice(userId, waitedMs = 0) {
+  if (waitedMs > 0) {
+    const { data, error } = await supabaseAdmin.from('PersonChoice').select('value, updated_at')
+      .eq('user_id', userId).eq('choice', NOTICE_CHOICE).maybeSingle();
+    if (error) throw fail(UNREADABLE);
+    if (data?.value?.agreed === false && Date.parse(data.updated_at) > Date.now() - waitedMs) return;
+  }
+  await keepNotice(userId, true);
+}
 
 /** This person's app shows the notice before the first use. An answer already kept stays. */
 const noticeComesFirst = (userId) => keepNotice(userId, false, { ignoreDuplicates: true });

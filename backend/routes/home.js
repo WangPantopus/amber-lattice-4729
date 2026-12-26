@@ -642,7 +642,9 @@ router.post('/property-suggestions', verifyToken,
   try {
     const lookup = PROPERTY_LOOKUPS.has(req.query.lookup) ? req.query.lookup : 'wait';
     const wanted = recordVocabulary.wantsRecordVocabulary(req);
-    const result = await propertySuggestionsService.getPropertySuggestions(req.body, supabaseAdmin, { lookup, floorPlans: wanted, sharedFacts: wanted });
+    const result = await propertySuggestionsService.getPropertySuggestions(req.body, supabaseAdmin, {
+      lookup, floorPlans: wanted, sharedFacts: wanted, aiFor: req.user.id,
+    });
     res.json(recordVocabulary.suggestions(result, wanted));
   } catch (err) {
     logger.error('property-suggestions error', { error: err.message });
