@@ -175,43 +175,53 @@ private struct BizInsightsTable: View {
         if typeSize.isAccessibilitySize {
             stacked
         } else {
-            Grid(alignment: .trailing, horizontalSpacing: Spacing.s3, verticalSpacing: Spacing.s3) {
-                GridRow {
-                    Color.clear.frame(height: 1).gridCellUnsizedAxes(.vertical)
-                    ForEach(table.columns, id: \.self) { column in
-                        Text(column)
-                            .scaledFont(12, weight: .semibold)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
+            // "Kept private" on one line where the table has the room, else one word above the other.
+            ViewThatFits(in: .horizontal) {
+                grid(narrow: false)
+                grid(narrow: true)
+            }
+        }
+    }
+
+    private func grid(narrow: Bool) -> some View {
+        Grid(alignment: .trailing, horizontalSpacing: Spacing.s3, verticalSpacing: Spacing.s3) {
+            GridRow {
+                Color.clear.frame(height: 1).gridCellUnsizedAxes([.horizontal, .vertical])
+                ForEach(table.columns, id: \.self) { column in
+                    Text(column)
+                        .scaledFont(12, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .lineLimit(1)
+                        .fixedSize()
                 }
-                .accessibilityHidden(true)
-                ForEach(table.rows, id: \.label) { row in
-                    GridRow(alignment: .firstTextBaseline) {
-                        Text(row.label)
-                            .scaledFont(14, weight: .medium)
-                            .foregroundStyle(Theme.Color.appText)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            // A row's modifiers go to each of its cells: the name says the whole row, once.
-                            .accessibilityLabel(spoken(row))
-                        ForEach(Array(row.values.enumerated()), id: \.offset) { _, cell in value(cell).accessibilityHidden(true) }
+            }
+            .accessibilityHidden(true)
+            ForEach(table.rows, id: \.label) { row in
+                GridRow(alignment: .firstTextBaseline) {
+                    Text(row.label)
+                        .scaledFont(14, weight: .medium)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        // A row's modifiers go to each of its cells: the name says the whole row, once.
+                        .accessibilityLabel(spoken(row))
+                    ForEach(Array(row.values.enumerated()), id: \.offset) { _, cell in
+                        value(cell, stacks: narrow && cell.private == true).accessibilityHidden(true)
                     }
                 }
             }
         }
     }
 
-    private func value(_ cell: BusinessInsightsPageDTO.Cell) -> some View {
+    private func value(_ cell: BusinessInsightsPageDTO.Cell, stacks: Bool) -> some View {
         Text(cell.text)
             .scaledFont(cell.private == true ? 11.5 : 14, weight: cell.private == true ? .regular : .bold)
             .monospacedDigit()
             .foregroundStyle(cell.private == true ? Theme.Color.appTextSecondary : Theme.Color.appText)
             .multilineTextAlignment(.trailing)
-            // Two words, one above the other, so the column stays as narrow as its numbers.
-            .frame(maxWidth: cell.private == true ? 44 : nil)
-            .fixedSize(horizontal: cell.private != true, vertical: true)
+            // The column then stays as narrow as its numbers.
+            .frame(maxWidth: stacks ? 44 : nil)
+            .fixedSize(horizontal: !stacks, vertical: true)
     }
 
     /// The largest text: a line for each number under its row's name.
