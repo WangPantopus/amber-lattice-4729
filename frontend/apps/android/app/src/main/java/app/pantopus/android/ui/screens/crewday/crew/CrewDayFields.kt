@@ -119,10 +119,12 @@ internal fun CrewDayDateField(
     CrewDayPickField(label, dayWords(date), "Pick a date", { picking = true }, modifier, PantopusIcon.CalendarDays, hint)
     if (picking) {
         FutureDatePickerDialog(
-            initial = runCatching { LocalDate.parse(date) }.getOrNull() ?: earliest,
+            // An old draft's date may have passed: the calendar opens on the first day that can still be picked.
+            initial = runCatching { LocalDate.parse(date) }.getOrNull()?.coerceAtLeast(earliest ?: LocalDate.now()) ?: earliest,
             onSelect = {
                 picking = false
-                onDate(it.toString())
+                // The same day again is no change: a saved deadline keeps its hour.
+                if (it.toString() != date) onDate(it.toString())
             },
             onDismiss = { picking = false },
             earliest = earliest,

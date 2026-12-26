@@ -173,11 +173,13 @@ class CrewDayHomeDetails(
         if (moved) ask()
     }
 
-    /** Points at what is still missing; true when nothing is. */
+    /** Points at what is still missing; true when nothing is. A price check that failed is asked again first. */
     fun ready(): Boolean {
         val missing = _ui.value.missing
         _ui.update { it.copy(pointed = missing, presses = it.presses + 1) }
-        return missing == null
+        val unasked = _ui.value.answer == null && _ui.value.problem != null
+        if (missing == null && unasked) ask()
+        return missing == null && !unasked
     }
 
     fun forget() {

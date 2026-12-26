@@ -49,6 +49,15 @@ import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
 
+/** The count of openings, for the crew: sent without the account or this phone's id, since it is nothing about who. */
+interface CrewDayOpenedApi {
+    /** Route backend/routes/crewDays.js:39 */
+    @POST("api/crew-days/public/{code}/opened")
+    suspend fun opened(
+        @Path("code") code: String,
+    ): ResponseBody
+}
+
 /** Crew Day: the invitation and a household's own visits. Route `backend/routes/crewDays.js`, at `/api/crew-days`. */
 interface CrewDaysApi {
     /** The invitation, with where the person stands on it. Route backend/routes/crewDays.js:38 */
@@ -56,12 +65,6 @@ interface CrewDaysApi {
     suspend fun invitation(
         @Path("code") code: String,
     ): CrewDayOfferDto
-
-    /** Counts one opening, for the crew; nothing about who. Route backend/routes/crewDays.js:39 */
-    @POST("api/crew-days/public/{code}/opened")
-    suspend fun opened(
-        @Path("code") code: String,
-    ): ResponseBody
 
     /** What a home would pay, before anyone asks for anything. Route backend/routes/crewDays.js:40 */
     @POST("api/crew-days/public/{code}/quote")

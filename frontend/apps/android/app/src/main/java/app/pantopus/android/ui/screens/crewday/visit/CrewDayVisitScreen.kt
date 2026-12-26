@@ -75,6 +75,15 @@ data class CrewDayVisitActions(
 /** [NoDate]: none of the offered dates work, which cancels the visit. */
 enum class CrewDayVisitSheet { Reserve, Card, Details, Access, Dates, NoDate, Report, Leave }
 
+/** Whether the visit still has what this sheet is about. */
+private fun CrewDayVisitSheet.fits(visit: CrewDayVisitDto): Boolean =
+    when (this) {
+        CrewDayVisitSheet.Reserve -> visit.quote != null
+        CrewDayVisitSheet.Card -> visit.actions.any { it.key == "fix_card" }
+        CrewDayVisitSheet.Dates, CrewDayVisitSheet.NoDate -> visit.proposal != null
+        else -> true
+    }
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 @Suppress("CyclomaticComplexMethod", "LongMethod")
@@ -96,7 +105,13 @@ fun CrewDayVisitScreen(
         viewModel.clearProblem()
         if (next == CrewDayVisitSheet.Details) viewModel.beginDetails()
         if (next == CrewDayVisitSheet.Report) viewModel.reportPhotos.clear()
+        if (next == CrewDayVisitSheet.Reserve || next == CrewDayVisitSheet.Card) viewModel.forgetCard()
         sheet = next
+    }
+    // What a sheet asks can go away under it (the last spot went, so there is no quote): it closes, and the page says why.
+    val showing = sheet?.takeIf { visit != null && it.fits(visit) }
+    LaunchedEffect(sheet, showing, visit == null) {
+        if (visit != null && showing == null) sheet = null
     }
     CrewDayRefreshing { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
     CrewDayCardHost(viewModel)
@@ -136,7 +151,7 @@ fun CrewDayVisitScreen(
                 }
             }
             Report(page)
-            if (sheet == null) CrewDayProblem(problem)
+            if (showing == null) CrewDayProblem(problem)
             Steps(page, busy) { key ->
                 when (key) {
                     "check_price", "edit_details" -> open(CrewDayVisitSheet.Details)
@@ -166,7 +181,15 @@ fun CrewDayVisitScreen(
             Extras(page, toast, viewModel::remind)
         }
     }
-    if (visit != null) CrewDayVisitSheets(sheet, visit, viewModel, onNoDate = { open(CrewDayVisitSheet.NoDate) }, onClose = { open(null) })
+    if (visit != null) {
+        CrewDayVisitSheets(
+            showing,
+            visit,
+            viewModel,
+            onNoDate = { open(CrewDayVisitSheet.NoDate) },
+            onClose = { open(null) },
+        )
+    }
 }
 
 @Composable

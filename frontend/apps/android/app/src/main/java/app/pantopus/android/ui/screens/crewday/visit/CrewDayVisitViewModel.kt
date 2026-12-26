@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTermsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDaysRepository
 import app.pantopus.android.data.crewday.crewDayCode
@@ -258,11 +259,27 @@ class CrewDayVisitViewModel
                     }
                 }
                 is NetworkResult.Failure -> {
-                    // Another card is needed: the next press opens the form for a new one.
-                    if (result.error.crewDayCode in NEW_CARD) forgetCard()
+                    // A card already saved is sent again only when no answer came, or for a new price; else the form opens again.
+                    val answered = result.error.code != null
+                    if (answered && result.error.crewDayCode != QUOTE_CHANGED) forgetCard()
                     working(null)
-                    refused(result.error)
+                    cardRefused(result.error, reserving = quoteNo != null)
                 }
+            }
+        }
+
+        /** Says why and reads the visit again, whatever went wrong: the server may have booked it before the answer was lost. */
+        private suspend fun cardRefused(
+            error: NetworkError,
+            reserving: Boolean,
+        ) {
+            say(error.crewDayMessage)
+            refresh()
+            val lost = error.code.let { it == null || it >= SERVER_FAULT }
+            if (reserving && lost && visit?.agreement != null) {
+                forgetCard()
+                clearProblem()
+                finish(CARD)
             }
         }
 
@@ -276,7 +293,8 @@ class CrewDayVisitViewModel
             }
         }
 
-        private fun forgetCard() {
+        /** A sheet opened anew starts with a new card: one saved for an earlier try is not used without being shown. */
+        fun forgetCard() {
             listOf(SETUP, SAVED, QUOTE_NO, TOTAL).forEach { kept.remove<Any>(it) }
         }
 
@@ -296,6 +314,7 @@ class CrewDayVisitViewModel
             private const val QUOTE_NO = "crewDay.card.quote"
             private const val TOTAL = "crewDay.card.total"
             private const val AT_BANK = "crewDay.card.atBank"
-            private val NEW_CARD = setOf("CARD_DECLINED", "PAYMENT_METHOD_INVALID")
+            private const val QUOTE_CHANGED = "QUOTE_CHANGED"
+            private const val SERVER_FAULT = 500
         }
     }

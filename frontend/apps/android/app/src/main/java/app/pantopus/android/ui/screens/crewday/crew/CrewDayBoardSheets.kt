@@ -157,7 +157,11 @@ private fun TeamSheet(
     ) {
         val people = team
         if (people == null) {
-            CrewDayQuiet("Loading your team…")
+            if (problem == null) {
+                CrewDayQuiet("Loading your team…")
+            } else {
+                CrewDayButton("Try again", viewModel::loadTeam, style = CrewDayButtonStyle.Secondary)
+            }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 people.forEach { person ->
@@ -168,7 +172,14 @@ private fun TeamSheet(
         }
         CrewDayQuiet("With nobody picked, the business's owners and editors see them.")
         CrewDayProblem(problem)
-        CrewDayButton("Save", { viewModel.setTeam(picked) }, busy = busy == CrewDayBoardViewModel.TEAM, enabled = people != null)
+        // Someone who left the team is left out, whoever put them on this route.
+        val here = people.orEmpty().map { it.id }
+        CrewDayButton(
+            "Save",
+            { viewModel.setTeam(picked.filter { it in here }) },
+            busy = busy == CrewDayBoardViewModel.TEAM,
+            enabled = people != null,
+        )
     }
 }
 

@@ -12087,6 +12087,7 @@ private fun otherRouteForGoTo(key: String): String? =
         "new_post" -> ChildRoutes.composePost(PulseIntent.All.key)
         "new_moment" -> MomentsRoutes.compose()
         "new_plan" -> PlansRoutes.host()
+        "crew_days" -> CrewDayRoutes.MINE
         "support_trains" -> ChildRoutes.SUPPORT_TRAINS
         "support_train_new" -> ChildRoutes.START_SUPPORT_TRAIN
         "sell" -> ChildRoutes.COMPOSE_LISTING.takeIf { LaunchFeatures.marketplace }

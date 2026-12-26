@@ -24,6 +24,7 @@ import app.pantopus.android.data.api.models.crewday.MyCrewDaysResponse
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
+import app.pantopus.android.data.api.services.CrewDayOpenedApi
 import app.pantopus.android.data.api.services.CrewDaysApi
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -41,12 +42,13 @@ open class CrewDaysRepository
     @Inject
     constructor(
         private val api: CrewDaysApi,
+        private val counting: CrewDayOpenedApi,
     ) {
         open suspend fun invitation(code: String): NetworkResult<CrewDayOfferDto> = crewDayCall { api.invitation(code) }
 
         /** Never fails the page: only a count for the crew. */
         open suspend fun opened(code: String) {
-            crewDayCall { api.opened(code) }
+            crewDayCall { counting.opened(code) }
         }
 
         open suspend fun quote(

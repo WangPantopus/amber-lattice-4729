@@ -127,10 +127,15 @@ private fun CardSheet(
     val owed = visit.status == "payment_failed"
     val button = if (owed) "Pay $total" else "Use this card"
     CrewDaySheet(
-        title = if (owed) "Pay with another card" else "Update your card",
+        title =
+            when {
+                owed -> "Pay with another card"
+                visit.extra != null -> "Use another card"
+                else -> "Update your card"
+            },
         onDismiss = onClose,
         tag = "crewDay.card",
-        subhead = if (owed) "$total, charged now for finished work." else "$total, held before the visit and charged after the work.",
+        subhead = visit.agreement?.cardChangeText,
     ) {
         CrewDayProblem(problem)
         CrewDayButton(

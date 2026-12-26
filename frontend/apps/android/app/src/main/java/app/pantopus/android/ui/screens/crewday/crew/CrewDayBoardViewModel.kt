@@ -74,6 +74,7 @@ class CrewDayBoardViewModel
 
         fun loadTeam() {
             if (_team.value != null) return
+            clearProblem()
             viewModelScope.launch {
                 when (val result = teams.members(businessId)) {
                     is NetworkResult.Success ->
@@ -83,10 +84,8 @@ class CrewDayBoardViewModel
                                     CrewDayTeammate(user.id, user.name?.takeIf(String::isNotBlank) ?: user.username ?: "Team member")
                                 }
                             }
-                    is NetworkResult.Failure -> {
-                        _team.value = emptyList()
-                        say(result.error.crewDayMessage)
-                    }
+                    // Still unread, not empty: the sheet offers to try again, and nothing can be saved from it.
+                    is NetworkResult.Failure -> say(result.error.crewDayMessage)
                 }
             }
         }

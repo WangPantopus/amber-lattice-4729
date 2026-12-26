@@ -129,6 +129,8 @@ class CrewDayInvitationViewModel
             viewModelScope.launch {
                 when (val result = repository.start(code, body.copy(clientRequestId = id))) {
                     is NetworkResult.Success -> {
+                        // Answered: asking again, even in the same words, is a new request (a cancelled visit isn't reopened).
+                        attempt = null
                         details.forget()
                         go(CrewDayInviteStep.Offer)
                         _started.emit(CrewDayStarted(result.data.id, review = result.data.actions.any { it.key == "reserve" }))

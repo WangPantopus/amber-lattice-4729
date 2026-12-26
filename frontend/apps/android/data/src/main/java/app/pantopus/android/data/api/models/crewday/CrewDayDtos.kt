@@ -190,6 +190,8 @@ data class CrewDayTermsDto(
     @Json(name = "if_short_text") val ifShortText: String? = null,
     @Json(name = "card_text") val cardText: String? = null,
     @Json(name = "card_status") val cardStatus: String? = null,
+    /** What another card does at this moment, as a whole sentence. */
+    @Json(name = "card_change_text") val cardChangeText: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
