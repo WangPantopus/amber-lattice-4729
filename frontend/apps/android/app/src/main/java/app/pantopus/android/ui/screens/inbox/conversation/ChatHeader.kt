@@ -75,8 +75,9 @@ internal fun ChatHeader(
         modifier =
             Modifier
                 .fillMaxWidth()
-                // At least this tall: the second line isn't cut off, neither under a badge nor in large text.
-                .heightIn(min = if (isCreator && groupLine == null) 64.dp else 56.dp)
+                // A group's second line is the only sign that its page opens, and the assistant's stands under a badge:
+                // neither may be cut off.
+                .then(if (groupLine != null || isAi) Modifier.heightIn(min = 56.dp) else Modifier.height(if (isCreator) 64.dp else 56.dp))
                 .background(PantopusColors.appSurface)
                 .padding(horizontal = 10.dp, vertical = 6.dp)
                 .testTag("chatConversationHeader"),
