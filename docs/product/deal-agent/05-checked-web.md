@@ -192,6 +192,7 @@ Played in Chrome with four made-up people against a real local server and databa
 | After the hold the form waits up to twelve seconds until the bank said yes. "Processing" isn't a yes | The page says "held" only then |
 | A first offer is filled in once. Whoever changed or emptied it keeps what they did, until the sheet is opened again | It had come back while somebody typed: 55 became 4055 |
 | What was filled in goes when "Handle everything" is chosen, and is there again with "Negotiate for me" | 1.3: with that level a first offer is only ever their own |
+| With "Handle everything" the last offer can only be typed after a first one, and isn't sent without it | It negotiates only from a first offer of their own. A last one alone allowed nothing, and a seller's was refused for it |
 | On a wide page the recommended bid stands large and first in the list, with the one filled button; its details open beside it | 2.2 |
 | On a task's page a bid that is reserved has no "Reject" and "Counter" | Paying and releasing are on Compare bids |
 | A bid that isn't in the list any more asks for its receipt | Once a task is booked the page says nothing about reserving |

@@ -6,6 +6,7 @@
 
 ## Changes
 
+- **December 25, 2026, the fee goes with the approval.** What the owner is paid is what they read when they approved the offer, also when the buyer pays after the fee changed: the server notes it with the approval. The buyer reads nothing of the fee, in their payments and from the assistant either.
 - **December 25, 2026:** `asking` and `below_asking` on a private match and on its proposal, `photos` and `badge` on the proposal too, as on a public one (contract 07, "Changes"). `below_asking` is always `null`: there is nothing to negotiate.
 - **December 25, 2026, the founder's review ([17](./17-founder-review.md)). Every app has to do the first one.**
   - **A private match never becomes public by itself.** `audiences[]` has `blocked` for a private one that isn't offered: `{ title, line, note, buttons: [{ kind, label }] }`, `kind` being `category`, `home`, `payouts` or `public`. When "Private match" was chosen it stays chosen, `blocked` stands under it, and nothing can be posted. `public` opens the whole form as a public one, with what was confirmed privately as suggestions only, and its own last button posts it. A kept draft keeps the choice too.

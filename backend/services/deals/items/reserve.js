@@ -30,24 +30,26 @@ function view(listing, offer, { reader, state = null, name = null, now: ms = Dat
   const held = state === 'authorized';
   // The bank hasn't answered, or nobody can say: then neither "held" nor "not paid" is true.
   const checking = !held && ['processing', 'unavailable', 'paid'].includes(state);
+  // Too small for a card: no hold can come, so nobody is told to wait for one.
+  const byHand = !free && state === 'not_payable';
   // Whoever brings it sets off; whoever is visited gets it ready.
-  const seller = held ? HELD_LINE : checking ? CHECKING_LINE : free ? 'It’s kept for them until then.' : `Not paid yet. ${offer.terms?.handoff === 'pickup' ? 'Don’t get it ready' : 'Don’t set off'} before this page says Card held.`;
+  const seller = held ? HELD_LINE : checking ? CHECKING_LINE : free ? 'It’s kept for them until then.' : byHand ? 'It’s too small to pay by card. Agree with them on cash or another way.' : `Not paid yet. ${offer.terms?.handoff === 'pickup' ? 'Don’t get it ready' : 'Don’t set off'} before this page says Card held.`;
   // They mean the agreed time, while that is ahead, and the end of the reservation after it.
   const starts = Date.parse(offer.terms?.window?.start);
   const before = starts > ms && starts < Date.parse(offer.accepted_until) ? words.near(words.at(starts, zone), now) : until;
   if (reader === 'seller') return { state: held ? 'held' : checking ? 'checking' : 'reserved', until: offer.accepted_until, title: `Reserved for ${name || 'the buyer'} until ${until}`, line: seller };
   return {
     state: held ? 'held' : checking ? 'checking' : 'reserved', until: offer.accepted_until, title: free ? `${listing.title} · reserved` : `${listing.title} · ${price} reserved`,
-    lead: held ? 'You can cancel until you confirm that you have it' : checking ? 'Checking payment' : `Cancel free until ${until}`, line: held ? `${price} is held on your card. You haven’t been charged.` : checking ? 'This page changes by itself as soon as we know.' : free ? 'There’s nothing to pay.' : 'Nothing is held on your card.',
+    lead: held ? 'You can cancel until you confirm that you have it' : checking ? 'Checking payment' : `Cancel free until ${until}`, line: held ? `${price} is held on your card. You haven’t been charged.` : checking ? 'This page changes by itself as soon as we know.' : free ? 'There’s nothing to pay.' : byHand ? 'It’s too small to pay by card. Agree with the seller on cash or another way.' : 'Nothing is held on your card.',
     what_happens: checking ? null : held ? { title: 'What happens next', line: 'You’re charged when you confirm that you have it, never because time passed.' } : { title: `What happens ${/^\d|^noon|^midnight/.test(until) ? `at ${until}` : until}`, line: 'The seller can sell it to someone else. Nothing is charged.' },
     // The one step that is missing (58A). Any other way to pay is a quiet row, and says what is missing then.
-    pay: held || checking || free ? null : {
+    pay: held || checking || free || byHand ? null : {
       title: 'Reserved · Payment needed', line: `Hold it on your card before ${before}.`, button: `Hold ${price} on my card`, note: 'You’re charged only when you confirm that you have it.',
       other: { label: 'Other ways to pay', line: 'You can agree on cash or another way with the seller in Messages. Then there’s no card hold and no code, and Pantopus can’t help if something is wrong.' },
     },
     cancel: checking ? null : { label: 'Release reservation' },
     // Read before the hold: without an hour nobody knows whether they have met already.
-    before_hold: !held && !checking && !free && !offer.terms?.window?.start ? 'No time is agreed yet. If you cancel, we first ask the seller whether they still have it. That can take a day.' : null, others_see: { title: 'What the seller sees', line: `Reserved for ${name || 'you'} until ${until}. ${seller}` },
+    before_hold: !held && !checking && !free && !byHand && !offer.terms?.window?.start ? 'No time is agreed yet. If you cancel, we first ask the seller whether they still have it. That can take a day.' : null, others_see: { title: 'What the seller sees', line: `Reserved for ${name || 'you'} until ${until}. ${seller}` },
   };
 }
 

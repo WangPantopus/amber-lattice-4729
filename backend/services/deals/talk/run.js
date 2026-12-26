@@ -128,8 +128,8 @@ function ownLine(role, gig, decision, { name, offer, config }) {
   const { do: what, why } = decision;
   if (what === 'ask') return `I asked ${name}: ${packet.questionLine(gig, decision.about, offer)}`;
   if (what === 'offer') {
-    if (role === 'helper') return why === 'open' ? `I suggested ${next} to ${name}, what you aim for by the hour.` : why === 'time' ? `I suggested another time to ${name}, at ${next}.` : why === 'last_offer' ? `I offered ${name} ${next}, your last offer.` : `I asked ${name} for ${next}, what you aim for by the hour.`;
-    return why === 'last_offer' ? `I offered ${name} ${next}, your last offer.` : `I offered ${name} ${next}, what you aim for${why === 'missing' ? ', with everything you marked as a must' : ''}.`;
+    if (role === 'helper') return why === 'open' ? `I suggested ${next} to ${name}, your first offer by the hour.` : why === 'time' ? `I suggested another time to ${name}, at ${next}.` : why === 'last_offer' ? `I offered ${name} ${next}, your last offer.` : `I asked ${name} for ${next}, your first offer by the hour.`;
+    return why === 'last_offer' ? `I offered ${name} ${next}, your last offer.` : `I offered ${name} ${next}, your first offer${why === 'missing' ? ', with everything you marked as a must' : ''}.`;
   }
   if (what === 'agree') return `I settled terms with ${name} at ${price}. Nothing is booked.`;
   if (what === 'pass') {
@@ -141,7 +141,7 @@ function ownLine(role, gig, decision, { name, offer, config }) {
     }[why];
   }
   return {
-    question: `${name} asked something only you can answer.`, no_basis: role === 'poster' ? `${name} asks ${price}. Tell me what to aim for, or answer yourself.` : `${name} offers ${price}. Tell me what to aim for, or answer yourself.`,
+    question: `${name} asked something only you can answer.`, no_basis: role === 'poster' ? `${name} asks ${price}. Choose a first offer, or answer yourself.` : `${name} offers ${price}. Choose a first offer, or answer yourself.`,
     unsaid: `${name} hasn’t said if ${unsaidOf(gig, offer)} included. Answer yourself.`,
     no_time: `${name}’s offer has no time, so I can’t keep one free for you. Answer yourself.`, busy: `That’s all I do in a day for one instruction. Answer ${name} yourself.`,
     unsure_scope: `${name} asks for something you haven’t said you do. Answer yourself.`, beaten: `${name}’s ${price} fits, but another bid you have is better. Compare them.`,
@@ -294,7 +294,7 @@ async function openings(rule, gig, now, { target = rule.config.target_cents } = 
 async function wouldSend(rule, gig, now = Date.now()) {
   if (!view.talkable(gig)) return [];
   let target = rule.config.target_cents;
-  let basis = 'what you aim for';
+  let basis = 'your first offer';
   if (!target && Number(gig.estimated_duration) > 0) {
     const typical = await compare.typicalPrice(gig);
     target = typical ? typical.high_cents : null;

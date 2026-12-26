@@ -189,7 +189,7 @@ The one sheet of contract 02, sections 8 and 9, with a second level. No new shee
 | Row | Field | Notes |
 |---|---|---|
 | **Negotiate for me** · "Ask about supplies and send proposals. You approve the hire." | `level: "negotiate"` | Never chosen at first |
-| Aim for | `target_cents` | Needed. The first offer Pantopus makes. Not above the limit |
+| First offer | `target_cents` | Needed. The first offer Pantopus makes. Not above the limit |
 | Last offer | `last_cents` | Optional: the second and last one. Between the aim and the limit |
 | Worth more to me | `trades: [{ kind: "include", key, up_to_cents }]` | For a requirement that isn't a must |
 | I can provide | `trades: [{ kind: "supply", key }]` | For something the task asks the helper to bring |
@@ -204,7 +204,7 @@ Under it: "Only you see your limit. Helpers see the task, the time window and an
 | Row | Field | At first |
 |---|---|---|
 | **Negotiate for me** · "Suggest terms for jobs that fit and answer offers. You send every bid." | `level: "negotiate"` | not chosen |
-| Aim for, by the hour | `target_cents_per_hour` | empty; needed; not under the minimum net rate |
+| First offer, by the hour | `target_cents_per_hour` | empty; needed; not under the minimum net rate |
 | Last offer, by the hour | `last_cents_per_hour` | empty; between the minimum and the aim |
 | What I do and bring | `covers` | empty; the rows of `covers_options`, grouped by category. Pantopus never promises anything else |
 | Setup and disposal time | `other_minutes` | 0 |

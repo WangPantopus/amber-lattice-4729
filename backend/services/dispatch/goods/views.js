@@ -612,7 +612,7 @@ async function ownerView(row, { withNote = true } = {}) {
   const gets = new Map();
   if (paid && !row.accepted_fulfiller_id) {
     await Promise.all(shown.map(async (invite) => {
-      const got = await moneyOf.payeeGets(row.route_mode, feeOf(row.route_mode, invite.quote_cents, invite.deposit_cents), row.origin_user_id);
+      const got = await moneyOf.payeeGets(row, feeOf(row.route_mode, invite.quote_cents, invite.deposit_cents), { deal: same(packet.deal?.invite_id, invite.id) ? packet.deal : null });
       if (got) gets.set(key(invite.id), got);
     }));
   }
