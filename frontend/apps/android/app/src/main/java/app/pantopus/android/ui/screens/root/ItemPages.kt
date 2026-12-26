@@ -86,7 +86,8 @@ object ItemPages {
     const val SELL = "listings/{$LISTING}/sell"
 
     /** "Find it for me", or a search that is changed. */
-    const val FIND_ITEM = "deals/find-item?$DEAL={$DEAL}&$SEARCH={$SEARCH}&$WATCH={$WATCH}"
+    private const val REPEAT = FindItemViewModel.REPEAT_KEY
+    const val FIND_ITEM = "deals/find-item?$DEAL={$DEAL}&$SEARCH={$SEARCH}&$WATCH={$WATCH}&$REPEAT={$REPEAT}"
 
     /** A search somebody at home shared. */
     const val HOME_SEARCH = "home-searches/{$HOME_SEARCH_ID}"
@@ -127,9 +128,12 @@ object ItemPages {
         dealId: String? = null,
         searchId: String? = null,
         watchId: String? = null,
+        /** With "Repeat this" on. */
+        repeats: Boolean = false,
     ): String {
         val said =
-            listOf(DEAL to dealId, SEARCH to searchId, WATCH to watchId).mapNotNull { (key, id) -> id?.let { "$key=${Uri.encode(it)}" } }
+            listOf(DEAL to dealId, SEARCH to searchId, WATCH to watchId)
+                .mapNotNull { (key, id) -> id?.let { "$key=${Uri.encode(it)}" } } + listOfNotNull("$REPEAT=true".takeIf { repeats })
         return "deals/find-item" + if (said.isEmpty()) "" else said.joinToString("&", prefix = "?")
     }
 
@@ -249,6 +253,7 @@ internal fun ItemGoalPage(nav: NavHostController) {
                 onEditFind = { dealId -> nav.openOnce(ItemPages.findItem(dealId)) },
                 onEditSell = { about -> nav.openOnce(if (about.isPrivate) ItemPages.privateSell(about.id) else ItemPages.sell(about.id)) },
                 onFindAnother = { nav.openOnce(ItemPages.findItem()) },
+                onRepeating = { nav.openOnce(DealPages.deal(it)) },
             )
         }
     ItemGoalScreen(routes)
@@ -390,7 +395,12 @@ private fun NavGraphBuilder.privatePages(nav: NavHostController) {
     }
     composable(ItemPages.PRIVATE_SELL, thing) {
         WhileDealing(Need.Private, onOff = leave(ItemPages.PRIVATE_SELL)) {
-            SellScreen(onBack = back, onDone = { back() }, onTakenCareOf = { nav.openLink("pantopus://settings/rules") })
+            SellScreen(
+                onBack = back,
+                onDone = { back() },
+                onTakenCareOf = { nav.openLink("pantopus://settings/rules") },
+                onPreference = { nav.openOnce(LearningPages.preference(it)) },
+            )
         }
     }
 }
@@ -468,6 +478,7 @@ private fun NavGraphBuilder.goalForms(nav: NavHostController) {
                 onBack = { nav.popBackStack() },
                 onDone = nav::leaveSaying,
                 onTakenCareOf = { nav.openLink("pantopus://settings/rules") },
+                onPreference = { nav.openOnce(LearningPages.preference(it)) },
             )
         }
     }
@@ -478,9 +489,14 @@ private fun NavGraphBuilder.goalForms(nav: NavHostController) {
             defaultValue = null
         }
     }
+    val repeats =
+        navArgument(FindItemViewModel.REPEAT_KEY) {
+            type = NavType.BoolType
+            defaultValue = false
+        }
     composable(
         ItemPages.FIND_ITEM,
-        listOf(FindItemViewModel.DEAL_KEY, FindItemViewModel.SEARCH_KEY, FindItemViewModel.WATCH_KEY).map(optional),
+        listOf(FindItemViewModel.DEAL_KEY, FindItemViewModel.SEARCH_KEY, FindItemViewModel.WATCH_KEY).map(optional) + repeats,
     ) {
         val routes =
             remember(nav) {
@@ -492,6 +508,7 @@ private fun NavGraphBuilder.goalForms(nav: NavHostController) {
                     },
                     onAddHome = { nav.openOnce(addHomeRoute()) },
                     onTakenCareOf = { nav.openLink("pantopus://settings/rules") },
+                    onPreference = { nav.openOnce(LearningPages.preference(it)) },
                     onHomeSearch = { id ->
                         nav.popBackStack(ItemPages.FIND_ITEM, inclusive = true)
                         nav.openOnce(ItemPages.homeSearch(id))

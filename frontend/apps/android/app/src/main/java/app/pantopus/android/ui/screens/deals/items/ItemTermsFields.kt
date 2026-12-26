@@ -59,7 +59,7 @@ internal fun ItemTermsFields(
     anyTime: Boolean,
     buyer: Boolean,
     /** A seller's: "You receive $344.25 after the card fee". */
-    leaves: String? = null,
+    leaves: SumOf? = null,
     /** Whether it can be brought to them hangs on where they live. */
     onAddHome: (() -> Unit)? = null,
 ) {
@@ -78,7 +78,7 @@ internal fun ItemTermsFields(
                                 decimal = true,
                                 tag = "itemTerms.price",
                             )
-                            leaves?.let { SumLine(it, settled = true, Modifier.testTag("itemTerms.sum")) }
+                            leaves?.let { SumLine(it.line, it.settled, Modifier.testTag("itemTerms.sum")) }
                         }
                     },
             )

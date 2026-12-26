@@ -98,6 +98,23 @@ class ListingDetailViewModel
             return owner == me
         }
 
+        /** Whether the seller's page has the server's badge for whom it is kept; null until that was asked. */
+        private var sellersBadge: Boolean? = null
+
+        fun onSellersBadge(isShown: Boolean) {
+            if (sellersBadge == isShown) return
+            sellersBadge = isShown
+            if (_state.value is ContentDetailUiState.Loaded) rebuild()
+        }
+
+        /** Where the server's badge says how it stands, the page adds no word of its own ("Pickup pending" beside "Reserved"). */
+        private fun hasBadge(): Boolean =
+            when {
+                rawListing?.item == null -> false
+                isOwnedByMe() -> sellersBadge != false
+                else -> acceptedOffer?.badge != null
+            }
+
         /** True when the loaded listing is sold; its dock then offers "Find similar" instead of an offer. */
         fun isSold(): Boolean = rawListing?.let { Projection.isSold(it) } == true
 
@@ -247,7 +264,7 @@ class ListingDetailViewModel
         private fun rebuild() {
             val listing = rawListing ?: return
             val confirm = confirmSnapshot()
-            val shown = Projection.project(listing, isOwnedByMe(), checkoutButton(), myOffer)
+            val shown = Projection.project(listing, isOwnedByMe(), checkoutButton(), myOffer, hasBadge())
             _state.value =
                 ContentDetailUiState.Loaded(
                     if (confirm == null || isSold()) shown else shown.copy(dock = shown.dock.copy(note = confirm.body)),
@@ -438,6 +455,7 @@ class ListingDetailViewModel
                 isViewerOwner: Boolean = false,
                 checkoutButton: ContentDetailDockButton? = null,
                 myOffer: ListingOfferDto? = null,
+                hasBadge: Boolean = false,
             ): ContentDetailContent {
                 val isFree = listing.isFree ?: false
                 val sold = isSold(listing)
@@ -508,7 +526,7 @@ class ListingDetailViewModel
                 return ContentDetailContent(
                     kind = ContentDetailKind.Listing,
                     cover = cover,
-                    statusPill = statusPill(sold = sold, onHold = onHold),
+                    statusPill = statusPill(sold = sold, onHold = onHold && !hasBadge),
                     hero =
                         ContentDetailHero(
                             title = listing.title ?: "Listing",
