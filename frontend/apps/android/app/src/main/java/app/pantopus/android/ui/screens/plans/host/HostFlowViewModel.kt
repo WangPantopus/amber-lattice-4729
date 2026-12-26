@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.plans.host
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.chats.AgreedTimeDto
 import app.pantopus.android.data.api.models.plans.CreatePlanBody
 import app.pantopus.android.data.api.models.plans.HostAsBusinessDto
 import app.pantopus.android.data.api.models.plans.HostAsLabelDto
@@ -428,6 +429,10 @@ class HostFlowViewModel
         /** "Pulse, reinvented" ("Want to come?", CONTRACT 6g): the Moment this plan starts from; null otherwise. */
         private val fromMoment: MomentPlanSeed? = MomentPlanHandoff.take()
 
+        /** "Make it a plan": the message whose agreed time this plan starts from, and the time once it is read. */
+        private val agreedId: String? = savedStateHandle.get<String>(PlansRoutes.AGREED_KEY)?.takeIf { it.isNotBlank() }
+        private var fromAgreed: AgreedTimeDto? = null
+
         private var placesSearch: Job? = null
         private var placesRead: Job? = null
         private var suggestJob: Job? = null
@@ -474,6 +479,7 @@ class HostFlowViewModel
                     _ui.update { it.copy(occasions = occasions.filter { o -> PlanKind.from(o.kind) != null }) }
                 }
             }
+            agreedId?.let { id -> viewModelScope.launch { readAgreed(id) } }
             // A newer kind only while its switch is on (Plans step 4); otherwise the type step shows, saying why.
             val switchedOff = kind?.isNew == true && !_ui.value.kindsOn
             if (switchedOff) _ui.update { it.copy(error = KINDS_UNAVAILABLE) }
@@ -546,7 +552,8 @@ class HostFlowViewModel
             val games = reply?.games.orEmpty()
             val verified = (repository.mineCopy() ?: repository.mine().data)?.viewer?.verifiedAddress ?: false
             // "Host as" (B1): the businesses this person may post for; none for nearly everyone.
-            val businesses = if (fromMoment != null) emptyList() else repository.hostAs().filter { it.locations.isNotEmpty() }
+            val ownPlan = fromMoment != null || agreedId != null
+            val businesses = if (ownPlan) emptyList() else repository.hostAs().filter { it.locations.isNotEmpty() }
             _ui.update {
                 it.copy(
                     home = home,
@@ -624,6 +631,21 @@ class HostFlowViewModel
             // A watch party starts on the soonest game, its chip checked and its title and time filled in (board H2, as on iOS).
             if (kind == PlanKind.WATCH_PARTY) automaticGame()?.let(::pickGame)
             fromMoment?.let { seed -> _ui.update { it.copy(draft = it.draft.filledFrom(seed)) } }
+            fromAgreed?.let { seed -> _ui.update { it.copy(draft = it.draft.filledFrom(seed, it.zone, it.privateOn)) } }
+        }
+
+        /** The time they agreed on, read as the kinds show; a kind chosen meanwhile is filled as it arrives. */
+        private suspend fun readAgreed(messageId: String) {
+            val agreed = (repository.agreedTime(messageId) as? NetworkResult.Success)?.data
+            if (agreed == null || agreed.planId != null) {
+                val why = if (agreed == null) "This time can't be made into a plan any more." else "This time already has a plan."
+                _ui.update { it.copy(error = why) }
+                return
+            }
+            fromAgreed = agreed
+            _ui.update {
+                it.copy(draft = if (it.draft.kind == null) it.draft else it.draft.filledFrom(agreed, it.zone, it.privateOn))
+            }
         }
 
         /**
@@ -1219,6 +1241,7 @@ class HostFlowViewModel
                     is NetworkResult.Success -> {
                         // The holidays' board 29: the new plan's page opens, with its invite sheet on the past plan's people.
                         val same = samePeopleFrom?.takeIf { ui.isPrivate }
+                        fromAgreed?.let { repository.agreedPlanMade(it.id, result.data.id) }
                         events.posted(result.data.id, then.takeIf { ui.isPrivate }, inviteNote(result.data), samePeopleFrom = same)
                         _ui.update { it.copy(posting = false, postedId = result.data.id, postedOpensPlan = same != null) }
                     }

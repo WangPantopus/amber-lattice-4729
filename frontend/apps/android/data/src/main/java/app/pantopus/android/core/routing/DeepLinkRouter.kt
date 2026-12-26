@@ -629,6 +629,11 @@ object DeepLinkRouter {
         /** Nearby Plans: `/plans/new` opens the host flow (H1). */
         data object NewPlan : Destination
 
+        /** `/plans/new?agreed=`: the host flow, filled from a time two people agreed on in their chat. */
+        data class NewPlanAgreed(
+            val messageId: String,
+        ) : Destination
+
         /** `/saved?category=`: everything the person saved, on one kind of it (null: all of it). */
         data class Saved(
             val category: String?,
@@ -826,7 +831,7 @@ object DeepLinkRouter {
     /** True when [destination] is a Plans page. Those open only while the `plans` flag is on. */
     fun isPlansDestination(destination: Destination): Boolean =
         destination is Destination.Plan || destination is Destination.PlanRequests || destination is Destination.PlanGuests ||
-            destination is Destination.PlanCheck ||
+            destination is Destination.PlanCheck || destination is Destination.NewPlanAgreed ||
             destination == Destination.NewPlan || destination == Destination.PlansTab
 
     /** True while Nearby Plans is on for the signed-in person. */
@@ -1656,7 +1661,9 @@ object DeepLinkRouter {
                 when {
                     // Bare `/plans`: the Plans tab.
                     segments.size == 1 -> Destination.PlansTab
-                    id == "new" && segments.size == 2 -> Destination.NewPlan
+                    id == "new" && segments.size == 2 ->
+                        Paths.queryParam(queryPart, "agreed")?.takeIf { it.isNotBlank() }?.let(Destination::NewPlanAgreed)
+                            ?: Destination.NewPlan
                     id.isNullOrBlank() -> Destination.Unknown(raw)
                     segments.size == 2 -> planLink(id, queryPart)
                     trailing == "requests" && segments.size == 3 -> Destination.PlanRequests(id)

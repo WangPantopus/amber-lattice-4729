@@ -51,7 +51,10 @@ const reasons: Record<string, string> = {
 
 export default function PlanPage() {
   const { id } = useParams<{ id: string }>();
-  const previousId = useSearchParams().get('peopleFrom') || undefined;
+  const query = useSearchParams();
+  const previousId = query.get('peopleFrom') || undefined;
+  // Made from a time agreed on in a chat: the other person is picked already.
+  const agreedId = query.get('agreed') || undefined;
   const router = useRouter();
   const { gps, refreshGPS } = usePlansArea();
   const client = useQueryClient();
@@ -419,7 +422,7 @@ export default function PlanPage() {
         plan.invites.invited ||
         plan.invites.said_yes ||
         plan.invites.cant_make_it) ? (
-        <PlanInvitations key={'PlanInvitations-' + id} plan={plan} previousId={previousId} />
+        <PlanInvitations key={'PlanInvitations-' + id} plan={plan} previousId={previousId} agreedId={agreedId} />
       ) : null}
       {role === 'guest' && active && <InviteFriend key={'InviteFriend-' + id} plan={plan} />}
       {plan.paid && (
