@@ -93,6 +93,8 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
     public let counterInclude: [GigCounterInclude]?
     /// What the poster wrote with a counter-offer.
     public let counterMessage: String?
+    /// "Pantopus, for you": it said yes for this helper, who hasn't changed it since.
+    public var byLine: String?
 
     public init(
         id: String,
@@ -188,6 +190,7 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
         case scopeOutdated = "scope_outdated"
         case counterInclude = "counter_include"
         case counterMessage = "counter_message"
+        case byLine = "by_line"
     }
 }
 

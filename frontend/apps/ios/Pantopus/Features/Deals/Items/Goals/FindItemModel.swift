@@ -409,11 +409,13 @@ final class FindItemModel: Identifiable {
     }
 
     private func stop() {
-        guard let row = Self.rows.first(where: { reader.problem($0) != nil }), let words = reader.problem(row) else { return }
+        let ofRepeating = (reader.seen?.problems ?? []).compactMap(\.field).filter { $0.hasPrefix("repeat.") }
+        guard let row = (Self.rows + ofRepeating).first(where: { reader.problem($0) != nil }), let words = reader.problem(row) else { return }
         if row == "must" { open = .must }
         if ["query", "by", "radius_miles", "until"].contains(row) { isGoalOpen = true }
         if ["last_cents", "same_day_cents"].contains(row) || row == "target_cents" && targetPlace == .adjust { isAdjusting = true }
-        stoppedAt = DealProblemPlace(id: "findItem.at.\(row)", words: words, tries: (stoppedAt?.tries ?? 0) + 1)
+        let place = row.hasPrefix("repeat.") ? RepeatFields.place : "findItem.at.\(row)"
+        stoppedAt = DealProblemPlace(id: place, words: words, tries: (stoppedAt?.tries ?? 0) + 1)
     }
 
     /// Only an alert, as it is today: around where they look, with the words, the kind of thing and the price.

@@ -1,0 +1,318 @@
+//
+//  HandoverActions.swift
+//  Pantopus
+//
+//  What each of the two can do while an item changes hands (`docs/product/deal-agent/09-commitment-contract.md`, section 5.1). A button
+//  the server doesn't name isn't drawn; one that has to wait is there with its reason.
+//
+
+import SwiftUI
+
+struct HandoverActions: View {
+    let model: HandoverModel
+    let offer: ListingOfferDTO
+    let now: HandoverNow
+    let places: HandoverPlaces
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            if model.isSeller { seller } else { buyer }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("handover.actions")
+    }
+
+    // MARK: The buyer
+
+    @ViewBuilder private var buyer: some View {
+        if let outdated = offer.view?.outdated {
+            DealCard(
+                title: "Look at your offer again",
+                line: outdated.line,
+                tone: .warning,
+                opens: true,
+                identifier: "handover.outdated",
+                action: places.onLookAgain
+            )
+        }
+        if let confirm = model.confirm { HandoverConfirm(model: model, confirm: confirm) }
+        // The hold ended: the card once more.
+        if let pay = offer.reservation?.pay, now.state == "hold_ended" {
+            VStack(spacing: Spacing.s2) {
+                filled(pay.button, .hold, id: "handover.hold") { Task { await model.run(.hold) } }
+                DealNote(text: pay.note)
+            }
+        }
+        if let ask = now.dontHave { wayOut(ask, .dontHave) }
+        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+            if let code = now.code {
+                HandoverRow(
+                    title: code.label,
+                    why: why(code.why),
+                    rests: !code.enabled && !model.showsCode(at: Date()),
+                    identifier: "handover.code"
+                ) { model.openCode() }
+                PlaceRowDivider()
+            }
+            if let problem = now.problem {
+                HandoverRow(
+                    title: problem.label,
+                    why: why(problem.why),
+                    isBusy: model.busy == .problem,
+                    rests: problem.enabled == false || model.rests,
+                    identifier: "handover.problem"
+                ) { model.sheet = .problem }
+                PlaceRowDivider()
+            }
+            last(message: "Message the seller")
+        }
+    }
+
+    /// "From Saturday at 9:30 AM.", once: under the button that waits for it, or under the first row.
+    private func why(_ words: String?) -> String? {
+        model.confirm?.enabled == false && words == model.opens ? nil : words
+    }
+
+    // MARK: The seller
+
+    @ViewBuilder private var seller: some View {
+        if let ask = now.stillHave {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                if let line = now.wayOut { DealNote(text: line).accessibilityIdentifier("handover.wayOut") }
+                filled(ask.label, .stillHave, id: "handover.stillHave") { Task { await model.asks(.stillHave) } }
+            }
+        }
+        if let code = now.code, code.enabled { HandoverCodeField(model: model, code: code) }
+        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+            if let ask = now.handedOver {
+                HandoverRow(
+                    title: ask.label,
+                    why: ask.why,
+                    isBusy: model.busy == .handedOver,
+                    rests: ask.enabled == false || model.rests,
+                    identifier: "handover.handedOver"
+                ) { Task { await model.asks(.handedOver) } }
+                PlaceRowDivider()
+            }
+            if let code = now.code, !code.enabled {
+                let why = code.why == now.handedOver?.why ? nil : code.why
+                HandoverRow(title: code.label, why: why, rests: true, identifier: "handover.enterCode") {}
+                PlaceRowDivider()
+            }
+            last(message: "Message \(model.partnerName ?? "the buyer")")
+        }
+    }
+
+    // MARK: Both
+
+    @ViewBuilder
+    private func last(message: String) -> some View {
+        if let partner = model.partner {
+            HandoverRow(title: message, rests: false, identifier: "handover.message") { places.onMessage(partner) }
+        }
+        if let cancel = now.cancel {
+            if model.partner != nil { PlaceRowDivider() }
+            HandoverRow(
+                title: cancel.label,
+                isDestructive: true,
+                isBusy: model.busy == .cancel,
+                rests: model.rests,
+                identifier: "handover.cancel"
+            ) { model.asksToCancel() }
+        }
+    }
+
+    /// While the bank hasn't answered: somebody who goes home without it says so.
+    private func wayOut(_ ask: HandoverNow.Asks, _ step: HandoverModel.Step) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            if let line = now.wayOut { DealNote(text: line).accessibilityIdentifier("handover.wayOut") }
+            DecisionButton(
+                act: Decision.Act(id: "wayOut", title: ask.label, style: .outlined, isBusy: model.busy == step, isEnabled: !model.rests)
+            ) { Task { await model.asks(step) } }
+                .disabled(model.rests)
+                .accessibilityIdentifier("handover.\(step)")
+        }
+    }
+
+    private func filled(_ title: String, _ step: HandoverModel.Step, id: String, run: @escaping () -> Void) -> some View {
+        DecisionButton(
+            act: Decision.Act(id: id, title: title, isBusy: model.busy == step, isEnabled: !model.rests || model.busy == step),
+            action: run
+        )
+        .disabled(model.rests)
+        .accessibilityIdentifier(id)
+    }
+}
+
+/// "Have you received and looked at it?": the only thing on any screen that charges the card.
+private struct HandoverConfirm: View {
+    let model: HandoverModel
+    let confirm: ListingConfirm
+
+    private var isOpen: Bool {
+        confirm.enabled != false
+    }
+
+    private var isReady: Bool {
+        isOpen && model.hasTickedAll && !model.rests
+    }
+
+    private var why: String? {
+        if !isOpen { return model.opens }
+        return model.hasTickedAll ? nil : "Look at each of these first."
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Text(confirm.title)
+                .scaledFont(18, weight: .bold)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(confirm.checks ?? []) { check in
+                DealTickRow(title: check.label, isOn: model.ticked.contains(check.key), identifier: "handover.check.\(check.key)") {
+                    model.toggle(check)
+                }
+                .disabled(!isOpen)
+                .opacity(isOpen ? 1 : 0.55)
+            }
+            Text("\(confirm.body) Nobody else can confirm it for you.")
+                .scaledFont(15)
+                .foregroundStyle(Theme.Color.appTextStrong)
+                .fixedSize(horizontal: false, vertical: true)
+            DecisionButton(act: Decision.Act(
+                id: "yes",
+                title: model.busy == .yes ? "Checking payment\u{2026}" : confirm.yes,
+                isBusy: model.busy == .yes,
+                isEnabled: isReady || model.busy == .yes
+            )) { Task { await model.run(.yes) } }
+                .disabled(!isReady)
+                .accessibilityIdentifier("handover.yes")
+            if let why {
+                Text(why)
+                    .scaledFont(14, weight: .medium)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("handover.yes.why")
+            }
+        }
+        .dealBox()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("handover.confirm")
+    }
+}
+
+/// The seller's way beside the buyer's own confirmation: six digits from their phone.
+private struct HandoverCodeField: View {
+    let model: HandoverModel
+    let code: HandoverNow.Code
+    @State private var isOpen = false
+    @State private var digits = ""
+
+    private var note: String {
+        if let said = model.said, said.step == .code { return said.words }
+        let left = code.triesLeft ?? 5
+        return "It charges their card. \(left == 1 ? "One try is" : "\(DealWords.capital(DealWords.number(left))) tries are") left."
+    }
+
+    var body: some View {
+        if isOpen {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                Text("The buyer\u{2019}s six digits")
+                    .scaledFont(15, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                TextField("", text: $digits)
+                    .scaledFont(26, weight: .bold)
+                    .monospacedDigit()
+                    .multilineTextAlignment(.center)
+                    .keyboardType(.numberPad)
+                    .autocorrectionDisabled()
+                    .onChange(of: digits) { _, now in
+                        let clean = String(now.filter(\.isWholeNumber).prefix(6))
+                        if clean != now { digits = clean }
+                    }
+                    .accessibilityLabel("The buyer\u{2019}s six digits")
+                    .accessibilityIdentifier("handover.code.field")
+                    .padding(.vertical, Spacing.s2)
+                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .typesInFieldOnTap()
+                    .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                DealNote(text: note).accessibilityIdentifier("handover.code.note")
+                DecisionButton(act: Decision.Act(
+                    id: "enter",
+                    title: model.busy == .code ? "Checking payment\u{2026}" : "Confirm with this code",
+                    isBusy: model.busy == .code,
+                    isEnabled: digits.count == 6 && !model.rests || model.busy == .code
+                )) {
+                    Keyboard.close()
+                    Task {
+                        await model.enter(digits)
+                        digits = ""
+                    }
+                }
+                .disabled(digits.count != 6 || model.rests)
+                .accessibilityIdentifier("handover.code.send")
+            }
+            .dealBox()
+            .sensitiveScreen()
+        } else {
+            DealCard(
+                title: code.label,
+                line: "For a door without a connection: it\u{2019}s on the buyer\u{2019}s phone.",
+                opens: true,
+                identifier: "handover.enterCode"
+            ) { withAnimation(.easeInOut(duration: 0.2)) { isOpen = true } }
+        }
+    }
+}
+
+/// A quiet way on. One that has to wait says until when.
+struct HandoverRow: View {
+    let title: String
+    var why: String?
+    var isDestructive = false
+    var isBusy = false
+    let rests: Bool
+    let identifier: String
+    let action: @MainActor () -> Void
+
+    var body: some View {
+        Button { action() } label: {
+            HStack(spacing: Spacing.s3) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .scaledFont(16, weight: .semibold)
+                        .foregroundStyle(ink)
+                    if let why {
+                        Text(why)
+                            .scaledFont(14)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if isBusy {
+                    ProgressView().controlSize(.small)
+                } else if !isDestructive, !rests {
+                    Icon(.chevronRight, size: 16, strokeWidth: 2.25, color: Theme.Color.appTextMuted).accessibilityHidden(true)
+                }
+            }
+            .padding(.vertical, Spacing.s2)
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+            .pointerTextRowHover()
+        }
+        .buttonStyle(.plain)
+        .disabled(rests || isBusy)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(identifier)
+    }
+
+    private var ink: Color {
+        if rests, !isBusy { return Theme.Color.appTextSecondary }
+        return isDestructive ? Theme.Color.error : Theme.Color.appText
+    }
+}

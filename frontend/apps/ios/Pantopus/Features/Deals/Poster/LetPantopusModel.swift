@@ -181,16 +181,25 @@ final class LetPantopusModel: Identifiable {
 
     /// Its first offer is among the rules, or behind the closed row where one was suggested.
     var asksFirstOffer: Bool {
-        negotiation.isOn && targetPlace == .rules
+        negotiation.level == .negotiate && targetPlace == .rules
     }
 
     var isTargetSuggested: Bool {
         filledTarget != nil && DealMoney.cents(typed: negotiation.target) == filledTarget
     }
 
+    /// One of the three. For the third no first offer is ever filled in, so a suggested one goes.
+    func choose(_ level: DealLevel) {
+        if level == .handle, isTargetSuggested {
+            negotiation.target = ""
+            filledTarget = nil
+        }
+        negotiation.level = level
+    }
+
     /// Puts a suggested first offer into its empty field, once.
     func fillSuggested() {
-        guard negotiation.isOn, let cents = suggested?.cents, filledTarget == nil, negotiation.target.isEmpty else { return }
+        guard negotiation.level == .negotiate, let cents = suggested?.cents, filledTarget == nil, negotiation.target.isEmpty else { return }
         filledTarget = cents
         negotiation.target = DealMoney.typed(cents: cents)
     }

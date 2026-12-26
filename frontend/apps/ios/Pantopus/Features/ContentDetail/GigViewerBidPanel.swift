@@ -77,6 +77,22 @@ struct GigViewerBidPanel: View {
     private var card: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             headerRow
+            WrittenByPantopus(line: viewModel.viewerBid?.byLine)
+            if let reservation = viewModel.viewerReservation {
+                DealCard(
+                    title: reservation.title,
+                    line: reservation.line,
+                    tone: .warning,
+                    badge: reservation.badge,
+                    identifier: "gigDetail.reserved"
+                )
+            } else if viewModel.viewerBid?.byLine != nil, viewModel.viewerCanEditBid {
+                DealCard(
+                    title: "Nothing is booked yet",
+                    line: "The poster still picks and pays. You can withdraw it until then.",
+                    identifier: "gigDetail.notBooked"
+                )
+            }
             if let message = viewModel.viewerBid?.message, !message.isEmpty {
                 Text(message)
                     .font(.system(size: 12.5))

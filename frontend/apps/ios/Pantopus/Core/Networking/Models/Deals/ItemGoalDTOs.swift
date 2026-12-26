@@ -452,6 +452,8 @@ public struct ItemAutomatic: Decodable, Sendable, Hashable {
     public let line: String
     public let offered: Bool
     public let why: String?
+    /// A helper's: how many jobs at most can be chosen.
+    public let most: Int?
 }
 
 /// The listing in the form, as far as it says what instructions for it would mean. Nothing of it is stored.

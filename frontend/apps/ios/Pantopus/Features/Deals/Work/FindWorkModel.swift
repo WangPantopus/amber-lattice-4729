@@ -62,6 +62,10 @@ final class FindWorkModel: Identifiable {
     /// The ways to be helped that there are, what can be ticked for the chosen kinds of work, and what Pantopus may do with
     /// the terms that were read last.
     var levels: [DealLevelChoice] = []
+    /// How many jobs "Handle everything" can be given.
+    var mostJobs = 5
+    /// It says yes for them only once they can be paid.
+    var needsPayouts = false
     var coversOptions: [DealCoversDTO] = []
     var permission: DealPermission?
     var readTerms: Asked?
@@ -71,6 +75,7 @@ final class FindWorkModel: Identifiable {
             guard repeating != oldValue else { return }
             refusal = nil
             problems = problems.filter { !$0.key.hasPrefix("repeat.") }
+            if repeating.isOn { leaveHandling() }
         }
     }
 
@@ -178,6 +183,10 @@ final class FindWorkModel: Identifiable {
     /// as it came. What they do and bring always goes along: the third level needs it too.
     private func shown(_ terms: HelperTerms) -> HelperTerms {
         var chosen = terms
+        if Self.level(of: terms) == .handle, chosen.targetCentsPerHour == nil {
+            // "Handle everything" has the last offer beside a first one only.
+            chosen.lastCentsPerHour = nil
+        }
         if Self.level(of: terms) == .assist {
             let came = levels.count > 1 ? nil : opened.flatMap { Self.level(of: $0) == .assist ? $0 : nil }
             chosen.targetCentsPerHour = came?.targetCentsPerHour
@@ -367,17 +376,20 @@ final class FindWorkModel: Identifiable {
 
     /// What has a row to say it at, from the top down. Anything else is said over the buttons.
     private static let rows = [
-        "categories", "radius_miles", "windows", "until", "min_net_cents_per_hour", "target_cents_per_hour", "last_cents_per_hour",
-        "covers"
+        "categories", "radius_miles", "windows", "until", "min_net_cents_per_hour", "auto", "target_cents_per_hour",
+        "last_cents_per_hour", "covers", "trip_minutes"
     ]
 
     /// It can't start like this: the rows say why, and the first of them comes into sight.
     private func stop(at found: [Seen.Problem]) {
         show(found)
-        guard let row = Self.rows.first(where: { problems[$0] != nil }), let words = problems[row] else { return }
+        let ofRepeating = problems.keys.filter { $0.hasPrefix("repeat.") }.sorted()
+        guard let row = (Self.rows + ofRepeating).first(where: { problems[$0] != nil }), let words = problems[row] else { return }
         if ["categories", "radius_miles", "windows", "until"].contains(row) { isGoalOpen = true }
-        if row == "last_cents_per_hour" { isAdjusting = true }
-        stoppedAt = DealProblemPlace(id: "findWork.at.\(row)", words: words, tries: (stoppedAt?.tries ?? 0) + 1)
+        let isInside = ["last_cents_per_hour", "trip_minutes"].contains(row) || row == "target_cents_per_hour" && level == .handle
+        if isInside { isAdjusting = true }
+        let place = row.hasPrefix("repeat.") ? RepeatFields.place : "findWork.at.\(row)"
+        stoppedAt = DealProblemPlace(id: place, words: words, tries: (stoppedAt?.tries ?? 0) + 1)
     }
 
     func show(_ found: [DealPreviewResponse<HelperTerms>.Problem]) {
@@ -387,6 +399,7 @@ final class FindWorkModel: Identifiable {
             } else {
                 refusal = problem.line
             }
+            if problem.code == "payout_onboarding_required" { needsPayouts = true }
         }
         if problems["categories"] != nil { open = .categories } else if problems["covers"] != nil { open = .covers }
     }

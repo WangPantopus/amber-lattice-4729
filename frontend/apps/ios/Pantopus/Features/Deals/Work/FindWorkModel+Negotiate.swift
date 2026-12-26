@@ -13,9 +13,18 @@ extension FindWorkModel {
         get { Self.level(of: terms) }
         set {
             terms.level = newValue.rawValue
+            // It counts for this one search, and starts with one.
+            terms.auto = newValue == .handle ? terms.auto ?? HelperTerms.Automatic(mostJobs: 1) : nil
             problems = [:]
+            needsPayouts = false
             (readTerms, cardId) = (nil, nil)
         }
+    }
+
+    /// "Repeat this" and "Handle everything" are never both: such a yes is for one search.
+    func leaveHandling() {
+        levels.removeAll { $0.id == .handle }
+        if level == .handle { level = terms.targetCentsPerHour == nil ? .assist : .negotiate }
     }
 
     static func level(of terms: HelperTerms) -> DealLevel {
@@ -34,7 +43,10 @@ extension FindWorkModel {
 
     func choices(in seen: Seen) {
         // One that is chosen and isn't there now says why, in gray, beside the one there is.
-        levels = DealLevelChoice.from(seen.levels).filter { $0.isOffered || $0.id == level }
+        levels = DealLevelChoice.from(seen.levels, handles: true).filter { choice in
+            (choice.isOffered || choice.id == level) && !(repeating.isOn && choice.id == .handle)
+        }
+        if let most = seen.automatic?.most { mostJobs = max(1, most) }
         coversOptions = seen.coversOptions ?? []
         uses = seen.uses ?? []
         suggestion = seen.suggestion
@@ -81,6 +93,7 @@ extension FindWorkModel {
             readTerms = readBackKey
             // What isn't said yet is asked for once they try.
             let typed = ["last_cents_per_hour"] + (target.isEmpty ? [] : ["target_cents_per_hour"])
+            needsPayouts = false
             show(found.filter { $0.field.map(typed.contains) == true })
         } catch {
             guard !Task.isCancelled else { return }

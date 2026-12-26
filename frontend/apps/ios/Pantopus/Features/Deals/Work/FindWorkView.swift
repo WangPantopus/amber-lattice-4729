@@ -127,6 +127,12 @@ struct FindWorkView: View {
                 if model.level == .negotiate {
                     PlaceRowDivider()
                     FindWorkFirstOffer(model: model)
+                }
+                if model.level == .handle {
+                    PlaceRowDivider()
+                    FindWorkJobs(model: model)
+                }
+                if model.level != .assist {
                     if !model.coversOptions.isEmpty {
                         PlaceRowDivider()
                         FindWorkCovers(model: model, onToggle: toggle)
@@ -164,11 +170,19 @@ struct FindWorkView: View {
 
     private var preferences: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            if model.level == .negotiate { FindWorkNegotiate(model: model, onToggle: toggle) }
+            if model.level != .assist { FindWorkNegotiate(model: model, onToggle: toggle) }
             DealOverline(text: "Travel estimates")
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                 minutes("Round-trip time allowance", $model.terms.tripMinutes, row: .trip, identifier: "findWork.trip")
                     .modifier(RestsWhile(isOff: !model.usesEstimates))
+                    .id("findWork.at.trip_minutes")
+                if let words = model.problems["trip_minutes"] {
+                    Text(words)
+                        .scaledFont(14)
+                        .foregroundStyle(Theme.Color.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, Spacing.s2)
+                }
                 PlaceRowDivider()
                 DealAmountRow(label: "Cost per mile", placeholder: "$0", text: $model.perMile, identifier: "findWork.perMile")
                     .modifier(RestsWhile(isOff: !model.usesEstimates))
@@ -194,7 +208,9 @@ struct FindWorkView: View {
             } else if model.refusal == nil {
                 DealSkeleton(rows: 3)
             }
-            if let words = model.refusal {
+            if let words = model.refusal, model.needsPayouts {
+                GigOfferRefusal(words: words, needsPayouts: true).id(RefusalInSight.place)
+            } else if let words = model.refusal {
                 DealCard(
                     title: words,
                     tone: .warning,

@@ -166,9 +166,8 @@ struct GigDealReviewStep: View {
     @ViewBuilder private var mine: some View {
         DealOverline(text: "Only you see this")
         DealCard(
-            title: viewModel.letsNegotiate ? "Negotiate for me" : "Assist me",
-            line: viewModel.letsNegotiate ? "I ask and send proposals. You approve the hire."
-                : DealWords.assist(isOffers: viewModel.priceStyle == .setPrice),
+            title: viewModel.instructionsLevel.title,
+            line: viewModel.instructionsLevel.line,
             tone: .info,
             opens: true,
             identifier: "gigReview.instructions"
@@ -182,7 +181,9 @@ struct GigInstructionsNote: View {
     let viewModel: GigComposeViewModel
 
     private var compares: String {
-        viewModel.letsNegotiate ? "I\u{2019}ll compare the bids and suggest terms as they come in."
+        let what = viewModel.priceStyle == .setPrice ? "offers" : "bids"
+        if viewModel.letsHandle { return "I\u{2019}ll compare the \(what) and reserve one helper within your rules." }
+        return viewModel.letsNegotiate ? "I\u{2019}ll compare the bids and suggest terms as they come in."
             : "I\u{2019}ll compare the \(viewModel.priceStyle == .setPrice ? "offers" : "bids") as they come in."
     }
 

@@ -23,6 +23,9 @@ struct RepeatFields: View {
     var isAlways = false
     @State private var open: Row?
 
+    /// Where a problem with one of them comes into sight.
+    static let place = "repeat.at"
+
     enum Row {
         case starts, until, each
     }
@@ -36,6 +39,7 @@ struct RepeatFields: View {
                 quiet
             }
         }
+        .id(Self.place)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("repeat")
     }

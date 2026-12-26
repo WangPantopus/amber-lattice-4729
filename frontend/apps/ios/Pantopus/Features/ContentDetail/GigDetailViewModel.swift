@@ -79,6 +79,8 @@ public final class GigDetailViewModel {
 
     /// The viewer already named another price on this task: one suggestion each.
     private var viewerHasSuggested = false
+    /// Pantopus reserved them for this task's poster, who hasn't paid yet.
+    private(set) var viewerReservation: GigReservedForYou?
 
     /// `paymentHeld` from the viewer's own Need now accept, for a refresh that
     /// didn't arrive.
@@ -614,14 +616,17 @@ public final class GigDetailViewModel {
         guard currentUserId != nil, !viewerIsOwner else {
             viewerBid = nil
             viewerHasSuggested = false
+            viewerReservation = nil
             return
         }
         var bid: BidDTO?
         var suggested = false
+        var reservation: GigReservedForYou?
         var resolved = false
         do {
             let response: GigMyBidResponse = try await api.request(GigViewerBidEndpoints.myBid(gigId: gigId))
             bid = response.bid
+            reservation = response.reservation
             suggested = response.priceSuggested ?? (bid?.isSuggestedPrice == true)
             resolved = true
         } catch {
@@ -640,6 +645,7 @@ public final class GigDetailViewModel {
         guard whileCurrent() else { return }
         viewerBid = bid
         viewerHasSuggested = suggested
+        viewerReservation = reservation
     }
 
     /// Page size for the `/my-bids` enrichment fallback. Mirrors RN's

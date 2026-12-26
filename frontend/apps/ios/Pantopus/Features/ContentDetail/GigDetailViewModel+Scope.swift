@@ -149,7 +149,7 @@ extension BidDTO {
     /// This bid with what another answer about it says of its scope.
     func withScope(of other: BidDTO?) -> BidDTO {
         guard let other, other.id == id else { return self }
-        return BidDTO(
+        var bid = BidDTO(
             id: id,
             gigId: gigId,
             userId: userId,
@@ -180,5 +180,7 @@ extension BidDTO {
             counterInclude: counterInclude ?? other.counterInclude,
             counterMessage: counterMessage ?? other.counterMessage
         )
+        bid.byLine = byLine ?? other.byLine
+        return bid
     }
 }

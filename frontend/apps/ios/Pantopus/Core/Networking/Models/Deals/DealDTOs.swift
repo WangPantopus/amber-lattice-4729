@@ -322,6 +322,31 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
         }
     }
 
+    /// A job Pantopus said yes to for a helper, as it stands now.
+    public struct Yes: Decodable, Sendable, Hashable, Identifiable {
+        public let gigId: String
+        public let bidId: String
+        public let title: String
+        /// "$60 · Saturday, January 2, 9–10 AM".
+        public let line: String
+        /// `waiting`, `asked` or `booked`.
+        public let state: String
+        /// "They pick by Sat at 11 AM. Nothing is booked yet."
+        public let stateLine: String
+        public let badge: DealBadge?
+
+        public var id: String {
+            bidId
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case title, line, state, badge
+            case gigId = "gig_id"
+            case bidId = "bid_id"
+            case stateLine = "state_line"
+        }
+    }
+
     /// What the sheet opens with, by whose deal it is.
     public enum Terms: Sendable, Hashable {
         case poster(PosterTerms)
@@ -358,6 +383,8 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
     /// The discussions it speaks in, newest first.
     public let talks: [GigTalkItem]
     public let wouldOffer: [WouldOffer]
+    /// A helper's, newest first.
+    public let yeses: [Yes]
     /// What a buyer's or a seller's has beside all this.
     public let item: ItemGoalPage?
     /// What it did so far, from what is on record.
@@ -408,7 +435,7 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case id, role, state, revision, title, sentence, line, rows, summary, promise, matches, none, terms, controls, history, link, talks
-        case progress, household, repeats
+        case progress, household, yeses, repeats
         case part = "repeat"
         case wouldOffer = "would_offer"
         case statusLine = "status_line"
@@ -451,6 +478,7 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
         link = try container.decodeIfPresent(String.self, forKey: .link)
         talks = isWork ? try container.decodeIfPresent([GigTalkItem].self, forKey: .talks) ?? [] : []
         wouldOffer = isWork ? try container.decodeIfPresent([WouldOffer].self, forKey: .wouldOffer) ?? [] : []
+        yeses = isWork ? try container.decodeIfPresent([Yes].self, forKey: .yeses) ?? [] : []
         progress = try container.decodeIfPresent(DealProgress.self, forKey: .progress)
         household = try container.decodeIfPresent(DealHousehold.self, forKey: .household)
         gigId = try? container.nestedContainer(keyedBy: TermsKeys.self, forKey: .terms).decodeIfPresent(String.self, forKey: .gigId)
@@ -472,9 +500,12 @@ public struct PausePreviewResponse: Decodable, Sendable, Hashable {
         public let title: String
         public let line: String?
         public let link: String?
+        /// "See the sale": what its way in is called.
+        public let button: String?
     }
 
     public let title: String
+    /// The first says what pauses; each other one is a promise that stays.
     public let cards: [Card]
     public let note: String?
     public let yes: String
