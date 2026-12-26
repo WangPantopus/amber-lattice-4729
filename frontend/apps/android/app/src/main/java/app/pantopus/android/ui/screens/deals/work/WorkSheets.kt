@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -37,16 +36,17 @@ import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.components.CareTone
 import app.pantopus.android.ui.components.FutureDatePickerDialog
 import app.pantopus.android.ui.components.TimeOnlyPickerDialog
-import app.pantopus.android.ui.components.largestText
 import app.pantopus.android.ui.screens.autopilot.DecisionButton
 import app.pantopus.android.ui.screens.autopilot.DecisionSheet
 import app.pantopus.android.ui.screens.autopilot.DecisionUi
 import app.pantopus.android.ui.screens.compose.gig.GigComposeCategory
+import app.pantopus.android.ui.screens.deals.DayChips
 import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealProblem
 import app.pantopus.android.ui.screens.deals.DealRow
 import app.pantopus.android.ui.screens.deals.DealRowsCard
+import app.pantopus.android.ui.screens.deals.windowsProblem
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -98,7 +98,7 @@ internal fun CategoriesSheet(
 
 @Composable
 @Suppress("LongParameterList")
-private fun WorkChip(
+internal fun WorkChip(
     label: String,
     on: Boolean,
     tag: String,
@@ -240,7 +240,6 @@ internal fun AvailabilitySheet(
 private val LAST_HOUR: LocalTime = LocalTime.of(21, 0)
 private val CLOCK = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun WindowEditor(
     index: Int,
@@ -250,20 +249,7 @@ internal fun WindowEditor(
     onRemove: () -> Unit,
     onPick: (Char) -> Unit,
 ) = DealGroup(Modifier.testTag("work.window.$index")) {
-    val days: @Composable (Modifier) -> Unit = { place ->
-        for (day in 1..7) {
-            val on = day in window.days
-            WorkChip(dayShort(day), on, tag = "work.window.$index.day.$day", modifier = place, tight = !largestText, says = dayLong(day)) {
-                onChange(window.copy(days = (if (on) window.days - day else window.days + day).sorted()))
-            }
-        }
-    }
-    if (largestText) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { days(Modifier) }
-    } else {
-        // The whole week on one line.
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { days(Modifier.weight(1f)) }
-    }
+    DayChips(window.days, "work.window.$index") { onChange(window.copy(days = it)) }
     DealRowsCard(
         rows =
             listOf(
@@ -278,7 +264,6 @@ internal fun WindowEditor(
                 { DealRow("To", window.to.time().format(CLOCK), Modifier.testTag("work.window.$index.to"), onClick = { onPick(TO) }) },
             ),
     )
-    if (window.days.isEmpty()) DealProblem("Choose at least one day.")
-    if (window.from >= window.to) DealProblem("A day has to end after it starts. For a night, add two times.")
+    windowsProblem(listOf(window), "")?.let { DealProblem(it) }
     if (canRemove) CareTextAction("Remove this time", onRemove, Modifier.testTag("work.window.$index.remove"))
 }

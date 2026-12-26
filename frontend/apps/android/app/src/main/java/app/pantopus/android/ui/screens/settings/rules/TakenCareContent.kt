@@ -198,6 +198,21 @@ internal fun GoingAwayRow(
     }
 }
 
+/** A search of their own that Pantopus could do for them, while `deal_agent` is on for items. */
+@Composable
+internal fun FindItemEntry(onOpen: () -> Unit) =
+    CareCard {
+        CareRow(
+            PantopusIcon.Search,
+            CareTone.Muted,
+            "Find it for me",
+            "Say what you’re looking for. You approve before anything is bought.",
+            onOpen,
+            Modifier.testTag("takenCare.findItem"),
+            plainIcon = true,
+        )
+    }
+
 /** The page's shape on its first opening. */
 @Composable
 fun TakenCarePlaceholder() {

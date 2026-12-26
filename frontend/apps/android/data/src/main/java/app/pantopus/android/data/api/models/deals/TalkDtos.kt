@@ -155,6 +155,9 @@ data class TalkControlDto(
     val link: String? = null,
     /** The question to ask first. */
     val confirm: AICareConfirmDto? = null,
+    /** About an item: the buyer's offer a seller's yes is for, and what was read of it. */
+    @Json(name = "offer_id") val offerId: String? = null,
+    @Json(name = "terms_key") val termsKey: String? = null,
 )
 
 /** Settled terms as today's bid: sent exactly as it is. */
@@ -209,6 +212,7 @@ data class TalkDto(
     /** `poster` or `helper`. */
     val you: String = "",
     val with: ComparedPersonDto = ComparedPersonDto(),
+    val badge: DealBadgeDto? = null,
     /** `open`, `agreed`, `committed`, `passed`, `expired` or `closed`. */
     val state: String = "",
     val revision: Int = 0,
@@ -253,6 +257,7 @@ data class TalkItemDto(
     val id: String,
     @Json(name = "gig_id") val gigId: String,
     val with: ComparedPersonDto = ComparedPersonDto(),
+    val badge: DealBadgeDto? = null,
     val state: String = "",
     @Json(name = "waiting_on") val waitingOn: String? = null,
     val line: String = "",
@@ -295,6 +300,7 @@ data class TalkProposeDto(
 @JsonClass(generateAdapter = true)
 data class BidTalkDto(
     val id: String,
+    val badge: DealBadgeDto? = null,
     val state: String = "",
     @Json(name = "waiting_on") val waitingOn: String? = null,
     val line: String = "",
