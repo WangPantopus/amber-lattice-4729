@@ -12,7 +12,7 @@ import StepUpPasswordModal from '@/components/settings/StepUpPasswordModal';
 import StorageDataSection from '@/components/settings/StorageDataSection';
 import ErrorState from '@/components/ui/ErrorState';
 import { activityHref } from '@/lib/activityHub';
-import { ACCOUNT_DELETED_NOTICE_KEY, hardNavigate } from '@/lib/session-refresh';
+import { ACCOUNT_DELETED_NOTICE_KEY, accountDeletion, hardNavigate } from '@/lib/session-refresh';
 import { signOut } from '@/lib/signOut';
 import { setMe, useMe } from '@/lib/me';
 import { useProfileGuidance } from '@/components/guidance/profileGuidance';
@@ -136,6 +136,7 @@ export default function SettingsPage() {
     const stopWatching = api.onTokenChange((nextToken) => {
       if (nextToken === null) leaveNotice('unconfirmed');
     });
+    accountDeletion.pending = true;
     try {
       await api.users.deleteAccount(stepUpToken);
       stopWatching();
@@ -151,6 +152,7 @@ export default function SettingsPage() {
       document.cookie = `pantopus_session=; Max-Age=0; Path=/; SameSite=Lax${secure}`;
       hardNavigate('/login');
     } catch (err: unknown) {
+      accountDeletion.pending = false;
       stopWatching();
       if (!confirmation.current()) return;
       toast.error((err as { message?: string })?.message || 'Account deletion failed');
