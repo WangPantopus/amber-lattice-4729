@@ -18,9 +18,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -29,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.gigs.GigStopPreview
 import app.pantopus.android.data.api.models.gigs.GigStopReason
 import app.pantopus.android.data.gigs.GigStopValidation
+import app.pantopus.android.ui.screens.deals.ChoiceKind
 import app.pantopus.android.ui.screens.deals.DealChoice
 import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealLabel
@@ -106,7 +104,7 @@ private fun GigStopPreviewForm(
     onReschedule: (() -> Unit)?,
     bidding: Boolean,
 ) {
-    var chosen by remember(preview.action, preview.terms) { mutableStateOf(state.suggestedReason) }
+    val chosen = state.chosen
     val reason = chosen.takeUnless { it == NOT_SAID }
     // An older server has one list, and no word about who reads what.
     val listed = preview.reasons != null && preview.privateReasons != null
@@ -115,21 +113,16 @@ private fun GigStopPreviewForm(
             GigStopPresentation.startedFreeTaskMessage(preview)
                 ?: "This action needs review before it can continue. No cancellation or fee charge has been confirmed.",
         )
+        // Only its fee stands in the way, and a private reason can waive that.
+        if (preview.unavailableReason == "FEE_POLICY_REVIEW" && preview.privateReasons?.choices.orEmpty().any { it.fee?.waived == true }) {
+            StopReasons(preview, state, coordinator)
+        }
     } else {
-        Text(
-            when (preview.financialAction) {
-                "refund" -> "This requests the remaining charge refund. The action stays pending until the refund is confirmed."
-                "release" -> "This releases the verified payment hold. The action stays pending until the release is confirmed."
-                "fee" ->
-                    "This charges the ${GigStopPresentation.money(preview.terms.policyFeeCents)} cancellation fee from the " +
-                        "verified payment hold and releases the rest. The action stays pending until the charge is confirmed."
-                else -> "The verified preview requires no payment operation. Confirm to finish this task action."
-            },
-        )
+        Text(moneyLine(preview, state.asksAboutFee))
         if (listed) {
-            StopReasons(preview, chosen, state.maySubmit) { chosen = it }
+            StopReasons(preview, state, coordinator)
         } else {
-            OlderReasons(preview.action, chosen, state.maySubmit) { chosen = it }
+            OlderReasons(preview.action, chosen, state.mayChoose, coordinator::choose)
         }
         if (reason == GigStopValidation.BIGGER_THAN_DESCRIBED) {
             Text(
@@ -151,8 +144,24 @@ private fun GigStopPreviewForm(
     }
 }
 
-/** "I’d rather not say": chosen here, and sent as no reason at all. */
-private const val NOT_SAID = "not_said"
+private fun moneyLine(
+    preview: GigStopPreview,
+    asksAboutFee: Boolean,
+): String {
+    val fee = GigStopPresentation.money(preview.terms.policyFeeCents)
+    return when (preview.financialAction) {
+        "refund" -> "This requests the remaining charge refund. The action stays pending until the refund is confirmed."
+        "release" -> "This releases the verified payment hold. The action stays pending until the release is confirmed."
+        "fee" ->
+            if (asksAboutFee) {
+                "This cancels the task. The payment hold stays until somebody has looked at the $fee cancellation fee."
+            } else {
+                "This charges the $fee cancellation fee from the verified payment hold and releases the rest. " +
+                    "The action stays pending until the charge is confirmed."
+            }
+        else -> "The verified preview requires no payment operation. Confirm to finish this task action."
+    }
+}
 
 /**
  * Why, in two lists (docs/product/deal-agent/17-founder-review.md, 2.4): what the other one reads, and what only Pantopus does.
@@ -161,10 +170,10 @@ private const val NOT_SAID = "not_said"
 @Composable
 private fun StopReasons(
     preview: GigStopPreview,
-    chosen: String?,
-    enabled: Boolean,
-    onChoose: (String) -> Unit,
+    state: GigStopState,
+    coordinator: GigStopCoordinator,
 ) {
+    val chosen = state.chosen
     val isOwner = preview.actorId == preview.terms.ownerId
     val them = if (isOwner) "helper" else "poster"
     // Leaving a job that turned out bigger says so to the poster, and leaves no mark.
@@ -176,10 +185,26 @@ private fun StopReasons(
         // Before somebody has the task there is nobody to read it.
         DealLabel(if (preview.terms.workerId == null) "Why?" else "The $them reads this")
         (preview.reasons.orEmpty() + listOfNotNull(bigger)).forEach {
-            StopReason(it.key, it.label, chosen, enabled, onChoose)
+            StopReason(it.key, it.label, state, coordinator)
         }
         DealLabel(hidden.line.removeSuffix("."), Modifier.padding(top = Spacing.s1))
-        hidden.choices.forEach { StopReason(it.key ?: NOT_SAID, it.label, chosen, enabled, onChoose) }
+        hidden.choices.forEach { one ->
+            val key = one.key ?: NOT_SAID
+            // What it means for the late fee stands right under the reason, before anything is confirmed.
+            StopReason(key, one.label, state, coordinator, one.fee?.line?.takeIf { key == chosen })
+            one.fee?.ask?.takeIf { key == chosen && preview.eligible }?.let {
+                DealChoice(
+                    it.label,
+                    it.line,
+                    state.asksAboutFee,
+                    { coordinator.askAboutFee(!state.asksAboutFee) },
+                    Modifier.testTag("gigStop.askAboutFee"),
+                    kind = ChoiceKind.Toggle,
+                    enabled = state.maySubmit,
+                    box = true,
+                )
+            }
+        }
         hidden.choices.firstOrNull { it.key != null && it.key == chosen }?.safety?.let {
             SafetyWays(it, if (isOwner) preview.terms.workerId else preview.terms.ownerId, "this $them", releases = false)
         }
@@ -190,16 +215,16 @@ private fun StopReasons(
 private fun StopReason(
     key: String,
     label: String,
-    chosen: String?,
-    enabled: Boolean,
-    onChoose: (String) -> Unit,
+    state: GigStopState,
+    coordinator: GigStopCoordinator,
+    line: String? = null,
 ) = DealChoice(
     label,
-    null,
-    key == chosen,
-    { onChoose(key) },
+    line,
+    key == state.chosen,
+    { coordinator.choose(key) },
     Modifier.testTag("gigStop.reason_$key"),
-    enabled = enabled,
+    enabled = state.mayChoose,
     radio = true,
 )
 

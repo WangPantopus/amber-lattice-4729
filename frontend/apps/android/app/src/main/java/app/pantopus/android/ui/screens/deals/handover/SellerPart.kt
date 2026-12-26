@@ -123,6 +123,10 @@ private fun SellerSteps(
                 why = it.why,
             )
         }
+        TimeWay(ui, now, free) {
+            viewModel.saidRead()
+            onOpen(TIME)
+        }
         now.cancel?.let {
             WaitingButton(
                 it.label,
@@ -147,7 +151,10 @@ private fun Opened(
     viewModel: HandoverViewModel,
 ) {
     val cancel = now.cancel
+    val suggest = now.time?.suggest
     when {
+        opened == TIME && suggest != null ->
+            NewTimeSheet(suggest, ui, free, close) { step -> viewModel.send(TIME, step) { done -> if (done) close() } }
         opened == STILL -> Ask(now.stillHave?.question(), close) { viewModel.send(STILL, HandoverStep.StillHave) }
         opened == HANDED -> Ask(now.handedOver?.question(), close) { viewModel.send(HANDED, HandoverStep.HandedOver) }
         opened == CANCEL && cancel?.reasons != null ->

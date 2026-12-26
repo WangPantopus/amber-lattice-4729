@@ -272,7 +272,9 @@ sealed interface ContentDetailModule {
         val longitude: Double,
         val isApproximate: Boolean,
         val footnote: String,
-        val category: GigsCategory,
+        val category: GigsCategory = GigsCategory.All,
+        /** How far an approximate place can be from the point that is drawn. */
+        val radiusMeters: Double = 500.0,
     ) : ContentDetailModule
 }
 

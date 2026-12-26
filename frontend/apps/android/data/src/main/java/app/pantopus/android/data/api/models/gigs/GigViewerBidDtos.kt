@@ -1,5 +1,6 @@
 package app.pantopus.android.data.api.models.gigs
 
+import app.pantopus.android.data.api.models.deals.EndedReservationDto
 import app.pantopus.android.data.api.models.deals.HelperReservedDto
 import app.pantopus.android.data.api.models.offers.BidDto
 import com.squareup.moshi.Json
@@ -21,6 +22,7 @@ data class GigMyBidResponse(
     /** This person has suggested another price on this task, in whatever offer that was: it is allowed once. */
     @Json(name = "price_suggested") val priceSuggested: Boolean? = null,
     val reservation: HelperReservedDto? = null,
+    @Json(name = "ended_reservation") val endedReservation: EndedReservationDto? = null,
 )
 
 /**

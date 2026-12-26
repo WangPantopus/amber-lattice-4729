@@ -203,6 +203,8 @@ open class ListingComposeWizardViewModel
             val now = _state.value
             if (now.isPrivate == isPrivate) return
             if (!isPrivate) _state.update { it.copy(form = it.form.copy(item = it.form.item.asPublic())) }
+            // A pin on the map was said for the other one: it is chosen anew.
+            _state.update { it.copy(form = it.form.copy(showsArea = false)) }
             privately.choose(isPrivate)
             persist()
             if (isPrivate) return
