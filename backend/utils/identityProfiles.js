@@ -277,7 +277,7 @@ async function getLocalProfileByHandle(handle) {
 
   const { data: user, error: userError } = await supabaseAdmin
     .from('User')
-    .select('id, username, name, first_name, middle_name, last_name, profile_picture_url, bio, city, state, verified')
+    .select('id, username, name, first_name, middle_name, last_name, account_type, profile_picture_url, bio, city, state, verified')
     .eq('username', handle)
     .maybeSingle();
   if (userError) throw localProfileUnavailable(userError);

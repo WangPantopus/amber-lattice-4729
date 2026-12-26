@@ -7830,7 +7830,7 @@ async function taskBusinessChatContext(gig) {
   if (!gig.accepted_by) return context;
   try {
     const [{ data: worker }, { data: profile }] = await Promise.all([
-      supabaseAdmin.from('User').select('id, username, name, first_name, middle_name, last_name')
+      supabaseAdmin.from('User').select('id, username, name, first_name, middle_name, last_name, account_type')
         .eq('id', gig.accepted_by).maybeSingle(),
       supabaseAdmin.from('LocalProfile').select('id, user_id, handle, display_name')
         .eq('user_id', gig.accepted_by).maybeSingle(),

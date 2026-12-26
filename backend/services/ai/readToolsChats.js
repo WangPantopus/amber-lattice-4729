@@ -92,7 +92,7 @@ const chatReadToolDefinitions = [
  * reads isn't needed here. Unlike the list, a failed profile read fails the tool instead of
  * falling back to the account's name.
  */
-async function inboxIdentities(userIds, { toCompare = false } = {}) {
+async function inboxIdentities(userIds, { asGiven = false } = {}) {
   const ids = [...new Set((userIds || []).filter(isUuid).map(String))];
   const identities = new Map();
   for (let offset = 0; offset < ids.length; offset += 100) {
@@ -110,8 +110,8 @@ async function inboxIdentities(userIds, { toCompare = false } = {}) {
     for (const user of users.data) {
       const profile = profileOf.get(String(user.id));
       const identity = profile
-        ? serializeLocalProfileForViewer({ ...profile, user }, { toCompare })
-        : serializeUserAsLocalIdentity(user, { toCompare });
+        ? serializeLocalProfileForViewer({ ...profile, user }, { asGiven })
+        : serializeUserAsLocalIdentity(user, { asGiven });
       identities.set(String(user.id), {
         displayName: identity?.displayName || null,
         handle: identity?.handle || null,
@@ -136,7 +136,7 @@ async function matchingInboxPeople(userId, query) {
     });
     if (error || !Array.isArray(candidates)) throw error || new Error('Inbox search unavailable');
     if (!candidates.length) break;
-    const identities = await inboxIdentities(candidates.map((candidate) => candidate.user_id), { toCompare: true });
+    const identities = await inboxIdentities(candidates.map((candidate) => candidate.user_id), { asGiven: true });
     for (const [id, identity] of identities) {
       if (namesHold([identity.displayName, identity.handle && `@${identity.handle}`], query)) matching.push(id);
     }

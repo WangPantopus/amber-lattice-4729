@@ -25,6 +25,9 @@ function stripNullish(obj) {
   return Object.fromEntries(Object.entries(obj).filter(([, value]) => value !== undefined));
 }
 
+// What somebody without a name goes by: no name, so nothing to shorten.
+const NO_NAME = 'Pantopus member';
+
 function cleanIdentityText(value) {
   const text = String(value || '').trim();
   return text || null;
@@ -48,7 +51,7 @@ function nameText(value) {
 // name/name, not by handle, unless no name is available (and then only by a
 // handle the person chose).
 function displayNameFromUser(user) {
-  if (!user) return 'Pantopus member';
+  if (!user) return NO_NAME;
   return (
     nameText(user.display_name) ||
     nameText(user.public_display_name) ||
@@ -56,7 +59,7 @@ function displayNameFromUser(user) {
     fullNameFromUserParts(user) ||
     cleanIdentityText(user.first_name) ||
     chosenUsernameOrNull(user.username) ||
-    'Pantopus member'
+    NO_NAME
   );
 }
 
@@ -66,22 +69,23 @@ function displayNameFromLocalProfile(profile, user, handle) {
   return nameText(profile.display_name)
     || (user ? displayNameFromUser(user) : null)
     || chosenUsernameOrNull(handle)
-    || 'Pantopus member';
+    || NO_NAME;
 }
 
 // Whose whole name is shown to whom (utils/shownNames.js), here for everything that names a person through these
 // serializers. A name they wrote for themself stays; the copy of the account's name is shortened for a stranger. Where the
 // account's names weren't read it can't be told apart, and counts as the copy: read them with the profile
-// (identityProfiles.withAccountNames). `toCompare` leaves the name whole for a search to compare what was typed with, and is
-// never sent.
-function nameForLooker(profile, user, displayName, { because = null, toCompare = false } = {}) {
-  if (toCompare) return displayName;
+// (identityProfiles.withAccountNames). `asGiven` leaves the name as it is: one already
+// written for whoever reads it, or a whole one that only a search compares with and that is never sent.
+function nameForLooker(profile, user, displayName, { because = null, asGiven = false } = {}) {
+  if (asGiven) return displayName;
   if (profile.account_type === 'business') return displayName;
   return shownName(profile.user_id || user?.id, displayName, { chosen: isOwnName(user, displayName), because });
 }
 
-/** Whether a shown name is one that stays as it is: a business's, or one the person wrote and not the account's copy. */
+/** Whether a shown name stays as it is: a business's, one the person wrote and not the account's copy, or no name at all. */
 function isOwnName(user, displayName) {
+  if (displayName === NO_NAME) return true;
   if (!user) return false;
   if (user.account_type === 'business') return true;
   const account = cleanIdentityText(user.name) || fullNameFromUserParts(user) || cleanIdentityText(user.first_name);

@@ -300,7 +300,7 @@ router.get('/:businessId/invoice-recipients', verifyToken, async (req, res) => {
         ...chunks.map((ids) => loadChatPeople(ids.filter((id) => !madeSomething(id)))),
         ...chunks.map((ids) => loadChatPeople(ids.filter(madeSomething), { because: 'madeWithABusiness' })),
       ]),
-      query ? Promise.all(chunks.map((ids) => loadChatPeople(ids, { toCompare: true }))) : [],
+      query ? Promise.all(chunks.map((ids) => loadChatPeople(ids, { asGiven: true }))) : [],
     ]);
     const failed = lookups.find((r) => r.error);
     if (failed) throw failed.error;

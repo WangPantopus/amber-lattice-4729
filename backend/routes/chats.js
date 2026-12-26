@@ -100,8 +100,8 @@ function readLocalProfiles(ids) {
   ]);
 }
 
-// `toCompare`: every name whole, for the search below to compare what was typed with, never sent (utils/shownNames.js).
-async function loadLocalIdentityMapForUsers(users, { requireProfiles = false, reads = null, toCompare = false } = {}) {
+// `asGiven`: every name whole, for the search below to compare what was typed with, never sent (utils/shownNames.js).
+async function loadLocalIdentityMapForUsers(users, { requireProfiles = false, reads = null, asGiven = false } = {}) {
   const userRows = (users || []).filter(Boolean);
   const usersById = new Map();
   for (const user of userRows) {
@@ -129,8 +129,8 @@ async function loadLocalIdentityMapForUsers(users, { requireProfiles = false, re
     identitiesByUserId.set(
       userId,
       profile
-        ? serializeLocalProfileForViewer({ ...profile, user, verified_resident }, { toCompare })
-        : serializeUserAsLocalIdentity({ ...user, verified_resident }, { toCompare })
+        ? serializeLocalProfileForViewer({ ...profile, user, verified_resident }, { asGiven })
+        : serializeUserAsLocalIdentity({ ...user, verified_resident }, { asGiven })
     );
   }
   return identitiesByUserId;
@@ -153,7 +153,7 @@ async function matchingInboxPeople(userId, query) {
       .select('id, username, name, first_name, middle_name, last_name, profile_picture_url, account_type')
       .in('id', candidates.map((candidate) => candidate.user_id));
     if (usersError || !Array.isArray(users)) throw usersError || new Error('Inbox identity unavailable');
-    const identities = await loadLocalIdentityMapForUsers(users, { requireProfiles: true, toCompare: true });
+    const identities = await loadLocalIdentityMapForUsers(users, { requireProfiles: true, asGiven: true });
     for (const [id, identity] of identities) {
       if (namesHold([identity.displayName, identity.handle && `@${identity.handle}`], query)) matching.push(id);
     }

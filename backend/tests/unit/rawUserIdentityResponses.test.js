@@ -446,7 +446,7 @@ describe('raw User response audit', () => {
     expect(posterRes.body.gig.acceptedBy).toMatchObject({
       type: 'local',
       handle: 'raw-worker',
-      displayName: 'Worker Public',
+      displayName: 'Worker P.',
     });
     expectNoPrivateUserPayload(posterRes.body);
   });

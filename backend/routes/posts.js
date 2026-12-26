@@ -784,7 +784,8 @@ async function serializeCommentsForViewer(comments, post, viewerUserId, prepared
 function serializeLikeForViewer(like) {
   if (!like) return null;
   const { user: rawUser, ...safe } = like;
-  const identity = serializeUserIdentityForViewer(rawUser);
+  // Named by the route, for this reader.
+  const identity = serializeUserIdentityForViewer(rawUser, { asGiven: true });
   return {
     ...safe,
     user: identity,

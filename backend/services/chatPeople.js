@@ -35,17 +35,17 @@ const bothNames = new WeakMap(); // person → { whole, short, known }
  * left out (a read error leaves them all out), and callers name them as before. With `required`, a read error is
  * thrown instead: a conversation is read again rather than showing the account names a Local Profile hides.
  * `because` names one of shownNames.WHOLE_ANYWAY, where somebody who is neither a connection nor household reads the
- * whole name all the same. `toCompare` leaves every name whole, for a search to compare what was typed with: never sent.
+ * whole name all the same. `asGiven` leaves every name whole, for a search to compare what was typed with; never sent.
  *
  * @param {string[]} userIds
  * @returns {Promise<Map<string, object>>} user id → identity
  */
-async function loadChatPeople(userIds, { required = false, because = null, toCompare = false } = {}) {
+async function loadChatPeople(userIds, { required = false, because = null, asGiven = false } = {}) {
   const ids = [...new Set((userIds || []).filter(Boolean).map(String))];
   if (ids.length === 0) return new Map();
   try {
     const { users, profiles } = await readPeople(ids);
-    return chatPeopleFrom(users, profiles, { because, toCompare });
+    return chatPeopleFrom(users, profiles, { because, asGiven });
   } catch (error) {
     logger.warn('chat.people_lookup_error', { error: error.message });
     if (required) throw error;
@@ -100,7 +100,7 @@ async function readPeople(ids) {
   return { users, profiles };
 }
 
-function chatPeopleFrom(users, profiles, { because = null, toCompare = false } = {}) {
+function chatPeopleFrom(users, profiles, { because = null, asGiven = false } = {}) {
   const profilesByUserId = new Map();
   for (const profile of profiles) profilesByUserId.set(String(profile.user_id), profile);
   const people = new Map();
@@ -114,13 +114,13 @@ function chatPeopleFrom(users, profiles, { because = null, toCompare = false } =
         display_name: profile.display_name,
         avatar_url: profile.avatar_url,
         user,
-      }, { toCompare: true })
-      : serializeUserAsLocalIdentity(user, { toCompare: true });
+      }, { asGiven: true })
+      : serializeUserAsLocalIdentity(user, { asGiven: true });
     const whole = person.displayName;
     const chosen = isOwnName(user, whole);
     // Nobody is `null`'s connection: the name as a stranger reads it.
-    bothNames.set(person, { whole, short: shownName(null, whole, { chosen }), known: seesWhole(user.id) });
-    if (!toCompare) person.displayName = shownName(user.id, whole, { chosen, because });
+    bothNames.set(person, { whole, short: shownName(null, whole, { chosen }), known: user.account_type === 'business' || seesWhole(user.id) });
+    if (!asGiven) person.displayName = shownName(user.id, whole, { chosen, because });
     if (profile) localProfilePeople.add(person);
     people.set(String(user.id), person);
   }
@@ -145,13 +145,19 @@ async function asEachReads(people) {
 }
 
 // The last name of the account beside a shown name, only for whoever may read the whole one.
-const lastNamesFor = (user, person) => (user.account_type === 'business' || bothNames.get(person)?.known ? {}
+const lastNamesFor = (user, person) => (bothNames.get(person)?.known ? {}
   : Object.fromEntries(['middle_name', 'last_name'].filter((key) => user[key]).map((key) => [key, null])));
+
+// A row whose person couldn't be read: its name by the same rule, a business's as it is.
+function unreadRow(user) {
+  if (!user?.id || user.account_type === 'business' || seesWhole(user.id)) return user;
+  return { ...user, ...lastNamesFor(user, null), ...(user.name ? { name: shownName(user.id, user.name) } : {}) };
+}
 
 /** A person as a raw row (id, username, name, profile_picture_url), named the same way. */
 function chatPersonRow(user, people) {
   const person = user?.id ? people.get(String(user.id)) : null;
-  if (!person) return user;
+  if (!person) return unreadRow(user);
   return { ...user, ...lastNamesFor(user, person), username: person.handle || null, name: person.displayName, profile_picture_url: person.avatarUrl || null };
 }
 
@@ -163,7 +169,7 @@ function chatPersonRow(user, people) {
  */
 function reviewerRow(user, people) {
   const person = user?.id ? people.get(String(user.id)) : null;
-  if (!person) return user;
+  if (!person) return unreadRow(user);
   // Without a Local Profile the account's row stands, its name by the same rule.
   if (!localProfilePeople.has(person)) return user.account_type === 'business' ? user : { ...user, ...lastNamesFor(user, person), ...(user.name ? { name: person.displayName } : {}) };
   return {

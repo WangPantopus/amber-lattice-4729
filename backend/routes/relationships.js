@@ -296,6 +296,7 @@ router.post('/requests', verifyToken, connectionRequestLimiter, validate(request
             logger.error('Error auto-accepting relationship', { error: error.message });
             return res.status(500).json({ error: 'Failed to accept connection' });
           }
+          forgetKnown(requesterId, addressee_id);
           const updated = acceptedRows?.[0];
           if (!updated) {
             const { data: current } = await supabaseAdmin.from('Relationship').select('*').eq('id', existing.id).maybeSingle();
@@ -458,6 +459,7 @@ router.post('/:id/accept', verifyToken, async (req, res) => {
       logger.error('Error accepting relationship', { error: error.message });
       return res.status(500).json({ error: 'Failed to accept connection' });
     }
+    forgetKnown(rel.requester_id, rel.addressee_id);
     const updated = acceptedRows?.[0];
     if (!updated) {
       const { data: current } = await supabaseAdmin.from('Relationship').select('*').eq('id', relationshipId).maybeSingle();
@@ -849,6 +851,7 @@ router.delete('/:id', verifyToken, async (req, res) => {
       logger.error('Error disconnecting', { error: error.message });
       return res.status(500).json({ error: 'Failed to disconnect' });
     }
+    forgetKnown(rel.requester_id, rel.addressee_id);
 
     res.json({ message: 'Disconnected successfully' });
   } catch (err) {

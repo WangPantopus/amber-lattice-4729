@@ -87,8 +87,8 @@ async function tellTeam(quote, { type, title, body, permissions = TEAM, key = nu
 }
 
 async function customerName(quote) {
-  const { people, accounts } = await require('../moneyCards').partiesFor([{ business_user_id: quote.customer_user_id }]);
-  return require('../moneyCards').partyOf(quote.customer_user_id, people, accounts).name;
+  // The business reads its customer's whole name (utils/shownNames.js).
+  return require('../chatPeople').nameFor(null, quote.customer_user_id, 'Pantopus member', { because: 'madeWithABusiness' });
 }
 
 /**
