@@ -73,6 +73,8 @@ Two separate yeses, in this order: "Reserve one match for me" (07A) and "Allow o
 - **Consent.** The words cover what Stripe asks of a payment with nobody there ([Stripe](https://docs.stripe.com/payments/save-and-reuse)): that Pantopus may start it for them, how often and until when (once, until Friday at 6 PM), how the amount comes about (the price, delivery and fees, at most $250), and how to cancel. Each version of the words has a number and never changes afterwards.
 - **A lawyer reads these words before the first real card.** Until then only test cards.
 
+**As built (December 26, 2026):** one agreement uses the permission up. Once a seller has said yes to an offer that Pantopus sent, nothing else is offered under it, whatever became of that one. An hour lies between the bank's yes and the agreed time, so the last hold is asked for 62 minutes before. A card that the bank gave another number isn't the card they allowed: the hold is let go, and they are asked.
+
 ## 6. Cancelling
 
 **"The handover time"** on this page begins 30 minutes before the agreed hour, since people come early, and it is one moment for everything: from then on the buyer can confirm, the code works, the seller can say "they have it", and the seller is asked when the buyer cancels. Never before. Meeting earlier needs a new agreed time. (lead)
@@ -96,7 +98,7 @@ Two separate yeses, in this order: "Reserve one match for me" (07A) and "Allow o
 - **Not a late cancellation:** the other side changed the price, a fact or the time; it isn't as described; Pantopus made a mistake.
 - **Who sees that it was late:** only the person who canceled, before they tap: "This is a late cancellation. After two in 30 days I stop buying for you by myself for 30 days." The other side reads the reason, never the word "late" or a count. It isn't on a profile, in a rating or in the order of anything.
 - **What late ones do (lead):** after two in 30 days, Pantopus stops buying by itself for that buyer, or from that seller, for 30 days, and tells them. Nothing else. Buying and selling by hand goes on. A cancellation of something reserved by hand is kept with its reason and counts for nothing.
-- **The seller corrects the price or a fact after the hold:** the hold is let go and the buyer is asked. Never a hold for something else than they allowed.
+- **The seller corrects the price or a fact after the hold:** the hold is let go and the buyer is asked. Never a hold for something else than they allowed. As built: at once, and never once the handover has begun: from then on the two ask each other, and the buyer's page says what changed.
 - **Pause all** stops new holds. One that is there stays until they cancel it, with its button right beside it.
 
 ## 7. Two taps at the same moment
@@ -178,6 +180,14 @@ The buyer cancels while the seller types the code. The seller cancels while the 
 - **What isn't a mistake:** it judges by the moment the hold was sent. One that the bank confirmed too late, one shorter than promised, and one whose permission was taken back while it was on its way are ordinary, if they are let go within five minutes. If not, they are a mistake.
 - "Pantopus AI Purchase Protection" as a promise in the app is an idea for later. No app says it before a lawyer has read it.
 
+**As built (December 26, 2026):**
+
+- After a stop a list of people alone doesn't open it again, also not an admin's. The founder writes the time of the stop into `limits.cleared` in the database, together with the list.
+- The five minutes count from the moment a hold had to go. Something paid by hand that we heard of less than ten minutes before the hold is no mistake either.
+- The email about a stop is sent again every hour until it has gone out, and a hold that Stripe wouldn't let go of is tried again every two minutes.
+- A mistake of ours that a person looks at stays open when the buyer confirms meanwhile.
+- **What it doesn't see:** a pause that has ended since, a block, and a trial limit that the founder lowered afterwards.
+
 ## 11. What is kept about each purchase
 
 Kept with the purchase, added to and never changed. The buyer can read all of theirs; the seller sees the agreement and what became of it, never a limit or a reason.
@@ -187,6 +197,8 @@ Kept with the purchase, added to and never changed. The buyer can read all of th
 - The most it could cost, with every fee, and what was agreed: price, delivery, time, place.
 - Why this one: the rule that put it first, in the sentence the person reads.
 - What happened, each with its time: hold asked for, confirmed, end of the 30 minutes, the real end of the hold, cancellation and reason, confirmation or code, tries, charge, payout, "Something is wrong", who looked and when.
+
+**As built:** on the attempt itself, which stays when a listing is deleted: why it was this one, each step with its time, who ended it and whether that was late, that something was reported, and how a person settled it. A private reason isn't in it.
 
 ## 12. A search of the whole home
 
@@ -229,7 +241,7 @@ Read in `20261225191842_autopilot_v2_foundation_restore.sql` on December 25, 202
 
 `deal_auto_hold`, off. It needs `deal_reserve`, `deal_items`, `deal_agent` and the Marketplace. Only the people on its list have it, 20 at most, never everybody.
 
-**Off means:** no new hold, no new permission. What is reserved goes on to its end with every button working: cancelling, confirming, the code, "Something is wrong". A permission that wasn't used is over, and has to be given again.
+**Off means:** no new hold, no new permission. What is reserved goes on to its end with every button working: cancelling, confirming, the code, "Something is wrong". A permission that wasn't used is over, and has to be given again. **Any other switch it needs** counts as off too, asked again right before the bank is: a yes that waited overnight isn't held in the morning when one of them went off.
 
 ## 15. In what order
 
@@ -248,4 +260,4 @@ Read in `20261225191842_autopilot_v2_foundation_restore.sql` on December 25, 202
 - Have a lawyer read the permission's words and Stripe's rules for a payment with nobody there.
 - Try it on staging with test cards, then buy one small thing.
 - Choose the 20 people and the day it opens.
-- Turn it on.
+- Turn it on. After a stop: with `limits.cleared`, section 10.

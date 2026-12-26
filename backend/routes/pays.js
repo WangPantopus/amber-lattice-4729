@@ -409,7 +409,7 @@ async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
     throw Object.assign(paymentRouteError(409, 'The seller corrected something about this item. Look at it before you pay.'), { offerCode: 'OFFER_OUTDATED' });
   }
 
-  if (offer.sent_by_rule) await assertNotBeingHeld(offerId);
+  if (offer.sent_by_rule) await assertNotBeingHeld(offer.id);
 
   const amount = dollarsToCents(offer.amount);
   assertPayableAmount(amount);
@@ -417,7 +417,8 @@ async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
   const orderMetadata = {
     type: 'listing_offer_checkout',
     listing_id: listingId,
-    offer_id: offerId,
+    // As the database writes it: the same offer typed another way would pass every question about it.
+    offer_id: offer.id,
   };
 
   return {

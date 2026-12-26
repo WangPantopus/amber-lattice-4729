@@ -52,7 +52,8 @@ async function ask(attempt) {
 
 /** What Stripe has for this attempt, or null. Lists are up to date at once; its search isn't. */
 async function find(attempt) {
-  const since = Math.floor(Date.parse(attempt.reserved_at) / 1000) - 60;
+  // A whole day more: our clock and Stripe's are two, and what it finds has to carry this attempt's own number anyway.
+  const since = Math.floor(Date.parse(attempt.reserved_at) / 1000) - 24 * 60 * 60;
   for (let after = null; ;) {
     const page = await stripe.paymentIntents.list({ customer: attempt.terms_snapshot.card.customer_id, created: { gte: since }, limit: 100, expand: ['data.latest_charge'], ...(after ? { starting_after: after } : {}) });
     const mine = page.data.find((intent) => intent.metadata?.agent_attempt_id === attempt.id && intent.metadata.closes !== 'true');
@@ -99,4 +100,12 @@ async function endsAt(intent) {
   return Number.isSafeInteger(end) && end > 0 ? { charge_id: charge.id, at: new Date(end * 1000).toISOString() } : { charge_id: charge?.id || null, at: null };
 }
 
-module.exports = { AGAIN_MS, ask, read, find, close, cancel, endsAt, metadataOf, KEY_MS };
+/** Whether the bank held the card they had allowed: its brand, its last four digits, and that it is a credit card. A number that the bank changed is another agreement. */
+async function isCard(intent, allowed) {
+  const charge = typeof intent.latest_charge === 'string' ? await stripe.charges.retrieve(intent.latest_charge) : intent.latest_charge;
+  const card = charge?.payment_method_details?.card;
+  const same = (said, was) => said == null || String(said).toLowerCase() === String(was).toLowerCase();
+  return same(card?.brand, allowed.brand) && same(card?.last4, allowed.last4) && same(card?.funding, 'credit');
+}
+
+module.exports = { isCard, AGAIN_MS, ask, read, find, close, cancel, endsAt, metadataOf, KEY_MS };

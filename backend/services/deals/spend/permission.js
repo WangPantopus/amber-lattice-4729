@@ -23,7 +23,7 @@ const TEXT_VERSION = 1;
 // Never changed once somebody may have read it: another text is another number.
 const TEXTS = {
   1: ({ card, thing, until, purchase, month, hours }) => `Pantopus may agree on one ${thing} in my name by itself, and hold my ${card} for it once, without me being there: until ${until}, and for ${purchase} at most. The amount is the price and the delivery that were agreed with the seller, and nothing is added to it. `
-    + `It holds the card only ${hours}, and never when I would pass ${month} in one month with what else I pay by card in Pantopus. Stamps, appeal packets and memberships don’t count there. A hold is not a charge: I am charged only when I confirm that I have it. I can cancel for free without a reason for 30 minutes, and after that until the handover with one. `
+    + `It holds the card only ${hours} by the clock at your home, and never when I would pass ${month} in one month with what else I pay by card in Pantopus. Stamps, appeal packets and memberships don’t count there. A hold is not a charge: I am charged only when I confirm that I have it. I can cancel for free without a reason for 30 minutes, and after that until the handover with one. `
     + 'Until the card is held I can take this back at any time in “Taken care of”.',
 };
 const RESERVE_TEXT = ({ thing, until, purchase }) => `Pantopus may agree on one ${thing} in my name by itself, until ${until}, for ${purchase} at most. It asks me before anything is held on a card.`;
@@ -114,11 +114,24 @@ async function latest(row) {
 }
 const stands = (watch, row) => Boolean(watch) && watch.status === 'active' && Date.parse(watch.expires_at) > Date.now() && row.enabled && watch.permission.rule_revision === row.revision;
 
+/** Whether the card it is for is still there as they allowed it. */
+async function hasCard({ card }, userId) {
+  if (!card) return true;
+  const now = (await cardsOf(userId)).find((one) => one.id === card.id);
+  return Boolean(now) && now.stripe_payment_method_id === card.stripe_id && now.card_brand === card.brand && now.card_last4 === card.last4 && now.card_funding === 'credit';
+}
 /** What the page of the search says of it, or null when there is nothing to say. */
 async function forPage(user, row) {
   if (!(await autoHoldOn(user))) return null;
   const watch = await latest(row);
-  if (!stands(watch, row)) {
+  const live = stands(watch, row);
+  // Without its card it is over, and the page doesn't say otherwise.
+  if (live && !(await hasCard(watch.permission, user.id))) {
+    const { error } = await supabaseAdmin.from('AgentWatch').update({ status: 'cancelled', updated_at: new Date().toISOString() }).eq('id', watch.id).eq('status', 'active');
+    if (error) throw new Error(`Permission not ended: ${error.message}`);
+    return forPage(user, row);
+  }
+  if (!live) {
     const why = whyNot(row);
     return why ? null : { state: 'none', title: 'Reserve one match for me', line: 'I ask before I agree to anything.', open: { method: 'GET', path: `/api/ai/deals/${row.id}/hold-permission` }, take_back: null };
   }
@@ -257,6 +270,8 @@ async function takeBack(user, id) {
 const DID = {
   asked: () => 'Asked the bank for the hold', held: ({ cents }) => `The bank held ${words.dollars(cents)}`, letting_go: () => 'It couldn’t stay, so it’s let go', let_go: () => 'The hold was let go', charged: ({ cents }) => `You confirmed, and paid ${words.dollars(cents)}`,
   given_back: ({ cents }) => `${words.dollars(cents)} came back to you`, stopped: () => 'A second check found that you hadn’t allowed this', nothing: ({ why }) => ({ declined: 'Your card was declined', needs_you: 'Your bank wanted you to approve it' }[why] || 'Nothing was held'),
+  // Why the seller ended it is said where it was always said. What was private isn't here at all.
+  ended: ({ by }) => ({ buyer: 'You canceled', seller: 'The seller canceled', clock: 'The time ran out' }[by] || 'It was canceled'), reported: () => 'Something was wrong, and a person was asked to look', looked_at: () => 'A person at Pantopus settled it',
 };
 /** "See permission and receipt": what they allowed in the words they saw, what it had to be, and what happened. Only the buyer's own. */
 async function receipt(user, offerId) {
@@ -274,6 +289,7 @@ async function receipt(user, offerId) {
     offer_id: offerId, title, price: words.dollars(data.reserved_cents), parts: terms.delivery_cents ? `${words.dollars(terms.item_cents)} + ${words.dollars(terms.delivery_cents)}` : null, free_until: held?.free_until || null, card_until: data.provider_hold_expires_at,
     month: { text: `${words.dollars(Number(month.all))} of ${words.dollars(permission.month_cents)}`, line: 'This month, with this one' },
     allowed: { text: permission.text, text_version: permission.text_version, given: when(permission.given_at), verified: { password: 'You signed in again', face: 'By your face', fingerprint: 'By your fingerprint' }[permission.proof.by], card: `${BRANDS[String(card.brand).toLowerCase()] || 'Card'} ending in ${card.last4}` },
+    why: data.terms_snapshot.why || null,
     confirmed: must.map((one) => ({ key: one.key, label: `As the seller confirmed: ${words.lower(facts.mustText(item.kind, one))}` })),
     happened: data.events.map((one) => ({ at: one.at, when: when(one.at), text: (DID[one.did] || (() => one.did))(one) })),
   };

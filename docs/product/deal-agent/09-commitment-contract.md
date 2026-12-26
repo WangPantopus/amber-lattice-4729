@@ -6,6 +6,12 @@
 
 ## Changes
 
+- **December 26, 2026, section 10 after three independent readings.** No field was renamed.
+  - The permission is over as soon as a seller has said yes to one, also when that falls through: `permission.state` is `none` again, and they allow it anew.
+  - A correction by the seller lets the hold go by itself, before the handover begins. The offer stands, without money. The buyer gets `listing_offer_review`, "I let go of the hold: …", the seller "The card hold has ended: …".
+  - `GET /api/ai/hold-receipts/{offer}` has `why`, a sentence or `null`, and `happened` has three more kinds of line: who canceled, that a person was asked to look, and that they settled it. Draw the lines as they come.
+  - The words of the permission say "by the clock at your home" after the hours. They come from the server.
+  - `POST …/hold-permission` answers `404` before it asks who they are when the switch is off.
 - **December 25, 2026: section 10, one automatic hold.** New: `permission` on a buyer's search, the two sheets, the proof, and a receipt. The handover's `late_line` is filled for it. Nothing changes for anybody without the switch.
 - **December 25, 2026, a reservation says more, and says it at once** (section 4, drawings 81A and 81B). Three things are new, and nothing was renamed:
   - `GET /api/gigs/{g}/compare` has `reservation.why`, "Alex confirmed every requirement. It’s the lowest total of the two bids that fit. …", or `null`. Draw it closed, as "Why I chose this one", under what the reservation says. It is the reason Pantopus had when it chose, kept with the choice: it doesn't change when bids come or go later. Only the person whose instruction it was reads it. The same words are in `card.why` of that bid, as they are for a bid that is recommended.

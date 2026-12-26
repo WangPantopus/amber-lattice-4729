@@ -37,11 +37,27 @@ async function canBePaid(sellerId, cents) {
   return Boolean(data?.stripe_account_id && data.charges_enabled && data.payouts_enabled) && stripeService.cardPays(sellerId, cents);
 }
 
+/**
+ * One agreement for a permission: once a seller has said yes to an offer that it sent, it is used, whatever became of that. It ends here, so that the page says so
+ * too (the database refuses a second one in any case, guard_rule_offer).
+ */
+async function isUsed(watch, row) {
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id, status, ending').eq('sent_by_rule', row.id).not('accepted_until', 'is', null).gte('created_at', watch.created_at).limit(5);
+  if (error) throw new Error(`Offers read failed: ${error.message}`);
+  if (!data.length) return false;
+  // One that stands may still wait for its hold (hold.js): that needs the permission.
+  if (data.some((offer) => offer.status === 'accepted' && !offer.ending)) return true;
+  const { error: endError } = await supabaseAdmin.from('AgentWatch').update({ status: 'cancelled', updated_at: new Date().toISOString() }).eq('id', watch.id).eq('status', 'active');
+  if (endError) throw new Error(`Permission not ended: ${endError.message}`);
+  return true;
+}
+
 /** One search: sends what it settled on, if it may. Answers the offer, or null. */
 async function forGoal(given, now = Date.now()) {
   const row = await dealStore.find(given.user_id, given.id);
   const watch = row && await permission.latest(row);
   if (!row || !permission.stands(watch, row)) return null;
+  if (await isUsed(watch, row)) return null;
   const { per_purchase_cents: most, card } = watch.permission;
   const { data: owner, error } = await supabaseAdmin.from('User').select('*').eq('id', row.user_id).maybeSingle();
   if (error || !owner) throw new Error('Owner read failed');

@@ -972,7 +972,9 @@ router.get('/deals/:id/hold-permission', verifyToken, dealsRoute(async (req, res
 router.post('/deals/:id/hold-permission/preview', verifyToken, validate(holdPermissionSchema), dealsRoute(async (req, res) => {
   res.json(await holdPermission().preview(req.user, req.params.id, req.body));
 }));
-router.post('/deals/:id/hold-permission', verifyToken, validate(holdPermissionSchema), requireStepUp('allow_item_hold'), dealsRoute(async (req, res) => {
+// The switch before the proof: nobody is asked who they are for something that isn't there, and no proof is used up for it.
+const holdSwitch = (req, res, next) => require('../services/deals/switches').autoHoldOn(req.user).then((on) => (on ? next() : res.status(404).json({ error: 'Not found', code: 'ITEMS_OFF' })), next);
+router.post('/deals/:id/hold-permission', verifyToken, holdSwitch, validate(holdPermissionSchema), requireStepUp('allow_item_hold'), dealsRoute(async (req, res) => {
   res.status(201).json(await holdPermission().give(req.user, req.params.id, req.body, { method: req.stepUp.method, device: req.session?.id || null }));
 }));
 router.get('/hold-receipts/:offerId', verifyToken, dealsRoute(async (req, res) => {

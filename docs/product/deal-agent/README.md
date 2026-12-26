@@ -190,6 +190,10 @@ Where the design left something open, or the app already does it another way.
 | 148 | Whatever is missing in a permission or in the trial's own numbers refuses the hold, first of all | In the database the smallest of several numbers skips one that isn't there, so a gap would be the widest limit |
 | 149 | Switching it off, or taking somebody off the list, ends every permission that wasn't used | It would else wake up with the switch |
 | 150 | Stamps, appeal packets and memberships don't count toward the month, and the words the buyer agrees to say so | They are paid without a record that can be counted here |
+| 158 | One agreement uses a permission up, also one that was canceled before the card was held | They allowed "one". Going on to the next would hold a card for something they hadn't seen |
+| 159 | After a stop an admin's list doesn't open automatic holds again; it takes a line that only somebody with the database can write | Turning it on again is the founder's alone, and a page can't tell the founder from another admin |
+| 160 | Late cancellations count from the record of the hold, not from the offer | A seller who deleted the listing would have none. A card held by hand has no such record and counts for nothing |
+| 161 | A confirmation and a release at the same moment: whichever took the sale's row first counts, and for two minutes after a release has begun nobody can confirm | Otherwise somebody goes home with a thing whose hold is leaving |
 
 ## Kept for later phases
 

@@ -154,7 +154,7 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
 
     // What each one says, in words for its reader (07-items-contract.md, section 5).
     const views = offers?.length && await itemsOn(req.user) ? await dealItems.viewsOf(listing, offers, { reader: isSeller ? 'seller' : 'buyer' }) : null;
-    const reserving = views && await itemReserveOn(req.user);
+    const reserving = views && (await itemReserveOn(req.user) || (await require('../services/deals/spend/hold').heldAmong(offers.map((offer) => offer.id))).size > 0);
     const enriched = await Promise.all(
       (offers || []).map(async (offer, i) => {
         const checkout = !isSeller ? await listingOfferService.buyerCheckoutSummary({ offer, listing, buyerId: userId }) : undefined;
@@ -254,7 +254,7 @@ const listingOf = async (id) => {
 };
 const handoverRoute = (what, handler) => async (req, res) => {
   try {
-    if (!(await itemReserveOn(req.user))) return res.status(404).json({ error: 'Not found', code: 'RESERVE_OFF' });
+    if (!(await itemReserveOn(req.user)) && !(await require('../services/deals/spend/hold').heldAmong([req.params.offerId])).size) return res.status(404).json({ error: 'Not found', code: 'RESERVE_OFF' });
     res.set('Cache-Control', 'private, no-store');
     return res.json(await handler(req));
   } catch (err) {
