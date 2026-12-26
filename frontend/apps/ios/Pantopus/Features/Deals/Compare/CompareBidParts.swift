@@ -29,13 +29,20 @@ struct LetPantopusCard: View {
     let identifier: String
     let onOpen: () -> Void
 
+    private var level: String {
+        switch DealLevel(rawValue: page.liveDeal?.chosenLevel ?? page.liveDeal?.level ?? "") {
+        case .handle: "Handle everything. \(DealLevelChoice.reserve.line)"
+        case .negotiate: "Negotiate for me."
+        default: "Assist me. \(DealWords.assist(isOffers: isOffers))"
+        }
+    }
+
     var body: some View {
         switch page.liveDeal?.state {
         case "on":
             DealCard(
                 title: "Your instructions",
-                line: page.liveDeal?.level == DealLevel.negotiate.rawValue ? "Negotiate for me."
-                    : "Assist me. \(DealWords.assist(isOffers: isOffers))",
+                line: level,
                 opens: true,
                 identifier: identifier,
                 action: onOpen
@@ -87,6 +94,7 @@ struct CompareBidPicked: View {
                         Text(bid.person.name)
                             .scaledFont(18, weight: .semibold)
                             .foregroundStyle(Theme.Color.appText)
+                        WrittenByPantopus(line: bid.byLine)
                         if let rating = bid.person.ratingLine {
                             Text(rating.dotsStay)
                                 .scaledFont(14)
@@ -178,6 +186,7 @@ struct CompareBidCard: View {
                     Text(bid.person.name)
                         .scaledFont(17, weight: .semibold)
                         .foregroundStyle(Theme.Color.appText)
+                    WrittenByPantopus(line: bid.byLine)
                     if let rating = bid.person.ratingLine {
                         Text(rating).scaledFont(14).foregroundStyle(Theme.Color.appTextSecondary)
                     }

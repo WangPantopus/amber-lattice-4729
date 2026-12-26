@@ -256,6 +256,13 @@ public struct GigCompareResponse: Decodable, Sendable, Hashable {
         public let revision: Int?
         /// `assist` or `negotiate`.
         public let level: String?
+        /// `handle` where it also reserves one helper by itself.
+        public let chosenLevel: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case id, state, revision, level
+            case chosenLevel = "chosen_level"
+        }
     }
 
     /// On a price the poster set people make offers: the server counts "2 people" there, "2 bids" elsewhere.
@@ -280,9 +287,22 @@ public struct GigCompareResponse: Decodable, Sendable, Hashable {
     public let deal: Deal?
     /// People who suggested terms and have no bid yet.
     public let talks: [GigTalkItem]?
+    /// The one Pantopus reserved for a poster who let it handle everything.
+    public let reservation: GigReservation?
+    /// Somebody is booked: that stands where the recommendation stood.
+    public let booked: Booked?
+
+    public struct Booked: Decodable, Sendable, Hashable {
+        /// "You booked Jamie".
+        public let title: String
+        public let line: String?
+        public let badge: DealBadge?
+        /// "See the booking".
+        public let button: String?
+    }
 
     private enum CodingKeys: String, CodingKey {
-        case title, bids, recommendation, empty, deal, talks
+        case title, bids, recommendation, empty, deal, talks, reservation, booked
         case gigId = "gig_id"
         case countLine = "count_line"
         case subjectLine = "subject_line"
@@ -417,6 +437,8 @@ public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
     public let badge: DealBadge?
     public let propose: Propose?
     public let talk: Talk?
+    /// "Pantopus, for Alex": it said yes for them.
+    public let byLine: String?
 
     /// Its payment was begun and not finished: "Finish $85 booking".
     public var isBeingPaid: Bool {
@@ -442,6 +464,7 @@ public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
         case feeLine = "fee_line"
         case takeBack = "take_back"
         case counterLine = "counter_line"
+        case byLine = "by_line"
     }
 }
 

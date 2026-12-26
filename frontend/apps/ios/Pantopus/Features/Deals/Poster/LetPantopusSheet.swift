@@ -64,7 +64,7 @@ struct LetPantopusSheet: View {
             if let goal = model.goal { DealGoal(title: goal.title, line: goal.line, identifier: "letPantopus.goal") }
             DealLevels(choices: levels, chosen: model.negotiation.level, identifier: "letPantopus") { level in
                 Keyboard.close()
-                withAnimation(.easeInOut(duration: 0.2)) { model.negotiation.level = level }
+                withAnimation(.easeInOut(duration: 0.2)) { model.choose(level) }
             }
             DealOverline(text: "Your rules")
             rules
@@ -76,7 +76,7 @@ struct LetPantopusSheet: View {
                 DealSegments(choices: DealPriority.allCases, chosen: $model.priority, identifier: "letPantopus.priority") { $0.label }
             }
             .dealBox()
-            if model.negotiation.isOn {
+            if model.negotiation.level != .assist {
                 DealAdjust(
                     line: model.permission?.adjustLine,
                     isFresh: model.isReadBack,
@@ -84,12 +84,14 @@ struct LetPantopusSheet: View {
                     identifier: "letPantopus"
                 ) {
                     PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-                        if model.targetPlace == .adjust {
+                        if model.targetPlace == .adjust || model.negotiation.level == .handle {
                             NegotiateFirstOffer(model: model)
-                            PlaceRowDivider()
+                            if model.negotiation.isOn { PlaceRowDivider() }
                         }
-                        NegotiateLastOffer(model: model)
-                        NegotiateTrades(model: model, onToggle: toggle)
+                        if model.negotiation.isOn {
+                            NegotiateLastOffer(model: model)
+                            NegotiateTrades(model: model, onToggle: toggle)
+                        }
                     }
                 }
             }
@@ -131,7 +133,11 @@ struct LetPantopusSheet: View {
         guard model.levels.isEmpty else { return model.levels }
         let assist = DealWords.assist(isOffers: model.speaksOfOffers)
         let first = DealLevelChoice(id: .assist, title: "Assist me", line: assist, isOffered: true)
-        return model.negotiation.isOn ? [first, .negotiate] : [first]
+        return switch model.negotiation.level {
+        case .assist: [first]
+        case .negotiate: [first, .negotiate]
+        case .handle: [first, .negotiate, .reserve]
+        }
     }
 
     /// What they get and the whole of what they allow, on every level.

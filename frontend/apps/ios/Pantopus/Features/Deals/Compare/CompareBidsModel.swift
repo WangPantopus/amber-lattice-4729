@@ -30,6 +30,12 @@ final class CompareBidsModel {
     /// Whom the poster just hired, from here.
     private(set) var hired: String?
     var toast: ToastMessage?
+    /// Asked before one that is reserved is free again.
+    var asksToRelease: GigReservation?
+    /// For a moment after one was reserved, or isn't any more, no button takes a tap that was meant for the one before.
+    private(set) var isSettling = false
+    /// Whoever was reserved while this page was open, and isn't any more.
+    private(set) var released: GigReservation?
 
     @ObservationIgnored private let api: APIClient
     @ObservationIgnored private let acceptance: GigBidAcceptanceCoordinator
@@ -80,8 +86,14 @@ final class CompareBidsModel {
         do {
             let fresh: GigCompareResponse = try await api.request(GigScopeEndpoints.compare(gigId: gigId))
             guard read == number else { return }
+            let before = page?.reservation
+            let isFirst = page == nil
             page = fresh
             stage = .ready
+            if !isFirst, before.map({ "\($0.bidId)\($0.state)" }) != fresh.reservation.map({ "\($0.bidId)\($0.state)" }) {
+                released = fresh.reservation == nil && fresh.booked == nil ? before : nil
+                settle()
+            }
             await readTask()
         } catch {
             guard read == number, !Task.isCancelled else { return }
@@ -116,7 +128,37 @@ final class CompareBidsModel {
         if !Task.isCancelled { await read() }
     }
 
+    private func settle() {
+        isSettling = true
+        Task {
+            try? await Task.sleep(for: .milliseconds(1500))
+            isSettling = false
+        }
+    }
+
     // MARK: Hiring
+
+    /// They are free again, and nothing was charged.
+    func release(_ reservation: GigReservation) async {
+        guard busy == nil else { return }
+        busy = reservation.bidId
+        defer { busy = nil }
+        var words: String?
+        do {
+            _ = try await api.request(
+                GigScopeEndpoints.releaseReservation(gigId: gigId, bidId: reservation.bidId), as: JSONValue.self
+            )
+        } catch {
+            words = DealWords.words(for: error)
+        }
+        await read()
+        // Only the answer may have got lost: the page as it is now says whether it went.
+        if let words, page?.reservation != nil {
+            toast = ToastMessage(text: words, kind: .error)
+        } else {
+            toast = ToastMessage(text: "Released. Nothing was charged.", kind: .success)
+        }
+    }
 
     /// "Review $85 booking": the app's own accept and payment step, for this bid as it is on the screen and no other.
     func book(_ bid: GigCompareBid) async {

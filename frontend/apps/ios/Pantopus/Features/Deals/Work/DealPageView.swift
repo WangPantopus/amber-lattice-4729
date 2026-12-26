@@ -204,7 +204,7 @@ struct DealPageView: View {
             VStack(alignment: .leading, spacing: Spacing.s1) {
                 if let status = page.statusLine { DealOverline(text: status, isHeader: false).accessibilityIdentifier("deal.status") }
                 if isBeside { DealHeading(text: page.title) }
-                if page.state == "on", page.level == .negotiate, let line = page.line {
+                if page.state == "on", [.negotiate, .handle].contains(page.level) || !page.yeses.isEmpty, let line = page.line {
                     Text(line)
                         .scaledFont(16, weight: .semibold)
                         .foregroundStyle(Theme.Color.appText)
@@ -225,6 +225,8 @@ struct DealPageView: View {
             if page.state != "on" || !page.isKnown, let line = page.line {
                 DealCard(title: line, tone: page.state == "paused" ? .warning : .plain, identifier: "deal.line")
             }
+            // Also while it is paused or over: the poster may still pick.
+            if !page.yeses.isEmpty { DealYeses(yeses: page.yeses) { over = .gig($0) } }
             if !page.talks.isEmpty { talks(page) }
             if !page.wouldOffer.isEmpty, let gigId = page.gigId {
                 DealWouldOffer(items: page.wouldOffer, gigId: gigId) { beginning = $0 }

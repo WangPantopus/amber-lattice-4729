@@ -105,6 +105,7 @@ struct CompareBidPage: View {
                 if !typeSize.isAccessibilitySize { BidderFace(person: bid.person, size: 46) }
                 VStack(alignment: .leading, spacing: 1) {
                     if isBeside { DealHeading(text: bid.person.name) }
+                    WrittenByPantopus(line: bid.byLine)
                     if let rating = bid.person.ratingLine {
                         Text(rating)
                             .scaledFont(14)

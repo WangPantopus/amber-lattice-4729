@@ -111,7 +111,7 @@ public struct PosterTerms: Codable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case level, must, until, priority, zone, trades, questions
+        case level, must, until, priority, zone, trades, questions, auto
         case limitCents = "limit_cents"
         case mustAll = "must_all"
         case targetCents = "target_cents"
@@ -132,6 +132,8 @@ public struct PosterTerms: Codable, Sendable, Hashable {
         questions = try container.decodeIfPresent([String].self, forKey: .questions)
         zone = try container.decodeIfPresent(String.self, forKey: .zone)
         rest = try DealTermsRest(from: decoder, without: CodingKeys.allCases.map(\.rawValue))
+        // What runs is told as one of the first two levels, with the permission to reserve one helper beside it; it is the third.
+        if let auto = try container.decodeIfPresent(JSONValue.self, forKey: .auto), auto != .null { level = DealLevel.handle.rawValue }
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -182,7 +184,18 @@ public struct HelperTerms: Codable, Sendable, Hashable {
     /// Whether it begins discussions itself, and how many in a day.
     public var startsTalks: Bool
     public var perDay: Int
+    /// "Handle everything": how many jobs it may say yes to. What runs is told as one of the first two levels with this beside it;
+    /// here it is the third.
+    public var auto: Automatic?
     var rest = DealTermsRest()
+
+    public struct Automatic: Codable, Sendable, Hashable {
+        public var mostJobs: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case mostJobs = "most_jobs"
+        }
+    }
 
     public init() {
         categories = []
@@ -200,7 +213,7 @@ public struct HelperTerms: Codable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case categories, windows, until, zone, level, covers
+        case categories, windows, until, zone, level, covers, auto
         case targetCentsPerHour = "target_cents_per_hour"
         case lastCentsPerHour = "last_cents_per_hour"
         case otherMinutes = "other_minutes"
@@ -232,6 +245,8 @@ public struct HelperTerms: Codable, Sendable, Hashable {
         otherMinutes = try container.decodeIfPresent(Int.self, forKey: .otherMinutes) ?? first.otherMinutes
         startsTalks = try container.decodeIfPresent(Bool.self, forKey: .startsTalks) ?? first.startsTalks
         perDay = try container.decodeIfPresent(Int.self, forKey: .perDay) ?? first.perDay
+        auto = try container.decodeIfPresent(Automatic.self, forKey: .auto)
+        if auto != nil { level = DealLevel.handle.rawValue }
         rest = try DealTermsRest(from: decoder, without: CodingKeys.allCases.map(\.rawValue))
     }
 
@@ -245,6 +260,7 @@ public struct HelperTerms: Codable, Sendable, Hashable {
         try container.encode(otherMinutes, forKey: .otherMinutes)
         try container.encode(startsTalks, forKey: .startsTalks)
         try container.encode(perDay, forKey: .perDay)
+        try container.encodeIfPresent(auto, forKey: .auto)
         try container.encode(categories, forKey: .categories)
         try container.encode(radiusMiles, forKey: .radiusMiles)
         try container.encode(windows, forKey: .windows)

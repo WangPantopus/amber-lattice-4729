@@ -203,7 +203,7 @@ private struct GigOfferPreview: View {
 }
 
 /// Why an offer couldn't be looked at or sent, above the buttons.
-private struct GigOfferRefusal: View {
+struct GigOfferRefusal: View {
     let words: String
     let needsPayouts: Bool
 
