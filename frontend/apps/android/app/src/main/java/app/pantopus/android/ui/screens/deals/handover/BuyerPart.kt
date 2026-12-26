@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.pantopus.android.data.api.models.ai.AICareConfirmDto
+import app.pantopus.android.data.api.models.deals.HandoverCancelDto
 import app.pantopus.android.data.api.models.deals.HandoverNowDto
 import app.pantopus.android.data.api.models.deals.KeptConfirmDto
 import app.pantopus.android.data.api.models.deals.KeptOfferDto
@@ -35,7 +36,9 @@ import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.ResultCard
 import app.pantopus.android.ui.screens.deals.ThingPhoto
+import app.pantopus.android.ui.screens.deals.bid.zoned
 import app.pantopus.android.ui.screens.deals.cardFrom
+import app.pantopus.android.ui.screens.deals.handle.hourWords
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
 import java.time.Instant
@@ -206,12 +209,20 @@ private fun AtTheDoor(
                 "handover.cancel",
                 enabled = free,
                 busy = ui.busy == CANCEL,
+                why = it.withoutReason(),
                 kind = CareButtonKind.Destructive,
             )
         }
     }
     Opened(opened, ui, now, free, close, viewModel)
 }
+
+/** Until when nobody asks why: they may not have been there when their card was held (06B). Null once a reason is asked. */
+private fun HandoverCancelDto.withoutReason(): String? =
+    freeUntil
+        .zoned()
+        ?.takeIf { reasons == null && it.toInstant() > Instant.now() }
+        ?.let { "No reason needed until ${hourWords(it)}." }
 
 /** The sheet or question of the button that was pressed. */
 @Composable
