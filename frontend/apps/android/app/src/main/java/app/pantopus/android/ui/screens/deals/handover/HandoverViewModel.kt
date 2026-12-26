@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.deals.HandoverCodeDto
 import app.pantopus.android.data.api.models.deals.HandoverNowDto
 import app.pantopus.android.data.api.models.deals.KeptCheckoutDto
 import app.pantopus.android.data.api.models.deals.KeptOfferDto
+import app.pantopus.android.data.api.models.deals.KeptReservationDto
 import app.pantopus.android.data.api.models.listing_offers.ListingCheckoutSummaryDto
 import app.pantopus.android.data.api.models.listing_offers.ListingOfferDto
 import app.pantopus.android.data.api.models.payments.CreatePaymentIntentRequest
@@ -405,7 +406,8 @@ class HandoverViewModel
                 val now = if (outcome != CheckoutOutcome.Paid) read() else null
                 // That nothing is held is the server's to say, not the form's.
                 val isHeld = now?.reservation?.now?.state.let { it != null && it != HandoverNowDto.HOLD_ENDED }
-                val words = said?.let { if (now == null) it else "$it $NOTHING_HELD" }?.takeUnless { isHeld }
+                val isOpen = now?.reservation?.state == KeptReservationDto.RESERVED
+                val words = said?.let { if (isOpen) "$it $NOTHING_HELD" else it }?.takeUnless { isHeld }
                 _ui.update { it.copy(busy = null, said = words?.let { line -> HandoverSaid(HOLD, line) }) }
             }
         }

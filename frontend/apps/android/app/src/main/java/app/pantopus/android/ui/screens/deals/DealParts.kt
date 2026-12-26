@@ -292,7 +292,13 @@ fun DealChoice(
                 .border(if (chosen) 2.dp else 1.dp, if (chosen) PantopusColors.primary600 else PantopusColors.appBorder, CARD),
     ) {
         Row(
-            modifier = choose.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 11.dp),
+            modifier =
+                choose
+                    .fillMaxWidth()
+                    // A box that can't be ticked yet is quiet.
+                    .alpha(if (box && !enabled) NOT_YET else 1f)
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -317,6 +323,8 @@ fun DealChoice(
         below?.invoke()
     }
 }
+
+private const val NOT_YET = 0.5f
 
 /** Whether it is ticked; the row itself says so to a screen reader. */
 @Composable
