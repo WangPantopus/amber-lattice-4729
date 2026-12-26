@@ -48,7 +48,7 @@ export default function PauseQuestion({ open, onClose, onPause }: { open: boolea
           {/* Above the list of what stays: stopping never waits for scrolling (17-founder-review.md, 1.6). */}
           <button type="button" onClick={() => { void pause(); }} disabled={working || offline} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="pauseQuestion.yes">{working ? 'Pausing…' : failure ? 'Try again' : preview?.yes ?? 'Pause all now'}</button>
           <button type="button" onClick={onClose} disabled={working} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="pauseQuestion.no">{preview?.no ?? 'Keep running'}</button>
-          {stays.length ? <section aria-labelledby="pause-stays" className="space-y-2.5" data-testid="pauseQuestion.stays"><Caption id="pause-stays">What stays</Caption>{stays.map((card) => <InfoCard key={`${card.title}:${card.line}`} tone={toneOf(card.tone)} title={card.title} line={card.line} href={webPathForAppLink(card.link)} />)}</section> : null}
+          {stays.length ? <section aria-labelledby="pause-stays" className="space-y-2.5" data-testid="pauseQuestion.stays"><Caption id="pause-stays">What stays</Caption>{stays.map((card) => <InfoCard key={`${card.title}:${card.line}`} tone={toneOf(card.tone)} title={card.title} line={card.line} href={webPathForAppLink(card.link)}>{card.button ? <span className="mt-1 block text-[14px] font-semibold leading-5 text-primary-700">{card.button}</span> : null}</InfoCard>)}</section> : null}
           {preview ? <Note>{preview.note}</Note> : null}
         </div>
       ),

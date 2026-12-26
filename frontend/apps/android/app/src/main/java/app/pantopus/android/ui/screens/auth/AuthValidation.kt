@@ -14,9 +14,6 @@ object AuthValidation {
     private val emailRegex = Regex("^[A-Z0-9a-z._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}$")
     private val usernameRegex = Regex("^[a-z0-9_]+$")
     private val phoneRegex = Regex("^\\+[1-9]\\d{1,14}$")
-    private val letterRegex = Regex("[A-Za-z]")
-    private val digitRegex = Regex("[0-9]")
-    private val symbolRegex = Regex("[^A-Za-z0-9]")
 
     fun email(value: String): String? {
         val trimmed = value.trim()
@@ -26,9 +23,8 @@ object AuthValidation {
 
     fun password(value: String): String? {
         if (value.isEmpty()) return "Password is required."
-        if (value.length < 12) return "Password must be at least 12 characters."
-        if (!letterRegex.containsMatchIn(value)) return "Password must include at least one letter."
-        if (!digitRegex.containsMatchIn(value)) return "Password must include at least one number."
+        if (value.length < PASSWORD_MIN) return "Password must be at least 12 characters."
+        if (value.length > PASSWORD_MAX) return "Password must be 128 characters or fewer."
         return null
     }
 
@@ -84,14 +80,26 @@ object AuthValidation {
         }
     }
 
-    /** 0..3 bucket: 0 empty / 1 weak / 2 fair / 3 strong. */
-    fun passwordStrength(value: String): Int {
-        if (value.isEmpty()) return 0
-        val hasLetter = letterRegex.containsMatchIn(value)
-        val hasDigit = digitRegex.containsMatchIn(value)
-        val hasSymbol = symbolRegex.containsMatchIn(value)
-        if (value.length < 12 || !hasLetter || !hasDigit) return 1
-        if (value.length >= 12 && hasSymbol) return 3
-        return 2
-    }
+    /** 0..3 bucket: 0 empty / 1 weak / 2 fair / 3 strong. Length is the rule, as on the server and the website. */
+    fun passwordStrength(value: String): Int =
+        when {
+            value.isEmpty() -> 0
+            value.length < PASSWORD_MIN -> 1
+            value.length < PASSWORD_LONG -> 2
+            else -> 3
+        }
+
+    /** The rule and how the password stands, in words (as the website says it). */
+    fun passwordHint(value: String): String =
+        when (passwordStrength(value)) {
+            0 -> "Use at least 12 characters. A few words together are a strong choice."
+            1 -> "Too short. Use at least 12 characters."
+            2 -> "Good start. Longer is even better."
+            else -> "Strong password length."
+        }
+
+    /** The server's own limits. */
+    private const val PASSWORD_MIN = 12
+    private const val PASSWORD_MAX = 128
+    private const val PASSWORD_LONG = 16
 }

@@ -1883,13 +1883,14 @@ router.get('/my-bids', verifyToken, async (req, res) => {
     //    Normalize 'assigned' → 'accepted' for backwards compat.
     //    The assignment terms a Start Work call binds (accepted_at, payment_id)
     //    belong to the assigned worker only; other bidders receive them as null.
+    const kept = await dealReserve.keptAmong(safeBids.filter((b) => Array.isArray(gigsById[b.gig_id]?.requirements)));
     const merged = safeBids.map((b) => {
       const gig = gigsById[b.gig_id] || null;
       const viewerIsWorker = Boolean(gig?.accepted_by) && String(gig.accepted_by) === String(userId);
       // How the payment stands is only read for the badge of a bid.
       const { requirements: _asked, scope_version: _version, payment_status: _payment, owner_confirmed_at: _confirmed, ...shown } = gig || {};
       return {
-        ...ownBid(gig, b),
+        ...ownBid(gig, b, 'helper', { reserved: kept.has(b.id) }),
         status: b.status === 'assigned' ? 'accepted' : b.status,
         gig: gig ? {
           ...shown,
@@ -3817,7 +3818,7 @@ router.get('/:id', optionalAuth, async (req, res) => {
       gig.bid_count = bidCount || 0;
     }
 
-    const taskZone = currentUserId && gig.exact_location ? gigZone(gig) : null;
+    const taskZone = currentUserId && gig.exact_location && await scopeOn(req.user) ? gigZone(gig) : null;
     delete gig.exact_location;
     delete gig.approx_location;
 
@@ -3831,7 +3832,7 @@ router.get('/:id', optionalAuth, async (req, res) => {
     gig.locationUnlocked = locationUnlocked;
 
     // The clock at the task, for a helper who names a time from somewhere else. Read before the exact place is taken out.
-    if (taskZone && await scopeOn(req.user)) gig.time_zone = taskZone;
+    if (taskZone) gig.time_zone = taskZone;
 
     const canViewPrivateWork = Boolean(currentUserId) && (
       String(gig.accepted_by) === String(currentUserId)
@@ -4229,8 +4230,8 @@ function bidScopeFields(gig, body, totalCents) {
 }
 
 /** A bid as its helper's or the poster's app (`reader`) reads it, the same from every route: on a task that asks for nothing, as before. */
-function ownBid(gig, whole, reader = 'helper') {
-  return { ...shownBid(gig, whole), ...badges.onBid(gig, whole, reader) };
+function ownBid(gig, whole, reader = 'helper', { reserved = false } = {}) {
+  return { ...shownBid(gig, whole), ...badges.onBid(gig, whole, reader, { reserved }) };
 }
 function shownBid(gig, { starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include, sent_by_rule: _rule, by_hand_at: _byHand, ...bid }) {
   return { ...bid, ...(_rule && !_byHand ? { by_pantopus: true, by_line: 'Pantopus, for you' } : {}), ...jobScope.bidScope(gig, { ...bid, starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include }) };
@@ -4680,6 +4681,7 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
     });
   } catch (err) {
     if (err instanceof DealError) return sendDealError(res, err);
+    if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
     logger.error('Accept bid: unexpected error', { error: err?.message, stack: err?.stack });
     return res.status(500).json({ error: 'Failed to accept bid' });
   }
@@ -7632,7 +7634,7 @@ router.get('/:id/my-bid', verifyToken, async (req, res) => {
     const [latest] = data || [];
     const { data: gig } = latest ? await supabaseAdmin.from('Gig').select(`status, payment_status, owner_confirmed_at, ${SCOPE_COLUMNS}`).eq('id', gigId).maybeSingle() : { data: null };
     const bid = latest
-      ? { ...ownBid(gig, latest), status: latest.status === 'assigned' ? 'accepted' : latest.status, is_suggested_price: gigPriceRules.isSuggested(latest) }
+      ? { ...ownBid(gig, latest, 'helper', { reserved: Array.isArray(gig?.requirements) && (await dealReserve.keptAmong([latest])).has(latest.id) }), status: latest.status === 'assigned' ? 'accepted' : latest.status, is_suggested_price: gigPriceRules.isSuggested(latest) }
       : null;
     // Another price can be suggested once a task, in whatever offer that was.
     // Kept for them while the poster pays (services/deals/reserve.js).

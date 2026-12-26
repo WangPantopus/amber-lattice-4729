@@ -138,10 +138,4 @@ VALUES ('deal_items', false, false, ARRAY[]::uuid[], 'Marketplace: confirmed fac
 ON CONFLICT (flag_name) DO NOTHING;
 
 COMMIT;
-
--- The checks above are for new rows at once. Reading the old rows needs no lock that stops anyone, so it has a transaction of its own.
-BEGIN;
-SET LOCAL lock_timeout = '5s';
-ALTER TABLE public."Listing" VALIDATE CONSTRAINT listing_item_facts;
-ALTER TABLE public."ListingOffer" VALIDATE CONSTRAINT listing_offer_terms;
-COMMIT;
+-- The checks above are for new rows at once; 20261226042842_deal_checks_read_once.sql reads the old ones.

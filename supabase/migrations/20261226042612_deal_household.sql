@@ -56,9 +56,4 @@ VALUES ('deal_household', false, false, ARRAY[]::uuid[], 'A search for an item c
 ON CONFLICT (flag_name) DO NOTHING;
 
 COMMIT;
-
-BEGIN;
-SET LOCAL lock_timeout = '5s';
-ALTER TABLE public."AgentRule" VALIDATE CONSTRAINT "AgentRule_kind_check";
-ALTER TABLE public."AgentRule" VALIDATE CONSTRAINT agent_rule_deal_home;
-COMMIT;
+-- The checks above are for new rows at once; 20261226042842_deal_checks_read_once.sql reads the old ones.

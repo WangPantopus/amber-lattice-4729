@@ -170,7 +170,7 @@ export default function DealView({ id, titled = false, busy = false, job = null,
         {withAll ? <Link href={TAKEN_CARE_OF_PATH} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="deal.resumeAll">Resume in Taken care of</Link> : null}
       </div>
       {deal.terms.plan?.weekend_of ? <p className="px-1 text-[17px] font-bold leading-6 text-app-text" data-testid="deal.weekend">{weekendLabel(deal.terms.plan.weekend_of)}</p> : null}
-      <StartedBy repeatId={(deal.terms as { repeat_id?: string | null }).repeat_id} />
+      <StartedBy repeat={deal.repeat} />
       <ProgressLine progress={deal.progress} />
       <ClockNote zone={deal.terms.zone} />
       {talking}

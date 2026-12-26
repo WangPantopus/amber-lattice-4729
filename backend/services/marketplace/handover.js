@@ -298,4 +298,4 @@ async function reportProblem({ offerId, buyerId, listing, what, hasIt }) {
 const PROBLEM_KEYS = [...PROBLEMS, NOT_RECEIVED].map(([key]) => key);
 const REASON_KEYS = Object.fromEntries(Object.entries(REASONS).map(([side, pairs]) => [side, [...pairs.map(([key]) => key), ...privately.KEYS]]));
 
-module.exports = { buyerSaysSo, REASON_KEYS, PROBLEM_KEYS, reasonLine, leftLine, saidOf, heldFor, holdOf, handoverFrom, checksFor, view, handedOver, stillHave, dontHave, openCode, confirmByCode, reportProblem };
+module.exports = { SHOWN_MS, buyerSaysSo, REASON_KEYS, PROBLEM_KEYS, reasonLine, leftLine, saidOf, heldFor, holdOf, handoverFrom, checksFor, view, handedOver, stillHave, dontHave, openCode, confirmByCode, reportProblem };

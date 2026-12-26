@@ -528,6 +528,12 @@ async function resolveExistingCheckoutIntent({ payerId, checkout }) {
   throw paymentRouteError(409, `Checkout already has a payment in ${status || 'unknown'} state`);
 }
 
+/** Nobody is charged for a sale whose fee would leave its seller nothing. What the fee is stays the seller's: the buyer reads that it is too small. One that was begun before goes on. */
+function assertLeavesSeller({ checkout, existing }) {
+  if (!checkout.itemRate || existing?.result || existing?.feeAsBefore || stripeService.itemFee(checkout.amount, checkout.itemRate).you_receive_cents > 0) return;
+  throw Object.assign(paymentRouteError(409, 'This is too small to pay by card. Agree with the seller on cash or another way.'), { offerCode: 'TOO_SMALL_FOR_CARD' });
+}
+
 async function linkGigCheckoutPayment({ checkout, result }) {
   if (!checkout.gigId || !result?.paymentId) return;
 
@@ -697,6 +703,7 @@ router.post('/intent', verifyToken, validate(createPaymentSchema), async (req, r
     const payerId = req.user.id;
     const checkout = await resolveCheckoutPayment({ payerId, body: req.body });
     const existingIntent = await resolveExistingCheckoutIntent({ payerId, checkout });
+    assertLeavesSeller({ checkout, existing: existingIntent });
 
     const result = existingIntent?.result || await stripeService.createPaymentIntentForGig({
       payerId,
@@ -1001,7 +1008,8 @@ router.get('/history', verifyToken, paymentHistoryReadLimiter, async (req, res) 
  * Create refund
  */
 function refundError(res, err) {
-  return res.status(err.statusCode || 503).json({ error: err.message, code: err.code,
+  // The Marketplace's own refusals say it as `status` (listingOfferService.js).
+  return res.status(err.statusCode || err.status || 503).json({ error: err.message, code: err.code,
     ...(err.refundRequest ? { refundRequest: err.refundRequest } : {}) });
 }
 router.get('/:paymentId/refunds', verifyToken, async (req, res) => {

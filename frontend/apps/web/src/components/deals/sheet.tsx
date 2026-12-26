@@ -72,26 +72,33 @@ const typedOf = (value: unknown) => (typeof value === 'number' && value > 0 ? St
 
 /**
  * The first offer of someone who hasn't named one: the server's typical price goes into the empty field, and says so until they type. Where there is none, or
- * it no longer fits, the field is empty and stands among the rules (`asked`). `suggestion`: undefined while this level has no such thing.
+ * it no longer fits, the field is empty and stands among the rules (`asked`). Whoever changed or emptied it once keeps what they did: nothing is filled in
+ * under their hands again. `never`: with "Handle everything" one is only ever their own, so what was filled in goes. `suggestion`: undefined while there is
+ * no answer yet, or this level has no such thing.
  */
-export function useFirstOffer(typed: string, suggestion: deals.Suggested | null | undefined, fill: (typed: string) => void): { asked: boolean; from: { label: string; line: string | null } | null } {
+export function useFirstOffer(typed: string, suggestion: deals.Suggested | null | undefined, never: boolean, fill: (typed: string) => void): { asked: boolean; from: { label: string; line: string | null } | null } {
   const [filled, setFilled] = useState<string | null>(null);
   const [asked, setAsked] = useState(false);
   const latest = useRef({ typed, filled, fill });
+  /** What the field had when this last looked, and whether a person changed it since it was opened. */
+  const before = useRef(typed);
+  const theirs = useRef(false);
+  const put = (value: string, now: { typed: string; fill: (typed: string) => void }) => { before.current = value; if (now.typed !== value) now.fill(value); };
   useEffect(() => { latest.current = { typed, filled, fill }; });
+  useEffect(() => { if (typed !== before.current) { theirs.current = true; before.current = typed; } }, [typed]);
   const known = suggestion !== undefined;
   const value = suggestion ? typedOf(suggestion.value) : '';
   useEffect(() => {
-    if (!known) return;
     const now = latest.current;
-    const mine = now.filled !== null && now.typed === now.filled;
+    const mine = now.filled !== null && now.typed === now.filled && !theirs.current;
+    if (never) { if (mine) { setFilled(null); put('', now); } return; }
+    if (!known || theirs.current) return;
     if (value) {
       if (now.typed.trim() && !mine) return;
-      setFilled(value); setAsked(false);
-      if (now.typed !== value) now.fill(value);
+      setFilled(value); setAsked(false); put(value, now);
     } else if (mine) {
-      setFilled(null); setAsked(true); now.fill('');
+      setFilled(null); setAsked(true); put('', now);
     } else if (!now.typed.trim()) setAsked(true);
-  }, [known, value]);
+  }, [known, value, never]);
   return { asked, from: suggestion && filled !== null && typed === filled ? { label: suggestion.label, line: suggestion.line } : null };
 }

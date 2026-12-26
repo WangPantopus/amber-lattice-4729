@@ -77,13 +77,22 @@ async function payeeReady(userId) {
 
 /**
  * What a payee gets of an amount, and Pantopus's fee: the task rate for a person, the business's rate for a business;
- * a refundable deposit carries none, and a thing that is sold (`itemSale`) has a fee of its own (stripeService.itemRate).
+ * a refundable deposit carries none, and a thing that is sold has a fee of its own: `itemRate`, as saleRateOf or stripeService.itemRate answers it.
  * @returns {Promise<{ fee_cents: number, payee_gets_cents: number, fee_pct: number|null }>}
  */
-async function priceFor({ role = 'price', amountCents, payeeId, itemSale = false }) {
+async function priceFor({ role = 'price', amountCents, payeeId, itemRate = null }) {
   if (role === 'deposit') return { fee_cents: 0, payee_gets_cents: amountCents, fee_pct: 0 };
-  const priced = await stripeService().priceSale({ businessUserId: payeeId, soldType: META_TYPE, amountCents, basis: 'pantopus', itemRate: itemSale ? await stripeService().itemRate(payeeId) : null });
+  const priced = await stripeService().priceSale({ businessUserId: payeeId, soldType: META_TYPE, amountCents, basis: 'pantopus', itemRate });
   return { fee_cents: priced.platformFeeCents, payee_gets_cents: priced.amountToPayeeCents, fee_pct: priced.feePct };
+}
+
+/**
+ * The fee a thing that is sold privately is paid with: the one that was noted when its owner approved the offer (`deal.item_rate`, goods/offers.js), so that
+ * they are paid what they said yes to. Null for anything else, and for an approval from before that was noted: that one keeps the fee it was shown.
+ */
+function saleRateOf(dispatch, role = 'price') {
+  const rate = dispatch.route_mode === 'item_sale' && role === 'price' ? dispatch.scope_packet?.deal?.item_rate : null;
+  return rate && Number.isFinite(rate.pct) && Number.isInteger(rate.fixed_cents) ? { pct: rate.pct, fixed_cents: rate.fixed_cents } : null;
 }
 
 /** What the existing payment sheet needs for a hold that still wants its card. */
@@ -164,9 +173,7 @@ async function hold({ dispatchId, role = 'price', payerId, payeeId = null, amoun
   if (lastError) throw unavailable("We couldn't start this payment. Please try again.");
   const before = last?.[0]?.id || earlier?.id || 'first';
 
-  // A thing sold privately. The same terms held again keep the fee they were begun with.
-  const begunBefore = Boolean(earlier) && earlier.amount_total === amountCents && (earlier.metadata?.terms_digest || null) === (termsDigest || null) && earlier.metadata?.item_sale !== 'true';
-  const itemSale = dispatch.route_mode === 'item_sale' && role === 'price' && !begunBefore;
+  const itemRate = saleRateOf(dispatch, role);
   const made = await stripeService().createPaymentIntentForGig({
     payerId,
     // No payee yet: the payer stands in until someone accepts (assignPayee); marked, so it can't be captured as it is.
@@ -178,11 +185,12 @@ async function hold({ dispatchId, role = 'price', payerId, payeeId = null, amoun
       type: META_TYPE, dispatch_id: dispatch.id, role, terms_digest: termsDigest || null,
       ...(payeeId ? {} : { payee_pending: true }),
       ...(role === 'deposit' ? { refundable_deposit: true } : {}),
-      ...(itemSale ? { item_sale: 'true' } : {}),
+      ...(itemRate ? { item_sale: 'true' } : {}),
     },
-    itemRate: itemSale ? await stripeService().itemRate(payeeId || payerId) : null,
+    itemRate,
     description: 'A request on Pantopus',
-    idempotencyKey: `dispatch-hold:${dispatch.id}:${role}:${termsDigest || clientRequestId || amountCents}:${before}`,
+    // Stripe refuses the same key with anything else in it for a day: another fee is another key.
+    idempotencyKey: `dispatch-hold:${dispatch.id}:${role}:${termsDigest || clientRequestId || amountCents}:${before}${itemRate ? `:${itemRate.pct}+${itemRate.fixed_cents}` : ''}`,
     sale: { soldType: META_TYPE, soldId: dispatch.id, basis: 'pantopus' },
   });
   if (!made?.success || !made.paymentId) {
@@ -232,7 +240,7 @@ async function assignPayee(paymentId, payeeId) {
   const payment = await readPayment(paymentId);
   if (!payment || !isDispatchPayment(payment)) throw fail(404, 'NOT_FOUND', 'Not found');
   if (!payment.metadata?.payee_pending) return payment;
-  const priced = await priceFor({ role: payment.metadata.role, amountCents: payment.amount_total, payeeId, itemSale: payment.metadata.item_sale === 'true' });
+  const priced = await priceFor({ role: payment.metadata.role, amountCents: payment.amount_total, payeeId, itemRate: payment.metadata.item_sale === 'true' ? await stripeService().itemRate(payeeId) : null });
   // The intent names its payee too, and a capture is proven against it (stripe/gigPaymentProof.js): it is told first.
   // Safe to repeat; if it fails nothing is saved and the capture path asks again.
   const stripe = require('../../stripe/getStripeClient').getStripeClient();
@@ -800,7 +808,7 @@ async function onPaymentEvent(payment, event) {
 
 module.exports = {
   META_TYPE, MIN_CENTS, MAX_CENTS, HOLD_STATES, CAPTURED_STATES, TAKEABLE,
-  isDispatchPayment, readPayment, payeeReady, priceFor, hold, assignPayee, rebind, stateOf, stateName, sync, capture, release, refund,
+  isDispatchPayment, readPayment, payeeReady, priceFor, saleRateOf, hold, assignPayee, rebind, stateOf, stateName, sync, capture, release, refund,
   freeze, unfreeze, releasable, paymentsOf, viewFor, onPaymentEvent, sheetOf,
   matchesTerms, holdCovers, dropDraftHolds, dropHolds, goneAtStripe, moneyStands, keepBeforeLapse, voidAll, releaseAfterPartRefund, releaseOrphans,
 };
