@@ -155,6 +155,8 @@ data class PlanPersonDto(
     @Json(name = "paid") val paid: PlanPersonPaidDto? = null,
     /** The holidays' chip in, on the host's screens: whether this person said they paid, and `who` for "Mark paid". */
     @Json(name = "chip_in") val chipIn: PlanChipInMarkDto? = null,
+    /** Host view only: what they wrote with their answer ("I'll bring bread"). */
+    @Json(name = "note") val note: String? = null,
 )
 
 /** `my_request`: the viewer's own request, once they have one. */
