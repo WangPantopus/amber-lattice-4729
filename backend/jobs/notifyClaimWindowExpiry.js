@@ -11,7 +11,7 @@
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
-const { homeNameFor } = require('../utils/homeMailAccess');
+const { homeNameFor, onlyHousehold } = require('../utils/homeMailAccess');
 
 async function notifyClaimWindowExpiry() {
   const now = new Date();
@@ -42,12 +42,11 @@ async function notifyClaimWindowExpiry() {
 
   for (const home of homes) {
     try {
-      // Find all active occupants of this home
-      const { data: occupants } = await supabaseAdmin
+      // Find everyone in this home's household
+      const { data: occupants } = await onlyHousehold(supabaseAdmin
         .from('HomeOccupancy')
         .select('user_id, verification_status, verification_source')
-        .eq('home_id', home.id)
-        .eq('is_active', true);
+        .eq('home_id', home.id));
 
       if (!occupants || occupants.length === 0) continue;
 

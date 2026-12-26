@@ -14,6 +14,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { getUserAccess } = require('../utils/homePermissions');
 const { currentOccupancy } = require('../utils/homeAccessPolicy');
+const { onlyHousehold } = require('../utils/homeMailAccess');
 const { localDisplayNames } = require('../utils/identityProfiles');
 const homeRecordService = require('./homeRecordService');
 const { firstNameOf } = require('./ai/assistantKit');
@@ -204,8 +205,8 @@ function plansThatEvening(plans, evening, household) {
 
 /** Everyone with a place at these homes, guests and helpers too: [{ user_id, home_id, … }]. Whose access is over by then, `currentOccupancy` says. */
 async function placesAt(homeIds) {
-  const { data, error } = await supabaseAdmin.from('HomeOccupancy').select('user_id, home_id, is_active, start_at, end_at, access_start_at, access_end_at')
-    .in('home_id', homeIds).eq('is_active', true).limit(50 * homeIds.length);
+  const { data, error } = await onlyHousehold(supabaseAdmin.from('HomeOccupancy').select('user_id, home_id, is_active, start_at, end_at, access_start_at, access_end_at')
+    .in('home_id', homeIds)).limit(50 * homeIds.length);
   if (error) throw new Error(`Household read failed: ${error.message}`);
   return data || [];
 }

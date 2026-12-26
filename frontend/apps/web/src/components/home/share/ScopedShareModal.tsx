@@ -5,6 +5,8 @@ import * as api from '@pantopus/api';
 import QRCode from '../../ui/QRCode';
 import { failureMessage } from './shareFailure';
 
+const lasts = (hours: string) => (Number(hours) < 24 ? `${hours} hour${hours === '1' ? '' : 's'}` : `${Number(hours) / 24} day${hours === '24' ? '' : 's'}`);
+
 /**
  * ScopedShareModal — reusable modal for sharing a single resource
  * (document, event, etc.) via a scoped grant link.
@@ -16,6 +18,7 @@ export default function ScopedShareModal({
   resourceType,
   resourceId,
   resourceLabel,
+  onCreated,
 }: {
   open: boolean;
   onClose: () => void;
@@ -23,6 +26,8 @@ export default function ScopedShareModal({
   resourceType: string;
   resourceId: string;
   resourceLabel?: string;
+  /** A link was made: its list can be read again. */
+  onCreated?: () => void;
 }) {
   const [durationHours, setDurationHours] = useState('24');
   const [passcode, setPasscode] = useState('');
@@ -68,6 +73,7 @@ export default function ScopedShareModal({
         can_edit: false,
       });
       setToken(res.token);
+      onCreated?.();
     } catch (err: unknown) {
       // This client rejects with a plain object, so `instanceof Error` would
       // discard the share API's actual reason for the denial.
@@ -121,7 +127,7 @@ export default function ScopedShareModal({
           <div className="px-5 py-4 border-b border-app-border-subtle flex items-center justify-between">
             <div>
               <h3 className="text-base font-semibold text-app-text">
-                {token ? 'Share Link Ready' : 'Share Resource'}
+                {token ? 'Your link is ready' : 'Share by link'}
               </h3>
               {resourceLabel && (
                 <p className="text-xs text-app-text-secondary mt-0.5 truncate">{resourceLabel}</p>
@@ -145,11 +151,13 @@ export default function ScopedShareModal({
               <>
                 {/* Configure */}
                 <div>
-                  <label className="block text-xs font-medium text-app-text-secondary mb-1">Link Duration</label>
-                  <div className="flex gap-2">
-                    {['1', '8', '24', '48', '168'].map((h) => (
+                  <label className="block text-xs font-medium text-app-text-secondary mb-1">How long can it be opened?</label>
+                  <div className="flex flex-wrap gap-2">
+                    {['1', '24', '72', '168', '720'].map((h) => (
                       <button
                         key={h}
+                        type="button"
+                        aria-pressed={durationHours === h}
                         onClick={() => setDurationHours(h)}
                         className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
                           durationHours === h
@@ -157,7 +165,7 @@ export default function ScopedShareModal({
                             : 'bg-app-surface-sunken text-app-text-secondary hover:bg-app-hover'
                         }`}
                       >
-                        {Number(h) < 24 ? `${h}h` : `${Number(h) / 24}d`}
+                        {lasts(h)}
                       </button>
                     ))}
                   </div>
@@ -175,7 +183,7 @@ export default function ScopedShareModal({
                   <p className="text-[10px] text-app-text-muted mt-0.5">At least 6 characters</p>
                 </div>
 
-                <p className="text-xs text-app-text-secondary">Recipients can view this item. Editing is not included.</p>
+                <p className="text-xs text-app-text-secondary">Anyone with the link can see it until then, without an account. Nobody can change it. You can stop sharing at any time.</p>
 
                 {/* Actions */}
                 <div className="flex gap-3 pt-2">
@@ -240,7 +248,7 @@ export default function ScopedShareModal({
 
                 {/* Summary */}
                 <div className="flex items-center gap-3 text-[10px] text-app-text-muted justify-center">
-                  <span>Expires in {durationHours}h</span>
+                  <span>Works for {lasts(durationHours)}</span>
                   {passcode && <span>· Passcode protected</span>}
                   <span>· View only</span>
                 </div>

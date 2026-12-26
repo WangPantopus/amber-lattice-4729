@@ -513,6 +513,13 @@ function HomeDashboardReady({ homeId, data, issueDraft, settingsDraft, guestPass
         isOwner={myAccess.isOwner}
         homeId={homeId}
         activeTab={tab}
+        // Only the tabs that open something for this person: passes are for who may hand them out, settings for who may
+        // change them.
+        hiddenTabs={[
+          ...(canManageGuestPasses ? [] : ['share']),
+          ...(['members.view', 'members.manage', 'security.manage', 'ownership.view'].some(can) ? [] : ['security']),
+          ...(canEditSettings || can('security.manage') ? [] : ['settings']),
+        ]}
         onTabChange={setHighLevelTab}
       />
 
@@ -540,6 +547,7 @@ function HomeDashboardReady({ homeId, data, issueDraft, settingsDraft, guestPass
           nearbyGigs={nearbyGigs}
           homeGigs={homeGigs}
           members={members}
+          viewerId={currentUserId}
           secrets={secrets}
           emergencies={emergencies}
           can={can}
@@ -650,6 +658,7 @@ function DashboardTab({
   nearbyGigs,
   homeGigs,
   members,
+  viewerId,
   secrets,
   emergencies,
   can,
@@ -697,6 +706,7 @@ function DashboardTab({
   nearbyGigs: Record<string, any>[];
   homeGigs: Record<string, any>[];
   members: Record<string, any>[];
+  viewerId?: string | null;
   secrets: Record<string, any>[];
   emergencies: Record<string, any>[];
   can: (perm: string) => boolean;
@@ -765,6 +775,7 @@ function DashboardTab({
           <TasksCard
             tasks={tasks}
             members={members}
+            viewerId={viewerId}
             homeId={homeId}
             onAddTask={onAddTask}
             onTaskClick={onTaskClick}
@@ -947,7 +958,7 @@ function DashboardTab({
           />
 
           {can('tasks.view') && (
-            <TasksCardPreview tasks={tasks} members={members} activeTasks={activeTasks} onExpand={() => onExpandCard('tasks')} />
+            <TasksCardPreview tasks={tasks} members={members} viewerId={viewerId} activeTasks={activeTasks} onExpand={() => onExpandCard('tasks')} />
           )}
 
           {/* Shown whenever the member can view the Home, so "No tasks posted" and the card's

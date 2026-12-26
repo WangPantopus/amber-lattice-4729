@@ -59,6 +59,16 @@ function inHousehold(occupancy) {
 }
 
 /**
+ * A HomeOccupancy read narrowed to people who belong to the household (inHousehold). `is_active` alone also finds
+ * somebody whose request to join waits or was turned down: they get nothing of the home, and the household nothing of
+ * theirs.
+ */
+function onlyHousehold(query) {
+  return query.eq('is_active', true).in('verification_status', MAIL_TRUSTED_VERIFICATION_STATUSES)
+    .neq('verification_source', 'probation');
+}
+
+/**
  * A home's own name ("Maya's home") as this person may read it: for its household and whoever added the home. Anybody
  * else gets null; the address, which they gave themselves, can stand in for it.
  */
@@ -667,7 +677,7 @@ async function canSendToMailHome(homeId, userId) {
   return true;
 }
 
-module.exports = { householdOccupancies, availableMailHome, hasVerifiedSenderHome, canSendToMailHome, inHousehold, homeNameFor, MAIL_TRUSTED_VERIFICATION_STATUSES, MAIL_PROVEN_SOURCES, getAccessibleHomeIds, trustedHomeIdsOrThrow,
+module.exports = { householdOccupancies, availableMailHome, hasVerifiedSenderHome, canSendToMailHome, inHousehold, onlyHousehold, homeNameFor, MAIL_TRUSTED_VERIFICATION_STATUSES, MAIL_PROVEN_SOURCES, getAccessibleHomeIds, trustedHomeIdsOrThrow,
   mailReaderIdsOrThrow, householdHomeIds, householdHomeIdsOrThrow, mailHomesOrThrow, mailboxHomesDirect, homeMailNeedsProof, sendMailUnavailable,
   onlyDelivered,
   isDeliveredMail,
