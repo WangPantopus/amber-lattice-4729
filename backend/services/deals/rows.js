@@ -140,7 +140,7 @@ function view(row, read, { now: at, paused }) {
     detail: {
       sentence: said ? said.sentence : 'The task this was about is gone.',
       next: state === 'on' && until > now ? `Ends ${words.shortWhen(until, now)}` : null,
-      note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : helper && config.auto ? 'I say yes only inside what you allowed. Nobody sees your minimum or your travel numbers.' : !helper && config.auto ? 'You pay to book. Nobody sees your limit.' : config.level === 'negotiate' ? (helper ? 'You send every bid yourself. Nobody sees your minimum or your aim.' : 'You pick and pay. Nobody sees your limit.') : helper ? 'You choose which bids to send. Nobody sees your minimum or your travel numbers.' : 'You pick and pay. Only you see your limit.',
+      note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : helper && config.auto ? 'I say yes only inside what you allowed. Nobody sees your minimum or your travel numbers.' : !helper && config.auto ? 'You pay to book. Nobody sees your limit.' : config.level === 'negotiate' ? (helper ? 'You send every bid yourself. Nobody sees your minimum, or your last offer before it’s made.' : 'You pick and pay. Nobody sees your limit.') : helper ? 'You choose which bids to send. Nobody sees your minimum or your travel numbers.' : 'You pick and pay. Only you see your limit.',
     },
     lately: [], controls,
   };

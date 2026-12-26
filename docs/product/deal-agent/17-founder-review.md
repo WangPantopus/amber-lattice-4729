@@ -143,6 +143,9 @@ The whole app of the deal agent, all platforms and the server. **Not** the live 
 | The hold on your card goes at once | We'll release your card hold immediately |
 | What it says, and what it doesn't | Confirmed details and unanswered questions |
 | I won't say yes by myself | Automatic acceptance is off |
+| Aim for · Come down to first (the server's sentences) | First offer |
+| Total limit, with fees | Max total, with fees |
+| Selling strategy | What matters most |
 
 - For a helper the poster still picks, so "Offers I've accepted for you" is the heading only where an offer was accepted. A yes to a posted price that waits reads "I said yes. The poster picks." under it.
 - "Immediately" is about us. Under it, once: "Your bank may take a few days to show it." (lead)
