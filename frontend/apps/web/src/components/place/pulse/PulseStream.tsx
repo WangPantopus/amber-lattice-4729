@@ -69,7 +69,7 @@ function StreamSkeleton() {
 export function PulseStreamLoading({ address }: { address?: string }) {
   return (
     <>
-      <DetailHeader title="Today's Pulse" address={address} addressPending />
+      <DetailHeader title="Your address today" address={address} addressPending />
       <StreamSkeleton />
     </>
   );
@@ -108,7 +108,7 @@ export default function PulseStream() {
   );
   const titled = (children: React.ReactNode, withAddress = false) => page(
     <>
-      <DetailHeader title="Today's Pulse" address={withAddress ? address : undefined} />
+      <DetailHeader title="Your address today" address={withAddress ? address : undefined} />
       <div className="px-4 sm:px-5">{children}</div>
     </>,
   );
@@ -134,7 +134,7 @@ export default function PulseStream() {
       claim ? (
         <EmptyState
           icon={Clock}
-          {...claimInReviewNote(claim, "Today's Pulse")}
+          {...claimInReviewNote(claim, "Your address today")}
           actionLabel="Check status"
           onAction={() => router.push('/app/homes')}
         />

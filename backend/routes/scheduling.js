@@ -669,6 +669,19 @@ const blockSchema = Joi.object({
   timezone: Joi.string().max(64).allow('', null),
 });
 
+// The person's own blocked time that still counts: what hasn't ended, and what repeats. Nobody else ever reads it.
+router.get('/availability/blocks', asyncHandler(async (req, res) => {
+  const { data, error } = await supabaseAdmin
+    .from('AvailabilityBlock')
+    .select('*')
+    .eq('user_id', req.user.id)
+    .or(`end_at.gte.${new Date().toISOString()},recurrence_rule.not.is.null`)
+    .order('start_at', { ascending: true })
+    .limit(200);
+  if (error) throw error;
+  res.json({ blocks: data || [] });
+}));
+
 router.post('/availability/blocks', validate(blockSchema), asyncHandler(async (req, res) => {
   // Persist the zone the block was authored in so a RECURRING block expands at the intended
   // wall-clock time across DST (migration 167 §5). Default: the creator's default schedule's

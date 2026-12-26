@@ -105,7 +105,7 @@ export default function PlaceNavRail({ active, hidden = [], unsure = [] }: Place
           }`}
         >
           <Activity size={17} strokeWidth={2} className={active === 'pulse' ? 'text-app-home' : 'text-app-text-muted'} />
-          Today&apos;s Pulse
+          Your address today
         </Link>}
       </div>
     </nav>

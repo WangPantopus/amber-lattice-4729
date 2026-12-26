@@ -108,8 +108,8 @@ export function pulseCard(): CentreCardContent {
     button: 'Got it',
     lines: [
       ['activity', 'Pulse is where people near you post: questions, recommendations, events and more.'],
-      ['map', '“List” shows the posts. “Map” shows the same posts on a map.'],
-      ['users', '“Nearby” is everyone near you. “Connections” is only the people you are connected with.'],
+      ['map', 'The map shows where each post is. The list lies over it: pull it up to read.'],
+      ['users', 'The name at the top left chooses whose posts you see: people you are connected with, around you, or everywhere.'],
     ],
   };
 }

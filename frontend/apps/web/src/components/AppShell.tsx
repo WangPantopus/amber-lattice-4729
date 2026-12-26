@@ -90,7 +90,7 @@ import { hubTodayQuery } from '@/lib/hubToday';
 import { doorwayHref } from '@/lib/doorway';
 import { useChristmasMail, useMenuCardRow, useWaitingCardLanding } from '@/components/mailbox/cards/cardDoors';
 import type { CSSProperties } from 'react';
-import { Search, Menu, X, ChevronsLeft, ChevronsRight, WifiOff, Sparkles, UserRound, Store, PlusCircle, Plus, Wallet, Building2, House, HelpCircle, MoreHorizontal, ChevronDown, type LucideIcon } from 'lucide-react';
+import { Search, Menu, X, ChevronsLeft, ChevronsRight, WifiOff, Sparkles, UserRound, Store, PlusCircle, Plus, Wallet, Building2, House, HelpCircle, MoreHorizontal, ChevronDown, HandHeart, type LucideIcon } from 'lucide-react';
 import MessagesGlyph from '@/components/MessagesGlyph';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { useOfflineSaid } from '@/components/takenCareOf/offlineSaid';
@@ -1244,6 +1244,7 @@ function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: P
               bar's 💬), which the desktop sidebar lists with the tabs. */}
           <PersonalSidebarContent part={phone ? 'phoneExtras' : 'extras'} currentPath={currentPath} showLabels={showLabels} chatUnread={rows.chatUnread} mailUnread={rows.mailUnread} onNavigate={onNavigate} />
           {/* Your posts and the ones you saved (the my-x screens left the main nav; native: drawer "My Pulse", You → "My posts") */}
+          <SidebarItem icon={HandHeart} label="Support Trains" active={currentPath.startsWith('/app/support-trains')} onClick={() => go('/app/support-trains')} showLabel={showLabels} testId="menu-support-trains" />
           <SidebarItem icon={NavIcons.myPulse} label="My posts" active={rows.isMyPostsRoute} onClick={() => go('/app/my-pulse')} showLabel={showLabels} testId="sidebar-my-posts" />
           {rows.showIdentityNavigation && <SidebarItem icon={NavIcons.identity} label={identityCopy.profilesPrivacyTitle} active={rows.isIdentityRoute} onClick={() => { router.push('/app/identity'); onNavigate(); }} showLabel={showLabels} />}
         </div>
@@ -1425,10 +1426,8 @@ function HomeSidebarNavigation({ homeId, currentTab, showLabels, onNavigate }: H
       {shared && can('home.edit') && <SidebarItem
         icon={HomeIcons.settings}
         label="Home Settings"
-        onClick={() => {
-          router.push(`/app/homes/${homeId}/edit`);
-          onNavigate();
-        }}
+        active={isTabActive('settings') || onPage('edit')}
+        onClick={() => goTab('settings')}
         showLabel={showLabels}
       />}
       <SidebarItem
