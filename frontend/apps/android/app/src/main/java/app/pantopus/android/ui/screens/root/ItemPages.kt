@@ -241,6 +241,7 @@ internal fun ItemGoalPage(nav: NavHostController) {
                     nav.openOnce(privateItemRoute(id))
                 },
                 onOffers = { id -> nav.openOnce(listingOffersRoute(id)) },
+                onPermission = { id -> nav.openOnce(HoldPages.permission(id)) },
                 onOffer = { about, offerId ->
                     nav.openOnce(if (about.isPrivate) ItemPages.privateOffer(about.id, offerId) else ItemPages.offer(about.id, offerId))
                 },
@@ -511,6 +512,11 @@ private fun NavGraphBuilder.goalForms(nav: NavHostController) {
                     onHomeSearch = { id ->
                         nav.popBackStack(ItemPages.FIND_ITEM, inclusive = true)
                         nav.openOnce(ItemPages.homeSearch(id))
+                    },
+                    onHold = { id ->
+                        nav.popBackStack(ItemPages.FIND_ITEM, inclusive = true)
+                        nav.showDeal(id)
+                        nav.openOnce(HoldPages.permission(id))
                     },
                 )
             }

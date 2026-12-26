@@ -30,6 +30,8 @@ data class KeptOfferDto(
     val checkout: KeptCheckoutDto? = null,
     /** With `deal_reserve`; absent without it. */
     val reservation: KeptReservationDto? = null,
+    /** The buyer's own, where Pantopus held their card by itself; it stays when there is no [reservation] any more. */
+    val receipt: HoldReceiptLinkDto? = null,
     val buyer: KeptPersonDto? = null,
     val seller: KeptPersonDto? = null,
 ) {

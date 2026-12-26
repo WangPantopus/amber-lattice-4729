@@ -14,13 +14,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.pantopus.android.data.api.models.ai.AICareConfirmDto
+import app.pantopus.android.data.api.models.deals.HandoverCancelDto
 import app.pantopus.android.data.api.models.deals.HandoverNowDto
 import app.pantopus.android.data.api.models.deals.KeptConfirmDto
+import app.pantopus.android.data.api.models.deals.KeptOfferDto
 import app.pantopus.android.data.api.models.deals.KeptPayDto
 import app.pantopus.android.data.api.models.deals.KeptReservationDto
 import app.pantopus.android.data.deals.HandoverStep
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
+import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.screens.deals.ChoiceKind
 import app.pantopus.android.ui.screens.deals.DealAction
 import app.pantopus.android.ui.screens.deals.DealCard
@@ -33,7 +36,9 @@ import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.ResultCard
 import app.pantopus.android.ui.screens.deals.ThingPhoto
+import app.pantopus.android.ui.screens.deals.bid.zoned
 import app.pantopus.android.ui.screens.deals.cardFrom
+import app.pantopus.android.ui.screens.deals.handle.hourWords
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
 import java.time.Instant
@@ -49,6 +54,7 @@ internal class BuyerRoutes(
     val onLookAgain: () -> Unit,
     val onCode: () -> Unit,
     val onMessage: (() -> Unit)?,
+    val onReceipt: () -> Unit,
 )
 
 /** No card is held: not yet, or not any more, because the bank ended the hold or it couldn't be charged. Then it can be held again. */
@@ -93,6 +99,16 @@ internal fun BuyerPart(
         }
         AtTheDoor(ui, now, free, viewModel, routes.onCode)
     }
+    ReceiptLink(offer, routes.onReceipt)
+}
+
+/** What they had allowed, and what came of it: also once it was canceled or paid. */
+@Composable
+internal fun ReceiptLink(
+    offer: KeptOfferDto?,
+    onReceipt: () -> Unit,
+) {
+    offer?.receipt?.let { CareTextAction(it.label, onReceipt, Modifier.fillMaxWidth().testTag("handover.receipt")) }
 }
 
 /**
@@ -189,12 +205,20 @@ private fun AtTheDoor(
                 "handover.cancel",
                 enabled = free,
                 busy = ui.busy == CANCEL,
+                why = it.withoutReason(),
                 kind = CareButtonKind.Destructive,
             )
         }
     }
     Opened(opened, ui, now, free, close, viewModel)
 }
+
+/** Until when nobody asks why: they may not have been there when their card was held (06B). Null once a reason is asked. */
+private fun HandoverCancelDto.withoutReason(): String? =
+    freeUntil
+        .zoned()
+        ?.takeIf { reasons == null && it.toInstant() > Instant.now() }
+        ?.let { "No reason needed until ${hourWords(it)}." }
 
 /** The sheet or question of the button that was pressed. */
 @Composable
