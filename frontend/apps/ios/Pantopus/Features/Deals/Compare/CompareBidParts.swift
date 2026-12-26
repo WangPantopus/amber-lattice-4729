@@ -17,7 +17,7 @@ struct CompareBidsFollower: ViewModifier {
     func body(content: Content) -> some View {
         content
             .task { await model.follow() }
-            .task(id: model.page?.reviewBy) { await model.readWhenDue() }
+            .task(id: model.nextDue) { await model.readWhenDue() }
             .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.read() } } }
     }
 }

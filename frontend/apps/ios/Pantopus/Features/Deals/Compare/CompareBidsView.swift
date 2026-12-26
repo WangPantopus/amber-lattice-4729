@@ -413,7 +413,12 @@ private extension CompareBidsView {
             ReservedHelperCard(model: model, reservation: reservation, bid: model.bid(reservation.bidId))
         } else if let released = model.released {
             VStack(alignment: .leading, spacing: Spacing.s1) {
-                DealCard(title: "This reservation is over.", line: released.whatHappens.line, identifier: "compareBids.released")
+                let stands = model.bid(released.bidId)?.review.enabled == true
+                DealCard(
+                    title: "This reservation is over.",
+                    line: stands ? "Nothing was charged. Their bid is still open." : "Nothing was charged.",
+                    identifier: "compareBids.released"
+                )
                 ReservationReceiptRow(gigId: model.gigId, bidId: released.bidId)
             }
         }

@@ -18,6 +18,8 @@ public struct GigReservation: Decodable, Sendable, Hashable {
     public let badge: DealBadge?
     /// `reserved` or `paying`.
     public let state: String
+    /// When it ends by itself.
+    public let until: String?
     /// "I reserved Alex until 2:30 PM".
     public let title: String
     public let lead: String
@@ -31,7 +33,7 @@ public struct GigReservation: Decodable, Sendable, Hashable {
     public let cancel: Button?
 
     private enum CodingKeys: String, CodingKey {
-        case badge, state, title, lead, line, rows, pay, cancel
+        case badge, state, until, title, lead, line, rows, pay, cancel
         case bidId = "bid_id"
         case whatHappens = "what_happens"
         case othersSee = "others_see"
@@ -42,6 +44,8 @@ public struct GigReservation: Decodable, Sendable, Hashable {
 public struct GigReservedForYou: Decodable, Sendable, Hashable {
     public let badge: DealBadge?
     public let state: String
+    /// When it ends by itself.
+    public let until: String?
     public let title: String
     public let line: String
 }

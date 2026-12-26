@@ -11,6 +11,8 @@ import SwiftUI
 /// Where a deal stands: the server's word, in its color. Without one there is nothing to draw.
 struct DealBadgeLabel: View {
     let badge: DealBadge?
+    /// The box it stands on: on one of its own color it is white, or nobody would see its edge.
+    var on = DealCard.Tone.plain
 
     var body: some View {
         if let badge {
@@ -51,9 +53,21 @@ struct DealBadgeLabel: View {
     private var fill: Color {
         switch badge?.tone {
         case "blue": Theme.Color.primary100
-        case "amber": Theme.Color.warningBg
-        case "green": Theme.Color.successBg
+        case "amber": on == .warning ? Theme.Color.appSurface : Theme.Color.warningBg
+        case "green": on == .good ? Theme.Color.appSurface : Theme.Color.successBg
         default: Theme.Color.appHover
+        }
+    }
+}
+
+extension DealBadge {
+    /// The same color as a chip in today's lists.
+    var chipVariant: StatusChipVariant {
+        switch tone {
+        case "blue": .info
+        case "amber": .warning
+        case "green": .success
+        default: .neutral
         }
     }
 }
