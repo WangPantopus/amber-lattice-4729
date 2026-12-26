@@ -18,6 +18,12 @@ struct BookingRowAction: Identifiable {
     let icon: PantopusIcon
     var isDestructive = false
     let handler: @MainActor () -> Void
+
+    /// Several seats: who has one, how many are left, and who waits. None for a service with one seat.
+    static func seats(_ detail: BookingDetailResponse?, open: @escaping @MainActor () -> Void) -> [BookingRowAction] {
+        guard (detail?.eventType?.seatCap ?? 1) > 1 else { return [] }
+        return [BookingRowAction(title: "Seats and waitlist", icon: .users, handler: open)]
+    }
 }
 
 /// A pillar-tinted avatar circle with up to two initials. It has no mark of its own: whoever books may be a guest.
