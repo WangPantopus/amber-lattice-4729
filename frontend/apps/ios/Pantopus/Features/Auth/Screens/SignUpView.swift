@@ -13,6 +13,8 @@ struct SignUpView: View {
     @Environment(AuthManager.self) private var auth
     @State private var viewModel: SignUpViewModel
     @State private var invitation: ParkedInvitation?
+    /// "I have an invite code" was pressed: few people have one, so its field stays folded away.
+    @State private var opensInviteCode = false
     /// Return moves to the next field, which scrolls into view above the keyboard and the Create account bar.
     @FocusState private var focusedField: SignUpField?
 
@@ -124,9 +126,12 @@ struct SignUpView: View {
                 confirmPasswordField
             }
 
-            FormFieldGroup("Optional") {
-                phoneField
-                inviteCodeField
+            if showsInviteCode {
+                FormFieldGroup("Optional") {
+                    inviteCodeField
+                }
+            } else {
+                inviteCodeButton
             }
 
             TermsCheckbox(
@@ -308,17 +313,24 @@ struct SignUpView: View {
         .onSubmit { focusedField = .email }
     }
 
-    private var phoneField: some View {
-        PantopusTextField(
-            "Phone (optional)",
-            text: $viewModel.phoneNumber,
-            placeholder: "+15555550123",
-            state: state(for: .phoneNumber),
-            keyboardType: .phonePad,
-            contentType: .telephoneNumber,
-            identifier: "signUpPhoneField"
-        )
-        .onChange(of: viewModel.phoneNumber) { _, _ in viewModel.clearError(for: .phoneNumber) }
+    /// Open once asked for, and when a code was typed before (the form comes back for "Change email").
+    private var showsInviteCode: Bool {
+        opensInviteCode || (!viewModel.inviteCode.isEmpty && viewModel.inviteCode != viewModel.suggestedInviteCode)
+    }
+
+    private var inviteCodeButton: some View {
+        Button {
+            opensInviteCode = true
+        } label: {
+            Text("I have an invite code")
+                .pantopusTextStyle(.small)
+                .fontWeight(.semibold)
+                .foregroundStyle(Theme.Color.primaryInk)
+                .frame(minHeight: 44)
+        }
+        .pointerHighlightsWords()
+        .padding(.horizontal, Spacing.s4)
+        .accessibilityIdentifier("signUpInviteCodeButton")
     }
 
     private var inviteCodeField: some View {
