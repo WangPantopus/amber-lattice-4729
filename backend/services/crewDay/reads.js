@@ -421,7 +421,7 @@ async function crewHomePage(bookingId, userId) {
   const index = rowsOf.get(String(day.id)).findIndex((b) => b.id === booking.id);
   const [asked, done, problem] = await Promise.all([photos.signedUrls(booking.request_photo_paths), photos.signedUrls(booking.photo_paths), photos.signedUrls(booking.problem_photo_paths)]);
   await messages.markRead(booking, 'crew');
-  const share = booking.price_cents && access.canEdit ? await money.shareOf(day, booking.price_cents, booking.tax_cents) : null;
+  const share = booking.price_cents && access.canEdit && !rules.ENDED.includes(booking.status) ? await money.shareOf(day, booking.price_cents, booking.tax_cents) : null;
   return { ...crewHome(booking, index, day, access), day: { id: day.id, title: day.title, timezone: day.timezone, window_start: rules.hhmm(day.window_start), window_end: rules.hhmm(day.window_end), tax_included: day.tax_rate_bp > 0 },
     thread, request_photos: asked, photos: done, summary: booking.done_note, problem_photos: problem, net_cents: share?.net_cents ?? null, included: day.included || [], can_message: booking.status !== 'unverified' };
 }
