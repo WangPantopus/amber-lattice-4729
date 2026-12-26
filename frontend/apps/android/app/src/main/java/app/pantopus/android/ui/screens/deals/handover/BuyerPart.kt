@@ -198,6 +198,10 @@ private fun AtTheDoor(
             now.wayOut?.let { out -> DealNote(out, Modifier.testTag("handover.wayOut")) }
             WaitingButton(it.label, { opened = DONT_HAVE }, "handover.dontHave", enabled = free, busy = ui.busy == DONT_HAVE)
         }
+        TimeWay(ui, now, free) {
+            viewModel.saidRead()
+            opened = TIME
+        }
         now.cancel?.let {
             WaitingButton(
                 it.label,
@@ -234,7 +238,10 @@ private fun Opened(
     val price = dollars(ui.offer?.checkout?.confirm?.totalCents ?: ui.offer?.cents ?: 0)
     val problem = now.problem
     val cancel = now.cancel
+    val suggest = now.time?.suggest
     when {
+        opened == TIME && suggest != null ->
+            NewTimeSheet(suggest, ui, free, close) { step -> viewModel.send(TIME, step) { done -> if (done) close() } }
         opened == PROBLEM && problem != null ->
             ProblemSheet(problem, busy = ui.busy == PROBLEM, free = free, onClose = close) { what, hasIt ->
                 viewModel.send(PROBLEM, HandoverStep.Problem(what, hasIt)) { close() }

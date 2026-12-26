@@ -147,9 +147,11 @@ fun KeptHere(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load(listingId) }
     val kept = offer?.reservation ?: return
     val now = kept.now
+    // What waits for this seller's answer comes first: a notice about it opens here.
+    val asked = now?.time?.open?.takeUnless { it.mine }
     DealCard(
-        now?.title ?: kept.title ?: return,
-        now?.warning ?: now?.line ?: kept.line,
+        asked?.title ?: now?.title ?: kept.title ?: return,
+        asked?.hours ?: now?.warning ?: now?.line ?: kept.line,
         Modifier.testTag("listingDetail.kept"),
         tone = toneOf(now?.state, isSeller = true).takeIf { now != null } ?: DealTone.Plain,
         onClick = { offer?.id?.let(onOpen) },
