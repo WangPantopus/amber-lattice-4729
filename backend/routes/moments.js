@@ -365,7 +365,7 @@ router.get('/limits', async (req, res) => {
  */
 router.get('/towns', (req, res) => {
   try {
-    res.json({ towns: cardTravel.searchTowns(String(req.query.q || '').slice(0, 64)) });
+    res.json({ towns: cardTravel.searchTowns(String(req.query.q || '').slice(0, 64), { around: true }) });
   } catch (error) {
     sendError(res, error, 'towns');
   }
