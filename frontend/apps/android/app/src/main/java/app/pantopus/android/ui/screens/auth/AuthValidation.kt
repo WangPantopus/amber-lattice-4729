@@ -2,7 +2,6 @@
 
 package app.pantopus.android.ui.screens.auth
 
-import app.pantopus.android.ui.screens.shared.form.PhoneAsTyped
 import java.time.LocalDate
 import java.time.Period
 
@@ -69,9 +68,6 @@ object AuthValidation {
         date: LocalDate?,
         today: LocalDate = LocalDate.now(),
     ): String? = if (date == null) null else dateOfBirth(date, today)
-
-    /** Empty allowed; otherwise a phone number as people type it. */
-    fun phoneOptional(value: String): String? = PhoneAsTyped.problem(value)
 
     /** 0..3 bucket: 0 empty / 1 weak / 2 fair / 3 strong. Length is the rule, as on the server and the website. */
     fun passwordStrength(value: String): Int =
