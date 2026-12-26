@@ -136,6 +136,27 @@ private fun NotThere(
     }
 }
 
+/**
+ * More than a private match keeps. Who can see it is chosen a step further, where a gray "Continue" doesn't lead: the way back to
+ * a public listing is here, too, and nothing of the text is lost.
+ */
+@Composable
+internal fun TooLongForPrivate(
+    state: ListingComposeUiState,
+    vm: ListingComposeWizardViewModel,
+) {
+    if (!state.isPrivate || state.form.bodyText.trim().length <= state.descriptionMost) return
+    DealGroup(Modifier.testTag("listing.private.tooLong")) {
+        DealNote("A private match has room for 1,000 characters. Shorten it, or make it a public listing.")
+        CareButton(
+            "Review as a public listing",
+            { vm.chooseAudience(false) },
+            Modifier.fillMaxWidth().testTag("listing.private.tooLong.public"),
+            kind = CareButtonKind.Outlined,
+        )
+    }
+}
+
 /** Gray, with the server's reason; a way only where something can be done. */
 @Composable
 private fun NotOffered(

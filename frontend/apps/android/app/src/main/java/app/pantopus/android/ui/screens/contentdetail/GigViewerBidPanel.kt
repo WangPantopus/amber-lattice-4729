@@ -36,6 +36,7 @@ import app.pantopus.android.data.api.models.gigs.ViewerBidStatus
 import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.compare.ByPantopus
+import app.pantopus.android.ui.screens.deals.compare.EndedReservationCard
 import app.pantopus.android.ui.screens.deals.compare.ReservedForMe
 import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.theme.PantopusColors
@@ -88,6 +89,7 @@ fun GigViewerBidPanel(
             fontWeight = FontWeight.Bold,
             color = PantopusColors.appText,
         )
+        EndedReservationCard(row.endedReservation.takeIf { row.reservation == null }, "gigDetail.yourBid.ended")
         Column(
             modifier =
                 Modifier

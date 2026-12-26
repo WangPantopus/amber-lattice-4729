@@ -70,6 +70,9 @@ internal class ResultsActions(
     val onAct: (ResultsActionDto) -> Unit,
     val acting: Boolean,
     val onChooseCampaigns: () -> Unit,
+    /** Saves what the business keeps of a sale (null forgets it); null for someone who can't say, who isn't asked. */
+    val onMargin: ((Int?) -> Unit)? = null,
+    val savingMargin: Boolean = false,
 )
 
 /**
@@ -88,7 +91,7 @@ internal fun CampaignResults(
         page.happened?.let { HappenedCard(it) }
         page.worth?.let { WorthCard(it) }
         page.next?.let { NextCard(it, actions) }
-        page.sections.forEach { SectionCard(it, actions.onChooseCampaigns) }
+        page.sections.forEach { SectionCard(it, actions) }
         NoteLine(page.footer.icon, page.footer.text, Modifier.testTag("mailResults.footer"))
     }
 }
@@ -158,7 +161,7 @@ private fun Meter(meter: ResultsMeterDto) {
 private fun HappenedCard(happened: ResultsHappenedDto) {
     ResultsCard(Modifier.testTag("mailResults.happened")) {
         Over("What happened")
-        Text(happened.text, color = PantopusColors.appText, fontSize = 20.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold)
+        Answer(happened.text)
         happened.note?.let { NoteLine("info", it) }
         if (happened.tiles.isNotEmpty()) Tiles(happened.tiles)
     }
@@ -187,41 +190,51 @@ private fun NextCard(
         Body(next.body)
         val action = next.action
         if (action != null && actions.canAct(action)) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(Radii.lg))
-                        .background(PantopusColors.businessBg)
-                        .clickable(enabled = !actions.acting, role = Role.Button) { actions.onAct(action) }
-                        .padding(horizontal = Spacing.s3, vertical = Spacing.s2)
-                        .testTag("mailResults.action"),
-            ) {
-                if (actions.acting) {
-                    CircularProgressIndicator(
-                        color = PantopusColors.business,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.width(20.dp).height(20.dp),
-                    )
-                } else {
-                    Text(
-                        action.label,
-                        color = PantopusColors.businessDark,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
+            SuggestedButton(action.label, actions.acting, Modifier.testTag("mailResults.action")) { actions.onAct(action) }
+        }
+    }
+}
+
+/** A suggestion's button. */
+@Composable
+internal fun SuggestedButton(
+    label: String,
+    acting: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(Radii.lg))
+                .background(PantopusColors.businessBg)
+                .clickable(enabled = !acting, role = Role.Button, onClick = onClick)
+                .padding(horizontal = Spacing.s3, vertical = Spacing.s2),
+    ) {
+        if (acting) {
+            CircularProgressIndicator(
+                color = PantopusColors.business,
+                strokeWidth = 2.dp,
+                modifier = Modifier.width(20.dp).height(20.dp),
+            )
+        } else {
+            Text(
+                label,
+                color = PantopusColors.businessDark,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
 
 /** Up to three numbers beside each other; one under the other at the largest text sizes. */
 @Composable
-private fun Tiles(tiles: List<ResultsTileDto>) {
+internal fun Tiles(tiles: List<ResultsTileDto>) {
     val tile: @Composable (ResultsTileDto, Modifier) -> Unit = { shown, modifier ->
         Column(
             verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -244,14 +257,14 @@ private fun Tiles(tiles: List<ResultsTileDto>) {
                 color =
                     when {
                         shown.isPrivate -> PantopusColors.appTextMuted
-                        shown.tone == "success" -> PantopusColors.success
-                        else -> PantopusColors.appText
+                        else -> valueColor(shown.tone)
                     },
                 fontSize = if (shown.isPrivate) 14.sp else 19.sp,
                 fontWeight = if (shown.isPrivate) FontWeight.SemiBold else FontWeight.ExtraBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            shown.sub?.let { Quiet(it, 12.sp) }
         }
     }
     if (hugeText()) {
@@ -269,13 +282,13 @@ private fun Tiles(tiles: List<ResultsTileDto>) {
 @Composable
 private fun SectionCard(
     section: ResultsSectionDto,
-    onChooseCampaigns: () -> Unit,
+    actions: ResultsActions,
 ) {
     if (section.key == "expect") {
         // Before the mail arrives there is nothing else to read: a plain card.
         ResultsCard(Modifier.testTag("mailResults.expect")) {
             Over(section.title)
-            SectionBody(section, onChooseCampaigns)
+            SectionBody(section, actions)
         }
         return
     }
@@ -319,7 +332,7 @@ private fun SectionCard(
             Column(
                 verticalArrangement = Arrangement.spacedBy(Spacing.s3),
                 modifier = Modifier.padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s1, bottom = Spacing.s4),
-            ) { SectionBody(section, onChooseCampaigns) }
+            ) { SectionBody(section, actions) }
         }
     }
 }
@@ -327,9 +340,14 @@ private fun SectionCard(
 @Composable
 private fun SectionBody(
     section: ResultsSectionDto,
-    onChooseCampaigns: () -> Unit,
+    actions: ResultsActions,
 ) {
     section.intro?.let { Quiet(it) }
+    val ask = section.ask
+    if (ask?.kind == "margin" && actions.onMargin != null) {
+        MarginAsk(ask, actions.savingMargin, actions.onMargin)
+        if (section.rows.isNotEmpty()) Rule()
+    }
     section.rows.forEach { ResultsRow(it) }
     section.table?.let { CompareTable(it) }
     section.callout?.let { callout ->
@@ -350,15 +368,23 @@ private fun SectionBody(
     }
     section.note?.let { note -> if (section.table != null) Quiet(note.text) else NoteLine(note.icon, note.text) }
     if (section.choices.isNotEmpty()) {
-        GhostButton("Choose campaigns", onChooseCampaigns, Modifier.fillMaxWidth().testTag("mailResults.chooseCampaigns"))
+        GhostButton("Choose campaigns", actions.onChooseCampaigns, Modifier.fillMaxWidth().testTag("mailResults.chooseCampaigns"))
     }
+    section.action?.takeIf(actions.canAct)?.let { action ->
+        GhostButton(action.label, { actions.onAct(action) }, Modifier.fillMaxWidth().testTag("mailResults.section.${section.key}.action"))
+    }
+}
+
+@Composable
+internal fun Rule() {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorder))
 }
 
 /** One line of a section; a kind this app doesn't know draws nothing. */
 @Composable
-private fun ResultsRow(row: ResultsRowDto) {
+internal fun ResultsRow(row: ResultsRowDto) {
     when (row.kind) {
-        "rule" -> Box(Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorder))
+        "rule" -> Rule()
         "heading" ->
             Text(
                 row.label,
@@ -382,7 +408,13 @@ private fun ResultsRow(row: ResultsRowDto) {
                     }
                     Text(
                         row.value,
-                        color = if (row.isPrivate) PantopusColors.appTextMuted else PantopusColors.appText,
+                        color =
+                            when {
+                                row.isPrivate -> PantopusColors.appTextMuted
+                                // A bar's tone is the bar's.
+                                row.kind == "line" -> valueColor(row.tone)
+                                else -> PantopusColors.appText
+                            },
                         fontSize = 15.sp,
                         lineHeight = 20.sp,
                         fontWeight =
@@ -490,7 +522,7 @@ internal fun ResultsCard(
 }
 
 @Composable
-private fun Over(text: String) {
+internal fun Over(text: String) {
     Text(
         text.uppercase(),
         color = PantopusColors.appTextSecondary,
@@ -505,18 +537,27 @@ private fun Over(text: String) {
     )
 }
 
+/** A card's answer, in one sentence. */
 @Composable
-private fun Strong(text: String) {
+internal fun Answer(
+    text: String,
+    color: Color = PantopusColors.appText,
+) {
+    Text(text, color = color, fontSize = 20.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold)
+}
+
+@Composable
+internal fun Strong(text: String) {
     Text(text, color = PantopusColors.appText, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable
-private fun Body(text: String) {
+internal fun Body(text: String) {
     Text(text, color = PantopusColors.appTextSecondary, fontSize = 14.sp, lineHeight = 21.sp)
 }
 
 @Composable
-private fun Quiet(
+internal fun Quiet(
     text: String,
     size: TextUnit = 13.sp,
 ) {
@@ -541,7 +582,7 @@ internal fun NoteLine(
 
 /** A length out of a whole; its row or card says the numbers. */
 @Composable
-private fun Bar(
+internal fun Bar(
     fraction: Double,
     tint: Color,
     thick: Dp,
@@ -578,9 +619,20 @@ private fun resultsIcon(name: String): PantopusIcon? =
         "dollar" -> PantopusIcon.DollarSign
         "clock" -> PantopusIcon.Clock
         "compare" -> PantopusIcon.ArrowRightLeft
+        "chart" -> PantopusIcon.BarChart3
+        "people" -> PantopusIcon.Users
         "lock" -> PantopusIcon.Lock
         "info" -> PantopusIcon.Info
         else -> null
+    }
+
+/** The color of a number: good, bad or worth a look; any other tone is plain. */
+private fun valueColor(tone: String?): Color =
+    when (tone) {
+        "success" -> PantopusColors.success
+        "error" -> PantopusColors.error
+        "warning" -> PantopusColors.warning
+        else -> PantopusColors.appText
     }
 
 private fun toneColors(tone: String): Pair<Color, Color> =

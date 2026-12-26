@@ -296,6 +296,7 @@ class StepUpCoordinator
             const val PURPOSE_REVOKE_DEVICE = "revoke_device"
             const val PURPOSE_REVOKE_SESSIONS = "revoke_sessions"
             const val PURPOSE_CHANGE_SECURITY_PREFS = "change_security_prefs"
+            const val PURPOSE_ALLOW_ITEM_HOLD = "allow_item_hold"
 
             private val ALL_METHODS = listOf(METHOD_PASSWORD, METHOD_DEVICE_KEY)
 
@@ -311,6 +312,7 @@ class StepUpCoordinator
                     PURPOSE_REVOKE_DEVICE -> "Remove this device"
                     PURPOSE_REVOKE_SESSIONS -> "Sign out other devices"
                     PURPOSE_CHANGE_SECURITY_PREFS -> "Change security settings"
+                    PURPOSE_ALLOW_ITEM_HOLD -> "Allow this for one search"
                     else -> "Verify it's you"
                 }
         }

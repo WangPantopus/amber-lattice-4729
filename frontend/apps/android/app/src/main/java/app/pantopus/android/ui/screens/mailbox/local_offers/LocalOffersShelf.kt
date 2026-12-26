@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -169,6 +170,41 @@ fun LocalOffersShelf(
                 }
             }
         }
+    }
+}
+
+/** "You saved $86.40 this year", under the shelf: the way to the person's own savings. */
+@Composable
+fun SavedLine(
+    text: String,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier =
+            modifier
+                .padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s3)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.xl))
+                .background(PantopusColors.appSurface)
+                .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.xl))
+                .clickable(role = Role.Button, onClickLabel = "Open your savings", onClick = onOpen)
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .testTag("localOffersShelf.saved"),
+    ) {
+        PantopusIconImage(PantopusIcon.Tag, contentDescription = null, size = 16.dp, tint = PantopusColors.appTextSecondary)
+        Text(
+            text,
+            color = PantopusColors.appText,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        PantopusIconImage(PantopusIcon.ChevronRight, contentDescription = null, size = 16.dp, tint = PantopusColors.appTextSecondary)
     }
 }
 

@@ -6,8 +6,8 @@
 //  shared `ListOfRows` archetype with the new design contract:
 //
 //    - Three equal-width tabs: "All (N)" / "Neighbors (N)" / "Pending (N)".
-//    - Top-bar trailing `user-plus` icon (find people / invite — wired to
-//      onFindPeople callback).
+//    - Top-bar trailing `user-plus` icon invites somebody from the contacts (onInvite); the round button and an
+//      empty list find people on Pantopus (onFindPeople).
 //    - Search bar between the top bar and tab strip; filter is applied
 //      client-side over the loaded rows on each tab.
 //    - Each row uses Shape F:
@@ -139,9 +139,9 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
     public var topBarAction: TopBarAction? {
         TopBarAction(
             icon: .userPlus,
-            accessibilityLabel: "Find people"
+            accessibilityLabel: "Invite someone"
         ) { [weak self] in
-            MainActor.assumeIsolated { self?.onFindPeople() }
+            MainActor.assumeIsolated { self?.onInvite() }
         }
     }
 
@@ -171,7 +171,7 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
 
     public var fab: FABAction? {
         FABAction(
-            icon: .userPlus,
+            icon: .search,
             accessibilityLabel: "Find people",
             variant: .secondaryCreate
         ) { [weak self] in
@@ -210,6 +210,7 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
     private let store: ScreenStore
     private let onMessage: @MainActor (ConnectionsChatTarget) -> Void
     private let onFindPeople: @MainActor () -> Void
+    private let onInvite: @MainActor () -> Void
     private let onOpenProfile: @MainActor (String) -> Void
     private let onOpenBlockedUsers: @MainActor () -> Void
     private let now: @Sendable () -> Date
@@ -233,6 +234,7 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
         initialTab: String? = nil,
         onMessage: @escaping @MainActor (ConnectionsChatTarget) -> Void = { _ in },
         onFindPeople: @escaping @MainActor () -> Void = {},
+        onInvite: @escaping @MainActor () -> Void = {},
         onOpenProfile: @escaping @MainActor (String) -> Void = { _ in },
         onOpenBlockedUsers: @escaping @MainActor () -> Void = {},
         now: @escaping @Sendable () -> Date = { Date() },
@@ -243,6 +245,7 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
         selectedTab = ConnectionsTab.linked(initialTab)
         self.onMessage = onMessage
         self.onFindPeople = onFindPeople
+        self.onInvite = onInvite
         self.onOpenProfile = onOpenProfile
         self.onOpenBlockedUsers = onOpenBlockedUsers
         self.now = now

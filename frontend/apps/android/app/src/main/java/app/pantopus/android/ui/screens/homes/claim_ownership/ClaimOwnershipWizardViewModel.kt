@@ -366,15 +366,6 @@ open class ClaimOwnershipWizardViewModel
         init {
             viewModelScope.launch { session.invalidated.collect { if (it) sessionExpired() } }
             viewModelScope.launch { openStart() }
-            // The Bill check: a residency upload while the server offers the bill read. Off: today's upload.
-            if (verificationType == ClaimVerificationType.Residency && fastVerify != null && !personReads) {
-                viewModelScope.launch {
-                    val offered = fastVerify.refresh(homeId)?.available("document")?.fast == true
-                    if (offered && !_state.value.anySlotHasFile && _state.value.currentStep == ClaimOwnershipStep.Upload) {
-                        _state.update { it.copy(billMode = true, selectedDocumentType = BILL_DOCUMENT_TYPE) }
-                    }
-                }
-            }
         }
 
         fun selectStartMethod(method: ClaimStartMethod) {
@@ -393,8 +384,27 @@ open class ClaimOwnershipWizardViewModel
         private suspend fun openStart() =
             coroutineScope {
                 val start = if (verificationType == ClaimVerificationType.Owner) async { ownerCheck.read() } else null
-                loadContext { start?.let { withTimeoutOrNull(WAYS_WAIT_MS) { it.await() } } }
+                val billCheck = if (mayBeBillCheck) async { fastVerify?.refresh(homeId)?.available("document")?.fast == true } else null
+                loadContext {
+                    billCheck?.let { asked -> openBillCheck(offered = withTimeoutOrNull(WAYS_WAIT_MS) { asked.await() } == true) }
+                    start?.let { withTimeoutOrNull(WAYS_WAIT_MS) { it.await() } }
+                }
             }
+
+        /** The Bill check: a residency upload while the server offers the bill read. Off, or not known in time: today's upload. */
+        private val mayBeBillCheck: Boolean
+            get() = verificationType == ClaimVerificationType.Residency && fastVerify != null && !personReads
+
+        /** Known before the page takes a file: only "Bill check" says that Pantopus AI reads it. */
+        private fun openBillCheck(offered: Boolean) {
+            if (offered && !_state.value.anySlotHasFile && _state.value.currentStep == ClaimOwnershipStep.Upload) {
+                _state.update { it.copy(billMode = true, selectedDocumentType = BILL_DOCUMENT_TYPE) }
+            }
+        }
+
+        /** What the page says is what happens: whatever the ordinary residency page sends is for a person alone. */
+        private fun onlyAPersonReads(state: ClaimOwnershipUiState): Boolean =
+            personReads || (verificationType == ClaimVerificationType.Residency && !state.billMode)
 
         /** "Continue to Stripe": the owner claim first when there is none, then Stripe's page for it. */
         private fun startIdCheck() {
@@ -720,7 +730,14 @@ open class ClaimOwnershipWizardViewModel
                 markSlot(slot, ClaimSlotState.Uploading(file, 0.5f))
                 var uploaded = false
                 try {
-                    evidenceAccess.upload(uploadId, current.evidenceTypeFor(slot), file.filename, file.mimeType, file.bytes, personReads)
+                    evidenceAccess.upload(
+                        uploadId,
+                        current.evidenceTypeFor(slot),
+                        file.filename,
+                        file.mimeType,
+                        file.bytes,
+                        onlyAPersonReads(current),
+                    )
                     requireOpening()
                     markSlot(slot, ClaimSlotState.Uploaded(file, uploadId))
                     uploaded = true

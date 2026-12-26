@@ -13,7 +13,8 @@ class GigStopRepository
         suspend fun preview(
             gigId: String,
             action: String,
-        ) = safeApiCall { api.preview(gigId, action) }
+            reason: String? = null,
+        ) = safeApiCall { api.preview(gigId, action, reason) }
 
         suspend fun request(
             gigId: String,

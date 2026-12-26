@@ -1011,6 +1011,17 @@ object DeepLinkRouter {
         return canRoute(path) && isLaunchAvailable(resolveString(normalized))
     }
 
+    /** Whether [path] is a page of the deal agent's, whatever this build or the person has switched on. */
+    fun isDeal(path: String): Boolean =
+        when (resolveString(Paths.normalizeIncoming(path))) {
+            is Destination.Deal, is Destination.DealRecap, Destination.FindWork, Destination.FindItem,
+            is Destination.HandleIt, is Destination.SellWith,
+            is Destination.GigBids, is Destination.GigBid, is Destination.GigTalk,
+            is Destination.ListingOffers, is Destination.ListingQuestions, is Destination.ListingTalk,
+            -> true
+            else -> false
+        }
+
     private val dealFeature: Set<LaunchFeature>
         get() = setOf(if (LaunchFeatures.openGigs) LaunchFeature.OPEN_GIGS else LaunchFeature.MARKETPLACE)
 

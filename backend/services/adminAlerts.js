@@ -669,6 +669,16 @@ async function notifyHandoverProblem({ offerId, stage, beginBy = null, holdEndsA
     label: 'handover-problem', meta: { offerId, stage } });
 }
 
+/** Somebody canceled a task for an emergency and asked us to look at the late fee (services/gigLateFee.js). Never why: the page has it. */
+async function notifyTaskFee({ requestId, dueAt }) {
+  const to = await recipients();
+  if (!to.length) return false;
+  const url = `${appBaseUrl()}/app/admin/handovers?fee=${encodeURIComponent(requestId)}`;
+  const say = 'Somebody asked us to look at the late fee of a task they canceled. Nothing is charged before you decide, and there is no fee when nobody does in time.';
+  return deliver({ to, subject: '[Pantopus] A late fee needs a look', text: [say, `Decide by: ${dueAt}`, url].join('\n\n'),
+    html: `<p>${escapeHtml(say)}</p><ul><li>Decide by: ${escapeHtml(dueAt)}</li></ul><p><a href="${escapeHtml(url)}">Open it</a></p>`, label: 'task-fee', meta: { requestId } });
+}
+
 const GUEST_CARD_REPORT_EVERY_MS = 60 * 60 * 1000;
 let guestCardReportToldAt = 0;
 /**
@@ -1019,6 +1029,7 @@ module.exports = {
   notifyRefundSentBack,
   notifyOwnRefundSentBack,
   notifyHandoverProblem,
+  notifyTaskFee,
   notifyGuestCardReported,
   notifyListingToReview,
   notifyRemovalVoteToReview,
