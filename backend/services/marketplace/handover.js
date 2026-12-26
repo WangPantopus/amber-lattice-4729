@@ -18,6 +18,7 @@ const { DealError } = require('../deals/switches');
 const words = require('../deals/words');
 const privately = require('../deals/privateReasons');
 const sales = require('./listingOfferService');
+const newTime = require('./handoverTime');
 
 const FREE_MS = 30 * 60 * 1000;
 const TRIES = 5;
@@ -120,6 +121,8 @@ function view(listing, offer, { reader, held = null, ended = false, name = null,
   // They have it, says the seller, or they did when the charge failed: then nobody is asked, a person looks (end_item_offer).
   const looked = given || received;
   const late = Date.parse(freeUntil) <= ms && !changed;
+  // Another time can be agreed on until the handover begins, and not over a correction that the buyer hasn't looked at.
+  const time = !open && !looked && !problem && !asked && !outdated && offer.terms?.window?.start ? newTime.view(listing, offer, { reader, held, from, name, now: ms }) : null;
   const code = hand.code || null;
   const left = TRIES - (code?.tries || 0);
   const early = `From ${clock(from)}.`;
@@ -146,7 +149,7 @@ function view(listing, offer, { reader, held = null, ended = false, name = null,
     return {
       state, title: { problem: problem?.what === 'no_answer' ? `${who} hasn’t answered` : buyerSaysSo(problem) ? 'The buyer says something is wrong' : 'We’re looking at it', asked: 'Do you still have it?', held: given ? `Waiting for ${who} to confirm` : `${price} is held on ${name ? `${name}’s` : 'the buyer’s'} card` }[state],
       line: { problem: 'You haven’t been paid. We’re looking at it. If you still have it, don’t hand it over.', asked: `${reason ? `${reason.did}. “${reason.said}”` : 'This was canceled.'} If you still have it, we release the hold on their card now.`, held: `You receive ${words.dollars(net)} when they confirm that they have it.` }[state],
-      you_receive_cents: net, warning: SELLER_WARNING, cancel: asked ? null : cancel, still_have: asked ? { label: 'Yes, I still have it' } : null, handed_over: theyHaveIt,
+      you_receive_cents: net, time, warning: SELLER_WARNING, cancel: asked ? null : cancel, still_have: asked ? { label: 'Yes, I still have it' } : null, handed_over: theyHaveIt,
       code: problem || asked ? null : { label: 'Enter the buyer’s code', enabled: open && Boolean(code?.opened_at) && left > 0 && !outdated, why: outdated ? 'They have to look at what you corrected first.' : left <= 0 ? 'Too many wrong codes. They can still confirm on their own phone.' : !open ? early : code?.opened_at ? null : 'It’s on the buyer’s phone, for a door without a connection.', tries_left: Math.max(left, 0) },
     };
   }
@@ -155,7 +158,7 @@ function view(listing, offer, { reader, held = null, ended = false, name = null,
   return {
     state, title: { problem: 'We’re looking at it', asked: `We asked ${name || 'the seller'} whether they still have it`, held: given ? 'The seller says you have it' : `${price} is held on your card` }[state],
     line: { problem: 'Your card stays held and isn’t charged meanwhile. If it’s solved, you can still confirm.', asked: `The hold on your card goes as soon as they say yes, and by ${asked ? clock(until) : ''} if they say nothing. If you do have it, confirm instead.`, held: given ? 'Confirm if that’s so. If not, or if something is wrong, tell us.' : 'You’re charged when you confirm that you have it, never because time passed.' }[state],
-    warning: null, cancel,
+    warning: null, time, cancel,
     // Fetched as soon as there is a hold and kept hidden, so that it is on the phone at a door without a connection. Shown from the handover time.
     code: problem || asked ? null : { label: 'No connection at the door? Use a code', enabled: open && left > 0 && !outdated, fetch: left > 0 && !outdated, show_from: from, why: outdated ? 'The seller corrected something. Look at your offer again first.' : left <= 0 ? 'Too many wrong codes were typed. Confirm here instead.' : open ? null : early, warning: CODE_WARNING(price, facts.nounOf(listing)) },
     problem: problem || asked ? null : { label: 'Something is wrong', enabled: open, why: open ? null : early, title: 'What’s wrong?', warning: looked ? null : DOOR_WARNING, choices: listed(given ? [NOT_RECEIVED, ...PROBLEMS.slice(0, 3)] : PROBLEMS),
@@ -302,4 +305,4 @@ async function reportProblem({ offerId, buyerId, listing, what, hasIt }) {
 const PROBLEM_KEYS = [...PROBLEMS, NOT_RECEIVED].map(([key]) => key);
 const REASON_KEYS = Object.fromEntries(Object.entries(REASONS).map(([side, pairs]) => [side, [...pairs.map(([key]) => key), ...privately.KEYS]]));
 
-module.exports = { SHOWN_MS, buyerSaysSo, REASON_KEYS, PROBLEM_KEYS, reasonLine, leftLine, saidOf, heldFor, holdOf, handoverFrom, checksFor, view, handedOver, stillHave, dontHave, openCode, confirmByCode, reportProblem };
+module.exports = { second, SHOWN_MS, buyerSaysSo, REASON_KEYS, PROBLEM_KEYS, reasonLine, leftLine, saidOf, heldFor, holdOf, handoverFrom, checksFor, view, handedOver, stillHave, dontHave, openCode, confirmByCode, reportProblem };

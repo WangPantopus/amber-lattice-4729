@@ -74,10 +74,10 @@ function forTalk(state, { turn = null, first = false, next = null }) {
 const REVERSED = { disputed: 'attention', cancelled: 'canceled', refunded: 'canceled' };
 /**
  * An offer on a listing. `payment`: where the buyer's payment stands (listingOfferService.buyerCheckoutSummary, `state`). `hand`: what the handover says
- * (handover.view, `state`), and `open`: whether an agreed hour has come, by the database's own rule (handover.handoverFrom). `underway`: money goes back, and
- * the bank hasn't said that it is there; how much of it isn't said before.
+ * (handover.view, `state`), and `open`: whether an agreed hour has come, by the database's own rule (handover.handoverFrom). `answer`: the other one suggests a
+ * new time, and this one hasn't said yes or no. `underway`: money goes back, and the bank hasn't said that it is there; how much of it isn't said before.
  */
-function forOffer(offer, { reader, payment = null, hand = null, open = false, underway = false, outdated = false, free = false, now = Date.now() }) {
+function forOffer(offer, { reader, payment = null, hand = null, open = false, answer = false, underway = false, outdated = false, free = false, now = Date.now() }) {
   const seller = reader === 'seller';
   const way = offer.terms?.handoff || null;
   if (hand === 'problem') return badge('attention');
@@ -94,6 +94,7 @@ function forOffer(offer, { reader, payment = null, hand = null, open = false, un
     if (free || payment === 'not_payable') return badge('reserved', { free: free || !(total > 0) });
     // The bank has ended the hold and nothing was charged: a yes without money again.
     if (hand === 'hold_ended') return badge('reserved');
+    if (payment === 'authorized' && answer) return badge('approval');
     // Not once they have called it off, or didn't take it: the seller is asked whether they still have it, and nobody is on the way.
     if (payment === 'authorized') return open && !seller && hand !== 'asked' ? badge('ready', { way }) : badge('held', { cents: total });
     if (['processing', 'unavailable'].includes(payment)) return badge('checking');
@@ -120,7 +121,8 @@ async function ofOffer(listing, offer, { reader, payment: said = undefined, held
     if (known.free) return forOffer(offer, known);
     const payment = said || (await require('../marketplace/listingOfferService').buyerCheckoutSummary({ offer, listing, buyerId: offer.buyer_id }))?.state || null;
     const held = payment === 'authorized' ? hold || await handover.heldFor(offer) : null;
-    return forOffer(offer, { ...known, payment, hand: handover.view(listing, offer, { reader, held, now })?.state || null,
+    const hand = handover.view(listing, offer, { reader, held, now });
+    return forOffer(offer, { ...known, payment, hand: hand?.state || null, answer: hand?.time?.open?.mine === false,
       // Only where an hour was agreed: without one the handover time is the moment of the hold, and that is nobody's hour.
       open: Boolean(held && offer.terms?.window?.start) && Date.parse(handover.handoverFrom(offer, held)) <= now });
   } catch (err) {

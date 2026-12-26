@@ -6,6 +6,7 @@
 
 ## Changes
 
+- **December 26, 2026, section 11 is new:** a new time for a handover that both agree on (`reservation.now.time`), and the late fee of a task, waived for a safety concern and once in 12 months for an emergency. Both are off.
 - **December 26, 2026, a last look at the server:** in each state of a sale and of a reservation nobody reads something untrue about money, and no button is offered that is refused. No field is new and none was renamed; draw what comes.
   - **`null` in more places.** `reservation.pay` while the seller corrected something that the buyer hasn't looked at. `view.money` for the seller of a sale whose money went back or is disputed. `view.controls` has no "Withdraw offer" once the seller says that the buyer has it, or a person looks.
   - **The code** (`now.code`, both sides) is off after a correction until the buyer has looked again, and `why` says so.
@@ -37,7 +38,7 @@
   - `safety` is `null`, or for "Safety concern" `{ line: "In danger? Call 911.", block: "Block Maya", report: "Report Maya" }`: the two pages for blocking and reporting that exist already.
   - Without a reason, with a private one and after a block, the other side reads the same to the letter, on the page, in the notice and in the offer's fields: "This was canceled." Never write "Maya canceled" yourself.
   - An emergency or a safety concern never counts as late. Who looks at a problem at Pantopus reads the private reason; no answer, notice or log has it.
-  - **Tasks:** `GET /api/gigs/{id}/stop-preview` has `reasons` and `private_reasons` in the same form. There "I’d rather not say" has `key: null`: send no reason, because an installed app refuses one it doesn't know. `cancellation_reason` is only for the two people of the task, and `null` when it was private. **The late fee of a task stays what its policy says, whatever the reason.**
+  - **Tasks:** `GET /api/gigs/{id}/stop-preview` has `reasons` and `private_reasons` in the same form. There "I’d rather not say" has `key: null`: send no reason, because an installed app refuses one it doesn't know. `cancellation_reason` is only for the two people of the task, and `null` when it was private. **The late fee of a task stays what its policy says, whatever the reason** (until section 11.2 is switched on).
   - **Private matches** ask for no reason at all.
 - **December 25, 2026, an accepted offer without money** ([the founder's review](./17-founder-review.md), 1.5, drawing 83A). It keeps the item for a week or until a day after the agreed time, whichever is first (`until`). For the buyer `reservation.pay` is the one step that is missing, or `null` when a card is held or there is nothing to pay: `{ title: "Reserved · Payment needed", line: "Hold it on your card before tomorrow at 1 PM.", button: "Hold $230 on my card", note, other: { label: "Other ways to pay", line } }`. `other` is a quiet row that opens its line. `cancel.label` is "Release reservation" while nothing is held.
   - The seller reads "Not paid yet. Don’t set off before this page says Card held.", and "Don’t get it ready before …" when the buyer comes to them.
@@ -200,7 +201,7 @@ Being second is no failure: show the sentence in the page's own place, not as an
 
 **Nobody confirms for the buyer:** no app has a button, a setting or a message that does, neither for the seller nor for the AI.
 
-**Not there yet:** the two agreeing on a new time by themselves (13, section 8). The person who looks can set one that both told them.
+**A new time** the two agree on by themselves: section 11.1. After the agreed hour the person who looks can set one that both told them.
 
 ### 5.2 The person who looks
 
@@ -256,3 +257,98 @@ Drawn in [15-promise-screens.html](./15-promise-screens.html): 1 is 52, 2 is 53,
 ## 9. What can be built now
 
 Sections 3 to 7, each behind its switch. Not on the server, and without a switch or an address: a hold on a card without its owner's tap, for a buyer (5C) or for hiring (5D), and any monthly cap.
+
+## 11. A new time both agree on, and the late fee of a task
+
+The founder, December 26, 2026. Written before the code, so that the screens can begin; what changes while building stands in "Changes". (Section 10 is the automatic hold and comes with its own pull request.)
+
+### 11.1 A new time for a handover
+
+For a sale whose card is held and whose hour was agreed on, by hand or by Pantopus. Switch: `deal_reserve`, as everything about a handover. **Until the other one says yes, the old time stands.**
+
+`reservation.now` has `time`, for both sides, or `null`: draw nothing then. It is `null` from the handover time on (half an hour before the agreed hour), while the seller is asked, a person looks or a payment is checked, and for a sale without an agreed hour.
+
+```json
+"time": {
+  "suggest": {
+    "label": "Suggest another time", "title": "Suggest another time",
+    "line": "Until Maya says yes, Saturday, 4–5 PM stands. It has to be over by Thursday at 4 PM, a day before the bank ends the hold.",
+    "from": "2027-01-09T19:30:00.000Z", "until": "2027-01-15T00:00:00.000Z",
+    "choices": [{ "starts_at": "…", "ends_at": "…", "label": "Sun · 2–4 PM" }],
+    "send": "Suggest it"
+  },
+  "open": null,
+  "note": null
+}
+```
+
+- **`suggest`** is there while this person can suggest one. `choices` are the seller's own hours, the nearest first, as on the offer form, and only those that are over by `until`; the list can be empty. The form also takes any other hour from `from` to `until`, and **offers nothing later than `until`**.
+- **`open`** is the one suggestion that waits, or `null`. There is never a second one: `suggest` is `null` while it is there.
+  - For whoever has to answer: `{ id, mine: false, title: "Jamie suggests another time", when: "Sun · 2–3 PM", line: "Instead of Saturday, 4–5 PM, which stands until you say yes.", starts_at, ends_at, expires_at, yes: "Yes, that works", no: "No, keep Saturday, 4–5 PM", take_back: null }`. Draw it above everything else on the page of the handover. The badge is `approval`, "Ready for approval", for them meanwhile, and stays "Card held" for the other one (18-badge-contract.md).
+  - For whoever suggested it: `mine: true`, "You suggested another time", `yes` and `no` are `null`, `take_back: "Take it back"`.
+  - `expires_at`: the old handover time begins, or the suggested hour does, whichever is first. Nothing is said when it ends: the old time stands, as the page always said.
+- **`note`** says why nothing can be suggested any more: "The time was changed twice. If this one doesn’t work either, write to each other, or cancel." A sale has two changes at most, counted together, and each side can suggest five times.
+
+**`POST /api/listings/{id}/offers/{offer}/time`** answers `{ offer }`; read the offers again after it.
+
+| Body | Who | What it does |
+|---|---|---|
+| `{ "what": "suggest", "starts_at": "…", "ends_at": "…" }` | either | The other one hears it |
+| `{ "what": "yes", "id": "…" }` | the other one | The handover starts anew with that time |
+| `{ "what": "no", "id": "…" }` | the other one | The old time stands. Whoever suggested it hears it |
+| `{ "what": "take_back", "id": "…" }` | who suggested it | It is gone, and nobody is told |
+
+The same request sent again after a lost answer answers the same, and nobody hears it twice.
+
+**With the yes** the agreed hour is the new one everywhere: the handover time, the questions after it, the day after it on which the hold goes by itself, and `accepted_until`. The price, the way and everything else stay. **The buyer’s code is another one**: `terms_key` changed, so get it again as contract 5.1 says, and never show the old one. A buyer without a connection at that moment has no code for the new time until they were online once.
+
+**What comes first wins, and the suggestion is gone:** a cancellation, a report, "They have it", a yes to pay, a block. A correction by the seller keeps it: `time` is `null` until the buyer has looked at it, and nobody says yes before that (`OFFER_OUTDATED`).
+
+**It never widens what a buyer allowed.** For a card that Pantopus held by itself it is always the buyer’s own tap that suggests the new time or says yes to it, and that tap is the permission.
+
+**Notices:** "Jamie suggests another time" · "Sunday, 2–3 PM for Standing desk, instead of Saturday, 4–5 PM. Until you say yes, the old time stands." Then "New time for Standing desk" · "Sunday, 2–3 PM. Maya said yes." or "The old time stands" · "Maya can’t make Sunday, 2–3 PM. It stays Saturday, 4–5 PM for Standing desk." Their type is `listing_offer_confirm`, which every installed app opens on the listing.
+
+| Status | `code` | `error`, shown as it is |
+|---|---|---|
+| 400 | `TIME_INVALID` | Choose when it starts and when it ends. / That’s too soon. Choose a later one. / It has to be over by Thursday at 4 PM. With `field`, and `until` |
+| 400 | `TIME_SAME` | That’s the time you have already. |
+| 409 | `TIME_OPEN` | Maya suggested another time first. Answer that one. (Or, for one’s own: You suggested one already. Take it back first.) |
+| 409 | `TIME_GONE` | That suggestion isn’t open any more. / It’s too late to move it here. Write to each other, or cancel. (Read the page again) |
+| 409 | `TIME_ENOUGH` | The sentence of `note`: the one above, or "You suggested a time five times. Write to each other instead." |
+| 409 | `CANCELED`, `PAYMENT_PENDING`, `SALE_DONE`, `PROBLEM_OPEN`, `PAYMENT_NOT_READY`, `OFFER_OUTDATED` | As in 5.1 |
+| 503 | `TRY_AGAIN` | As written; nothing has happened |
+
+**After the agreed time** nobody can move it by themselves: the item may have changed hands. Then it is as before: both are asked, and the person who looks can set a time that both told them.
+
+### 11.2 The late fee of a task
+
+What a task's late cancellation costs its poster is decided in one place, by the policy of the task (5% after an hour, 10% after ten minutes, nothing with "flexible"). Two private reasons change it now, behind a switch of their own: `deal_fee_waiver`, off. Nothing else about the fee changes, and without the switch nothing does.
+
+| Private reason | What happens to the fee |
+|---|---|
+| Safety concern | It is waived, always |
+| Personal or family emergency | It is waived by itself once in 12 months for each person, also when they act for a business. After that it stands, and they can ask us to look at it |
+| I’d rather not say | It stands |
+
+Only the poster has such a fee. A helper who leaves a task (`worker_release`) has none, whatever the reason.
+
+**A waived fee is never charged and given back: it isn’t charged.** The hold on the card goes as in any other cancellation.
+
+**Before the tap.** `GET /api/gigs/{id}/stop-preview?action=cancel` is as it was. When a fee would be charged, each entry of `private_reasons.choices` has `fee` now, else `null`:
+
+```json
+{ "key": "emergency", "label": "Personal or family emergency", "safety": null,
+  "fee": { "waived": false, "line": "The $5 late fee stays. It was waived for you on May 3, and that happens by itself once in 12 months.",
+           "ask": { "label": "Ask us to look at it", "line": "The task is canceled right away. Nothing is charged before somebody has looked, by Monday at 3 PM. If nobody has by then, there’s no fee." } } }
+```
+
+- `waived: true` has `ask: null` and a line such as "The $5 late fee is waived this time. That happens by itself once in 12 months. Alex reads that it was canceled and that no fee comes, not why." Show `line` under the chosen reason, before the button.
+- **Then read the preview again for that reason**, `…/stop-preview?action=cancel&reason=emergency`, and send its `terms` with the request, as always. With a waived fee they have `policyFeeCents: 0`, `financialAction` is no longer `fee`, `feeStatus: "not_charged"` and `feeReason: "WAIVED"`. A task that can’t be canceled only because of its fee can be with a waived one: `eligible` is `true` there. `409 STOP_TERMS_CHANGED` means that something changed meanwhile, as before: read it again.
+- **To ask us:** the same request as with the fee, with `reason: "emergency"` and `askAboutFee: true` beside it. The task is canceled right away. The answer is `status: "completed"` with `financialStatus: "fee_review"`, `receipt.feeStatus: "open"`, and `feeReview: { state: "open", line: "We’re looking at the $5 fee. Nothing is charged before that, and there’s an answer by Monday at 3 PM.", due_at }`. While it is open `GET /api/gigs/{id}/payment` has `payee_release_status: "unknown"` and a `release_note` for the poster: write that note in the place of the apps' own sentence for `unknown`, and offer no release of the hold. `GET …/stop-requests/{id}` has `feeReview` too, later with `state: "waived"` ("There’s no fee.") or `"charged"` ("The $5 fee was charged.").
+- **An installed app** sends the terms it read, with the fee in them. It is waived all the same when the reason says so: the request completes as `released`, `feeStatus: "not_charged"`, which every app knows already.
+
+**What the other side reads.** "This task was cancelled before work started." and, whenever a late cancellation costs nothing, "No cancellation fee comes." It is the same sentence for a hold that had ended and a fee too small to charge, so it says nothing of a reason. While somebody looks, it says nothing of a fee; afterwards they hear what came of it, not why. For them the payment and the task read as canceled all along, and nothing in their answers says that a fee was waived or is looked at. (A second notice comes only when somebody had looked. It says what it means for them, and nothing else.) A colleague who manages the task for a business reads the money as it is, and never why. Nobody but the person themself, and whoever looks, ever sees how often. It counts in no rating and no order.
+
+**Notices** to whoever asked: "There’s no fee: Leaf cleanup" · "We looked at it. Nothing is charged, and the hold on your card goes." or "The $5 fee stands: Leaf cleanup" · "We looked at it. The fee is charged now, and the rest of the hold on your card goes." To the helper: "Leaf cleanup was canceled" · "No cancellation fee comes." or "A cancellation fee of $5 was charged."
+
+**The person who looks** (section 5.2) has a second list on the same page: `GET /api/admin/payment-ops/task-fees` answers `{ fees }`, the earliest deadline first: `{ id, gig_id, title, poster, helper, canceled_by (each { id, name }), fee_text, total_text, said, asked_at, due_at, state, can, waived_before: [{ at, title, by }], log: [{ text, note, at, by }] }`. `state` is `open`, `deciding` (decided, and the bank hasn't answered yet), `waived`, `charged` or `gone` (it stood, but the hold had ended, so nothing was charged). `?request={id}` answers one, also a settled one; the admins' email links to `/app/admin/handovers?fee={id}`. `POST …/task-fees/{id}` with `{ "what": "waive" | "stand", "note": "…" }` answers `{ fee }`; draw "Waive the fee" and "Let it stand" only while `can` has them. A note is always needed (`NOTE_NEEDED`), and what is decided stays (`FEE_DECIDED`). After `due_at` only waiving is left (`FEE_LAPSED`): there is no fee then, as they were told. Who waived it is kept: the rule, a person, or the clock when nobody had looked in time.
