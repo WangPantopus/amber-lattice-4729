@@ -14,6 +14,7 @@ import { needsYouChanged } from '@/components/takenCareOf/keys';
 import Link from '@/components/takenCareOf/OnlineLink';
 import { CouldNotLoad, DANGER_BUTTON, FILLED_BUTTON, PageFrame, QUIET_BUTTON, RowsWaiting, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { askFirst } from '@/components/takenCareOf/useSettling';
+import { toast } from '@/components/ui/toast-store';
 import { useMe } from '@/lib/me';
 import { useDealItems } from '@/lib/takenCareOf';
 import Badge from '../Badge';
@@ -24,6 +25,7 @@ import { Caption, Choice, FIELD, InfoCard, Lines, Note, SheetButtons, TONES, dol
 import { useHeld } from '../useHeld';
 import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf, statusOf } from '../words';
 import SafetyWays from '../SafetyWays';
+import HoldCard from './HoldCard';
 import { handoverPath, listingPath, offerPath } from './paths';
 import { useHandover } from './useHandover';
 import { INBOX_KEY } from './useItems';
@@ -270,6 +272,22 @@ function SellerPart({ listingId, offer, now, act, busy, off, said }: { listingId
   );
 }
 
+/** The hold has ended and it is still kept for them: the button the server's sentence speaks of. */
+function HoldAgain({ listingId, offer, title, off, onRead }: { listingId: string; offer: dealItems.SeenOffer; title: string; off: boolean; /** The page as the server has it now. */ onRead: () => void }) {
+  const [open, setOpen] = useState(false);
+  const pay = offer.reservation?.pay ?? null;
+  if (!pay || offer.view?.outdated) return null;
+  return (
+    <div className="space-y-2.5">
+      <p className="px-1 text-[16px] leading-6 text-app-text" data-testid="handover.holdBefore">{pay.line}</p>
+      <button type="button" onClick={() => setOpen(true)} disabled={off || offer.checkout?.can_continue === false} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="handover.holdAgain">{pay.button}</button>
+      <p className="px-1 text-center text-[14px] leading-5 text-app-text-secondary">{pay.note}</p>
+      <HoldCard listingId={listingId} offerId={offer.id} title={title} rows={offer.view?.rows ?? []} pay={pay} warning={offer.reservation?.before_hold} open={open} onClose={() => setOpen(false)}
+        onHeld={() => { toast.success(`${dollarsOf(Math.round(Number(offer.amount ?? 0) * 100))} is held on your card. Nothing was charged.`); onRead(); }} onOver={(words) => { toast.info(words); setOpen(false); onRead(); }} />
+    </div>
+  );
+}
+
 /** No card is held, or not any more. It never reads as if anything was paid. */
 function Nothing({ listingId, offer, seller, said }: { listingId: string; offer: dealItems.SeenOffer | null; seller: boolean; said: string | null }) {
   const kept = offer?.status === 'accepted';
@@ -349,6 +367,7 @@ export default function HandoverPage({ listingId, offerId }: { listingId: string
                 {said && !atField ? <InfoCard tone="plain" title={said.words} status testId="handover.said" /> : null}
                 {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
                 {offer.view?.rows.length ? <><Caption>{listing.data ?? 'The item'}</Caption><Lines rows={offer.view.rows} testId="handover.rows" /><ClockNote zone={zone} where="where it is" /></> : <Lines rows={[{ label: 'Payment total', value: dollarsOf(Math.round(Number(offer.amount ?? 0) * 100)) }]} testId="handover.rows" />}
+                {!seller && now.state === 'hold_ended' ? <HoldAgain listingId={listingId} offer={offer} title={listing.data ?? 'The item'} off={off} onRead={() => { void again(); }} /> : null}
                 {seller ? <SellerPart listingId={listingId} offer={offer} now={now} act={act} busy={busy} off={off} said={atField ? said?.words ?? null : null} /> : <BuyerPart listingId={listingId} offer={offer} now={now} act={act} busy={busy} off={off} />}
                 {partner ? <Link href={`/app/chat/conversation/${encodeURIComponent(partner)}`} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="handover.chat">{seller ? `Message ${other}` : 'Message the seller'}</Link> : null}
               </div>
