@@ -289,11 +289,11 @@ async function forBusiness(businessUserId, userId = null) {
   if (!/^[0-9a-f-]{36}$/i.test(String(businessUserId))) return [];
   if (userId && await blockService.isBlocked(userId, businessUserId)) return [];
   const { data, error } = await supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').eq('status', 'open').eq('discoverable', true).eq('business_user_id', businessUserId)
-    .gt('booking_closes_at', new Date().toISOString()).order('service_date').limit(5);
+    .gt('booking_closes_at', new Date().toISOString()).order('service_date').limit(50);
   if (error) throw store.unavailable('business_days', error);
   const facts = data.length ? await factsOf(data[0]) : null;
   if (!facts?.published) return [];
-  return data.filter((day) => bookings.isTaking(day)).map((day) => { const o = offer(day); return { code: o.code, title: o.title, city: o.city, date_text: o.date_text, window_text: o.window_text, price_from: o.price_from }; });
+  return data.filter((day) => bookings.isTaking(day)).slice(0, 5).map((day) => { const o = offer(day); return { code: o.code, title: o.title, city: o.city, date_text: o.date_text, window_text: o.window_text, price_from: o.price_from }; });
 }
 
 // ── The crew ───────────────────────────────────────────────────
