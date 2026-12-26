@@ -230,8 +230,8 @@ seller is asked, a helper withdraws while the poster looks. **After a restart** 
 
 ## What two fresh looks found
 
-One reader who didn't know the work read the handover: fifteen points, all repaired. Another read "Handle everything" and where a listing is: fifteen
-points, fourteen repaired here, one given to the server's side. The ones that mattered most: a seller read green before the bank had answered; a
+One reader who didn't know the work read the handover: fifteen points, all repaired. Another read "Handle everything" and where a listing is: fourteen
+points in the app, all repaired. The ones that mattered most: a seller read green before the bank had answered; a
 failed tap at a door without a connection threw the code away; a yes that was refused read like a payment nobody could confirm; a listing that
 moved kept its older place. What the running app showed besides: a reserved helper lost their own bid from the page while the poster paid.
 
