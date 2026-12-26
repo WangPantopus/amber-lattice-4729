@@ -463,10 +463,10 @@ function savedGigReply(gig, canViewPrivateWork = false) {
 }
 
 // Exact access and hand-off details, the worker's live acknowledgement, delivery proof and who
-// cancelled stay with the poster (and their managers) and the assigned worker.
+// cancelled, and why, stay with the poster (and their managers) and the assigned worker.
 const PRIVATE_TASK_FIELDS = ['access_notes', 'pickup_address', 'dropoff_address', 'pickup_notes', 'dropoff_notes',
   'remote_details', 'worker_ack_status', 'worker_ack_note', 'worker_ack_eta_minutes', 'worker_ack_updated_at',
-  'last_worker_reminder_at', 'delivery_proof_qr', 'delivery_proof_photos', 'cancelled_by'];
+  'last_worker_reminder_at', 'delivery_proof_qr', 'delivery_proof_photos', 'cancelled_by', 'cancellation_reason'];
 // Once a worker is assigned, everyone else learns that someone was and which steps happened:
 // not who, not the arrangement's details, and the day rather than the time.
 const ASSIGNED_TASK_FIELDS = ['care_details', 'special_instructions', 'logistics_details', 'event_details'];
@@ -6721,7 +6721,8 @@ router.get('/:gigId/timeline', optionalAuth, async (req, res) => {
       gig_id: gigId,
       status,
       is_cancelled: isCancelled,
-      cancellation_reason: gig.cancellation_reason || null,
+      // Why is for the two people of the task alone.
+      cancellation_reason: (isParticipant && gig.cancellation_reason) || null,
       steps,
     });
   } catch (err) {
