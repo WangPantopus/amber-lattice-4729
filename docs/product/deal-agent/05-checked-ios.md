@@ -400,4 +400,29 @@ whose answer was lost, the other one first, the note after two changes, and the 
 and the form, sideways and upright; on the open Duo the page and the form, sideways and upright, and the listing sideways; the listing, the page and
 the form at the largest text on the iPhone. All existing tests pass.
 
-**Not seen:** a refusal said in the form, and a sale by delivery.
+**Seen later the same day,** on a sale by delivery whose card Pantopus had held by itself (dev's server with the new time, the late fee and the
+hold together): the suggestion over the held card, the yes, and "Delivered: Mon · 11 AM–noon" in the same purchase, on the closed and the open Duo.
+
+**Not seen:** a refusal said in the form.
+
+# The pin, the automatic hold and the late fee
+
+December 26, 2026. Each is off behind its own switch: the pin behind the Marketplace, the hold behind `deal_auto_hold`, the waiver of the fee behind
+`deal_fee_waiver`. Contracts 07, 09 section 10 and 09 section 11.2, rules in `13-spending-rules.md`.
+
+| Where | What it does |
+|---|---|
+| Both forms of a listing | "Show about where it is on the map", off until the seller turns it on, off again when the place or who can see the listing changes. Never for a private match |
+| A listing's page and the map | A circle near it, never the exact spot. Without the seller's yes no point at all. The map's "Items" tab reads listings again |
+| A buyer's search, "Handle everything" | "Reserve one match for me" and "Allow one automatic hold", two yeses with nothing chosen beforehand; the card, the amounts, the hours; the exact words, then the proof. "Take this back" on the search's page |
+| The purchase after it | As one held by hand, with the free half hour first and "See permission and receipt" under the way out |
+| Canceling a task, for everybody | Two lists: "The helper reads this" and "Only Pantopus sees this". Nothing is chosen beforehand |
+| The late fee | What a private reason does to it, before anything is sent; "Ask us to look at it" where it stays. The terms are read again with every such reason, so an old sum never goes out |
+
+**Seen** against local servers, with a stand-in for the card: on the iPhone all of it, on the iPad the pin's form and page, the permission, the
+seller's side of a hold and the late fee. On the open Duo the pin's step, both pages of the permission, the receipt, and canceling with a late fee up to the answer,
+sideways and upright. Answers were lost on purpose at the buyer's yes, at the seller's, at a pause, at taking it back and at a task's cancel request:
+nothing happened twice.
+
+**Not seen:** a face or a finger as the proof (the simulator proves it by password), a real card, the hosted address search, the card list, the hours
+and the words on the Duo, a listing's map there, and blocking or reporting from the cancel page.
