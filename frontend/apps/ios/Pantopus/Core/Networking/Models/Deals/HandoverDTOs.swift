@@ -192,9 +192,11 @@ public struct HandoverNow: Decodable, Sendable, Hashable {
     public let dontHave: Asks?
     public let stillHave: Asks?
     public let handedOver: Asks?
+    /// Another time for it, suggested or to suggest.
+    public let time: HandoverTime?
 
     private enum CodingKeys: String, CodingKey {
-        case state, title, line, warning, note, cancel, code, problem
+        case state, title, line, warning, note, cancel, code, problem, time
         case wayOut = "way_out"
         case dontHave = "dont_have"
         case stillHave = "still_have"

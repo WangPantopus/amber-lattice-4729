@@ -17,6 +17,7 @@ struct HandoverActions: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             if model.isSeller { seller } else { buyer }
+            if let note = now.time?.note { DealNote(text: note).accessibilityIdentifier("handover.time.note") }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("handover.actions")
@@ -114,8 +115,17 @@ struct HandoverActions: View {
 
     // MARK: Both
 
+    /// The clock where the item is.
+    private var zone: TimeZone {
+        offer.view?.terms?.window?.zone.flatMap(TimeZone.init(identifier:)) ?? .current
+    }
+
     @ViewBuilder
     private func last(message: String) -> some View {
+        if let suggest = now.time?.suggest {
+            HandoverTimeRow(model: model, suggest: suggest, zone: zone)
+            PlaceRowDivider()
+        }
         if let partner = model.partner {
             HandoverRow(title: message, rests: false, identifier: "handover.message") { places.onMessage(partner) }
         }
