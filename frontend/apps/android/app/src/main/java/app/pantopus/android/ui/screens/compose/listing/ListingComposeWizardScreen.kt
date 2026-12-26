@@ -2106,7 +2106,8 @@ private fun ReviewStep(
     vm: ListingComposeWizardViewModel?,
 ) {
     if (vm != null && state.isPrivate) {
-        HeadlineBlock("Review")
+        // The form keeps its place from step to step: this one begins at its top, so that nobody puts up what they haven't seen.
+        ComesIntoView(there = true) { HeadlineBlock("Review") }
         PrivateReview(state, vm)
         return
     }
