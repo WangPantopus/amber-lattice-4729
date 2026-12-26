@@ -34,6 +34,8 @@ final class AssistantMemoryViewModel {
         let notInUse: Bool
         /// Only facts are edited; a "Plans you'd like" alert is deleted and asked for again.
         let editable: Bool
+        /// It opens a page of its own: why it is there, where it is used, and Forget.
+        var isPreference = false
     }
 
     static let headerLine = "Pantopus uses these only for you. Your household doesn\u{2019}t see them."
@@ -53,6 +55,8 @@ final class AssistantMemoryViewModel {
     /// The fact open beside the list on a big screen, by its id.
     var openedId: String?
     var isForgetAllConfirmPresented = false
+    /// What "Forget everything" changed: searches that go on without a preference, or wait to be read again.
+    private(set) var touched: [LearningTouched] = []
 
     private let api: APIClient
     private let now: @Sendable () -> Date
@@ -74,7 +78,8 @@ final class AssistantMemoryViewModel {
 
     private func read() async {
         do {
-            let response: AIMemoryListResponse = try await api.request(AIEndpoints.memory())
+            let learns = DealLearningFlags.shared.isOn
+            let response: AIMemoryListResponse = try await api.request(learns ? LearningEndpoints.memory() : AIEndpoints.memory())
             apply(items: response.items, reviewDueAt: response.reviewDueAt)
         } catch {
             if case .loaded = state {
@@ -144,7 +149,13 @@ final class AssistantMemoryViewModel {
         isForgettingAll = true
         defer { isForgettingAll = false }
         do {
-            try await api.request(AIEndpoints.forgetAllMemory())
+            touched = []
+            if DealLearningFlags.shared.isOn {
+                let answer: LearningForgotResponse = try await api.request(LearningEndpoints.forgetEverything())
+                touched = answer.touched ?? []
+            } else {
+                try await api.request(AIEndpoints.forgetAllMemory())
+            }
             remove(ids: Set(rows.map(\.id)))
             toast = ToastMessage(text: "Pantopus forgot everything", kind: .success)
         } catch {
@@ -165,6 +176,13 @@ final class AssistantMemoryViewModel {
         }
     }
 
+    /// What was said no to stays noted, and that is said before.
+    var forgetAllLine: String {
+        let rest = "This can\u{2019}t be undone."
+        guard DealLearningFlags.shared.isOn else { return rest }
+        return "\(rest) Things you said No thanks to stay on the list, so I don\u{2019}t ask again."
+    }
+
     /// "Forget all 12 things?"
     var forgetAllTitle: String {
         rows.count == 1 ? "Forget the 1 thing Pantopus remembers?" : "Forget all \(rows.count) things?"
@@ -183,7 +201,17 @@ final class AssistantMemoryViewModel {
     // MARK: - Projection
 
     static func row(_ item: AIMemoryItemDTO) -> Row {
-        Row(
+        if item.kind == "preference", let preference = item.preference {
+            return Row(
+                id: item.id,
+                fact: preference.title,
+                caption: preference.stateLine ?? caption(item),
+                notInUse: false,
+                editable: false,
+                isPreference: true
+            )
+        }
+        return Row(
             id: item.id,
             fact: item.fact,
             caption: caption(item),

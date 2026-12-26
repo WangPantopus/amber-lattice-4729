@@ -1,6 +1,6 @@
-# The checklist on iPhone, iPad and the iPhone Duo: phases 1 to 4
+# The checklist on iPhone, iPad and the iPhone Duo: phases 1 to 6
 
-Phases 3 and 4 are the last parts of this page. First, every line of [the checklist](./01-checklist.md) that the iOS app builds in phases 1 and 2, ticked after it was seen in the running
+Phases 3 to 6 are the last parts of this page. First, every line of [the checklist](./01-checklist.md) that the iOS app builds in phases 1 and 2, ticked after it was seen in the running
 app against a local backend and database (December 25, 2026): on an iPhone, on a 13" iPad (the whole screen, half of it and a phone's
 width) and on the iPhone Duo (closed, half folded and open), with two people. Like [the website's list](./05-checked-web.md) it is a
 file of its own, so that the sessions for the web, iOS and Android don't edit the same rows. Everything is behind `gig_scope` and
@@ -188,5 +188,133 @@ of another, and a yes to an offer that was told before the server showed it.
 - "Sell with Pantopus" on a private match starts with an empty minimum, although its owner has just said one on the form. The server doesn't fill it in.
 - "Save draft" on the form that starts with photos closes it and keeps nothing, on both phones. That is older than this work and the same in `dev`. What was typed does come back after the app was closed, a private one as private.
 - Who can see something that is already up can't be changed on the phones, as decided: it is taken down and put up again.
-- The handover of phase 5 (the code at the door, "Something is wrong", reasons for canceling) isn't on the phones yet.
 - A seller's own bids on tasks show no "You receive" yet beyond what the bid form has always had.
+
+# Phase 5: agreeing by itself, handing over, and where a listing is
+
+December 25, 2026. [Contract 09](./09-commitment-contract.md), drawings 52, 53, 55 to 62, 77 and 81 to 83, and
+[the founder's review](./17-founder-review.md), which wins. Seen with four made-up people on a local backend and database, with stand-ins for
+Stripe, for photo storage, for the map's address search and for the draft from a photo. Behind `deal_reserve`, `deal_auto_work` and
+`deal_auto_reserve`, all off; where a listing is goes with the Marketplace.
+
+| Line | Where in the app | Seen |
+|---|---|---|
+| R1.2 | "Something is wrong" at the door: the seller is asked first, and the page says so; both answers of "Do you still have it?" and "Do you have it?"; without an answer the hold goes by the time that is named | ✓ buyer and seller |
+| R1.3 | "Handle everything" for a helper and a poster, from the sheet, Compare bids and the form of a new task; what is missing stands at its own row; a first offer is only ever one they set themselves | ✓ helper and poster |
+| R1.4a | One status word from the server, also on "Your bid", in My bids, on a receipt and at the handover | ✓ |
+| R1.4b | No "Reserve" on a bid. One helper Pantopus reserved, over the bids: pay, release, what happens at the end, what they see, the receipt | ✓ poster; the helper's side beside it |
+| R2.4 | Reasons in two groups. The other person reads "This was canceled." and nothing else, on the page and in the notice, also after "Safety concern" and a block | ✓ buyer |
+| 53 | "Offers I've accepted for you" on the search's page, "Pantopus, for you" and "Nothing is booked yet" on the task | ✓ helper |
+| 58 to 62, 82, 83 | "Hold $230 on my card", other ways to pay, held, at the door with two ticks, the yes, the code for a door without a connection, "They have it and haven't confirmed", paid, given back, canceled | ✓ both sides (without a real card) |
+| 63 | "Pause all" says what stays: who is reserved, what is promised, each with its way there | ✓ |
+| Where a listing is (no number) | A listing from the phone is found by a search nearby, by its saved address or a picked meet point; two other people got no point, address or home in any answer | ✓ seller, and two others on the server |
+
+**A lost answer:** paying, the code, "I still have it", releasing, "Pay and book" and the permission itself: the page reads again and says what is true, a card is charged
+once, and a second tap finds the same instruction. **The other one first:** the seller cancels while the buyer pays, the buyer pays while the
+seller is asked, a helper withdraws while the poster looks. **After a restart** the buyer's code is there without a connection.
+
+## Decided on iOS
+
+| Decision | Why |
+|---|---|
+| Whoever is reserved can withdraw, but "Update bid" isn't there and the bar only writes to the poster; the poster's list of bids has no "Counter" and "Reject" for that one | A change ends the reservation, and nobody would expect it |
+| While the poster pays, the helper's bid stays on the page with "Wait for confirmation before preparing or leaving.", on every task, also one without a list of what it includes | The page had lost the bid and offered "Place bid" |
+| The pages read again when the notice about a reservation comes and right after its two hours, besides the task's own room | A page outside that room hears nothing else, and an older server didn't tell the room |
+| Only the server's "paid" is green. Between the yes and the bank's answer the page says "Checking payment" | An offer counts as completed from the yes on |
+| The code is kept in the device's keychain, for this person and this sale only, and goes with the sale, a sign-out or another account | It charges a card |
+| Blocking from "Safety concern" cancels first, with the reason that only Pantopus sees | A block alone would have left the hold and the question open |
+| "Paid $38" has no "Paid" under it, and a status on a box of its own color stands on white | Nobody saw its edge |
+| The choices of the listing's form grow with the text size | What buyers get to know of the place stands there |
+| A listing goes up from the home they chose as their own, and says which one where they have several | The oldest one could be another |
+| A picked meet point's place isn't kept with an unfinished form | It could be a home, and a sign-out wouldn't have cleared it |
+| "Go to Wallet" opens the Wallet over the sheet it stands in | A link can't open under a sheet: the button did nothing, and what was filled in would have been lost |
+| The handover asks the stack whether it is on top before it reads again | When a third page is pushed, SwiftUI tells the first one that it appears, and never that it is gone: it read on under the others |
+
+## What two fresh looks found
+
+One reader who didn't know the work read the handover: fifteen points, all repaired. Another read "Handle everything" and where a listing is: fourteen
+points in the app, all repaired. The ones that mattered most: a seller read green before the bank had answered; a
+failed tap at a door without a connection threw the code away; a yes that was refused read like a payment nobody could confirm; a listing that
+moved kept its older place. What the running app showed besides: a reserved helper lost their own bid from the page while the poster paid, a
+withdrawn bid lost its buttons on the poster's list without a word, and the two in the table above about the Wallet and the stack.
+
+**On which device:** every state of a sale (twelve) and of a reserved helper (eight) as both people on an iPhone; the sales also on an iPad and
+the half folded Duo from both sides; the reservations as both people on the iPad too, and on the Duo as the poster (reserved, paying, booked) and
+as the reserved helper, folded and half folded. The iPad was looked at sideways as well,
+the sheets for canceling and for a problem on the iPad and the half folded Duo, the one of a search on the folded Duo too, and the largest text on
+the iPhone.
+**The switch off while a card is held:** the page says that the card is held and leads to the listing, where today's "I have it. Pay $50" pays.
+
+## Not checked
+
+- A real card and Stripe's own form; a bank's page in between.
+- The Wallet behind the device's passcode, opened over a sheet: seen up to the question for the passcode, and back.
+- A real iPhone, iPad or Duo; VoiceOver by ear; a real push that tells of a reservation.
+- The address search and the draft from a photo with their real services: both were stand-ins.
+
+## Still weak
+
+- Why Pantopus chose the one it reserved is only there for whoever gave the instruction, and not for a reservation from before that was kept.
+
+---
+
+# Phase 6: learning, "Repeat this" and the weekend
+
+The lines of [the checklist](./01-checklist.md) that the iOS app builds in phase 6, after [the drawings](./16-learning-screens.html) 65 to 76 and
+[the contract](./10-learning-contract.md). Seen in the running app against a local backend and database on December 25, 2026, signed in as two
+of four made-up people, on an iPhone, a 13" iPad and the Duo (closed, half folded, open, turned), with and without the switch and at the largest text. Everything is behind `deal_learning`, off.
+
+| Line | Where in the app | Seen |
+|---|---|---|
+| 02.5 | "Repeat this" in "Buy with Pantopus", "Find work with Pantopus" and "Let Pantopus handle it": how often, from when until when, how many, how much and quiet hours; one page for what repeats, with what runs now. While it is on, "Handle everything" isn't offered | ✓ buyer, helper, poster |
+| 15.2 | "What I can learn from": three sources, each off at first, with its range and since when; turning one off asks first when something rests on it | ✓ |
+| 15.3 | "What Pantopus remembers" lists each preference with what it does; edit, forget one, forget everything | ✓ |
+| 15.6 | One preference: why it was used, the searches that use it, what forgetting changes; afterwards what it touched, by name, with the way to a search that waits | ✓ |
+| 22.1 | "Would you choose this again?" in Taken care of, with reasons; closing it answers nothing | ✓ |
+| 22.2 | The suggestion with "Remember", "Just this time" and "No thanks" in the forms of a buyer, a poster and a seller, and in the composer | ✓ |
+| 22.4 | What repeats in Taken care of: running, full for its time, paused, over; the week in one card | ✓ |
+| 22.5, 28.1 | "Plan my weekend", the schedule to the dollar with its breakdown, a job whose payment is being sorted out, the target reached | ✓ helper |
+| 26.2 | "Delivery for large items", from the list, from a form and by its link | ✓ |
+
+## Decided on iOS
+
+| Decision | Why |
+|---|---|
+| A form that opens for the first time sends nothing it hasn't been told, so a remembered preference may stand in; what the person sets or takes out themself always wins | A preference stands in only for a field that was left out |
+| After "Remember" the server fills the row in, not the app | Only then is it listed as remembered, with the way to it |
+| A row ticked from memory in the composer comes off when that preference is forgotten there | As on the website |
+| A preference is opened from a form in a sheet over it, and a search that uses it opens inside that sheet | What was typed stays |
+| On an iPad a preference's sheet is as tall as its content; the forms are a page | Four short cards on a whole page looked unfinished |
+| A link to a repeating form while the switch is off opens the ordinary form; a poster's and the weekend's lead to "Taken care of" | There is no ordinary form for those two |
+| An answer that was lost is looked up before anything is said | Nothing is told twice, and nothing is told as done that isn't |
+
+## What a fresh look found
+
+One reviewer who didn't know the work read all of it beside the drawings and the contract: fifteen points, all repaired. The worst: a remembered
+preference never stood in on a new search, because the form sent an empty answer for it; a page still showed the old terms after "Change it"; a
+sheet closed after "Forget" before saying what it had touched. Looking at it on the iPad and the Duo found more: a seller didn't see what was
+remembered, a forgotten row stayed ticked, a link led a poster to a helper's form, and "Remember" broke inside the word in the open Duo's column.
+
+## Beside the drawings
+
+On December 26, 2026 a picture of each page was laid beside its drawing, 65 to 76. Seven places differed and were repaired: what waits for a
+decision, a search that forgetting had paused, and a reached goal have their colored card; "This month: two fit." is the page's headline;
+"Missed: …" has lines of its own; the forgotten name is a quiet line; the end of what repeats says its year; a long name under "You said No
+thanks" has its space. Different on purpose, because the review or the contract says so:
+
+| Drawing | In the app | Why |
+|---|---|---|
+| 67 to 70 | "What you allow", "Never", "What others see", "What happened"; "How do you want it?" behind "Adjust negotiation preferences"; "Repeats until …" as plain text over the button | [The review](./17-founder-review.md) |
+| 72B | "Not used now: you turned off …" in one sentence | The server's sentence |
+| 74, 75 | The weekend's dates under "Planning your weekend"; a paid job filled green | Which weekend it is; no state looks like another |
+| 76 | The suggested job that is open beside has a blue broken outline and isn't filled | Contract, section 9: "drawn open, not filled" |
+
+## Not checked
+
+- A real iPhone, iPad or Duo; VoiceOver by ear; the weekly card and a push arriving by themselves (the server's own jobs were played on the server).
+- A schedule beyond the one weekend of the drawings, and two plans on two devices at once.
+
+## Still weak
+
+- On a big screen a form's button stands in the second column beside its first rows. Whoever has scrolled down to the quiet hours scrolls up to it, as in the other forms of the deal agent.
+- "Would you choose this again?" asks about one thing at a time; the next one comes when the page is read again.

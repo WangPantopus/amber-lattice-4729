@@ -62,9 +62,33 @@ final class FindWorkModel: Identifiable {
     /// The ways to be helped that there are, what can be ticked for the chosen kinds of work, and what Pantopus may do with
     /// the terms that were read last.
     var levels: [DealLevelChoice] = []
+    /// How many jobs "Handle everything" can be given.
+    var mostJobs = 5
+    /// It says yes for them only once they can be paid.
+    var needsPayouts = false
     var coversOptions: [DealCoversDTO] = []
     var permission: DealPermission?
-    var readTerms: HelperTerms?
+    var readTerms: Asked?
+    /// "Repeat this", off at first.
+    var repeating = RepeatDraft() {
+        didSet {
+            guard repeating != oldValue else { return }
+            refusal = nil
+            problems = problems.filter { !$0.key.hasPrefix("repeat.") }
+            if repeating.isOn { leaveHandling() }
+        }
+    }
+
+    /// What a remembered preference filled in here, and one that could be remembered.
+    var uses: [LearningUse] = []
+    var suggestion: LearningSuggestion?
+
+    /// What is read back before it can start.
+    struct Asked: Equatable {
+        let terms: HelperTerms
+        let repeats: RepeatTerms?
+    }
+
     @ObservationIgnored var found: [Seen.Problem] = []
     @ObservationIgnored var cardId: String?
 
@@ -101,6 +125,7 @@ final class FindWorkModel: Identifiable {
     @ObservationIgnored private var asked: HelperTerms?
     @ObservationIgnored private var said: [String]?
     @ObservationIgnored private var opened: HelperTerms?
+    @ObservationIgnored private var openedRepeating = RepeatDraft()
     @ObservationIgnored private let api: APIClient
 
     nonisolated var id: ObjectIdentifier {
@@ -118,10 +143,19 @@ final class FindWorkModel: Identifiable {
         ruleId = page.id
         revision = page.revision
         self.api = api
+        if let clock = RepeatDraft(page: page) { repeating = clock }
         if case let .helper(terms)? = page.terms {
             fill(terms)
             stage = .ready
         }
+    }
+
+    /// "Repeat this" after a job that went well: its kind of work, and nothing else of it. It starts nothing.
+    init(again start: LearningAgain.Repeat, api: APIClient = .shared) {
+        ruleId = nil
+        self.api = api
+        asked = start.read(HelperTerms.self)
+        repeating = RepeatDraft(start.clock.read(RepeatTerms.self) ?? RepeatTerms())
     }
 
     /// What a request in words was understood as, for "Adjust preferences" on its card.
@@ -137,7 +171,7 @@ final class FindWorkModel: Identifiable {
 
     var isTouched: Bool {
         guard let opened else { return false }
-        return shown(opened) != chosen
+        return shown(opened) != chosen || repeating != openedRepeating
     }
 
     /// The terms as they are sent.
@@ -149,6 +183,10 @@ final class FindWorkModel: Identifiable {
     /// as it came. What they do and bring always goes along: the third level needs it too.
     private func shown(_ terms: HelperTerms) -> HelperTerms {
         var chosen = terms
+        if Self.level(of: terms) == .handle, chosen.targetCentsPerHour == nil {
+            // "Handle everything" has the last offer beside a first one only.
+            chosen.lastCentsPerHour = nil
+        }
         if Self.level(of: terms) == .assist {
             let came = levels.count > 1 ? nil : opened.flatMap { Self.level(of: $0) == .assist ? $0 : nil }
             chosen.targetCentsPerHour = came?.targetCentsPerHour
@@ -172,6 +210,7 @@ final class FindWorkModel: Identifiable {
         usesEstimates = !isChange || given.tripMinutes > 0 || given.centsPerMile > 0
         problems = [:]
         opened = terms
+        openedRepeating = repeating
     }
 
     /// The usual values, from the server; what is still missing is said once they try.
@@ -182,9 +221,10 @@ final class FindWorkModel: Identifiable {
             if let ruleId {
                 let page: DealPageResponse = try await api.request(DealEndpoints.page(id: ruleId))
                 revision = page.revision
+                if let clock = RepeatDraft(page: page) { repeating = clock }
                 if case let .helper(given)? = page.terms { fill(given) }
             } else {
-                let seen = try await preview(asked ?? HelperTerms())
+                let seen = try await preview(asked ?? .blank)
                 fill(seen.terms)
                 choices(in: seen)
                 // No home to search from is worth saying at once; nothing chosen yet isn't.
@@ -222,47 +262,6 @@ final class FindWorkModel: Identifiable {
         terms.windows.isEmpty ? "Choose" : terms.windows.map(Self.text).joined(separator: "; ")
     }
 
-    /// "Sat–Sun · 9–5", "Mon, Wed · 6–9 PM": as the server says them.
-    static func text(_ window: HelperTerms.Window) -> String {
-        let names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-        let days = window.days.sorted().filter { (1...7).contains($0) }
-        let isRun = days.count > 1 && zip(days, days.dropFirst()).allSatisfy { $1 == $0 + 1 }
-        let said: String = if days.count == 7 {
-            "Every day"
-        } else if isRun, let first = days.first, let last = days.last {
-            "\(names[first - 1])\u{2013}\(names[last - 1])"
-        } else {
-            days.map { names[$0 - 1] }.joined(separator: ", ")
-        }
-        guard let from = clock(window.from), let to = clock(window.to) else { return said }
-        let calendar = Calendar.current
-        let (a, b) = (calendar.component(.hour, from: from), calendar.component(.hour, from: to))
-        let isWhole = calendar.component(.minute, from: from) == 0 && calendar.component(.minute, from: to) == 0
-        // "9–5" is how a working day is said.
-        if isWhole, (6..<12).contains(a), (13...18).contains(b) { return "\(said) · \(a)\u{2013}\(b - 12)" }
-        return "\(said) · \(DealTimes.range(from, to))"
-    }
-
-    /// A clock time today, for a picker.
-    static func clock(_ text: String) -> Date? {
-        let parts = text.split(separator: ":").compactMap { Int($0) }
-        guard parts.count == 2 else { return nil }
-        return Calendar.current.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: Date())
-    }
-
-    static func text(clock date: Date) -> String {
-        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
-    }
-
-    func toggle(_ category: String) {
-        if terms.categories.contains(category) {
-            terms.categories.removeAll { $0 == category }
-        } else if terms.categories.count < 8 {
-            terms.categories.append(category)
-        }
-    }
-
     // MARK: Saving
 
     /// Reads the terms back and starts the search with them. Its id, once the server said so.
@@ -279,7 +278,8 @@ final class FindWorkModel: Identifiable {
         defer { isSaving = false }
         do {
             // What was read under "What you allow" is what is turned on.
-            if isReadBack, !found.isEmpty, !found.contains(where: { $0.code == "ADULT_CONFIRM_NEEDED" }) {
+            // Payouts are set up elsewhere, so that is asked anew.
+            if isReadBack, !needsPayouts, !found.isEmpty, !found.contains(where: { $0.code == "ADULT_CONFIRM_NEEDED" }) {
                 stop(at: found)
                 return nil
             }
@@ -329,29 +329,87 @@ final class FindWorkModel: Identifiable {
             deviceTimeZone: TimeZone.current.identifier,
             ruleId: ruleId,
             revision: revision,
-            said: said
+            said: said,
+            repeats: repeating.terms()
         )))
     }
 
     /// What has a row to say it at, from the top down. Anything else is said over the buttons.
     private static let rows = [
-        "categories", "radius_miles", "windows", "until", "min_net_cents_per_hour", "target_cents_per_hour", "last_cents_per_hour",
-        "covers"
+        "categories", "radius_miles", "windows", "until", "min_net_cents_per_hour", "auto", "target_cents_per_hour",
+        "last_cents_per_hour", "covers", "trip_minutes"
     ]
 
     /// It can't start like this: the rows say why, and the first of them comes into sight.
     private func stop(at found: [Seen.Problem]) {
         show(found)
-        guard let row = Self.rows.first(where: { problems[$0] != nil }), let words = problems[row] else { return }
+        let ofRepeating = problems.keys.filter { $0.hasPrefix("repeat.") }.sorted()
+        guard let row = (Self.rows + ofRepeating).first(where: { problems[$0] != nil }), let words = problems[row] else { return }
         if ["categories", "radius_miles", "windows", "until"].contains(row) { isGoalOpen = true }
-        if row == "last_cents_per_hour" { isAdjusting = true }
-        stoppedAt = DealProblemPlace(id: "findWork.at.\(row)", words: words, tries: (stoppedAt?.tries ?? 0) + 1)
+        let isInside = ["last_cents_per_hour", "trip_minutes"].contains(row) || row == "target_cents_per_hour" && level == .handle
+        if isInside { isAdjusting = true }
+        let place = row.hasPrefix("repeat.") ? RepeatFields.place : "findWork.at.\(row)"
+        stoppedAt = DealProblemPlace(id: place, words: words, tries: (stoppedAt?.tries ?? 0) + 1)
     }
 
     func show(_ found: [DealPreviewResponse<HelperTerms>.Problem]) {
         for problem in found {
-            if let field = problem.field, Self.rows.contains(field) { problems[field] = problem.line } else { refusal = problem.line }
+            // It has its own way out, which stands over the buttons.
+            if problem.code == "payout_onboarding_required" {
+                needsPayouts = true
+                refusal = problem.line
+                continue
+            }
+            if let field = problem.field, Self.rows.contains(field) || field.hasPrefix("repeat.") {
+                problems[field] = problem.line
+            } else {
+                refusal = problem.line
+            }
         }
         if problems["categories"] != nil { open = .categories } else if problems["covers"] != nil { open = .covers }
+    }
+}
+
+/// Hours as they are said and picked.
+extension FindWorkModel {
+    /// "Sat–Sun · 9–5", "Mon, Wed · 6–9 PM": as the server says them.
+    static func text(_ window: HelperTerms.Window) -> String {
+        let names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        let days = window.days.sorted().filter { (1...7).contains($0) }
+        let isRun = days.count > 1 && zip(days, days.dropFirst()).allSatisfy { $1 == $0 + 1 }
+        let said: String = if days.count == 7 {
+            "Every day"
+        } else if isRun, let first = days.first, let last = days.last {
+            "\(names[first - 1])\u{2013}\(names[last - 1])"
+        } else {
+            days.map { names[$0 - 1] }.joined(separator: ", ")
+        }
+        guard let from = clock(window.from), let to = clock(window.to) else { return said }
+        let calendar = Calendar.current
+        let (a, b) = (calendar.component(.hour, from: from), calendar.component(.hour, from: to))
+        let isWhole = calendar.component(.minute, from: from) == 0 && calendar.component(.minute, from: to) == 0
+        // "9–5" is how a working day is said.
+        if isWhole, (6..<12).contains(a), (13...18).contains(b) { return "\(said) · \(a)\u{2013}\(b - 12)" }
+        return "\(said) · \(DealTimes.range(from, to))"
+    }
+
+    /// A clock time today, for a picker.
+    static func clock(_ text: String) -> Date? {
+        let parts = text.split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 2 else { return nil }
+        return Calendar.current.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: Date())
+    }
+
+    static func text(clock date: Date) -> String {
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+    }
+
+    func toggle(_ category: String) {
+        if terms.categories.contains(category) {
+            terms.categories.removeAll { $0 == category }
+        } else if terms.categories.count < 8 {
+            terms.categories.append(category)
+        }
     }
 }

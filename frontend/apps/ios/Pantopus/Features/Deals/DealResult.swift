@@ -11,18 +11,34 @@ import SwiftUI
 /// Where a deal stands: the server's word, in its color. Without one there is nothing to draw.
 struct DealBadgeLabel: View {
     let badge: DealBadge?
+    /// The box it stands on: on one of its own color it is white, or nobody would see its edge.
+    var on = DealCard.Tone.plain
 
     var body: some View {
         if let badge {
-            Text(badge.label.dotsStay)
-                .scaledFont(12, weight: .semibold)
-                .foregroundStyle(ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 3)
-                .background(fill, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                .accessibilityIdentifier("deal.badge.\(badge.key)")
+            if let line = badge.line {
+                VStack(alignment: .leading, spacing: Spacing.s1) {
+                    pill(badge)
+                    Text(line)
+                        .scaledFont(14)
+                        .foregroundStyle(Theme.Color.appTextStrong)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                pill(badge)
+            }
         }
+    }
+
+    private func pill(_ badge: DealBadge) -> some View {
+        Text(badge.label.dotsStay)
+            .scaledFont(12, weight: .semibold)
+            .foregroundStyle(ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 3)
+            .background(fill, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .accessibilityIdentifier("deal.badge.\(badge.key)")
     }
 
     private var ink: Color {
@@ -37,9 +53,21 @@ struct DealBadgeLabel: View {
     private var fill: Color {
         switch badge?.tone {
         case "blue": Theme.Color.primary100
-        case "amber": Theme.Color.warningBg
-        case "green": Theme.Color.successBg
+        case "amber": on == .warning ? Theme.Color.appSurface : Theme.Color.warningBg
+        case "green": on == .good ? Theme.Color.appSurface : Theme.Color.successBg
         default: Theme.Color.appHover
+        }
+    }
+}
+
+extension DealBadge {
+    /// The same color as a chip in today's lists.
+    var chipVariant: StatusChipVariant {
+        switch tone {
+        case "blue": .info
+        case "amber": .warning
+        case "green": .success
+        default: .neutral
         }
     }
 }

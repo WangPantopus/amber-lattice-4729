@@ -3,7 +3,6 @@
 package app.pantopus.android.ui.screens.deals.handover
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,22 +50,23 @@ fun HandoverOr(
     var looks by rememberSaveable { mutableStateOf(false) }
     val mine = remember(routes) { HandoverRoutes(routes.onBack, routes.onListing, routes.onMessage, onLookAgain = { looks = true }) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }
-    LaunchedEffect(ui.isCorrected) { if (!ui.isCorrected) looks = false }
+    val looked = {
+        looks = false
+        viewModel.load()
+    }
     when {
-        // Nothing can be paid or confirmed before that. While somebody waits for an answer, the page says so first.
-        ui.isCorrected && (looks || ui.now?.state in LOOKS_FIRST) -> otherwise(viewModel::load)
+        // Nothing can be paid before that. With a card held the handover stays, where something wrong can be said too, and leads here.
+        ui.isCorrected && (looks || ui.isBeforeTheHold) -> otherwise(looked)
         // One that ended while its page was open stays there and says so. One that couldn't be read is never drawn as the older
         // page, which knows nothing of a held card.
         ui.offer?.reservation != null || ui.turns > 0 || ui.failed -> HandoverScreen(mine, viewModel)
-        ui.isRead -> otherwise(viewModel::load)
+        ui.isRead -> otherwise(looked)
         else ->
             CarePage(title = "", onBack = routes.onBack, modifier = Modifier.testTag("handover.asking")) {
                 CareRowsPlaceholder(rows = 4)
             }
     }
 }
-
-private val LOOKS_FIRST = setOf(null, HandoverNowDto.HELD, HandoverNowDto.HOLD_ENDED)
 
 @HiltViewModel
 class CodeHereViewModel
@@ -93,8 +93,8 @@ fun CodeHere(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.look(listingId) }
     if (!isHere) return
     DealCard(
-        "Your code is on this phone",
-        "For a door without a connection. Open it there.",
+        "Your code for the seller is on this phone",
+        "Open it when you’re at the door.",
         Modifier.testTag("listingDetail.codeHere"),
         tone = DealTone.Info,
         onClick = onOpen,

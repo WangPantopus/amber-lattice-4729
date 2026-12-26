@@ -24,6 +24,7 @@ import { FIND_ITEM_PATH } from '../paths';
 import { Face } from '../TalkView';
 import { NOT_CONFIRMED, isRefusal, reasonOf } from '../words';
 import ItemOffer from './ItemOffer';
+import { Receives } from './YouReceive';
 import { itemTalkPath, listingPath, offerPath, offersPath } from './paths';
 import Trail, { ProgressLine, StartedBy } from '../Trail';
 
@@ -155,6 +156,7 @@ function SellerPart({ deal }: { deal: dealItems.SellerDeal }) {
           <div>
             <p className="text-[15px] leading-5 text-app-text-secondary">{best.buyer?.displayName ?? (hidden ? (best as { who_line?: string }).who_line : null) ?? 'Someone'}</p>
             <h3 id="deal-best" className="break-words text-[34px] font-bold leading-10 tracking-tight text-app-text">{priceOf(best.title)[0]}<span className="text-[16px] font-semibold tracking-normal text-app-text-secondary"> {priceOf(best.title)[1]}</span></h3>
+            <Receives money={best.money} className="!text-[16px]" />
             <Badge badge={best.badge} className="mt-1" />
           </div>
           {deal.recommendation?.line ? <WhyThisOne testId="deal.best.why"><p>{deal.recommendation.line}</p></WhyThisOne> : null}

@@ -144,6 +144,7 @@ struct CompareBidsView: View {
         // Whichever read brings the bids: one that a newer read overtook brings none.
         .onChange(of: bids.map(\.id), initial: true) { openAsked() }
         .modifier(CompareBidsFollower(model: model))
+        .modifier(AsksToRelease(model: model, asked: Binding(get: { model.asksToRelease }, set: { model.asksToRelease = $0 })))
         // It is said once: opened again from its row, nothing was just sent.
         .onChange(of: opened) { before, _ in if before != nil { begun = nil } }
         .onChange(of: pushed) { _, now in if now == nil { begun = nil } }
@@ -284,6 +285,7 @@ struct CompareBidsView: View {
 
     @ViewBuilder
     private func rows(_ page: GigCompareResponse, isBeside: Bool) -> some View {
+        if model.hired == nil { stands(page, isBeside: isBeside) }
         if bids.isEmpty {
             if model.hired == nil, talks.isEmpty, let empty = page.empty {
                 EmptyState(icon: .copy, headline: empty.title, subcopy: empty.line ?? "")
@@ -394,6 +396,35 @@ struct CompareBidsView: View {
 }
 
 private extension CompareBidsView {
+    /// Whoever is booked or reserved, over the bids.
+    @ViewBuilder
+    func stands(_ page: GigCompareResponse, isBeside: Bool) -> some View {
+        if let booked = page.booked {
+            DealCard(
+                title: booked.title,
+                line: [booked.line, booked.button].compactMap(\.self).joined(separator: "\n"),
+                tone: .good,
+                badge: booked.badge,
+                opens: true,
+                identifier: "compareBids.booked",
+                action: onOpenTask
+            )
+            if let bidId = booked.bidId { ReservationReceiptRow(gigId: model.gigId, bidId: bidId, asksFirst: true) }
+        } else if let reservation = page.reservation {
+            ReservedHelperCard(model: model, reservation: reservation, bid: model.bid(reservation.bidId), hasBar: !isBeside)
+        } else if let released = model.released {
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                let stands = model.bid(released.bidId)?.review.enabled == true
+                DealCard(
+                    title: "This reservation is over.",
+                    line: stands ? "Nothing was charged. Their bid is still open." : "Nothing was charged.",
+                    identifier: "compareBids.released"
+                )
+                ReservationReceiptRow(gigId: model.gigId, bidId: released.bidId)
+            }
+        }
+    }
+
     var mayTap: Bool {
         NetworkMonitor.shared.isOnline && model.busy == nil
     }
@@ -412,7 +443,7 @@ private extension CompareBidsView {
     func review(_ bid: GigCompareBid) -> DealAct {
         DealAct(
             title: bid.review.label,
-            isEnabled: bid.review.enabled && mayTap,
+            isEnabled: bid.review.enabled && mayTap && !model.isSettling,
             isBusy: model.busy == bid.id,
             identifier: "compareBids.review"
         ) { Task { await model.book(bid) } }

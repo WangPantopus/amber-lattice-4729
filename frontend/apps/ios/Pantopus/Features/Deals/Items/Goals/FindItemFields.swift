@@ -23,12 +23,17 @@ struct FindItemGoalFields: View {
                     ) { model.toggle(.kind) }
                     if model.open == .kind { kinds }
                 }
-                PlaceRowDivider()
-                by
+                // A day and an end of its own belong to one search.
+                if !model.repeating.isOn {
+                    PlaceRowDivider()
+                    by
+                }
                 PlaceRowDivider()
                 radius
-                PlaceRowDivider()
-                until
+                if !model.repeating.isOn {
+                    PlaceRowDivider()
+                    until
+                }
             }
             if let words = DealTimes.note(zone: model.zone.identifier, place: "your home") { DealNote(text: words) }
         }
@@ -225,6 +230,7 @@ struct FindItemRules: View {
                 isOpen: $model.isAdjusting,
                 identifier: "findItem"
             ) { FindItemPreferences(model: model) }
+            FindItemLearning(model: model)
         }
     }
 }

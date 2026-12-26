@@ -156,7 +156,8 @@ export interface OfferView {
   controls: OfferControl[];
   lead?: string | null;
   line?: string;
-  money?: { rows: MoneyRow[]; net_cents: number } | null;
+  /** `counter`: the same for what the seller asked for instead. */
+  money?: { rows: MoneyRow[]; net_cents: number; counter?: Sum | null } | null;
   why?: string | null;
   note?: string | null;
   /** Once it is accepted. null: it isn't paid in Pantopus. */
