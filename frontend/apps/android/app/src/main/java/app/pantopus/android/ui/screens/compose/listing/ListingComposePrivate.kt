@@ -255,6 +255,10 @@ internal class ListingComposePrivate(
             }
         }
         change { it.copy(checking = false, unsure = end is NetworkResult.Failure) }
+        // It is known now: what was said while nobody knew goes with it. A refusal's own words stay.
+        if (end is NetworkResult.Success) {
+            state.update { it.copy(errorMessage = it.errorMessage.takeUnless { said -> said == DealWords.UNHEARD }) }
+        }
         up?.let(onUp)
         return end is NetworkResult.Success && up == null
     }
