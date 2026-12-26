@@ -135,6 +135,7 @@ fun TakenCareScreen(
                         Modifier.testTag("takenCare.empty"),
                     )
                     MemoryRow(routes.onMemory)
+                    data.recap?.let { RecapRow(it, routes.onOpenLink) }
                 }
                 else ->
                     TakenCareList(
@@ -158,6 +159,7 @@ fun TakenCareScreen(
                             },
                             onEarlier = routes.onEarlier,
                             onMemory = routes.onMemory,
+                            onOpenLink = routes.onOpenLink,
                         ),
                     )
             }
@@ -468,7 +470,15 @@ private fun AITakenCareResponse.toUi(
     paused = paused?.line,
     comingUp =
         comingUp.map {
-            CareRowUi(it.id, careIcon(it.kind, it.weather), careTone(it.kind), it.heading, it.doing, muted = it.state == "paused")
+            CareRowUi(
+                it.id,
+                careIcon(it.kind, it.weather),
+                careTone(it.kind),
+                it.heading,
+                it.doing,
+                muted = it.state == "paused",
+                badge = it.badge,
+            )
         },
     doneToday = doneToday.map { it.toUi() },
     doneProblem = doneProblem,
@@ -490,6 +500,7 @@ private fun AITakenCareResponse.toUi(
         },
     updating = updating,
     online = online,
+    recap = recap,
 )
 
 private val PAUSED = setOf(null, "you", "review")

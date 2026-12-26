@@ -14,6 +14,7 @@ import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.deals.DealsRepository
 import app.pantopus.android.data.deals.standing
 import app.pantopus.android.data.network.NetworkMonitor
+import app.pantopus.android.ui.screens.deals.AskedInChat
 import app.pantopus.android.ui.screens.deals.DealSaved
 import app.pantopus.android.ui.screens.deals.DealSaver
 import app.pantopus.android.ui.screens.deals.ReadBack
@@ -102,12 +103,22 @@ class FindWorkViewModel
         private val dealId: String? = saved[DEAL_KEY]
         private var revision: Int? = null
 
+        init {
+            // "Adjust preferences" on a card of the assistant's: everything it had is kept.
+            AskedInChat.work(AskedInChat.FIND_WORK)?.takeIf { dealId == null }?.let { asked ->
+                saved[TERMS] = WorkTerms.from(asked.terms).starting(anew = true).toJson()
+                saved[SAID] = ArrayList(asked.said)
+            }
+        }
+
+        private val said: List<String>? = saved.get<ArrayList<String>>(SAID)
+
         /** The search there is, as it was read: an edit changes only what the page shows. */
         private var read: DealTermsDto? = null
         private val saver = DealSaver(deals)
         private val readBack =
             ReadBack<DealTermsDto, DealPreviewResponse>(viewModelScope, { it.level to it.auto }) {
-                deals.preview(DealRole.Helper, it, ruleId = dealId, revision = revision, asksAge = false)
+                deals.preview(DealRole.Helper, it, ruleId = dealId, revision = revision, asksAge = false, said = said)
             }
 
         val online: StateFlow<Boolean> = network.isOnline
@@ -222,5 +233,6 @@ class FindWorkViewModel
         companion object {
             const val DEAL_KEY = "dealId"
             private const val TERMS = "work.terms"
+            private const val SAID = "work.said"
         }
     }
