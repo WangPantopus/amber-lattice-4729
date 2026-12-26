@@ -57,7 +57,7 @@ New in part 1's page: a tile's `sub`; a section's `ask` (`{ label, value, sub }`
 
 ## Database
 
-`20261227234500_mail_intelligence.sql`: `BusinessProfile.default_margin_pct` (never in the profile other people read), `CampaignDelivery.feedback` and
+`20261228012000_mail_intelligence.sql`: `BusinessProfile.default_margin_pct` (never in the profile other people read), `CampaignDelivery.feedback` and
 `feedback_at`, one index, and two functions only the server may call, `mail_campaign_billed_reads` and `business_mail_people`. No new table.
 
 ## Checked
