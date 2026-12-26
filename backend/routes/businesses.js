@@ -1375,7 +1375,7 @@ const PUBLIC_BUSINESS_USER_FIELDS = ['id', 'username', 'name', 'profile_picture_
   'followers_count', 'gigs_completed', 'created_at'];
 // What only the server uses of a profile row: the business's own team doesn't get it either.
 const INTERNAL_PROFILE_FIELDS = ['personal_user_id', 'mailing_address_id', 'fee_override_pct', 'verified_by',
-  'reminder_count', 'avg_response_calc_at', 'founding_benefit_expires_at'];
+  'reminder_count', 'avg_response_calc_at', 'founding_benefit_expires_at', 'default_margin_pct'];
 const PRIVATE_PROFILE_FIELDS = [...INTERNAL_PROFILE_FIELDS, 'commerce_settings'];
 
 function publicBusinessUser(user) {

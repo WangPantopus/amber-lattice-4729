@@ -59,6 +59,12 @@ extension MailCampaignComposerViewModel {
         !isCoupon && "\(headline) \(bodyText)".range(of: "\\[[^\\]]+\\]", options: .regularExpression) != nil
     }
 
+    /// A morning of their own; the server's suggestion when it gave one ("2027-01-10").
+    func deliver(on day: String?) {
+        if let morning = day.flatMap({ MailOffersFormat.date("\($0)T12:00:00Z") }) { deliverDate = morning }
+        deliversNextRound = false
+    }
+
     // MARK: The forecast
 
     /// Saves the draft as it stands, then asks what it is likely to do. The last answer stays when that fails.
@@ -206,7 +212,7 @@ struct MailComposerForecastCards: View {
                             .foregroundStyle(Theme.Color.appText)
                             .fixedSize(horizontal: false, vertical: true)
                         if let body = check.body { MailQuietText(body) }
-                        if let action = check.action, let act = act(for: action.kind) {
+                        if let action = check.action, let act = act(for: action) {
                             Button { act() } label: {
                                 Text(action.label)
                                     .scaledFont(13.5, weight: .semibold)
@@ -224,9 +230,9 @@ struct MailComposerForecastCards: View {
         }
     }
 
-    private func act(for kind: String) -> (@MainActor () -> Void)? {
-        switch kind {
-        case "change_day": { viewModel.deliversNextRound = false }
+    private func act(for action: MailForecastDTO.Check.Action) -> (@MainActor () -> Void)? {
+        switch action.kind {
+        case "change_day": { viewModel.deliver(on: action.change) }
         case "ordering_settings": viewModel.setsOrdering ? onOrderingSettings : nil
         default: nil
         }

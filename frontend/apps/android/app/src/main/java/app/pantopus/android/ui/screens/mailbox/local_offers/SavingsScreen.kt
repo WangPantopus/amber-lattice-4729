@@ -251,7 +251,7 @@ private fun ReadyCard(
     onOpenOffer: (deliveryId: String) -> Unit,
 ) {
     ResultsCard(Modifier.testTag("savings.ready")) {
-        Over("Ready to use")
+        Over("Kept for later")
         Column {
             ready.forEachIndexed { index, offer ->
                 if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorderSubtle))

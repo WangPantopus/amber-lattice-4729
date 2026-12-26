@@ -127,7 +127,7 @@ router.get('/savings', verifyToken, shelfGate, async (req, res) => {
 
 router.post('/:deliveryId/feedback', savedGate, validate(Joi.object({ what: Joi.string().valid(...savings.SAYS).required() })), async (req, res) => {
   try {
-    res.json(await savings.say(await deliveries.readableDelivery(req.params.deliveryId, req.offerUser.id, { allowExpired: true }), req.body.what, req.offerUser));
+    res.json(await savings.say(await deliveries.readableDelivery(req.params.deliveryId, req.offerUser.id, { allowExpired: true }), req.body.what));
   } catch (err) {
     sendError(res, err, "Couldn't save that just now. Try again in a moment.", 'Offer feedback error');
   }

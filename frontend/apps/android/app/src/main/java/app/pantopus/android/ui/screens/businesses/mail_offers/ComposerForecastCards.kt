@@ -43,7 +43,7 @@ internal fun ForecastCards(
     onRetry: () -> Unit,
     /** Null for someone who can't change the ordering settings: that check then has no button. */
     onOrderingSettings: (() -> Unit)?,
-    onChangeDay: () -> Unit,
+    onChangeDay: (String?) -> Unit,
 ) {
     when (val forecast = state.forecast) {
         ComposerForecast.NotHere -> Unit
@@ -108,7 +108,7 @@ private fun ExpectCard(
 private fun ChecksCard(
     forecast: CampaignForecastDto,
     onOrderingSettings: (() -> Unit)?,
-    onChangeDay: () -> Unit,
+    onChangeDay: (String?) -> Unit,
 ) {
     if (forecast.checks.isEmpty()) return
     ResultsCard(Modifier.testTag("mailComposer.checks")) {
@@ -118,7 +118,7 @@ private fun ChecksCard(
             val act =
                 when (check.action?.kind) {
                     "ordering_settings" -> onOrderingSettings
-                    "change_day" -> onChangeDay
+                    "change_day" -> ({ onChangeDay(check.action?.change) })
                     else -> null
                 }
             CheckRow(check, act)

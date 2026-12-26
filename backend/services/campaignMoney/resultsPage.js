@@ -281,7 +281,7 @@ function happenedOf(c) {
     };
   }
   if (!c.coupon) {
-    if (!reads) return { text: 'No home has read your postcard yet.', note: null, tiles: [] };
+    if (!reads) return { text: c.ended ? 'No home read your postcard.' : 'No home has read your postcard yet.', note: null, tiles: [] };
     const tapped = shown.either ? `, and ${num(shown.either)} tapped Directions or your page` : '';
     return { text: `${plural(reads, 'home')} read your postcard${tapped}.`, note: null, tiles: [] };
   }
@@ -379,7 +379,7 @@ function nextOf(c, { notesLeft = null, notesAgainOn = null, couponSince = null, 
   }
   // Sending again would cost more than it brings.
   if (sameHomes) {
-    return { title: 'Same homes, no extra sales.', body: `These homes have had ${plural(sameHomes.times, 'coupon')} from you in ${num(sameHomes.days)} days, and this one was used no more than the one before. Don’t send again yet. Save the money.`,
+    return { title: 'Same homes, no extra sales.', body: `These homes have had ${plural(sameHomes.times, 'coupon')} from you in ${num(sameHomes.days)} days, and this one was used no more, and sold no more, than the one before. Don’t send again yet. Save the money.`,
       action: sameHomes.reminded ? null : { kind: 'remind', label: 'Remind me in 3 weeks' } };
   }
   // The strongest signal.
@@ -558,13 +558,16 @@ function paidSection(c) {
  */
 function profitOf(c) {
   const { sales, spent, margin } = c;
-  if (!c.coupon || !(sales.net > 0) || sales.discountsUnknown > sales.missing) return null;
-  const full = sales.net + sales.discount;
-  if (!margin) return { full, left: null };
+  // A booking is discounted as a whole and paid for in parts: until it is all in, there is nothing to say.
+  if (!c.coupon || !(sales.net > 0) || sales.open > 0 || sales.discountsUnknown > sales.missing) return null;
+  // The discount of the sales that weren't given back.
+  const discount = sales.refunded > 0 ? Math.round((sales.discount * sales.net) / (sales.net + sales.refunded)) : sales.discount;
+  const full = sales.net + discount;
+  if (!margin) return { full, discount, left: null };
   const goods = Math.round((full * (100 - margin)) / 100);
-  const each = full - goods - sales.discount;
+  const each = full - goods - discount;
   // The uses with no amount add to it only where a sale still leaves something after its discount.
-  return { full, goods, left: each - spent, more: sales.missing > 0 && each > 0 };
+  return { full, discount, goods, left: each - spent, more: sales.missing > 0 && each > 0 };
 }
 
 const aboutWhole = (cents) => short(Math.round(Math.abs(cents) / 100) * 100);
@@ -582,7 +585,7 @@ function profitSection(c) {
   return {
     ...base, summary: leftText(profit),
     rows: [
-      line('These sales at full price', cash(profit.full)), line('Discounts you gave', `− ${cash(sales.discount)}`),
+      line('These sales at full price', cash(profit.full)), line(sales.refunded > 0 ? 'Discounts on the sales you kept' : 'Discounts you gave', `− ${cash(profit.discount)}`),
       line(`Goods and labor (${100 - margin}% of full price)`, `− ${cash(profit.goods)}`), line('Advertising', `− ${cash(spent)}`), RULE,
       line('Left after these costs', leftText(profit), { strong: true, sub: 'Before payment fees and overhead', tone: profit.left < 0 ? 'error' : 'success' }),
     ],

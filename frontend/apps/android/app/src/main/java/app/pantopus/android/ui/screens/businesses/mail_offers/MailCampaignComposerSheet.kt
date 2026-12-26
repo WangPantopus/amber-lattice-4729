@@ -180,7 +180,7 @@ fun MailCampaignComposerSheet(
             when (form.step) {
                 0 -> {
                     GoalPicker(state, viewModel)
-                    FormatStep(form, viewModel)
+                    FormatStep(form, state.recommendedFormat, viewModel)
                     NoticePicker(state, viewModel)
                     if (viewModel.hasDraft) {
                         Text(
@@ -311,6 +311,8 @@ private fun NoticePicker(
 @Composable
 private fun FormatStep(
     form: ComposerForm,
+    /** What suits the goal they picked; a coupon until they pick one. */
+    recommended: CampaignFormat,
     viewModel: MailCampaignComposerViewModel,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -348,12 +350,11 @@ private fun FormatStep(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(format.title, color = PantopusColors.appText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         val tag =
-                            when (format) {
-                                CampaignFormat.Coupon -> "Recommended"
-                                CampaignFormat.Note -> "Free"
-                                CampaignFormat.Postcard -> null
-                            }
-                        if (tag != null) {
+                            listOfNotNull(
+                                "Free".takeIf { format == CampaignFormat.Note },
+                                "Recommended".takeIf { format == recommended },
+                            ).joinToString(" · ")
+                        if (tag.isNotEmpty()) {
                             Text(
                                 tag,
                                 color = PantopusColors.success,
@@ -1091,7 +1092,9 @@ private fun BudgetStep(
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s4), modifier = Modifier.bringIntoViewRequester(dayChoice)) {
         Overline("Delivery morning")
         val tomorrow = LocalDate.now().plusDays(1)
-        val days = listOf<LocalDate?>(null) + (1..6).map { tomorrow.plusDays(it.toLong()) }
+        // The next week, and a later morning that was chosen elsewhere or suggested below.
+        val week = (1..6).map { tomorrow.plusDays(it.toLong()) }
+        val days = listOf<LocalDate?>(null) + (week + listOfNotNull(form.deliverOn)).distinct().sorted()
         ChipRow(
             days,
             form.deliverOn,
@@ -1107,7 +1110,10 @@ private fun BudgetStep(
             onMargin = viewModel::saveMargin,
             onRetry = viewModel::retryForecast,
             onOrderingSettings = onOrderingSettings,
-            onChangeDay = { scope.launch { dayChoice.bringIntoView() } },
+            onChangeDay = { day ->
+                day?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.let { morning -> viewModel.edit { it.copy(deliverOn = morning) } }
+                scope.launch { dayChoice.bringIntoView() }
+            },
         )
     }
 

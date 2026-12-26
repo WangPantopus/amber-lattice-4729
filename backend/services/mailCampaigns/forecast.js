@@ -39,22 +39,24 @@ const read = async (query, what) => {
 
 /** The share of homes that read this business's last mailings, or the usual estimate until it has some of its own. */
 async function readRates(businessId) {
-  const rows = await read(supabaseAdmin.from('AdCampaign').select('delivered_count, verified_read_count, starts_at')
+  const sent = await read(supabaseAdmin.from('AdCampaign').select('delivered_count, verified_read_count, budget_total_cents, price_per_read_cents, starts_at')
     .eq('business_user_id', businessId).neq('audience_mode', 'own_customers').not('funded_at', 'is', null)
     .not('dispatch_completed_at', 'is', null).lte('starts_at', new Date(Date.now() - 3 * DAY_MS).toISOString())
-    .gte('delivered_count', PAST_HOMES).order('starts_at', { ascending: false }).limit(PAST), 'past') || [];
+    .gte('delivered_count', PAST_HOMES).order('starts_at', { ascending: false }).limit(PAST * 5), 'past') || [];
+  // One whose budget ran out stopped counting there: how many more would have read it isn't known.
+  const rows = sent.filter((r) => (r.verified_read_count + 1) * r.price_per_read_cents <= r.budget_total_cents || r.verified_read_count >= r.delivered_count).slice(0, PAST);
   if (rows.length < PAST) return { low: C.READ_RATE_LOW, high: C.READ_RATE_HIGH, from: 'Our first estimate, until you have results of your own' };
   const rates = rows.map((r) => r.verified_read_count / r.delivered_count);
   // As far apart as they were, and never closer than a tenth either way.
   const mid = rates.reduce((a, b) => a + b, 0) / rates.length;
-  return { low: Math.max(0, Math.min(...rates, mid * 0.9)), high: Math.min(1, Math.max(...rates, mid * 1.1)), from: `From your last ${PAST} mailings` };
+  return { low: Math.max(0, Math.min(...rates, mid * 0.9)), high: Math.min(1, Math.max(...rates, mid * 1.1)), from: `From ${PAST} of your last mailings` };
 }
 
-/** What this business usually sells for before a discount (the middle of its own sales); null under ten of them. */
+/** What this business usually sells for before a discount, in cents (the middle of its own sales); null under ten of them. */
 async function usualSale(businessId) {
   const { data } = await supabaseAdmin.rpc('business_usual_sales', { p_business_user_id: businessId });
   const middle = Array.isArray(data) ? Number(data[1]) : 0;
-  return middle > 0 ? Math.max(100, Math.round(middle / 500) * 500) : null;
+  return middle > 0 ? middle : null;
 }
 
 /** What one sale leaves after this offer's discount: goods and labor are a share of the full price. Null when it can't be said. */
@@ -93,39 +95,49 @@ async function orderCheck(business, offer) {
     booking ? null : { kind: 'ordering_settings', label: 'Review ordering settings' });
 }
 
-/** Homes of this audience that already had something from this business: how many, and what came last. */
+/**
+ * Homes of this audience that already had something from this business: how many, when the last came, and the mailing that was
+ * the last for most of them, with how many homes and when.
+ */
 async function overlapWith(target, businessId, since, until) {
   const p = params();
   const where = audienceWhere(target, p);
   const mine = p.add(businessId);
   const rows = await directDb.read('mail_campaign_overlap', `
-    SELECT count(*)::int AS homes, count(x.last)::int AS had, max(x.last) AS last,
-      (SELECT d.campaign_id FROM "CampaignDelivery" d WHERE d.business_user_id = ${mine}::uuid AND d.status <> 'suppressed'
-        AND d.home_id IS NOT NULL AND d.deliver_at >= ${p.add(since)}::timestamptz AND d.deliver_at < ${p.add(until)}::timestamptz
-        ORDER BY d.deliver_at DESC LIMIT 1) AS campaign_id
-    FROM "Home" h
-    LEFT JOIN LATERAL (SELECT max(d.deliver_at) AS last FROM "CampaignDelivery" d WHERE d.home_id = h.id AND d.business_user_id = ${mine}::uuid
-      AND d.status <> 'suppressed' AND d.deliver_at >= ${p.add(since)}::timestamptz AND d.deliver_at < ${p.add(until)}::timestamptz) x ON true
-    WHERE ${where}`, p.values, { alone: true });
+    WITH audience AS (
+      SELECT h.id, x.deliver_at, x.campaign_id FROM "Home" h
+      LEFT JOIN LATERAL (SELECT d.deliver_at, d.campaign_id FROM "CampaignDelivery" d WHERE d.home_id = h.id AND d.business_user_id = ${mine}::uuid
+        AND d.status <> 'suppressed' AND d.deliver_at >= ${p.add(since)}::timestamptz AND d.deliver_at < ${p.add(until)}::timestamptz
+        ORDER BY d.deliver_at DESC LIMIT 1) x ON true
+      WHERE ${where}
+    ), top AS (
+      SELECT campaign_id, count(*)::int AS homes, max(deliver_at) AS at FROM audience WHERE campaign_id IS NOT NULL
+      GROUP BY campaign_id ORDER BY count(*) DESC, max(deliver_at) DESC LIMIT 1
+    )
+    SELECT count(*)::int AS homes, count(a.deliver_at)::int AS had, max(a.deliver_at) AS last,
+      (SELECT campaign_id FROM top) AS campaign_id, (SELECT homes FROM top) AS campaign_homes, (SELECT at FROM top) AS campaign_at
+    FROM audience a`, p.values, { alone: true });
   return rows[0] || { homes: 0, had: 0 };
 }
 
 async function overlapCheck(row_, target, zone) {
-  if (!target) return null;
+  // Under the floor nothing is said about these homes at all: it could be one of them.
+  if (!target || !Number(row_.k_anon_reach_estimate)) return null;
   const arrives = new Date(row_.starts_at);
   const at = arrives.toISOString();
   const cooldown = new Date(arrives.getTime() - C.BUSINESS_COOLDOWN_DAYS * DAY_MS).toISOString();
   const day = (when) => DateTime.fromJSDate(new Date(when)).setZone(zone).toFormat('LLLL d');
   const rested = await overlapWith(target, row_.business_user_id, cooldown, at);
   if (rested.homes && rested.had * 2 >= rested.homes) {
-    const free = new Date(new Date(rested.last).getTime() + C.BUSINESS_COOLDOWN_DAYS * DAY_MS);
-    return mind('Most of these homes won’t get this one yet', `They had mail from you on ${day(rested.last)}, and a home hears from the same business once in ${C.BUSINESS_COOLDOWN_DAYS} days. After ${day(free)}, it reaches them.`,
-      { kind: 'change_day', label: 'Change the day' });
+    // The first morning that is past their rest.
+    const free = DateTime.fromJSDate(new Date(rested.last)).setZone(zone).plus({ days: C.BUSINESS_COOLDOWN_DAYS + 1 });
+    return { ...mind('Most of these homes won’t get this one yet', `They had mail from you on ${day(rested.last)}, and a home hears from the same business once in ${C.BUSINESS_COOLDOWN_DAYS} days. Pick ${free.toFormat('LLLL d')} or later and it reaches them.`,
+      { kind: 'change_day', label: `Choose ${free.toFormat('LLLL d')}`, change: free.toFormat('yyyy-MM-dd') }), resting: true };
   }
   const before = await overlapWith(target, row_.business_user_id, new Date(arrives.getTime() - 60 * DAY_MS).toISOString(), cooldown);
-  if (before.homes && before.had * 2 >= before.homes && before.campaign_id) {
+  if (before.homes && before.campaign_id && before.campaign_homes * 2 >= before.homes) {
     const last = await read(supabaseAdmin.from('AdCampaign').select('name, format').eq('id', before.campaign_id).maybeSingle(), 'last');
-    if (last) return mind(`Most of these homes got “${last.name}”`, `It arrived ${day(before.last)}. You can still send this one.`);
+    if (last) return mind(`Most of these homes got “${last.name}”`, `It arrived ${day(before.campaign_at)}. You can still send this one.`);
   }
   return null;
 }
@@ -155,20 +167,24 @@ async function forecastFor(business, campaignId) {
   const range = (a, b, f) => (a === b ? f(a) : `${f(a)} to ${f(b)}`);
   const margin = Number(profile?.default_margin_pct) || null;
   const kept = offer && margin && sale ? keptOf(offer, sale, margin) : null;
-  const expect = homes ? {
+  // Most of these homes would be passed over on that day: how many read it and what it costs would be made up.
+  const { resting = false, ...said } = overlap || {};
+  const expect = homes && !resting ? {
     rows: [
-      row('Homes it can reach', `About ${num(homes)}`),
+      row('Homes it can reach', `About ${num(homes)}`, { sub: `${cash(Math.max(homes * price, C.minBudgetCents(homes)))} covers every one of them` }),
       row('Homes likely to read it', range(low, high, num), { sub: rates.from }),
       row('Likely cost', range(low * price, high * price, cash), { strong: true }),
       row('Paper to the same homes', `About ${short(Math.round((homes * shared.PAPER_COST_PER_HOME_CENTS) / 100) * 100)}`),
+      ...(offer && campaign.ends_at ? [row('Coupon ends', DateTime.fromISO(campaign.ends_at).setZone(zone).toFormat('ccc, LLL d'))] : []),
     ],
     cover: coverOf(kept, high * price),
     ask: offer && !margin ? { kind: 'margin', value: null, label: 'What do you keep from a $100 sale, before ads?', sub: 'Optional. It tells you how many sales cover a mailing.' } : null,
   } : null;
   const checks = [
+    resting ? said : null,
     orders,
     homes && homes < C.ENOUGH_TO_JUDGE ? mind(`Fewer than ${C.ENOUGH_TO_JUDGE} homes`, 'You’ll see uses and sales, but few details, so no home can be told apart.') : null,
-    overlap,
+    overlap && !resting ? said : null,
   ].filter(Boolean);
   return { expect, checks };
 }

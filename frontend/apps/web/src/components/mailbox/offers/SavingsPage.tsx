@@ -82,7 +82,7 @@ export default function SavingsPage({ drawer }: { drawer: string }) {
               ) : null}
               {page.ready.length ? (
                 <section className={card} aria-labelledby="savings-ready">
-                  <h2 id="savings-ready" className={over}>Ready to use</h2>
+                  <h2 id="savings-ready" className={over}>Kept for later</h2>
                   <ul className="mt-1 divide-y divide-app-border-subtle">
                     {page.ready.map((item) => (
                       <li key={item.delivery_id}>

@@ -1,4 +1,4 @@
--- Backwards compatible: yes. Additive only: new empty columns and two read-only functions for the server. No table is
+-- Backwards compatible: yes. Additive only: new empty columns, one index and two read-only functions for the server. No table is
 -- added and no row is rewritten. A backend from before it goes on as it did.
 --
 -- Mail intelligence and the resident's side (docs/product/insights-2026-12-25, part 2): what a business keeps of a sale,
@@ -24,6 +24,9 @@ ALTER TABLE public."CampaignDelivery"
 COMMENT ON COLUMN public."CampaignDelivery".feedback IS
   'What the home said about the piece ("Is this useful?"). For choosing its later offers; never shown to the business.';
 
+-- The order a coupon was used on.
+CREATE INDEX IF NOT EXISTS idx_bo_coupon_redemption ON public."BusinessOrder" (coupon_redemption_id) WHERE coupon_redemption_id IS NOT NULL;
+
 /* Paid reads of several campaigns at once: reserved, less the ones credited back. The bill itself, so always exact. */
 CREATE OR REPLACE FUNCTION public.mail_campaign_billed_reads(p_campaign_ids uuid[])
 RETURNS TABLE (campaign_id uuid, billed_reads bigint)
@@ -42,9 +45,10 @@ GRANT EXECUTE ON FUNCTION public.mail_campaign_billed_reads(uuid[]) TO service_r
 /*
  * The people behind a business's mail coupons that arrived since a day (null: ever), added up: never who.
  *   online / in_store   uses by an account that ordered, booked or paid on Pantopus; uses scanned at the counter. A scan
- *                       names the account that clipped the coupon, not who came in, so those people are counted no further
- *   new_uses            online uses that were the account's first purchase from this business; known_uses are the rest
- *   d30 / d60 / d90     people whose 30, 60 or 90 days since their first use here have all passed, and how many of them
+ *                       names the account that clipped the coupon, not who came in, so those people are counted no further.
+ *                       Online it is who paid or ordered: anyone at home may use a coupon somebody else there clipped
+ *   new_people          people whose first use online was their first purchase from this business; known_people are the rest
+ *   d30 / d60 / d90     people, in whole tens from the earliest, so one more never shows by itself, whose 30, 60 or 90 days since their first use here have all passed, and how many of them
  *                       came back in that time: a payment, a finished order or booking, or a punch-card stamp, never the
  *                       purchase the coupon was used on. d30_plain came back at least once without another discount
  *   d30_spent_cents     what they paid coming back within 30 days, less refunds
@@ -54,10 +58,18 @@ RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
-  WITH uses AS (
-    SELECT r.id, r.user_id, r.redeemed_at AS at, r.payment_id, r.booking_id, r.verified_by_user_id IS NOT NULL AS in_store
+  WITH orders AS (
+    SELECT DISTINCT ON (coupon_redemption_id) coupon_redemption_id, id, customer_user_id
+    FROM public."BusinessOrder" WHERE business_user_id = p_business_user_id AND coupon_redemption_id IS NOT NULL
+    ORDER BY coupon_redemption_id, created_at DESC
+  ),
+  uses AS (
+    SELECT r.id, coalesce(p.payer_id, o.customer_user_id, r.user_id) AS user_id, r.redeemed_at AS at, r.payment_id, r.booking_id, o.id AS order_id,
+      r.verified_by_user_id IS NOT NULL AS in_store
     FROM public."OfferRedemption" r
     JOIN public."AdCampaign" c ON c.id = r.campaign_id AND c.business_user_id = p_business_user_id
+    LEFT JOIN public."Payment" p ON p.id = r.payment_id
+    LEFT JOIN orders o ON o.coupon_redemption_id = r.id
     WHERE r.merchant_id = p_business_user_id AND r.status = 'redeemed' AND r.redeemed_at IS NOT NULL
       AND (p_since IS NULL OR c.starts_at >= p_since)
   ),
@@ -93,8 +105,7 @@ AS $$
   ),
   -- The order and the later bill of a coupon's own purchase are that purchase, not a visit after it.
   own AS (
-    SELECT u.id, u.user_id, u.at, u.payment_id, u.booking_id,
-      (SELECT o.id FROM public."BusinessOrder" o WHERE o.coupon_redemption_id = u.id LIMIT 1) AS order_id,
+    SELECT u.id, u.user_id, u.at, u.payment_id, u.booking_id, u.order_id,
       (SELECT i.payment_id FROM public."Booking" b JOIN public."BusinessInvoice" i ON i.id = b.balance_invoice_id WHERE b.id = u.booking_id) AS rest_payment_id
     FROM online u
   ),
@@ -109,7 +120,7 @@ AS $$
     FROM own w
   ),
   back AS (
-    SELECT f.user_id, f.at,
+    SELECT f.user_id, f.at, f.id, f.known,
       count(b.at) FILTER (WHERE b.at <= f.at + interval '30 days') AS in30,
       count(b.at) FILTER (WHERE b.at <= f.at + interval '30 days' AND NOT b.discounted) AS in30_plain,
       coalesce(sum(b.cents) FILTER (WHERE b.at <= f.at + interval '30 days'), 0)::bigint AS cents30,
@@ -121,20 +132,26 @@ AS $$
       AND (b.order_id IS NULL OR b.order_id IS DISTINCT FROM f.order_id)
       AND (b.booking_id IS NULL OR b.booking_id IS DISTINCT FROM f.booking_id)
     WHERE f.nth = 1
-    GROUP BY f.user_id, f.at
-  )
+    GROUP BY f.user_id, f.at, f.id, f.known
+  ),
+  whole AS (
+    SELECT (count(*) FILTER (WHERE at <= now() - interval '30 days')) / 10 * 10 AS n30, (count(*) FILTER (WHERE at <= now() - interval '60 days')) / 10 * 10 AS n60,
+      (count(*) FILTER (WHERE at <= now() - interval '90 days')) / 10 * 10 AS n90
+    FROM back
+  ),
+  ranked AS (SELECT b.*, row_number() OVER (ORDER BY b.at, b.id) AS place FROM back b)
   SELECT jsonb_build_object(
     'online', (SELECT count(*) FROM online), 'in_store', (SELECT count(*) FROM uses) - (SELECT count(*) FROM online),
-    'new_uses', (SELECT count(*) FROM marked WHERE NOT known), 'known_uses', (SELECT count(*) FROM marked WHERE known),
-    'd30_people', count(*) FILTER (WHERE at <= now() - interval '30 days'),
-    'd30_back', count(*) FILTER (WHERE at <= now() - interval '30 days' AND in30 > 0),
-    'd30_plain', count(*) FILTER (WHERE at <= now() - interval '30 days' AND in30_plain > 0),
-    'd30_spent_cents', coalesce(sum(cents30) FILTER (WHERE at <= now() - interval '30 days'), 0)::bigint,
-    'd60_people', count(*) FILTER (WHERE at <= now() - interval '60 days'),
-    'd60_back', count(*) FILTER (WHERE at <= now() - interval '60 days' AND in60 > 0),
-    'd90_people', count(*) FILTER (WHERE at <= now() - interval '90 days'),
-    'd90_back', count(*) FILTER (WHERE at <= now() - interval '90 days' AND in90 > 0))
-  FROM back;
+    'new_people', count(*) FILTER (WHERE NOT known), 'known_people', count(*) FILTER (WHERE known),
+    'd30_people', count(*) FILTER (WHERE place <= n30),
+    'd30_back', count(*) FILTER (WHERE place <= n30 AND in30 > 0),
+    'd30_plain', count(*) FILTER (WHERE place <= n30 AND in30_plain > 0),
+    'd30_spent_cents', coalesce(sum(cents30) FILTER (WHERE place <= n30), 0)::bigint,
+    'd60_people', count(*) FILTER (WHERE place <= n60),
+    'd60_back', count(*) FILTER (WHERE place <= n60 AND in60 > 0),
+    'd90_people', count(*) FILTER (WHERE place <= n90),
+    'd90_back', count(*) FILTER (WHERE place <= n90 AND in90 > 0))
+  FROM ranked CROSS JOIN whole;
 $$;
 REVOKE ALL ON FUNCTION public.business_mail_people(uuid, timestamptz) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.business_mail_people(uuid, timestamptz) TO service_role;

@@ -176,11 +176,11 @@ export default function MailOffersTab({ businessId, business, profile, locations
                   className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-app-hover disabled:hover:bg-transparent">
                   <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-app-surface-sunken text-app-text-secondary"><Icon className="h-5 w-5" aria-hidden="true" /></span>
                   <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-2">
-                      <span className="truncate text-sm font-semibold text-app-text">{campaign.name || campaign.creative.headline || 'Untitled'}</span>
+                    <span className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-2">
+                      <span className="line-clamp-2 text-sm font-semibold text-app-text sm:line-clamp-1">{campaign.name || campaign.creative.headline || 'Untitled'}</span>
                       {pill ? <span className="flex-shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-extrabold" style={{ background: '#fef3c7', color: '#b45309' }}>{pill}</span> : null}
                     </span>
-                    <span className="block truncate text-xs text-app-text-secondary">
+                    <span className="mt-0.5 block text-xs text-app-text-secondary sm:mt-0 sm:truncate">
                       {FORMAT_WORDS[campaign.format] || campaign.format}
                       {campaign.results?.money ? ` · ${campaign.results.money}` : campaign.format !== 'customer_note' && campaign.budget_total_cents > 0 ? ` · ${formatCents(campaign.budget_total_cents)} budget` : ''}
                       {draft ? ` · edited ${day(campaign.updated_at)}` : ` · ${campaign.dispatch_completed_at ? `delivered to ${campaign.delivered_count == null ? 'fewer than 10' : campaign.delivered_count.toLocaleString()}` : `arrives ${day(campaign.deliver_at)}`}`}

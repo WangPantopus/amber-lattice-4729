@@ -46,17 +46,43 @@ function endsText(expiresAt, zone, now) {
   return { text: `${left} days left`, soon: false };
 }
 
-async function usedThisYear(userId, since) {
-  const [coupons, rewards, deals] = await Promise.all([
-    rowsOf(supabaseAdmin.from('OfferRedemption').select('merchant_id, discount_applied_cents').eq('user_id', userId).eq('status', 'redeemed')
-      .not('campaign_id', 'is', null).gte('redeemed_at', since).limit(1000), 'coupons'),
-    rowsOf(supabaseAdmin.from('BusinessOrder').select('business_user_id, discount_cents').eq('customer_user_id', userId).eq('status', 'completed')
+/** Rows of a table by id, a hundred at a time: Map<id, row>. */
+async function byId(table, columns, ids, key = 'id') {
+  const wanted = [...new Set(ids.filter(Boolean))];
+  const found = new Map();
+  for (let i = 0; i < wanted.length; i += 100) {
+    for (const r of await rowsOf(supabaseAdmin.from(table).select(columns).in(key, wanted.slice(i, i + 100)), table)) found.set(r[key], r);
+  }
+  return found;
+}
+
+/**
+ * What this person used since a day. A coupon is anyone's at the home it came to, so a use online belongs to who paid or
+ * ordered, not to who clipped it. A purchase that was paid back in full saved nothing.
+ */
+async function usedThisYear(userId, homeIds, since) {
+  const mine = [`user_id.eq.${userId}`, ...(homeIds.length ? [`home_id.in.(${homeIds.join(',')})`] : [])].join(',');
+  const [uses, rewards, deals] = await Promise.all([
+    rowsOf(supabaseAdmin.from('OfferRedemption').select('id, user_id, merchant_id, discount_applied_cents, payment_id, verified_by_user_id').or(mine)
+      .eq('status', 'redeemed').not('campaign_id', 'is', null).gte('redeemed_at', since).limit(1000), 'coupons'),
+    rowsOf(supabaseAdmin.from('BusinessOrder').select('business_user_id, discount_cents, payment_id').eq('customer_user_id', userId).eq('status', 'completed')
       .eq('loyalty_reward_applied', true).gte('created_at', since).limit(1000), 'rewards'),
-    rowsOf(supabaseAdmin.from('PlanRequest').select('deal_cents, refunded_cents, paid_cents').eq('user_id', userId).gt('deal_cents', 0)
+    rowsOf(supabaseAdmin.from('PlanRequest').select('deal_cents, refunded_cents, paid_cents, payment_id, deal_check_id').eq('user_id', userId).gt('deal_cents', 0)
       .gte('deal_used_at', since).limit(1000), 'deals'),
   ]);
-  // A spot that was paid back in full saved nothing.
-  return { coupons, rewards, deals: deals.filter((d) => !(d.paid_cents > 0 && d.refunded_cents >= d.paid_cents)) };
+  const online = uses.filter((u) => !u.verified_by_user_id);
+  const [orders, checks] = await Promise.all([
+    byId('BusinessOrder', 'coupon_redemption_id, customer_user_id', online.filter((u) => !u.payment_id).map((u) => u.id), 'coupon_redemption_id'),
+    byId('BusinessInvoice', 'id, payment_id', deals.map((d) => d.deal_check_id)),
+  ]);
+  const paymentOf = (deal) => deal.payment_id || checks.get(deal.deal_check_id)?.payment_id || null;
+  const payments = await byId('Payment', 'id, payer_id, payment_status', [...uses, ...rewards].map((x) => x.payment_id).concat(deals.map(paymentOf)));
+  const kept = (paymentId) => payments.get(paymentId)?.payment_status !== 'refunded_full';
+  return {
+    coupons: uses.filter((u) => (payments.get(u.payment_id)?.payer_id || orders.get(u.id)?.customer_user_id || u.user_id) === userId && kept(u.payment_id)),
+    rewards: rewards.filter((r) => kept(r.payment_id)),
+    deals: deals.filter((d) => kept(paymentOf(d)) && !(d.paid_cents > 0 && d.refunded_cents >= d.paid_cents)),
+  };
 }
 
 /** Coupons this person's homes clipped that can still be used, the soonest to end first. */
@@ -88,7 +114,7 @@ async function savingsFor(user, now = new Date()) {
   const zone = await zoneOf(homeIds);
   const since = DateTime.fromJSDate(now).setZone(zone).startOf('year').toUTC().toISO();
   const [{ coupons, rewards, deals }, ready, prefs] = await Promise.all([
-    usedThisYear(user.id, since), readyFor(user.id, homeIds, zone, now), homePreferences.forHomes(homeIds),
+    usedThisYear(user.id, homeIds, since), readyFor(user.id, homeIds, zone, now), homePreferences.forHomes(homeIds),
   ]);
   const fromCoupons = sum(coupons, (c) => c.discount_applied_cents);
   const fromRewards = sum(rewards, (r) => r.discount_cents);
@@ -109,7 +135,7 @@ async function savingsFor(user, now = new Date()) {
       label: 'This year', text: saved > 0 ? `You saved ${amount}.` : used ? 'You used offers with no amount recorded.' : 'Nothing saved yet this year.', good: saved > 0,
       tiles: [
         { label: 'Offers used', value: num(used), tone: 'neutral', private: false },
-        { label: 'Ready to use', value: num(ready.length), tone: 'neutral', private: false },
+        { label: 'Kept for later', value: num(ready.length), tone: 'neutral', private: false },
         { label: 'Ending soon', value: num(soon), tone: soon ? 'warning' : 'neutral', private: false },
       ],
     } : null,
@@ -149,8 +175,10 @@ async function whyFor(loaded) {
   const where = sent?.audience_mode === 'zipcodes' ? `Your home is in a ZIP code ${name} chose`
     : miles ? `Your home is within ${miles} ${miles === 1 ? 'mile' : 'miles'} of ${name}` : `Your home is near ${name}`;
   const most = prefs.get(delivery.home_id)?.max_offers_per_week ?? C.DEFAULT_MAX_OFFERS_PER_WEEK;
-  const moved = sent?.audience_segment === 'new_movers_90d' ? ' This one went to homes someone moved into lately.' : '';
-  return { text: `${where}, and your household gets up to ${plural(most, 'offer')} a week.${moved}`, privacy };
+  // Which kind of home it went to, and never which kind this one is.
+  const chosen = { new_movers_90d: ' This one went to homes someone moved into lately.' }[sent?.audience_segment]
+    || (['non_customers', 'returning_customers'].includes(sent?.audience_segment) ? ` It went to some homes there, chosen by whether they’ve bought from ${name} on Pantopus before.` : '');
+  return { text: `${where}, and your household gets up to ${plural(most, 'offer')} a week.${chosen}`, privacy };
 }
 
 const SAYS = Object.freeze({ useful: 'Useful', not_for_me: 'Not for me', already_customer: 'Already a customer', fewer: 'Fewer like this' });
@@ -161,12 +189,14 @@ const CHOICES = Object.entries(SAYS).map(([key, label]) => ({ key, label }));
  * "Not for me" and "Fewer like this" keep the business away for C.FEEDBACK_REST_DAYS, and "Not for me" takes the piece off the
  * shelf; "Already a customer" keeps its offers for new customers away.
  */
-async function say(loaded, what, user) {
+async function say(loaded, what) {
   const { delivery, creative } = loaded;
-  const { error } = await supabaseAdmin.from('CampaignDelivery').update({ feedback: what, feedback_at: new Date().toISOString() }).eq('id', delivery.id);
+  const now = new Date().toISOString();
+  // "Not for me" leaves the shelf without becoming "Dismissed": that total is the business's to see, and this is not.
+  const leaves = what === 'not_for_me' && !delivery.dismissed_at;
+  const { error } = await supabaseAdmin.from('CampaignDelivery').update({ feedback: what, feedback_at: now, ...(leaves ? { dismissed_at: now } : {}) }).eq('id', delivery.id);
   if (error) throw new Error(error.message);
   const name = creative.business?.name || 'this business';
-  if (what === 'not_for_me' && !delivery.dismissed_at) await require('./shelf').dismiss(delivery.id, user.id);
   const text = {
     useful: 'Thanks. That helps us choose.',
     not_for_me: `Off your shelf. Nothing more from ${name} for ${C.FEEDBACK_REST_DAYS} days.`,

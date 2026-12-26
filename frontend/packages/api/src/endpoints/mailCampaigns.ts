@@ -415,8 +415,8 @@ export interface CampaignCheck {
   ok: boolean;
   title: string;
   body: string | null;
-  /** `ordering_settings`, or `change_day`. */
-  action: { kind: string; label: string } | null;
+  /** `ordering_settings`, or `change_day` with the morning it suggests. */
+  action: { kind: string; label: string; change?: string } | null;
 }
 
 export interface CampaignForecast {

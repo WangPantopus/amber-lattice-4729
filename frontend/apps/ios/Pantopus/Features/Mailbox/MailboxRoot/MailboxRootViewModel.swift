@@ -723,7 +723,7 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
         savings = answer.page
     }
 
-    /// An offer "Ready to use" on the savings page: opened over the Mailbox, in the savings page's place.
+    /// An offer "Kept for later" on the savings page: opened over the Mailbox, in the savings page's place.
     func openReadyOffer(_ deliveryId: String) {
         showsSavings = false
         openOffer = LocalOfferOpen(deliveryId: deliveryId, homeId: nil, savedMailId: nil)

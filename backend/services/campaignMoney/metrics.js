@@ -251,14 +251,20 @@ const placeOf = (row) => JSON.stringify([row.audience_mode, row.audience_segment
   [...(row.target_zipcodes || [])].sort()]);
 const usesOf = (row) => (Number(row.redeemed_online_count) || 0) + (Number(row.redeemed_instore_count) || 0);
 
-/** The third coupon or more to the same homes in 90 days, used no more than the one before: { times, days, reminded }, or null. */
+const salesOf = (row) => Number(row.attributed_sales_cents) || 0;
+
+/**
+ * The third coupon or more to the same homes in 90 days, over, and with no more uses or sales than the one before:
+ * { times, days, reminded }, or null. One still running, or with uses that had no amount, can't be said to have sold no more.
+ */
 async function sameHomesAs(campaign) {
+  if (!['settling', 'completed'].includes(campaign.status) || Number(campaign.missing_amount_count) > 0) return null;
   const from = new Date(new Date(campaign.starts_at).getTime() - SAME_HOMES_DAYS * 24 * 60 * 60 * 1000).toISOString();
-  const rows = must(await supabaseAdmin.from('AdCampaign').select('id, audience_mode, audience_segment, business_location_id, target_zipcodes, creative_payload, starts_at, redeemed_online_count, redeemed_instore_count')
+  const rows = must(await supabaseAdmin.from('AdCampaign').select('id, audience_mode, audience_segment, business_location_id, target_zipcodes, creative_payload, starts_at, redeemed_online_count, redeemed_instore_count, attributed_sales_cents')
     .eq('business_user_id', campaign.business_user_id).eq('format', 'coupon').not('dispatch_completed_at', 'is', null).neq('id', campaign.id)
     .gte('starts_at', from).lt('starts_at', campaign.starts_at).order('starts_at', { ascending: false }).limit(50), 'same_homes.read') || [];
   const before = rows.filter((row) => placeOf(row) === placeOf(campaign));
-  if (before.length < 2 || usesOf(campaign) > usesOf(before[0])) return null;
+  if (before.length < 2 || usesOf(campaign) > usesOf(before[0]) || salesOf(campaign) > salesOf(before[0])) return null;
   const first = before[before.length - 1];
   return {
     times: before.length + 1, days: Math.max(1, Math.round((new Date(campaign.starts_at) - new Date(first.starts_at)) / (24 * 60 * 60 * 1000))),

@@ -32,18 +32,18 @@ const BUDGET_MIN = 2500;
 const BUDGET_FLOOR = 500;
 const BUDGET_MAX = 500000;
 const wholeDollars = (cents: number) => formatCents(cents).replace(/\.00$/, '');
-const STEPS = ['Format', 'Offer', 'Audience', 'Budget & delivery'] as const;
+const STEPS = ['Format', 'Offer', 'Audience', 'Budget'] as const;
 const NOTE_STEPS = ['Format', 'Your note', 'Who gets it', 'Delivery'] as const;
 
 const FORMATS: Array<{ key: Format; title: string; line: string; tag?: string }> = [
-  { key: 'coupon', title: 'Coupon ticket', line: 'A coupon people use on Pantopus or show in store.', tag: 'Recommended' },
+  { key: 'coupon', title: 'Coupon ticket', line: 'A coupon people use on Pantopus or show in store.' },
   { key: 'postcard', title: 'Local postcard', line: 'A headline and a few lines: an opening, a new menu, a reminder.' },
   { key: 'customer_note', title: 'Customer note', line: 'To your own customers and followers. Two a month.', tag: 'Free' },
 ];
 
 const SEGMENTS: Array<{ key: Segment; label: string }> = [
   { key: 'all', label: 'All verified homes' },
-  { key: 'new_movers_90d', label: 'New neighbors (under 90 days)' },
+  { key: 'new_movers_90d', label: 'Just moved in (under 90 days)' },
   { key: 'non_customers', label: "People who haven't visited yet" },
   { key: 'returning_customers', label: 'Past customers' },
 ];
@@ -606,13 +606,16 @@ export default function CampaignComposer({ businessId, business, verified, locat
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Format">
               {FORMATS.map((f) => {
                 const on = form.format === f.key;
+                // What suits the goal they picked; a coupon until they pick one.
+                const suits = (help?.goals.find((g) => g.key === form.goal)?.format ?? 'coupon') === f.key;
+                const tag = [f.tag, suits ? 'Recommended' : null].filter(Boolean).join(' · ');
                 return (
                   <button key={f.key} type="button" role="radio" aria-checked={on} onClick={() => { if (form.format === f.key) return; set('format', f.key); setReach(null); }}
                     disabled={Boolean(saved) && saved?.format !== f.key && Boolean(draft)}
                     className={`rounded-xl border p-3 text-left transition disabled:opacity-40 ${on ? 'border-2 border-violet-600 bg-violet-50/60 dark:bg-violet-950/25' : 'border-app-border bg-app-surface hover:bg-app-hover'}`}>
                     <span className="flex items-center justify-between gap-2">
                       <span className="text-sm font-bold text-app-text">{f.title}</span>
-                      {f.tag ? <span className="rounded-full bg-app-surface-sunken px-1.5 py-0.5 text-[10px] font-semibold text-app-text-secondary">{f.tag}</span> : null}
+                      {tag ? <span className="rounded-full bg-app-surface-sunken px-1.5 py-0.5 text-[10px] font-semibold text-app-text-secondary">{tag}</span> : null}
                     </span>
                     <span className="mt-1 block text-xs text-app-text-secondary">{f.line}</span>
                   </button>
@@ -911,7 +914,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
                         {formatCents(cents).replace(/\.00$/, '')}
                       </button>
                     ))}
-                    <input inputMode="decimal" value={form.customBudget} placeholder={`Other (${wholeDollars(budgetMin)}–$5,000)`} aria-label={`Another budget, ${wholeDollars(budgetMin)} to $5,000`}
+                    <input inputMode="decimal" value={form.customBudget} placeholder="Other amount" aria-label={`Another budget, ${wholeDollars(budgetMin)} to $5,000`}
                       onChange={(e) => {
                         const text = e.target.value;
                         const cents = parseDollars(text);
@@ -954,7 +957,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
               {/* What this very draft is likely to do, and what to know first: the server's words, read again each time it is saved. */}
               {!note && !locked ? (
                 <CampaignForecast businessId={businessId} campaignId={saved?.id ?? null} savedKey={saved?.updated_at ?? ''} onOrderingSettings={onOrderingSettings}
-                  onChangeDay={() => dayInput.current?.focus()} />
+                  onChangeDay={(date) => (date ? set('deliverOn', date) : dayInput.current?.focus())} />
               ) : null}
 
               {!note ? (
@@ -989,9 +992,9 @@ export default function CampaignComposer({ businessId, business, verified, locat
           {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
 
           {!sheet ? (
-            <div className="flex items-center justify-between gap-3 border-t border-app-border pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-app-border pt-4">
               <button type="button" onClick={() => (step === 0 || locked ? onClose() : setStep((s) => s - 1))} className={quietButton}>{step === 0 ? 'Cancel' : locked ? 'Close' : 'Back'}</button>
-              <span className="min-w-0 flex-1 truncate text-right text-xs text-app-text-secondary">{saving ? 'Saving…' : locked ? 'Waiting for payment. It can no longer be changed.' : saved && step > 0 ? 'Saved as a draft' : ''}</span>
+              <span className="order-first w-full text-xs text-app-text-secondary empty:hidden sm:order-none sm:w-auto sm:min-w-0 sm:flex-1 sm:truncate sm:text-right">{saving ? 'Saving…' : locked ? 'Waiting for payment. It can no longer be changed.' : saved && step > 0 ? 'Saved as a draft' : ''}</span>
               {step < 3 ? (
                 <button type="button" onClick={() => void next()} disabled={saving || (step === 2 && !canLaunch)} className={primaryButton}>Next</button>
               ) : note ? (

@@ -79,7 +79,7 @@ enum class AudienceSegment(
     val label: String,
 ) {
     All("all", "All verified homes"),
-    NewNeighbors("new_movers_90d", "New neighbors (under 90 days)"),
+    NewNeighbors("new_movers_90d", "Just moved in (under 90 days)"),
     NotYetCustomers("non_customers", "People who haven't visited yet"),
     PastCustomers("returning_customers", "Past customers"),
 }
@@ -217,6 +217,13 @@ data class ComposerUiState(
     /** The budgets offered for this area, smallest first. */
     val budgetChoices: List<Int>
         get() = reach?.pantopus?.budgetChoicesCents.orEmpty().ifEmpty { MailCampaignComposerViewModel.BUDGET_PRESETS }
+
+    /** What suits the goal they picked; a coupon until they pick one. */
+    val recommendedFormat: CampaignFormat
+        get() {
+            val key = help?.goals?.firstOrNull { it.key == form.goal }?.format
+            return CampaignFormat.entries.firstOrNull { it.key == key } ?: CampaignFormat.Coupon
+        }
 }
 
 data class ComposerDone(

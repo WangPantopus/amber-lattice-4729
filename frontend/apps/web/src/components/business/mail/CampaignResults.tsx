@@ -20,7 +20,7 @@ const PILLS: Record<string, string> = {
 const pillOf = (tone: Tone) => PILLS[tone] ?? 'bg-app-surface-sunken text-app-text-secondary';
 
 /** Which of the three columns a section stands in on a wide screen; one this app doesn't know joins the first. */
-const COLUMN: Record<string, number> = { mailbox: 0, interest: 1, compare: 1, people: 1, sales: 2, paid: 2, profit: 2 };
+const COLUMN: Record<string, number> = { mailbox: 0, interest: 1, compare: 1, people: 1, sales: 2, paid: 2, profit: 0 };
 
 function inColumns(sections: Section[]): Section[][] {
   const columns: Section[][] = [[], [], []];

@@ -107,6 +107,8 @@ public struct MailForecastDTO: Decodable, Sendable, Hashable {
         public struct Action: Decodable, Sendable, Hashable {
             public let kind: String
             public let label: String
+            /// For `change_day`: the morning it suggests ("2027-01-10").
+            public let change: String?
         }
     }
 }

@@ -583,33 +583,37 @@ async function draftAgain(business, actorUserId, campaignId, change) {
 
 const REMIND_DAYS = 21;
 
-/** "Remind me in 3 weeks", on "Don't send again yet": kept on the campaign, and told once by the hourly sweep (remindDue). */
-async function remindLater(businessUserId, campaignId) {
+/** "Remind me in 3 weeks", on "Don't send again yet": kept on the campaign, and told once, to who asked, by the hourly sweep (remindDue). */
+async function remindLater(businessUserId, campaignId, userId) {
   const row = await loadCampaign(businessUserId, campaignId);
   const at = row.creative_payload?.remind_at || new Date(Date.now() + REMIND_DAYS * 24 * 60 * 60 * 1000).toISOString();
   if (!row.creative_payload?.remind_at) {
-    const { error } = await supabaseAdmin.from('AdCampaign').update({ creative_payload: { ...(row.creative_payload || {}), remind_at: at } }).eq('id', row.id);
+    const { error } = await supabaseAdmin.from('AdCampaign').update({ creative_payload: { ...(row.creative_payload || {}), remind_at: at, remind_user_id: userId } }).eq('id', row.id);
     if (error) throw new Error(error.message);
   }
   const zone = row.creative_payload?.time_zone || FALLBACK_TIME_ZONE;
   return { remind_at: at, text: `We’ll remind you on ${DateTime.fromISO(at, { zone: 'utc' }).setZone(zone).toFormat('cccc, LLLL d')}.` };
 }
 
-/** Tells each owner whose reminder has come, once. */
+/** Tells whoever asked that their reminder has come, once; nobody when the business has sent something since, or they left it. */
 async function remindDue(now = new Date()) {
   const { data, error } = await supabaseAdmin.from('AdCampaign').select('id, name, business_user_id, creative_payload')
     .lte('creative_payload->>remind_at', now.toISOString()).is('creative_payload->>reminded_at', null).limit(100);
   if (error) throw new Error(error.message);
   let told = 0;
   for (const row of data || []) {
+    const askedAt = new Date(new Date(row.creative_payload.remind_at).getTime() - REMIND_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    const { data: since, error: unread } = await supabaseAdmin.from('AdCampaign').select('id').eq('business_user_id', row.business_user_id)
+      .neq('audience_mode', 'own_customers').not('status', 'in', '(draft,funding_pending,cancelled)').gte('starts_at', askedAt).limit(1);
+    // Read again in an hour.
+    if (unread) continue;
     const { data: mine } = await supabaseAdmin.from('AdCampaign').update({ creative_payload: { ...row.creative_payload, reminded_at: now.toISOString() } })
       .eq('id', row.id).is('creative_payload->>reminded_at', null).select('id').maybeSingle();
-    if (!mine) continue;
-    const ownerId = await require('../../utils/businessPermissions').getBusinessPrimaryOwnerId(row.business_user_id);
-    if (!ownerId) continue;
+    const userId = row.creative_payload.remind_user_id;
+    if (!mine || since.length || !userId || !(await require('../../utils/businessPermissions').hasPermission(row.business_user_id, userId, 'ads.manage'))) continue;
     await require('../notificationService').createNotification({
-      userId: ownerId, type: 'business_mail_campaign', title: 'Time for your next mailing?',
-      body: `It’s been 3 weeks since “${row.name}”. The homes nearby have had a rest from your offers.`,
+      userId, type: 'business_mail_campaign', title: 'Time for your next mailing?',
+      body: `You asked us to remind you after “${row.name}”. You haven’t sent an offer since.`,
       link: `/app/businesses/${row.business_user_id}/dashboard?tab=mail`, metadata: { campaign_id: row.id, business_id: row.business_user_id },
     });
     told += 1;

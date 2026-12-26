@@ -283,7 +283,7 @@ router.post('/:businessId/mail-campaigns/:campaignId/remind', verifyToken, flagg
     if (!UUID.test(req.params.campaignId)) return res.status(404).json({ error: "That campaign isn't one of this business's.", code: 'CAMPAIGN_NOT_FOUND' });
     const acting = await actingFor(req, res, 'ads.manage');
     if (!acting) return undefined;
-    return res.json(await campaigns.remindLater(acting.business.id, req.params.campaignId));
+    return res.json(await campaigns.remindLater(acting.business.id, req.params.campaignId, req.user.id));
   } catch (err) {
     return sendError(res, err, 'mailCampaigns.remind_failed');
   }

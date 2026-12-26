@@ -181,7 +181,7 @@ struct MailSavingsView: View {
     }
 
     private func readyCard(_ ready: [SavingsPageDTO.Ready]) -> some View {
-        MailOffersCard(title: "Ready to use", identifier: "mailSavings.ready") {
+        MailOffersCard(title: "Kept for later", identifier: "mailSavings.ready") {
             VStack(spacing: Spacing.s0) {
                 ForEach(ready) { item in
                     if item.id != ready.first?.id {

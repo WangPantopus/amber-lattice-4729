@@ -18,7 +18,7 @@ export default function CampaignForecast({ businessId, campaignId, savedKey, onO
   campaignId: string | null;
   savedKey: string;
   onOrderingSettings: (() => void) | null;
-  onChangeDay: () => void;
+  onChangeDay: (date: string | null) => void;
 }) {
   const [forecast, setForecast] = useState<api.CampaignForecast | null>(null);
   const [error, setError] = useState('');
@@ -41,7 +41,7 @@ export default function CampaignForecast({ businessId, campaignId, savedKey, onO
       : <div className="h-40 animate-pulse rounded-xl bg-app-surface-sunken" role="status" aria-label="Working out what to expect" />;
   }
   const { expect, checks } = forecast;
-  const acts: Record<string, (() => void) | null> = { ordering_settings: onOrderingSettings, change_day: onChangeDay };
+  const acts: Record<string, ((change: string | null) => void) | null> = { ordering_settings: onOrderingSettings, change_day: onChangeDay };
   return (
     <div className="space-y-4" data-testid="campaign-forecast">
       {expect ? (
@@ -70,7 +70,7 @@ export default function CampaignForecast({ businessId, campaignId, savedKey, onO
                   <div className="min-w-0">
                     <p className="text-sm font-semibold leading-5 text-app-text">{check.title}</p>
                     {check.body ? <p className="text-[13px] leading-5 text-app-text-secondary">{check.body}</p> : null}
-                    {act && check.action ? <button type="button" onClick={act} className="mt-0.5 min-h-[32px] text-[13px] font-semibold text-app-business hover:underline">{check.action.label}</button> : null}
+                    {act && check.action ? <button type="button" onClick={() => act(check.action?.change ?? null)} className="mt-0.5 min-h-[32px] text-[13px] font-semibold text-app-business hover:underline">{check.action.label}</button> : null}
                   </div>
                 </li>
               );

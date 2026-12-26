@@ -58,7 +58,7 @@ async function withCost(campaigns) {
 
 async function people(businessId, since) {
   const counts = must(await supabaseAdmin.rpc('business_mail_people', { p_business_user_id: businessId, p_since: since }), 'people') || {};
-  return Object.fromEntries(['online', 'in_store', 'new_uses', 'known_uses', 'd30_people', 'd30_back', 'd30_plain', 'd30_spent_cents',
+  return Object.fromEntries(['online', 'in_store', 'new_people', 'known_people', 'd30_people', 'd30_back', 'd30_plain', 'd30_spent_cents',
     'd60_people', 'd60_back', 'd90_people', 'd90_back'].map((key) => [key, Number(counts[key]) || 0]));
 }
 
@@ -80,8 +80,11 @@ async function listed(businessId, ids, { withCard = false, now = new Date() } = 
 
 async function pageOf(businessId, period, now = new Date()) {
   const since = sinceOf(period, now);
-  const [campaigns, counted] = await Promise.all([sentCampaigns(businessId, since).then(withCost), people(businessId, since)]);
-  return totalsPage.pageFor(campaigns, counted, period, now);
+  // The other tab's customers too, so neither can be taken from the other.
+  const [campaigns, counted, recent] = await Promise.all([
+    sentCampaigns(businessId, since).then(withCost), people(businessId, since), since ? null : people(businessId, sinceOf('90', now)),
+  ]);
+  return totalsPage.pageFor(campaigns, counted, period, now, recent);
 }
 
 module.exports = { listed, pageOf };
