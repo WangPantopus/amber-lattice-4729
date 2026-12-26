@@ -108,6 +108,7 @@ private fun OwnOfferCard(
 ) {
     val outdated = offer.view?.outdated
     val price = offer.price
+    val asked = offer.reservation?.now?.time?.open?.takeUnless { it.mine }
     when {
         outdated != null && offer.stands ->
             DealCard(
@@ -117,6 +118,11 @@ private fun OwnOfferCard(
                 tone = DealTone.Warn,
                 onClick = onOpen,
             ) { DealBadge(offer.badge) }
+        // What waits for their answer comes first: a notice about it opens here.
+        offer.isAccepted && asked != null ->
+            DealCard(asked.title, asked.hours, Modifier.testTag("listingDetail.newTime"), tone = DealTone.Info, onClick = onOpen) {
+                DealBadge(offer.badge)
+            }
         offer.isAccepted ->
             DealCard(
                 price?.let { "You agreed on $it" } ?: "The seller said yes",
