@@ -140,7 +140,8 @@ struct HoldReceiptSheet: View {
         let price = isHeld ? "Held, not charged" : offer.badge?.key == "paid" ? "Paid" : "Agreed total"
         var rows = [DealRowDTO(label: price, value: receipt.price)]
         if let parts = receipt.parts { rows.append(DealRowDTO(label: "Item + delivery", value: parts)) }
-        if let month = receipt.month { rows.append(DealRowDTO(label: month.line, value: month.text)) }
+        // "With this one" only while it counts: let go, the link to this page has no month any more.
+        if offer.receipt?.month != nil, let month = receipt.month { rows.append(DealRowDTO(label: month.line, value: month.text)) }
         guard isHeld else { return rows }
         for (label, time) in [("Free to cancel until", receipt.freeUntil), ("The bank holds it until", receipt.cardUntil)] {
             guard let date = DealTimes.date(time) else { continue }

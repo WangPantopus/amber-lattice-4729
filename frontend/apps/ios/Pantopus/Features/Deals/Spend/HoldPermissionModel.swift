@@ -127,9 +127,10 @@ final class HoldPermissionModel {
         return problem("per_purchase_cents") == nil && problem("month_cents") == nil ? nil : "Look at the amounts first."
     }
 
-    /// "$270 left", under what was used this month, by the cap as it is typed. Less than one purchase says so.
+    /// "$270 left", under what was used this month, by the cap as it is typed. Less than one purchase says so, unless `monthLine` does.
     var leftThisMonth: String? {
-        guard let used = sheet?.hold.used.cents, problem("month_cents") == nil, let cap = DealMoney.cents(typed: month) else { return nil }
+        guard monthLine == nil, let used = sheet?.hold.used.cents, problem("month_cents") == nil,
+              let cap = DealMoney.cents(typed: month) else { return nil }
         guard cap > used else { return "Nothing is left this month." }
         let left = DealMoney.text(cents: cap - used)
         guard let one = DealMoney.cents(typed: perPurchase), problem("per_purchase_cents") == nil, cap - used < one else {
