@@ -75,16 +75,15 @@ function RegisterContent({ searchParams }: SearchParamsProps) {
   // Back from "Use a different email": everything but the address is as they typed it, the terms as they accepted them.
   useEffect(() => {
     const typed = takeReturnedSignUp();
-    if (!typed) return undefined;
+    if (!typed) return;
     setFormData((prev) => ({ ...prev, ...typed, confirmPassword: typed.password }));
     setTermsAccepted(true);
     // Once the form takes typing again: it is still busy while this page arrives.
-    const timer = setTimeout(() => {
+    setTimeout(() => {
       const field = document.getElementById('email') as HTMLInputElement | null;
       field?.focus();
       field?.select();
     }, 100);
-    return () => clearTimeout(timer);
   }, []);
 
   // Funnel: the register form mounted (fires once per mount; the anon id

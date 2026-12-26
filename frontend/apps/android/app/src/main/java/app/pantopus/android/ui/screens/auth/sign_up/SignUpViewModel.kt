@@ -455,7 +455,13 @@ class SignUpViewModel
                 if (now.hasInput) {
                     now
                 } else {
-                    form.copy(fieldErrors = emptyMap(), hasAttemptedSubmit = false, isSubmitting = false, topLevelError = null, didSucceed = false)
+                    form.copy(
+                        fieldErrors = emptyMap(),
+                        hasAttemptedSubmit = false,
+                        isSubmitting = false,
+                        topLevelError = null,
+                        didSucceed = false,
+                    )
                 }
             }
 
