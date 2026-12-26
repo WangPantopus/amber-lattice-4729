@@ -2,12 +2,15 @@
 
 package app.pantopus.android.ui.screens.deals.work
 
+import app.pantopus.android.data.api.models.deals.DealAutoDto
 import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.DealTermsDto
 import app.pantopus.android.data.api.models.deals.DealWindowDto
+import app.pantopus.android.ui.screens.deals.FirstOffer
+import app.pantopus.android.ui.screens.deals.Reading
+import app.pantopus.android.ui.screens.deals.bid.asTyped
 import app.pantopus.android.ui.screens.deals.bid.dollarsToCents
 import app.pantopus.android.ui.screens.deals.bid.rangeWords
-import app.pantopus.android.ui.screens.deals.bid.typedDollars
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.DayOfWeek
@@ -33,9 +36,11 @@ data class WorkTerms(
     val buffer: String = "30",
     val until: String? = null,
     /** "Negotiate for me", never chosen at first; what follows counts only with it. */
-    val negotiates: Boolean = false,
+    val level: String = DealLevelDto.ASSIST,
+    /** With "Handle everything": to how many posted prices it says yes by itself. */
+    val mostJobs: Int = 1,
     /** By the hour, after the fee, travel and costs: the first offer and the last one. */
-    val aim: String = "",
+    val aim: FirstOffer = FirstOffer(),
     val last: String = "",
     /** What they do and bring: nothing else is ever promised. */
     val covers: Set<String> = emptySet(),
@@ -44,6 +49,21 @@ data class WorkTerms(
     val startsTalks: Boolean = true,
     val perDay: Int = 3,
 ) {
+    /** It may make offers of its own; with "Handle everything" only once a first one is named. */
+    val negotiates: Boolean get() = level != DealLevelDto.ASSIST
+    val handles: Boolean get() = level == DealLevelDto.HANDLE
+
+    /** Another level. A first offer that wasn't typed is never carried into "Handle everything". */
+    fun at(level: String): WorkTerms = copy(level = level, aim = if (aim.own) aim else FirstOffer())
+
+    /** [anew]: not with an older one's end, and nothing is said yes to by itself before that is allowed again. */
+    fun starting(anew: Boolean): WorkTerms =
+        when {
+            !anew -> this
+            handles -> at(if (aim.typed.isBlank()) DealLevelDto.ASSIST else DealLevelDto.NEGOTIATE).copy(until = null)
+            else -> copy(until = null)
+        }
+
     /** Laid over the terms as they were read ([over]): what this page has no row for goes back as it came. */
     fun toDto(
         over: DealTermsDto = DealTermsDto(),
@@ -55,14 +75,15 @@ data class WorkTerms(
             !withLevel -> search
             negotiates -> search.negotiating()
             // Nothing is offered then: numbers of before would go along unseen. What they do and bring isn't one of them.
-            else -> search.copy(level = DealLevelDto.ASSIST, targetCentsPerHour = null, lastCentsPerHour = null)
+            else -> search.copy(level = DealLevelDto.ASSIST, targetCentsPerHour = null, lastCentsPerHour = null, auto = null)
         }
     }
 
     private fun DealTermsDto.negotiating(): DealTermsDto =
         copy(
-            level = DealLevelDto.NEGOTIATE,
-            targetCentsPerHour = dollarsToCents(aim)?.takeIf { it > 0 },
+            level = this@WorkTerms.level,
+            auto = DealAutoDto(mostJobs = mostJobs).takeIf { handles },
+            targetCentsPerHour = dollarsToCents(aim.typed)?.takeIf { it > 0 },
             lastCentsPerHour = dollarsToCents(last)?.takeIf { it > 0 },
             covers = this@WorkTerms.covers.toList(),
             otherMinutes = setup.toIntOrNull() ?: 0,
@@ -82,6 +103,10 @@ data class WorkTerms(
             until = until,
         )
 
+    /** With the first offer the server suggests, while they haven't typed their own. */
+    fun withFirst(now: Reading): WorkTerms =
+        if (level == DealLevelDto.NEGOTIATE && now.settled && now.read != null) copy(aim = aim.following(now.read.suggested[AIM])) else this
+
     override fun toString(): String = "WorkTerms"
 
     fun toJson(): String =
@@ -97,8 +122,9 @@ data class WorkTerms(
             .put("perMile", perMile)
             .put("buffer", buffer)
             .put("until", until ?: JSONObject.NULL)
-            .put("negotiates", negotiates)
-            .put("aim", aim)
+            .put("level", level)
+            .put("mostJobs", mostJobs)
+            .put("aim", aim.toJson())
             .put("last", last)
             .put("covers", JSONArray(covers.toList()))
             .put("setup", setup)
@@ -107,6 +133,7 @@ data class WorkTerms(
             .toString()
 
     companion object {
+        const val AIM = "target_cents_per_hour"
         private const val TRIP = "30"
 
         fun from(terms: DealTermsDto): WorkTerms =
@@ -114,15 +141,16 @@ data class WorkTerms(
                 categories = terms.categories.orEmpty(),
                 radius = "${terms.radiusMiles ?: 8}",
                 windows = terms.windows.orEmpty(),
-                minimum = terms.minNetCentsPerHour?.let { typedDollars(it / 100.0) }.orEmpty(),
+                minimum = terms.minNetCentsPerHour.asTyped(),
                 estimates = (terms.tripMinutes ?: 0) > 0 || (terms.centsPerMile ?: 0) > 0,
                 tripMinutes = terms.tripMinutes?.takeIf { it > 0 }?.toString() ?: if ((terms.centsPerMile ?: 0) > 0) "0" else TRIP,
-                perMile = terms.centsPerMile?.takeIf { it > 0 }?.let { typedDollars(it / 100.0) }.orEmpty(),
+                perMile = terms.centsPerMile.asTyped(),
                 buffer = "${terms.bufferMinutes ?: 0}",
                 until = terms.until,
-                negotiates = terms.level == DealLevelDto.NEGOTIATE,
-                aim = terms.targetCentsPerHour?.takeIf { it > 0 }?.let { typedDollars(it / 100.0) }.orEmpty(),
-                last = terms.lastCentsPerHour?.takeIf { it > 0 }?.let { typedDollars(it / 100.0) }.orEmpty(),
+                level = if (terms.auto != null) DealLevelDto.HANDLE else terms.level ?: DealLevelDto.ASSIST,
+                mostJobs = terms.auto?.mostJobs ?: 1,
+                aim = FirstOffer.saved(terms.targetCentsPerHour?.takeIf { it > 0 }),
+                last = terms.lastCentsPerHour.asTyped(),
                 covers = terms.covers.orEmpty().toSet(),
                 setup = "${terms.otherMinutes ?: 0}",
                 startsTalks = terms.startTalks ?: true,
@@ -150,8 +178,9 @@ data class WorkTerms(
                         perMile = json.getString("perMile"),
                         buffer = json.getString("buffer"),
                         until = json.optString("until").takeUnless { json.isNull("until") },
-                        negotiates = json.optBoolean("negotiates"),
-                        aim = json.optString("aim"),
+                        level = json.optString("level", DealLevelDto.ASSIST),
+                        mostJobs = json.optInt("mostJobs", 1),
+                        aim = json.optJSONObject("aim")?.let(FirstOffer::fromJson) ?: FirstOffer(),
                         last = json.optString("last"),
                         covers = json.optJSONArray("covers")?.strings().orEmpty().toSet(),
                         setup = json.optString("setup", "0"),

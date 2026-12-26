@@ -2,12 +2,9 @@
 
 package app.pantopus.android.ui.screens.deals.handle
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
 import app.pantopus.android.ui.screens.deals.ChoiceKind
 import app.pantopus.android.ui.screens.deals.DealChoice
 import app.pantopus.android.ui.screens.deals.DealGroup
@@ -26,29 +23,6 @@ internal class SheetRow(
     val opens: OpenRow? = null,
     val content: @Composable () -> Unit,
 )
-
-/** An amount with a word about it under its name: "Aim for $80 · My first offer." */
-@Composable
-internal fun AmountRow(
-    label: String,
-    note: String,
-    value: String,
-    problem: String?,
-    tag: String,
-    onValue: (String) -> Unit,
-) = Column {
-    DealNumberRow(
-        label,
-        value,
-        { onValue(cleanDollars(it)) },
-        before = "$",
-        placeholder = "None",
-        decimal = true,
-        problem = problem,
-        tag = tag,
-    )
-    DealNote(note, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp))
-}
 
 /** "Worth more to me", "I can provide" and "I may ask about": each opens in its place, and starts with nothing promised. */
 internal fun negotiateRows(
