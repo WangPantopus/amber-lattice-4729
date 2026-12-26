@@ -221,7 +221,7 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
         </OpenRow>
         {openOffer ? firstOffer : null}
       </div>
-      <Adjust title={negotiating ? undefined : 'Adjust preferences'} line={back.read?.adjust_line} wrong={insideWrong}>
+      <Adjust title={negotiating ? undefined : 'Adjust preferences'} line={back.read?.adjust_line} wrong={(back.settled || !readable) && insideWrong}>
         <OneOf label="How do you want it?" options={(['delivery', 'pickup', 'either'] as const).map((value) => ({ value, label: WAY_LABELS[value] }))} value={draft.way} onChange={(way) => change({ way })} testId="findItem.way" />
         {learning && draft.way === 'either' ? (
           <FieldRow label="At the same price">

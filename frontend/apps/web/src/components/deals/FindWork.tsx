@@ -230,7 +230,7 @@ function SearchForm({ start, said: filled, uses, suggestion, repeat: firstRepeat
         {negotiating ? coversRow : null}
         {asking ? firstOffer : null}
       </div>
-      <Adjust title={negotiating ? undefined : 'Adjust travel'} line={back.read?.adjust_line} wrong={insideWrong}>
+      <Adjust title={negotiating ? undefined : 'Adjust travel'} line={back.read?.adjust_line} wrong={(back.settled || !readable) && insideWrong}>
         {negotiating ? (
           <>
             {asking ? null : firstOffer}

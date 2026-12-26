@@ -85,7 +85,7 @@ export default function SellForm({ id, title, hidden = false, photos = null, dra
         </FieldRow>
         {asking ? firstOffer : null}
       </div>
-      <Adjust title={negotiating ? undefined : 'Adjust preferences'} line={read?.adjust_line ?? (hidden ? 'Until when' : 'Loading and until when')} wrong={insideWrong}>
+      <Adjust title={negotiating ? undefined : 'Adjust preferences'} line={read?.adjust_line ?? (hidden ? 'Until when' : 'Loading and until when')} wrong={(back.settled || Object.keys(wrong).length > 0) && insideWrong}>
         {hidden ? null : <OneOf label="Loading" options={[...LOADS]} value={draft.loading} onChange={(loading) => onChange({ loading, learned: draft.learned?.filter((one) => one.field !== 'loading') })} testId="sell.loading" />}
         {read?.uses?.some((one) => one.field === 'loading') ? <div className="px-3.5 py-2.5"><UsedHere uses={read.uses} field="loading" /></div> : null}
         {negotiating ? (
