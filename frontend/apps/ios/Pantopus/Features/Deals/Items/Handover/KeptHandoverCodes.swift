@@ -17,6 +17,8 @@ enum KeptHandoverCodes {
         let offerId: String
         let savedAt: Date
         let code: HandoverCode
+        /// The terms and the total it counts for.
+        var terms: String?
     }
 
     private static let store = KeychainStore(service: "app.pantopus.ios.handover")
@@ -38,9 +40,29 @@ enum KeptHandoverCodes {
         all.last { $0.owner == ScreenStore.accountKey && $0.listingId == listingId }?.offerId
     }
 
-    static func keep(_ code: HandoverCode, listingId: String, offerId: String) {
+    static func keep(_ code: HandoverCode, for terms: String, listingId: String, offerId: String) {
         let others = all.filter { $0.offerId != offerId }
-        write(others + [Kept(owner: ScreenStore.accountKey, listingId: listingId, offerId: offerId, savedAt: Date(), code: code)])
+        write(others + [Kept(
+            owner: ScreenStore.accountKey, listingId: listingId, offerId: offerId, savedAt: Date(), code: code, terms: terms
+        )])
+    }
+
+    /// A buyer's offer has a code to get, for this hold, this total and these terms.
+    static func wanted(_ offer: ListingOfferDTO) -> (key: String, body: HandoverTotalBody)? {
+        guard offer.reservation?.now?.code?.fetch == true, let confirm = offer.checkout?.confirm else { return nil }
+        let body = HandoverTotalBody(totalCents: confirm.totalCents, termsKey: confirm.termsKey)
+        return ("\(confirm.termsKey)|\(confirm.totalCents)", body)
+    }
+
+    /// Onto this phone while there is a connection, also for somebody who first opens the handover at the door.
+    static func bring(_ offer: ListingOfferDTO, listingId: String, api: APIClient) async {
+        guard let wanted = wanted(offer), !all.contains(where: {
+            $0.owner == ScreenStore.accountKey && $0.offerId == offer.id && $0.terms == wanted.key
+        }) else { return }
+        let owner = ScreenStore.accountKey
+        let endpoint = ListingOffersEndpoints.handoverCode(listingId: listingId, offerId: offer.id, body: wanted.body)
+        guard let fresh: HandoverCode = try? await api.request(endpoint), owner == ScreenStore.accountKey else { return }
+        keep(fresh, for: wanted.key, listingId: listingId, offerId: offer.id)
     }
 
     static func forget(listingId: String, offerId: String?) {

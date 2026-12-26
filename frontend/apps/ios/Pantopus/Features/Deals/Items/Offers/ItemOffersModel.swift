@@ -94,6 +94,11 @@ final class ItemOffersModel {
         offer.view.totalCents > 0 ? DealMoney.text(cents: offer.view.totalCents) : "Free"
     }
 
+    /// It counts as sold from the buyer's yes on, also while the bank hasn't answered or somebody looks at it.
+    func isBeingPaid(_ offer: ItemInboxOffer) -> Bool {
+        offer.status == "completed" && kept[offer.id]?.now.map { $0.state != "paid" } == true
+    }
+
     /// Where one stands that isn't waiting for an answer.
     static func standing(_ offer: ItemInboxOffer) -> String? {
         switch offer.status {

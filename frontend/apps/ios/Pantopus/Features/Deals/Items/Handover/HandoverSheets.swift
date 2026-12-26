@@ -158,7 +158,7 @@ private struct HandoverCancel: View {
                     DealNote(text: "\(them) reads: \u{201C}\(isPrivate ? "This was canceled." : "\(reason.label).")\u{201D}")
                         .accessibilityIdentifier("handover.reads")
                 }
-                if let safety = reason?.safety { HandoverSafety(safety: safety, person: model.partner) }
+                if let safety = reason?.safety { HandoverSafety(model: model, safety: safety, reason: reason?.key ?? "") }
                 HandoverFollows(words: cancel.line, identifier: "handover.cancel.line")
                 if let late = cancel.lateLine { DealCard(title: late, tone: .warning, identifier: "handover.cancel.late") }
                 buttons
@@ -198,12 +198,18 @@ private struct HandoverCancel: View {
 
 /// "In danger? Call 911.", with blocking and reporting beside it.
 private struct HandoverSafety: View {
+    let model: HandoverModel
     let safety: HandoverNow.Choice.Safety
-    let person: ListingOfferUserDTO?
+    /// Goes along with the block.
+    let reason: String
     @State private var asksToBlock = false
     @State private var isBlocked = false
     @State private var isReporting = false
     @State private var words: String?
+
+    private var person: ListingOfferUserDTO? {
+        model.partner
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
@@ -253,7 +259,7 @@ private struct HandoverSafety: View {
             act: DealAct(title: isBlocked ? "Blocked" : safety.block, isDestructive: true, identifier: "handover.block") {
                 asksToBlock = true
             },
-            rests: isBlocked,
+            rests: isBlocked || model.busy != nil,
             isTight: isTight
         )
         DealQuietButton(act: DealAct(title: safety.report, identifier: "handover.report") { isReporting = true }, isTight: isTight)
@@ -261,12 +267,8 @@ private struct HandoverSafety: View {
 
     private func block() async {
         guard let person else { return }
-        do {
-            _ = try await APIClient.shared.request(BlocksEndpoints.block(userId: person.id), as: EmptyResponse.self)
-            (isBlocked, words) = (true, nil)
-        } catch {
-            words = DealWords.words(for: error)
-        }
+        words = await model.block(person.id, because: reason)
+        isBlocked = words == nil
     }
 }
 

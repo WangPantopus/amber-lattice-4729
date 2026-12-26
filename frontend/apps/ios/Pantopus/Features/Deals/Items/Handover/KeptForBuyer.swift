@@ -17,7 +17,7 @@ struct KeptForBuyerLead: View {
 
     var body: some View {
         if let now = kept.now {
-            HandoverCard(now: now, isSeller: false, onOpen: onHandover)
+            HandoverCard(now: now, kept: kept, isSeller: false, onOpen: onHandover)
         } else if let pay = kept.pay {
             Text(pay.line)
                 .scaledFont(16)

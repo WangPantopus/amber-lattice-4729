@@ -22,7 +22,7 @@ struct ListingOfferCards: View {
 
     var body: some View {
         if let handover, let now = handover.reservation?.now {
-            place(HandoverCard(now: now, badge: handover.badge, isSeller: false) { onHandover(handover) })
+            place(HandoverCard(now: now, kept: handover.reservation, badge: handover.badge, isSeller: false) { onHandover(handover) })
         }
         // What the seller corrected is looked at first; else the handover says where it stands.
         if let offer, handover?.id != offer.id || offer.view?.outdated != nil, let card = card(offer) {
@@ -72,7 +72,16 @@ struct ListingOfferCards: View {
 
     @ViewBuilder
     private func over(_ offer: ListingOfferDTO) -> some View {
-        if offer.status == "completed" {
+        if offer.status == "completed", let badge = offer.badge, !["paid", "completed"].contains(badge.key) {
+            // The money went back, or somebody looks at it: it isn't simply theirs.
+            place(DealCard(
+                title: price(offer).map { "You agreed on \($0)" } ?? "This sale is over",
+                badge: badge,
+                opens: true,
+                identifier: "listing.undone",
+                action: onMessage
+            ))
+        } else if offer.status == "completed" {
             place(DealCard(
                 title: "It\u{2019}s yours",
                 line: price(offer).map { "You agreed on \($0). This sale is done." } ?? "This one is done.",
