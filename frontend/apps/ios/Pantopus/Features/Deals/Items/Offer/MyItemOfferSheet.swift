@@ -97,7 +97,7 @@ struct MyItemOfferSheet: View {
     private func corrected(_ outdated: ItemOfferView.Outdated) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if isAccepted {
-                DealCard(title: price.map { "You agreed on \($0)" } ?? "The seller said yes", tone: .good, identifier: "myOffer.agreed")
+                DealCard(title: price.map { "You agreed on \($0)" } ?? "The seller said yes", tone: .info, identifier: "myOffer.agreed")
             }
             DealCard(title: outdated.line, tone: .warning, identifier: "myOffer.outdated")
             DealOverline(text: "What changed")
@@ -146,7 +146,7 @@ struct MyItemOfferSheet: View {
         guard isAccepted else { return [] }
         let zone = zone.flatMap(TimeZone.init(identifier:)) ?? .current
         let until = DealTimes.date(offer.acceptedUntil).map {
-            "It\u{2019}s held for you until \(DealTimes.moment($0, zone: zone).replacingOccurrences(of: " \u{00B7} ", with: " at "))."
+            "It\u{2019}s reserved for you until \(DealTimes.moment($0, zone: zone).replacingOccurrences(of: " \u{00B7} ", with: " at "))."
         }
         return [until, price == nil ? nil : Self.payment(offer.checkout?.state)].compactMap(\.self)
     }

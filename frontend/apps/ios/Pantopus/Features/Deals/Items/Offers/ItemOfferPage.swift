@@ -135,7 +135,7 @@ struct ItemOfferPage: View {
     @ViewBuilder
     private func state(_ offer: ItemInboxOffer) -> some View {
         if let line = ItemOffersModel.standing(offer) {
-            DealCard(title: line, tone: offer.hasIt ? .good : .info, identifier: "itemOffer.standing")
+            DealCard(title: line, tone: offer.status == "completed" ? .good : .info, identifier: "itemOffer.standing")
         }
         if let payment = offer.view.payment {
             DealCard(
