@@ -142,6 +142,8 @@ const dealItemFields = {
 };
 
 const createListingSchema = Joi.object({
+  // Who can see it (17-founder-review.md, 1.1). Only public ones are written here: `private` is refused, never dropped and posted for everybody.
+  audience: Joi.string().valid('public', 'private'),
   // The private match this takes the place of, as its owner reviewed what ends (docs/product/deal-agent/08-private-matches-contract.md, section 7).
   replaces: Joi.object({ id: Joi.string().uuid().required(), review_key: Joi.string().max(64).required() }),
   title: Joi.string().min(3).max(255).required(),
@@ -241,6 +243,7 @@ const createListingSchema = Joi.object({
 });
 
 const updateListingSchema = Joi.object({
+  audience: Joi.string().valid('public', 'private'),
   title: Joi.string().min(3).max(255),
   description: Joi.string().max(5000).allow(null, ''),
   price: Joi.number().min(0).allow(null),
@@ -542,6 +545,11 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
     } = req.body;
 
     if (hasOutsideMedia(mediaUrls)) return res.status(400).json(OUTSIDE_MEDIA);
+    if (req.body.audience === 'private') return res.status(409).json(await audience().neverPublic(req.user, { category, free: isFree }));
+    // Only the same thing, for sale or given away, takes the place of a private match: anything else would end that for nothing.
+    if (req.body.replaces && (isWanted || (layer && layer !== 'goods') || (listingType && !['sell_item', 'free_item'].includes(listingType)))) {
+      return res.status(400).json({ error: 'Only something you sell or give away can take its place.', code: 'AUDIENCE_KIND' });
+    }
     // Checked before anything is claimed or written.
     const leaving = req.body.replaces ? await audience().leavingPrivate(req.user, req.body.replaces) : null;
     const itemFields = await dealItems.fieldsFor(req.user, { item: req.body.item, handoff: req.body.handoff }, { row: { category, latitude, longitude, is_free: isFree, listing_type: listingType } });
@@ -1683,6 +1691,7 @@ router.patch('/:id', verifyToken, validate(updateListingSchema), async (req, res
     }
     if (!existing) return res.status(404).json({ error: 'Listing not found' });
     if (existing.user_id !== userId) return res.status(403).json({ error: 'You can only edit your own listings' });
+    if (req.body.audience === 'private') return res.status(409).json(await audience().neverPublic(req.user, { category: req.body.category ?? existing.category, free: req.body.isFree ?? existing.is_free, editing: true }));
     if (hasOutsideMedia(req.body.mediaUrls, existing.media_urls || [])) {
       return res.status(400).json(OUTSIDE_MEDIA);
     }

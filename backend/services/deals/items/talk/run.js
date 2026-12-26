@@ -45,7 +45,7 @@ const negotiates = (row) => row.config.level === 'negotiate';
 
 /** The owner's own limit, asked as a yes or no: nobody who asks sees the number. */
 const buyerAllows = (config) => (terms) => terms.total_cents <= (config.limit_cents ?? Math.max(config.last_cents || 0, config.target_cents || 0) + (config.same_day_cents || 0));
-const sellerAllows = (config, feePct) => (terms) => (config.min_net_cents ? offers.netFor(terms, feePct) >= config.min_net_cents : terms.item_cents >= (config.last_cents ?? config.target_cents ?? Infinity));
+const sellerAllows = (config, rate) => (terms) => (config.min_net_cents ? offers.netFor(terms, rate) >= config.min_net_cents : terms.item_cents >= (config.last_cents ?? config.target_cents ?? Infinity));
 
 /**
  * The window when it is one of the seller's and in time; else the seller's own nearest hour that is; or null. `named`: the seller named it themself in
@@ -70,11 +70,11 @@ const buyerStrategy = ({ target_cents: target, last_cents: last, same_day_cents:
 const sellerStrategy = ({ target_cents: target, last_cents: last, loading }) => ({ target_cents: target || null, last_cents: last || null, loading: loading || null });
 
 /** Whether another waiting offer of the seller's is better than this one, by their own strategy. */
-async function beatenAt(listing, config, buyerId, feePct) {
+async function beatenAt(listing, config, buyerId, rate) {
   const others = (await inbox.measured(listing, config)).filter((one) => one.current && one.reaches && one.offer.buyer_id !== buyerId);
   if (!others.length) return () => false;
   return (terms) => {
-    const mine = inbox.measure({ id: '~', created_at: new Date().toISOString(), amount: terms.total_cents / 100, terms: packet.asOffer(terms) }, config, feePct);
+    const mine = inbox.measure({ id: '~', created_at: new Date().toISOString(), amount: terms.total_cents / 100, terms: packet.asOffer(terms) }, config, rate);
     return inbox.rank([mine, ...others], config.strategy)[0] !== mine;
   };
 }
@@ -141,8 +141,8 @@ async function decide(rule, ctx, now) {
   if (role === 'seller') {
     // Settled with someone: not another word to the others, a pass included. They may still be wanted.
     if (settledIn(await store.ofListing(listing.id), now, ctx.thread.id)) return { do: 'owner', why: 'taken' };
-    const feePct = await stripeService.getEffectiveFeeRate(rule.user_id);
-    return engine.forSeller({ steps, strategy: sellerStrategy(config), allows: sellerAllows(config, feePct), room: roomIn(listing, { by: config.by, now }), beaten: await beatenAt(listing, config, ctx.counterparty, feePct) });
+    const rate = await stripeService.itemRate(rule.user_id);
+    return engine.forSeller({ steps, strategy: sellerStrategy(config), allows: sellerAllows(config, rate), room: roomIn(listing, { by: config.by, now }), beaten: await beatenAt(listing, config, ctx.counterparty, rate) });
   }
   const found = await find.matchesFor(rule, { now, plain: true });
   if (find.agreedIn(found) || settledIn(await goalThreads(rule), now, ctx.thread.id)) return { do: 'owner', why: 'taken' };
@@ -186,7 +186,7 @@ async function stillOn(rule) {
 }
 /** The last check before anything goes out: an offer the owner's own limit doesn't allow is never sent. */
 async function allowed(rule, terms) {
-  return rule.config.role === 'buyer' ? buyerAllows(rule.config)(terms) : sellerAllows(rule.config, await stripeService.getEffectiveFeeRate(rule.user_id))(terms);
+  return rule.config.role === 'buyer' ? buyerAllows(rule.config)(terms) : sellerAllows(rule.config, await stripeService.itemRate(rule.user_id))(terms);
 }
 
 /**
@@ -300,7 +300,7 @@ async function beginSeller(rule, owner, now, room) {
   if (settledIn(threads, now)) return 0;
   const had = new Set(threads.map((thread) => store.personOn(thread, 'buyer')));
   let left = room - threads.filter((thread) => thread.state === 'open').length;
-  const feePct = await stripeService.getEffectiveFeeRate(rule.user_id);
+  const rate = await stripeService.itemRate(rule.user_id);
   const waiting = inbox.rank((await inbox.measured(listing, rule.config)).filter((one) => one.current && one.offer.terms && !had.has(one.offer.buyer_id)), rule.config.strategy);
   let begun = 0;
   for (const { offer } of waiting) {
@@ -309,7 +309,7 @@ async function beginSeller(rule, owner, now, room) {
     const { terms, opening } = await talks.offerToAnswer(listing, offer.id).catch((err) => { if (err instanceof DealError) return {}; throw err; });
     if (!terms) continue;
     const steps = [{ side: 'buyer', intent: 'proposal', terms }];
-    const decision = engine.forSeller({ steps, strategy: sellerStrategy(rule.config), allows: sellerAllows(rule.config, feePct), room: roomIn(listing, { by: rule.config.by, now }), beaten: await beatenAt(listing, rule.config, offer.buyer_id, feePct) });
+    const decision = engine.forSeller({ steps, strategy: sellerStrategy(rule.config), allows: sellerAllows(rule.config, rate), room: roomIn(listing, { by: rule.config.by, now }), beaten: await beatenAt(listing, rule.config, offer.buyer_id, rate) });
     // An offer that is good as it is waits for the seller's own yes: there is nothing to discuss.
     if (decision.do !== 'offer' || !(await allowed(rule, decision.terms)) || !(await stillOn(rule))) continue;
     const done = await act(rule, { listing, role: 'seller', sender: rule.user_id, user: owner, counterparty: offer.buyer_id, thread: null, steps }, decision, { now, opening });

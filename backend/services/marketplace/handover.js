@@ -36,6 +36,7 @@ const PROBLEMS = [['not_as_described', 'It’s not as described'], ['missing', '
 const NOT_RECEIVED = ['not_received', 'I don’t have it'];
 /** Whether it was the buyer who said that something is wrong. A block, or a buyer who canceled while the seller says they have it, is neither one's word. */
 const buyerSaysSo = (problem) => problem?.by === 'buyer' && !problem.disputed && [...PROBLEMS, NOT_RECEIVED].some(([key]) => key === problem.what);
+const LOOKS = 'Your card stays held and isn’t charged while a person looks at it.';
 const listed = (pairs) => pairs.map(([key, label]) => ({ key, label }));
 /** A reason as the other side reads it, or null: why a block, a clock or Pantopus ended it is never quoted. */
 const reasonLine = (why) => { const found = [...REASONS.buyer, ...REASONS.seller, ...PROBLEMS].find(([key]) => key === why); return found ? `${found[1]}.` : null; };
@@ -45,7 +46,9 @@ const saidOf = (problem) => ({ no_answer: 'The seller says the buyer has it, and
   || [...PROBLEMS, NOT_RECEIVED, ...REASONS.buyer].find(([key]) => key === problem.what)?.[1] || problem.what);
 
 const CODE_WARNING = (price, noun) => `Giving this code to the seller pays them ${price}. Give it only when the ${noun} is in front of you and you’ve looked it over.`;
-const SELLER_WARNING = 'Don’t hand it over until you see Confirmed.';
+const SELLER_WARNING = 'Don’t hand it over until this page says Paid.';
+const DOOR_WARNING = 'If something is wrong at the door, don’t take it. Leave it with the seller.';
+const BANK = 'Your bank may take a few days to show it.';
 
 // ─── Where it stands ───────────────────────────────────────────────────────
 
@@ -53,6 +56,13 @@ const SELLER_WARNING = 'Don’t hand it over until you see Confirmed.';
 async function heldFor(offer) {
   const payment = sales.chargeable(offer, await sales.checkoutPayments(offer)).find((one) => one.payment_status === PAYMENT_STATES.AUTHORIZED);
   return payment ? { payment, held_at: payment.held_at || payment.created_at, ends_at: payment.authorization_expires_at } : null;
+}
+/** Where the card stands for the page: { held, ended }. `ended`: the last hold is over, by the bank's own clock or because it couldn't be charged, and nothing came after it. */
+async function holdOf(offer) {
+  const held = await heldFor(offer);
+  if (held) return { held, ended: false };
+  const [last] = await sales.checkoutPayments(offer);
+  return { held: null, ended: Boolean(last?.held_at) && last.payment_status === PAYMENT_STATES.CANCELED };
 }
 /** As item_handover_from in the database, which decides. */
 const handoverFrom = (offer, held) => (offer.terms?.window?.start ? new Date(Date.parse(offer.terms.window.start) - EARLY_MS).toISOString() : held?.held_at || null);
@@ -75,9 +85,9 @@ async function checksFor(user, listing) {
 
 /**
  * What both read while an item is reserved with a card held, and what became of it for two days after: beside items/reserve.js's `reservation`. `held`:
- * heldFor's answer. Null when there is nothing to say.
+ * heldFor's answer, `ended`: holdOf's. Null when there is nothing to say.
  */
-function view(listing, offer, { reader, held = null, name = null, now: ms = Date.now() }) {
+function view(listing, offer, { reader, held = null, ended = false, name = null, now: ms = Date.now() }) {
   const seller = reader === 'seller';
   const zone = handoff.zoneOf(listing);
   const now = words.at(ms, zone);
@@ -87,7 +97,12 @@ function view(listing, offer, { reader, held = null, name = null, now: ms = Date
   const problem = openProblem(offer);
   const hand = offer.handover || {};
   if (offer.ending) return endedView(offer, { seller, who, price, problem, ms });
-  if (offer.status !== 'accepted' || !held || listing.status === 'sold') return null;
+  if (offer.status !== 'accepted' || listing.status === 'sold') return null;
+  if (!held && ended) {
+    return { state: 'hold_ended', title: 'It wasn’t paid. The hold has ended.', warning: seller ? 'Don’t hand it over.' : null,
+      line: seller ? `${who} can hold it on their card again. You’ll see it here.` : `Your card wasn’t charged.${offer.accepted_until ? ` It’s still reserved for you until ${clock(offer.accepted_until)}: hold it on your card again if you want it.` : ''}` };
+  }
+  if (!held) return null;
   const from = handoverFrom(offer, held);
   const open = Date.parse(from) <= ms;
   const given = Boolean(hand.handed_over_at);
@@ -103,19 +118,25 @@ function view(listing, offer, { reader, held = null, name = null, now: ms = Date
   const early = `From ${clock(from)}.`;
   const reason = asked ? reasonLine(asked.why) : null;
   // A buyer who canceled is waiting for the seller; one whom the seller says has it isn't let go by canceling.
+  // From the handover time on, and without an agreed hour from the first minute, the seller is asked first.
+  const asks = !seller && open;
+  const silent = clock(new Date(Math.max(Date.parse(offer.terms?.window?.end) || 0, ms) + DAY_MS).toISOString());
+  const asksLine = `We’ll ask the seller to confirm they still have it. As soon as they do, we’ll release your card hold. If they say nothing, it’s released by ${silent}. If they say you have it, a person looks first.`;
+  const goes = seller ? 'We’ll release the hold on their card immediately.' : `We’ll release your card hold immediately. ${BANK}`;
+  const why = late ? `Say why, and ${seller ? 'the buyer' : 'the seller'} reads it. ` : changed ? 'The seller changed something, so no reason is needed. ' : asks ? '' : `No reason needed until ${clock(freeUntil)}. `;
   const cancel = !seller && (given || received || problem || asked) ? null : {
-    label: late ? 'Cancel' : 'Cancel for free', free_until: freeUntil,
-    line: late ? `There’s no fee. Say why, and ${seller ? 'the buyer' : 'the seller'} reads it.${!seller && (offer.terms?.window?.start ? open : late) ? ' We ask them whether they still have it, and then the hold goes.' : ''}` : changed ? 'The seller changed something, so no reason is needed.' : `No reason needed until ${clock(freeUntil)}.`,
+    label: late || asks ? 'Cancel' : 'Cancel for free', free_until: freeUntil, asks_seller: asks,
+    line: `There’s no fee. ${why}${asks ? asksLine : goes}`,
     // `late_line` is for a card that Pantopus held by itself. Something reserved by hand is canceled with a reason, and counts for nothing.
     reasons: late ? listed(REASONS[reader]) : null, late_line: null,
   };
-  const theyHaveIt = { label: asked ? 'No, they have it' : 'They have it and haven’t confirmed', done: given, enabled: open && !given, why: given ? 'We asked them to confirm.' : open ? null : early, title: `Does ${name || 'the buyer'} have it?`,
+  const theyHaveIt = { label: asked ? 'No, they have it' : 'They have it and haven’t confirmed', done: given, enabled: open && !given, why: given ? (problem || hand.cancel ? 'We’re looking at it.' : 'We asked them to confirm.') : open ? null : early, title: `Does ${name || 'the buyer'} have it?`,
     body: asked ? 'The hold on their card stays, and somebody at Pantopus looks at it.' : 'We ask them to confirm, and you’re paid then. It charges nothing by itself.', yes: 'Yes, they have it', no: 'No' };
   if (seller) {
     const state = problem ? 'problem' : asked ? 'asked' : 'held';
     return {
       state, title: { problem: problem?.what === 'no_answer' ? `${who} hasn’t answered` : buyerSaysSo(problem) ? 'The buyer says something is wrong' : 'We’re looking at it', asked: 'Do you still have it?', held: given ? `Waiting for ${who} to confirm` : `${price} is held on ${name ? `${name}’s` : 'the buyer’s'} card` }[state],
-      line: { problem: 'You haven’t been paid. We’re looking at it. If you still have it, don’t hand it over.', asked: `${asked?.by === 'buyer' ? `${who} canceled.${reason ? ` “${reason}”` : ''}` : 'This was canceled.'} If you do, the hold on their card is let go now.`, held: 'You’re paid when they confirm that they have it.' }[state],
+      line: { problem: 'You haven’t been paid. We’re looking at it. If you still have it, don’t hand it over.', asked: `${asked?.by === 'buyer' ? `${who} canceled.${reason ? ` “${reason}”` : ''}` : 'This was canceled.'} If you do, we release the hold on their card now.`, held: 'You’re paid when they confirm that they have it.' }[state],
       warning: SELLER_WARNING, cancel: asked ? null : cancel, still_have: asked ? { label: 'Yes, I still have it' } : null, handed_over: theyHaveIt,
       code: problem || asked ? null : { label: 'Enter the buyer’s code', enabled: open && Boolean(code?.opened_at) && left > 0, why: left <= 0 ? 'Too many wrong codes. They can still confirm on their own phone.' : !open ? early : code?.opened_at ? null : 'It’s on the buyer’s phone, for a door without a connection.', tries_left: Math.max(left, 0) },
     };
@@ -128,7 +149,8 @@ function view(listing, offer, { reader, held = null, name = null, now: ms = Date
     warning: null, cancel,
     // Fetched as soon as there is a hold and kept hidden, so that it is on the phone at a door without a connection. Shown from the handover time.
     code: problem || asked ? null : { label: 'No connection at the door? Use a code', enabled: open && left > 0, fetch: left > 0, show_from: from, why: left <= 0 ? 'Too many wrong codes were typed. Confirm here instead.' : open ? null : early, warning: CODE_WARNING(price, facts.nounOf(listing)) },
-    problem: problem || asked ? null : { label: 'Something is wrong', enabled: open, why: open ? null : early, title: 'What’s wrong?', choices: listed(given ? [NOT_RECEIVED, ...PROBLEMS.slice(0, 3)] : PROBLEMS), has_it: { question: 'Do you have it?', yes: 'Yes, I took it', no: given ? 'No' : 'No, I didn’t take it' }, line: given ? 'Nothing is charged while we look at it.' : 'If you didn’t take it, the hold on your card is let go.' },
+    problem: problem || asked ? null : { label: 'Something is wrong', enabled: open, why: open ? null : early, title: 'What’s wrong?', warning: given ? null : DOOR_WARNING, choices: listed(given ? [NOT_RECEIVED, ...PROBLEMS.slice(0, 3)] : PROBLEMS),
+      has_it: { question: 'Do you have it?', yes: 'Yes, I took it', no: given ? 'No' : 'No, I didn’t take it', yes_line: LOOKS, no_line: given ? LOOKS : asksLine }, line: given ? LOOKS : asksLine },
   };
 }
 
@@ -140,6 +162,7 @@ function endedView(offer, { seller, who, price, problem, ms }) {
     const said = seller ? offer.handover?.still_have_at : problem;
     return {
       state: 'checking', title: 'Checking payment', line: said ? (seller ? 'You still have it, so nobody pays for it. If the card was charged, all of it goes back.' : 'You don’t have it. Somebody at Pantopus looks at it.') : seller ? 'Don’t hand it over yet.' : 'Don’t leave with it yet.',
+      note: 'This page changes by itself as soon as we know.', way_out: said ? null : seller ? 'You’re going home with it? Tell us.' : 'You’re going home without it? Tell us.',
       still_have: seller && !said ? { label: 'I still have it', title: 'Do you still have it?', body: 'Nobody pays for it then. If the card was charged, all of it goes back.', yes: 'Yes, I still have it', no: 'Not sure' } : null,
       dont_have: !seller && !said ? { label: 'I don’t have it', title: 'You don’t have it?', body: 'Somebody at Pantopus looks at it.', yes: 'Right, I don’t have it', no: 'I have it' } : null,
     };
@@ -147,16 +170,19 @@ function endedView(offer, { seller, who, price, problem, ms }) {
   if (offer.ending === 'charged') {
     // Given back or disputed since: the payment's own line says so.
     if (offer.reversal) return null;
-    if (problem) return { state: 'problem', title: 'We’re looking at it', line: seller ? 'The buyer says something is wrong. Your money for it waits until somebody has looked at it.' : 'The seller’s money waits until somebody has looked at it.' };
-    return { state: 'paid', title: seller ? `Confirmed. Paid ${price}.` : `Paid ${price}`, line: seller ? 'You can hand it over.' : 'The seller sees that it’s paid.',
-      problem: seller ? null : { label: 'Something is wrong', title: 'What’s wrong?', choices: listed([NOT_RECEIVED, ...PROBLEMS.slice(0, 3)]), has_it: { question: 'Do you have it?', yes: 'Yes', no: 'No' }, line: 'The seller’s money waits until somebody at Pantopus has looked at it.' } };
+    const paidLine = `You paid ${price}. The seller’s money waits until somebody at Pantopus has looked at it.`;
+    if (problem) return { state: 'problem', title: 'We’re looking at it', line: seller ? 'The buyer says something is wrong. Your money for it waits until somebody has looked at it.' : paidLine };
+    return { state: 'paid', title: `Paid ${price}`, line: seller ? 'You can hand it over.' : 'The seller sees that it’s paid.',
+      problem: seller ? null : { label: 'Something is wrong', title: 'What’s wrong?', warning: null, choices: listed([NOT_RECEIVED, ...PROBLEMS.slice(0, 3)]), has_it: { question: 'Do you have it?', yes: 'Yes', no: 'No', yes_line: paidLine, no_line: paidLine }, line: paidLine } };
   }
   if (offer.status === 'completed') return null;
   const why = reasonLine(note.why);
   // Whoever canceled knows it. The other one reads the reason, never that it was late, and nothing of a block.
   const said = ['buyer', 'seller'].includes(note.by) && note.by !== (seller ? 'seller' : 'buyer') && why ? `${who} said: “${why}” ` : '';
-  const card = note.why === 'still_have' ? 'The seller still has it, so you don’t pay for it. If your card was charged, all of it goes back to you.' : { letting_go: note.unclear_at ? 'We’re checking that the hold on your card is gone.' : 'We’re letting go of the hold on your card.', let_go: 'Your card isn’t charged.', closed: 'Nothing was charged.' }[offer.ending];
-  return { state: 'canceled', title: 'This was canceled', line: `${said}${seller ? 'Don’t hand it over.' : card}` };
+  const card = note.why === 'still_have' ? 'The seller still has it, so you don’t pay for it. If your card was charged, all of it goes back to you.' : { letting_go: note.unclear_at ? 'We’re checking that the hold on your card is gone.' : 'We’re releasing the hold on your card.', let_go: `We’ve released your card hold. ${BANK}`, closed: 'Nothing was charged.' }[offer.ending];
+  // What the seller's own reason did to the listing.
+  const off = seller && note.by === 'seller' ? { sold_elsewhere: ' It’s marked as sold.', broken_or_changed: ' It’s off sale until you put it back.' }[note.why] || '' : '';
+  return { state: 'canceled', title: 'This was canceled', line: `${said}${seller ? `Don’t hand it over.${off}` : card}` };
 }
 
 // ─── What each of them can do ──────────────────────────────────────────────
@@ -250,8 +276,8 @@ async function confirmByCode({ offerId, sellerId, code }) {
 }
 
 /**
- * The buyer says that something is wrong. They didn't take it: the hold is let go, and it is no late cancellation; from the handover time on the seller is
- * asked first whether they still have it. They have it, or the seller says so: nothing is charged, nobody's word decides, and a person looks at it. For two
+ * The buyer says that something is wrong. They didn't take it: the seller is asked first whether they still have it, whenever it is said, and then the hold
+ * goes. It is no late cancellation. They have it, or the seller says so: nothing is charged, nobody's word decides, and a person looks at it. For two
  * days after the charge as well: the seller's money waits meanwhile.
  */
 async function reportProblem({ offerId, buyerId, listing, what, hasIt }) {
@@ -266,4 +292,4 @@ async function reportProblem({ offerId, buyerId, listing, what, hasIt }) {
 const PROBLEM_KEYS = [...PROBLEMS, NOT_RECEIVED].map(([key]) => key);
 const REASON_KEYS = Object.fromEntries(Object.entries(REASONS).map(([side, pairs]) => [side, pairs.map(([key]) => key)]));
 
-module.exports = { buyerSaysSo, REASON_KEYS, PROBLEM_KEYS, reasonLine, saidOf, heldFor, handoverFrom, checksFor, view, handedOver, stillHave, dontHave, openCode, confirmByCode, reportProblem };
+module.exports = { buyerSaysSo, REASON_KEYS, PROBLEM_KEYS, reasonLine, saidOf, heldFor, holdOf, handoverFrom, checksFor, view, handedOver, stillHave, dontHave, openCode, confirmByCode, reportProblem };

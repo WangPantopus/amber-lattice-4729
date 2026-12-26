@@ -445,7 +445,7 @@ export type BuyerPreview = ItemPreview<BuyerTerms> & {
 export type SellerPreview = ItemPreview<SellerTerms> & {
   strategies: { id: string; title: string; line: string }[];
   gross_cents: number | null;
-  automatic: { title: string; line: string; offered: boolean; why: string | null };
+  automatic?: { title: string; line: string; offered: boolean; why: string | null };
 };
 interface Changing { id: string; revision: number }
 const changing = (rule?: Changing | null) => (rule ? { rule_id: rule.id, revision: rule.revision } : {});
@@ -538,7 +538,9 @@ export interface BuyerDeal extends ItemDealBase {
 export interface SellerDeal extends ItemDealBase {
   role: 'seller';
   terms: SellerTerms & { zone?: string; listing_id: string };
+  /** null for something private: `ref` says which. */
   listing_id: string;
+  ref?: ItemRef;
   count_line: string | null;
   recommendation: Inbox['recommendation'];
   no_pick: string | null;

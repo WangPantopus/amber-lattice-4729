@@ -39,7 +39,7 @@ export default function SellDraftSheet({ open, listing, photos, lines, descripti
   const { read } = back;
   useEffect(() => {
     if (!read) return;
-    const next = { zone: read.terms.zone ?? null, negotiable: read.levels.some((level) => level.id === 'negotiate' && level.offered), automatic: read.automatic.offered };
+    const next = { zone: read.terms.zone ?? null, negotiable: read.levels.some((level) => level.id === 'negotiate' && level.offered), automatic: read.automatic?.offered ?? false };
     setKnown((now) => (now.zone === next.zone && now.negotiable === next.negotiable && now.automatic === next.automatic ? now : next));
   }, [read]);
   const review = (id: string) => (read ? (
