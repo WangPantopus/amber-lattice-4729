@@ -26,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.reinvented.ReinventedAppliedFiltersDto
 import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.data.pulse.ReinventedPoint
+import app.pantopus.android.ui.screens.feed.FeedPreferencesSheet
 import app.pantopus.android.ui.screens.feed.living.LivingAskViewModel
 import app.pantopus.android.ui.screens.feed.living.LivingAtlasSearchViewModel
 import app.pantopus.android.ui.theme.PantopusColors
@@ -49,6 +50,8 @@ internal class ReinventedPhoneTools(
     val filtersModel: ReinventedFiltersViewModel,
     /** The Filters sheet is up. */
     val filtersOpen: MutableState<Boolean>,
+    /** "What Pulse leaves out" is up, over the map or the Filters card. */
+    val leftOutOpen: MutableState<Boolean>,
     val rail: ReinventedRailActions,
     /** CONTRACT 10a: what the map's last answer says it applied; null with none, or while a new read is out. */
     val applied: ReinventedAppliedFiltersDto? = null,
@@ -114,6 +117,7 @@ internal fun rememberPhoneTools(input: ReinventedToolsInput): ReinventedPhoneToo
         )
     val filters by input.filtersModel.filters.collectAsStateWithLifecycle()
     val filtersOpen = rememberSaveable { mutableStateOf(false) }
+    val leftOutOpen = rememberSaveable { mutableStateOf(false) }
     val time = input.mapState.time
     val rail =
         ReinventedRailActions(
@@ -130,7 +134,7 @@ internal fun rememberPhoneTools(input: ReinventedToolsInput): ReinventedPhoneToo
                 input.mapModel.flyHere(zoomIn = false)
             },
         )
-    return ReinventedPhoneTools(lens, lensActions, ask, filters, input.filtersModel, filtersOpen, rail, input.mapState.applied)
+    return ReinventedPhoneTools(lens, lensActions, ask, filters, input.filtersModel, filtersOpen, leftOutOpen, rail, input.mapState.applied)
 }
 
 /** Clears every filter and puts the time back to the default, All time (the pill's ✕, the sheet's Clear). */
@@ -160,7 +164,25 @@ internal fun ReinventedFiltersHost(
         onDismiss = { tools.filtersOpen.value = false },
         kinds = kinds,
         onUsed = tools.filtersModel::usedKind,
+        // One sheet at a time: Filters goes as this one comes.
+        onLeftOut = {
+            tools.filtersOpen.value = false
+            tools.leftOutOpen.value = true
+        },
     )
+}
+
+/**
+ * What Pulse leaves out every day: deals, safety alerts, political posts and muted topics. The server keeps to them on the
+ * new Pulse too, so they are changed here; [onChanged] reads the list again.
+ */
+@Composable
+internal fun ReinventedLeftOutHost(
+    tools: ReinventedPhoneTools,
+    onChanged: () -> Unit,
+) {
+    if (!tools.leftOutOpen.value) return
+    FeedPreferencesSheet(onClose = { tools.leftOutOpen.value = false }, onPrefsChanged = onChanged, onTopicUnmuted = { onChanged() })
 }
 
 /** PHASE-6 N: the Filters card floating at the right of a wide window, in [modifier]'s place; [onClose] puts it away. */
@@ -186,6 +208,7 @@ internal fun ReinventedFiltersCard(
             kinds = kinds,
             onUsed = tools.filtersModel::usedKind,
             edge = Modifier,
+            onLeftOut = { tools.leftOutOpen.value = true },
             onClose = onClose,
         )
     }

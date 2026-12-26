@@ -42,7 +42,7 @@ object DeepLinkRouter {
         setOf(
             "payments", "invoices", "legal", "file", "insights", "customers", "mail-offers", "money", "statement", "quotes",
             "catalog", "team", "reviews", "locations", "bookings", "inbox", "pages", "activity",
-            "orders", "loyalty",
+            "orders", "loyalty", "registers",
         )
 
     /** Other names a link uses for those: the web's tab keys and paths. */

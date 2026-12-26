@@ -15,8 +15,9 @@
 //  read, and the bar reads it once, when the signed-in tabs are made. So the
 //  bar is drawn in its order from the first frame, with no request, and never
 //  moves while the app is in use: a home set up now shows Today first the
-//  next time the app opens. An account new to this phone has no answer yet
-//  and gets Place first for that one launch.
+//  next time the app opens. For an account new to this phone the tabs wait for
+//  the list's first answer (at most `orderWait`), so its first look is
+//  the same as every later one.
 //
 //  Pulse goes first instead (founder decision 2026-11-30) for an account with
 //  no Home while "Pulse, reinvented" is on for it, as this phone last read
@@ -24,7 +25,7 @@
 //  the home when it pays off. An address typed at the signed-out front door
 //  that is still waiting to be saved keeps Place first, where it is offered.
 //  Sign-up keeps "no Home" for the new account at once, and its first launch
-//  waits for the switch's first answer (at most `switchWait`) before the tabs
+//  waits for the switch's first answer (at most `orderWait`) before the tabs
 //  are made, so a newcomer's very first launch already opens on Pulse.
 //
 
@@ -77,15 +78,22 @@ enum RootTabOrder {
         defaults.set(false, forKey: key(account))
     }
 
-    /// How long the first launch of an account with no Home waits for the switch before the tabs are made.
-    nonisolated static let switchWait: Duration = .seconds(2)
+    /// How long an account's first launch on this phone waits for what the order needs before the tabs are made.
+    nonisolated static let orderWait: Duration = .seconds(2)
 
-    /// The signed-in account has no Home on this phone's word, but the switch has never been read here: the tabs wait
-    /// for its first answer, so they are made in the right order (Pulse first or not) from the start.
-    static func waitsForSwitch(defaults: UserDefaults = .standard) -> Bool {
-        guard ProcessInfo.processInfo.environment["UI_TESTS_STUB_API"] != "1", let account = signedInAccount,
-              defaults.object(forKey: key(account)) != nil, !defaults.bool(forKey: key(account)) else { return false }
-        return PulseReinventedFlags.kept(account: account, defaults: defaults) == nil
+    /// This phone can't tell the signed-in account's order yet: it has never read its homes, or it knows there is no
+    /// Home but has never read the switch. The tabs wait for the first answers, so they are made in the right order.
+    static func waitsForOrder(defaults: UserDefaults = .standard) -> Bool {
+        guard ProcessInfo.processInfo.environment["UI_TESTS_STUB_API"] != "1", let account = signedInAccount else { return false }
+        guard defaults.object(forKey: key(account)) != nil else { return true }
+        return !defaults.bool(forKey: key(account)) && PulseReinventedFlags.kept(account: account, defaults: defaults) == nil
+    }
+
+    /// Reads what the order needs, the homes and the switch at once: with a Home the switch doesn't matter.
+    static func readOrder(account: String) async {
+        let pulse = Task { @MainActor in await PulseReinventedFlags.shared.refresh(account: account) }
+        if UserDefaults.standard.object(forKey: key(account)) == nil { _ = try? await HomesStoreReads.myHomes() }
+        if !knownHome() { await pulse.value }
     }
 
     /// The home list was read for the signed-in account: its answer is kept for the next launch.

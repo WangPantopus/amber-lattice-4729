@@ -10,7 +10,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -58,7 +57,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -93,7 +91,6 @@ object LoginScreenTags {
     const val PASSWORD_VISIBILITY_TOGGLE = "loginPasswordVisibilityToggle"
     const val SUBMIT_BUTTON = "loginSubmitButton"
     const val ERROR_BANNER = "loginErrorBanner"
-    const val ERROR_MESSAGE = "loginErrorMessage"
     const val FORGOT_PASSWORD_LINK = "loginForgotPasswordLink"
     const val CREATE_ACCOUNT_LINK = "loginCreateAccountLink"
     const val RESEND_VERIFICATION_BUTTON = "loginResendVerificationButton"
@@ -130,7 +127,8 @@ fun LoginScreen(
     viewModel: LoginViewModel = hiltViewModel(),
     onOpenLegal: (LegalDocument) -> Unit = {},
     onNavigateToSignUp: () -> Unit = {},
-    onNavigateToForgotPassword: () -> Unit = {},
+    // With the address typed so far.
+    onNavigateToForgotPassword: (String) -> Unit = {},
     onNavigateToVerifyEmail: () -> Unit = {},
     onNavigateToResetPassword: (String) -> Unit = {},
     onNavigateToAuthError: () -> Unit = {},
@@ -269,7 +267,7 @@ fun LoginScreen(
             isVisible = showPassword,
             onVisibilityToggle = { showPassword = !showPassword },
             onChange = viewModel::onPasswordChange,
-            onForgot = onNavigateToForgotPassword,
+            onForgot = { onNavigateToForgotPassword(state.email) },
             isError = state.errorMessage != null,
             focusRequester = passwordFocus,
             onGo = submit,
@@ -287,7 +285,7 @@ fun LoginScreen(
                         if (state.canSubmit) PantopusColors.primary600 else PantopusColors.appBorderStrong,
                     ).clickable(enabled = state.canSubmit, onClick = submit)
                     .testTag(LoginScreenTags.SUBMIT_BUTTON)
-                    .semantics { contentDescription = if (state.isLoading) "Signing in" else "Log in" },
+                    .semantics { contentDescription = if (state.isLoading) "Signing in" else "Sign in" },
             contentAlignment = Alignment.Center,
         ) {
             if (state.isLoading) {
@@ -302,7 +300,7 @@ fun LoginScreen(
                     horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
                 ) {
                     Text(
-                        text = "Log in",
+                        text = "Sign in",
                         style = PantopusTextStyle.body.copy(fontWeight = FontWeight.SemiBold),
                         color = PantopusColors.appTextInverse,
                     )
@@ -398,20 +396,6 @@ fun LoginScreen(
         Box(modifier = Modifier.height(Spacing.s10))
 
         AuthTrustFooter()
-
-        // Hidden a11y live region for legacy tests.
-        state.errorMessage?.let {
-            Text(
-                text = it.message,
-                modifier =
-                    Modifier
-                        .padding(PaddingValues(0.dp))
-                        .testTag(LoginScreenTags.ERROR_MESSAGE)
-                        .semantics { liveRegion = LiveRegionMode.Polite },
-                color = PantopusColors.appText,
-                fontSize = 1.sp,
-            )
-        }
     }
 
     accountToForget?.let { hint ->
@@ -693,7 +677,7 @@ private fun LoginHeader(arrivedConfirmed: Boolean) {
     )
     Box(modifier = Modifier.height(Spacing.s1))
     Text(
-        text = if (arrivedConfirmed) "Log in to finish" else "Log in to Pantopus",
+        text = if (arrivedConfirmed) "Sign in to finish" else "Sign in to Pantopus",
         style = PantopusTextStyle.h2,
         color = PantopusColors.appText,
         modifier = Modifier.semantics { heading() },
@@ -966,5 +950,5 @@ internal fun waitingLinkLine(path: String?): String? {
             is DeepLinkRouter.Destination.Invite -> "answer your invitation"
             else -> "open the link you were sent"
         }
-    return "Log in or create an account to $thing."
+    return "Sign in or create an account to $thing."
 }
