@@ -104,7 +104,7 @@ async function sayRequest({ businessId, customerId, item, note, io, requestId })
     return { roomId, messageId: said.id };
   }
   // The database re-checks a block inside the insert (20260916010000_direct_message_block_admission).
-  if (error?.code === 'PT403') throw Object.assign(new Error('Unable to message this user'), { blocked: true });
+  if (error?.code === 'PT403') throw Object.assign(new Error("You can't message this person."), { blocked: true });
   if (error || !message) throw error || new Error('no message');
   const { deliverNewMessage } = require('../../routes/chats');
   deliverNewMessage(io, { room, message, actorUserId: customerId, senderUserId: customerId, requestId })

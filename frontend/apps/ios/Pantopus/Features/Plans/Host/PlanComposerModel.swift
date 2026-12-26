@@ -84,6 +84,8 @@ final class PlanComposerModel {
     private(set) var fromAgreed: PlanAgreedTime?
     private(set) var verifiedAddress: Bool
     @ObservationIgnored var autoTitle: String?
+    /// What was in the draft when it was started, so that closing asks only about what the host added (`hasOwnInput`).
+    @ObservationIgnored var startingInput = PlanComposerInput()
     @ObservationIgnored private var kindChosen: Bool
 
     private let api: APIClient
@@ -104,6 +106,7 @@ final class PlanComposerModel {
         if let seed = start?.fromMoment { startFromMoment(seed) }
         fromAgreed = start?.agreed
         fillFromAgreed()
+        startingInput = ownInput
     }
 
     func load() async {

@@ -2,7 +2,7 @@
 //  CeremonialMailWizardView.swift
 //  Pantopus
 //
-//  Four-moment Ceremonial Mail Compose flow. Composes WizardShell
+//  Three-step Ceremonial Mail Compose flow. Composes WizardShell
 //  with step bodies that mirror the design's pages.
 //
 
@@ -57,6 +57,7 @@ public struct CeremonialMailWizardView: View {
         .onChange(of: viewModel.pendingEvent) { _, event in
             handle(event)
         }
+        .task { await viewModel.readSender() }
         .accessibilityIdentifier("ceremonialMail")
     }
 
@@ -64,7 +65,6 @@ public struct CeremonialMailWizardView: View {
     private var stepBody: some View {
         switch viewModel.step {
         case .decide: decideStep
-        case .verify: verifyStep
         case .compose: composeStep
         case .commit: commitStep
         case .success: successStep
@@ -84,6 +84,7 @@ public struct CeremonialMailWizardView: View {
 
     private var decideStep: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
+            if viewModel.needsHome { needsHomeNote }
             HeadlineBlock("Who are you writing to?")
             SubcopyBlock(
                 "Choose a recipient for your digital letter. They will see your sender name. "
@@ -115,6 +116,26 @@ public struct CeremonialMailWizardView: View {
                 }
             }
         }
+    }
+
+    private var needsHomeNote: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Text("A letter goes out from a verified home. Verify yours first, or add it.")
+                .pantopusTextStyle(.small)
+                .foregroundStyle(Theme.Color.appText)
+            Button("Open Place") {
+                onDismiss()
+                DeepLinkRouter.shared.handle(path: "/place")
+            }
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(Theme.Color.primary600)
+        }
+        .padding(Spacing.s3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Color.warningBg)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("ceremonialNeedsHome")
     }
 
     private var recipientSearchField: some View {
@@ -258,109 +279,7 @@ public struct CeremonialMailWizardView: View {
         .accessibilityIdentifier("ceremonialIntent_\(intent.rawValue)")
     }
 
-    // MARK: - Step 2: verify
-
-    private var verifyStep: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            HeadlineBlock("Address it")
-            SubcopyBlock("Your letter goes to this person's digital mailbox. Review the recipient before continuing.")
-            if let recipient = viewModel.selectedRecipient {
-                selectedRecipientCard(recipient)
-            }
-            if let ctx = viewModel.homeContext {
-                addressCard(ctx)
-            } else if let address = viewModel.selectedRecipient?.homeAddress {
-                addressCard(simpleAddress: address)
-            }
-            ackRow(
-                title: "Yes, send to this recipient",
-                isOn: viewModel.addressConfirmed,
-                identifier: "ceremonialAddressConfirmed"
-            ) { viewModel.toggleAddressConfirmed($0) }
-            SubcopyBlock("Your home address is not included.")
-        }
-    }
-
-    private func addressCard(_ ctx: MailHomeContextResponse) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("DESTINATION")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .kerning(0.6)
-            Text(ctx.addressDisplay ?? "Home")
-                .font(.system(size: 14.5, weight: .semibold))
-                .foregroundStyle(Theme.Color.appText)
-            if let count = ctx.memberCount, count > 0 {
-                Text("\(count) household member\(count == 1 ? "" : "s")")
-                    .pantopusTextStyle(.caption)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.appSurface)
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .accessibilityIdentifier("ceremonialAddressCard")
-    }
-
-    private func addressCard(simpleAddress: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("DESTINATION")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .kerning(0.6)
-            Text(simpleAddress)
-                .font(.system(size: 14.5, weight: .semibold))
-                .foregroundStyle(Theme.Color.appText)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.appSurface)
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .accessibilityIdentifier("ceremonialAddressCard")
-    }
-
-    private func ackRow(
-        title: String,
-        subtitle: String? = nil,
-        isOn: Bool,
-        identifier: String,
-        onChange: @escaping (Bool) -> Void
-    ) -> some View {
-        Toggle(isOn: Binding(get: { isOn }, set: { onChange($0) })) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appText)
-                if let subtitle {
-                    Text(subtitle)
-                        .pantopusTextStyle(.caption)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                }
-            }
-        }
-        .tint(Theme.Color.primary600)
-        .padding(Spacing.s3)
-        .background(Theme.Color.appSurface)
-        // The words switch it too, not the switch alone.
-        .onTapGesture { onChange(!isOn) }
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .accessibilityIdentifier(identifier)
-    }
-
-    // MARK: - Step 3: compose
+    // MARK: - Step 2: compose
 
     private var composeStep: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -543,7 +462,7 @@ public struct CeremonialMailWizardView: View {
         .clipShape(Capsule())
     }
 
-    // MARK: - Step 4: commit
+    // MARK: - Step 3: commit
 
     private var commitStep: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -551,6 +470,10 @@ public struct CeremonialMailWizardView: View {
             SubcopyBlock(
                 "Take one more look — you can't edit a letter after it's delivered. Your letter arrives with their next mail delivery."
             )
+            // Whom it goes to, before it goes.
+            if let recipient = viewModel.selectedRecipient {
+                selectedRecipientCard(recipient)
+            }
             reviewCard
             reviewLetter
             Text("WHEN TO DELIVER")
@@ -583,7 +506,6 @@ public struct CeremonialMailWizardView: View {
 
     private var reviewCard: some View {
         VStack(alignment: .leading, spacing: 6) {
-            reviewLine("To", viewModel.selectedRecipient?.name ?? viewModel.selectedRecipient?.username ?? "—")
             reviewLine("Intent", viewModel.intent.title)
             reviewLine("Stationery", viewModel.stationery.title)
             reviewLine("Ink", viewModel.ink.title)
@@ -653,7 +575,7 @@ public struct CeremonialMailWizardView: View {
         .accessibilityIdentifier("ceremonialTiming_\(timing.id)")
     }
 
-    // MARK: - Step 5: success
+    // MARK: - Success
 
     private var successStep: some View {
         VStack(spacing: Spacing.s4) {

@@ -121,6 +121,12 @@ data class ChatNotificationPreferencesBody(
     val asBusinessUserId: String? = null,
 )
 
+/** "Hide this chat": out of this person's own list, on every device, until a new message arrives. */
+@JsonClass(generateAdapter = true)
+data class ChatHiddenBody(
+    val hidden: Boolean,
+)
+
 @JsonClass(generateAdapter = true)
 data class ChatNotificationPreferencesResponse(
     val notificationsEnabled: Boolean,

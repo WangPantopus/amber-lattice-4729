@@ -8,7 +8,6 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.core.search.searchFailure
 import app.pantopus.android.data.ai.AIComposerDraft
 import app.pantopus.android.data.ai.AIComposerDrafts
-import app.pantopus.android.data.api.models.mail_compose.MailHomeContextResponse
 import app.pantopus.android.data.api.models.mail_compose.MailRecipientDto
 import app.pantopus.android.data.api.models.mail_compose.SendMailBody
 import app.pantopus.android.data.api.models.mail_compose.SendMailObject
@@ -53,9 +52,6 @@ class CeremonialMailViewModel
         private val _selectedRecipient = MutableStateFlow<MailRecipientDto?>(null)
         val selectedRecipient: StateFlow<MailRecipientDto?> = _selectedRecipient.asStateFlow()
 
-        private val _homeContext = MutableStateFlow<MailHomeContextResponse?>(null)
-        val homeContext: StateFlow<MailHomeContextResponse?> = _homeContext.asStateFlow()
-
         private val _isSearching = MutableStateFlow(false)
         val isSearching: StateFlow<Boolean> = _isSearching.asStateFlow()
 
@@ -76,12 +72,17 @@ class CeremonialMailViewModel
         private val _pendingEvent = MutableStateFlow<CeremonialMailEvent?>(null)
         val pendingEvent: StateFlow<CeremonialMailEvent?> = _pendingEvent.asStateFlow()
 
+        private val _needsHome = MutableStateFlow(false)
+
+        /** The send refuses somebody without a verified home: said on the first page, before a letter is written. */
+        val needsHome: StateFlow<Boolean> = _needsHome.asStateFlow()
+
         private var searchJob: Job? = null
 
         /**
          * Opened from a letter the assistant drafted ("Open in Mail" in the Pantopus AI thread): who it is to (a row of
-         * the recipient search, as picking them by hand gives), the kind of letter and the letter. The address step,
-         * paper, ink, seal and "Seal and send" stay the writer's.
+         * the recipient search, as picking them by hand gives), the kind of letter and the letter. Paper, ink, seal
+         * and "Seal and send" stay the writer's.
          */
         private val draft: AIComposerDraft.Letter? =
             AIComposerDrafts.take(savedStateHandle.get<String>(AIComposerDrafts.KEY)) as? AIComposerDraft.Letter
@@ -95,6 +96,10 @@ class CeremonialMailViewModel
                 }
 
         init {
+            viewModelScope.launch {
+                // Not known (no connection, an older server): the send says it, as before.
+                _needsHome.value = (repository.sender() as? NetworkResult.Success)?.data?.canSend == false
+            }
             replyTo?.let { to ->
                 selectRecipient(to)
                 // A draft's recipient is already the search's own row.
@@ -132,7 +137,6 @@ class CeremonialMailViewModel
             val current = _selectedRecipient.value
             if (current != null && value != displayName(current)) {
                 _selectedRecipient.value = null
-                _homeContext.value = null
             }
             val trimmed = value.trim()
             searchJob?.cancel()
@@ -159,35 +163,14 @@ class CeremonialMailViewModel
             _recipientSearch.value = null
             _recipientResults.value = emptyList()
             _selectedRecipient.value = recipient
-            _form.value = _form.value.copy(recipientQuery = displayName(recipient), addressConfirmed = false)
-            _homeContext.value = null
+            _form.value = _form.value.copy(recipientQuery = displayName(recipient))
         }
 
         fun selectIntent(intent: CeremonialMailIntent) {
             _form.value = _form.value.copy(intent = intent)
         }
 
-        // MARK: - Step 2: verify
-
-        fun loadHomeContext() {
-            val homeId = _selectedRecipient.value?.homeId ?: return
-            viewModelScope.launch {
-                when (val result = repository.homeContext(homeId)) {
-                    is NetworkResult.Success -> _homeContext.value = result.data
-                    is NetworkResult.Failure -> _homeContext.value = null
-                }
-            }
-        }
-
-        fun toggleAddressConfirmed(value: Boolean) {
-            _form.value = _form.value.copy(addressConfirmed = value)
-        }
-
-        fun toggleReturnAddressShared(value: Boolean) {
-            _form.value = _form.value.copy(returnAddressShared = value)
-        }
-
-        // MARK: - Step 3: compose
+        // MARK: - Step 2: compose
 
         fun selectStationery(value: CeremonialMailStationery) {
             _form.value = _form.value.copy(stationery = value)
@@ -229,7 +212,7 @@ class CeremonialMailViewModel
             _voiceStatus.value = VoicePostscriptStatus.Empty
         }
 
-        // MARK: - Step 4: commit
+        // MARK: - Step 3: commit
 
         fun selectSendTiming(value: CeremonialMailSendTiming) {
             _form.value = _form.value.copy(sendTiming = value)
@@ -260,7 +243,7 @@ class CeremonialMailViewModel
                                     inkSelection = form.ink.wire,
                                     sealChoice = form.seal.wire,
                                     intent = form.intent.wire,
-                                    returnAddressShared = form.returnAddressShared,
+                                    returnAddressShared = false,
                                     voicePostscriptUri = voiceUri,
                                 ),
                         ),
@@ -322,8 +305,7 @@ class CeremonialMailViewModel
                 _form.value.copy(
                     step =
                         when (step) {
-                            CeremonialMailStep.Verify -> CeremonialMailStep.Decide
-                            CeremonialMailStep.Compose -> CeremonialMailStep.Verify
+                            CeremonialMailStep.Compose -> CeremonialMailStep.Decide
                             CeremonialMailStep.Commit -> CeremonialMailStep.Compose
                             CeremonialMailStep.Success -> CeremonialMailStep.Commit
                             CeremonialMailStep.Decide -> CeremonialMailStep.Decide
@@ -341,11 +323,6 @@ class CeremonialMailViewModel
             when (step) {
                 CeremonialMailStep.Decide -> {
                     if (_selectedRecipient.value == null) return
-                    _form.value = _form.value.copy(step = CeremonialMailStep.Verify)
-                    loadHomeContext()
-                }
-                CeremonialMailStep.Verify -> {
-                    if (!_form.value.addressConfirmed) return
                     _form.value = _form.value.copy(step = CeremonialMailStep.Compose)
                 }
                 CeremonialMailStep.Compose -> {
@@ -363,7 +340,6 @@ class CeremonialMailViewModel
             // What the menu calls it, then what each step does. The internal names stay, for tests and analytics.
             when (step) {
                 CeremonialMailStep.Decide -> "Write a letter"
-                CeremonialMailStep.Verify -> "Who it goes to"
                 CeremonialMailStep.Compose -> "Your letter"
                 CeremonialMailStep.Commit -> "Seal and send"
                 CeremonialMailStep.Success -> "Letter on its way"
@@ -372,7 +348,6 @@ class CeremonialMailViewModel
         private fun primaryCtaLabelFor(step: CeremonialMailStep): String =
             when (step) {
                 CeremonialMailStep.Decide -> "Continue"
-                CeremonialMailStep.Verify -> "Continue to letter"
                 CeremonialMailStep.Compose -> "Continue"
                 CeremonialMailStep.Commit -> "Seal and send"
                 CeremonialMailStep.Success -> "Done"
@@ -380,8 +355,7 @@ class CeremonialMailViewModel
 
         private fun primaryEnabledFor(form: CeremonialMailFormState): Boolean =
             when (form.step) {
-                CeremonialMailStep.Decide -> _selectedRecipient.value != null
-                CeremonialMailStep.Verify -> form.addressConfirmed
+                CeremonialMailStep.Decide -> _selectedRecipient.value != null && !_needsHome.value
                 CeremonialMailStep.Compose -> form.bodyText.trim().isNotEmpty()
                 CeremonialMailStep.Commit -> !_isSubmitting.value
                 CeremonialMailStep.Success -> true
@@ -390,12 +364,12 @@ class CeremonialMailViewModel
         private fun dirtyFor(form: CeremonialMailFormState): Boolean =
             when (form.step) {
                 // The sender a Reply chose isn't the writer's own change, nor is the assistant's draft as it came; words
-                // already written (back from step 3) are.
+                // already written (back from step 2) are.
                 CeremonialMailStep.Decide ->
                     _selectedRecipient.value?.userId.let { it != null && it != replyTo?.userId } ||
                         (form.recipientQuery.isNotEmpty() && form.recipientQuery != displayName(replyTo)) ||
                         (form.bodyText.isNotBlank() && form.bodyText != draft?.body)
-                CeremonialMailStep.Verify, CeremonialMailStep.Compose, CeremonialMailStep.Commit -> true
+                CeremonialMailStep.Compose, CeremonialMailStep.Commit -> true
                 CeremonialMailStep.Success -> false
             }
 

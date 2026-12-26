@@ -522,10 +522,18 @@ final class HomeDashboardViewModel {
         try requireCurrent(revision)
         guard final.fingerprint == opening.fingerprint else { throw APIError.invalidResponse }
         canCreateTask = collection?.collectionCapabilities?.canCreate == true
+        // Nothing waits here: a claim Pantopus turned down says so, with its reason and the way on.
+        var refused: RefusedClaimDTO?
+        if opening.verificationKind == nil {
+            let claims = try? await HomesStoreReads.myClaims(store: ScreenStore.store(for: api), force: true).value
+            try requireCurrent(revision)
+            refused = claims?.refused?.first { $0.homeId == homeId }
+        }
         state = .limited(HomeDashboardLimitedContent(
             verificationKind: opening.verificationKind,
             verificationStatus: opening.verificationStatus,
-            canOpenTasks: collection != nil
+            canOpenTasks: collection != nil,
+            refused: refused
         ))
     }
 
