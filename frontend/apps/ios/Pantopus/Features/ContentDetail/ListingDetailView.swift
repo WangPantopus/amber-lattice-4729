@@ -115,9 +115,8 @@ public struct ListingDetailView: View {
         .modifier(AnswersQuestions(
             model: waiting,
             listing: viewModel.rawListing,
-            isMine: viewModel.isOwnedByMe,
-            onChanged: { Task { await viewModel.refresh() } }
-        ))
+            isMine: viewModel.isOwnedByMe
+        ) { Task { await viewModel.refresh() } })
         .onChange(of: listedFacts) { old, new in
             if old != nil, new != nil { besideList?.itemChanged() }
         }
