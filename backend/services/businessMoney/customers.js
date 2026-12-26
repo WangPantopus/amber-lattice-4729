@@ -64,9 +64,14 @@ async function lastInvoiceWords(businessId, rows) {
   return out;
 }
 
+/** How many times the person has bought, however they paid. */
 const visitsOf = (c) => Number(c.visit_count ?? c.paid_count ?? 0);
 
-function rowView(c, names, lastWords = null) {
+/** The calendar day of a moment where the business is ("2026-12-25"). */
+const dayIn = (at, zone) => new Date(at).toLocaleDateString('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: zone });
+
+/** One customer, as the team sees them; `zone` is the business's own, whose days these are. */
+function rowView(c, names, lastWords = null, zone = 'UTC') {
   return {
     user_id: c.user_id,
     first_name: names.get(String(c.user_id))?.first || 'Customer',
@@ -79,10 +84,10 @@ function rowView(c, names, lastWords = null) {
     paid_count: visitsOf(c),
     paid_cents: Number(c.visit_cents ?? c.paid_cents ?? 0),
     paid_text: shared.money(Number(c.visit_cents ?? c.paid_cents ?? 0)),
-    last_activity: c.last_activity_at ? String(c.last_activity_at).slice(0, 10) : null,
+    last_activity: c.last_activity_at ? dayIn(c.last_activity_at, zone) : null,
     last_feature: c.last_feature,
     last_text: `${visitsOf(c) > 1 ? 'last ' : ''}${lastWords?.get(c.user_id) || FEATURE_WORDS[c.last_feature] || 'a sale'}, ${c.last_activity_at
-      ? new Date(c.last_activity_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : ''}`.trim(),
+      ? new Date(c.last_activity_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: zone }) : ''}`.trim(),
     can_invoice: true,
     // The team's own tags and private note (Wave F, decision F2): never shown to the person, wiped when they hide or
     // a block is made.
@@ -207,7 +212,7 @@ async function updateMeta(businessId, userId, { tags, privateNote }, actorId) {
     metadata: { ...(tags !== undefined ? { tag_count: tags.length } : {}),
       ...(noteChanged ? { note: privateNote ? 'set' : 'cleared' } : {}) } });
   const names = await shared.personNames([userId]);
-  return rowView(saved, names, await lastInvoiceWords(businessId, [saved]));
+  return rowView(saved, names, await lastInvoiceWords(businessId, [saved]), await shared.businessTimeZone(businessId));
 }
 
 /**
@@ -236,6 +241,7 @@ async function listCustomers(businessId, { q = '', filter = 'all', cursor = null
     if (!Number.isNaN(Date.parse(at)) && UUID.test(id || '')) after = { at: new Date(at).toISOString(), id };
   }
   // Read in chunks until a page of visible rows is filled (blocked people and a name search drop rows).
+  const zone = await shared.businessTimeZone(businessId);
   const out = [];
   let scanFrom = after;
   let exhausted = false;
@@ -253,7 +259,7 @@ async function listCustomers(businessId, { q = '', filter = 'all', cursor = null
     for (const r of visible) {
       if (query && !(names.get(String(r.user_id))?.first || '').toLowerCase().startsWith(query)) continue;
       if (wantedTag && !(r.tags || []).some((t) => String(t).toLowerCase() === wantedTag)) continue;
-      out.push(rowView(r, names, lastWords));
+      out.push(rowView(r, names, lastWords, zone));
       if (out.length >= page) {
         scanFrom = { at: new Date(r.last_activity_at).toISOString(), id: r.user_id };
         exhausted = false;
@@ -413,7 +419,7 @@ async function history(businessId, userId) {
   }
   items.sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const names = await shared.personNames([userId]);
-  return { customer: rowView(record, names, await lastInvoiceWords(businessId, [record])), history: items };
+  return { customer: rowView(record, names, await lastInvoiceWords(businessId, [record]), await shared.businessTimeZone(businessId)), history: items };
 }
 
 // ── The person's side (U1) ───────────────────────────────────

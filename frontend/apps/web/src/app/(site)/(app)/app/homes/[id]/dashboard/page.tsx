@@ -874,6 +874,10 @@ function DashboardTab({
     packages.length === 0 && documents.length === 0 && homeGigs.length === 0 &&
     events.length === 0 && secrets.length === 0 && emergencies.length === 0 && pets.length === 0 && polls.length === 0 && Object.keys(entityErrors).length === 0;
 
+  // While bills are off there is nothing to add, so their history stands only for a home that has some, or shares it
+  // (to be able to stop).
+  const showsBills = intelligence.canReadBills && (launchFeatures.householdExtras
+    || intelligence.billTrends?.bill_benchmark_opt_in === true || Object.keys(intelligence.billTrends?.bills_by_type ?? {}).length > 0);
   return (
     <div className="space-y-4">
       {/* Today Card — at-a-glance summary */}
@@ -918,11 +922,11 @@ function DashboardTab({
             onGenerate={() => void intelligence.generateChecklist()} />
         </HomeSummaryBoundary>
       </div>
-      <div className={`grid grid-cols-1 ${isOwner && intelligence.canReadBills ? 'md:grid-cols-2' : ''} gap-4`}>
+      <div className={`grid grid-cols-1 ${isOwner && showsBills ? 'md:grid-cols-2' : ''} gap-4`}>
         {isOwner && <HomeSummaryBoundary title="Property information" error={intelligence.errors.property} loading={intelligence.propertyValueLoading} onRetry={() => void intelligence.reloadSummary('property')}>
           <PropertyValueCard data={intelligence.propertyValue} loading={intelligence.propertyValueLoading} />
         </HomeSummaryBoundary>}
-        {intelligence.canReadBills && <HomeSummaryBoundary title="Bill trends" error={intelligence.errors.bills} loading={intelligence.billTrendsLoading} onRetry={() => void intelligence.reloadSummary('bills')}>
+        {showsBills && <HomeSummaryBoundary title="Bill trends" error={intelligence.errors.bills} loading={intelligence.billTrendsLoading} onRetry={() => void intelligence.reloadSummary('bills')}>
           <BillTrendChart data={intelligence.billTrends} selectedType={selectedBillType} onTypeChange={onBillTypeChange}
             // Launch cut #7 (Household extras): no "Add a bill"; the benchmark opt-in stays.
             loading={intelligence.billTrendsLoading} onAddBill={launchFeatures.householdExtras && can('finance.manage') ? onAddBill : undefined}
