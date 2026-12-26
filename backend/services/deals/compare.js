@@ -342,7 +342,7 @@ function bookedWords(gig, bids, now, zone) {
  * GET /api/gigs/:id/compare. The caller has checked that this person may manage the task.
  * @param {{ limit_cents?: number, must?: string[], priority?: string, until?: string }|null} terms  The poster's instruction, or null
  */
-async function page(gig, { terms = null, deal = null, discussing = false, reserving: canReserve = false, prefer = null, now: at = new Date() } = {}) {
+async function page(gig, { terms = null, deal = null, discussing = false, reserving: canReserve = false, viewer = null, prefer = null, now: at = new Date() } = {}) {
   if (gigPriceRules.priceStyle(gig) === 'need_now') throw new DealError(409, 'NOT_COMPARABLE', 'The first person who accepts gets this one, so there is nothing to compare.');
   const zone = places.gigZone(gig);
   const now = words.at(at, zone);
@@ -354,8 +354,11 @@ async function page(gig, { terms = null, deal = null, discussing = false, reserv
   const canCounter = gigPriceRules.priceStyle(gig) !== 'set_price' && gig.status === 'open';
   // Once they have begun to book someone, or hired, the choice is made.
   const open = gig.status === 'open';
-  const reserving = open && canReserve ? await require('./reserve').forCompare(gig, everyBid, at.getTime()) : null;
+  const reserving = open && canReserve ? await require('./reserve').forCompare(gig, everyBid, at.getTime(), viewer) : null;
   const found = open && terms && !paying && !reserving?.reservation ? pick(gig, bids, terms, { now: at.getTime(), out, prefer }) : null;
+  // Of the one that is recommended, or else of the one that is reserved.
+  const recommendation = found?.bid ? recommendationWords(gig, found, terms) : null;
+  const why = recommendation || (reserving?.reservation ? { bid_id: reserving.reservation.bid_id, line: reserving.reservation.why } : null);
   const talks = require('./talk/talks');
   const [talking, reach] = await Promise.all([talks.forCompare(gig, bids, at, { on: discussing }), discussing ? talks.reachable(gig, [...new Set(bids.map((bid) => bid.user_id))]) : new Set()]);
   const { from } = words.taskTimes(gig, zone);
@@ -368,14 +371,14 @@ async function page(gig, { terms = null, deal = null, discussing = false, reserv
     title: booked && !count ? booked.title : count ? countWords(gig, count, now, zone) : gone.length ? `${words.capital(scope.offerWord(gig))}s that expired` : gigPriceRules.priceStyle(gig) === 'set_price' ? 'Compare helpers' : 'Compare bids',
     count_line: `${count} ${gigPriceRules.priceStyle(gig) === 'set_price' ? words.plural(count, 'person', 'people') : words.plural(count, 'bid')}`,
     subject_line: [from ? words.longDay(from, now) : null, gig.title].filter(Boolean).join(' · '),
-    bids: [...bids, ...gone].map((bid) => bidView(gig, bid, { zone, now, hired, canCounter, paying, talk: talking.byHelper.get(bid.user_id) || null, canTalk: reach.has(bid.user_id), reserving, why: found?.bid?.id === bid.id ? recommendationWords(gig, found, terms).line : null })),
+    bids: [...bids, ...gone].map((bid) => bidView(gig, bid, { zone, now, hired, canCounter, paying, talk: talking.byHelper.get(bid.user_id) || null, canTalk: reach.has(bid.user_id), reserving, why: why?.bid_id === bid.id ? why.line : null })),
     // The one the poster reserved, with its end and what happens then; null when there is none.
     ...(reserving ? { reservation: reserving.reservation } : {}),
     // People who suggested terms without a bid yet.
     talks: talking.others,
     // The poster's own instruction for this task, running or not, for "Let Pantopus handle it" or its page; null when there is none.
     deal,
-    recommendation: found?.bid ? recommendationWords(gig, found, terms) : null,
+    recommendation,
     no_pick: found && !found.bid && count ? noPickWords(gig, bids, found, terms) : null,
     review_line: due ? `Review by ${words.dueWhen(words.at(due, zone), now)}.` : null,
     review_by: due ? new Date(due).toISOString() : null,
@@ -444,4 +447,4 @@ async function counterDraft(gig, bidId, { must = null, limitCents = null, now: a
   };
 }
 
-module.exports = { coversMore, reviewBy, taskKey, changedSince, typicalPrice, GIG_FIELDS, PRIORITIES, POSTER_FEE_CENTS, orderOf, readGig, page, pick, counterDraft, firstName, whyNot, totalOf, shown, countWords, scopeWords, mustKeys, person, hiredBefore, unavailable };
+module.exports = { recommendationWords, coversMore, reviewBy, taskKey, changedSince, typicalPrice, GIG_FIELDS, PRIORITIES, POSTER_FEE_CENTS, orderOf, readGig, page, pick, counterDraft, firstName, whyNot, totalOf, shown, countWords, scopeWords, mustKeys, person, hiredBefore, unavailable };
