@@ -2256,6 +2256,9 @@ public struct HubTabRoot: View {
             // `/app/scheduling/my-bookings`: "Orders, bookings & rewards" on Bookings (NAV-6).
             path.append(.activityHub(segment: .bookings))
             _ = router.consume()
+        case .myPackages:
+            path.append(.scheduling(.myPackages))
+            _ = router.consume()
         case let .invoiceDetail(invoiceId):
             path.append(.invoiceDetail(invoiceId: invoiceId))
             _ = router.consume()

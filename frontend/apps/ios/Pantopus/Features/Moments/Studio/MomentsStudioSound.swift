@@ -75,6 +75,11 @@ extension MomentsComposerModel {
         return MomentsSoundRecorder.spread(typed, over: voice.durationMs)
     }
 
+    /// Whether a voice, a place's sound or a whisper goes with this Moment (`uploadStudioSounds`).
+    var hasStudioSound: Bool {
+        offersSound && (studioVoice != nil || studioPlace != nil || marking.studio?.whispers.isEmpty == false)
+    }
+
     /// After Post: the Moment's voice or place sound, and its whispers, go up (switch on only; under one's own name).
     func uploadStudioSounds(to moment: MomentDTO?) {
         guard let moment, offersSound else { return }

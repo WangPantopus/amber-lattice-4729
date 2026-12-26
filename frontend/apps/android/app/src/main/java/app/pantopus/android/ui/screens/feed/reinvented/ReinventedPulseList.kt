@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -180,30 +181,61 @@ private fun LoadedRows(
         state = listState,
         modifier = modifier.fillMaxSize().testTag("reinventedPulse.list").raisesReinventedSheet(),
         contentPadding = PaddingValues(bottom = LIST_END + more),
-        verticalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
-        state.sections().forEach { section -> item(key = section.key) { SectionRow(section, state, actions, top) } }
-        items(lines, key = { it.key }) { line ->
-            when (line) {
-                is ReinventedLine.Whole -> WholeRow(line.row, hooks, actions)
-                is ReinventedLine.Two ->
-                    TileRow {
-                        ReinventedMomentTile(line.first, hooks, Modifier.weight(1f))
-                        ReinventedMomentTile(line.second, hooks, Modifier.weight(1f))
-                    }
-                is ReinventedLine.Lead -> ReinventedMomentLead(line.cell, hooks, Modifier.padding(horizontal = Spacing.s3))
-                is ReinventedLine.Waiting ->
-                    TileRow {
-                        ReinventedMomentTile(line.cell, hooks, Modifier.weight(1f))
-                        ReinventedTilePlaceholder(Modifier.weight(1f))
-                    }
+        state.sections().forEach { section ->
+            item(key = section.key) {
+                Box(Modifier.gapUnlessEmpty(first = section == ReinventedSection.Top)) { SectionRow(section, state, actions, top) }
             }
         }
+        items(lines, key = { it.key }) { line -> Box(Modifier.gapUnlessEmpty()) { LineRow(line, hooks, actions) } }
         // After the last placed item: the reader's people's posts and Moments without a place (2026-11-29).
         if (state.noPlaceRowAtEnd) {
-            item(key = "noPlace") { ReinventedNoPlaceRow(state, actions.onOpenNoPlace, Modifier.padding(horizontal = Spacing.s3)) }
+            item(key = "noPlace") {
+                Box(Modifier.gapUnlessEmpty()) {
+                    ReinventedNoPlaceRow(state, actions.onOpenNoPlace, Modifier.padding(horizontal = Spacing.s3))
+                }
+            }
         }
         item(key = "end") { EndLine(state, actions) }
+    }
+}
+
+/**
+ * The room under a row; none under a part that draws nothing just now, so that no hole is left above the posts. The list
+ * takes a row without any height at its top for one it has scrolled past, and what comes there later would grow above
+ * the edge, unseen: the [first] row keeps one pixel, and the parts after it come in place.
+ */
+private fun Modifier.gapUnlessEmpty(first: Boolean = false): Modifier =
+    layout { measurable, constraints ->
+        val row = measurable.measure(constraints)
+        val height =
+            when {
+                row.height > 0 -> row.height + Spacing.s3.roundToPx()
+                first -> 1
+                else -> 0
+            }
+        layout(row.width, height) { row.place(0, 0) }
+    }
+
+@Composable
+private fun LineRow(
+    line: ReinventedLine,
+    hooks: ReinventedTileHooks,
+    actions: ReinventedListActions,
+) {
+    when (line) {
+        is ReinventedLine.Whole -> WholeRow(line.row, hooks, actions)
+        is ReinventedLine.Two ->
+            TileRow {
+                ReinventedMomentTile(line.first, hooks, Modifier.weight(1f))
+                ReinventedMomentTile(line.second, hooks, Modifier.weight(1f))
+            }
+        is ReinventedLine.Lead -> ReinventedMomentLead(line.cell, hooks, Modifier.padding(horizontal = Spacing.s3))
+        is ReinventedLine.Waiting ->
+            TileRow {
+                ReinventedMomentTile(line.cell, hooks, Modifier.weight(1f))
+                ReinventedTilePlaceholder(Modifier.weight(1f))
+            }
     }
 }
 
@@ -216,6 +248,9 @@ internal enum class ReinventedSection(
      * instead of landing above the row the list keeps in view.
      */
     Top("top"),
+
+    /** A Moment that couldn't be sent before the app was closed ([UnsentMomentCard]). */
+    Unsent("unsent"),
     NearMe("nearMe"),
 
     /** Eyes on near you (CONTRACT 8f): only once Questions is selected, never beside what opens the tab. */
@@ -244,14 +279,16 @@ internal fun ReinventedPulseState.sections(): List<ReinventedSection> {
     val around = reach == ReinventedPulseViewModel.AROUND
     return ReinventedSection.entries.filter { section ->
         when (section) {
-            ReinventedSection.Top -> true
+            ReinventedSection.Top, ReinventedSection.Unsent -> true
             ReinventedSection.NearMe -> around
             ReinventedSection.EyesOn -> hasKindFilter(ASK_CHIP)
             ReinventedSection.Relics -> hasKindFilter(SPOTS_CHIP)
             ReinventedSection.YourDay, ReinventedSection.TownFilm -> around && chip == ReinventedPulseViewModel.ALL
             ReinventedSection.Followed -> reach == ReinventedPulseViewModel.EXPLORE
             ReinventedSection.Windows -> reach == ReinventedPulseViewModel.CLOSE
-            ReinventedSection.Empty -> items.all { it.band == ReinventedPulseViewModel.ELSEWHERE_BAND }
+            // Not over posts from other towns while no place of the person's is known: nothing is "around here" yet.
+            ReinventedSection.Empty ->
+                items.all { it.band == ReinventedPulseViewModel.ELSEWHERE_BAND } && !(needsPlace && items.isNotEmpty())
         }
     }
 }
@@ -265,6 +302,7 @@ private fun SectionRow(
 ) {
     when (section) {
         ReinventedSection.Top -> top?.invoke()
+        ReinventedSection.Unsent -> UnsentMomentCard()
         // "See what's near me" (2026-11-30), on Around me only: no Home and no location shared yet; asked on a tap.
         ReinventedSection.NearMe -> ReinventedNearMeChip(actions.onNearMe)
         ReinventedSection.EyesOn -> EyesOnNearSection(actions.viewer)

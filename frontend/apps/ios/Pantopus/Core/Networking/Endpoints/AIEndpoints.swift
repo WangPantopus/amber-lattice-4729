@@ -11,6 +11,27 @@ import Foundation
 
 /// Endpoints under `/api/ai/*` consumed by the Ask-Pantopus thread.
 public enum AIEndpoints {
+    /// `GET /api/ai/notice` — whether the person agreed to the notice before the first use, on any phone (`AINotice`).
+    static var notice: Endpoint {
+        Endpoint(method: .get, path: "/api/ai/notice", cachePolicy: .reloadIgnoringLocalCacheData, timeout: 8, retries: false)
+    }
+
+    /// `POST /api/ai/notice/first` — this app asks before the first use: until "Continue" the server starts nothing with
+    /// the AI by itself for this person.
+    static var noticeComesFirst: Endpoint {
+        Endpoint(method: .post, path: "/api/ai/notice/first", timeout: 8)
+    }
+
+    /// `POST /api/ai/notice` — "Continue" on it, pressed `waitedMs` ago. "Not now" is never sent.
+    static func agreeToNotice(waitedMs: Int) -> Endpoint {
+        Endpoint(method: .post, path: "/api/ai/notice", body: AINoticeAnswer(waitedMs: waitedMs), timeout: 8)
+    }
+
+    /// `DELETE /api/ai/notice` — Pantopus AI turned off in Settings: the next use asks again.
+    static var takeBackNotice: Endpoint {
+        Endpoint(method: .delete, path: "/api/ai/notice", timeout: 8, retries: false)
+    }
+
     /// `GET /api/ai/conversations` — the caller's AI conversation list,
     /// newest-updated first (server caps at 50). Summaries only; a
     /// conversation's turns come from `conversationMessages(id:)`.

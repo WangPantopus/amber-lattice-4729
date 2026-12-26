@@ -8,7 +8,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { hardNavigate } from '@/lib/session-refresh';
 
-/** Logs this browser out (Settings → Log Out, and Log out on your profile), then opens the sign-in page. */
+/** Logs this browser out (Settings → Sign out, and Sign out on your profile), then opens the sign-in page. */
 export async function signOut(): Promise<void> {
   // Signing out clears this browser's chats, messages still waiting to go out included.
   const waiting = waitingChatSends();

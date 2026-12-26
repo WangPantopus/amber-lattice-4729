@@ -198,7 +198,7 @@ struct GigPriceFields: View {
         guard let range = model.range, let words = choice.length?.words else { return nil }
         let prices = "\(GigOwnerBidsPanel.amountLabel(range.low)) to \(GigOwnerBidsPanel.amountLabel(range.high)) for \(words)."
         switch range.source {
-        case "local": return "Neighbors paid \(prices)"
+        case "local": return "People nearby paid \(prices)"
         case "estimate":
             return "Typical: \(prices) Our estimate, not prices from your area.\nFor one person. Materials and mileage are extra."
         default: return nil
