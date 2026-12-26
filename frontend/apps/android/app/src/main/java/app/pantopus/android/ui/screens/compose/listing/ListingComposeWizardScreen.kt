@@ -2013,6 +2013,7 @@ private fun ConditionDescriptionStep(
             color = if (descLength > state.descriptionMost) PantopusColors.error else PantopusColors.appTextSecondary,
         )
     }
+    TooLongForPrivate(state, vm)
     if (state.asksItem) ItemFacts(state, vm)
 }
 
