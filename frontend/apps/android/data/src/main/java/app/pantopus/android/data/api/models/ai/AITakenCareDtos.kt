@@ -3,6 +3,7 @@
 package app.pantopus.android.data.api.models.ai
 
 import app.pantopus.android.data.api.models.away.AwayRowLinkDto
+import app.pantopus.android.data.api.models.deals.DealProgressDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -42,6 +43,8 @@ data class AICareRowDto(
     val title: String = "",
     /** What happens next, or in Off why it stopped. */
     val line: String? = null,
+    /** On a deal that is on: what was really done so far. Its owner's alone. */
+    val progress: DealProgressDto? = null,
     /** `on`, `paused` (with everything else) or `off`. */
     val state: String? = null,
     /** On a plan's row: `dry`, `likely` (rain or snow) or null. Its picture goes by this alone, never by the words. */

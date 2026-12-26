@@ -528,7 +528,8 @@ class NeedsNow
                 listOfNotNull(
                     STANDING_OPENS,
                     "bids,gig,talk,bid".takeIf { switches?.scopeOn?.value == true },
-                    "deal".takeIf { switches?.dealsOn?.value == true },
+                    "listing,listing_ask,listing_offers,listing_talk".takeIf { switches?.itemsOn?.value == true },
+                    "deal".takeIf { switches?.anyDealOn?.value == true },
                 ).joinToString(",")
         }
     }

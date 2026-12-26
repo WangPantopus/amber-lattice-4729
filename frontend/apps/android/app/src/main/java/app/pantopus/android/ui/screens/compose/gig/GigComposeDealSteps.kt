@@ -27,6 +27,7 @@ import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.POSTER_HANDLES
 import app.pantopus.android.ui.screens.deals.POSTER_LEVELS
 import app.pantopus.android.ui.screens.deals.bid.rangeWords
 import app.pantopus.android.ui.screens.deals.handle.DealPriority
@@ -34,6 +35,7 @@ import app.pantopus.android.ui.screens.deals.handle.HandleItSheet
 import app.pantopus.android.ui.screens.deals.handle.HandleItTerms
 import app.pantopus.android.ui.screens.deals.handle.HandleItUi
 import app.pantopus.android.ui.screens.deals.handle.MustRow
+import app.pantopus.android.ui.screens.deals.handle.aboutTask
 import app.pantopus.android.ui.screens.deals.handle.dayWords
 import app.pantopus.android.ui.screens.deals.handle.hourWords
 import app.pantopus.android.ui.screens.deals.handle.mustWords
@@ -167,6 +169,13 @@ internal fun PriceStepTask(
 /** The way that was chosen, where there is a second one. */
 private fun GigComposeUiState.negotiates(terms: HandleItTerms): Boolean = terms.negotiate.on && offersToNegotiate
 
+/** The levels as the server lists them for this task, or the two every poster has. */
+private val GigComposeUiState.levels: List<DealLevelDto>
+    get() = if (offersToNegotiate) reading.understood?.levels.orEmpty().ifEmpty { POSTER_LEVELS } else emptyList()
+
+private fun GigComposeUiState.levelOf(terms: HandleItTerms): DealLevelDto =
+    (levels + POSTER_LEVELS + POSTER_HANDLES).first { it.id == if (negotiates(terms)) terms.negotiate.level else DealLevelDto.ASSIST }
+
 private fun GigComposeFormState.untilShown(): String =
     untilForNewTask(
         scheduledStartISO.takeIf {
@@ -187,7 +196,7 @@ internal fun HandleItEntry(
             DealWords.HANDLE_IT_LINE
         } else {
             listOfNotNull(
-                if (state.negotiates(terms)) DealWords.NEGOTIATE else DealWords.ASSIST,
+                state.levelOf(terms).title,
                 terms.limit.takeIf { it.isNotEmpty() }?.let { "limit $$it" },
                 untilWords(terms.until ?: state.form.untilShown())?.let { "until $it" },
             ).joinToString(" · ")
@@ -206,9 +215,17 @@ internal fun ComposerHandleItSheet(
             terms = terms,
             asked = state.askedOfHelpers(),
             untilShown = state.form.untilShown(),
+            about =
+                aboutTask(
+                    state.form.title,
+                    state.form.scheduledStartISO.zoned(),
+                    state.form.deadlineISO.zoned().takeIf {
+                        state.form.scheduledStartISO != null
+                    },
+                ),
             posted = false,
             offers = state.form.way.asksPrice,
-            levels = POSTER_LEVELS.takeIf { state.offersToNegotiate }.orEmpty(),
+            levels = state.levels,
             reading = state.reading,
             tried = state.handleItTried,
         ),
@@ -313,7 +330,7 @@ private fun OnlyYouSeeThis(
     val terms = form.handleIt.takeIf { state.offersHandleIt && form.way != GigEngagementMode.InstantAccept }
     DealLabel("Only you see this")
     if (terms != null) {
-        val way = POSTER_LEVELS.first { (it.id == DealLevelDto.NEGOTIATE) == state.negotiates(terms) }
+        val way = state.levelOf(terms)
         DealCard(
             way.title,
             if (state.negotiates(terms)) way.line else DealWords.assistLine(form.way.asksPrice),
@@ -328,7 +345,7 @@ private fun OnlyYouSeeThis(
             emptyList()
         } else {
             listOf(
-                "Total limit, with fees" to if (terms.limit.isEmpty()) "None" else "$${terms.limit}",
+                "Max total, with fees" to if (terms.limit.isEmpty()) "None" else "$${terms.limit}",
                 ("Must include" to mustWords(asked, terms.must)).takeIf { asked.isNotEmpty() },
                 "Compare until" to untilWords(terms.until ?: form.untilShown()).orEmpty(),
                 ("What matters most" to terms.priority.label).takeIf { terms.priority != DealPriority.BestValue },
@@ -354,7 +371,7 @@ private fun negotiateLines(
     val negotiate = terms.negotiate
     val more = asked.tradeable(terms.must)
     return listOf(
-        "Aim for" to "$${negotiate.aim}",
+        "First offer" to if (negotiate.aim.typed.isEmpty()) "None" else "$${negotiate.aim.typed}",
         "Last offer" to if (negotiate.last.isEmpty()) "None" else "$${negotiate.last}",
         ("Worth more to me" to negotiate.moreWords(more)).takeIf { (_, said) -> said != "None" },
         ("I can provide" to negotiate.provideWords(asked)).takeIf { negotiate.provide.isNotEmpty() },

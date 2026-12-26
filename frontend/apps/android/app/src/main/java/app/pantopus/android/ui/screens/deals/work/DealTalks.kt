@@ -12,7 +12,6 @@ import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealNoteAction
-import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.talk.TalkPersonCard
 
 /** The discussions one instruction speaks in (25B). A helper reads which task each is about. */
@@ -23,7 +22,7 @@ internal fun DealTalks(
 ) {
     if (page.talks.isEmpty()) return
     DealGroup(Modifier.testTag("deal.talks")) {
-        DealLabel(DealWords.FOR_DISCUSSION)
+        DealLabel("Discussions")
         page.talks.forEach { item ->
             TalkPersonCard(item, { onOpenLink(item.link ?: "pantopus://gigs/${item.gigId}/talks/${item.id}") }, withTask = page.isHelper)
         }

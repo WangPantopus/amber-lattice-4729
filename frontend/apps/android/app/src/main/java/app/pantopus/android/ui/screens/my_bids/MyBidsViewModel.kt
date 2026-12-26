@@ -28,6 +28,7 @@ import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.offers.OffersRepository
 import app.pantopus.android.data.reviews.ReviewsRepository
 import app.pantopus.android.ui.components.StatusChipVariant
+import app.pantopus.android.ui.screens.deals.variant
 import app.pantopus.android.ui.screens.offers.OffersCategory
 import app.pantopus.android.ui.screens.shared.activity_filter_sheet.ActivityFilter
 import app.pantopus.android.ui.screens.shared.activity_filter_sheet.ActivitySortOrder
@@ -763,6 +764,7 @@ class MyBidsViewModel
             val amount = formatPrice(dto.bidAmount)
             val budget = formatBudgetSublabel(dto.gig?.price)
             val title = dto.gig?.title?.takeIf { it.isNotBlank() } ?: "Bid"
+            val badge = dto.badge?.takeIf { it.label.isNotBlank() }
             return RowModel(
                 id = dto.id,
                 title = title,
@@ -778,9 +780,9 @@ class MyBidsViewModel
                 chips =
                     listOf(
                         RowChip(
-                            text = projection.status.label,
-                            icon = projection.status.icon,
-                            tint = RowChip.Tint.Status(projection.status.chipVariant),
+                            text = badge?.label ?: projection.status.label,
+                            icon = projection.status.icon.takeIf { badge == null },
+                            tint = RowChip.Tint.Status(badge?.variant ?: projection.status.chipVariant),
                         ),
                     ),
                 metaTail = metaTail(dto, projection.status, now),

@@ -9,15 +9,23 @@ import app.pantopus.android.data.ai.AIDraftRepository
 import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
 import app.pantopus.android.data.api.models.ai.AIDraftListingVisionRequest
+import app.pantopus.android.data.api.models.deals.FactListDto
 import app.pantopus.android.data.api.models.listings.CreateListingRequest
 import app.pantopus.android.data.api.models.listings.ListingCategory
 import app.pantopus.android.data.api.models.listings.ListingDto
 import app.pantopus.android.data.api.models.listings.UpdateListingRequest
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.deals.BidDraftStore
+import app.pantopus.android.data.deals.DealSwitches
+import app.pantopus.android.data.deals.DealsRepository
+import app.pantopus.android.data.deals.ItemsRepository
+import app.pantopus.android.data.deals.isUnheard
 import app.pantopus.android.data.listings.ListingsRepository
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.data.upload.UploadFile
 import app.pantopus.android.data.upload.UploadRepository
+import app.pantopus.android.ui.screens.deals.items.ItemDraft
+import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.shared.wizard.WizardChrome
 import app.pantopus.android.ui.screens.shared.wizard.WizardLeadingControl
 import app.pantopus.android.ui.screens.shared.wizard.WizardModel
@@ -29,6 +37,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.LocalDate
 import java.util.Base64
 import javax.inject.Inject
@@ -50,6 +59,16 @@ data class ListingComposeUiState(
     val isAnalyzing: Boolean = false,
     /** True once a vision draft was applied to the form. */
     val aiDraftApplied: Boolean = false,
+    /** What buyers can check about it, and when it changes hands (`deal_items`), is part of the form. */
+    val asksItem: Boolean = false,
+    /** What a seller of this category can confirm; null until it is read. */
+    val factList: FactListDto? = null,
+    val factListFailed: Boolean = false,
+    val sell: ListingSell = ListingSell(),
+    /** Under the price: "You receive $187.50 after the card fee". */
+    val leaves: String? = null,
+    /** The form was filled in from what was put aside: its photos are added again. */
+    val fromDraft: Boolean = false,
 )
 
 /**
@@ -62,7 +81,7 @@ data class ListingComposeUiState(
  * survives config changes and process death.
  */
 @HiltViewModel
-@Suppress("TooManyFunctions")
+@Suppress("TooManyFunctions", "LargeClass")
 open class ListingComposeWizardViewModel
     @Inject
     constructor(
@@ -71,6 +90,10 @@ open class ListingComposeWizardViewModel
         private val networkMonitor: NetworkMonitor,
         private val aiDraftRepository: AIDraftRepository,
         private val uploadRepository: UploadRepository,
+        items: ItemsRepository,
+        deals: DealsRepository,
+        private val dealSwitches: DealSwitches,
+        private val drafts: BidDraftStore,
     ) : ViewModel(),
         WizardModel {
         /** Whether the wizard is creating or editing. Derived once from
@@ -80,6 +103,9 @@ open class ListingComposeWizardViewModel
 
         /** True when editing an existing listing. */
         val isEditMode: Boolean get() = mode.isEdit
+
+        /** The step an edit was opened on, for its own part of it: "Add it" is about the facts, "Change facts and hours" the hours. */
+        val opensOn: ListingComposeStep? get() = (mode as? ListingComposeMode.Edit)?.jumpToStep
 
         /** The listing id being edited, or null in create mode. */
         val editingListingId: String? get() = mode.editingListingId
@@ -128,8 +154,36 @@ open class ListingComposeWizardViewModel
         /** Combined UI state consumed by [ListingComposeWizardScreen]. */
         val state: StateFlow<ListingComposeUiState> = _state.asStateFlow()
 
+        /** The facts and the hours of the item: read, asked for and saved beside the rest of the form. */
+        private val item =
+            ListingComposeItem(items, dealSwitches.itemsOn, _state, viewModelScope, isEditMode) { persist() }
+
+        /** "Sell with Pantopus", written with the listing; only for a new one. */
+        internal val sell = ListingComposeSell(items, deals, dealSwitches.itemDealsOn, _state, viewModelScope, savedStateHandle)
+
         /** One-shot navigation events the screen reacts to. */
         val pendingEvent = MutableStateFlow<ListingComposeOutboundEvent?>(null)
+
+        init {
+            if (!isEditMode && dealSwitches.itemsOn.value && _state.value.form == ListingComposeFormState.EMPTY) {
+                ListingComposeDraft.read(drafts.read(ListingComposeDraft.KEY))?.let { kept ->
+                    _state.update { it.copy(form = kept, fromDraft = true) }
+                    persist()
+                }
+            }
+        }
+
+        /** "Save draft": the form without its photos, for this account on this phone. The wizard closes. */
+        fun saveDraft() {
+            drafts.save(ListingComposeDraft.KEY, ListingComposeDraft.write(_state.value.form))
+            pendingEvent.value = ListingComposeOutboundEvent.Dismiss
+        }
+
+        fun startOver() {
+            drafts.remove(ListingComposeDraft.KEY)
+            _state.update { it.copy(form = ListingComposeFormState.EMPTY, fromDraft = false) }
+            persist()
+        }
 
         // MARK: - WizardModel
 
@@ -154,7 +208,7 @@ open class ListingComposeWizardViewModel
 
         override fun onSecondary() {
             if (isSnapReviewStep) {
-                pendingEvent.value = ListingComposeOutboundEvent.Dismiss
+                if (dealSwitches.itemsOn.value) saveDraft() else pendingEvent.value = ListingComposeOutboundEvent.Dismiss
                 return
             }
             // Success step's "Back to Marketplace" (create) / "Done" (edit).
@@ -183,7 +237,8 @@ open class ListingComposeWizardViewModel
             _state.update { it.copy(isLoadingExisting = true) }
             when (val result = repository.detail(edit.listingId)) {
                 is NetworkResult.Success -> {
-                    val projected = project(result.data.listing, edit.jumpToStep)
+                    val listing = result.data.listing
+                    val projected = item.opened(project(listing, edit.jumpToStep), listing)
                     _state.update {
                         it.copy(form = projected, errorMessage = null, isLoadingExisting = false)
                     }
@@ -360,6 +415,13 @@ open class ListingComposeWizardViewModel
             persist()
         }
 
+        fun setItem(draft: ItemDraft) {
+            _state.update { it.copy(form = it.form.copy(item = draft)) }
+            persist()
+        }
+
+        fun readFactList() = item.readAgain()
+
         fun setCondition(condition: ListingComposeCondition) {
             _state.update { it.copy(form = it.form.copy(condition = condition)) }
             persist()
@@ -465,6 +527,7 @@ open class ListingComposeWizardViewModel
                 it.copy(form = it.form.copy(step = step.ordinal0), errorMessage = null)
             }
             persist()
+            if (step == ListingComposeStep.Review) sell.reviewed()
             step.stepNumber?.let { number ->
                 Analytics.track(
                     AnalyticsEvent.ScreenListingComposeWizardStepViewed(
@@ -492,71 +555,58 @@ open class ListingComposeWizardViewModel
             }
             _state.update { it.copy(isSubmitting = true, errorMessage = null) }
 
-            val isFree = priceKind == ListingComposePriceKind.Free || category == ListingComposeCategory.Free
-            val price: Double? = if (isFree) null else form.priceAmount.toDoubleOrNull()
-            // Only hosted URLs belong in the create/update body — local
-            // captures upload as multipart after the listing exists.
-            val mediaUrls = form.photos.filter { it.isRemote }.map { it.token }
-            val backendCategory = form.submittedCategory(category)
-            val locationName = form.locationLabel.takeIf { it.isNotEmpty() }
-            val deliveryAvailable = form.deliveryEnabled || form.fulfillment == ListingComposeFulfillment.Delivery
-
+            val asksItem = _state.value.asksItem
             when (val m = mode) {
-                is ListingComposeMode.Create -> {
-                    val request =
-                        CreateListingRequest(
-                            title = form.title.trim(),
-                            description = form.bodyText.trim(),
-                            price = price,
-                            isFree = isFree,
-                            category = backendCategory,
-                            condition = form.condition?.key,
-                            mediaUrls = mediaUrls,
-                            layer = category.layer,
-                            listingType = category.listingType,
-                            locationName = locationName,
-                            meetupPreference = form.fulfillment.meetupPreference,
-                            deliveryAvailable = deliveryAvailable,
-                            isWanted = category.isWanted,
-                            ingredients = form.submittedIngredients,
-                            bestByDate = form.submittedBestByDate,
-                        )
-                    when (val result = repository.create(request)) {
-                        is NetworkResult.Success -> finishSubmit(result.data.listing.id)
-                        is NetworkResult.Failure ->
-                            applyFailure(
-                                result.error.message
-                                    ?: "Couldn't list your item. Please try again.",
-                            )
+                is ListingComposeMode.Create -> create(form.createRequest(category, asksItem, item.facts(), item.handoff()), asksItem)
+                is ListingComposeMode.Edit -> {
+                    // Only what was changed goes out, and only over the facts this form was opened with.
+                    when (val saved = item.save(m.listingId, form.submittedCategory(category))) {
+                        is ListingComposeItem.Saved.Refused -> applyFailure(saved.words)
+                        is ListingComposeItem.Saved.WithTheRest -> update(m.listingId, form.updateRequest(category, asksItem, saved.change))
+                        ListingComposeItem.Saved.Done -> update(m.listingId, form.updateRequest(category, asksItem, null))
                     }
                 }
-                is ListingComposeMode.Edit -> {
-                    val request =
-                        UpdateListingRequest(
-                            title = form.title.trim(),
-                            description = form.bodyText.trim(),
-                            price = price,
-                            isFree = isFree,
-                            category = backendCategory,
-                            condition = form.condition?.key,
-                            mediaUrls = mediaUrls,
-                            layer = category.layer,
-                            listingType = category.listingType,
-                            locationName = locationName,
-                            meetupPreference = form.fulfillment.meetupPreference,
-                            deliveryAvailable = deliveryAvailable,
-                            isWanted = category.isWanted,
-                            ingredients = form.submittedIngredients,
-                            bestByDate = form.submittedBestByDate,
-                        )
-                    when (val result = repository.update(m.listingId, request)) {
-                        is NetworkResult.Success -> finishSubmit(result.data.listing.id)
-                        is NetworkResult.Failure ->
-                            applyFailure(
-                                result.error.message
-                                    ?: "Couldn't save your changes. Please try again.",
-                            )
+            }
+        }
+
+        private suspend fun create(
+            request: CreateListingRequest,
+            asksItem: Boolean,
+        ) {
+            val sentAt = Instant.now()
+            when (val result = repository.create(request)) {
+                is NetworkResult.Success -> finishSubmit(result.data.listing.id)
+                is NetworkResult.Failure ->
+                    if (asksItem && result.error.isUnheard) {
+                        lookForPosted(request.title, sentAt)
+                    } else {
+                        applyFailure(result.error.message ?: COULDNT_LIST)
                     }
+            }
+        }
+
+        private suspend fun update(
+            listingId: String,
+            request: UpdateListingRequest,
+        ) {
+            when (val result = repository.update(listingId, request)) {
+                is NetworkResult.Success -> finishSubmit(result.data.listing.id)
+                is NetworkResult.Failure ->
+                    applyFailure(result.error.message ?: "Couldn't save your changes. Please try again.")
+            }
+        }
+
+        /** Only the answer may have been lost: a listing of theirs that has just come in says so, and nothing is posted twice. */
+        private suspend fun lookForPosted(
+            title: String,
+            sentAt: Instant,
+        ) {
+            when (val mine = repository.myListings(limit = JUST_NOW)) {
+                is NetworkResult.Failure -> applyFailure("I couldn’t confirm that. Look at Your listings before you try again.")
+                is NetworkResult.Success -> {
+                    val since = sentAt.minusSeconds(CLOCK_SLACK_SECONDS)
+                    val there = mine.data.listings.firstOrNull { it.title == title && gigInstant(it.createdAt)?.isAfter(since) == true }
+                    if (there == null) applyFailure(COULDNT_LIST) else finishSubmit(there.id)
                 }
             }
         }
@@ -564,6 +614,10 @@ open class ListingComposeWizardViewModel
         /** Shared create/PATCH success tail — upload local photos, then land on Success. */
         private suspend fun finishSubmit(listingId: String) {
             val photosUploaded = uploadLocalPhotos(listingId)
+            if (!isEditMode) {
+                sell.start(listingId)
+                drafts.remove(ListingComposeDraft.KEY)
+            }
             applySuccess(listingId, photosUploaded)
         }
 
@@ -649,6 +703,13 @@ open class ListingComposeWizardViewModel
                     (form.priceAmount.toDoubleOrNull() ?: 0.0) > 0.0
             }
         }
+
+        private fun isItemRight(
+            state: ListingComposeUiState,
+            hours: Boolean = true,
+        ): Boolean =
+            !state.asksItem ||
+                (state.form.item.factsRight(state.factList) && (!hours || state.form.item.handoffRight(state.form.isFree)))
 
         // MARK: - Persistence
 
@@ -746,14 +807,16 @@ open class ListingComposeWizardViewModel
                             isTitleCategoryValid(form) &&
                             conditionSatisfied(form) &&
                             isPriceValid(form) &&
-                            form.locationKind != null
+                            form.locationKind != null &&
+                            isItemRight(state)
                     } else {
                         isTitleCategoryValid(form)
                     }
-                ListingComposeStep.ConditionDescription -> isDescriptionValid(form) && conditionSatisfied(form)
-                ListingComposeStep.Price -> isPriceValid(form)
+                ListingComposeStep.ConditionDescription ->
+                    isDescriptionValid(form) && conditionSatisfied(form) && isItemRight(state, hours = false)
+                ListingComposeStep.Price -> isPriceValid(form) && isItemRight(state)
                 ListingComposeStep.Location -> form.locationKind != null
-                ListingComposeStep.Review -> true
+                ListingComposeStep.Review -> isItemRight(state)
                 ListingComposeStep.Success -> state.createdListingId != null
             }
         }
@@ -770,6 +833,11 @@ open class ListingComposeWizardViewModel
 
         companion object {
             private const val SNAP_PROGRESS_TOTAL = 3
+            private const val JUST_NOW = 10
+            private const val COULDNT_LIST = "Couldn't list your item. Please try again."
+
+            /** The server's clock and the phone's needn't agree to the second. */
+            private const val CLOCK_SLACK_SECONDS = 60L
 
             /** Nav-arg key for the listing being edited. Present when the
              *  wizard is reached via the EDIT_LISTING route. */
@@ -792,96 +860,10 @@ open class ListingComposeWizardViewModel
                 return ListingComposeMode.Edit(listingId = listingId, jumpToStep = jumpStep)
             }
 
-            /**
-             * Pure projection from a backend [ListingDto] to the
-             * wizard's [ListingComposeFormState]. Public for unit tests
-             * asserting prefill correctness.
-             */
+            /** The form of a listing that is edited; [ListingComposeProjection] has how. */
             fun project(
                 listing: ListingDto,
                 jumpToStep: ListingComposeStep? = null,
-            ): ListingComposeFormState {
-                val category = mapCategory(listing)
-                val condition =
-                    listing.condition?.let { raw ->
-                        ListingComposeCondition.entries.firstOrNull { it.key == raw }
-                    }
-                val priceKind =
-                    when {
-                        listing.isFree == true || category == ListingComposeCategory.Free ->
-                            ListingComposePriceKind.Free
-                        listing.price != null -> ListingComposePriceKind.Fixed
-                        else -> null
-                    }
-                val priceAmount =
-                    when {
-                        listing.isFree == true -> ""
-                        listing.price == null -> ""
-                        listing.price % 1.0 == 0.0 -> listing.price.toInt().toString()
-                        else -> "%.2f".format(listing.price)
-                    }
-                val (locationKind, locationLabel) =
-                    if (!listing.locationName.isNullOrEmpty()) {
-                        ListingComposeLocationKind.MeetPoint to listing.locationName
-                    } else {
-                        ListingComposeLocationKind.SavedAddress to ""
-                    }
-                val photos =
-                    (listing.mediaUrls ?: emptyList()).map { url ->
-                        ListingComposePhoto(token = url)
-                    }
-                val landingStep = jumpToStep ?: ListingComposeStep.Review
-                return ListingComposeFormState(
-                    step = landingStep.ordinal0,
-                    entryMode = ListingComposeEntryMode.Manual,
-                    photos = photos,
-                    title = listing.title.orEmpty(),
-                    category = category,
-                    condition = condition,
-                    bodyText = listing.description.orEmpty(),
-                    priceKind = priceKind,
-                    priceAmount = priceAmount,
-                    fulfillment = ListingComposeFulfillment.Pickup,
-                    locationKind = locationKind,
-                    locationLabel = locationLabel,
-                    // Preserve the real backend category so a PATCH
-                    // doesn't downgrade e.g. `furniture` to `other`.
-                    backendCategory = listing.category,
-                    ingredients = listing.ingredients.orEmpty().joinToString(", "),
-                    bestByDay = listing.bestByDate,
-                )
-            }
-
-            private fun mapCategory(listing: ListingDto): ListingComposeCategory? =
-                // listing_type is most precise — differentiates Wanted,
-                // Free, and rentals from a plain Goods listing.
-                when (listing.listingType) {
-                    "wanted_request" -> ListingComposeCategory.Wanted
-                    "free_item" -> ListingComposeCategory.Free
-                    "rent_sublet", "vehicle_rent" -> ListingComposeCategory.Rentals
-                    "vehicle_sale" -> ListingComposeCategory.Vehicles
-                    "sell_item" -> mapSellItemCategory(listing)
-                    else -> mapLayerCategory(listing)
-                }
-
-            private fun mapSellItemCategory(listing: ListingDto): ListingComposeCategory =
-                if (listing.layer == "vehicles") {
-                    ListingComposeCategory.Vehicles
-                } else {
-                    ListingComposeCategory.Goods
-                }
-
-            private fun mapLayerCategory(listing: ListingDto): ListingComposeCategory? =
-                when (listing.layer) {
-                    "vehicles" -> ListingComposeCategory.Vehicles
-                    "rentals" -> ListingComposeCategory.Rentals
-                    "goods" ->
-                        if (listing.isFree == true) {
-                            ListingComposeCategory.Free
-                        } else {
-                            ListingComposeCategory.Goods
-                        }
-                    else -> null
-                }
+            ): ListingComposeFormState = ListingComposeProjection.project(listing, jumpToStep)
         }
     }
