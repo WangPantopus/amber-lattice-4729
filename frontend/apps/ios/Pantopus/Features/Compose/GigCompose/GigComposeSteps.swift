@@ -492,6 +492,8 @@ public struct GigComposeFormState: Codable, Sendable, Equatable {
     /// "Let Pantopus handle it": the poster's private instructions. They stay with the draft on this phone and start
     /// nothing before the task is posted.
     public var instructions: PosterTerms?
+    /// What Pantopus may do with them, as it was read on the sheet. Kept where they are.
+    public var instructionsRead: DealReadPermission?
 
     public init(
         step: Int = GigComposeStep.describe.rawValue,

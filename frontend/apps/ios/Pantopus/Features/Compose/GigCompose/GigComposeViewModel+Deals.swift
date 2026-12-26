@@ -189,7 +189,7 @@ extension GigComposeViewModel {
         return terms
     }
 
-    /// "Assist me. Compare bids and draft replies."
+    /// "Assist me. I compare bids and draft replies."
     var instructionsLine: String {
         letsNegotiate ? "Negotiate for me." : "Assist me. \(DealWords.assist(isOffers: priceStyle == .setPrice))"
     }
@@ -200,9 +200,20 @@ extension GigComposeViewModel {
         )
     }
 
-    func useInstructions(_ terms: PosterTerms?) {
-        updateForm { $0.instructions = terms }
+    func useInstructions(_ terms: PosterTerms?, from sheet: LetPantopusModel) {
+        updateForm { form in
+            form.instructions = terms
+            form.instructionsRead = terms == nil ? nil : sheet.permission?.read
+        }
+        // Once the task is up, the sheet turned them on itself.
+        if createdGigId != nil { instructionSaver.ended(ruleId: terms == nil ? nil : sheet.ruleId, line: sheet.permission?.endsLine) }
         instructing = nil
+    }
+
+    /// The task is up and its instructions aren't: they are read on the task itself.
+    func readInstructionsOnTask() {
+        guard let gigId = createdGigId, let terms = instructions else { return }
+        instructing = LetPantopusModel(gigId: gigId, asked: terms, api: api)
     }
 
     /// The rows of "Only you see this".
@@ -216,7 +227,7 @@ extension GigComposeViewModel {
         let until = DealTimes.date(terms.until) ?? instructionTime?.until
             ?? LetPantopusModel.usual(starts: starts, closes: nil, now: Date())
         let moment = [DealTimes.moment(until, zone: zone), DealTimes.name(of: zone, at: until)].compactMap(\.self).joined(separator: " ")
-        var rows = [DealRowDTO(label: "Total limit, with fees", value: terms.limitCents.map(DealMoney.text(cents:)) ?? "None")]
+        var rows = [DealRowDTO(label: "Max total, with fees", value: terms.limitCents.map(DealMoney.text(cents:)) ?? "None")]
         if !asked.isEmpty {
             rows.append(DealRowDTO(label: "Must include", value: GigRequirementWords.line(chosen: must, of: asked.count)))
         }
@@ -226,8 +237,10 @@ extension GigComposeViewModel {
 
     /// The task is up: the instructions are read back and turned on. Never before.
     func startInstructions() async {
-        guard canHandle, let terms = instructions, let gigId = createdGigId else { return }
-        await instructionSaver.save(terms, gigId: gigId)
+        guard canHandle, var terms = instructions, let gigId = createdGigId else { return }
+        // The end that stood under "Only you see this".
+        terms.until = terms.until ?? instructionTime?.until.map(DealTimes.iso)
+        await instructionSaver.save(terms, gigId: gigId, read: form.instructionsRead)
     }
 }
 
@@ -247,6 +260,8 @@ final class DealInstructionSaver {
         case saved(String?)
         /// The task is up; the instructions aren't on.
         case failed(String?)
+        /// Nor these: first they are read on the sheet, or changed there.
+        case unread(String)
     }
 
     private(set) var stage = Stage.idle
@@ -259,7 +274,8 @@ final class DealInstructionSaver {
         self.api = api
     }
 
-    func save(_ terms: PosterTerms, gigId: String) async {
+    /// `read`: what Pantopus may do, as it was read before the task was posted. Beyond comparing, nothing else is turned on.
+    func save(_ terms: PosterTerms, gigId: String, read: DealReadPermission?) async {
         guard stage != .saving else { return }
         stage = .saving
         isTakenBack = false
@@ -273,7 +289,11 @@ final class DealInstructionSaver {
                 revision: nil
             )))
             guard let card = seen.cardId else {
-                stage = .failed(seen.problems?.first?.line)
+                stage = seen.problems?.first.map { .unread($0.line) } ?? .failed(nil)
+                return
+            }
+            if goesFurther(terms, seen), DealPermission(seen).read != read || !endsAsShown(terms, seen) {
+                stage = .unread(read == nil ? "Read what I may do first." : "What I may do has changed. Read it once more.")
                 return
             }
             let saved: DealRuleResponse = try await api.request(DealEndpoints.confirm(cardId: card))
@@ -284,6 +304,23 @@ final class DealInstructionSaver {
             // The server's own reason where it gave one ("Everything is paused. Resume first, …").
             stage = .failed(DealWords.code(of: error) == nil ? nil : DealWords.words(for: error))
         }
+    }
+
+    /// More than comparing, which writes to nobody.
+    private func goesFurther(_ terms: PosterTerms, _ seen: DealPreviewResponse<PosterTerms>) -> Bool {
+        let assist = DealLevel.assist.rawValue
+        return terms.level != assist || seen.levels?.contains { $0.chosen == true && $0.id != assist } == true
+    }
+
+    private func endsAsShown(_ terms: PosterTerms, _ seen: DealPreviewResponse<PosterTerms>) -> Bool {
+        guard let shown = DealTimes.date(terms.until), let now = DealTimes.date(seen.terms.until) else { return true }
+        return abs(shown.timeIntervalSince(now)) < 60
+    }
+
+    /// The sheet was read after the task was posted: it turned them on, or they do without.
+    func ended(ruleId: String?, line: String?) {
+        self.ruleId = ruleId
+        stage = ruleId == nil ? .idle : .saved(line)
     }
 
     /// The task was taken back within its ten seconds: so are its instructions.

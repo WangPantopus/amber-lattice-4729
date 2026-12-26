@@ -386,6 +386,8 @@ public struct ChatAIActionCard: Sendable, Hashable {
     /// The server says it expired with nothing done (phase 3 contract §4.3), whatever this
     /// phone's clock says.
     public var expiredOnServer = false
+    /// The deal behind it was used, is over, or changed since it was read (`410`, `409 TERMS_CHANGED`, `404`).
+    public var needsNewReading = false
 
     public init(envelope: AIActionCardDTO) {
         self.envelope = envelope

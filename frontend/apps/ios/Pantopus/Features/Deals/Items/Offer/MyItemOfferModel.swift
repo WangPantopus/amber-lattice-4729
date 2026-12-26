@@ -1,0 +1,178 @@
+//
+//  MyItemOfferModel.swift
+//  Pantopus
+//
+//  A buyer's own offer on an item, wherever it stands (`docs/product/deal-agent/07-items-contract.md`, sections 3.4, 5 and 5.1):
+//  waiting, answered with another price, corrected under it by the seller, accepted, or paid. Only its buyer sees this. Their card
+//  is charged by their own yes alone, to the total and the terms the server named with the question.
+//
+
+import Observation
+import SwiftUI
+
+@Observable
+@MainActor
+final class MyItemOfferModel {
+    enum Step: Equatable {
+        case keep, takeBack, agree, haveIt
+    }
+
+    /// A question before a step that can't be undone.
+    struct Question: Identifiable {
+        let step: Step
+        let title: String
+        let body: String
+        let yes: String
+        let no: String
+
+        var id: String {
+            title
+        }
+    }
+
+    enum Went: Equatable {
+        /// In words for the listing's own page.
+        case done(String)
+        /// Said on this page.
+        case stays
+    }
+
+    private(set) var busy: Step?
+    private(set) var problem: String?
+    var asking: Question?
+    @ObservationIgnored private let listingId: String
+    @ObservationIgnored private let api: APIClient
+
+    init(listingId: String, api: APIClient = .shared) {
+        self.listingId = listingId
+        self.api = api
+    }
+
+    func forget() {
+        problem = nil
+    }
+
+    // MARK: Asking first
+
+    static func leaves(_ offer: ListingOfferDTO) -> Question {
+        if offer.status == "accepted" {
+            return Question(
+                step: .takeBack,
+                title: "Release this reservation?",
+                body: "The item goes back on sale, and the seller is told.",
+                yes: "Release it",
+                no: "Keep it"
+            )
+        }
+        if offer.status == "countered", offer.view?.outdated == nil {
+            let mine = offer.amount.map { $0 > 0 ? "\(ListingDetailViewModel.usd($0)) " : "" } ?? ""
+            return Question(
+                step: .takeBack,
+                title: "Say no to \(asked(offer))?",
+                body: "Your own \(mine)offer is withdrawn with it. You can make a new one.",
+                yes: "Say no",
+                no: "Not yet"
+            )
+        }
+        return Question(
+            step: .takeBack,
+            title: "Withdraw your offer?",
+            body: "The seller can\u{2019}t accept it any more. You can make a new one.",
+            yes: "Withdraw offer",
+            no: "Keep it"
+        )
+    }
+
+    /// "Do you have it?": the server's words while their card is held for it.
+    static func haveIt(_ offer: ListingOfferDTO) -> Question {
+        if let confirm = offer.checkout?.confirm {
+            return Question(step: .haveIt, title: confirm.title, body: confirm.body, yes: confirm.yes, no: confirm.no ?? "Not yet")
+        }
+        return Question(step: .haveIt, title: "Do you have it?", body: "This ends the sale.", yes: "I have it", no: "Not yet")
+    }
+
+    /// "$400": what the seller asks for instead, all in.
+    static func asked(_ offer: ListingOfferDTO) -> String {
+        ListingDetailViewModel.usd(offer.counterAmount ?? 0)
+    }
+
+    // MARK: Doing it
+
+    func run(_ step: Step, on offer: ListingOfferDTO) async -> Went {
+        guard busy == nil else { return .stays }
+        problem = nil
+        guard NetworkMonitor.shared.isOnline else {
+            problem = DealWords.offline
+            return .stays
+        }
+        busy = step
+        defer { busy = nil }
+        let done = Self.done(step, offer)
+        do {
+            let _: ListingOfferResponse = try await GigAdultAsk.send(endpoint(step, offer), api: api)
+            return .done(done)
+        } catch {
+            guard DealWords.refused(error) == nil else {
+                problem = DealWords.words(for: error)
+                return .stays
+            }
+            // Only its answer may have got lost: their own offer says whether it happened.
+            let list = ListingOffersEndpoints.list(listingId: listingId)
+            guard let offers = try? await api.request(list, as: ListingOffersResponse.self) else {
+                problem = DealWords.unsure
+                return .stays
+            }
+            if Self.happened(step, offers.offers.first { $0.id == offer.id }) { return .done(done) }
+            problem = DealWords.notSent
+            return .stays
+        }
+    }
+
+    private func endpoint(_ step: Step, _ offer: ListingOfferDTO) -> Endpoint {
+        let version = offer.view?.outdated?.factsVersion
+        switch step {
+        case .keep:
+            return ListingOffersEndpoints.review(
+                listingId: listingId, offerId: offer.id, body: ReviewListingOfferBody(factsVersion: version ?? 0, keep: true)
+            )
+        case .takeBack:
+            guard offer.status == "accepted" else { return ListingOffersEndpoints.withdraw(listingId: listingId, offerId: offer.id) }
+            return ListingOffersEndpoints.review(
+                listingId: listingId, offerId: offer.id, body: ReviewListingOfferBody(factsVersion: version ?? 0, keep: false)
+            )
+        case .agree:
+            return ListingOffersEndpoints.accept(listingId: listingId, offerId: offer.id, termsKey: offer.view?.termsKey)
+        case .haveIt:
+            let confirm = offer.checkout?.confirm
+            return ListingOffersEndpoints.complete(
+                listingId: listingId,
+                offerId: offer.id,
+                body: CompleteListingOfferBody(totalCents: confirm?.totalCents, termsKey: confirm?.termsKey)
+            )
+        }
+    }
+
+    private static func done(_ step: Step, _ offer: ListingOfferDTO) -> String {
+        switch step {
+        case .keep: "Your offer stays as it is."
+        case .takeBack: "Withdrawn."
+        case .agree: "You agreed on \(asked(offer))."
+        case .haveIt:
+            if let cents = offer.checkout?.confirm?.totalCents {
+                "Paid \(DealMoney.text(cents: cents)). It\u{2019}s yours."
+            } else {
+                "Done. It\u{2019}s yours."
+            }
+        }
+    }
+
+    private static func happened(_ step: Step, _ now: ListingOfferDTO?) -> Bool {
+        guard let now else { return false }
+        return switch step {
+        case .keep: now.view?.outdated == nil
+        case .takeBack: !["pending", "countered", "accepted"].contains(now.status ?? "")
+        case .agree: now.status == "accepted"
+        case .haveIt: now.status == "completed"
+        }
+    }
+}

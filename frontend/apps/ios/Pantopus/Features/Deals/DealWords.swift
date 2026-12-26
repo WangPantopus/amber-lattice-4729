@@ -23,7 +23,6 @@ enum DealWords {
     static let newerAnswer = "There\u{2019}s a newer answer. Look at it first."
     /// It ended while something was being written.
     static let nothingSent = "Nothing was sent."
-    static let promise = "I\u{2019}ll look for the best fit within your rules. You can see what I did and stop new actions at any time."
 
     /// On a deal of a kind this version has no screens for.
     static let newer = "You can pause or stop this one here. To change it or start it again, update Pantopus or open it on the website."
@@ -32,7 +31,7 @@ enum DealWords {
 
     /// What "Assist me" does; on a price the poster set people make offers.
     static func assist(isOffers: Bool) -> String {
-        isOffers ? "Compare offers and draft replies." : "Compare bids and draft replies."
+        isOffers ? "I compare offers and draft replies." : "I compare bids and draft replies."
     }
 
     /// "All four requirements covered": numbers to ten as words.
@@ -98,6 +97,19 @@ enum DealWords {
     /// As much runs as may run at a time: another try can't help, stopping something does.
     static func isFull(_ error: any Error) -> Bool {
         code(of: error) == "DEAL_LIMIT"
+    }
+
+    /// The one they have already with the same terms, where that is why it was refused.
+    static func existing(_ error: any Error) -> String? {
+        guard code(of: error) == "DEAL_EXISTS", case let APIError.clientError(_, body) = error else { return nil }
+        return ruleId(in: body)
+    }
+
+    /// The instructions a refusal is about.
+    static func ruleId(in body: String?) -> String? {
+        guard let data = body?.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return json["rule_id"] as? String
     }
 
     /// The server's machine word for a refusal, where it gave one.

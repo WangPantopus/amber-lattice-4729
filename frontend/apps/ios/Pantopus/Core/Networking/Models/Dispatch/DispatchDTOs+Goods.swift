@@ -148,9 +148,16 @@ public struct GoodsTermsDTO: Decodable, Sendable, Hashable {
 public struct GoodsWantDTO: Decodable, Sendable, Hashable {
     public let query: String?
     public let maxPriceCents: Int?
+    /// `item_sale`, `item_free`, `item_lend`, `item_rent`: what will do.
+    public let modes: [String]
+
+    /// Something to keep: only that can be looked for by a deal.
+    public var isToKeep: Bool {
+        modes.contains("item_sale") || modes.contains("item_free")
+    }
 
     private enum CodingKeys: String, CodingKey {
-        case query
+        case query, modes
         case maxPriceCents = "max_price_cents"
     }
 
@@ -158,6 +165,7 @@ public struct GoodsWantDTO: Decodable, Sendable, Hashable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         query = c.lenient(String.self, forKey: .query)
         maxPriceCents = c.lenient(Int.self, forKey: .maxPriceCents)
+        modes = c.lenient([String].self, forKey: .modes) ?? []
     }
 }
 
