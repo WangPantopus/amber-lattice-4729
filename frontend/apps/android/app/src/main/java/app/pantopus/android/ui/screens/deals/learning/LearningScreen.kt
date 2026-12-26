@@ -128,6 +128,7 @@ private fun LearningBody(
     if (!online) DealCard(LearningWords.OFFLINE, null, tone = DealTone.Warn, live = true)
     DealGroup { page.sources.forEach { source -> SourceCard(source, enabled = !waits) { onToggle(source) } } }
     DealNote(page.never, Modifier.testTag("learning.never"))
+    if (page.sources.none { it.on }) DealNote("Everything stays off until you turn it on.")
     if (ui.held.isNotEmpty()) {
         DealGroup(Modifier.testTag("learning.held")) {
             DealLabel("Not used any more")

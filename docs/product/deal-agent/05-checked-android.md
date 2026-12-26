@@ -201,3 +201,33 @@ The place search was a stand-in with two made-up places: there is no key for the
 - "$45 below asking" on a buyer's result: the app draws the server's line, but no terms under the asking price were settled here since it exists.
 - Stripe's own form, a push over Google's service, a physical phone, TalkBack on the new pages.
 - The assistant's older cards and links still open over their own tab, not over the chat. Only the new card returns to it.
+
+# Phase 6 on Android: learning, "Repeat this" and the weekend
+
+From [the contract](./10-learning-contract.md) and [the drawings](./16-learning-screens.html) 65 to 76, seen in the emulator on December 25 and
+26, 2026, signed in as one of three people against a local backend, whose jobs were run by hand. Everything is behind `deal_learning`, off.
+
+| Line | Where on Android | Seen as |
+|---|---|---|
+| 02.5, 69 | "Repeat this" on "Buy with Pantopus" and "Find work with Pantopus", and for a poster's next tasks from "Let Pantopus handle it": how often, until when, how many, how much in all, and quiet hours that can be none | buyer, helper, poster |
+| 22.4, 70 | The page of something that repeats: what runs now, what it started, change, pause, "Review and start again", and the question before it stops; its row in Taken care of | buyer, helper, poster |
+| 15.2, 65 | "What I can learn from": three sources, off at first; turning one off asks first when something rests on it | buyer |
+| 15.3, 15.6, 26.2, 66 | One preference: why it was used, where it is used, edited, forgotten, and what that touched; "Forget everything" | buyer |
+| 22.2, 67 | The suggestion with "Remember", "Just this time" and "No thanks", in Taken care of and inside a sheet | buyer |
+| 68 | "At the same price" with "Remembered", and "See this preference" | buyer |
+| 22.1, 71 | "Would you choose this again?" with its reasons; closing it answers nothing | buyer |
+| 22.4, 72 | The seven days behind, in one card | buyer |
+| 22.5, 28.1, 74 to 76 | "Plan my weekend" with what is missing said beside its field, and the schedule: $315 of work, $205 of it booked, $110 that could still come, $95 to go, each with its breakdown and the way to the task; paid, done, a problem, waiting, and a job without an hour | helper |
+
+Also seen: the answer to "Remember" lost on the way (it is looked up before anything is said), the phone offline, the app started again,
+the switch off, and the largest text on the smallest phone (360 by 640 dp).
+
+## Decided on Android
+
+| Decision | Why |
+|---|---|
+| "Repeat this" opens the same form with its clock on, and what was filled in goes along in memory for fifteen seconds | A limit may be in it: never an address, never storage |
+| A poster's "Repeat this" is a page of its own, not a part of the short sheet | It is for tasks that aren't there yet; the sheet is for this one |
+| What became of a suggestion stands in its place until the page is left | A card that disappears leaves the question whether the tap counted |
+| An end that has passed isn't kept when something is started again: twelve weeks on, until they say another day | The old day would be refused |
+| Quiet hours that were turned off are sent as "none", not left out | Left out, the usual hours would come back |

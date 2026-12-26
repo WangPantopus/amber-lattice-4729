@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
@@ -83,7 +84,7 @@ class SuggestionViewModel
                         when {
                             error == null -> null
                             !error.isUnheard -> error.message
-                            else -> afterALostAnswer(suggestion)
+                            else -> afterALostAnswer(suggestion, choice)
                         }
                     _ui.update { SuggestionUi(problem = problem, done = answeredWords(choice).takeIf { problem == null }) }
                     if (problem == null) onAnswered(choice)
@@ -93,11 +94,25 @@ class SuggestionViewModel
             }
         }
 
-        /** Only the answer may have got lost: what may be suggested now says whether it went. */
-        private suspend fun afterALostAnswer(suggestion: SuggestionDto): String? =
+        /**
+         * Only the answer may have got lost: the lists say whether it went. What is suggested there can be about something else, so
+         * its absence says nothing; "Just this time" keeps nothing either way.
+         */
+        private suspend fun afterALostAnswer(
+            suggestion: SuggestionDto,
+            choice: String,
+        ): String? =
             when (val now = learning.page()) {
                 is NetworkResult.Failure -> LearningWords.CHECK_MEMORY
-                is NetworkResult.Success -> LearningWords.NOTHING_CHANGED.takeIf { now.data.suggestion?.id == suggestion.id }
+                is NetworkResult.Success -> {
+                    val went =
+                        when (choice) {
+                            SuggestionActionDto.REMEMBER -> now.data.preferences.any { it.id == suggestion.id }
+                            SuggestionActionDto.NO -> now.data.declined.any { it.id == suggestion.id }
+                            else -> now.data.suggestion?.id != suggestion.id
+                        }
+                    LearningWords.NOTHING_CHANGED.takeIf { !went }
+                }
             }
 
         private companion object {
@@ -146,6 +161,9 @@ fun SuggestionCard(
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
+    // An answer can take a while, and what is typed meanwhile stays: whoever shows this is told with the newest it has.
+    val answeredNow by rememberUpdatedState(onAnswered)
+    val staleNow by rememberUpdatedState(onStale)
     ui.done?.let {
         DealCard(it, null, Modifier.testTag("suggestion.done"), tone = DealTone.Info, live = true)
         return
@@ -179,7 +197,7 @@ fun SuggestionCard(
         suggestion.actions.forEach { action ->
             CareButton(
                 action.label,
-                { viewModel.answer(suggestion, action.answer, onAnswered, onStale) },
+                { viewModel.answer(suggestion, action.answer, { answeredNow(it) }, { staleNow() }) },
                 Modifier.fillMaxWidth().testTag("suggestion.${action.answer}"),
                 kind = CareButtonKind.Outlined,
                 enabled = ui.busy == null && online,

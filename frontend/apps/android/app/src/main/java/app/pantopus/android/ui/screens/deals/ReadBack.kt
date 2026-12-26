@@ -30,6 +30,8 @@ data class ReadingOf<out P : ReadPermission>(
     val existing: String? = null,
     /** Five run already: one of them has to be stopped first, and trying again doesn't help. */
     val full: Boolean = false,
+    /** The instructions were changed meanwhile, on another device or by forgetting a preference: what is saved has to be read first. */
+    val elsewhere: Boolean = false,
     /** What was understood last, also after a reading that failed: what the words mean and what can be chosen, never a permission. */
     val understood: P? = null,
 ) {
@@ -83,6 +85,7 @@ class ReadBack<T : Any, P : ReadPermission>(
                                 failed = result.error.standing ?: DealWords.COULDNT_LOAD,
                                 existing = result.error.dealId,
                                 full = result.error.isFull,
+                                elsewhere = result.error.dealCode == DealSaver.ELSEWHERE,
                                 understood = _reading.value.understood,
                             )
                     }
@@ -116,8 +119,11 @@ internal fun ReadingOf<*>.way(
     onAgain: () -> Unit,
     /** Null where leaving the page would lose what is being written. */
     onTakenCareOf: (() -> Unit)?,
+    /** Reads what is saved now; what was typed over the older one goes. */
+    onReload: (() -> Unit)? = null,
 ): DealAction? =
     when {
+        elsewhere && onReload != null -> DealAction("Show what’s saved", onReload, tag = "deal.reload")
         !full -> DealAction(DealWords.TRY_AGAIN, onAgain, tag = "deal.again")
         onTakenCareOf != null -> DealAction("See what runs now", onTakenCareOf, tag = "deal.full")
         else -> null

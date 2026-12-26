@@ -23,6 +23,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.FactRowDto
+import app.pantopus.android.data.api.models.deals.SuggestionActionDto
 import app.pantopus.android.data.api.models.listings.ListingCategory
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
@@ -32,6 +33,7 @@ import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.screens.autopilot.DecisionButton
 import app.pantopus.android.ui.screens.autopilot.DecisionSheet
 import app.pantopus.android.ui.screens.autopilot.DecisionUi
+import app.pantopus.android.ui.screens.deals.AT_THE_SAME_PRICE
 import app.pantopus.android.ui.screens.deals.AdjustRow
 import app.pantopus.android.ui.screens.deals.ChoiceKind
 import app.pantopus.android.ui.screens.deals.ChoiceRow
@@ -62,6 +64,13 @@ import app.pantopus.android.ui.screens.deals.WhatYouGet
 import app.pantopus.android.ui.screens.deals.bid.digits
 import app.pantopus.android.ui.screens.deals.bid.otherClock
 import app.pantopus.android.ui.screens.deals.handle.untilWords
+import app.pantopus.android.ui.screens.deals.learning.RepeatFields
+import app.pantopus.android.ui.screens.deals.learning.RepeatRole
+import app.pantopus.android.ui.screens.deals.learning.SuggestionHere
+import app.pantopus.android.ui.screens.deals.learning.UsedHere
+import app.pantopus.android.ui.screens.deals.learning.answeredWords
+import app.pantopus.android.ui.screens.deals.learning.learningIsOn
+import app.pantopus.android.ui.screens.deals.learning.rememberPreferenceTrip
 import app.pantopus.android.ui.screens.deals.rememberAsksFirst
 import app.pantopus.android.ui.screens.deals.way
 import app.pantopus.android.ui.screens.settings.rules.CarePage
@@ -74,6 +83,8 @@ class FindItemRoutes(
     val onDeal: (dealId: String) -> Unit,
     val onAddHome: () -> Unit,
     val onTakenCareOf: () -> Unit,
+    /** One remembered preference. */
+    val onPreference: (memoryId: String) -> Unit,
 )
 
 private const val MOST_WORDS = 100
@@ -87,7 +98,12 @@ fun FindItemScreen(
     val online by viewModel.online.collectAsStateWithLifecycle()
     LaunchedEffect(ui.openDeal) { ui.openDeal?.let(routes.onDeal) }
     CarePage(
-        title = if (ui.changes) "Change search" else "Buy with Pantopus",
+        title =
+            when {
+                ui.repeats -> "Change what repeats"
+                ui.changes -> "Change search"
+                else -> "Buy with Pantopus"
+            },
         onBack = routes.onBack,
         modifier = Modifier.testTag("findItem.page"),
     ) {
@@ -110,7 +126,7 @@ fun FindItemScreen(
             ui.loading -> CareRowsPlaceholder(rows = 6)
             else -> {
                 FindFields(ui, viewModel, routes)
-                FindButtons(ui, online, viewModel)
+                FindButtons(ui, online, viewModel, routes)
             }
         }
     }
@@ -122,22 +138,33 @@ private fun FindButtons(
     ui: FindItemUi,
     online: Boolean,
     viewModel: FindItemViewModel,
+    routes: FindItemRoutes,
 ) = DealButtons(
     DealAction(
-        if (ui.changes) "Use these instructions" else "Start looking",
+        when {
+            ui.changes -> "Use these instructions"
+            ui.draft.repeat.on -> "Start repeating"
+            else -> "Start looking"
+        },
         viewModel::start,
         enabled = online && ui.reading.settled && !ui.noHome,
         busy = ui.working,
         tag = "findItem.start",
     ),
     quiet =
-        DealAction(
-            "Save search only",
-            viewModel::saveOnly,
-            enabled = online,
-            busy = ui.saving,
-            tag = "findItem.saveOnly",
-        ).takeIf { !ui.changes },
+        when {
+            ui.changes -> null
+            // An alert doesn't repeat.
+            ui.draft.repeat.on -> DealAction("Not now", routes.onBack, enabled = !ui.working, tag = "findItem.notNow")
+            else ->
+                DealAction(
+                    "Save search only",
+                    viewModel::saveOnly,
+                    enabled = online,
+                    busy = ui.saving,
+                    tag = "findItem.saveOnly",
+                )
+        },
     why =
         when {
             !online -> DealWords.OFFLINE
@@ -172,9 +199,50 @@ private fun FindFields(
         "findItem.level",
     )
     FindRules(ui, asksFirst, viewModel)
-    AdjustRow(read?.adjustLine, ui.wrongInside(asksFirst), "findItem.adjust") { FindAdjust(ui, asksFirst, viewModel) }
+    val learns = learningIsOn()
+    val onPreference = rememberPreferenceTrip(routes.onPreference, viewModel::returned)
+    AdjustRow(read?.adjustLine, ui.wrongInside(asksFirst), "findItem.adjust") { FindAdjust(ui, asksFirst, learns, viewModel) }
+    if (learns) FindLearning(ui, viewModel, onPreference)
     WhatYouGet(read?.get.orEmpty(), ui.reading.settled)
     FindPermission(ui, viewModel, routes)
+}
+
+/** What a preference decides here (68A), a suggestion about how they want it (67B), and "Repeat this" (69). */
+@Composable
+private fun FindLearning(
+    ui: FindItemUi,
+    viewModel: FindItemViewModel,
+    onPreference: ((memoryId: String) -> Unit)?,
+) {
+    val draft = ui.draft
+    val read = ui.read
+    if (draft.way == FindItemDraft.EITHER) UsedHere(read?.uses.orEmpty(), "prefer", onPreference)
+    // What became of it stays in its place while the terms are read again without it.
+    var answered by rememberSaveable { mutableStateOf<String?>(null) }
+    SuggestionHere(
+        read?.suggestion,
+        answered,
+        onAnswered = { suggestion, answer ->
+            answered = answeredWords(answer)
+            // "Just this time" keeps nothing and sets the field of this sheet.
+            val way = suggestion.id.substringAfterLast(':')
+            if (answer == SuggestionActionDto.ONCE && way in setOf(FindItemDraft.DELIVERY, FindItemDraft.PICKUP)) {
+                viewModel.change(draft.copy(prefer = way, preferSaid = true, learned = "[]"))
+            } else {
+                viewModel.readAgain()
+            }
+        },
+        onStale = viewModel::readAgain,
+    )
+    if (!ui.changes || ui.repeats) {
+        RepeatFields(
+            RepeatRole.Buyer,
+            draft.repeat,
+            { viewModel.change(draft.copy(repeat = it)) },
+            read?.problems.orEmpty(),
+            always = ui.repeats,
+        )
+    }
 }
 
 private const val AIM = "target_cents"
@@ -252,7 +320,7 @@ private fun FindGoal(
 /** "Within 10 miles, by Sat at 6 PM" */
 private fun FindItemUi.farAndWhen(): String {
     val far = draft.radius.toIntOrNull()?.let { "Within $it ${if (it == 1) "mile" else "miles"}" } ?: "How far and when"
-    return listOfNotNull(far, untilWords(draft.by, zone)?.let { "by $it" }).joinToString(", ")
+    return listOfNotNull(far, untilWords(draft.by, zone)?.takeIf { !draft.repeat.on }?.let { "by $it" }).joinToString(", ")
 }
 
 /** The kind of thing, how far, by when, and until when to look. */
@@ -292,6 +360,8 @@ private fun WhatAndWhere(
                         tag = "findItem.radius",
                     )
                 }
+                // One that repeats has its end below, and each time a day of its own.
+                if (draft.repeat.on) return@buildList
                 add {
                     DayAndHourRow("By when", draft.by, ui.zone, "No day", "findItem.by", ui.problem("by")) {
                         viewModel.change(draft.copy(by = it))
@@ -435,11 +505,19 @@ private const val MOST_DIGITS = 3
 private val WAYS =
     listOf(FindItemDraft.DELIVERY to "Delivery", FindItemDraft.PICKUP to "Pickup", FindItemDraft.EITHER to "Either")
 
+private val PREFERS =
+    listOf<Pair<String?, String>>(
+        null to "Nothing first",
+        FindItemDraft.DELIVERY to "Delivery first",
+        FindItemDraft.PICKUP to "Pickup first",
+    )
+
 /** What can stay closed: how they get it, in what condition, what counts most, and the offers of its own. */
 @Composable
 private fun FindAdjust(
     ui: FindItemUi,
     asksFirst: Boolean,
+    learns: Boolean,
     viewModel: FindItemViewModel,
 ) {
     val draft = ui.draft
@@ -448,6 +526,13 @@ private fun FindAdjust(
     DealRowsCard(
         rows =
             buildList<@Composable () -> Unit> {
+                if (learns && draft.way == FindItemDraft.EITHER) {
+                    add {
+                        ChoiceRow(AT_THE_SAME_PRICE, PREFERS, draft.preferShown(ui.understood?.terms), "findItem.prefer") {
+                            viewModel.change(draft.copy(prefer = it, preferSaid = true, learned = "[]"))
+                        }
+                    }
+                }
                 add {
                     ChoiceRow("Condition", CONDITIONS, draft.condition, "findItem.condition") {
                         viewModel.change(draft.copy(condition = it))
@@ -583,7 +668,7 @@ private fun FindPermission(
                 if (existing != null) {
                     DealAction("Open it", { routes.onDeal(existing) }, tag = "findItem.existing")
                 } else {
-                    ui.reading.way(viewModel::readAgain, routes.onTakenCareOf)
+                    ui.reading.way(viewModel::readAgain, routes.onTakenCareOf, viewModel::reload)
                 },
             )
         }

@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.deals.learning
 import app.pantopus.android.data.api.models.deals.DealFields
 import app.pantopus.android.ui.screens.deals.bid.dollarsToCents
 import app.pantopus.android.ui.screens.deals.bid.typedDollars
+import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -107,14 +108,55 @@ data class RepeatDraft(
         ).toMap()
     }
 
+    /** Read again to go on: an end that has passed isn't kept, but twelve weeks on until they say another day. One still ahead is. */
+    fun renewed(): RepeatDraft = if (until?.isBefore(LocalDate.now()) == true) copy(until = null) else this
+
     override fun toString(): String = "RepeatDraft($on)"
+
+    /** For a form's own saved state: what is typed survives the app being put away. */
+    fun toJson(): JSONObject =
+        JSONObject()
+            .put("on", on)
+            .put("every", every)
+            .put("starts", starts?.toString() ?: JSONObject.NULL)
+            .put("until", until?.toString() ?: JSONObject.NULL)
+            .put("mostEach", mostEach)
+            .put("most", most)
+            .put("cap", cap)
+            .put("quiet", quiet)
+            .put("from", from)
+            .put("to", to)
 
     companion object {
         const val WEEK = "week"
         const val TWO_WEEKS = "two_weeks"
         const val MONTH = "month"
 
-        fun from(fields: DealFields?): RepeatDraft {
+        fun fromJson(json: JSONObject?): RepeatDraft {
+            if (json == null) return RepeatDraft()
+            val day: (String) -> LocalDate? = { key -> if (json.isNull(key)) null else LocalDate.parse(json.getString(key)) }
+            return RepeatDraft(
+                on = json.getBoolean("on"),
+                every = json.getString("every"),
+                starts = day("starts"),
+                until = day("until"),
+                mostEach = json.getString("mostEach"),
+                most = json.getString("most"),
+                cap = json.getString("cap"),
+                quiet = json.getBoolean("quiet"),
+                from = json.getString("from"),
+                to = json.getString("to"),
+            )
+        }
+
+        /**
+         * [saved]: the clock of one that repeats already, which always says whether there are quiet hours. The pages' reader drops a
+         * `null`, so there a missing one means none; anywhere else it only wasn't said.
+         */
+        fun from(
+            fields: DealFields?,
+            saved: Boolean = false,
+        ): RepeatDraft {
             if (fields == null) return RepeatDraft()
             val zone = zoneOf(fields)
             val quiet = fields.fields("quiet")
@@ -126,7 +168,7 @@ data class RepeatDraft(
                 mostEach = (fields.int("most_each") ?: 1).toString(),
                 most = fields.int("most")?.toString().orEmpty(),
                 cap = fields.number("cap_cents")?.let { typedDollars(it / 100.0) }.orEmpty(),
-                quiet = !fields.isNull("quiet"),
+                quiet = if (saved) quiet != null else !fields.isNull("quiet"),
                 from = quiet?.text("from") ?: "21:00",
                 to = quiet?.text("to") ?: "08:00",
             )

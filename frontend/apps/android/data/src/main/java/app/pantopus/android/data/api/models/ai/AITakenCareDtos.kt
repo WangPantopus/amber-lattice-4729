@@ -30,10 +30,10 @@ data class AITakenCareResponse(
     @Json(name = "away_row") val awayRow: AwayRowLinkDto? = null,
     /** The person can have deals (`deal_agent`): "Pause all" first asks the server what would stop. */
     val deals: Boolean? = null,
-    /** "Your December", in the month after, when something was completed in it. */
-    val recap: RecapRowDto? = null,
     /** With `deal_learning`: a question, a suggestion and the week behind, each of them or null. */
     val learning: LearningBlockDto? = null,
+    /** "Your December", in the month after, when something was completed in it. */
+    val recap: RecapRowDto? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -52,6 +52,8 @@ data class AICareRowDto(
     val line: String? = null,
     /** On a deal that is on: what was really done so far. Its owner's alone. */
     val progress: DealProgressDto? = null,
+    /** On something that repeats: "Every month, until Mar 23". */
+    val often: String? = null,
     /** Only on a deal that waits for this person's own decision: "Ready for approval". */
     val badge: DealBadgeDto? = null,
     /** `on`, `paused` (with everything else) or `off`. */

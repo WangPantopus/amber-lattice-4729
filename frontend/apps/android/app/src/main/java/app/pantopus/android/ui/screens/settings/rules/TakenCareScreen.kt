@@ -42,6 +42,7 @@ import app.pantopus.android.data.api.models.ai.AICareControlDto
 import app.pantopus.android.data.api.models.ai.AICareReceiptDto
 import app.pantopus.android.data.api.models.ai.AICareRowDto
 import app.pantopus.android.data.api.models.ai.AITakenCareResponse
+import app.pantopus.android.data.api.models.deals.AgainRepeatDto
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareCard
 import app.pantopus.android.ui.components.CareRowsPlaceholder
@@ -102,6 +103,10 @@ fun TakenCareScreen(
     routes: TakenCareRoutes,
     /** "Find it for me"; null while it is off. */
     onFindItem: (() -> Unit)? = null,
+    /** "Plan my weekend"; null while it is off. */
+    onPlanWeekend: (() -> Unit)? = null,
+    /** "Repeat this", after something that went well. */
+    onRepeat: (AgainRepeatDto) -> (() -> Unit)? = { null },
     viewModel: TakenCareViewModel = hiltViewModel(),
 ) {
     val stored by viewModel.page.collectAsStateWithLifecycle()
@@ -153,7 +158,8 @@ fun TakenCareScreen(
                                     thing.rowControl?.let { control ->
                                         when {
                                             // It says what it would do before anything starts.
-                                            control.kind == DealControls.RESUME -> thing.dealId?.let(routes.onReviewDeal)
+                                            control.kind == DealControls.RESUME || control.kind in REPEATS ->
+                                                thing.dealId?.let(routes.onReviewDeal)
                                             control.onlyOpens -> routes.open(control)
                                             else -> viewModel.run(thing, control)
                                         }
@@ -164,9 +170,10 @@ fun TakenCareScreen(
                             onMemory = routes.onMemory,
                             onOpenLink = routes.onOpenLink,
                         ),
-                        data.learning?.asExtras(routes.onOpenLink, viewModel::load) ?: CareExtras(),
+                        data.learning?.asExtras(routes.onOpenLink, viewModel::load, onRepeat) ?: CareExtras(),
                     )
             }
+            if (data != null) onPlanWeekend?.let { PlanWeekendEntry(it) }
             if (data != null) onFindItem?.let { FindItemEntry(it) }
             data?.awayRow?.let { GoingAwayRow(it, routes.onOpenLink) }
         }
@@ -568,6 +575,7 @@ internal fun careIcon(
         "deal_bids" -> PantopusIcon.Copy
         "deal_buy" -> PantopusIcon.Search
         "deal_sell" -> PantopusIcon.HandCoins
+        "deal_repeat" -> PantopusIcon.ArrowsRepeat
         else -> PantopusIcon.Sparkles
     }
 
@@ -580,4 +588,4 @@ internal fun careTone(kind: String): CareTone =
 /** A deal that is on says what was really done so far; and under it what comes next. */
 private val AICareRowDto.heading: String get() = progress?.headline?.takeIf { it.isNotBlank() } ?: title
 private val AICareRowDto.doing: String?
-    get() = listOfNotNull(progress?.line, line).filter { it.isNotBlank() }.joinToString("\n").ifEmpty { null }
+    get() = listOfNotNull(often, progress?.line, line).filter { it.isNotBlank() }.joinToString("\n").ifEmpty { null }

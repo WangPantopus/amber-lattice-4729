@@ -57,6 +57,12 @@ data class ItemGoalTermsDto(
     @Json(name = "same_day_cents") val sameDayCents: Int? = null,
     @Json(name = "can_load") val canLoad: Boolean? = null,
     @Json(name = "per_day") val perDay: Int? = null,
+    /** What goes first when two cost the same: `delivery`, `pickup`, or none (10-learning-contract.md, section 6). */
+    val prefer: String? = null,
+    /** The clock and the caps of a search that repeats. Only in answers: it goes out beside the terms. */
+    val repeat: Map<String, Any?>? = null,
+    /** Which fields a remembered preference filled in. */
+    val learned: List<Map<String, Any?>>? = null,
     // A seller's.
     @Json(name = "ask_cents") val askCents: Int? = null,
     @Json(name = "min_net_cents") val minNetCents: Int? = null,
@@ -86,6 +92,8 @@ data class ItemPreviewBody(
     @Json(name = "rule_id") val ruleId: String? = null,
     val revision: Int? = null,
     @Json(name = "device_time_zone") val deviceTimeZone: String,
+    /** "Repeat this", as it stands. */
+    val repeat: RawJson? = null,
     /** The names of the terms that a card of the assistant's filled in from what they said. */
     val said: List<String>? = null,
 ) {
@@ -101,7 +109,7 @@ data class ItemPreviewResponse(
     val revision: Int? = null,
     val title: String = "",
     val terms: ItemGoalTermsDto = ItemGoalTermsDto(),
-    val summary: List<LabeledValueDto> = emptyList(),
+    override val summary: List<LabeledValueDto> = emptyList(),
     override val allowed: List<String> = emptyList(),
     override val never: List<String> = emptyList(),
     @Json(name = "others_see") override val othersSee: String? = null,
@@ -122,6 +130,9 @@ data class ItemPreviewResponse(
     val get: List<String> = emptyList(),
     @Json(name = "private_line") val privateLine: String? = null,
     @Json(name = "linked_line") val linkedLine: String? = null,
+    /** What a remembered preference filled in or decides, by its field. */
+    val uses: List<UsedPreferenceDto> = emptyList(),
+    val suggestion: SuggestionDto? = null,
 ) : ReadPermission {
     /** Its card can still be turned on, with a minute to spare. */
     val isFresh: Boolean
@@ -207,6 +218,8 @@ data class GoalOfferDto(
 data class GoalRoleDto(
     val id: String,
     val role: String = "",
+    /** It starts again by itself, and has a page of its own whoever it is for. */
+    val repeats: Boolean = false,
 ) {
     val isAboutItem: Boolean get() = role == ItemGoalDto.BUYER || role == ItemGoalDto.SELLER
 }
@@ -239,6 +252,8 @@ data class ItemGoalDto(
     @Json(name = "matches_line") val matchesLine: String? = null,
     @Json(name = "matches_note") val matchesNote: String? = null,
     val offers: List<GoalOfferDto> = emptyList(),
+    /** Something that repeats started this one. */
+    val repeat: StartedByRepeatDto? = null,
     // A seller's.
     @Json(name = "listing_id") val listingId: String? = null,
     @Json(name = "count_line") val countLine: String? = null,

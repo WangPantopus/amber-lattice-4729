@@ -3,7 +3,9 @@ package app.pantopus.android.data.deals
 import app.pantopus.android.data.api.models.common.RawJson
 import app.pantopus.android.data.api.models.deals.AskSellerBody
 import app.pantopus.android.data.api.models.deals.AskedDto
+import app.pantopus.android.data.api.models.deals.DealFields
 import app.pantopus.android.data.api.models.deals.FactListDto
+import app.pantopus.android.data.api.models.deals.GoalRoleDto
 import app.pantopus.android.data.api.models.deals.ItemBlockDto
 import app.pantopus.android.data.api.models.deals.ItemChangeDto
 import app.pantopus.android.data.api.models.deals.ItemGoalDto
@@ -128,9 +130,11 @@ class ItemsRepository
         suspend fun previewFind(
             terms: RawJson,
             rule: ItemRule?,
+            /** "Repeat this": its clock and its caps, or null for one search. */
+            repeat: DealFields? = null,
             /** What a card of the assistant's filled in from their words, by name. */
             said: List<String>? = null,
-        ): NetworkResult<ItemPreviewResponse> = preview(ItemGoalDto.BUYER, null, terms, rule, said)
+        ): NetworkResult<ItemPreviewResponse> = preview(ItemGoalDto.BUYER, null, terms, rule, repeat, said)
 
         /** A seller's instructions for an item that is posted. */
         suspend fun previewSell(
@@ -151,6 +155,7 @@ class ItemsRepository
             subject: JSONObject?,
             terms: RawJson,
             rule: ItemRule?,
+            repeat: DealFields? = null,
             said: List<String>? = null,
         ): NetworkResult<ItemPreviewResponse> =
             safeApiCall {
@@ -162,6 +167,7 @@ class ItemsRepository
                         ruleId = rule?.id,
                         revision = rule?.revision,
                         deviceTimeZone = ZoneId.systemDefault().id,
+                        repeat = repeat?.toRaw(),
                         said = said?.ifEmpty { null },
                     ),
                 )
@@ -169,8 +175,8 @@ class ItemsRepository
 
         suspend fun goal(id: String): NetworkResult<ItemGoalDto> = safeApiCall { api.goal(id) }
 
-        /** Which kind of goal it is: a task's and an item's share an address. */
-        suspend fun isAboutItem(id: String): NetworkResult<Boolean> = safeApiCall { api.goalRole(id).isAboutItem }
+        /** Which kind of goal it is: a task's, an item's and one that repeats share an address. */
+        suspend fun goalRole(id: String): NetworkResult<GoalRoleDto> = safeApiCall { api.goalRole(id) }
 
         /** What changed about the listing, where the refusal says so. */
         fun changesIn(error: NetworkError): List<ItemChangeDto> =

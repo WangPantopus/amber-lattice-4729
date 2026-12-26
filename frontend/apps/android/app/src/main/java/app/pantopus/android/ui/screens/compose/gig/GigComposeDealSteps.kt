@@ -13,8 +13,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.deals.DealLevelDto
+import app.pantopus.android.data.api.models.deals.SuggestionActionDto
 import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.components.TimeOnlyPickerDialog
+import app.pantopus.android.ui.screens.deals.AT_THE_SAME_PRICE
 import app.pantopus.android.ui.screens.deals.DealAction
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealGroup
@@ -35,6 +37,7 @@ import app.pantopus.android.ui.screens.deals.handle.HandleItSheet
 import app.pantopus.android.ui.screens.deals.handle.HandleItTerms
 import app.pantopus.android.ui.screens.deals.handle.HandleItUi
 import app.pantopus.android.ui.screens.deals.handle.MustRow
+import app.pantopus.android.ui.screens.deals.handle.TimeOfDayLearning
 import app.pantopus.android.ui.screens.deals.handle.aboutTask
 import app.pantopus.android.ui.screens.deals.handle.dayWords
 import app.pantopus.android.ui.screens.deals.handle.hourWords
@@ -42,6 +45,11 @@ import app.pantopus.android.ui.screens.deals.handle.mustWords
 import app.pantopus.android.ui.screens.deals.handle.tradeable
 import app.pantopus.android.ui.screens.deals.handle.untilForNewTask
 import app.pantopus.android.ui.screens.deals.handle.untilWords
+import app.pantopus.android.ui.screens.deals.learning.LocalPreferenceLink
+import app.pantopus.android.ui.screens.deals.learning.SuggestionHere
+import app.pantopus.android.ui.screens.deals.learning.answeredWords
+import app.pantopus.android.ui.screens.deals.learning.learningIsOn
+import app.pantopus.android.ui.screens.deals.learning.rememberPreferenceTrip
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.screens.shared.wizard.blocks.HeadlineBlock
@@ -65,14 +73,32 @@ internal fun IncludesStep(
 ) {
     val ui = state.includes ?: return
     HeadlineBlock("What must the job include?")
-    SubcopyBlock(
-        if (ui.offers == null || ui.named.isNotEmpty()) {
-            "I ticked what your description names. Tap to change it."
-        } else {
-            "Tap what the job needs."
+    SubcopyBlock(ui.lead)
+    val picks = state.form.includes.orEmpty()
+    IncludesFields(ui, picks, vm::setIncludes, onRetry = { vm.loadIncludes(again = true) })
+    if (learningIsOn()) IncludesSuggestion(ui, picks, vm)
+}
+
+/** What may be remembered about the rows of this kind of work (67B). "Just this time" ticks the row here and keeps nothing. */
+@Composable
+private fun IncludesSuggestion(
+    ui: IncludesUi,
+    picks: Includes,
+    vm: GigComposeViewModel,
+) {
+    var answered by rememberSaveable { mutableStateOf<String?>(null) }
+    val again = { vm.loadIncludes(again = true) }
+    SuggestionHere(
+        ui.suggestion,
+        answered,
+        onAnswered = { suggestion, answer ->
+            answered = answeredWords(answer)
+            val row = ui.offers?.firstOrNull { it.key == suggestion.id.substringAfterLast(':') && it.key !in picks }
+            if (answer == SuggestionActionDto.ONCE && row != null && picks.size < ui.most) vm.setIncludes(picks.toggled(row))
+            again()
         },
+        onStale = again,
     )
-    IncludesFields(ui, state.form.includes.orEmpty(), vm::setIncludes, onRetry = { vm.loadIncludes(again = true) })
 }
 
 private fun String?.zoned(): ZonedDateTime? = gigInstant(this)?.atZone(ZoneId.systemDefault())
@@ -228,12 +254,26 @@ internal fun ComposerHandleItSheet(
             levels = state.levels,
             reading = state.reading,
             tried = state.handleItTried,
+            prefers = learningIsOn(),
         ),
     onTerms = vm::changeHandleIt,
     onUse = vm::useHandleIt,
     onManual = vm::keepManual,
     onClose = vm::closeHandleIt,
     onAgain = vm::readInstructionsAgain,
+    learning =
+        if (learningIsOn()) {
+            {
+                TimeOfDayLearning(
+                    state.reading.read,
+                    rememberPreferenceTrip(LocalPreferenceLink.current, vm::readInstructionsAgain),
+                    onTime = { vm.changeHandleIt(terms.copy(preferTime = it, preferSaid = true)) },
+                    onAgain = vm::readInstructionsAgain,
+                )
+            }
+        } else {
+            null
+        },
 )
 
 /** "Review task" (13): the task as everyone will see it, then what only the poster sees. */
@@ -349,6 +389,7 @@ private fun OnlyYouSeeThis(
                 ("Must include" to mustWords(asked, terms.must)).takeIf { asked.isNotEmpty() },
                 "Compare until" to untilWords(terms.until ?: form.untilShown()).orEmpty(),
                 ("What matters most" to terms.priority.label).takeIf { terms.priority != DealPriority.BestValue },
+                state.goesFirst?.let { AT_THE_SAME_PRICE to it },
             ) + if (state.negotiates(terms)) negotiateLines(terms, asked) else emptyList()
         }
     val address = ("Address" to locationSummary(form)).takeIf { form.locationMode != GigComposeLocationMode.Virtual }

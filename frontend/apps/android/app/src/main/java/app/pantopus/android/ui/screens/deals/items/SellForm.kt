@@ -9,6 +9,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -16,11 +20,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.ItemPreviewResponse
-import app.pantopus.android.ui.components.CareTextAction
+import app.pantopus.android.data.api.models.deals.SuggestionActionDto
 import app.pantopus.android.ui.screens.deals.AdjustRow
 import app.pantopus.android.ui.screens.deals.ChoiceRow
 import app.pantopus.android.ui.screens.deals.DayAndHourRow
-import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealHeading
 import app.pantopus.android.ui.screens.deals.DealLabel
@@ -28,8 +31,6 @@ import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealSegments
-import app.pantopus.android.ui.screens.deals.DealTone
-import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.DollarsRow
 import app.pantopus.android.ui.screens.deals.FirstOfferRow
 import app.pantopus.android.ui.screens.deals.LevelChoices
@@ -38,7 +39,12 @@ import app.pantopus.android.ui.screens.deals.SumLine
 import app.pantopus.android.ui.screens.deals.ThingPhoto
 import app.pantopus.android.ui.screens.deals.WhatYouAllow
 import app.pantopus.android.ui.screens.deals.WhatYouGet
+import app.pantopus.android.ui.screens.deals.learning.SuggestionHere
+import app.pantopus.android.ui.screens.deals.learning.UsedHere
+import app.pantopus.android.ui.screens.deals.learning.answeredWords
+import app.pantopus.android.ui.screens.deals.learning.learningIsOn
 import app.pantopus.android.ui.screens.deals.rememberAsksFirst
+import app.pantopus.android.ui.screens.deals.way
 import java.time.ZoneId
 
 /** What stands on "Sell with Pantopus" (04A, 78B): the terms as they are typed, and as the server reads them. */
@@ -101,6 +107,10 @@ internal fun SellFields(
     starts: String,
     onChange: (SellDraft) -> Unit,
     onReadAgain: () -> Unit,
+    /** What a preference filled in and what may be remembered (`deal_learning`); null where there is no way to a preference. */
+    learning: (@Composable () -> Unit)? = null,
+    /** What is saved now, after it was changed elsewhere; null where nothing runs yet. */
+    onReload: (() -> Unit)? = null,
 ) {
     val (draft, read) = (form.draft to form.read)
     val settled = form.reading.settled
@@ -112,6 +122,7 @@ internal fun SellFields(
         listOf(draft.lastProblem, form.problem(SellForm.LAST), form.problem(SellForm.UNTIL)).any { it != null } ||
             (!asksFirst && (draft.aimProblem ?: form.problem(SellForm.AIM).takeIf { settled }) != null)
     AdjustRow(read?.adjustLine, wrong, "sell.adjust") { SellAdjust(form, asksFirst, onChange) }
+    learning?.invoke()
     WhatYouGet(read?.get.orEmpty(), settled)
     when {
         read != null ->
@@ -119,12 +130,41 @@ internal fun SellFields(
                 read.terms.auto != null && line.startsWith("Accept ")
             }
         form.reading.failed != null ->
-            DealCard(form.reading.failed, null, Modifier.testTag("sell.unread"), tone = DealTone.Warn, live = true) {
-                CareTextAction(DealWords.TRY_AGAIN, onReadAgain)
-            }
+            DealSaid(form.reading.failed, Modifier.testTag("sell.unread"), form.reading.way(onReadAgain, null, onReload))
         else -> DealNote(if (draft.isReadable) "Reading them back…" else "Check the amounts above first.")
     }
     read?.problems.orEmpty().filter { SellForm.isElsewhere(it.field) }.forEach { DealSaid(it.line) }
+}
+
+private const val LOADING = "loading"
+
+/** Who loads, where a preference decides it (68), and the suggestion to remember it (67B). */
+@Composable
+internal fun SellLearning(
+    form: SellForm,
+    onPreference: ((memoryId: String) -> Unit)?,
+    onChange: (SellDraft) -> Unit,
+    onReadAgain: () -> Unit,
+) {
+    if (!learningIsOn()) return
+    val read = form.read
+    UsedHere(read?.uses.orEmpty(), LOADING, onPreference)
+    // What became of it stays in its place while the terms are read again without it.
+    var answered by rememberSaveable { mutableStateOf<String?>(null) }
+    SuggestionHere(
+        read?.suggestion,
+        answered,
+        onAnswered = { suggestion, answer ->
+            answered = answeredWords(answer)
+            val who = suggestion.id.substringAfterLast(':')
+            if (answer == SuggestionActionDto.ONCE && who in setOf("buyer", "seller")) {
+                onChange(form.draft.copy(loading = who, loadingSaid = true, learned = SellDraft.NONE))
+            } else {
+                onReadAgain()
+            }
+        },
+        onStale = onReadAgain,
+    )
 }
 
 /** The item in one line: its photo, what it is called and what they ask. */
@@ -272,13 +312,15 @@ private fun SellAdjust(
             },
     )
     DealLabel("Loading")
-    // Who loads can be a part of the listing itself: then it isn't open, and the terms follow it.
-    val said = form.reading.understood?.terms?.loading
+    // Who loads can be a part of the listing itself: then it isn't open, and the terms follow it. A preference is no such thing.
+    val understood = form.reading.understood
+    val remembered = understood?.uses.orEmpty().any { it.field == LOADING }
+    val said = understood?.terms?.loading
     val choices = listOf<Pair<String?, String>>("buyer" to "Buyer handles it", "seller" to "I help")
     DealSegments(
-        if (draft.loading == null && said != null) choices else choices + (null to "Leave open"),
-        draft.loading ?: said,
-        { onChange(draft.copy(loading = it)) },
+        if (draft.loading == null && said != null && !remembered) choices else choices + (null to "Leave open"),
+        if (draft.loadingSaid && remembered) draft.loading else draft.loading ?: said,
+        { onChange(draft.copy(loading = it, loadingSaid = true, learned = SellDraft.NONE)) },
         "sell.loading",
     )
 }

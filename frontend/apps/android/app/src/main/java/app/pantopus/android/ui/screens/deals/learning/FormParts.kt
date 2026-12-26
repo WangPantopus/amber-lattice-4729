@@ -4,8 +4,16 @@ package app.pantopus.android.ui.screens.deals.learning
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import app.pantopus.android.data.api.models.deals.FieldsPreviewResponse
 import app.pantopus.android.data.api.models.deals.UsedPreferenceDto
 import app.pantopus.android.ui.components.CareButton
@@ -98,20 +106,61 @@ internal fun FormButton(
     )
 }
 
+/**
+ * The way to one remembered preference from inside a wizard, whose steps know nothing of the pages around it. Null where there is
+ * none: then a line only says what a preference did.
+ */
+val LocalPreferenceLink = staticCompositionLocalOf<((memoryId: String) -> Unit)?> { null }
+
+/**
+ * The way from a form to one preference. It can be changed or forgotten there, so the form reads itself again on the way back:
+ * [onReturn].
+ */
+@Composable
+internal fun rememberPreferenceTrip(
+    onPreference: ((memoryId: String) -> Unit)?,
+    onReturn: () -> Unit,
+): ((memoryId: String) -> Unit)? {
+    var away by rememberSaveable { mutableStateOf(false) }
+    val back by rememberUpdatedState(onReturn)
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (away) {
+            away = false
+            back()
+        }
+    }
+    return onPreference?.let { open ->
+        { id: String ->
+            away = true
+            open(id)
+        }
+    }
+}
+
 /** Beside a field that came from a preference: which one, what it does, and the way to change it (68). */
 @Composable
 internal fun UsedHere(
     uses: List<UsedPreferenceDto>,
     field: String,
-    onPreference: (memoryId: String) -> Unit,
+    onPreference: ((memoryId: String) -> Unit)?,
 ) = uses.filter { it.field == field }.forEach { one ->
-    DealNoteAction(
-        "${one.title}. ${one.line}",
-        "See this preference",
-        { onPreference(one.memoryId) },
-        Modifier.testTag("used.$field"),
-    )
+    FromMemory("${one.title}. ${one.line}", one.memoryId, onPreference, Modifier.testTag("used.$field"))
 }
+
+/** What a preference did, and the way to it. */
+@Composable
+internal fun FromMemory(
+    line: String,
+    memoryId: String,
+    onPreference: ((memoryId: String) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    if (onPreference == null) return DealNote(line, modifier)
+    DealNoteAction(line, "See this preference", { onPreference(memoryId) }, modifier)
+}
+
+/** Whether a preference filled in [field], by the terms' own list of them. */
+internal fun List<Map<String, Any?>>?.has(field: String): Boolean = orEmpty().any { it["field"] == field }
 
 /** What the server says is missing, by a field's name, once the button was tapped. */
 internal fun FieldsPreviewResponse?.problem(vararg fields: String): String? = this?.problems?.firstOrNull { it.field in fields }?.line
