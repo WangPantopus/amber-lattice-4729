@@ -162,6 +162,9 @@ data class MyHomesResponse(
 
     /** The Home Place lands on and Today follows (see [defaultHomeOf]); null with no Home the person can open. */
     val defaultHomeId: String? get() = defaultHomeOf(homes.filter { it.isOpenablePlace })?.id
+
+    /** The Home the person lives in: the default. The list is newest first, so its first may be one they rent out. */
+    val livingIn: MyHome? get() = homes.firstOrNull { it.id == defaultHomeId } ?: homes.firstOrNull()
 }
 
 /**

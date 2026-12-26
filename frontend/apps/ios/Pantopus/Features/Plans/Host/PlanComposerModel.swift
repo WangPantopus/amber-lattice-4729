@@ -32,7 +32,9 @@ final class PlanComposerModel {
     var whereKind: Where = .publicPlace
     var place: PlanPlaceOptionDTO?
     var placeIsHereNow = false
-    private(set) var home: PlanHomeChoice?
+    /// The home "My place" is, and the ones to choose from.
+    var home: PlanHomeChoice?
+    private(set) var homes: [PlanHomeChoice] = []
     private(set) var homePoints: [(latitude: Double, longitude: Double)] = []
     var spots = 8
     var approval: PlanApproval = .approveEach
@@ -120,17 +122,11 @@ final class PlanComposerModel {
     }
 
     private func loadHome() async {
-        guard let homes = try? await HomesStoreReads.myHomes().value.homes else { return }
-        homePoints = homes.compactMap { $0.location.map { (latitude: $0.latitude, longitude: $0.longitude) } }
-        let located = homes.filter { $0.location != nil }
-        guard let mine = located.first(where: \.showsCopyBeforeRecheck) ?? located.first, let point = mine.location else { return }
-        home = PlanHomeChoice(
-            id: mine.home.id,
-            street: mine.home.address,
-            city: mine.home.city,
-            latitude: point.latitude,
-            longitude: point.longitude
-        )
+        guard let list = try? await HomesStoreReads.myHomes().value else { return }
+        homePoints = list.homes.compactMap { $0.location.map { (latitude: $0.latitude, longitude: $0.longitude) } }
+        homes = PlanHomeChoice.choices(list)
+        // The home they live in, never simply the newest: that may be one they rent out.
+        home = homes.first { $0.id == list.defaultHomeId } ?? homes.first
     }
 
     func loadGames() async {
