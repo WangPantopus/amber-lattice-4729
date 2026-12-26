@@ -65,7 +65,7 @@ private struct EditServiceChip: View {
     }
 
     private var foregroundColor: Color {
-        chip.isFresh ? Theme.Color.warmAmber : Theme.Color.businessDark
+        chip.isFresh ? Theme.Color.warmAmber : Theme.Color.businessInk
     }
 
     private var backgroundColor: Color {

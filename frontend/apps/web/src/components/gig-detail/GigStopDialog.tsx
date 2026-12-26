@@ -146,7 +146,7 @@ export default function GigStopDialog(props: Props) {
             <p className="text-xs text-app-text-muted mt-1 text-right">{customReason.length}/1000</p>
           </div>}
         </div>}
-        {!completed && <button type="button" disabled={state.busy} onClick={() => void state.check()}
+        {!completed && !state.over && <button type="button" disabled={state.busy} onClick={() => void state.check()}
           className="rounded-lg border px-3 py-2 text-sm disabled:opacity-50">{state.busy ? 'Checking…' : 'Check status'}</button>}
         {state.attempt && state.canRetry && <button type="button" disabled={state.busy} onClick={() => void state.submit()}
           className="ml-2 rounded-lg bg-app-primary px-3 py-2 text-sm text-white disabled:opacity-50">Retry this request</button>}
@@ -155,7 +155,7 @@ export default function GigStopDialog(props: Props) {
       <div className="px-6 py-4 border-t border-app-border-subtle">
         <div className="flex gap-3 justify-end">
           <button type="button" onClick={props.onClose}
-            className="px-4 py-2 text-app-text-strong hover:bg-app-hover rounded-lg font-medium text-sm">{requiresReason && !state.attempt && !state.retired ? 'Keep Gig' : 'Close'}</button>
+            className="px-4 py-2 text-app-text-strong hover:bg-app-hover rounded-lg font-medium text-sm">{requiresReason && !state.attempt && !state.retired && !state.over ? 'Keep Gig' : 'Close'}</button>
           {!state.retired && !state.attempt && state.preview?.eligible && !state.preview.activeRequestId && <button type="button"
             disabled={state.busy || (requiresReason && (!reason || (reason === 'other' && !customReason.trim())))}
             onClick={() => void state.submit(reason === NOT_SAID ? null : reason || null, reason === 'other' ? customReason : undefined)}

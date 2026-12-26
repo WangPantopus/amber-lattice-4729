@@ -43,7 +43,8 @@ export const useStorefront = () => useContext(StorefrontContext);
 
 /** A visit's `?source=` as an order says it. */
 export function wayInOf(source: BusinessPageSource | null | undefined): OrderWayIn {
-  return source && source !== 'direct_link' && source !== 'plan' ? source : 'business_page';
+  // A visit from an opened offer or a note is counted as one, and an order from it is the business's own page's, as always.
+  return source && source !== 'direct_link' && source !== 'plan' && source !== 'mail_offer' && source !== 'mail_note' ? source : 'business_page';
 }
 
 /** What a link to a storefront asks for (a Moment's chip, a mail coupon, a search): read once and taken out of the address. */

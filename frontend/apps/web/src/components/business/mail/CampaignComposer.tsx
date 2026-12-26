@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { ArrowLeft, BadgeCheck, Check, ImagePlus, Lock, MailCheck, ShieldCheck, Trash2 } from 'lucide-react';
+import { ArrowLeft, BadgeCheck, Check, ImagePlus, Lightbulb, Lock, MailCheck, ShieldCheck, Trash2 } from 'lucide-react';
 import { mailCampaignMoney, mailCampaigns, upload } from '@pantopus/api';
 import type { BusinessLocation, BusinessUser, MailCampaign, MailCampaignInput, ReachEstimate, businessMoney } from '@pantopus/api';
 import PayWithStripe from '@/components/money/PayWithStripe';
@@ -76,8 +76,9 @@ interface Form {
   heroUrl: string;
   /** What "Order on Pantopus" opens: the counter, or a service booked and paid online. */
   orderTarget: Target;
-  /** A postcard's button, kept as the draft has it. */
-  cta: { label: string; url: string } | null;
+  /** A postcard's button: its words and the link it opens. Both, or neither. */
+  ctaLabel: string;
+  ctaUrl: string;
 }
 
 function initialsOf(name: string): string {
@@ -91,7 +92,7 @@ function blankForm(business: BusinessUser, locations: BusinessLocation[]): Form 
     format: 'coupon', name: '', discountType: 'percentage', percent: '25', amount: '5', itemLabel: '', minPurchase: '', mode: 'both',
     codePrefix: initialsOf(business.name || '').slice(0, 4), headline: '', subline: '', body: '', finePrint: '', ownFinePrint: false,
     expiry: '14', expiresOn: '', audienceMode: 'radius', locationId: primary?.id ?? null, radius: 2, zipcodes: '', segment: 'all',
-    budgetCents: 10000, customBudget: '', deliverOn: '', heroUrl: '', orderTarget: COUNTER, cta: null,
+    budgetCents: 10000, customBudget: '', deliverOn: '', heroUrl: '', orderTarget: COUNTER, ctaLabel: '', ctaUrl: '',
   };
 }
 
@@ -132,7 +133,8 @@ function formFromDraft(draft: MailCampaign, base: Form): Form {
     deliverOn: c.deliver_on || '',
     heroUrl: c.creative.hero_image_url || '',
     orderTarget: offer?.order_target ? { type: offer.order_target.type, id: offer.order_target.id ?? null } : COUNTER,
-    cta: c.creative.cta,
+    ctaLabel: c.creative.cta?.label ?? '',
+    ctaUrl: c.creative.cta?.url ?? '',
   };
 }
 
@@ -145,12 +147,32 @@ function draftStep(draft: MailCampaign): number {
   return c.budget_total_cents > 0 ? 3 : 2;
 }
 
+/** The button's link as the server reads it: "HTTPS://" typed by a capitalizing keyboard is the same address. */
+const linkOf = (text: string) => text.trim().replace(/^https:\/\//i, 'https://');
+
+function isLink(text: string): boolean {
+  if (!text.startsWith('https://') || text.length > 1000 || /\s/.test(text)) return false;
+  try { return new URL(text).hostname.includes('.'); } catch { return false; }
+}
+
+/** What is wrong with a postcard's button; empty when there is none, or it can be sent. */
+function buttonProblem(form: Pick<Form, 'format' | 'ctaLabel' | 'ctaUrl'>): string {
+  if (form.format !== 'postcard') return '';
+  const link = linkOf(form.ctaUrl);
+  if (link && !isLink(link)) return 'A link starts with https:// (for example https://yourshop.com/menu).';
+  if (form.ctaLabel.trim() && !link) return 'Add the link your button opens, or clear its words.';
+  if (link && !form.ctaLabel.trim()) return 'Add words for your button, or clear the link.';
+  return '';
+}
+
 const zipList = (text: string) => [...new Set(text.split(/[\s,]+/).map((z) => z.trim()).filter((z) => /^\d{5}$/.test(z)))];
 
 /** What the form says, as the server takes it. Null (with why) while a required piece is missing. */
 function toInput(form: Form, step: number): { input: MailCampaignInput | null; missing: string } {
   const headline = form.headline.trim();
   if (!headline) return { input: null, missing: 'Write a headline.' };
+  const wrongButton = buttonProblem(form);
+  if (wrongButton) return { input: null, missing: wrongButton };
   const note = form.format === 'customer_note';
   const input: MailCampaignInput = {
     name: (form.name.trim() || headline).slice(0, 120),
@@ -161,7 +183,7 @@ function toInput(form: Form, step: number): { input: MailCampaignInput | null; m
       subline: form.subline.trim() || null,
       body: form.format === 'coupon' ? null : form.body.trim() || null,
       hero_image_url: form.heroUrl || null,
-      ...(form.format === 'postcard' ? { cta: form.cta } : {}),
+      ...(form.format === 'postcard' ? { cta: form.ctaLabel.trim() ? { label: form.ctaLabel.trim(), url: linkOf(form.ctaUrl) } : null } : {}),
       ...(form.format === 'coupon' ? { fine_print: form.ownFinePrint && form.finePrint.trim() ? form.finePrint.trim() : null } : {}),
     },
     deliver_on: form.deliverOn || null,
@@ -236,13 +258,17 @@ const quietButton = 'inline-flex min-h-[44px] items-center justify-center gap-2 
  * phone). The draft is the server's: it is saved as the owner goes, the reach, the paper comparison, the fine print
  * and every amount come back from it, and nothing is charged until the card step. The creative locks once funded.
  */
-export default function CampaignComposer({ businessId, business, verified, locations, draft, onClose, onDone }: {
+export default function CampaignComposer({ businessId, business, verified, locations, draft, openOn = null, madeFrom = null, onClose, onDone }: {
   businessId: string;
   business: BusinessUser;
   verified: boolean;
   locations: BusinessLocation[];
   /** A draft to go on with. */
   draft?: MailCampaign | null;
+  /** The step a draft opens on, when a results page made it for one change; otherwise the first that wants an answer. */
+  openOn?: mailCampaigns.CampaignDraftStep | null;
+  /** What is different from the campaign a results page made this draft from, said on the step it opens on. */
+  madeFrom?: string | null;
   onClose: () => void;
   /** Funded or sent: open its page. */
   onDone: (campaignId: string) => void;
@@ -251,7 +277,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
   const [form, setForm] = useState<Form>(() => (draft ? formFromDraft(draft, base) : base));
   // A campaign whose card step was opened is locked by the server (waiting for payment): only paying is left.
   const [locked, setLocked] = useState(draft?.status === 'funding_pending');
-  const [step, setStep] = useState(draft ? draftStep(draft) : 0);
+  const [step, setStep] = useState(!draft ? 0 : openOn && draft.status === 'draft' ? (openOn === 'offer' ? 1 : 2) : draftStep(draft));
   const [saved, setSaved] = useState<MailCampaign | null>(draft ?? null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -381,7 +407,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
   // pill shown are the server's own.
   const offerKey = [form.format, form.discountType, form.percent, form.amount, form.itemLabel, form.minPurchase, form.mode, form.headline,
     form.subline, form.body, form.expiry, form.expiresOn, form.ownFinePrint, form.ownFinePrint ? form.finePrint : '', form.heroUrl,
-    targetKey(form.orderTarget)].join('|');
+    targetKey(form.orderTarget), form.ctaLabel, form.ctaUrl].join('|');
   useEffect(() => {
     if (step !== 1 || sheet || done || locked) return;
     if (!toInput(form, 1).input) return;
@@ -515,6 +541,12 @@ export default function CampaignComposer({ businessId, business, verified, locat
           </ol>
           <p className="text-xs font-semibold uppercase tracking-wide text-app-text-secondary sm:hidden">{step + 1}. {steps[step]}</p>
 
+          {madeFrom && openOn && step === (openOn === 'offer' ? 1 : 2) ? (
+            <p className="flex items-start gap-2 rounded-lg bg-app-business-bg px-3 py-2.5 text-sm font-medium text-app-business" role="status" data-testid="made-from">
+              <Lightbulb className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden="true" />{madeFrom}
+            </p>
+          ) : null}
+
           {/* Step 1: format */}
           {step === 0 ? (
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Format">
@@ -615,6 +647,27 @@ export default function CampaignComposer({ businessId, business, verified, locat
                   {photoError ? <span role="alert" className="text-red-600">{photoError}</span> : 'Shown across the top, cropped wide (16:9). Your business page is not changed.'}
                 </span>
               </div>
+
+              {form.format === 'postcard' ? (
+                <div data-testid="postcard-button">
+                  <span className={label}>Button <span className="font-normal">(optional)</span></span>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="block">
+                      <span className={`${label} flex justify-between`}><span>Its words</span><span className="tabular-nums">{form.ctaLabel.length}/32</span></span>
+                      <input value={form.ctaLabel} maxLength={32} onChange={(e) => set('ctaLabel', e.target.value)} placeholder="See the menu" className={field} />
+                    </label>
+                    <label className="block"><span className={label}>The link it opens</span>
+                      <input type="url" inputMode="url" value={form.ctaUrl} maxLength={1000} onChange={(e) => set('ctaUrl', e.target.value)} placeholder="https://"
+                        autoCapitalize="none" autoCorrect="off" spellCheck={false} className={field} />
+                    </label>
+                  </div>
+                  <span className="mt-1 block text-[11px] text-app-text-secondary">
+                    {form.ctaUrl.trim().length > 8 && !isLink(linkOf(form.ctaUrl))
+                      ? <span role="alert" className="text-red-600">A link starts with https:// (for example https://yourshop.com/menu).</span>
+                      : 'A button under your message that opens this link. Leave both empty for no button.'}
+                  </span>
+                </div>
+              ) : null}
 
               {form.format === 'coupon' ? (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -919,6 +972,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
               <p className="mt-3 text-lg font-bold leading-snug text-app-text">{form.headline || 'Your headline'}</p>
               {form.subline ? <p className="mt-1 text-sm font-medium text-app-text-strong">{form.subline}</p> : null}
               {form.body ? <p className="mt-2 whitespace-pre-line text-sm leading-6 text-app-text">{form.body}</p> : null}
+              {form.format === 'postcard' && form.ctaLabel.trim() ? <div className="mt-3 rounded-xl bg-primary-600 px-3 py-2.5 text-center text-xs font-bold text-white" aria-hidden="true">{form.ctaLabel.trim()}</div> : null}
               </div>
             </div>
           )}

@@ -293,7 +293,7 @@ private struct BusinessFileOfficialCard: View {
         Button { onAnswer(line) } label: {
             Text(title)
                 .scaledFont(14, weight: .semibold)
-                .foregroundStyle(Theme.Color.businessDark)
+                .foregroundStyle(Theme.Color.businessInk)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
                 .pointerHighlightsWords()
@@ -655,7 +655,7 @@ private struct BusinessFileStatusPill: View {
     private var foreground: Color {
         switch status {
         case "confirmed": Theme.Color.success
-        case "fixed": Theme.Color.businessDark
+        case "fixed": Theme.Color.businessInk
         case "missing": Theme.Color.warning
         default: Theme.Color.appTextSecondary
         }
