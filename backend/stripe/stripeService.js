@@ -1429,7 +1429,8 @@ class StripeService {
       if (payment.payment_status === PAYMENT_STATES.CAPTURED_HOLD) throw conflict('Local capture requires provider reconciliation');
       assertAuthorizedIntent(payment, intent);
       // A card that Pantopus held by itself is charged by its buyer's own yes alone, whoever calls this (docs/product/deal-agent/13-spending-rules.md, section 8).
-      if (payment.metadata?.agent_attempt_id && !payment.metadata.buyer_confirmed_at) throw conflict('Its buyer has not confirmed this');
+      // And so is every card held for something on the Marketplace. (One whose charge had begun before that was written down is only finished.)
+      if (!payment.metadata?.buyer_confirmed_at && (payment.metadata?.agent_attempt_id || (payment.metadata?.type === 'listing_offer_checkout' && payment.payment_status === PAYMENT_STATES.AUTHORIZED))) throw conflict('Its buyer has not confirmed this');
       if (isGig) {
         const { data, error } = await supabaseAdmin.rpc('prepare_paid_gig_capture', { p_payment_id: payment.id });
         if (error || !data?.payment || data.error) throw conflict('Capture could not be prepared. Please retry.');

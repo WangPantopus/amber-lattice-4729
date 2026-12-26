@@ -106,6 +106,14 @@ async function mine(user, id) {
   if (!row || row.config.role !== 'buyer') throw new DealError(404, 'DEAL_NOT_FOUND', 'This isn’t here any more.');
   return row;
 }
+/** What they paid or have held by card this month, for a page: one that they opened an hour ago and left isn't shown as spent. (A hold asks Stripe about each, hold.js.) */
+async function monthOf(userId, zone) {
+  const { data: left, error: leftError } = await supabaseAdmin.from('Payment').select('id').eq('payer_id', userId).eq('payment_status', 'authorize_pending').lt('created_at', new Date(Date.now() - HOUR).toISOString()).order('created_at', { ascending: false }).limit(200);
+  if (leftError) throw new Error(`Payments read failed: ${leftError.message}`);
+  const { data, error } = await supabaseAdmin.rpc('person_card_month', { p_user_id: userId, p_zone: zone, p_idle: left.map((one) => one.id) });
+  if (error) throw new Error(`Month read failed: ${error.message}`);
+  return Number(data.all);
+}
 /** The newest permission of this search, used or not, or null. */
 async function latest(row) {
   const { data, error } = await supabaseAdmin.from('AgentWatch').select('id, status, expires_at, permission, created_at').eq('user_id', row.user_id).eq('permission->>rule_id', row.id).order('created_at', { ascending: false }).limit(1);
@@ -127,8 +135,11 @@ async function forPage(user, row) {
   const live = stands(watch, row);
   // Without its card it is over, and the page doesn't say otherwise.
   if (live && !(await hasCard(watch.permission, user.id))) {
-    const { error } = await supabaseAdmin.from('AgentWatch').update({ status: 'cancelled', updated_at: new Date().toISOString() }).eq('id', watch.id).eq('status', 'active');
+    // Not `cancelled`, which is their own doing: what a seller has said yes to is still theirs to decide. An offer that waits goes with it.
+    const { error } = await supabaseAdmin.from('AgentWatch').update({ status: 'expired', updated_at: new Date().toISOString() }).eq('id', watch.id).eq('status', 'active');
     if (error) throw new Error(`Permission not ended: ${error.message}`);
+    const { error: backError } = await supabaseAdmin.rpc('take_back_rule_offers', { p_rule_id: row.id });
+    if (backError) throw new Error(`Offers not taken back: ${backError.message}`);
     return forPage(user, row);
   }
   if (!live) {
@@ -152,8 +163,7 @@ async function sheet(user, id, { now = Date.now() } = {}) {
   const problem = whyNot(row);
   const until = words.at(row.ends_at, config.zone);
   const thing = thingOf(config);
-  const [cards, { data: month, error }, given] = await Promise.all([cardsOf(user.id), supabaseAdmin.rpc('person_card_month', { p_user_id: user.id, p_zone: config.zone }), forPage(user, row)]);
-  if (error) throw new Error(`Month read failed: ${error.message}`);
+  const [cards, used, given] = await Promise.all([cardsOf(user.id), monthOf(user.id, config.zone), forPage(user, row)]);
   const most = mostOf(config);
   const must = config.must.map((one) => facts.mustText(config.kind, one));
   const hours = { week: DAY_HOURS, weekend: DAY_HOURS };
@@ -169,7 +179,7 @@ async function sheet(user, id, { now = Date.now() } = {}) {
     },
     hold: {
       title: 'Allow a hold automatically?', cards: cards.map((card) => cardView(card, { config, now: at })), no_card: cards.some((card) => card.card_funding === 'credit') ? null : 'Add a credit card first.',
-      per_purchase: { cents: most, most_cents: most, text: words.dollars(most) }, month: { cents: MOST.month, most_cents: MOST.month, text: words.dollars(MOST.month) }, used: { cents: Number(month.all), text: words.dollars(Number(month.all)) }, hours: hoursView(hours, at),
+      per_purchase: { cents: most, most_cents: most, text: words.dollars(most) }, month: { cents: MOST.month, most_cents: MOST.month, text: words.dollars(MOST.month) }, used: { cents: used, text: words.dollars(used) }, hours: hoursView(hours, at),
       option: { title: 'Allow one automatic hold', line: `Applies only to this ${thing} search. Ends ${words.near(until, at)}.` },
       notes: [{ title: 'Immediate hold · 30 min to cancel', line: 'A hold can reduce available funds. The clock runs even if an alert never arrives.' }, { title: null, line: 'You’re charged only when you confirm that you have it.' }],
       text_version: TEXT_VERSION, allow: 'Verify and allow one hold', ask: 'Ask me before any hold',
@@ -249,19 +259,14 @@ async function give(user, id, body, proof) {
   return { permission: await forPage(user, row) };
 }
 
-/** Taken back: at once, also while the card is being asked (settle_item_hold lets that one go). An offer that waits for the seller goes with it. */
+/** Taken back: at once, also while the card is being asked (settle_item_hold lets that one go). What it sent and nobody holds a card for goes with it, in the same step. */
 async function takeBack(user, id) {
   // Also while the switch is off: what they gave is theirs to take back.
   const row = await dealStore.find(user.id, id);
   if (!row || row.config.role !== 'buyer') throw new DealError(404, 'DEAL_NOT_FOUND', 'This isn’t here any more.');
-  const { error } = await supabaseAdmin.from('AgentWatch').update({ status: 'cancelled', updated_at: new Date().toISOString() }).eq('user_id', user.id).eq('permission->>rule_id', row.id).eq('status', 'active');
+  const { error } = await supabaseAdmin.rpc('end_item_permission', { p_user_id: user.id, p_rule_id: row.id });
   if (error) throw new Error(`Permission not taken back: ${error.message}`);
-  const { data: sent, error: sentError } = await supabaseAdmin.from('ListingOffer').select('id').eq('sent_by_rule', row.id).in('status', ['pending', 'countered']);
-  if (sentError) throw new Error(`Offers read failed: ${sentError.message}`);
-  for (const offer of sent) {
-    // Accepted in the same moment: then it is reserved without a hold, and they hear that.
-    await require('../../marketplace/listingOfferService').withdrawOffer({ offerId: offer.id, buyerId: user.id }).catch((err) => { if (!err.status || err.status >= 500) throw err; });
-  }
+  require('./hold').tellSellers().catch((err) => logger.warn('deals.sellers_not_told', { error: err.message }));
   return { permission: await forPage(user, row) };
 }
 
@@ -283,8 +288,6 @@ async function receipt(user, offerId) {
   const { terms, title, must, facts: item, card } = data.terms_snapshot;
   const now = words.at(Date.now(), permission.zone);
   const when = (value) => words.near(words.at(value, permission.zone), now);
-  const { data: month, error: monthError } = await supabaseAdmin.rpc('person_card_month', { p_user_id: user.id, p_zone: permission.zone });
-  if (monthError) throw new Error(`Month read failed: ${monthError.message}`);
   const held = data.events.find((one) => one.did === 'held');
   return {
     offer_id: offerId, title, price: words.dollars(data.reserved_cents), parts: terms.delivery_cents ? `${words.dollars(terms.item_cents)} + ${words.dollars(terms.delivery_cents)}` : null, free_until: held?.free_until || null, card_until: data.provider_hold_expires_at,

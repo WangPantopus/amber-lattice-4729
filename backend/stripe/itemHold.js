@@ -34,7 +34,8 @@ function read(intent, code = null) {
   if (['requires_capture', 'succeeded'].includes(intent.status)) return { state: 'held', intent };
   if (['requires_payment_method', 'requires_action', 'requires_confirmation', 'canceled'].includes(intent.status)) {
     const said = code || intent.last_payment_error?.code;
-    return { state: 'refused', intent, why: said === 'authentication_required' || intent.status === 'requires_action' ? 'needs_you' : 'declined' };
+    // Canceled, and no card had said no: nobody's bank declined anything.
+    return { state: 'refused', intent, why: said === 'authentication_required' || intent.status === 'requires_action' ? 'needs_you' : intent.status === 'canceled' && !said ? 'stopped' : 'declined' };
   }
   return { state: 'unknown', intent };
 }
@@ -100,6 +101,23 @@ async function endsAt(intent) {
   return Number.isSafeInteger(end) && end > 0 ? { charge_id: charge.id, at: new Date(end * 1000).toISOString() } : { charge_id: charge?.id || null, at: null };
 }
 
+/** Whether the saved card is at Stripe, at this moment, still the one they allowed. Asked right before a hold. Throws while Stripe can't say. */
+async function isStill(allowed) {
+  let now;
+  try { now = await stripe.paymentMethods.retrieve(allowed.stripe_id); } catch (err) { if (err.code === 'resource_missing') return false; throw err; }
+  const same = (said, was) => String(said).toLowerCase() === String(was).toLowerCase();
+  return Boolean(now.customer) && same(now.card?.brand, allowed.brand) && same(now.card?.last4, allowed.last4) && now.card?.funding === 'credit';
+}
+
+/** Which of these payment pages nobody has approved anything on, by Stripe's word right now. One that can't be read isn't among them. */
+async function idleAmong(payments) {
+  const idle = async ({ id, stripe_payment_intent_id: intent }) => {
+    const now = intent ? await stripe.paymentIntents.retrieve(intent).catch(() => null) : null;
+    return now && ['requires_payment_method', 'requires_confirmation', 'requires_action', 'canceled'].includes(now.status) ? id : null;
+  };
+  return (await Promise.all(payments.map(idle))).filter(Boolean);
+}
+
 /** Whether the bank held the card they had allowed: its brand, its last four digits, and that it is a credit card. A number that the bank changed is another agreement. */
 async function isCard(intent, allowed) {
   const charge = typeof intent.latest_charge === 'string' ? await stripe.charges.retrieve(intent.latest_charge) : intent.latest_charge;
@@ -108,4 +126,4 @@ async function isCard(intent, allowed) {
   return same(card?.brand, allowed.brand) && same(card?.last4, allowed.last4) && same(card?.funding, 'credit');
 }
 
-module.exports = { isCard, AGAIN_MS, ask, read, find, close, cancel, endsAt, metadataOf, KEY_MS };
+module.exports = { isCard, isStill, idleAmong, AGAIN_MS, ask, read, find, close, cancel, endsAt, metadataOf, KEY_MS };

@@ -47,7 +47,7 @@ async function isUsed(watch, row) {
   if (!data.length) return false;
   // One that stands may still wait for its hold (hold.js): that needs the permission.
   if (data.some((offer) => offer.status === 'accepted' && !offer.ending)) return true;
-  const { error: endError } = await supabaseAdmin.from('AgentWatch').update({ status: 'cancelled', updated_at: new Date().toISOString() }).eq('id', watch.id).eq('status', 'active');
+  const { error: endError } = await supabaseAdmin.from('AgentWatch').update({ status: 'completed', updated_at: new Date().toISOString() }).eq('id', watch.id).eq('status', 'active');
   if (endError) throw new Error(`Permission not ended: ${endError.message}`);
   return true;
 }

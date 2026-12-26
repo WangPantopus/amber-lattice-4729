@@ -23,7 +23,7 @@ CREATE INDEX IF NOT EXISTS listing_offer_sent_by_rule_idx ON public."ListingOffe
 -- Every hold is found by the offer it is for.
 CREATE INDEX IF NOT EXISTS agent_attempt_native_ref_idx ON public."AgentAttempt" (provider_ref) WHERE provider_kind = 'pantopus_native';
 -- Apart from `config`, which services read freely: this one has people's ids in it. { opened_at, ever: [uuid], looks_after: uuid, per_purchase_cents,
--- month_cents, total_cents, stopped_at, stopped_why }
+-- month_cents, total_cents, was: [{ until, per_purchase_cents, month_cents, total_cents }], stopped_at, stopped_why }
 ALTER TABLE public."FeatureFlag" ADD COLUMN IF NOT EXISTS limits jsonb CHECK (limits IS NULL OR jsonb_typeof(limits) = 'object');
 
 CREATE FUNCTION public.keep_watch_permission() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
@@ -51,6 +51,16 @@ CREATE TRIGGER keep_attempt_record BEFORE UPDATE ON public."AgentAttempt" FOR EA
 
 -- ─── The switch and the trial ──────────────────────────────────────────────
 
+-- Whether one of our switches is on for this person, as the server reads it (services/featureFlagService.js): for everybody, for our own people, or on its list.
+CREATE FUNCTION public.person_has_switch(p_name text, p_user_id uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+ SELECT coalesce((SELECT f.enabled_globally OR coalesce(p_user_id = ANY(f.beta_user_ids), false) OR (f.enabled_for_internal_team AND EXISTS (SELECT FROM public."User" WHERE id = p_user_id AND lower(role::text) IN ('admin', 'staff')))
+  FROM public."FeatureFlag" f WHERE f.flag_name = p_name), false)
+$$;
+-- Every switch that it stands on. (The Marketplace itself is a setting of the server, which asks that one.)
+CREATE FUNCTION public.item_holds_on(p_user_id uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+ SELECT bool_and(public.person_has_switch(name, p_user_id)) FROM unnest(ARRAY['taken_care_of', 'deal_agent', 'deal_items', 'deal_negotiation', 'deal_reserve', 'deal_auto_hold']) name
+$$;
+
 -- Only for people on its list, never for everybody. Twenty who were ever on it, thirty days from the first of them, written down once. Not without
 -- somebody who looks at problems. And after a stop only the founder opens it again: by writing the time of that stop into `limits.cleared` themself, in the
 -- database. No page and no address of ours writes `limits`, so an admin's list alone is refused.
@@ -64,7 +74,12 @@ BEGIN
  IF array_position(NEW.beta_user_ids, NULL) IS NOT NULL THEN RAISE EXCEPTION 'AUTO_HOLD_EMPTY_ENTRY' USING ERRCODE = '23514'; END IF;
  IF TG_OP = 'UPDATE' THEN old_limits := coalesce(OLD.limits, '{}'::jsonb); END IF;
  -- When it opened and who was ever let in are written here and nowhere else, also the first time.
- NEW.limits := (coalesce(NEW.limits, '{}'::jsonb) - 'opened_at' - 'ever') || CASE WHEN old_limits ? 'opened_at' THEN jsonb_build_object('opened_at', old_limits->'opened_at') ELSE '{}'::jsonb END;
+ NEW.limits := (coalesce(NEW.limits, '{}'::jsonb) - 'opened_at' - 'ever' - 'was') || CASE WHEN old_limits ? 'opened_at' THEN jsonb_build_object('opened_at', old_limits->'opened_at') ELSE '{}'::jsonb END
+  || CASE WHEN old_limits ? 'was' THEN jsonb_build_object('was', old_limits->'was') ELSE '{}'::jsonb END;
+ -- What the numbers were until now: a purchase is judged by those of its own moment.
+ IF ROW(NEW.limits->'per_purchase_cents', NEW.limits->'month_cents', NEW.limits->'total_cents') IS DISTINCT FROM ROW(old_limits->'per_purchase_cents', old_limits->'month_cents', old_limits->'total_cents') THEN
+  NEW.limits := NEW.limits || jsonb_build_object('was', coalesce(old_limits->'was', '[]'::jsonb) || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('until', to_jsonb(clock_timestamp()), 'per_purchase_cents', old_limits->'per_purchase_cents', 'month_cents', old_limits->'month_cents', 'total_cents', old_limits->'total_cents'))));
+ END IF;
  ever := ARRAY(SELECT DISTINCT who FROM (SELECT jsonb_array_elements_text(coalesce(old_limits->'ever', '[]'::jsonb)) UNION SELECT unnest(coalesce(NEW.beta_user_ids, ARRAY[]::uuid[]))::text) x(who) ORDER BY 1);
  most := least(coalesce((NEW.limits->>'people')::integer, 20), 20);
  IF cardinality(ever) > most THEN RAISE EXCEPTION 'AUTO_HOLD_PEOPLE' USING ERRCODE = '23514'; END IF;
@@ -75,9 +90,9 @@ BEGIN
   IF old_limits->>'stopped_at' IS NOT NULL AND NEW.limits->>'cleared' IS DISTINCT FROM old_limits->>'stopped_at' THEN RAISE EXCEPTION 'AUTO_HOLD_STOPPED' USING ERRCODE = '23514'; END IF;
   NEW.limits := NEW.limits - 'stopped_at' - 'stopped_why' - 'cleared';
  END IF;
- -- Whoever isn't on the list any more: a permission that wasn't used is over, and has to be given again.
+ -- Whoever isn't on the list any more: a permission that wasn't used has run out, and has to be given again. (Not `cancelled`: that is the person's own.)
  IF TG_OP = 'UPDATE' THEN
-  UPDATE public."AgentWatch" SET status = 'cancelled', updated_at = clock_timestamp() WHERE permission IS NOT NULL AND status = 'active' AND NOT user_id = ANY(coalesce(NEW.beta_user_ids, ARRAY[]::uuid[]));
+  UPDATE public."AgentWatch" SET status = 'expired', updated_at = clock_timestamp() WHERE permission IS NOT NULL AND status = 'active' AND NOT user_id = ANY(coalesce(NEW.beta_user_ids, ARRAY[]::uuid[]));
  END IF;
  RETURN NEW;
 END $$;
@@ -152,13 +167,13 @@ $$;
 
 -- What this person paid or has held by card in Pantopus this month, by the clock of their home, each thing once: { automatic, all } in cents. A hold counts in
 -- the month it was placed, as long as it is open also in the next, and in the month it is charged. Only what Stripe confirmed as given back is free again, so a
--- refund that isn't through counts whole, and so does one that the bank sent back (Refund.metadata.returned) until it was paid again. A card that is being asked by hand right now counts too: a page
--- that was opened an hour ago and left doesn't. p_except: an attempt that is asked about again, with whatever was recorded for it.
-CREATE FUNCTION public.person_card_month(p_user_id uuid, p_zone text, p_at timestamptz DEFAULT clock_timestamp(), p_except uuid DEFAULT NULL) RETURNS jsonb
+-- refund that isn't through counts whole, and so does one that the bank sent back (Refund.metadata.returned) until it was paid again. A payment page that is open counts too, however old it
+-- is, unless Stripe has just said that nobody approved anything there (p_idle). p_except: an attempt that is asked about again, with whatever was recorded for it.
+CREATE FUNCTION public.person_card_month(p_user_id uuid, p_zone text, p_at timestamptz DEFAULT clock_timestamp(), p_except uuid DEFAULT NULL, p_idle uuid[] DEFAULT NULL) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
  WITH begun AS (SELECT date_trunc('month', p_at AT TIME ZONE p_zone) AT TIME ZONE p_zone AS at),
  cards AS (SELECT p.id, CASE WHEN p.payment_status::text = 'refund_pending' THEN p.amount_total ELSE least(p.amount_total, greatest(p.amount_total - coalesce(p.refunded_amount, 0), 0) + public.item_refunds_returned(p.id)) END AS cents, EXISTS (SELECT FROM public."AgentAttempt" a WHERE a.payment_id = p.id AND a.mandate_id IS NOT NULL) AS automatic
-  FROM public."Payment" p, begun WHERE p.payer_id = p_user_id AND (p_except IS NULL OR p.metadata->>'agent_attempt_id' IS DISTINCT FROM p_except::text) AND (p.payment_status::text <> 'authorize_pending' OR p.created_at > p_at - interval '1 hour') AND p.payment_status::text IN ('authorize_pending', 'authorized', 'capture_pending', 'captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refund_pending', 'refunded_partial', 'disputed', 'refunded_full')
+  FROM public."Payment" p, begun WHERE p.payer_id = p_user_id AND (p_except IS NULL OR p.metadata->>'agent_attempt_id' IS DISTINCT FROM p_except::text) AND (p.payment_status::text <> 'authorize_pending' OR NOT coalesce(p.id = ANY(p_idle), false)) AND p.payment_status::text IN ('authorize_pending', 'authorized', 'capture_pending', 'captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refund_pending', 'refunded_partial', 'disputed', 'refunded_full')
    AND (p.payment_status::text <> 'refunded_full' OR public.item_refunds_returned(p.id) > 0) AND (p.payment_status::text IN ('authorized', 'capture_pending') OR coalesce(p.held_at, p.created_at) >= begun.at OR p.captured_at >= begun.at)),
  -- Set aside, and no payment of ours knows of it yet.
  asked AS (SELECT a.reserved_cents AS cents FROM public."AgentAttempt" a WHERE a.user_id = p_user_id AND a.reservation_state = 'reserved' AND a.payment_id IS NULL AND a.id IS DISTINCT FROM p_except)
@@ -208,9 +223,9 @@ $$;
  Answers { ok: true, attempt, again } or { ok: false, code, … }: PERMISSION_BROKEN, GOAL_MET (the search has another one), SWITCH_OFF, TRIAL_OVER, TRIAL_FULL, PROBLEM_OVERDUE, PAUSED, SEARCH_CHANGED, MANDATE_OFF,
  PERMISSION_OVER, ONE_OPEN, RESTING, HOURS (with `next`), NOT_ACCEPTED, NOT_OURS (made or changed by hand, or sent by another search or an older version of this one), NOT_FOR_SALE, SELLER_NOT_PAYABLE, BY_HAND (the buyer has begun to pay it themself), CHANGED, NO_TIME, TOO_SOON, NOT_A_MATCH, OVER_PURCHASE, OVER_SEARCH,
  OVER_MONTH (with `left`), CARD_CHANGED, CARD_TOO_SHORT (with `from`), NOBODY_LOOKS, SENT.
- `p_why`: why it was this one, in the words the buyer reads. Kept with the purchase.
+ `p_why`: why it was this one, in the words the buyer reads. Kept with the purchase. `p_idle`: as in person_card_month.
 */
-CREATE FUNCTION public.reserve_item_hold(p_watch_id uuid, p_offer_id uuid, p_total_cents integer, p_key text, p_why text DEFAULT NULL) RETURNS jsonb
+CREATE FUNCTION public.reserve_item_hold(p_watch_id uuid, p_offer_id uuid, p_total_cents integer, p_key text, p_why text DEFAULT NULL, p_idle uuid[] DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 DECLARE s public."FeatureFlag"; r public."AgentRule"; m public."AgentSpendMandate"; w public."AgentWatch"; a public."AgentAttempt"; l public."Listing"; o public."ListingOffer"; c public."PaymentMethod";
  paused timestamptz; at timestamptz; per jsonb; clock jsonb; spent jsonb; starts timestamptz; ends timestamptz; most integer; month_most integer; item uuid; snapshot jsonb; person uuid;
@@ -219,7 +234,7 @@ BEGIN
  -- After the wait for that, not before it.
  at := clock_timestamp();
  SELECT user_id, (permission->>'rule_id')::uuid INTO person, item FROM public."AgentWatch" WHERE id = p_watch_id;
- IF s.id IS NULL OR person IS NULL OR s.enabled_globally OR NOT coalesce(person = ANY(s.beta_user_ids), false) THEN RETURN jsonb_build_object('ok', false, 'code', 'SWITCH_OFF'); END IF;
+ IF s.id IS NULL OR person IS NULL OR s.enabled_globally OR NOT coalesce(person = ANY(s.beta_user_ids), false) OR NOT public.item_holds_on(person) THEN RETURN jsonb_build_object('ok', false, 'code', 'SWITCH_OFF'); END IF;
  IF p_total_cents IS NULL OR p_offer_id IS NULL OR nullif(btrim(p_key), '') IS NULL OR s.limits->>'opened_at' IS NULL OR (s.limits->>'opened_at')::timestamptz > at OR NOT coalesce(s.limits->'ever' @> to_jsonb(person::text), false)
   OR NOT public.item_permission_is_whole((SELECT permission FROM public."AgentWatch" WHERE id = p_watch_id)) THEN RETURN jsonb_build_object('ok', false, 'code', 'PERMISSION_BROKEN'); END IF;
  IF (s.limits->>'opened_at')::timestamptz + interval '30 days' <= at THEN RETURN jsonb_build_object('ok', false, 'code', 'TRIAL_OVER'); END IF;
@@ -228,6 +243,8 @@ BEGIN
  -- Somebody waits for a person who hasn't begun in time: nothing new for anybody.
  IF EXISTS (SELECT FROM public."ListingOffer" x WHERE x.handover->'problem' IS NOT NULL AND x.handover->'problem'->>'solved_at' IS NULL AND x.handover->'problem'->>'begun_at' IS NULL
    AND (x.ending IN ('charging', 'charged') OR (x.ending IS NULL AND x.status = 'accepted')) AND public.item_problem_due(x) <= at) THEN RETURN jsonb_build_object('ok', false, 'code', 'PROBLEM_OVERDUE'); END IF;
+ -- Somebody who never changed a setting has no row there: it is made first, as it reads without one, so that a pause in this moment has something to wait for.
+ INSERT INTO public."UserNotificationPreferences" (user_id) VALUES (person) ON CONFLICT (user_id) DO NOTHING;
  SELECT autopilot_paused_at INTO paused FROM public."UserNotificationPreferences" WHERE user_id = person FOR SHARE;
  IF paused IS NOT NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'PAUSED'); END IF;
  SELECT * INTO r FROM public."AgentRule" WHERE id = item AND user_id = person FOR UPDATE;
@@ -278,7 +295,7 @@ BEGIN
  IF p_total_cents <= 0 OR p_total_cents > most THEN RETURN jsonb_build_object('ok', false, 'code', 'OVER_PURCHASE', 'most', most); END IF;
  IF r.config->>'limit_cents' IS NULL OR p_total_cents > (r.config->>'limit_cents')::integer THEN RETURN jsonb_build_object('ok', false, 'code', 'OVER_SEARCH'); END IF;
  month_most := least((per->>'month_cents')::integer, m.calendar_month_cap_cents, coalesce((s.limits->>'month_cents')::integer, 50000), 50000);
- spent := public.person_card_month(person, per->>'zone', at, a.id);
+ spent := public.person_card_month(person, per->>'zone', at, a.id, p_idle);
  IF (spent->>'all')::bigint + p_total_cents > month_most THEN RETURN jsonb_build_object('ok', false, 'code', 'OVER_MONTH', 'left', greatest(month_most - (spent->>'all')::bigint, 0)); END IF;
  IF coalesce((SELECT sum(reserved_cents) FROM public."AgentAttempt" WHERE spend_category = 'shopping' AND provider_kind = 'pantopus_native' AND reservation_state = 'reserved' AND reserved_at >= (s.limits->>'opened_at')::timestamptz AND id IS DISTINCT FROM a.id), 0) + p_total_cents
    > least(coalesce((s.limits->>'total_cents')::bigint, 1000000), 1000000) THEN RETURN jsonb_build_object('ok', false, 'code', 'TRIAL_FULL'); END IF;
@@ -287,11 +304,9 @@ BEGIN
  IF c.id IS NULL OR c.stripe_payment_method_id IS DISTINCT FROM per->'card'->>'stripe_id' OR c.card_brand IS DISTINCT FROM per->'card'->>'brand' OR c.card_last4 IS DISTINCT FROM per->'card'->>'last4' OR c.card_funding IS DISTINCT FROM 'credit' THEN RETURN jsonb_build_object('ok', false, 'code', 'CARD_CHANGED'); END IF;
  IF ends + interval '24 hours' > at + public.item_hold_length(c.card_brand) THEN RETURN jsonb_build_object('ok', false, 'code', 'CARD_TOO_SHORT', 'from', ends + interval '24 hours' - public.item_hold_length(c.card_brand)); END IF;
 
- -- The waits for all these locks took their time: what ends by itself is asked once more, and so is a pause of somebody whose settings had no row to wait for.
+ -- The waits for all these locks took their time: what ends by itself is asked once more.
  at := clock_timestamp();
  IF least(w.expires_at, (per->>'until')::timestamptz) <= at THEN RETURN jsonb_build_object('ok', false, 'code', 'PERMISSION_OVER'); END IF;
- SELECT autopilot_paused_at INTO paused FROM public."UserNotificationPreferences" WHERE user_id = person;
- IF paused IS NOT NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'PAUSED'); END IF;
  IF a.id IS NOT NULL THEN RETURN jsonb_build_object('ok', true, 'attempt', to_jsonb(a), 'again', true); END IF;
  PERFORM public.deal_let_go(ARRAY(SELECT id FROM public."DealClaim" WHERE kind = 'goal' AND rule_id = r.id AND state = 'held' AND expires_at <= at), 'expired');
  BEGIN
@@ -308,8 +323,8 @@ BEGIN
  RETURN jsonb_build_object('ok', true, 'attempt', to_jsonb(a), 'again', false);
 END $$;
 
-REVOKE ALL ON FUNCTION public.item_refunds_returned(uuid), public.item_mandate_spent(uuid, timestamptz, text), public.keep_auto_hold_switch(), public.item_permission_is_whole(jsonb), public.item_goal_met(public."AgentRule", uuid), public.item_holds_rest(uuid, text, timestamptz), public.keep_watch_permission(), public.keep_attempt_record(), public.guard_auto_hold_switch(), public.stop_item_holds(text), public.item_hold_window(jsonb, timestamptz), public.item_hold_length(text),
- public.person_card_month(uuid, text, timestamptz, uuid), public.item_meets_needs(jsonb, jsonb), public.reserve_item_hold(uuid, uuid, integer, text, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.item_permission_is_whole(jsonb), public.item_goal_met(public."AgentRule", uuid), public.item_holds_rest(uuid, text, timestamptz), public.stop_item_holds(text), public.item_hold_window(jsonb, timestamptz), public.item_hold_length(text), public.person_card_month(uuid, text, timestamptz, uuid), public.item_meets_needs(jsonb, jsonb),
- public.reserve_item_hold(uuid, uuid, integer, text, text) TO service_role;
+REVOKE ALL ON FUNCTION public.person_has_switch(text, uuid), public.item_holds_on(uuid), public.item_refunds_returned(uuid), public.item_mandate_spent(uuid, timestamptz, text), public.keep_auto_hold_switch(), public.item_permission_is_whole(jsonb), public.item_goal_met(public."AgentRule", uuid), public.item_holds_rest(uuid, text, timestamptz), public.keep_watch_permission(), public.keep_attempt_record(), public.guard_auto_hold_switch(), public.stop_item_holds(text), public.item_hold_window(jsonb, timestamptz), public.item_hold_length(text),
+ public.person_card_month(uuid, text, timestamptz, uuid, uuid[]), public.item_meets_needs(jsonb, jsonb), public.reserve_item_hold(uuid, uuid, integer, text, text, uuid[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.person_has_switch(text, uuid), public.item_holds_on(uuid), public.item_permission_is_whole(jsonb), public.item_goal_met(public."AgentRule", uuid), public.item_holds_rest(uuid, text, timestamptz), public.stop_item_holds(text), public.item_hold_window(jsonb, timestamptz), public.item_hold_length(text), public.person_card_month(uuid, text, timestamptz, uuid, uuid[]), public.item_meets_needs(jsonb, jsonb),
+ public.reserve_item_hold(uuid, uuid, integer, text, text, uuid[]) TO service_role;
 COMMIT;

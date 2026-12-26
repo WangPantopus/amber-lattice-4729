@@ -717,11 +717,22 @@ async function isUnread(offer) {
   return Boolean(listing) && itemFacts().isOutdated(listing, offer);
 }
 
+/**
+ * An offer that a buyer's search sent, whose permission has ended (deals/spend): the database refuses the yes, since nothing would be held for it. It is taken back
+ * now if it wasn't yet, and reads as any offer that is.
+ */
+async function orTakenBack(answer, offer) {
+  if (!answer.error?.message?.includes('RULE_OFFER_TAKEN_BACK')) return answer;
+  const { error } = await supabaseAdmin.rpc('take_back_rule_offers', { p_rule_id: offer.sent_by_rule });
+  if (error) logger.warn('deals.offer_not_taken_back', { offerId: offer.id, error: error.message });
+  return { data: { error: 'NOT_YOURS', status: 'withdrawn' }, error: null };
+}
+
 /** The database's yes. An offer that knew the item's facts is only taken while they are still so, asked again under the item's lock. */
 async function sayYes(offer, userId, bound) {
   // `bound`: they said which offer they read, so it is taken only while it is that one, asked again under its lock.
   const same = bound ? { p_facts_version: null, p_offer_updated_at: offer.updated_at } : {};
-  const yes = (more = {}) => supabaseAdmin.rpc('accept_listing_offer', { p_offer_id: offer.id, p_actor_id: userId, ...same, ...more });
+  const yes = async (more = {}) => orTakenBack(await supabaseAdmin.rpc('accept_listing_offer', { p_offer_id: offer.id, p_actor_id: userId, ...same, ...more }), offer);
   if (offer.facts_version == null || !(await itemsOn(userId))) return yes();
   for (let round = 0; ; round += 1) {
     const { data: listing, error } = await supabaseAdmin.from('Listing').select('item_facts, handoff, condition, price, is_free, facts_version, facts_changed').eq('id', offer.listing_id).maybeSingle();
@@ -782,9 +793,9 @@ async function acceptOffer({ offerId, userId, termsKey: read = null }) {
  * Answers { offer }, or { error } when something came first or it isn't covered.
  */
 async function acceptByRule({ offer, rule, factsVersion }) {
-  const { data: done, error } = await supabaseAdmin.rpc('accept_listing_offer_by_rule', {
+  const { data: done, error } = await orTakenBack(await supabaseAdmin.rpc('accept_listing_offer_by_rule', {
     p_offer_id: offer.id, p_offer_updated_at: offer.updated_at, p_rule_id: rule.id, p_rule_revision: rule.revision, p_facts_version: factsVersion,
-  });
+  }), offer);
   if (error) throw error;
   if (done.error) return { error: done.error };
   await afterYes(offer, done);
@@ -815,6 +826,8 @@ async function afterYes(offer, done) {
     require('../deals/household').heardYes(offer.buyer_id);
     return;
   }
+  // They ended the permission in the same moment, and the offer went with it.
+  if (holds && await holds.isTakenBack(done.offer).catch(() => false)) return;
   const buyerName = byBuyer ? await getUserName(offer.buyer_id) : null;
   // To the buyer, whose move it is now, also how long it is theirs.
   const held = byBuyer || !done.offer.accepted_until ? '' : await nextStep(done.offer);

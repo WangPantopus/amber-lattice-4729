@@ -120,6 +120,24 @@ async function overWithoutCard(offer) {
   await sales().tellAbout(offer, offer.buyer_id, { type: 'listing_offer_declined', icon: '🏷️', key: `item-hold:${offer.id}:ask`, title: `${title} was marked as sold`, body: 'The seller had said yes to your offer, and then marked it as sold. Nothing is held on your card. If you didn’t get it, write to them.' });
 }
 
+/** Its buyer had ended the permission after this seller's yes, with nothing held yet: the seller hears that it was canceled, and no more than that. */
+const tellTakenBack = async (offer) => sales().tellOver({ offer, title: await titleOf(offer), back: true }, 'seller');
+/** Whether this offer went with the permission behind it (take_back_rule_offers, which is asked once more). Nobody is told of a yes then, or asked to decide. */
+async function isTakenBack(offer) {
+  if (!offer.sent_by_rule || offer.gone) return false;
+  await rpc('take_back_rule_offers', { p_rule_id: offer.sent_by_rule });
+  const now = await sales().fetchOffer(offer.id);
+  if (now.ending_note?.via !== 'permission') return false;
+  await tellTakenBack(now);
+  return true;
+}
+/** Every seller whose yes was taken back so in the last hour: the step that did it tells nobody. Each hears it once. */
+async function tellSellers(now = Date.now()) {
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('*').not('sent_by_rule', 'is', null).eq('ending_note->>via', 'permission').gte('ending_at', new Date(now - HOUR).toISOString()).limit(PAGE);
+  if (error) throw failed('Offers read failed', error);
+  return each(data, 'hold_taken_back', tellTakenBack);
+}
+
 /** It isn't held by itself, and the buyer decides. */
 async function tellAsk(offer, why, more = {}) {
   // Its page is gone, and so is whatever anybody could have said there.
@@ -127,7 +145,7 @@ async function tellAsk(offer, why, more = {}) {
     await sales().tellAbout(offer, offer.buyer_id, { type: 'listing_offer_declined', icon: '↩️', key: `item-hold:${offer.id}:ask`, title: `${await titleOf(offer)} isn’t there any more`, body: 'The seller took it down while I was asking your bank. Nothing is held on your card.' });
     return;
   }
-  if (SAID_ELSEWHERE.has(why)) return;
+  if (SAID_ELSEWHERE.has(why) || await isTakenBack(offer)) return;
   if (why === 'NOT_FOR_SALE') { await overWithoutCard(offer); return; }
   // Whoever ended it meanwhile has said so.
   const now = await sales().fetchOffer(offer.id);
@@ -159,13 +177,25 @@ async function whyThis(offer) {
   const settled = await require('../items/talk/store').ofPair(offer.listing_id, offer.buyer_id);
   return settled ? 'The seller confirmed everything you need, and this is what we settled on.' : 'The seller confirmed everything you need, and the full price is no more than you were aiming for.';
 }
-const askDatabase = async (watchId, offer) => (await isOn(offer.buyer_id)
-  ? rpc('reserve_item_hold', { p_watch_id: watchId, p_offer_id: offer.id, p_total_cents: centsOf(offer), p_key: keyFor(watchId, offer.id), p_why: await whyThis(offer) }) : { ok: false, code: 'SWITCH_OFF' });
+/** Payment pages that they opened more than an hour ago and left. Every other open one counts for their month, and so does one that Stripe can't tell us about. */
+async function idlePages(userId) {
+  const ago = (ms) => new Date(Date.now() - ms).toISOString();
+  const { data, error } = await supabaseAdmin.from('Payment').select('id, stripe_payment_intent_id').eq('payer_id', userId).eq('payment_status', PAYMENT_STATES.AUTHORIZE_PENDING).lt('created_at', ago(HOUR)).gte('created_at', ago(32 * 24 * HOUR)).order('created_at', { ascending: false }).limit(50);
+  if (error) throw failed('Payments read failed', error);
+  return itemHold.idleAmong(data);
+}
+/** Everything is asked at this moment: every switch, the card at Stripe itself, and then all the rest in one step in the database. */
+async function askDatabase(watchId, offer, card) {
+  if (!(await isOn(offer.buyer_id))) return { ok: false, code: 'SWITCH_OFF' };
+  if (!(await itemHold.isStill(card))) return { ok: false, code: 'CARD_CHANGED' };
+  const [why, idle] = await Promise.all([whyThis(offer), idlePages(offer.buyer_id)]);
+  return rpc('reserve_item_hold', { p_watch_id: watchId, p_offer_id: offer.id, p_total_cents: centsOf(offer), p_key: keyFor(watchId, offer.id), p_why: why, p_idle: idle });
+}
 const endPermission = async (watchId, status) => {
   const { error } = await supabaseAdmin.from('AgentWatch').update({ status, updated_at: new Date().toISOString() }).eq('id', watchId).eq('status', 'active');
   if (error) throw failed('Permission not ended', error);
 };
-const settle = (attempt, said, more) => rpc('settle_item_hold', { p_attempt_id: attempt.id, p_said: said, p_payment_id: more.payment || null, p_ref: more.ref || null, p_why: more.why || null });
+const settle = async (attempt, said, more) => rpc('settle_item_hold', { p_attempt_id: attempt.id, p_said: said, p_payment_id: more.payment || null, p_ref: more.ref || null, p_why: more.why || null, p_idle: said === 'held' ? await idlePages(attempt.user_id) : null });
 
 /**
  * A yes that waited for the buyer's hours isn't held in the very minute they begin, which would tell the seller when that is: somewhere in the first twenty
@@ -186,7 +216,9 @@ async function isEarly(offer, watch, now = Date.now()) {
 async function place(offer) {
   const watch = await permissionFor(offer.sent_by_rule);
   if (!watch) {
-    // It ended before the seller's yes, or while that waited: they are still told of the yes, once.
+    // They ended it themself: the offer went with it.
+    if (await isTakenBack(offer)) return 'over';
+    // It ended in another way before the seller's yes, or while that waited: they are still told of the yes, once.
     // Too little for a card: they were told how that is paid.
     if (!(await wasForCard(offer.sent_by_rule)) || await isTooSmall(offer)) return null;
     await tellAsk(offer, 'TAKEN_BACK');
@@ -195,7 +227,7 @@ async function place(offer) {
   // They hold it themself: what was allowed, agreeing on one, is done.
   if (!watch.permission.card || await isTooSmall(offer)) { await endPermission(watch.id, 'completed'); return null; }
   if (await isEarly(offer, watch)) return 'waits';
-  const done = await askDatabase(watch.id, offer);
+  const done = await askDatabase(watch.id, offer, watch.permission.card);
   if (done.ok) return send(offer, done.attempt);
   if (done.code === 'BY_HAND') {
     // They opened the payment page and approved nothing: it is theirs for a while, and then it is closed here, so that both can't happen.
@@ -210,8 +242,8 @@ async function place(offer) {
   }
   // Being sent by another run, or done with: whoever does that says what became of it, whatever is refused here.
   if (done.code === 'SENT' || await isBegun(offer)) return 'unknown';
-  // Any other doubt ends the permission and asks: one that was refused on Monday must not go through on Friday, when nobody thinks of it any more.
-  await endPermission(watch.id, 'cancelled');
+  // Any other doubt uses the permission up and asks: one that was refused on Monday must not go through on Friday, when nobody thinks of it any more.
+  await endPermission(watch.id, 'completed');
   logger.info('deals.hold_refused', { offerId: offer.id, code: done.code });
   await tellAsk(offer, done.code, done);
   return 'asked';
@@ -339,7 +371,7 @@ async function recover(attempt, now) {
   }
   // Stripe has nothing: it is sent again, after everything was asked again. Too late for that, or no: then nothing can come under its key any more.
   if (now - Date.parse(attempt.reserved_at) < AGAIN_MS) {
-    const again = await askDatabase(attempt.watch_id, offer);
+    const again = await askDatabase(attempt.watch_id, offer, attempt.terms_snapshot.card);
     if (again.ok) return send(offer, again.attempt);
     logger.info('deals.hold_not_sent_again', { attemptId: attempt.id, code: again.code });
   }
@@ -358,10 +390,16 @@ async function each(list, what, one) {
   return count;
 }
 
-/** The second late cancellation in thirty days: they hear that it rests now, not only when it would have bought something. (The seller's side is told nothing of it.) */
+/** The second late cancellation in thirty days: whoever it was hears that it rests now, not only when something would have been bought. The other side is told nothing of it. */
 async function tellRest(attempt) {
   const ended = attempt.events.find((one) => one.did === 'ended');
-  if (!ended?.late || ended.by !== 'buyer' || !(await rpc('item_holds_rest', { p_user_id: attempt.user_id, p_side: 'buyer', p_at: new Date().toISOString() }))) return;
+  if (!ended?.late || !['buyer', 'seller'].includes(ended.by)) return;
+  const who = ended.by === 'buyer' ? attempt.user_id : attempt.terms_snapshot.seller_id;
+  if (!(await rpc('item_holds_rest', { p_user_id: who, p_side: ended.by, p_at: new Date().toISOString() }))) return;
+  if (ended.by === 'seller') {
+    await sales().tellAbout(await offerOf(attempt), who, { type: 'listing_offer_confirm', icon: '⏸️', key: `item-hold:${attempt.id}:rest:seller`, title: 'Nothing of yours is reserved automatically for 30 days', body: 'That was your second late cancellation in 30 days. People can still buy from you and reserve it themselves.' });
+    return;
+  }
   const { data: watch, error } = await supabaseAdmin.from('AgentWatch').select('permission->>rule_id').eq('id', attempt.watch_id).maybeSingle();
   if (error) throw failed('Permission read failed', error);
   await require('../../ai/rules').notify(attempt.user_id, { title: 'I don’t buy by myself for 30 days', body: 'That was the second late cancellation in 30 days. You can still reserve things yourself, and I go on looking.', link: `pantopus://deals/${watch.rule_id}`, key: `item-hold:${attempt.id}:rest`, ruleId: watch.rule_id, kind: 'deal_resting' });
@@ -386,6 +424,7 @@ async function tellLeft(now) {
 /** Every two minutes: what a stop left between any two steps, holds that may not stay, and yeses that wait for the person's hours. */
 async function sweep(now = Date.now()) {
   await rpc('catch_up_item_holds', {}).catch((err) => logger.warn('deals.holds_not_caught_up', { error: err.message }));
+  await rpc('take_back_over', {}).catch((err) => logger.warn('deals.offers_not_taken_back', { error: err.message }));
   const { data: left, error } = await OURS(supabaseAdmin.from('AgentAttempt').select('*')).eq('dispatch_state', 'claiming').lte('reserved_at', new Date(now - STALE_MS).toISOString()).order('reserved_at').limit(PAGE);
   if (error) throw failed('Holds read failed', error);
   const { data: going, error: goingError } = await OURS(supabaseAdmin.from('AgentAttempt').select('*')).eq('processor_payment_state', 'authorized').contains('events', JSON.stringify([{ did: 'letting_go' }])).order('reserved_at').limit(PAGE);
@@ -405,6 +444,7 @@ async function sweep(now = Date.now()) {
     // One that nobody had allowed, and that Stripe wouldn't let go of: not only once an hour.
     stopped: await each(held.filter((attempt) => attempt.events.some((one) => one.did === 'stopped')), 'hold_stopped', (attempt) => require('../../marketplace/holdWatchman').look(attempt.id)) };
   await tellLeft(now);
+  await tellSellers(now);
   if (done.recovered || done.let_go) logger.info('deals.holds_swept', done);
   return done;
 }
@@ -435,4 +475,4 @@ async function turnedUp(intent) {
   await itemHold.cancel(intent.id);
 }
 
-module.exports = { turnedUp, permissionFor, mayHold, place, afterYes, afterCorrection, heldAmong, sweep, endedByUs, FREE_MS };
+module.exports = { turnedUp, permissionFor, isTakenBack, tellSellers, mayHold, place, afterYes, afterCorrection, heldAmong, sweep, endedByUs, FREE_MS };
