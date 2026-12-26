@@ -222,7 +222,9 @@ function crewDay(day, rows) {
   }
   if (day.status === 'in_progress') {
     const todo = rows.filter((b) => rules.ON_ROUTE.includes(b.status) && !b.missed_at).length;
-    return todo ? state('in_progress', 'Under way', 'good', 'You\'re on the route', `${count(todo, 'home')} still to do.`)
+    if (todo) return state('in_progress', 'Under way', 'good', 'You\'re on the route', `${count(todo, 'home')} still to do.`);
+    return !rows.some((b) => rules.WORK_DONE.includes(b.status))
+      ? state('wrapping_up', 'No homes left', 'neutral', 'No homes left on the route', 'Nobody on this day is left to visit, and nobody is charged for work that wasn\'t done.')
       : state('wrapping_up', 'Work done', 'good', 'Every home is reported done', 'Each household has 24 hours to look before its card is charged.');
   }
   const left = day.capacity - committed;

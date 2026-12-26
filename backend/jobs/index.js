@@ -17,6 +17,7 @@
 //   - propertyRecordsDaily       → daily at 00:20 UTC (county lookups, vendor calls)
 //   - recomputeUtilityScores     → every 15 minutes (Social Layer)
 //   - monthlyReceiptJob          → 1st of month at 9:00 AM PT (17:00 UTC)
+//   - ownerLetters               → every day at 10:20 and 11:20 UTC
 //   - propertyTaxWatch           → Fridays at 02:20 UTC (the Home Money Check's yearly watch)
 //   - authRegistryPrune          → hourly at :50 (persistent login)
 //   - nearbyNudges               → hourly at :27 (AI assistant phase 2)
@@ -126,6 +127,7 @@ const rateWatchEvaluate = require('./rateWatchEvaluate');
 const propertyTaxWatch = require('./propertyTaxWatch');
 // Monthly receipt
 const monthlyReceiptJob = require('./monthlyReceiptJob');
+const ownerLetters = require('./ownerLetters');
 // Neighborhood density
 const neighborhoodPreviewRefresh = require('./neighborhoodPreviewRefresh');
 // Assignment coordination jobs
@@ -877,6 +879,14 @@ function startJobs(options = {}) {
   // Computes personalized monthly summaries for active users,
   // stores receipts, sends notification + push + email.
   scheduleCron('0 17 1 * *', wrapJob('monthlyReceiptJob', monthlyReceiptJob), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Owner's letter ───
+  // Every day at 10:20 and 11:20 UTC: past midnight from Hawaii to the East Coast, and before the morning's mail. The second run
+  // is for a business the first one couldn't count.
+  scheduleCron('20 10,11 * * *', wrapJob('ownerLetters', ownerLetters), {
     scheduled: true,
     timezone: 'UTC',
   });

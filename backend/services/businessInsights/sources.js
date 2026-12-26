@@ -44,7 +44,10 @@ function reportedViewSource(stored) {
 
 // POST /:businessId/public-events: what a person did on the business's public surfaces, and where.
 const PUBLIC_EVENTS = Object.freeze(['map_card_open', 'cta_call', 'cta_directions', 'cta_website', 'cta_message', 'cta_quote', 'cta_book']);
-const PUBLIC_EVENT_SOURCES = Object.freeze(['business_map', 'business_page', 'business_moment', 'pulse_reply', 'search', 'global_search', 'mail_coupon', 'mcp_agent']);
+// A tap says where its page was opened from, so a place's taps can be read beside its views; a tap on a page opened directly
+// is the page's own ('business_page').
+const PUBLIC_EVENT_SOURCES = Object.freeze(['business_map', 'business_page', 'business_moment', 'pulse_reply', 'search', 'global_search', 'plan',
+  'mail_coupon', 'mail_offer', 'mail_note', 'mcp_agent']);
 const PUBLIC_EVENT_PREFIX = 'business_public_';
 const CTA_EVENTS = Object.freeze(PUBLIC_EVENTS.filter((e) => e.startsWith('cta_')));
 
