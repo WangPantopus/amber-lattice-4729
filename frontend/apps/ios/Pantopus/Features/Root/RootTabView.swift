@@ -1345,8 +1345,8 @@ extension RootTabView {
             ])
         case let .editBusinessPage(id):
             BusinessLink(businessId: id, tab: .businessHome, routes: [.editBusinessPage(businessId: id)])
-        case let .businessOwnerSection(id, section):
-            businessSection(id, section)
+        case let .businessOwnerSection(id, section, opens):
+            businessSection(id, section, opens: opens)
         default:
             nil
         }
@@ -1354,7 +1354,7 @@ extension RootTabView {
 
     // `?tab=` on a business's dashboard link: its tab, sub-tab and screen.
     // swiftlint:disable:next cyclomatic_complexity
-    private static func businessSection(_ id: String, _ section: DeepLinkRouter.BusinessOwnerSection) -> BusinessLink {
+    private static func businessSection(_ id: String, _ section: DeepLinkRouter.BusinessOwnerSection, opens: String?) -> BusinessLink {
         switch section {
         case .payments: BusinessLink(businessId: id, tab: .businessMoney, routes: [.businessPaymentsOwner(businessId: id)])
         case .invoices: BusinessLink(businessId: id, tab: .businessMoney, routes: [.businessInvoicesOwner(businessId: id)])
@@ -1363,11 +1363,22 @@ extension RootTabView {
         case .legal: BusinessLink(businessId: id, tab: .businessHome, routes: [.businessLegal(businessId: id)])
         case .file: BusinessLink(businessId: id, tab: .businessHome, routes: [.businessFile(businessId: id)])
         case .mail:
-            BusinessLink(businessId: id, tab: .businessCustomers, subTab: .loyalty, routes: [.businessMailOffers(businessId: id)])
+            BusinessLink(
+                businessId: id,
+                tab: .businessCustomers,
+                subTab: .loyalty,
+                routes: [.businessMailOffers(businessId: id, starts: opens)]
+            )
         case .reviews: BusinessLink(businessId: id, tab: .businessCustomers, subTab: .reviews)
         case .bookings: BusinessLink(businessId: id, tab: .businessOrders, subTab: .bookings)
         case .inbox: BusinessLink(businessId: id, tab: .businessOrders, subTab: .inbox)
-        case .catalog: BusinessLink(businessId: id, tab: .businessCatalog, subTab: .items)
+        case .catalog:
+            BusinessLink(
+                businessId: id,
+                tab: .businessCatalog,
+                subTab: .items,
+                routes: opens.map { [.businessCatalog(businessId: id, itemId: $0)] } ?? []
+            )
         case .customers: BusinessLink(businessId: id, tab: .businessCustomers, subTab: .customers)
         case .loyalty: BusinessLink(businessId: id, tab: .businessCustomers, subTab: .loyalty)
         case .insights: BusinessLink(businessId: id, tab: .businessCustomers, subTab: .insights)

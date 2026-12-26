@@ -452,6 +452,11 @@ object DeepLinkRouter {
              * Mirrors iOS `businessOwnerSection`.
              */
             val section: String? = null,
+            /**
+             * From the owner's letter: a new mailer of that kind over Mail & Offers (`view=new`), or one catalog item's
+             * editor (`item=`).
+             */
+            val opens: String? = null,
         ) : Destination
 
         /**
@@ -1354,8 +1359,21 @@ object DeepLinkRouter {
         val named = (if (trailing == null || trailing == "dashboard") Paths.queryParam(query, "tab") else trailing)?.lowercase()
         val section = named?.let { BUSINESS_SECTION_ALIASES[it] ?: it }
         if (section == "profile") return Destination.EditBusinessPage(id)
-        return Destination.BusinessOwner(id, section?.takeIf { it in BUSINESS_OWNER_SECTIONS })
+        return Destination.BusinessOwner(id, section?.takeIf { it in BUSINESS_OWNER_SECTIONS }, businessOpens(section, query))
     }
+
+    /** What a business link opens over its section; null for the section alone. */
+    private fun businessOpens(
+        section: String?,
+        query: String,
+    ): String? =
+        when (section) {
+            "mail-offers" ->
+                "coupon".takeIf { Paths.queryParam(query, "view") == "new" }
+                    ?.let { if (Paths.queryParam(query, "format") == "customer_note") "customer_note" else it }
+            "catalog" -> Paths.queryParam(query, "item")?.takeIf { runCatching { java.util.UUID.fromString(it) }.isSuccess }
+            else -> null
+        }
 
     /** One order, table or dispatch request of a business, by its id; null for any other page of it. */
     private fun businessThing(

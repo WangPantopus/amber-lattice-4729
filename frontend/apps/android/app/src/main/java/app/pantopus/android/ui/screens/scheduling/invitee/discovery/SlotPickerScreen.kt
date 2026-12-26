@@ -377,6 +377,8 @@ private fun MonthCalendarCard(
                             LocalDayCell(
                                 day = day,
                                 available = day in availableDays,
+                                // A coming day with none can be tapped too, and says so.
+                                asks = monthHasAvailability && (today == null || day >= today),
                                 isToday = day == today,
                                 selected = day == selectedDay,
                                 accent = accent,
@@ -395,12 +397,13 @@ private fun MonthCalendarCard(
 private fun LocalDayCell(
     day: Int,
     available: Boolean,
+    asks: Boolean,
     isToday: Boolean,
     selected: Boolean,
     accent: Color,
     onClick: () -> Unit,
 ) {
-    val clickable = available || selected
+    val clickable = available || selected || asks
     Box(
         modifier =
             Modifier

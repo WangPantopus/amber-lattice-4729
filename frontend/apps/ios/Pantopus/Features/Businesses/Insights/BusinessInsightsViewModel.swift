@@ -150,24 +150,6 @@ public final class BusinessInsightsViewModel {
 // MARK: - Projections (pure; shared with the view)
 
 extension BusinessInsightsResponse {
-    /// Nothing has happened yet: no views, taps, customers, reviews, followers, quotes, Moments or money. A business
-    /// with history that had a quiet week is not empty: its cards show their zeros.
-    var hasNoActivity: Bool {
-        // Only when the parts that would say otherwise answered: one that failed isn't "nothing" (as on Android).
-        guard views != nil, funnel != nil, customers != nil, followers != nil, reviews != nil else { return false }
-        return (views?.total ?? 0) == 0
-            && (funnel?.actionTaps?.total ?? 0) == 0
-            && (funnel?.mapCardOpens ?? 0) == 0
-            && (customers?.total ?? 0) == 0
-            && (reviews?.count ?? 0) == 0 && (reviews?.totalCount ?? 0) == 0
-            && (followers?.total ?? 0) == 0
-            && (services?.quoteRequests ?? 0) == 0 && (services?.bookingsCompleted ?? 0) == 0
-            && services?.hasOrders != true
-            && (presence?.moments?.postedCount ?? 0) == 0
-            && (presence?.pulseReplies?.repliesSent ?? 0) == 0
-            && (revenue?.grossCents ?? 0) == 0
-    }
-
     /// The revenue to show: only with `finance.view`, and only when the server sent it.
     var visibleRevenue: BusinessInsightsRevenueDTO? {
         guard capabilities?.canViewFinance == true else { return nil }

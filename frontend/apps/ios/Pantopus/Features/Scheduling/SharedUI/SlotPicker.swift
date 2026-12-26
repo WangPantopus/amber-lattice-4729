@@ -60,6 +60,8 @@ public struct SlotPicker: View {
     private let availableDays: Set<Date>?
     private let selectedSlotStart: String?
     private let dstHint: String?
+    /// A coming day with no times can be tapped too, and says so. Off, only the days with times can.
+    private let opensDaysWithNoTimes: Bool
     private let onSelectDate: (Date) -> Void
     private let onSelectSlot: (SlotDTO) -> Void
     private let onChangeMonth: (Int) -> Void
@@ -82,6 +84,7 @@ public struct SlotPicker: View {
         availableDays: Set<Date>? = nil,
         selectedSlotStart: String? = nil,
         dstHint: String? = nil,
+        opensDaysWithNoTimes: Bool = false,
         members: [SchedulingMemberFreeBusy] = [],
         waitlistCount: Int? = nil,
         onSelectDate: @escaping (Date) -> Void,
@@ -103,6 +106,7 @@ public struct SlotPicker: View {
         self.availableDays = availableDays
         self.selectedSlotStart = selectedSlotStart
         self.dstHint = dstHint
+        self.opensDaysWithNoTimes = opensDaysWithNoTimes
         self.members = members
         self.waitlistCount = waitlistCount
         self.onSelectDate = onSelectDate
@@ -129,6 +133,7 @@ public struct SlotPicker: View {
             monthAnchor: monthAnchor,
             selectedDate: selectedDate,
             availableDays: availableDays,
+            opensDaysWithNoTimes: opensDaysWithNoTimes,
             accent: accent,
             calendar: calendar,
             onSelectDate: onSelectDate,
@@ -473,6 +478,7 @@ private struct SlotPickerCalendar: View {
     let monthAnchor: Date
     let selectedDate: Date
     let availableDays: Set<Date>?
+    let opensDaysWithNoTimes: Bool
     let accent: Color
     let calendar: Calendar
     let onSelectDate: (Date) -> Void
@@ -564,9 +570,10 @@ private struct SlotPickerCalendar: View {
         let isToday = calendar.isDateInToday(day)
         let enabled = isDayEnabled(day)
         let isAvailable = enabled && !isSelected && !isToday
+        let asks = !enabled && canAsk(for: day)
         let disc: CGFloat = isRoomy ? 44 : 36
         Button {
-            if enabled { onSelectDate(day) }
+            if enabled || asks { onSelectDate(day) }
         } label: {
             Text("\(calendar.component(.day, from: day))", style: isRoomy ? .body : .small)
                 .fontWeight(isSelected || isToday ? .bold : (isAvailable ? .semibold : .regular))
@@ -595,7 +602,7 @@ private struct SlotPickerCalendar: View {
                 .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
-        .disabled(!enabled)
+        .disabled(!enabled && !asks)
         .accessibilityLabel(accessibilityLabel(for: day, enabled: enabled, isToday: isToday))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
@@ -603,6 +610,11 @@ private struct SlotPickerCalendar: View {
     private func dayForeground(isSelected: Bool, enabled: Bool) -> Color {
         if isSelected { return Theme.Color.appTextInverse }
         return enabled ? Theme.Color.appText : Theme.Color.appTextMuted
+    }
+
+    /// A coming day with no times, in a month that has some elsewhere.
+    private func canAsk(for day: Date) -> Bool {
+        opensDaysWithNoTimes && availableDays?.isEmpty == false && calendar.startOfDay(for: day) >= calendar.startOfDay(for: Date())
     }
 
     private func isDayEnabled(_ day: Date) -> Bool {

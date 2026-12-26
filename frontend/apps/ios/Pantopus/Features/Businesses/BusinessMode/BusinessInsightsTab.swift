@@ -14,16 +14,14 @@ struct BusinessInsightsTab: View {
     @State private var canShareMoment = false
     @State private var composer: MomentsComposerModel?
     @State private var toast: ToastMessage?
+    @Environment(RootTabModel.self) private var tabs: RootTabModel?
 
     var body: some View {
         BusinessInsightsView(
             businessId: context.businessId,
             shareText: context.shareText,
             onBack: {},
-            onShareMoment: shareMoment,
-            onOpenAsks: openAsks,
-            onOpenCustomers: { context.push(.businessCustomers(businessId: context.businessId, filter: "all")) },
-            onSendMailer: sendMailer,
+            actions: actions,
             embedded: true
         )
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -48,6 +46,31 @@ struct BusinessInsightsTab: View {
                     .dismissToast(after: toast) { self.toast = nil }
             }
         }
+    }
+
+    /// What the page's buttons open. The server already left out what this person's role can't do.
+    private var actions: BizInsightsActions {
+        let id = context.businessId
+        let push = context.push
+        var actions = BizInsightsActions()
+        actions.customers = { push(.businessCustomers(businessId: id, filter: "all")) }
+        actions.money = { push(.businessMoney(businessId: id)) }
+        actions.statement = { push(.businessStatement(businessId: id)) }
+        actions.item = { push(.businessCatalog(businessId: id, itemId: $0)) }
+        actions.asks = openAsks
+        if LaunchFeatures.publicScheduling {
+            actions.booking = { push(.scheduling(.hub(owner: .business(id: id)))) }
+        }
+        actions.shareMoment = shareMoment
+        if let tabs {
+            actions.reviews = { tabs.openBusinessTab(.businessCustomers, subTab: .reviews) }
+        }
+        if let sendMailer {
+            actions.sendMailer = sendMailer
+            actions.offer = { push(.businessMailOffers(businessId: id, starts: "coupon")) }
+            actions.note = { push(.businessMailOffers(businessId: id, starts: "customer_note")) }
+        }
+        return actions
     }
 
     private var shareMoment: (@MainActor () -> Void)? {

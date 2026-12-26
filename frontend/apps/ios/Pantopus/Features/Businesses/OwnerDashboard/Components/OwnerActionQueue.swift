@@ -44,7 +44,9 @@ struct OwnerActionQueue: View {
             items.append(Item(id: "messages", icon: .messageCircle, text: text, action: onOpenMessages))
         }
         if canOpenInbox, queue.pendingQuotes > 0 {
-            let text = BusinessInsightsFormat.count(queue.pendingQuotes, "pending quote")
+            // Sent, and not answered yet: they wait on the customer, not on the business.
+            let text = BusinessInsightsFormat.count(queue.pendingQuotes, "quote")
+                + (queue.pendingQuotes == 1 ? " waiting on a customer" : " waiting on customers")
             items.append(Item(id: "quotes", icon: .fileText, text: text, action: onOpenMessages))
         }
         if canOpenInbox, queue.matchedPulseAsks > 0 {

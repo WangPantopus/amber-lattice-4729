@@ -60,6 +60,7 @@ import java.util.Locale
 
 private const val BAR_FILL_ALPHA = 0.85f
 private const val ICON_TINT_ALPHA = 0.14f
+private const val MANY_BARS = 20
 private const val GHOST_FILL_ALPHA = 0.5f
 
 // ─── Chrome ─────────────────────────────────────────────────────────────────
@@ -352,7 +353,7 @@ fun MiniBarChart(
                     .background(PantopusColors.appSurfaceSunken.copy(alpha = GHOST_FILL_ALPHA))
                     .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (bars.size > MANY_BARS) 2.dp else 4.dp),
         ) {
             bars.forEach { bar ->
                 val barAlpha = if (bar.value == 0) ICON_TINT_ALPHA else BAR_FILL_ALPHA
@@ -374,7 +375,7 @@ fun MiniBarChart(
     }
 }
 
-/** A single stacked reliability bar (Honored / Late cancel / No-show) + legend. */
+/** A single stacked reliability bar (Honored / Cancelled / No-show) + legend. */
 @Composable
 fun StackedBreakdownBar(
     segments: List<BreakdownSegment>,
@@ -414,7 +415,7 @@ fun StackedBreakdownBar(
 private fun segmentColor(kind: BreakdownSegment.Kind): Color =
     when (kind) {
         BreakdownSegment.Kind.Honored -> PantopusColors.success
-        BreakdownSegment.Kind.LateCancel -> PantopusColors.warning
+        BreakdownSegment.Kind.Cancelled -> PantopusColors.warning
         BreakdownSegment.Kind.NoShow -> PantopusColors.error
     }
 

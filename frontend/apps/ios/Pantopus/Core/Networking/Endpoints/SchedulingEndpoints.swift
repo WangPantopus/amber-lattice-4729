@@ -385,14 +385,16 @@ public enum SchedulingEndpoints {
 
     // MARK: - Bookings (list + lifecycle)
 
-    /// `GET /bookings` — filters: status / event_type_id / from / to / q.
+    /// `GET /bookings` — filters: status / event_type_id / from / to / q. `isReport` (`report=1`): every booking of the window,
+    /// never the newest 200, with only when, what and how it ended.
     public static func getBookings(
         owner: SchedulingOwner,
         status: String? = nil,
         eventTypeId: String? = nil,
         from: String? = nil,
         to: String? = nil,
-        search: String? = nil
+        search: String? = nil,
+        isReport: Bool = false
     ) -> Endpoint {
         Endpoint(
             method: .get,
@@ -402,7 +404,8 @@ public enum SchedulingEndpoints {
                 "event_type_id": eventTypeId,
                 "from": from,
                 "to": to,
-                "q": search
+                "q": search,
+                "report": isReport ? "1" : nil
             ])
         )
     }

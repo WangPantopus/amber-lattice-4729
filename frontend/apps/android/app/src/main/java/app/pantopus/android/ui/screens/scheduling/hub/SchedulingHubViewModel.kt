@@ -27,6 +27,7 @@ import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling._shared.startSetupRoute
+import app.pantopus.android.ui.screens.scheduling.insights.InsightsNavRelay
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -56,6 +57,7 @@ import javax.inject.Inject
  */
 @HiltViewModel
 class SchedulingHubViewModel
+    @Suppress("LongParameterList")
     @Inject
     constructor(
         private val repo: SchedulingRepository,
@@ -67,6 +69,7 @@ class SchedulingHubViewModel
         private val homeAdmin: HomeAdminRepository,
         savedStateHandle: SavedStateHandle = SavedStateHandle(),
         private val flags: SchedulingFeatureFlags = SchedulingFeatureFlags(),
+        private val insights: InsightsNavRelay = InsightsNavRelay(),
     ) : ViewModel() {
         private var owner: SchedulingOwner =
             SchedulingOwner.fromRoute(
@@ -747,8 +750,11 @@ class SchedulingHubViewModel
         /** Top-bar overflow → Settings, carrying the current owner (its danger zone is owner-scoped). */
         fun settingsRoute(): String = SchedulingRoutes.settings(owner.routeKind, owner.ownerRouteId)
 
-        /** Summary card "See insights" → A15 insights dashboard (mirrors iOS `openInsights`). */
-        fun insightsRoute(): String = SchedulingRoutes.INSIGHTS_DASHBOARD
+        /** Summary card "See insights" → A15 insights dashboard, about this owner's bookings (mirrors iOS `openInsights`). */
+        fun insightsRoute(): String {
+            insights.pendingOwner = owner
+            return SchedulingRoutes.INSIGHTS_DASHBOARD
+        }
 
         private fun parseInstant(raw: String?): Instant? {
             if (raw.isNullOrBlank()) return null

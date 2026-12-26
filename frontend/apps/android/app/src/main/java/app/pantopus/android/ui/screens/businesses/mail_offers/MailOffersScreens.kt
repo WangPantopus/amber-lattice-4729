@@ -91,12 +91,21 @@ fun MailOffersScreen(
     onBack: () -> Unit,
     onOpenCampaign: (campaignId: String) -> Unit,
     onOpenTotals: () -> Unit,
+    /** A new mailer of this kind to start with ("Write them a free note"), once. */
+    starts: String? = null,
     viewModel: MailOffersViewModel = hiltViewModel(),
     composer: MailCampaignComposerViewModel = hiltViewModel(),
     scanner: ScanCouponViewModel = hiltViewModel(),
     ordering: OrderingSettingsViewModel = hiltViewModel(),
 ) {
     val canManage = access.manages
+    var started by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(starts, canManage) {
+        if (starts != null && canManage && !started) {
+            started = true
+            composer.open(starts)
+        }
+    }
     val state by viewModel.state.collectAsStateWithLifecycle()
     var scanning by remember { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
