@@ -63,7 +63,7 @@ const PRIORITY_WORDS = { best_value: 'Best value', soonest: 'Soonest', lowest_co
 const STRATEGY = {
   fast: { title: 'Sell fast', line: 'The offer that takes it away first, above your minimum.' }, balanced: { title: 'Balanced', line: 'The most money from someone who collects in time and loads as you asked.' }, top: { title: 'Top price', line: 'The most money, as long as it’s gone in time.' },
 };
-const OFF_LINE = 'This isn’t available right now.';
+const { OFF_LINE } = levels;
 
 // ─── Buying ────────────────────────────────────────────────────────────────
 
