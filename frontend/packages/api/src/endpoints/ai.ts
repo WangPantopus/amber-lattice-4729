@@ -3,6 +3,8 @@
 // Chat agent, draft generation, mail summarization, place brief
 // ============================================================
 
+import type { LearningBlock, Touched } from './dealLearning';
+import type { Badge, Progress } from './deals';
 import { get, post, patch, del, getApiBaseUrl, fetchAuthHeaders, refreshAuthSession } from '../client';
 import type {
   AIDraftGigRequest,
@@ -341,8 +343,9 @@ export interface MemoryItem {
   id: string;
   fact: string;
   topic: string;
-  /** Only a "fact" can be edited; a "plan_alert" is forgotten and asked for again. */
+  /** Only a "fact" can be edited; a "plan_alert" is forgotten and asked for again; a "preference" has a page of its own. */
   kind: string;
+  preference?: { id: string; title: string; state: string; state_line: string } | null;
   sensitive: boolean;
   home: { id: string; label: string } | null;
   /** False once the person has left the home it is about. */
@@ -363,8 +366,9 @@ export interface MemoryList {
 /** These pages show their own errors. */
 const QUIET = { suppressDevErrorOverlay: true };
 
-export async function getMemory(): Promise<MemoryList> {
-  return get<MemoryList>('/api/ai/memory', undefined, QUIET);
+/** `preferences`: this page can open one. Without it they come as plain facts. */
+export async function getMemory(preferences = false): Promise<MemoryList> {
+  return get<MemoryList>('/api/ai/memory', preferences ? { opens: 'preference' } : undefined, QUIET);
 }
 
 export async function editMemory(id: string, fact: string): Promise<{ item: MemoryItem }> {
@@ -375,8 +379,9 @@ export async function forgetMemory(id: string): Promise<void> {
   await del(`/api/ai/memory/${encodeURIComponent(id)}`, undefined, QUIET);
 }
 
-export async function forgetAllMemory(): Promise<{ deleted: number }> {
-  return del<{ deleted: number }>('/api/ai/memory', undefined, QUIET);
+/** `touched`: also say what it did to searches that rested on one of them. */
+export async function forgetAllMemory(touched = false): Promise<{ deleted: number; touched?: Touched[] }> {
+  return del<{ deleted: number; touched?: Touched[] }>(`/api/ai/memory${touched ? '?touched=true' : ''}`, undefined, QUIET);
 }
 
 /** "Looks right": every item counts as confirmed today. */
@@ -603,6 +608,20 @@ export interface TakenCareRow {
   detail: { sentence: string; next: string | null; note: string | null };
   lately: { at: string; day: string; line: string; link: string | null }[];
   controls: TakenCareControl[];
+  /** On a deal's row ("deal_work", "deal_bids"): its id, which change of it this is, and its own page. */
+  deal_id?: string;
+  revision?: number;
+  /** "assist", or "negotiate" when it also makes offers for discussion. */
+  level?: string;
+  /** On a deal's row that is on: what was really done so far. */
+  progress?: Progress | null;
+  /** Where the deal stands, on a row that needs something from them. */
+  badge?: Badge | null;
+  link?: string | null;
+  /** On a buyer's search that others at home can see: "Shared with your home". */
+  home_line?: string;
+  /** Something that repeats: "Every week, until Mar 18". */
+  often?: string | null;
 }
 
 export interface TakenCareReceipt {
@@ -616,6 +635,8 @@ export interface TakenCareReceipt {
 }
 
 export interface TakenCareOf {
+  /** In the month after, once something was completed in it. One quiet row, without a dot or a count. */
+  recap?: { title: string; link: string } | null;
   as_of: string;
   time_zone: string;
   paused: { since: string; line: string } | null;
@@ -628,6 +649,10 @@ export interface TakenCareOf {
   off: TakenCareRow[];
   /** With `home_while_away` on: the way to that page, always in the same words. */
   away_row?: { title: string; line: string | null; link: string } | null;
+  /** The deal agent is on for this person: "Pause all" says first what it stops. */
+  deals?: boolean;
+  /** With `deal_learning`: one question, one suggestion and the week behind, each of them or null. */
+  learning?: LearningBlock | null;
 }
 
 export async function getTakenCareOf(): Promise<TakenCareOf> {

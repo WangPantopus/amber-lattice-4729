@@ -39,4 +39,4 @@ function searchWords({ label, query, filters }) {
   return { name: words.join(', ') || null, details: [] };
 }
 
-module.exports = { searchWords };
+module.exports = { CATEGORY_LABELS: CATEGORY, searchWords };

@@ -150,7 +150,8 @@ async function methodsFor(req, purpose = null) {
 
 async function reject(req, res, purpose, reason) {
   const methods = await methodsFor(req, purpose);
-  logger.info('auth.stepup.required', { purpose, reason, userId: req.user?.id, path: req.originalUrl || req.path });
+  // Without its query, as in dpop.js.
+  logger.info('auth.stepup.required', { purpose, reason, userId: req.user?.id, path: String(req.originalUrl || req.path || '').split('?')[0] });
   return res.status(403).json({
     error: 'Please verify it is you to continue.',
     code: 'STEP_UP_REQUIRED',

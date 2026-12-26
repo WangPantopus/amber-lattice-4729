@@ -24,6 +24,8 @@ public enum ListingComposeOutboundEvent: Sendable, Equatable {
     /// listing detail (which then refreshes) rather than pushing a new
     /// screen.
     case listingUpdated(listingId: String)
+    /// Pop the wizard and open what only people it fits can see.
+    case openPrivate(id: String)
 }
 
 @Observable
@@ -40,7 +42,10 @@ final class ListingComposeWizardViewModel: WizardModel {
 
     /// User-facing error message attached to the active step. Cleared
     /// on any successful step transition.
-    private(set) var errorMessage: String?
+    var errorMessage: String?
+
+    /// Posting was refused: the words stand at the end of a long page, so each try brings them into sight.
+    private(set) var refused: DealProblemPlace?
 
     /// Set once the user reaches the success step, holds the new
     /// listing's id so the "View listing" CTA can route to its detail.
@@ -73,9 +78,22 @@ final class ListingComposeWizardViewModel: WizardModel {
     /// One-shot navigation events the host view consumes.
     var pendingEvent: ListingComposeOutboundEvent?
 
+    /// What the seller confirms about it, and when it changes hands (`deal_items`).
+    let item = ListingItemModel()
+
+    /// What the list of facts was last read for.
+    @ObservationIgnored var itemReadFor: ItemKey?
+    /// "Sell with Pantopus": its sheet, what was chosen on it, and what came of it once the listing was posted.
+    var sellModel: SellModel?
+    var selling: Selling?
+    var sellingLine: String?
+    /// "Who can see it": what can be chosen, and a private match's review. What went up as one has an id of its own.
+    let privately = PrivateListingModel()
+    var privateId: String?
+
     // MARK: - Private dependencies
 
-    private let api: APIClient
+    let api: APIClient
     private let uploader: MultipartUploader
     private let isOnlineProvider: @MainActor () -> Bool
     private let mode: ListingComposeMode
@@ -83,6 +101,14 @@ final class ListingComposeWizardViewModel: WizardModel {
     /// Guards re-running the vision draft when the user bounces between
     /// the capture and review steps.
     private var hasRequestedAnalysis = false
+
+    /// Where the seller's home is, for "Use my saved address" (`ListingComposePlace.swift`).
+    var homePlace = ListingHomePlace.unasked
+    /// Which home that is, for somebody with several.
+    var homeName: String?
+    @ObservationIgnored var homeReading: Task<Void, Never>?
+    /// The place was chosen here: editing leaves it alone otherwise.
+    var hasChangedPlace = false
 
     // MARK: - Init
 
@@ -126,6 +152,7 @@ final class ListingComposeWizardViewModel: WizardModel {
             restored.step = ListingComposeStep.photos.rawValue
         }
         form = restored
+        item.isPrivate = isPrivate
     }
 
     /// Fetch the existing listing and project it into the form. No-op
@@ -141,6 +168,7 @@ final class ListingComposeWizardViewModel: WizardModel {
             let response: ListingDetailResponse = try await api.request(
                 ListingsEndpoints.detail(id: listingId)
             )
+            if let block = response.listing.item { item.open(block, category: response.listing.category ?? "") }
             form = Self.project(from: response.listing, jumpToStep: jumpToStep)
         } catch {
             errorMessage = (error as? APIError)?.errorDescription
@@ -321,6 +349,7 @@ final class ListingComposeWizardViewModel: WizardModel {
         if let delivery = draft.deliveryAvailable {
             form.deliveryEnabled = delivery
         }
+        takeFacts(fromPhotos: response.item)
         aiDraftApplied = true
     }
 
@@ -441,16 +470,38 @@ final class ListingComposeWizardViewModel: WizardModel {
     }
 
     func setLocationKind(_ kind: ListingComposeLocationKind) {
+        if kind != form.locationKind { hasChangedPlace = true }
         form.locationKind = kind
     }
 
     func setLocationLabel(_ value: String) {
+        guard value != form.locationLabel else { return }
         form.locationLabel = value
+        // Other words aren't the place that was picked.
+        form.meetPoint = nil
+        hasChangedPlace = true
+    }
+
+    /// One from the list, with its place.
+    func pickMeetPoint(_ name: String, at point: ListingComposePoint?) {
+        form.locationLabel = name
+        form.meetPoint = point
+        hasChangedPlace = true
+    }
+
+    func setAudience(_ audience: ListingAudience) {
+        form.audience = audience
+    }
+
+    /// The last page speaks of what went up, not of what the form says.
+    func isPrivate(at step: ListingComposeStep) -> Bool {
+        step == .success ? privateId != nil : isPrivate
     }
 
     // MARK: - State transitions
 
     private func advance() async {
+        guard itemIsRight() else { return }
         switch currentStep {
         case .photos:
             transition(to: .titleCategory)
@@ -458,34 +509,45 @@ final class ListingComposeWizardViewModel: WizardModel {
                 await analyzePhotosIfNeeded()
             }
         case .titleCategory:
-            if isSnapReviewStep {
-                await submit()
-            } else {
-                transition(to: .conditionDescription)
-            }
+            if isSnapReviewStep { await leaveSnapReview() } else { transition(to: .conditionDescription) }
         case .conditionDescription:
             transition(to: .price)
         case .price:
-            transition(to: .location)
+            // Where it is collected is its owner's verified home, told once a pickup is booked.
+            transition(to: isPrivate ? .review : .location)
         case .location:
             transition(to: .review)
         case .review:
-            await submit()
+            if isPrivate { await putUpPrivately() } else { await submit() }
         case .success:
-            if let listingId = createdListingId {
-                pendingEvent = isEditMode
-                    ? .listingUpdated(listingId: listingId)
-                    : .openListingDetail(listingId: listingId)
-            }
+            openWhatWentUp()
+        }
+    }
+
+    private func leaveSnapReview() async {
+        if isPrivate { transition(to: .review) } else { await submit() }
+    }
+
+    private func openWhatWentUp() {
+        if let privateId {
+            pendingEvent = .openPrivate(id: privateId)
+        } else if let listingId = createdListingId {
+            pendingEvent = isEditMode
+                ? .listingUpdated(listingId: listingId)
+                : .openListingDetail(listingId: listingId)
         }
     }
 
     private func goBack() {
+        if isPrivate, currentStep == .review {
+            transition(to: form.entryMode == .snap ? .titleCategory : .price)
+            return
+        }
         guard let previous = ListingComposeStep(rawValue: form.step - 1) else { return }
         transition(to: previous)
     }
 
-    private func transition(to step: ListingComposeStep) {
+    func transition(to step: ListingComposeStep) {
         form.step = step.rawValue
         errorMessage = nil
         if let stepNumber = step.stepNumber {
@@ -501,14 +563,23 @@ final class ListingComposeWizardViewModel: WizardModel {
     // MARK: - Submit
 
     private func submit() async {
-        guard let category = form.category, let priceKind = form.priceKind else { return }
+        // Nothing goes up for everybody from a form that says "Private match".
+        guard !isPrivate, let category = form.category, let priceKind = form.priceKind else { return }
         Analytics.track(.ctaListingComposeSubmit)
+        errorMessage = nil
+        defer {
+            if let words = errorMessage, currentStep != .success {
+                refused = DealProblemPlace(id: ListingComposeErrorBanner.place, words: words, tries: (refused?.tries ?? 0) + 1)
+            }
+        }
         if !isOnlineProvider() {
             errorMessage = "You're offline. Try again when you're back online."
             return
         }
         isSubmitting = true
         defer { isSubmitting = false }
+        guard await isNowherePrivately() else { return }
+        await finishHomePoint()
 
         let isFree = priceKind == .free || category == .free
         let listingType = category.listingType
@@ -521,14 +592,14 @@ final class ListingComposeWizardViewModel: WizardModel {
         let backendCategory = submittedCategory(for: category)
         let ingredients = needsFoodDetails && !ingredientList.isEmpty ? ingredientList : nil
         let bestByDate = needsFoodDetails ? form.bestByDay : nil
-        let locationName: String? = form.locationLabel.isEmpty ? nil : form.locationLabel
-        let deliveryAvailable = form.deliveryEnabled || form.fulfillment == .delivery
+        let deliveryAvailable = asksItem ? item.draft.delivers : form.deliveryEnabled || form.fulfillment == .delivery
 
         switch mode {
         case .create:
             let request = CreateListingRequest(
                 title: trimmedTitle,
-                description: trimmedDescription,
+                // After the camera nobody is asked for one, and the server refuses an empty one.
+                description: trimmedDescription.isEmpty ? nil : trimmedDescription,
                 price: price,
                 isFree: isFree,
                 category: backendCategory,
@@ -536,15 +607,19 @@ final class ListingComposeWizardViewModel: WizardModel {
                 mediaUrls: mediaUrls,
                 layer: category.layer,
                 listingType: listingType,
-                latitude: nil,
-                longitude: nil,
-                locationName: locationName,
+                latitude: sentPoint?.latitude,
+                longitude: sentPoint?.longitude,
+                locationName: sentLocationName,
                 locationAddress: nil,
+                locationPrecision: sentPrecision,
                 meetupPreference: form.fulfillment.meetupPreference,
                 deliveryAvailable: deliveryAvailable,
                 isWanted: category.isWanted,
                 ingredients: ingredients,
-                bestByDate: bestByDate
+                bestByDate: bestByDate,
+                item: asksItem ? item.itemBody : nil,
+                handoff: asksItem ? item.handoff : nil,
+                audience: DealPrivateFlags.shared.isOn ? form.audience.rawValue : nil
             )
             do {
                 let response: CreateListingResponse = try await api.request(
@@ -552,6 +627,7 @@ final class ListingComposeWizardViewModel: WizardModel {
                 )
                 createdListingId = response.listing.id
                 let photosUploaded = await uploadLocalPhotos(listingId: response.listing.id)
+                await startSelling(listingId: response.listing.id)
                 transition(to: .success)
                 if !photosUploaded {
                     errorMessage = "Your listing is live, but some photos didn't upload. Edit the listing to add them."
@@ -561,7 +637,8 @@ final class ListingComposeWizardViewModel: WizardModel {
                     ?? "Couldn't list your item. Please try again."
             }
         case let .edit(listingId, _):
-            let request = UpdateListingRequest(
+            guard await saveItem(listingId: listingId, category: backendCategory) else { return }
+            var request = UpdateListingRequest(
                 title: trimmedTitle,
                 description: trimmedDescription,
                 price: price,
@@ -571,13 +648,19 @@ final class ListingComposeWizardViewModel: WizardModel {
                 mediaUrls: mediaUrls,
                 layer: category.layer,
                 listingType: listingType,
-                locationName: locationName,
+                latitude: sentPoint?.latitude,
+                longitude: sentPoint?.longitude,
+                locationName: sentLocationName,
+                locationPrecision: sentPrecision,
                 meetupPreference: form.fulfillment.meetupPreference,
                 deliveryAvailable: deliveryAvailable,
                 isWanted: category.isWanted,
                 ingredients: ingredients,
-                bestByDate: bestByDate
+                bestByDate: bestByDate,
+                item: movesItem(to: backendCategory) ? item.itemBody : nil,
+                handoff: movesItem(to: backendCategory) ? item.handoff : nil
             )
+            request.clearsPoint = hasChangedPlace && !isPrivate && sentPoint == nil
             do {
                 let response: UpdateListingResponse = try await api.request(
                     ListingsEndpoints.update(id: listingId, body: request)
@@ -624,7 +707,7 @@ final class ListingComposeWizardViewModel: WizardModel {
 extension ListingComposeWizardViewModel: WizardStepNaming {
     /// The steps' short names, listed down the left of the wizard on a big screen (`WizardShell`).
     var stepNames: [String] {
-        Self.stepNameList
+        isPrivate ? Self.stepNameList.filter { $0 != "Location" } : Self.stepNameList
     }
 
     private static let stepNameList = ["Photos", "Title and category", "Condition", "Price", "Location", "Review"]

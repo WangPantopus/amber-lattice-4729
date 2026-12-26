@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const express = require('express');
 const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
+const logger = require('../utils/logger');
 const geo = require('../services/geo');
 const signedOutBudget = require('../services/geo/signedOutBudget');
 const optionalAuth = require('../middleware/optionalAuth');
@@ -31,6 +32,8 @@ const { foundingSlotsOpen } = require('../services/place/foundingWindow');
 const { recordFunnelEvent, CLIENT_POSTABLE_EVENT_TYPES } = require('../services/funnelEvents');
 const { resolveUsState } = require('../utils/usState');
 const featureFlagService = require('../services/featureFlagService');
+const { isLaunchFeatureEnabled } = require('../utils/featureFlags');
+const { applyLocationPrivacy } = require('../services/marketplace/locationPrivacy');
 const ballotSummary = require('../services/ballot/summary');
 const ballotGovernments = require('../services/ballot/governments');
 const { publicPlan } = require('../services/plans/planPublic');
@@ -64,6 +67,18 @@ const guestAnswer = (label, handler) => async (req, res) => {
 router.post('/guest-receipt', guestAnswer('guest-receipt', (req) => guestCheckout.openReceipt(req.body?.guest_receipt_token)));
 router.post('/guest-claim/preview', guestAnswer('guest-claim/preview', (req) => guestCheckout.claimPreview(req.body?.claim_token)));
 router.post('/guest-claim', require('../middleware/verifyToken'), guestAnswer('guest-claim', (req) => guestCheckout.saveToAccount(req.body?.claim_token, req.user.id)));
+
+// ── GET /api/public/deals-in-use ─────────────────────────────
+// What the privacy page speaks of, of the deal agent's parts: whether each is in use at all. Never for whom.
+router.get('/deals-in-use', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    return res.json(await require('../services/deals/switches').inUse());
+  } catch (err) {
+    logger.warn('public.deals_in_use_unread', { error: err.message });
+    return res.status(503).json({ error: 'This can’t be read right now.' });
+  }
+});
 
 // ── GET /api/public/plans/:id[?invite=<token>] ──────────────
 // Nearby Plans share page (web /plans/:id). Area only: no host user id, no
@@ -316,46 +331,44 @@ router.get('/gigs/:id', async (req, res) => {
 });
 
 // ── GET /api/public/listings/:id ────────────────────────────
+// What is for sale, without its seller, its offers or a point on the map. A draft, one taken down or one past its end isn't there, and nothing
+// is while the Marketplace is off. A sold one says so, without its description.
+const FOR_SALE = new Set(['active', 'pending_pickup', 'reserved']);
+const SOLD = new Set(['sold', 'traded']);
 router.get('/listings/:id', async (req, res) => {
   try {
-    const { id } = req.params;
-
-    const { data: listing, error } = await supabaseAdmin
+    if (!isLaunchFeatureEnabled('marketplace')) return res.status(404).json({ error: 'Not found' });
+    const { data: row, error } = await supabaseAdmin
       .from('Listing')
-      .select('id, title, description, price, currency, condition, city, state, status, photos, created_at')
-      .eq('id', id)
-      .single();
+      .select('id, title, description, price, is_free, condition, location_name, location_precision, reveal_policy, status, media_urls, media_types, expires_at, created_at')
+      .eq('id', req.params.id)
+      .maybeSingle();
 
-    if (error || !listing) {
+    const isSold = SOLD.has(row?.status);
+    if (error || !row || !(isSold || FOR_SALE.has(row.status))
+      || (row.status === 'active' && row.expires_at && Date.parse(row.expires_at) <= Date.now())) {
       return res.status(404).json({ error: 'Not found' });
     }
 
-    const isSold = listing.status === 'sold' || listing.status === 'removed' || listing.status === 'expired';
-
-    // Only expose the first photo
-    let photoUrl = null;
-    if (listing.photos && Array.isArray(listing.photos) && listing.photos.length > 0) {
-      const first = listing.photos[0];
-      photoUrl = typeof first === 'string' ? first : first?.url || first?.uri || null;
-    }
-
-    res.json({
+    const listing = applyLocationPrivacy(row, null);
+    const photo = (listing.media_urls || []).find((_url, i) => (listing.media_types?.[i] || 'image') !== 'video');
+    return res.json({
       id: listing.id,
       title: listing.title,
       description: isSold ? null : (listing.description || '').slice(0, 300),
       price: listing.price,
-      currency: listing.currency || 'USD',
+      currency: 'USD',
+      is_free: Boolean(listing.is_free),
       condition: listing.condition,
-      city: listing.city,
-      state: listing.state,
+      location_name: listing.location_name,
       status: listing.status,
       is_sold: isSold,
-      photo_url: photoUrl,
+      photo_url: photo || null,
       created_at: listing.created_at,
     });
   } catch (err) {
     console.error('[public/listings] Error:', err.message);
-    res.status(500).json({ error: 'Internal server error' });
+    return res.status(500).json({ error: 'Internal server error' });
   }
 });
 
