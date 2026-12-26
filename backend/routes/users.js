@@ -5,7 +5,6 @@ const { createServerSupabaseClient } = require('../config/supabaseClient');
 const crypto = require('crypto');
 const supabase = require('../config/supabase');
 const supabaseAdmin = require('../config/supabaseAdmin');
-const { onlyHousehold } = require('../utils/homeMailAccess');
 const { signUp, signIn } = require('../config/auth');
 const rateLimit = require('express-rate-limit');
 const { clientIpKey } = require('../utils/clientIpKey');
@@ -2910,6 +2909,7 @@ router.post('/refresh', refreshLimiter, refreshDpop, async (req, res) => {
 // ============ OWN PROFILE ============
 // Required here, not at the top (scripts/ci/check-legacy-identity-aliases.js allowlists a line number further up).
 const directDb = require('../config/directDb');
+const { onlyHousehold } = require('../utils/homeMailAccess');
 
 // The profile's parts through the Data API: read alongside the User row. Mail preferences a person doesn't have yet
 // are created only once the row is known to exist (by the route, after this).
