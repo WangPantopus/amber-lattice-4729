@@ -172,15 +172,12 @@ struct HomeSearchPage: View {
             if !search.found.isEmpty {
                 DealOverline(text: "What fits")
                 ForEach(search.found) { one in
-                    VStack(alignment: .leading, spacing: Spacing.s1) {
-                        PrivateLabel(words: one.audienceLine)
-                        DealCard(
-                            title: one.title,
-                            line: [one.priceLine, one.condition].compactMap(\.self).joined(separator: " \u{00B7} ").dotsStay,
-                            opens: true,
-                            identifier: "homeSearch.found"
-                        ) { place = one.ref.isPrivate ? .privately(one.ref.id) : .listing(one.ref.id) }
-                    }
+                    DealCard(
+                        title: one.title,
+                        line: [one.audienceLine, one.priceLine, one.condition].compactMap(\.self).joined(separator: " \u{00B7} ").dotsStay,
+                        opens: true,
+                        identifier: "homeSearch.found"
+                    ) { place = one.ref.isPrivate ? .privately(one.ref.id) : .listing(one.ref.id) }
                 }
             }
         }
