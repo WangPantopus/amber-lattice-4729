@@ -247,7 +247,7 @@ internal fun ItemTermsSheet(
             onClose = writer::close,
             picture = {
                 DealGroup {
-                    ItemOfferCard("You, for discussion", preview.offer)
+                    ItemOfferCard("You, for discussion", preview.offer, leaves = preview.money?.rows?.receives)
                     preview.money?.let { ItemMoney(it) }
                     preview.turnsLine?.let { DealNote(it) }
                     preview.note?.let { DealNote(it) }

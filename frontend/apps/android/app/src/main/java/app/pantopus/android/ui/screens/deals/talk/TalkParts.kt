@@ -115,6 +115,8 @@ internal fun OfferCard(
     /** "Alex answered", over the offer as it stands then. */
     title: String? = null,
     why: List<String> = emptyList(),
+    /** What the seller is left with, right under the price. */
+    leaves: String? = null,
     /** Its own rows, in place of a task's time and list. */
     inside: (@Composable ColumnScope.() -> Unit)? = null,
 ) = Column(
@@ -145,6 +147,16 @@ internal fun OfferCard(
                 traversalIndex = if (offer.changes.isEmpty()) 0f else AFTER_THE_CHANGES
             },
     )
+    leaves?.let {
+        Text(
+            it,
+            fontSize = 15.sp,
+            lineHeight = 21.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.primary700,
+            modifier = Modifier.testTag("offer.leaves"),
+        )
+    }
     if (offer.changes.isNotEmpty()) {
         Column(modifier = Modifier.testTag("offer.changes")) {
             offer.changes.forEach {
