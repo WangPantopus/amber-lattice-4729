@@ -262,7 +262,7 @@ function proposalView(best, terms, now, { why = [], photos = [] } = {}) {
     kind: 'match', badge: badges.badge('approval'), photos, asking: view.asking, below_asking: null, ref: view.ref, audience: 'private', audience_line: view.audience_line, listing_id: null, title: view.headline, name: best.listing.title, needs_title: 'Matches your requirements',
     needs_line: needs, rows: view.rows.filter((row) => row.label !== 'Pickup'),
     why_title: 'Why this one', why: chosen, note: `${best.total ? 'This is the owner’s own price. ' : ''}Nothing is sent until you send it. The address opens once a pickup is booked.`,
-    button: 'Review offer', terms: null, offer: view.offer, talk: null, link: view.link,
+    button: best.total > 0 ? `Review ${words.dollars(best.total)} offer` : 'Review offer', terms: null, offer: view.offer, talk: null, link: view.link,
   };
 }
 /** One of their own private offers, in the goal's list. */

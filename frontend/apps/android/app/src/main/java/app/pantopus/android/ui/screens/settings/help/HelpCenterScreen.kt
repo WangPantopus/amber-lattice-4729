@@ -17,6 +17,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withLink
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
@@ -58,9 +64,7 @@ fun HelpCenterScreen(
                     color = PantopusColors.appText,
                 )
                 Text(
-                    text =
-                        "Most questions about messages and mail have answers below. " +
-                            "If you don't see yours, reach out — we read every message.",
+                    text = helpIntro(),
                     style = PantopusTextStyle.small,
                     color = PantopusColors.appTextSecondary,
                 )
@@ -207,6 +211,16 @@ private data class Section(val heading: String, val items: List<Item>)
 
 private data class Item(val question: String, val answer: String)
 
+/** What stands over the answers, with the way to the website's longer help. */
+private fun helpIntro(): AnnotatedString =
+    buildAnnotatedString {
+        append("What people ask most. There is more, part by part, at ")
+        withLink(LinkAnnotation.Url("https://pantopus.com/help", TextLinkStyles(SpanStyle(color = PantopusColors.primary600)))) {
+            append("pantopus.com/help")
+        }
+        append(". If yours isn't there, write to us: we read every message.")
+    }
+
 private val Sections =
     listOf(
         Section(
@@ -214,17 +228,15 @@ private val Sections =
             items =
                 listOf(
                     Item(
-                        question = "Why do I need to verify my email?",
+                        question = "Why do I confirm my email?",
                         answer =
-                            "Verifying your email unlocks posting, messaging, and trust signals other people look for. " +
-                                "It also lets us send you a Magic Link if you forget your password.",
+                            "So that nobody signs up with your address, and so that we can send you a link if you forget your password.",
                     ),
                     Item(
                         question = "Who can see my address?",
                         answer =
-                            "Your profile never shows your street address. People who can see your profile see the city " +
-                                "and state on it, and whether your home is verified. Posts, tasks, and listings show only the " +
-                                "location you add to them.",
+                            "Your profile never shows your street address. People who can see your profile see your city and state, " +
+                                "and whether your home is verified. A post, a task or a listing shows only the place you put on it.",
                     ),
                 ),
         ),
@@ -234,17 +246,16 @@ private val Sections =
             items =
                 listOfNotNull(
                     Item(
-                        question = "What's the difference between mail and a chat?",
+                        question = "What's the difference between a letter and a chat?",
                         answer =
-                            "Mail is asynchronous and ceremonial — it lands in your mailbox, can carry " +
-                                "attachments and trust signals, and you reply when you're ready. " +
-                                "Chats are real-time and live in the inbox tab.",
+                            "A letter comes with the mail, once a day in the morning, and waits in your mailbox. " +
+                                "A chat message is there at once. Chats open from the speech bubble at the top right.",
                     ).takeIf { LaunchFeatures.mailbox },
                     Item(
-                        question = "Why didn't my message send?",
+                        question = "Why can't I write to someone?",
                         answer =
-                            "If the other person has blocked you, or if their privacy settings prevent " +
-                                "unsolicited messages, the send fails. We surface this with a clear error in the chat thread.",
+                            "Some people take messages only from their connections, and anyone can block someone else. " +
+                                "The chat then says “You can't message this person.”",
                     ),
                 ),
         ),
@@ -255,25 +266,21 @@ private val Sections =
                     Item(
                         question = "How do I block someone?",
                         answer =
-                            "Open their profile, tap the kebab menu (•••), and choose Block. " +
-                                "You can unblock them later from Settings → Blocked users.",
+                            "Open their profile, tap ••• and choose Block. To undo it, open Settings, then Blocked users.",
                     ),
                     Item(
                         question = "How do I report a safety concern?",
                         answer =
-                            "On a post or a profile, tap the kebab menu (•••) and choose Report. For anything " +
+                            "On a post or a profile, tap ••• and choose Report. For anything " +
                                 "else, including a child safety concern, tap Send feedback below and pick what " +
                                 "it's about. Pantopus has zero tolerance for child sexual abuse and exploitation.",
                     ),
                     Item(
                         question = "How do I delete my account?",
                         answer =
-                            "Open the menu, tap Settings, then Delete account. (In older versions: Settings, " +
-                                "Visibility preferences, then Delete account at the bottom.) " +
-                                "You'll confirm in the app and verify your identity, then your account and its " +
-                                "data are removed. Finish or cancel any gigs in progress and resolve pending " +
-                                "payments first — those block deletion. If your account has payment history, " +
-                                "contact support to close it.",
+                            "Open the menu, tap Settings, then Delete account. We ask first that it's you; then the account and " +
+                                "its data go. Finish or cancel tasks that are under way, and let open payments settle, before that. " +
+                                "If you have paid or been paid on Pantopus, write to us and we close the account.",
                     ),
                 ),
         ),

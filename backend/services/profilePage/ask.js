@@ -3,7 +3,7 @@
  * asks a question about a person; Pantopus AI answers only from the lines that viewer's page shows them (Seen and
  * Signed; Said only when asked for, and then marked Said), shows each line it used, gives no opinion of the person,
  * and never writes or suggests anyone's profile text. No switch of its own (rule 4.12); the person's "Let people ask
- * about my record" (`ask_enabled`) is theirs.
+ * about my record" (`ask_enabled`) is theirs, and so is their Pantopus AI switch: off, nobody can ask (`ctx.mayAsk`).
  *
  * It uses today's Pantopus AI service (services/ai/llm.js, the draft model, low effort) and its limits: each question is
  * a turn (assistantBudget's TURN_ENDPOINTS, logged as `profile_ask`), and twenty questions a day an asker, counted from
@@ -13,7 +13,6 @@
 
 const logger = require('../../utils/logger');
 const supabaseAdmin = require('../../config/supabaseAdmin');
-const { readShare } = require('./parts');
 const { localDate, PACIFIC } = require('./compose');
 
 const ENDPOINT = 'profile_ask';
@@ -135,7 +134,7 @@ async function pageForAsker(req, lookup, loadAndCompose) {
   }
   const { ctx, page } = loaded;
   if (ctx.view === 'owner' || ctx.view === 'link' || ctx.preview || !ctx.viewerId) throw cannot();
-  if (ctx.blockedEitherWay || !readShare(ctx.share || null).ask_enabled) throw cannot();
+  if (ctx.blockedEitherWay || !ctx.mayAsk) throw cannot();
   return { ctx, page };
 }
 

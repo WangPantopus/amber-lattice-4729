@@ -310,6 +310,9 @@ public enum BusinessPageSource: String, Sendable, Hashable {
     case pulseReply = "pulse_reply"
     case search
     case mailCoupon = "mail_coupon"
+    /// An opened Local Offer, and a customer note. For counting only: an order from either is the business's own page's.
+    case mailOffer = "mail_offer"
+    case mailNote = "mail_note"
     /// An item found in the app's own search (Phase C1).
     case globalSearch = "global_search"
     /// A link an AI assistant put together (Phase C1).

@@ -24,6 +24,7 @@ import WalletBalanceCard from "@/components/wallet/WalletBalanceCard";
 import WalletTransactionList from "@/components/wallet/WalletTransactionList";
 import WithdrawModal from "@/components/wallet/WithdrawModal";
 import EarnWalletSection from "@/components/wallet/EarnWalletSection";
+import MoneySummary from "@/components/wallet/MoneySummary";
 import PayPersonPicker, { type PayMode } from "@/components/wallet/PayPersonPicker";
 import ScanQrSheet from "@/components/wallet/ScanQrSheet";
 import { TransactionRow, rowsOf, useTransactions } from "@/components/activity/transactions";
@@ -32,8 +33,8 @@ import { activityHref } from "@/lib/activityHub";
 import { launchFeatures, webFeatureFlags } from "@/lib/featureFlags";
 
 // "Pay & Wallet" (navigation simplification, spec 2.3): Pay, Request and Scan QR first, always there even at $0.00; then what the
-// person owes (only while something is owed), the balance with Withdraw, payment methods and payouts, and the recent
-// money activity. Everything the Wallet page had stays: Payment Settings, Earn, the way to every order and receipt,
+// person owes (only while something is owed), the balance with Withdraw, the month in one sentence, payment methods and
+// payouts, and the recent money activity. Everything the Wallet page had stays: Payment Settings, Earn, the way to every order and receipt,
 // booking earnings and the history.
 
 /** What waits to be paid (invoices and money requests sent to the person), each with its own Pay; the rest on the hub. */
@@ -163,6 +164,9 @@ function WalletContent() {
           onWithdraw={() => setShowWithdraw(true)}
         />
       </div>
+
+      {/* The month (or another period) in one sentence, and what makes it up one press away. */}
+      <MoneySummary />
 
       {/* Payment methods and payouts (Stripe Connect Express, to get paid by people or for help). */}
       <div className="mb-6 grid gap-3 sm:grid-cols-2" data-testid="wallet-methods-payouts">

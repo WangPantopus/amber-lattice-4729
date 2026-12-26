@@ -107,6 +107,8 @@ const SOURCE_WORDS: Record<string, string> = {
   search: 'Search',
   plan: 'Plans',
   mail_coupon: 'Digital Mail offers',
+  mail_offer: 'Local Offers',
+  mail_note: 'Your notes',
   direct_link: 'Direct link',
   public_page: 'Your page link',
   map: 'Map',

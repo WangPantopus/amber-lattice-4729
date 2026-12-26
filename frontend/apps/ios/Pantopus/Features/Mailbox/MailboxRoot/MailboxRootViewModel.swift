@@ -646,6 +646,22 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
         openOffer = LocalOfferOpen(deliveryId: item.deliveryId, homeId: item.homeId, savedMailId: nil)
     }
 
+    /// The shelf's ×: the piece leaves at once, and comes back if the server couldn't take it off.
+    func removeLocalOffer(_ item: LocalOfferItemDTO) async {
+        let before = localOffers
+        localOffers = before?.without(item.deliveryId)
+        do {
+            _ = try await api.request(
+                MailOffersEndpoints.dismiss(deliveryId: item.deliveryId, stopBusiness: false),
+                as: OfferDismissResponse.self
+            )
+            await reloadLocalOffers()
+        } catch {
+            localOffers = before
+            refreshFailureMessage = (error as? APIError)?.errorDescription ?? "Couldn't remove that offer. Try again."
+        }
+    }
+
     /// "Manage" on the shelf: the settings of the Home its offers came to. With several Homes the sheet can switch to
     /// another, as one whose offers are off isn't on the shelf.
     func openOfferSettings() {

@@ -458,7 +458,7 @@ class TokenAcceptViewModel
                 if (lower.contains("admin") || lower.contains("manager")) {
                     list.add("Invite teammates and manage seats")
                 } else {
-                    list.add("Switch identities anytime in the You tab")
+                    list.add("Open it any time from Switch in the side menu")
                 }
                 return list
             }
