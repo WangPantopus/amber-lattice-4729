@@ -4,6 +4,7 @@ const logger = require('./logger');
 const verificationAge = require('./verificationAge');
 const { chosenUsernameOrNull, isKnownMadeUpUsername } = require('./personalUsername');
 const { serializeLocalProfileForViewer } = require('../serializers/identitySerializers');
+const { notEndedYet } = require('./homeAccessPolicy');
 
 /**
  * Which of these users are verified residents, for the public "verified_resident" badge: an ACTIVE HomeOccupancy
@@ -22,7 +23,7 @@ async function verifiedResidentUserIds(userIds) {
     .from('HomeOccupancy')
     .select('user_id, verified_at, verification_source')
     .in('user_id', ids)
-    .eq('is_active', true)
+    .eq('is_active', true).or(notEndedYet())
     .eq('verification_status', 'verified')
     // A claim (home claims PR 3) is not a verified residence.
     .neq('verification_source', 'claim');
@@ -43,7 +44,7 @@ async function verifiedResidentUserIds(userIds) {
       .from('HomeOccupancy')
       .select(`home_id, user_id, is_active, verification_status, verification_source, ${FAST_CHECK_COLUMNS}`)
       .in('user_id', rest)
-      .eq('is_active', true)
+      .eq('is_active', true).or(notEndedYet())
       .eq('verification_status', 'verified')
       .eq('verification_source', 'claim')
       .not('fast_check_at', 'is', null);
