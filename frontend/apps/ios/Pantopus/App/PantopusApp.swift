@@ -96,6 +96,7 @@ struct PantopusApp: App {
                     if online {
                         SocketClient.shared.reconnectNowIfWaiting()
                         CallCenter.shared.networkChanged()
+                        AINotice.shared.settle()
                     }
                 }
                 // From Wi-Fi to cellular, or back: the open connection went with the old network.
@@ -114,6 +115,7 @@ struct PantopusApp: App {
             case .active:
                 PilotEvents.shared.enterForeground()
                 ChatOutbox.shared.enteredForeground()
+                AINotice.shared.cameToFront()
                 capturePrivacy.coversAppSwitcher = false
                 appLock.appDidBecomeActive()
                 Task { await appLock.unlockIfNeeded(automatic: true) }
@@ -147,6 +149,7 @@ struct PantopusApp: App {
                 PilotEvents.shared.enterBackground()
                 SocketClient.shared.enterBackground()
                 ChatOutbox.shared.enteredBackground()
+                AINotice.shared.leftTheFront()
                 capturePrivacy.coversAppSwitcher = true
                 appLock.appDidEnterBackground()
             @unknown default:
@@ -298,7 +301,10 @@ struct RootView: View {
         .onAppear {
             syncAppLock()
             installStepUpPrompt()
+            AINotice.shared.ask = { await AINoticePrompter.shared.ask(why: $0) }
+            AINotice.shared.bringHere = { AINoticePrompter.shared.comeToWindowInUse() }
         }
+        .task(id: signedInUserId) { AINotice.shared.settle() }
         .onChange(of: auth.state) { previous, new in
             PilotEvents.shared.authChanged()
             syncAppLock()

@@ -1897,6 +1897,8 @@ async function composeSavedPlaceToday(place) {
 module.exports = {
   composeSavedPlaceToday,
   composeHomeIntelligence,
+  // Pay & Wallet says how one bill compares, in the same numbers (services/insights/moneyPage).
+  composeBillBenchmark,
   readAccess,
   // The home record page's promise names the viewer's own next step (services/homeRecord).
   hasPendingOwnership,

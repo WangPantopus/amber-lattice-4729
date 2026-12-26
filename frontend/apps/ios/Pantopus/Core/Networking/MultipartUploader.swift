@@ -124,6 +124,9 @@ public final class MultipartUploader: @unchecked Sendable {
         // token that expires mid-flight and cost a full replay.
         var didAttemptRefresh = false
         try checkSession()
+        // A photo or document for Pantopus AI waits for its notice, as every request to it does.
+        _ = try await AINotice.shared.admit(method: "POST", path: url.path)
+        try checkSession()
         if sessionOwner.isAccessTokenExpiringSoon {
             let outcome = await sessionOwner.refreshIfPossible()
             try checkSession()
