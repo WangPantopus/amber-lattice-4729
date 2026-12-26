@@ -684,6 +684,33 @@ async function homeTaskPushText({ homeId, taskId, recipientId, actorId, action }
 }
 
 /**
+ * Task notices in the person's own list say who and which task, read for them now: the stored rows stay generic, so
+ * nothing about a task outlives somebody's place in the home. At most `limit` tasks a page; a task they can't read any
+ * more, and every row on a failed read, keeps the generic words.
+ */
+async function withHomeTaskWords(rows, userId, limit = 8) {
+  const named = (rows || []).filter((row) => ['task_assigned', 'task_completed'].includes(row.type)
+    && row.metadata?.home_id && row.metadata?.task_id).slice(0, limit);
+  if (!named.length) return rows;
+  const words = new Map();
+  try {
+    const events = named.map((row) => row.metadata.assignment_event_id).filter(Boolean);
+    const { data: assigned } = events.length
+      ? await supabaseAdmin.from('HomeTaskAssignmentDelivery').select('id, actor_id').in('id', events) : { data: [] };
+    const byWhom = new Map((assigned || []).map((row) => [String(row.id), row.actor_id]));
+    await Promise.all(named.map(async (row) => {
+      const text = await homeTaskPushText({ homeId: row.metadata.home_id, taskId: row.metadata.task_id, recipientId: userId,
+        actorId: row.type === 'task_assigned' ? byWhom.get(String(row.metadata.assignment_event_id)) : row.metadata.completed_by,
+        action: row.type === 'task_assigned' ? 'assigned you a task' : 'completed a task' });
+      if (text) words.set(row.id, text);
+    }));
+  } catch (error) {
+    logger.warn('Task notices kept their generic words', { userId, error: error.message });
+  }
+  return rows.map((row) => (words.has(row.id) ? { ...row, ...words.get(row.id) } : row));
+}
+
+/**
  * Notify the task creator that someone else completed it.
  */
 async function notifyTaskCompleted({ creatorUserId, homeId, taskId, completedAt, completedById = null }) {
@@ -694,7 +721,7 @@ async function notifyTaskCompleted({ creatorUserId, homeId, taskId, completedAt,
     title: 'A Home task was completed',
     icon: '✅',
     link: `/app/homes/${homeId}/dashboard?tab=tasks`,
-    metadata: { home_id: homeId, task_id: taskId },
+    metadata: { home_id: homeId, task_id: taskId, ...(completedById ? { completed_by: completedById } : {}) },
     idempotencyKey: `home-task-completed:${taskId}:${completedAt}`,
     pushText: await homeTaskPushText({ homeId, taskId, recipientId: creatorUserId, actorId: completedById, action: 'completed a task' }),
   });
@@ -1741,6 +1768,7 @@ module.exports = {
   notifyHomeInviteAccepted,
   notifyTaskAssigned,
   notifyTaskCompleted,
+  withHomeTaskWords,
   notifyBidReceived,
   notifyBidAccepted,
   notifyBidRejected,

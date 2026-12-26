@@ -13,7 +13,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { fold } = require('../businessCatalog/format');
 const searchWords = require('../businessMap/searchWords');
-const { searchText } = require('../storefrontItems');
+const { searchText, lookFor } = require('../storefrontItems');
 
 async function ask(params, { center, radiusMeters, limit, towns, categories, ratingMin, entityTypes }) {
   const { data, error } = await supabaseAdmin.rpc('find_businesses_by_text', {
@@ -39,7 +39,7 @@ function holding(q, { typing, ...where }) {
     // A longer word counts anywhere in a name ("crumb" finds GoldenCrumb).
     p_terms: terms.map(({ text, own, forms }) => ({ own, forms, inside: /^[a-z]{4,}$/.test(text) ? text : null })),
     p_text: q,
-    p_items: searchText(q),
+    p_items: lookFor(searchText(q)),
   }, where);
 }
 

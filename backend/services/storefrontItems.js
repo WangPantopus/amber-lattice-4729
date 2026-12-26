@@ -28,6 +28,22 @@ function searchText(q) {
   return text.length >= MIN_Q && text.length <= MAX_Q ? text : null;
 }
 
+// What somebody says is wrong at home, or who they'd call for it, and the jobs that put it right as a business lists
+// them: "plumber" and "dripping faucet" find "Leaky faucet, $120".
+const JOBS = [
+  [/\b(plumb\w*|drip\w*|leak\w*|faucets?|taps?|toilets?|clog\w*|drains?|pipes?)\b/, ['plumbing', 'plumber', 'faucet', 'toilet', 'drain', 'pipe', 'leak', 'leaky']],
+  [/\b(electric\w*|outlets?|wiring|breakers?|light switch\w*)\b/, ['electrician', 'electrical', 'outlet', 'wiring', 'breaker']],
+  [/\b(mow\w*|lawns?|yard|hedges?|rak(e|ing)|landscap\w*|gardener\w*)\b/, ['lawn', 'mowing', 'yard', 'hedge', 'landscaping', 'gardening']],
+  [/\b(maids?|housekeep\w*|house ?clean\w*|cleaning lady)\b/, ['house cleaning', 'cleaning', 'housekeeping']],
+];
+
+/** The words an item search looks for: what was typed, or a job that puts the same thing right. */
+function lookFor(text) {
+  const said = String(text || '').toLowerCase();
+  const jobs = JOBS.filter(([says]) => says.test(said)).flatMap(([, words]) => words);
+  return jobs.length ? [text, ...jobs].join(' or ') : text;
+}
+
 /** The kinds asked for ("product,menu_item"), unknown ones dropped; null for no filter. */
 function parseKinds(value) {
   const asked = String(value || '').split(',').map((k) => k.trim()).filter((k) => KINDS.includes(k));
@@ -56,7 +72,7 @@ async function matchItems(businessIds, text, { kinds = null, orderableOnly = fal
   return readByIds(businessIds, (ids) => {
     let query = supabaseAdmin.from('BusinessCatalogItem').select(MATCH_COLUMNS)
       .in('business_user_id', ids).eq('status', 'active')
-      .textSearch('search_tsv', text, { type: 'websearch', config: 'english' });
+      .textSearch('search_tsv', lookFor(text), { type: 'websearch', config: 'english' });
     if (kinds) query = query.in('kind', kinds);
     // Asked of the database, not sorted out afterwards: a chunk's row cap must not be spent on items nobody can order.
     if (orderableOnly) query = query.eq('is_orderable', true);
@@ -145,4 +161,4 @@ async function matchedItemsFor(businessIds, text, perBusiness = 3) {
   return new Map([...byBusiness].map(([businessId, list]) => [businessId, list.map((item) => card(item, { ordering, bookable }))]));
 }
 
-module.exports = { MIN_Q, MAX_Q, KINDS, searchText, parseKinds, textRank, matchItems, orderingOn, takingOrders, bookableIds, priceText, card, matchedItemsFor };
+module.exports = { MIN_Q, MAX_Q, KINDS, searchText, lookFor, parseKinds, textRank, matchItems, orderingOn, takingOrders, bookableIds, priceText, card, matchedItemsFor };

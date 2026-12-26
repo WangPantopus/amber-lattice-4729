@@ -8,7 +8,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
-const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
+const { isLaunchFeatureEnabled, aroundYouEnabled } = require('../../utils/featureFlags');
 const { isFeatureEnabled } = require('../featureFlagService');
 const homeAccess = require('../../utils/homePermissions');
 const { homeNameFor } = require('../../utils/homeMailAccess');
@@ -18,6 +18,7 @@ const { resolveLocation } = require('../context/locationResolver');
 const propertyRecords = require('../../config/propertyRecords');
 const similarHomes = require('../propertyRecords/similarHomes');
 const homeRecords = require('../propertyRecords/homeRecord');
+const mailStamps = require('../mailStamps');
 const { DESTINATIONS } = require('./destinations');
 const { matcher } = require('./match');
 
@@ -96,6 +97,8 @@ async function isOn(row, user, reads, business) {
   for (const need of row.when || []) {
     if (need.launch && !isLaunchFeatureEnabled(need.launch)) return false;
     if (need.flag && !await isFeatureEnabled(need.flag, { id: user.id, role: user.role || null })) return false;
+    if (need.around && !aroundYouEnabled()) return false;
+    if (need.stamps && !mailStamps.enabled()) return false;
     if (need.tax && !await hasTaxComparison(reads)) return false;
     if (need.moneyHub && !(business && await moneyHubOn(business.id))) return false;
     if (need.hasBusiness && !(await reads.businesses()).length) return false;
@@ -105,6 +108,7 @@ async function isOn(row, user, reads, business) {
 
 const OPENS_HOME = {
   lives: () => true,
+  proven: (home) => home.proven,
   owner: (home) => home.isOwner,
   payer: (home) => home.isOwner || home.rents,
   unproven: (home) => !home.proven,
