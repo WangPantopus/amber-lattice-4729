@@ -63,9 +63,11 @@ function publicPayment(payment) {
 }
 // What a sale costs its seller is the seller's alone: the buyer of an item reads what they pay, and nothing of the fee.
 const SELLER_PRIVATE_FIELDS = ['amount_platform_fee', 'amount_to_payee', 'amount_processing_fee', 'fee_pct'];
+/** Whether a payment is for a thing that somebody sold: to anybody, or privately (metadata.item_sale, services/dispatch/payments.js). */
+const isItemSale = (metadata) => metadata?.type === 'listing_offer_checkout' || (metadata?.type === 'dispatch' && metadata.item_sale === 'true');
 function payerPayment(payment) {
   const visible = publicPayment(payment);
-  if (visible?.metadata?.type !== 'listing_offer_checkout') return visible;
+  if (!isItemSale(visible?.metadata)) return visible;
   const { fee_rate: _rate, ...metadata } = visible.metadata;
   return Object.fromEntries(Object.entries({ ...visible, metadata }).filter(([key]) => !SELLER_PRIVATE_FIELDS.includes(key)));
 }
@@ -110,4 +112,4 @@ function paymentRowAmounts(p) {
   return { payerCents: Number(p?.amount_total || 0) || 0, payeeCents: Number(p?.amount_to_payee ?? p?.amount_total ?? 0) || 0 };
 }
 module.exports = { publicPayment, payerPayment, payeePayment, conflict, providerId, payerRefOf, assertPaymentTerms, assertIntentBinding, assertAuthorizedIntent, assertCapturedIntent,
-  capturedFeeCents, feeWorkerShare, publicGigFee, paymentRowAmounts };
+  capturedFeeCents, feeWorkerShare, publicGigFee, paymentRowAmounts, isItemSale };
