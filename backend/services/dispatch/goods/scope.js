@@ -21,6 +21,10 @@ const keptNotes = (packet) => Object.fromEntries(SERVER_KEYS.filter((key) => key
 const refuse = (code, field, message) => ({ ok: false, code, field, message });
 const text = (value, max) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 const block = (value, max) => (typeof value === 'string' ? value.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, max) : '');
+/** The most letters of an item's texts that are kept. A longer one is cut below without a word: whoever shows a review first asks `overLong`. */
+const MOST = { title: 120, description: 1000 };
+/** How long a text would be, spaces tidied as they are kept, where it is longer than what is kept: [{ field, length, most }]. */
+const overLong = (specs) => [['title', text], ['description', block]].map(([field, tidy]) => ({ field, length: tidy(specs?.[field], Infinity).length, most: MOST[field] })).filter((one) => one.length > one.most);
 const cents = (value) => (Number.isSafeInteger(value) ? value : (typeof value === 'string' && /^\d{1,9}$/.test(value) ? Number(value) : NaN));
 const measure = (value) => {
   const n = Number(value);
@@ -34,11 +38,11 @@ const measure = (value) => {
  */
 function cleanItemSpecs(input, { photoIds, comps = null } = {}) {
   const raw = input && typeof input === 'object' ? input : {};
-  const title = text(raw.title, 120);
+  const title = text(raw.title, MOST.title);
   if (title.length < 3) return refuse('VALIDATION', 'item_specs.title', 'Give it a name of at least 3 letters.');
   if (!CATEGORIES.includes(raw.category)) return refuse('VALIDATION', 'item_specs.category', 'Choose a category from the list.');
   if (!CONDITIONS.includes(raw.condition)) return refuse('VALIDATION', 'item_specs.condition', 'Say what condition it is in.');
-  const description = block(raw.description, 1000);
+  const description = block(raw.description, MOST.description);
   const brand = text(raw.brand, 80);
   const model = text(raw.model, 80);
 
@@ -245,6 +249,6 @@ function forViewer(packet, { owner, titleOnly = false }, photos = []) {
 
 module.exports = {
   SCHEMA_VERSION, ACCESS_KINDS, SERVER_KEYS, keptNotes,
-  cleanItemSpecs, cleanComps, cleanTerms, cleanSellingDefaults, cleanWant,
+  overLong, cleanItemSpecs, cleanComps, cleanTerms, cleanSellingDefaults, cleanWant,
   offerPacket, wantPacket, sideOf, isOffer, isWant, isGoods, forViewer, isPaid,
 };

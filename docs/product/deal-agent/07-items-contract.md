@@ -123,7 +123,7 @@ Every change of a fact, the handoff, the price or the condition raises `facts_ve
 
 - The buyer gets a notice, and their offer has `view.outdated`: `{ line, changes: [{ key, line }], facts_version }`. Two buttons: "Keep my offer" (`offer_keep`) and "Withdraw offer" (`offer_withdraw`, or `offer_leave` once it was accepted).
 - A correction stays one until the buyer has looked, whatever changes after it. `changes` names what it is now: "Now: Pickup · Sat · 10–11 AM". Show it beside what the screen had.
-- `POST /api/listings/{id}/offers/{offer}/review` with `{ facts_version, keep: true }` keeps it as it is; with `keep: false` an accepted one is left and the item is on sale again. A waiting one is taken back with today's `withdraw`.
+- `POST /api/listings/{id}/offers/{offer}/review` with `{ facts_version, keep: true }` keeps it as it is; with `keep: false` an accepted one is left and the item is on sale again; with a card held, from the handover time on, the seller is asked first (contract 09, section 5.1). A waiting one is taken back with today's `withdraw`.
 - Until then the seller's Accept is gray ("They have to look at what you corrected first."), and an accepted offer can't be paid (`409`, `code: "OFFER_OUTDATED"` on `POST /api/payments/intent`), nor can the seller mark it done while a card is held for it. `409 NOTHING_CHANGED`: an accepted offer can only be left after a correction.
 - A new fact that is no drawback, another price and other hours leave offers alone.
 

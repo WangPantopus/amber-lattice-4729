@@ -29,6 +29,7 @@ function badge(key, { cents = null, way = null, free = false, line = null } = {}
 
 const PAID_BACK = ['refunded_full', 'refunded', 'refund_pending'];
 /** "Your $85 was given back." for whoever paid it, and the same fact for the other one. */
+const BEING_GIVEN = (payer) => (payer ? 'Your money is being given back.' : 'The money is being given back to them.');
 const backLine = (cents, payer, pending = false) => (cents > 0 ? `${payer ? 'Your' : 'The'} ${words.dollars(cents)} ${pending ? 'is being' : 'was'} given back${payer ? '' : ' to them'}.` : null);
 /** A bid, or a yes to a posted price, for one of its two people. `reserved`: whether Pantopus keeps it for the poster now. `gig`: its status, its payment's and whether the poster confirmed the work. */
 function forBid(gig, bid, { reader, outdated = false, reserved = false, now = Date.now() }) {
@@ -73,23 +74,24 @@ function forTalk(state, { turn = null, first = false, next = null }) {
 const REVERSED = { disputed: 'attention', cancelled: 'canceled', refunded: 'canceled' };
 /**
  * An offer on a listing. `payment`: where the buyer's payment stands (listingOfferService.buyerCheckoutSummary, `state`). `hand`: what the handover says
- * (handover.view, `state`), and `open`: whether an agreed hour has come, by the database's own rule (handover.handoverFrom).
+ * (handover.view, `state`), and `open`: whether an agreed hour has come, by the database's own rule (handover.handoverFrom). `underway`: money goes back, and
+ * the bank hasn't said that it is there; how much of it isn't said before.
  */
-function forOffer(offer, { reader, payment = null, hand = null, open = false, outdated = false, free = false, now = Date.now() }) {
+function forOffer(offer, { reader, payment = null, hand = null, open = false, underway = false, outdated = false, free = false, now = Date.now() }) {
   const seller = reader === 'seller';
   const way = offer.terms?.handoff || null;
   if (hand === 'problem') return badge('attention');
   if (hand === 'checking' || offer.ending === 'charging') return badge('checking');
   const total = Math.round(Number(offer.amount) * 100);
-  if (offer.reversal) return badge(REVERSED[offer.reversal] || 'completed', { line: offer.reversal === 'refunded' ? backLine(total, !seller) : null });
+  if (offer.reversal) return badge(REVERSED[offer.reversal] || 'completed', { line: offer.reversal !== 'refunded' ? null : underway ? BEING_GIVEN(!seller) : backLine(total, !seller) });
   if (hand === 'paid') return badge('paid');
   if (offer.status === 'completed') return badge('completed');
   // Whoever called it off, and why, isn't said here: a block reads as any other. Nobody did when the time ran out.
   if (offer.ending) return badge(offer.ending_note?.by === 'clock' ? 'ended' : 'canceled');
   if (offer.status === 'accepted') {
     if (payment === 'disputed') return badge('attention');
-    // Nothing to pay: it is kept for them, and nothing confirms it before it is marked done.
-    if (free || payment === 'not_payable') return badge('reserved', { free: true });
+    // Nothing to pay: it is kept for them, and nothing confirms it before it is marked done. Too small for a card is paid all the same, by hand.
+    if (free || payment === 'not_payable') return badge('reserved', { free: free || !(total > 0) });
     // The bank has ended the hold and nothing was charged: a yes without money again.
     if (hand === 'hold_ended') return badge('reserved');
     // Not once they have called it off, or didn't take it: the seller is asked whether they still have it, and nobody is on the way.
@@ -110,9 +112,10 @@ function forOffer(offer, { reader, payment = null, hand = null, open = false, ou
 async function ofOffer(listing, offer, { reader, payment: said = undefined, held: hold = undefined, now = Date.now() }) {
   const facts = require('./items/facts');
   const known = { reader, outdated: facts.isOutdated(listing, offer), free: Boolean(listing.is_free) || !(Number(offer.amount) > 0), now };
-  if (offer.status !== 'accepted' && !offer.ending) return forOffer(offer, known);
   const handover = require('../marketplace/handover');
   try {
+    if (offer.reversal === 'refunded') known.underway = await require('../marketplace/listingOfferService').isGoingBack(offer);
+    if (offer.status !== 'accepted' && !offer.ending) return forOffer(offer, known);
     if (offer.ending) return forOffer(offer, { ...known, hand: handover.view(listing, offer, { reader, now })?.state || null });
     if (known.free) return forOffer(offer, known);
     const payment = said || (await require('../marketplace/listingOfferService').buyerCheckoutSummary({ offer, listing, buyerId: offer.buyer_id }))?.state || null;
