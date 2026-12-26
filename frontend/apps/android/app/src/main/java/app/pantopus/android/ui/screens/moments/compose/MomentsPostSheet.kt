@@ -78,6 +78,7 @@ import app.pantopus.android.data.api.models.moments.BusinessMomentDailyCapDto
 import app.pantopus.android.data.api.models.moments.BusinessMomentPlacePreviewDto
 import app.pantopus.android.data.api.models.moments.MomentBusinessActionRefBody
 import app.pantopus.android.data.moments.MomentHeight
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.screens.feed.reinvented.after.MomentExploreRow
 import app.pantopus.android.ui.screens.feed.reinvented.after.TogetherStudioRows
 import app.pantopus.android.ui.screens.moments.components.LiveGlyph
@@ -336,6 +337,7 @@ fun MomentsPostSheet(
                                         uncheckedBorderColor = PantopusColors.momentSwitchTrack,
                                         uncheckedThumbColor = Color.White,
                                     ),
+                                modifier = Modifier.switchName("Show the area instead"),
                             )
                         }
                     }
@@ -806,6 +808,7 @@ private fun NoLocationRow(
                     uncheckedBorderColor = PantopusColors.momentSwitchTrack,
                     uncheckedThumbColor = Color.White,
                 ),
+            modifier = Modifier.switchName("Don't show where"),
         )
     }
 }
@@ -851,6 +854,7 @@ private fun HeightRow(
                     uncheckedBorderColor = PantopusColors.momentSwitchTrack,
                     uncheckedThumbColor = Color.White,
                 ),
+            modifier = Modifier.switchName("Show elevation"),
         )
     }
 }
@@ -938,6 +942,7 @@ private fun WeatherRow(
                     uncheckedBorderColor = PantopusColors.momentSwitchTrack,
                     uncheckedThumbColor = Color.White,
                 ),
+            modifier = Modifier.switchName("Show the weather"),
         )
     }
 }

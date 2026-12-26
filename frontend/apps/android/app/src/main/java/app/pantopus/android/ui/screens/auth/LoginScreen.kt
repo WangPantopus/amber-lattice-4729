@@ -194,7 +194,7 @@ fun LoginScreen(
 
         Box(modifier = Modifier.height(Spacing.s5))
 
-        LoginWaitingLinkNote()
+        LoginWaitingLinkNote(viewModel::waitingInvitationLine)
 
         // Persistent login — "You were signed out for security. Sign in
         // again." (or plain expiry) shown once; dismiss / sign-in consumes it.
@@ -903,11 +903,12 @@ fun AuthTrustFooter() {
  * is, so someone new who tapped a neighbor's plan doesn't meet a bare "Welcome back". Mirrors iOS `LoginWaitingLinkNote`.
  */
 @Composable
-private fun LoginWaitingLinkNote() {
+private fun LoginWaitingLinkNote(invitationLine: suspend () -> String?) {
     val parked by DeepLinkRouter.parkedArrivals.collectAsStateWithLifecycle()
     var text by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(parked) {
         text = waitingLinkLine(PendingDeepLinkStore.peekAsync())
+        invitationLine()?.let { text = it }
     }
     val line = text ?: return
     Row(

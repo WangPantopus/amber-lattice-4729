@@ -185,7 +185,7 @@ private struct HighlightedLabel: View {
                 Text(before)
                     .foregroundColor(Theme.Color.appText)
                     + Text(match)
-                    .foregroundColor(Theme.Color.businessDark)
+                    .foregroundColor(Theme.Color.businessInk)
                     + Text(after)
                     .foregroundColor(Theme.Color.appText)
             )
@@ -220,7 +220,7 @@ private struct AddCustomCategoryRow: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Add \"\(label)\" as a custom category")
                         .pantopusTextStyle(.body)
-                        .foregroundStyle(Theme.Color.businessDark)
+                        .foregroundStyle(Theme.Color.businessInk)
                     Text(Self.subcopy)
                         .pantopusTextStyle(.caption)
                         .foregroundStyle(Theme.Color.appTextSecondary)

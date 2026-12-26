@@ -82,7 +82,7 @@ class GigComposeBenchmarkTest {
             val vm = makeVm()
             vm.selectCategory(GigComposeCategory.PetCare)
             vm.selectLength(GigTaskLength.OneHour)
-            assertEquals("Neighbors paid \$35 to \$55 for about an hour.", vm.state.value.typicalPrice?.text)
+            assertEquals("People nearby paid \$35 to \$55 for about an hour.", vm.state.value.typicalPrice?.text)
             assertEquals("Only a tap fills in the price.", "", vm.state.value.form.price)
         }
 

@@ -608,7 +608,7 @@ extension AuthManager {
             // Explicit account switching has already saved this unbound link.
             // Preserve only that exact handoff before publishing signedOut.
         } else {
-            PendingDeepLinkStore.clear()
+            PendingDeepLinkStore.clearUnlessInvitation()
         }
         for key in [
             SecureStoreKey.accessToken, SecureStoreKey.refreshToken, SecureStoreKey.userId,

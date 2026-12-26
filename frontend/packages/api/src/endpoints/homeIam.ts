@@ -146,8 +146,6 @@ export async function getRoleTemplates(homeId: string): Promise<{ templates: Rol
  */
 export async function applyMemberPreset(homeId: string, userId: string, data: {
   preset_key: string;
-  start_at?: string;
-  end_at?: string;
 }): Promise<{ message: string; preset_key: string; role_base: string }> {
   return post(`/api/homes/${homeId}/members/${userId}/role`, data);
 }
@@ -157,10 +155,15 @@ export async function applyMemberPreset(homeId: string, userId: string, data: {
  */
 export async function updateMemberRole(homeId: string, userId: string, data: {
   role_base: string;
-  start_at?: string;
-  end_at?: string;
 }): Promise<{ message: string; role_base: string }> {
   return post(`/api/homes/${homeId}/members/${userId}/role`, data);
+}
+
+/**
+ * Say when a member's access ends (an exact instant), or null for no end. A role change never carries dates.
+ */
+export async function setMemberAccessEnd(homeId: string, userId: string, endsAt: string | null): Promise<{ message: string; access_end_at: string | null }> {
+  return post(`/api/homes/${homeId}/members/${userId}/access-end`, { ends_at: endsAt });
 }
 
 /**

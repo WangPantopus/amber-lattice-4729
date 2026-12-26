@@ -145,7 +145,7 @@ struct HomeCalendarMonthGrid: View {
                 Button { onToday() } label: {
                     Text("Today")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.Color.homeDark)
+                        .foregroundStyle(Theme.Color.home)
                         .padding(.horizontal, Spacing.s2)
                         .frame(height: 36)
                         .contentShape(Rectangle())
@@ -241,7 +241,7 @@ struct HomeCalendarFilterChip: View {
         Button { onSelect() } label: {
             Text(label)
                 .font(.system(size: 12, weight: isOn ? .bold : .semibold))
-                .foregroundStyle(isOn ? Theme.Color.homeDark : Theme.Color.appTextStrong)
+                .foregroundStyle(isOn ? Theme.Color.home : Theme.Color.appTextStrong)
                 .padding(.horizontal, 13)
                 .frame(height: 30)
                 .background(isOn ? Theme.Color.homeBg : Theme.Color.appSurface)
