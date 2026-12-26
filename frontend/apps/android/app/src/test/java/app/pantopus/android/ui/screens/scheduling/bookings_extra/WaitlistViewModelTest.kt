@@ -3,6 +3,7 @@
 
 package app.pantopus.android.ui.screens.scheduling.bookings_extra
 
+import androidx.lifecycle.SavedStateHandle
 import app.pantopus.android.data.api.models.scheduling.EventTypeDto
 import app.pantopus.android.data.api.models.scheduling.GetEventTypesResponse
 import app.pantopus.android.data.api.models.scheduling.GetWaitlistResponse
@@ -56,7 +57,7 @@ class WaitlistViewModelTest {
             coEvery { repo.getEventTypes(any()) } returns NetworkResult.Success(GetEventTypesResponse(listOf(eventType)))
             coEvery { repo.getWaitlist(any(), any()) } returns NetworkResult.Success(GetWaitlistResponse(entries))
 
-            val vm = WaitlistViewModel(repo, homes, auth)
+            val vm = WaitlistViewModel(repo, homes, auth, SavedStateHandle())
             vm.start()
             advanceUntilIdle()
 
@@ -72,7 +73,7 @@ class WaitlistViewModelTest {
         runTest(dispatcher) {
             coEvery { repo.getEventTypes(any()) } returns NetworkResult.Success(GetEventTypesResponse(emptyList()))
 
-            val vm = WaitlistViewModel(repo, homes, auth)
+            val vm = WaitlistViewModel(repo, homes, auth, SavedStateHandle())
             vm.start()
             advanceUntilIdle()
 
@@ -86,7 +87,7 @@ class WaitlistViewModelTest {
             coEvery { repo.getWaitlist(any(), any()) } returns NetworkResult.Success(GetWaitlistResponse(entries))
             coEvery { repo.promoteWaitlist(any(), any()) } returns NetworkResult.Success(SchedulingOkResponse())
 
-            val vm = WaitlistViewModel(repo, homes, auth)
+            val vm = WaitlistViewModel(repo, homes, auth, SavedStateHandle())
             vm.start()
             advanceUntilIdle()
             vm.promote("w1")

@@ -191,6 +191,9 @@ public struct PostGigV1Form: Equatable, Sendable {
     /// Hours, free-text so an empty field means "omit".
     public var estimatedDuration: String
     public var items: [PostGigV1Item]
+    /// What the job must include (`gig_scope`), and the category it was chosen for; nil until the list was read.
+    public var requirements: [GigRequirementChoice]?
+    public var requirementsCategory: String?
 
     public init(
         category: GigsCategory = .all,
@@ -330,6 +333,10 @@ public final class PostGigV1ViewModel {
 
     /// The price step's typical range and saved cards.
     let priceStep: GigPriceStepModel
+    /// What a job of the form's category can include (`gig_scope`).
+    let includes: GigRequirementList
+    /// The edited task's own time window, which moves with its start.
+    private var loadedWindow: (start: Date, end: Date)?
 
     /// When set the screen is the "Edit gig" surface: `load()` prefills
     /// from `GET /api/gigs/:id` and `submit()` goes to `PATCH`.
@@ -383,6 +390,7 @@ public final class PostGigV1ViewModel {
         self.api = api
         self.uploader = uploader
         priceStep = GigPriceStepModel(api: api)
+        includes = GigRequirementList(api: api)
         state = initialState
         self.referenceNow = referenceNow
         self.editGigId = editGigId
@@ -457,6 +465,40 @@ public final class PostGigV1ViewModel {
 
     public func updateCategory(_ category: GigsCategory) {
         state.form.category = category
+    }
+
+    /// What must the job include: the list for the form's category, with what its words name ticked the first time.
+    func readIncludes() async {
+        guard GigScopeFlags.shared.isOn, state.loadState == .ready, let category = includesCategory else { return }
+        let form = state.form
+        await includes.read(category: category, text: "\(form.title)\n\(form.description)")
+        guard includes.category == category, includes.answer != nil, state.form.requirementsCategory != category else { return }
+        state.form.requirementsCategory = category
+        if isEditMode {
+            // A task that is up gets nothing it wasn't given: only what the new category doesn't have goes.
+            let known = Set(includes.items.map(\.key))
+            state.form.requirements = state.form.requirements?.filter { known.contains($0.key) }
+        } else {
+            state.form.requirements = includes.picked
+        }
+    }
+
+    func updateRequirements(_ chosen: [GigRequirementChoice]) {
+        state.form.requirements = chosen
+        state.form.requirementsCategory = includesCategory
+    }
+
+    /// The category as the server's lists name it.
+    var includesCategory: String? {
+        let form = state.form
+        if form.category == .all { return form.storedCategory }
+        return GigComposeCategory.from(rawKey: form.category.rawValue)?.backendLabel
+    }
+
+    /// What is sent: left out while the switch is off, for a task from before the list that nobody gave one, or unread.
+    private func requirements(from form: PostGigV1Form) -> [GigRequirementChoice]? {
+        guard GigScopeFlags.shared.isOn, form.requirementsCategory == includesCategory else { return nil }
+        return form.requirements
     }
 
     public func updateTitle(_ title: String) {
@@ -802,7 +844,8 @@ extension PostGigV1ViewModel {
             items: items.isEmpty ? nil : items.map(Self.itemDTO),
             engagementMode: style.engagementMode,
             holdPaymentMethodId: style == .needNow ? form.pricing.cardId : nil,
-            location: Self.gigLocation(place)
+            location: Self.gigLocation(place),
+            requirements: requirements(from: form)
         )
     }
 
@@ -839,6 +882,13 @@ extension PostGigV1ViewModel {
     /// not something the client can fake.
     private func buildUpdateBody(from form: PostGigV1Form, place: PostGigV1Place) -> UpdateGigBody {
         let pay = payTypeAndPrice(from: form)
+        // Another start takes the rest of the time with it, or helpers would be offered hours of the old day.
+        let window = GigScopeFlags.shared.isOn ? loadedWindow.flatMap { window in
+            window.start == form.scheduledAt ? nil : (start: form.scheduledAt, length: window.end.timeIntervalSince(window.start))
+        } : nil
+        // A task that closed with its window closes with it on the new day too.
+        let isWindowsEnd = window != nil && loadedWindow.map { abs($0.end.timeIntervalSince(form.deadline ?? .distantPast)) < 60 } == true
+        let closes = isWindowsEnd ? window.map { $0.start.addingTimeInterval($0.length) } : form.deadline
         return UpdateGigBody(
             title: form.title.trimmingCharacters(in: .whitespacesAndNewlines),
             description: form.description.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -848,13 +898,16 @@ extension PostGigV1ViewModel {
             scheduleType: "scheduled",
             scheduledStart: ISO8601DateFormatter().string(from: form.scheduledAt),
             attachments: uploadedAttachmentURLs(from: form),
-            deadline: form.deadline.map { ISO8601DateFormatter().string(from: $0) },
+            deadline: closes.map { ISO8601DateFormatter().string(from: $0) },
             cancellationPolicy: form.cancellationPolicy.rawValue,
             isUrgent: form.isUrgent,
             tags: form.parsedTags,
             estimatedDuration: Self.durationHours(form.estimatedDuration),
             items: form.validItems.map(Self.itemDTO),
-            location: place == loadedPlace ? nil : Self.gigLocation(place)
+            location: place == loadedPlace ? nil : Self.gigLocation(place),
+            requirements: requirements(from: form),
+            timeWindowStart: window.map { DealTimes.iso($0.start) },
+            timeWindowEnd: window.map { DealTimes.iso($0.start.addingTimeInterval($0.length)) }
         )
     }
 
@@ -959,6 +1012,13 @@ extension PostGigV1ViewModel {
            !(latitude == 0 && longitude == 0) {
             loadedPlace = PostGigV1Place(address: form.location, latitude: latitude, longitude: longitude)
             form.place = loadedPlace
+        }
+        if let start = DealTimes.date(gig.timeWindowStart), let end = DealTimes.date(gig.timeWindowEnd), end > start {
+            loadedWindow = (start, end)
+        }
+        if let rows = gig.requirements {
+            form.requirements = rows.map { GigRequirementChoice(key: $0.key, by: $0.isPosters ? .poster : .helper) }
+            form.requirementsCategory = gig.category
         }
         state.form = form
         state.validationErrors = []

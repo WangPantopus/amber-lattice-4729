@@ -103,6 +103,7 @@ export * as guestCheckout from './endpoints/guestCheckout'; // Paying a business
 export * as customerTransactions from './endpoints/customerTransactions'; // Everything someone has with businesses, and its receipts (Phase A)
 export * as publicBusinesses from './endpoints/publicBusinesses'; // The public directory (Phase A; launch key business_directory)
 export * as wallet from './endpoints/wallet';               // Wallet/balance
+export * as insights from './endpoints/insights';           // A person's own insights: money, posts, Moments, plans, listings, tasks
 export * as relationships from './endpoints/relationships'; // Trust graph (connections)
 export * as blocks from './endpoints/blocks';               // N04 — personal blocks (UserBlock), the DM admission contract
 export type { BlockedUser } from './endpoints/blocks';
@@ -156,6 +157,11 @@ export * as identitySearch from './endpoints/identitySearch';      // Identity F
 export * as broadcast from './endpoints/broadcast';                // Identity Firewall — Broadcast
 export * as identityCenter from './endpoints/identityCenter';      // Identity Firewall — Identity Center
 export * as featureFlags from './endpoints/featureFlags';          // P0.8 — Feature flag visibility
+export * as deals from './endpoints/deals';                        // The deal agent: what a job includes, Compare bids, instructions (off unless the server says)
+export * as homeSearches from './endpoints/homeSearches';          // A search for an item shared with the people one lives with (off unless the server says)
+export * as privateItems from './endpoints/privateItems';          // Private matches beside public listings: one inbox, who can see it (off unless the server says)
+export * as dealItems from './endpoints/dealItems';                // The deal agent for buying and selling: facts, offers with a day and an hour, one question for everyone (off unless the server says)
+export * as dealLearning from './endpoints/dealLearning';        // The deal agent, phase 6: what Pantopus may learn from, a suggestion, one preference (off unless the server says)
 export * as magicTask from './endpoints/magicTask';                // Magic Task — AI-powered task posting
 export * as ai from './endpoints/ai';                              // AI Agent — chat, drafts, place brief
 export * as mailCompose from './endpoints/mailCompose';            // Mail Compose — four-moment flow
@@ -244,7 +250,7 @@ export type { GigBid, GigCluster, GigStack, BrowseSections, BrowseResponse } fro
 export type { PriceBenchmark, RebookableGig, SavedTaskSearch } from './endpoints/gigs';
 
 // Types from listings (marketplace redesign)
-export type { Listing, ListingLayer, ListingType, ListingCategory, ListingCondition, ListingStatus, ListingCreator, MarketplaceBrowseParams, MarketplaceBrowseResponse, MarketplaceDiscoverResponse, MarketplaceAutocompleteResponse, ListingCategoryCluster, ListingOffer, ListingOfferStatus, ReputationScore, PriceSuggestion, TransactionReview, SavedSearch, ItemSearchFilters } from './endpoints/listings';
+export type { Listing, ListingLayer, ListingType, ListingCategory, ListingCondition, ListingStatus, ListingCreator, MarketplaceBrowseParams, MarketplaceBrowseResponse, MarketplaceDiscoverResponse, MarketplaceAutocompleteResponse, ListingCategoryCluster, ListingOffer, ListingOfferStatus, CardConfirm, ReputationScore, PriceSuggestion, TransactionReview, SavedSearch, ItemSearchFilters } from './endpoints/listings';
 
 // Types from businesses
 export type { BusinessUser, BusinessProfile, BusinessLocation, BusinessDiscoverItem, MapBusinessMarker, BusinessInsights, DiscoverySearchResult, DiscoverySearchResponse, CatalogCategory, CatalogItem, CatalogPreviewItem, MatchedItem, ItemSearchResult, DiscoverySort, EndorsementInfo, OnboardingChecklistItem, OnboardingStatus, VerificationEvidence, VerificationStatus, FoundingOfferStatus, FoundingSlotClaim, BusinessDashboardResponse, BusinessInvoice, InvoiceLineItem, InvoiceRecipient, BusinessPage, BusinessMembership, BusinessReview, BusinessHours, BusinessSpecialHours, MapBusinessesResponse, BusinessMapGroup, MapListing, MapListingCell, ListingOfficialLine, BusinessListing, SearchListing, ListingReportKind, BusinessMapSearchResponse, BusinessSuggestKind, BusinessSuggestion, BusinessSuggestResponse, PublicCatalogItem, PublicBusinessBooking, BusinessLiveMoment, MapLatestMoment, InsightsPeriod, InsightsTrend, InsightsCapabilities, InsightsViewSource, InsightsActionTaps, InsightsFunnel, InsightsTopMoment, InsightsPresence, InsightsServices, InsightsCustomers, InsightsRevenue, InsightsActionQueue, LocalPotential, LocalPotentialRadius, LocalPotentialTier, BusinessPublicEvent, BusinessPublicEventSource, BusinessPageSource, InquirySource } from './endpoints/businesses';

@@ -62,7 +62,7 @@ fun NeighborMessageInboxScreen(
     LaunchedEffect(Unit) { viewModel.load() }
 
     Column(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg)) {
-        PlaceDetailHeader(title = "Messages", address = "From verified homes nearby", onBack = onBack)
+        PlaceDetailHeader(title = "Notes from homes near you", address = "Never who sent them", onBack = onBack)
         // Pull to refresh, as on iOS: a heads-up that just came shows up.
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = viewModel::pullToRefresh, modifier = Modifier.weight(1f)) {
             when (val current = state) {

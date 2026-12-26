@@ -1200,6 +1200,8 @@ export interface ConversationSummary {
   room_ids: string[];
   total_message_count: number;
   total_unread: number;
+  /** False while the reader has muted this chat. */
+  notifications_enabled?: boolean;
   last_message_at: string | null;
   last_message_preview: string | null;
   topics: ConversationTopic[];
@@ -1218,6 +1220,8 @@ export interface GroupRoomSummary {
   home_id?: string;
   total_message_count: number;
   total_unread: number;
+  /** False while the reader has muted this chat. */
+  notifications_enabled?: boolean;
   last_message_at: string | null;
   last_message_preview: string | null;
   topics: ConversationTopic[];
@@ -1593,6 +1597,8 @@ export interface MagicTaskDraft {
   starts_asap?: boolean;
   response_window_minutes?: number | null;
   urgent_details?: object | null;
+  /** What the job must include, from its category's list (`gig_scope`). */
+  requirements?: { key: string; by: 'helper' | 'poster' }[];
 }
 
 export interface ClarifyingQuestion {

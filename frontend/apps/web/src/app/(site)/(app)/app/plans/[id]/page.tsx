@@ -6,6 +6,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, MapPin, MessageCircle, Users } from 'lucide-react';
 import { blocks, plans } from '@pantopus/api';
+import InsightsLink from '@/components/insights/InsightsLink';
 import SavePlanButton from '@/components/saved/SavePlanButton';
 import { KindGlyph, kindColors } from '@/components/plans/planKind';
 import {
@@ -37,6 +38,7 @@ import PlanTableRow from '@/components/tableRequests/PlanTableRow';
 import { isRefusal } from '@/components/tableRequests/moves';
 import { askFirst } from '@/components/takenCareOf/useSettling';
 import RefundNote from '@/components/money/RefundNote';
+import KidsNote from '@/components/plans/KidsNote';
 
 const reasons: Record<string, string> = {
   too_far: 'You can ask to join when you’re closer to this plan.',
@@ -178,6 +180,7 @@ export default function PlanPage() {
           {plan.audience === 'invited' ? ' · Private plan' : ''}
         </p>
         {!isHost && <SavePlanButton key={'save-' + id} planId={id} saved={plan.saved === true} />}
+        {isHost && !plan.business && <InsightsLink path={`plan/${id}`} />}
       </header>
       {plan.business && <PlanPaymentReturn key={'PlanPaymentReturn-' + id} id={id} onComplete={refresh} />}
       {plan.deal && (
@@ -924,6 +927,9 @@ function AskForm({ plan, busy, run }: ParticipationProps) {
             required
           />
         </label>
+      )}
+      {plan.kind !== 'playdate' && plan.kids_welcome === false && plan.audience === 'invited' && (
+        <KidsNote hostFirst={plan.host.display_name.split(' ')[0]} />
       )}
       {plan.kind === 'playdate' && (
         <>

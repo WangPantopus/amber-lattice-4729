@@ -47,6 +47,12 @@ public struct LocalOffersShelfDTO: Decodable, Sendable, Hashable {
         homes = try (c.decodeIfPresent([ShelfHome].self, forKey: .homes)) ?? []
     }
 
+    /// The shelf once this piece is taken off it.
+    func without(_ deliveryId: String) -> LocalOffersShelfDTO {
+        let left = items.filter { $0.deliveryId != deliveryId }
+        return LocalOffersShelfDTO(count: left.count, unreadCount: left.filter(\.unread).count, items: left, homes: homes)
+    }
+
     public init(count: Int, unreadCount: Int, items: [LocalOfferItemDTO], homes: [ShelfHome] = []) {
         self.count = count
         self.unreadCount = unreadCount

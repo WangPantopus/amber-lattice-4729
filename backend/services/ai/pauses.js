@@ -10,6 +10,8 @@
  * batch and hold up everyone else, and ask again right before they act (`isPaused`). Resuming works out every next time
  * again before it lifts the pause, so nothing that came due meanwhile goes out late.
  *
+ * A deal (services/deals) is different: pausing suspends each one, and only the person's own review starts it again.
+ *
  * Turning the switch `taken_care_of` off for a person ends their pause the same way, at the jobs' next run: without the page
  * they would have nowhere to resume.
  */
@@ -80,6 +82,13 @@ async function dueRows(person, build) {
 
 /** Pause everything. Pausing again keeps the first time. */
 async function pause(userId, now = new Date()) {
+  // Deals stop one by one first: they wait for their own review, whatever ends this pause. Not sure that they did: not paused, and the person
+  // hears that it didn't work.
+  await require('../deals/store').suspendAll(userId);
+  await markPaused(userId, now);
+}
+
+async function markPaused(userId, now) {
   const at = now.toISOString();
   const mark = async () => {
     const { data, error } = await supabaseAdmin.from(PREFS).update({ autopilot_paused_at: at, updated_at: at })
@@ -105,6 +114,8 @@ async function pause(userId, now = new Date()) {
  */
 async function resume(userId, now = new Date()) {
   if (!(await isPaused(userId))) return;
+  // First, so that one turned on in between can't start by this.
+  await require('../deals/store').suspendAll(userId);
   await require('./followUps').closeMissed(userId, now);
   await require('./rules').restartAfterPause(userId, now.getTime());
   await require('./memory').alertsStartFrom(userId, now);

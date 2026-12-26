@@ -13,6 +13,7 @@ import { useSettling } from '@/components/takenCareOf/useSettling';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { stampEntryIntent } from '@/lib/entryIntent';
 import { askFirst } from '@/components/takenCareOf/useSettling';
+import KidsNote from '@/components/plans/KidsNote';
 
 // Plans for the holidays, H1: the plan's page for a guest without an account (docs/product/plans-holidays/
 // 06-screens.md, W1 to W3). W1 is the invitation and its form; W2 the wait after "I'm in" (for the host's yes, or for
@@ -843,6 +844,7 @@ function DatesForm(props: GuestAnswerProps & { dates: PublicPlanDates }) {
           <Stepper label="Adults" value={adults} min={1} max={10} onChange={setAdults} disabled={busy} />
           {answer.kids_welcome ? <Stepper label="Kids" value={kids} min={0} max={10} onChange={setKids} disabled={busy} /> : null}
         </div>
+        {answer.kids_welcome ? null : <KidsNote hostFirst={hostFirst} />}
         {errors.adults || errors.kids ? <span className="text-sm text-app-error">{errors.adults || errors.kids}</span> : null}
       </div>
       {emailShown ? (
@@ -1214,6 +1216,7 @@ function GuestAnswerPage(props: GuestAnswerProps) {
             <Stepper label="Adults" value={adults} min={1} max={10} onChange={setAdults} disabled={disabled} />
             {answer.kids_welcome ? <Stepper label="Kids" value={kids} min={0} max={10} onChange={setKids} disabled={disabled} /> : null}
           </div>
+          {answer.kids_welcome ? null : <KidsNote hostFirst={hostFirst} />}
           {errors.adults || errors.kids ? <span className="text-sm text-app-error">{errors.adults || errors.kids}</span> : null}
         </div>
         {emailShown && (!hasKey || needsEmail) ? (

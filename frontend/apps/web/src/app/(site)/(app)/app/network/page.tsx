@@ -7,6 +7,7 @@ import { useSearchParams } from 'next/navigation';
 import * as api from '@pantopus/api';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
+import SearchElsewhere from '@/components/discover/SearchElsewhere';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
 import type { UserProfile, BusinessUser, Home } from '@pantopus/types';
 import { launchFeatures } from '@/lib/featureFlags';
@@ -372,12 +373,7 @@ function DiscoverPageContent() {
         {canRunSearch && !loading && searchedCurrent && !searchFailed && totalCount === 0 && (
           <div className="rounded-xl border border-app bg-surface p-8 text-center text-app-secondary">
             <p>No people, businesses or screens found. Check the spelling, or try another word.</p>
-            <p className="mt-3 text-sm">
-              Looking for something else? Posts are in{' '}
-              <Link href="/app/feed" className="font-medium text-primary-600 hover:underline">Pulse</Link>, plans in{' '}
-              <Link href="/app/plans" className="font-medium text-primary-600 hover:underline">Plans</Link>, and an address in{' '}
-              <Link href="/app/place/scout" className="font-medium text-primary-600 hover:underline">Look up an address</Link>.
-            </p>
+            <SearchElsewhere className="mt-3" />
           </div>
         )}
       </main>

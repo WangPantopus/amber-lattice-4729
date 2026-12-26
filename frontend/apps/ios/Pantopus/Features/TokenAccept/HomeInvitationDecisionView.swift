@@ -126,6 +126,7 @@ struct HomeInvitationDecisionView: View {
             Text(context.homeLabel).scaledFont(20, weight: .semibold).accessibilityIdentifier("homeInvitationHome")
             Text(context.city).foregroundStyle(Theme.Color.appTextSecondary)
             Text("Invited by \(context.inviter)")
+            if let message = context.message { Text("“\(message)”").italic().accessibilityIdentifier("homeInvitationMessage") }
             Text("Offered role: \(TokenAcceptViewModel.humanRole(context.role))")
             Text(Self.meaning)
             ForEach(Self.dates, id: \.0) { key, label in
@@ -258,6 +259,7 @@ extension HomeInvitationDecisionView {
                 Text(context.city).scaledFont(16).foregroundStyle(Theme.Color.appTextSecondary)
             }
             fact("Invited by", context.inviter)
+            if let message = context.message { Text("“\(message)”").scaledFont(16).italic() }
             fact("Offered role", TokenAcceptViewModel.humanRole(context.role))
             ForEach(Self.dates, id: \.0) { key, label in
                 if let raw = context.invitation[key]?.stringValue, let date = HomeInvitationValidation.date(raw) {

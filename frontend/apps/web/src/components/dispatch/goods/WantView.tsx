@@ -10,6 +10,7 @@ import { toast } from '@/components/ui/toast-store';
 import { useRouter } from 'next/navigation';
 import { apiError, formatCents, requestId } from '@/components/money/money';
 import { dispatchKeys, dispatchPath } from '@/lib/dispatch';
+import { useDealPrivate, useItemDeals } from '@/lib/takenCareOf';
 import { CARD, PRIMARY, QUIET, modeWords } from './itemParts';
 
 type Item = dispatchGoods.ItemDispatch;
@@ -92,6 +93,9 @@ export default function WantView({ value, initial }: {
     }
   };
   const want = value.scope?.item_want ?? null;
+  // Only for something to keep: a search doesn't borrow or rent.
+  const [dealsOn, privateOn] = [useItemDeals().on, useDealPrivate().on];
+  const handles = dealsOn && privateOn && (want?.modes ?? []).some((mode) => mode === 'item_sale' || mode === 'item_free');
 
   const toggle = async (on: boolean) => {
     setBusy(true);
@@ -123,6 +127,8 @@ export default function WantView({ value, initial }: {
       {watching || found ? (
         <section data-testid="want.watching" className={CARD}>
           <p className="flex items-center gap-2 text-[15px] text-app-text"><Bell aria-hidden className="h-4 w-4 text-primary-600" />{found ? 'You found one.' : 'You’ll get a quiet heads-up when one comes up near you.'}</p>
+          {/* Given to a search that says more (08-private-matches-contract.md, section 4). It stays a heads-up until that is turned on. */}
+          {watching && handles ? <p className="mt-3"><Link href={`/app/deals/find-item?watch=${encodeURIComponent(value.id)}`} className="font-semibold text-primary-700 hover:underline dark:text-primary-300" data-testid="want.handle">Let Pantopus handle it<span aria-hidden> ›</span></Link><span className="block text-[13px] text-app-text-secondary">Say what it must have and by when. I look among listings too. You make every offer.</span></p> : null}
           {watching ? (
             <button type="button" data-testid="want.stop" disabled={busy} onClick={() => void toggle(false)} className={`${QUIET} mt-3`}>
               <span className="inline-flex items-center gap-1.5"><BellOff aria-hidden className="h-4 w-4" />Stop</span>

@@ -198,7 +198,7 @@ public struct HomeBookingTag: View {
             Icon(.calendarCheck, size: 10, color: Theme.Color.home)
             Text("Booking")
                 .font(.system(size: 9.5, weight: .bold))
-                .foregroundStyle(Theme.Color.homeDark)
+                .foregroundStyle(Theme.Color.home)
         }
         .padding(.horizontal, Spacing.s2)
         .padding(.vertical, 2)

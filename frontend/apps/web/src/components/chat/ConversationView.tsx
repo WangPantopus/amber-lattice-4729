@@ -449,8 +449,8 @@ export default function ConversationView({
         </div>
       )}
 
-      {/* Input */}
-      <ChatInput
+      {/* Input. A chat that takes no messages and has none says so above, once */}
+      {!(chat.directChatError && chat.messages.length === 0) && <ChatInput
         key={chat.composerDraft.key}
         draft={chat.composerDraft}
         initialText={initialText}
@@ -467,7 +467,7 @@ export default function ConversationView({
         onCancelEdit={chat.cancelEdit}
         onSaveEdit={chat.saveEdit}
         lockedNote={chat.sendRefusal}
-      />
+      />}
       </>
       )}
 

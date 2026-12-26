@@ -27,7 +27,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const returnedRefunds = require('../returnedRefunds');
 const logger = require('../../utils/logger');
 const walletService = require('../walletService');
-const { publicGigFee, capturedFeeCents, paymentRowAmounts } = require('../../stripe/gigPaymentProof');
+const { publicGigFee, capturedFeeCents, paymentRowAmounts, isItemSale } = require('../../stripe/gigPaymentProof');
 const { loadChatPeople } = require('../chatPeople');
 const {
   OTHERS_WORDS, isUuid, clip, zoneOr, whenLabel, dayLabel, firstNameOf,
@@ -483,11 +483,11 @@ const PAYMENT_COLUMNS = [
   'id', 'payer_id', 'payee_id', 'gig_id', 'amount_total', 'amount_to_payee', 'amount_platform_fee', 'tip_amount',
   'payment_status', 'payment_type', 'transfer_status', 'description', 'refunded_amount', 'dispute_id', 'dispute_status',
   'cooling_off_ends_at', 'created_at',
-  'meta_type:metadata->>type', 'meta_business:metadata->>business_user_id', 'gig_fee:metadata->gig_fee',
+  'meta_type:metadata->>type', 'meta_item_sale:metadata->>item_sale', 'meta_business:metadata->>business_user_id', 'gig_fee:metadata->gig_fee',
   'gig:gig_id(title)',
 ].join(', ');
 
-const withMetadata = (row) => ({ ...row, metadata: { type: row.meta_type || null, business_user_id: row.meta_business || null, gig_fee: row.gig_fee || null } });
+const withMetadata = (row) => ({ ...row, metadata: { type: row.meta_type || null, item_sale: row.meta_item_sale || null, business_user_id: row.meta_business || null, gig_fee: row.gig_fee || null } });
 
 /** What a payment was for, in plain words. */
 function purposeOf(payment) {
@@ -586,7 +586,8 @@ function paymentForModel(payment, { userId, zone, now, names, refunds, credits, 
   // What reached them, when their bank sent a refund back.
   const back = returnedRefunds.payerReads(Number(payment.refunded_amount || 0), paid ? returned.get(payment.id) : null);
   const refundedCents = back.cents;
-  const platformFee = Number(payment.amount_platform_fee || 0);
+  // What a sold thing costs its seller is the seller's alone, as on the screens (payerPayment).
+  const platformFee = paid && isItemSale(payment.metadata) ? 0 : Number(payment.amount_platform_fee || 0);
   const wallet = paid ? null : walletWords(payment, credit, zone, now);
   return {
     payment_id: payment.id,

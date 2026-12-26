@@ -57,7 +57,9 @@ async function tellFormerOwners({ homeId, claimId, userIds }) {
   for (const userId of new Set(userIds)) {
     try {
       await require('./notificationService').createNotification({ userId, type: 'ownership_ended', title: 'Your ownership has ended',
-        body: `${ended} If you still own it, contact help@pantopus.com right away.`, icon: '🏠', link: '/homes',
+        body: `${ended} If you still own it, contact help@pantopus.com right away.`, icon: '🏠',
+        // Every installed app opens this one; the bare /homes only the website does.
+        link: '/place',
         metadata: { home_id: homeId, claim_id: claimId }, idempotencyKey: `ownership-ended:${claimId}:${userId}` });
     } catch (error) { logger.warn('Former owner notice failed', { errorCode: error?.code }); }
     await emailClaimant({ userId, heading: `Your ownership of ${where} on Pantopus has ended`,

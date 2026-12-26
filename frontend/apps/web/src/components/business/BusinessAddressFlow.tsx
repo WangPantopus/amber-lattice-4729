@@ -10,7 +10,7 @@ import type {
 } from '@pantopus/types';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { useMyHomeCenter } from '@/lib/myHomes';
-import { INTENT_OPTIONS } from './shared/locationIntents';
+import { INTENT_OPTIONS, intentLabel, typeLabel } from './shared/locationIntents';
 
 const MapPreview = dynamic(() => import('./MapPreview'), { ssr: false });
 
@@ -345,6 +345,12 @@ export default function BusinessAddressFlow({
         </div>
       </div>
 
+      {intent === 'HOME_BASED_PRIVATE' && (
+        <p className="text-sm text-app-text-secondary" data-testid="address-flow-private">
+          Your street stays private. People see your town and the area you serve.
+        </p>
+      )}
+
       {/* Verify button */}
       {resolved && intent && flowState !== 'VALIDATING' && flowState !== 'DECISION_RECEIVED' && flowState !== 'COLLECTING_SUITE' && flowState !== 'CMRA_OPTIONS' && flowState !== 'CONFLICT_OPTIONS' && flowState !== 'CREATING' && (
         <button
@@ -376,7 +382,7 @@ export default function BusinessAddressFlow({
           )}
           <div className="flex items-center gap-2 mt-2">
             <span className="inline-block rounded-full bg-green-100 text-green-800 text-xs font-medium px-2 py-0.5">
-              {verdict.decision.business_location_type}
+              {typeLabel(verdict.decision.business_location_type) ?? intentLabel(intent)}
             </span>
           </div>
           <button
@@ -468,7 +474,8 @@ export default function BusinessAddressFlow({
       {flowState === 'DECISION_RECEIVED' && verdict && ['place_mismatch', 'mixed_use', 'high_risk'].includes(verdict.decision.status) && (
         <DecisionCard accent="amber" title="Double-check this location" testId="decision-warning">
           <p className="text-sm text-app-text-secondary">
-            This address looks like a <strong>{verdict.decision.business_location_type}</strong> location, but you selected <strong>{intent}</strong>.
+            You picked “{intentLabel(intent)}”, and the records about this address say something else
+            {typeLabel(verdict.decision.business_location_type) ? <>: “{typeLabel(verdict.decision.business_location_type)}”</> : null}.
           </p>
           <div className="mt-3 space-y-2">
             <OptionCard
@@ -479,7 +486,7 @@ export default function BusinessAddressFlow({
             />
             <OptionCard
               label="Continue with extra verification"
-              description={`Additional verification will be required: ${(verdict.decision.required_verification || []).join(', ') || 'photo or document upload'}.`}
+              description="We’ll check it another way first, for example with a code by mail or a document."
               onClick={handleCreateLocation}
               testId="warning-continue"
             />

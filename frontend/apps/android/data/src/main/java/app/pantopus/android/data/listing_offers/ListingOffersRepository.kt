@@ -2,8 +2,12 @@
 
 package app.pantopus.android.data.listing_offers
 
+import app.pantopus.android.data.api.models.listing_offers.AcceptListingOfferBody
+import app.pantopus.android.data.api.models.listing_offers.CompleteListingOfferBody
 import app.pantopus.android.data.api.models.listing_offers.CounterListingOfferBody
 import app.pantopus.android.data.api.models.listing_offers.CreateListingOfferBody
+import app.pantopus.android.data.api.models.listing_offers.ListingConfirmDto
+import app.pantopus.android.data.api.models.listing_offers.ListingOfferDto
 import app.pantopus.android.data.api.models.listing_offers.ListingOfferResponseEnvelope
 import app.pantopus.android.data.api.models.listing_offers.ListingOffersResponse
 import app.pantopus.android.data.api.net.NetworkResult
@@ -32,10 +36,34 @@ class ListingOffersRepository
         ): NetworkResult<ListingOfferResponseEnvelope> =
             safeApiCall { api.createOffer(listingId, CreateListingOfferBody(amount = amount, message = message)) }
 
+        /** A yes counts for the offer that was read: its `terms_key` goes along. */
+        suspend fun accept(
+            listingId: String,
+            offer: ListingOfferDto,
+        ): NetworkResult<ListingOfferResponseEnvelope> = accept(listingId, offer.id, offer.view?.termsKey)
+
         suspend fun accept(
             listingId: String,
             offerId: String,
-        ): NetworkResult<ListingOfferResponseEnvelope> = safeApiCall { api.acceptOffer(listingId, offerId) }
+            termsKey: String?,
+        ): NetworkResult<ListingOfferResponseEnvelope> =
+            safeApiCall { api.acceptOffer(listingId, offerId, AcceptListingOfferBody(termsKey)) }
+
+        /** Marks a sale done. [paidAnotherWay]: a card that is held is let go, and nobody is charged. */
+        suspend fun finishSale(
+            listingId: String,
+            offerId: String,
+            paidAnotherWay: Boolean = false,
+        ): NetworkResult<ListingOfferResponseEnvelope> =
+            safeApiCall { api.completeOffer(listingId, offerId, CompleteListingOfferBody(paidAnotherWay = true.takeIf { paidAnotherWay })) }
+
+        /** The buyer has it: their held card is charged for exactly what [confirm] said. */
+        suspend fun confirmReceived(
+            listingId: String,
+            offerId: String,
+            confirm: ListingConfirmDto,
+        ): NetworkResult<ListingOfferResponseEnvelope> =
+            safeApiCall { api.completeOffer(listingId, offerId, CompleteListingOfferBody(confirm.totalCents, confirm.termsKey)) }
 
         suspend fun decline(
             listingId: String,

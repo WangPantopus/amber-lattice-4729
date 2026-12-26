@@ -12,6 +12,9 @@
  *                  comes up. The owner of an item never learns who is watching, or how many.
  *   tellWatchers   an item was put up: the people watching for one like it are told once each
  *   found          a watcher's pickup is booked: that watch ends
+ *   met            what they looked for was bought another way, or the goal it was linked to is met: it ends too
+ *   seenNear       every check of a match but the words, for the one other reader of these items (a buyer's goal,
+ *                  services/deals/items/private/find.js)
  *
  * A match is measured between the two homes' coarse cells (matching.js), needs a verified home on both sides, and
  * never crosses a block either way.
@@ -199,6 +202,26 @@ async function openItems(modes, exceptOwnerId, point, miles) {
 }
 
 /**
+ * The open items near a home that this person may see: in the modes open to them, near enough by the two homes' cells, and never
+ * across a block either way (a block that can't be read throws). Who reads must be an adult with a verified home there: the caller
+ * asks that first. `fits(item, miles)`: which of them are meant. → [{ item, miles, place }], in no order
+ */
+async function seenNear(user, { home, modes, miles, fits }) {
+  const pool = await openItems(await modesFor(user, modes), user.id, home.point, miles);
+  // Their own home is among them, so that this is read also when nothing is near: the time it takes says nothing about what they can't see.
+  const places = await people.placesOf([home.id, ...pool.map((row) => row.home_id)]);
+  const near = [];
+  for (const item of pool) {
+    const place = places.get(people.key(item.home_id));
+    const away = matching.coarseMiles(home.point, place?.point);
+    if (fits(item, away)) near.push({ item, miles: away, place });
+  }
+  if (!near.length) return near;
+  const blocked = await people.blockedAmong(user.id, near.map(({ item }) => item.origin_user_id));
+  return near.filter(({ item }) => !blocked.has(people.key(item.origin_user_id)));
+}
+
+/**
  * GET /goods/matches?want_id=. The items that answer a want, nearest first: `{ matches, watch_offer? }`. With none,
  * `watch_offer` is always there: a client draws that sentence and its button, never an empty list.
  */
@@ -222,21 +245,15 @@ async function matchesOf(user, want) {
     const people_ = asked.modes.includes('item_borrow') ? await askPeople(user, want, asked) : null;
     return people_ ? { ...out, ask_people: people_ } : out;
   };
-  const pool = await openItems(await modesFor(user, asked.modes), user.id, home.point, Number(asked.radius_miles) || LIMITS.watch_radius_miles.default);
-  const places = await people.placesOf(pool.map((row) => row.home_id));
-  const near = [];
-  for (const item of pool) {
-    const miles = matching.coarseMiles(home.point, places.get(people.key(item.home_id))?.point);
-    if (matching.fits(asked, { mode: item.route_mode, specs: item.scope_packet.item_specs, terms: item.scope_packet.terms }, miles)) near.push({ item, miles });
-  }
+  const near = await seenNear(user, {
+    home, modes: asked.modes, miles: Number(asked.radius_miles) || LIMITS.watch_radius_miles.default,
+    fits: (item, miles) => matching.fits(asked, { mode: item.route_mode, specs: item.scope_packet.item_specs, terms: item.scope_packet.terms }, miles),
+  });
   // What the thing is for is never required, but an item that also says it ("a cover for my grill": a grill cover) comes first.
   const forWords = matching.splitWant(asked.query).extra;
   const alsoSays = ({ item }) => { const words = matching.itemWords(item.scope_packet.item_specs); return forWords.filter((word) => words.has(word)).length; };
   for (const entry of near) entry.also = forWords.length ? alsoSays(entry) : 0;
-  if (!near.length) return none();
-  const blocked = await people.blockedAmong(user.id, near.map(({ item }) => item.origin_user_id));
-  const shown = near.filter(({ item }) => !blocked.has(people.key(item.origin_user_id)))
-    .sort((a, b) => b.also - a.also || a.miles - b.miles || Date.parse(b.item.created_at) - Date.parse(a.item.created_at)).slice(0, SHOWN);
+  const shown = near.sort((a, b) => b.also - a.also || a.miles - b.miles || Date.parse(b.item.created_at) - Date.parse(a.item.created_at)).slice(0, SHOWN);
   if (!shown.length) return none();
   const files = await views.filesFor(shown.flatMap(({ item }) => (item.scope_packet.item_specs.photo_file_ids || []).slice(0, 3)));
   return answer(shown.map(({ item, miles }) => views.card(item, {
@@ -347,8 +364,12 @@ async function tellWatchers(item) {
   const wants = await watching(item.origin_user_id, itemPlace?.point);
   if (!wants.length) return 0;
   const places = await people.placesOf([item.home_id, ...wants.map((want) => want.home_id)]);
+  // What a goal ("Find it for me") tells of isn't told again by the watch it was given.
+  // eslint-disable-next-line global-require
+  const looked = await require('../../deals/items/private/watches').lookedAfter(wants, item, places);
   let told = 0;
   for (const want of wants) {
+    if (looked.has(want.id)) continue;
     try {
       if (await answers(want, item, places)) {
         await notices.watchMatch(want, item);
@@ -362,18 +383,36 @@ async function tellWatchers(item) {
   return told;
 }
 
-/** This person's pickup of this item is booked: any watch of theirs that it answers ends, noted as found. */
-async function found(userId, item) {
+/** Ends these watches, noted as found. A failure is logged: the watch then ends by its time. */
+async function endAsFound(wants, note) {
+  for (const want of wants) {
+    await store.transition(want.id, ['drafting', 'routing'], 'cancelled', {
+      actor: 'system', scope_packet: { ...want.scope_packet, watch_found: { ...note, at: new Date().toISOString() } },
+    }).catch((err) => logger.warn('dispatch.goods.watch_not_closed', { wantId: want.id, error: err.message }));
+  }
+}
+
+async function openWants(userId) {
   const { data, error } = await supabaseAdmin.from('Dispatch').select('*').eq('origin_user_id', userId).eq('dispatch_kind', 'item')
     .eq('scope_packet->>side', 'want').in('status', ['drafting', 'routing']).limit(20);
   if (error) throw unavailable();
-  for (const want of (data || []).filter(scope.isWant)) {
-    const asked = want.scope_packet.item_want;
-    if (!matching.modeFits(asked, item.route_mode) || !matching.wordsFit(asked, item.scope_packet.item_specs)) continue;
-    await store.transition(want.id, ['drafting', 'routing'], 'cancelled', {
-      actor: 'system', scope_packet: { ...want.scope_packet, watch_found: { item_id: item.id, at: new Date().toISOString() } },
-    }).catch((err) => logger.warn('dispatch.goods.watch_not_closed', { wantId: want.id, error: err.message }));
-  }
+  return (data || []).filter(scope.isWant);
+}
+
+/** This person's pickup of this item is booked: any watch of theirs that it answers ends, noted as found. */
+async function found(userId, item) {
+  const answered = (await openWants(userId)).filter(({ scope_packet: { item_want: asked } }) => matching.modeFits(asked, item.route_mode) && matching.wordsFit(asked, item.scope_packet.item_specs));
+  await endAsFound(answered, { item_id: item.id });
+}
+
+/**
+ * What they looked for was bought another way: the watch their goal was linked to (`wantId`) ends, if the goal still looked for the same words
+ * (`query`), and any other that this thing answers, by the same rule as `found`. `thing`: { title, category } of what was bought, or null.
+ */
+async function met(userId, { wantId = null, query = null, thing = null }) {
+  const answered = (await openWants(userId)).filter((want) => (same(want.id, wantId) && String(query || '').toLowerCase() === want.scope_packet.item_want.query.toLowerCase())
+    || (thing && matching.modeFits(want.scope_packet.item_want, 'item_sale') && matching.wordsFit(want.scope_packet.item_want, thing)));
+  await endAsFound(answered, { elsewhere: true });
 }
 
 /** The person's wants, newest first (GET /goods/mine?side=want). */
@@ -384,4 +423,4 @@ async function listMine({ user, status = 'active', cursor = null, limit = 20 }) 
     { cursor, limit });
 }
 
-module.exports = { WATCH_OFFER, readAsk, queryOf, previewAsk, ownWant, createWant, matchesFor, matchesOf, watch, unwatch, tellWatchers, found, listMine, watching };
+module.exports = { WATCH_OFFER, readAsk, queryOf, previewAsk, ownWant, createWant, matchesFor, matchesOf, seenNear, watch, unwatch, tellWatchers, found, met, listMine, watching };

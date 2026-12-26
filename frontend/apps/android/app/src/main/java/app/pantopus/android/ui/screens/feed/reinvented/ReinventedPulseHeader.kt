@@ -481,7 +481,7 @@ private const val SCOPE_SMALLEST = 0.85f
 /** "Camas · 25 mi", "Around me" before the town is known, or "Close circle". */
 internal fun scopeTitle(state: ReinventedPulseState): String =
     when (state.reach) {
-        ReinventedPulseViewModel.CLOSE -> state.circleName ?: "Close circle"
+        ReinventedPulseViewModel.CLOSE -> state.circleName ?: "Connections"
         ReinventedPulseViewModel.EXPLORE -> "Explore"
         else -> state.placeLabel?.let { "$it · ${state.miles} mi" } ?: "Around me"
     }

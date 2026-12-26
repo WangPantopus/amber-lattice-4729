@@ -71,6 +71,8 @@ sealed interface ChatAICardRun {
     data class Failed(
         override val actionId: String,
         val message: String,
+        /** The card doesn't hold any more: it ran out, was used, or what it was about changed. */
+        val isOver: Boolean = false,
     ) : ChatAICardRun
 }
 
@@ -97,6 +99,10 @@ data class ChatAIActionCard(
     val dismissed: Boolean = false,
     /** The server's state says it expired with nothing done, whatever this phone's clock says (phase 3 §4.3). */
     val expiredOnServer: Boolean = false,
+    /** On a card that starts something of the deal agent's. */
+    val deal: ChatAIDealCard? = null,
+    /** One short sentence of the assistant's under such a card. */
+    val note: String? = null,
 ) {
     /** A request is in flight: every button on the card waits for it. */
     val isRunning: Boolean

@@ -78,6 +78,7 @@ export default function PlanForm({
   });
   const [occasion, setOccasion] = useState<plans.Occasion>();
   const [quick, setQuick] = useState<QuickStart>();
+  const [previewing, setPreviewing] = useState(false);
   const occasionFlag = useFeatureFlag('plans_occasions');
   const privateFlag = useFeatureFlag('plans_private');
   const kindsFlag = useFeatureFlag('plans_kinds');
@@ -119,6 +120,7 @@ export default function PlanForm({
   }
   return (
     <>
+      <div hidden={previewing}>
       {!initial && !fromMoment && !agreedId && !!choices.data?.businesses.length && (
         <label className="mb-4 block text-sm font-medium">
           Host as
@@ -177,6 +179,7 @@ export default function PlanForm({
           {quick && <p role="status" className="mt-2 text-sm text-app-secondary">Filled in below. Change what you like, then choose where to meet.</p>}
         </div>
       )}
+      </div>
       <PlanEditor
         key={hostId || againId || occasion?.key || quick?.label || webDraft?.id || 'personal'}
         quick={hostId || occasion ? undefined : quick}
@@ -188,6 +191,7 @@ export default function PlanForm({
         fromMoment={seed.data}
         agreed={agreed.data}
         webDraft={webDraft}
+        onPreview={setPreviewing}
       />
     </>
   );
@@ -203,6 +207,7 @@ function PlanEditor({
   agreed,
   webDraft,
   quick,
+  onPreview,
 }: {
   initial?: plans.Detail;
   business?: plans.BusinessHost;
@@ -214,10 +219,16 @@ function PlanEditor({
   webDraft?: PendingPlanDraft | null;
   /** One of "Start with": filled in until the person changes it. */
   quick?: QuickStart;
+  /** Told while the preview stands there: what is above the form goes with the form. */
+  onPreview: (shown: boolean) => void;
 }) {
   const [initial] = useState(current);
   const defaults = initial ?? again;
   const [preview, setPreview] = useState<Draft>();
+  useEffect(() => {
+    onPreview(!!preview);
+    return () => onPreview(false);
+  }, [preview, onPreview]);
   const [dealEdit, setDealEdit] = useState<{ changes: Changes; quote: DealQuote }>();
   const query = useSearchParams();
   const gameId = query.get('game');

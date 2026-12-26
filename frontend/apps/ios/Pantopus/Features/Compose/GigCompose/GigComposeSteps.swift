@@ -280,6 +280,9 @@ public enum GigComposeStep: Int, CaseIterable, Sendable {
     case budget
     case review
     case success
+    /// "What must the job include?", between the details and the price (`gig_scope`). Last here, so a draft kept by an
+    /// older build opens on the step it was on.
+    case includes
 
     /// Total number of "step N of M" steps shown in the readout. Excludes
     /// the success terminal.
@@ -292,7 +295,7 @@ public enum GigComposeStep: Int, CaseIterable, Sendable {
         case .fillGaps: 2
         case .budget: 3
         case .review: 4
-        case .success: nil
+        case .success, .includes: nil
         }
     }
 }
@@ -481,6 +484,16 @@ public struct GigComposeFormState: Codable, Sendable, Equatable {
     public var beneficiaryUserId: String?
     /// Display name backing the identity chip ("ACME PLUMBING").
     public var beneficiaryName: String?
+    /// What the job must include, and the kind of work it was chosen for; nil until that step was seen.
+    public var requirements: [GigRequirementChoice]?
+    public var requirementsCategory: GigComposeCategory?
+    /// When the helper has to be done, for a task with a start.
+    public var windowEndISO: String?
+    /// "Let Pantopus handle it": the poster's private instructions. They stay with the draft on this phone and start
+    /// nothing before the task is posted.
+    public var instructions: PosterTerms?
+    /// What Pantopus may do with them, as it was read on the sheet. Kept where they are.
+    public var instructionsRead: DealReadPermission?
 
     public init(
         step: Int = GigComposeStep.describe.rawValue,
@@ -569,5 +582,7 @@ public struct GigComposeFormState: Codable, Sendable, Equatable {
             || !items.isEmpty
             || deliveryDetails?.hasAnyData == true
             || proServiceDetails?.hasAnyData == true
+            || requirements != nil
+            || instructions != nil
     }
 }

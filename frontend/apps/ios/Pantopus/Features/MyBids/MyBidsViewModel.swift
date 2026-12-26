@@ -148,7 +148,7 @@ public enum MyBidsStatus: Sendable, Hashable {
 public enum MyBidsFooter: Sendable, Hashable {
     /// Active bid: ghost "Withdraw" (destructive) + primary "Edit bid".
     case edit
-    /// Active offer on a set price: "Take it back" + "View details". There
+    /// Active offer on a set price: "Take it back" ("Withdraw" where the deal agent is on) + "View details". There
     /// is no amount to edit: the task's page has the yes and the one suggestion.
     case offer
     /// Countered bid awaiting the bidder's response: destructive
@@ -181,12 +181,15 @@ public struct WithdrawSheetTarget: Identifiable, Sendable {
     public let gigTitle: String
     /// An offer on a set price rather than a bid.
     public let isOffer: Bool
+    /// The deal agent's words: an offer is withdrawn, not taken back.
+    public let isDeal: Bool
 
-    public init(id: String, gigId: String, gigTitle: String, isOffer: Bool = false) {
+    public init(id: String, gigId: String, gigTitle: String, isOffer: Bool = false, isDeal: Bool = false) {
         self.id = id
         self.gigId = gigId
         self.gigTitle = gigTitle
         self.isOffer = isOffer
+        self.isDeal = isDeal
     }
 }
 
@@ -296,6 +299,8 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     /// Bound to the Edit Bid sheet — populated when the user taps the
     /// "Edit bid" footer action on an Active row.
     public var editBidTarget: EditBidSheetTarget?
+    /// The bid form with answers (`gig_scope`).
+    var formTarget: BidFormTarget?
 
     /// Bound to the Leave Review sheet — populated when the user taps
     /// "Leave a review" on a Done row.
@@ -547,7 +552,9 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     public func requestWithdraw(_ dto: BidDTO) {
         guard let gigId = dto.gigId else { return }
         let title = dto.gig?.title ?? "this task"
-        withdrawTarget = WithdrawSheetTarget(id: dto.id, gigId: gigId, gigTitle: title, isOffer: dto.postedPrice != nil)
+        withdrawTarget = WithdrawSheetTarget(
+            id: dto.id, gigId: gigId, gigTitle: title, isOffer: dto.postedPrice != nil, isDeal: dto.badge != nil
+        )
     }
 
     /// Cancel the sheet without performing a withdrawal.
@@ -588,6 +595,15 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     /// The view binds `editBidTarget` and renders the sheet on demand.
     public func requestEditBid(_ dto: BidDTO) {
         guard let gigId = dto.gigId else { return }
+        // A task that says what it includes is answered row by row; one from before the list keeps the older form.
+        if GigScopeFlags.shared.isOn, dto.scopeState != nil {
+            formTarget = BidFormTarget(gigId: gigId, kind: dto.postedPrice == nil ? .bid : dto.isSuggestedPrice ? .suggest : .yes)
+        } else {
+            openOlderForm(dto, gigId: gigId)
+        }
+    }
+
+    private func openOlderForm(_ dto: BidDTO, gigId: String) {
         let messageParts = Self.splitMessageAndTerms(dto.message)
         editBidTarget = EditBidSheetTarget(
             id: dto.id,
@@ -599,6 +615,12 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
             initialProposedTime: dto.proposedTime,
             initialTerms: messageParts.terms
         )
+    }
+
+    /// A bid saved from the form with answers: the list is read again and says so.
+    func bidFormSent(_ words: String) {
+        toast = ToastMessage(text: words, kind: .success)
+        Task { await refresh() }
     }
 
     /// Tear down the Edit Bid sheet without committing.
@@ -702,6 +724,11 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     public func acceptCounter(_ dto: BidDTO) async {
         guard let gigId = dto.gigId, let counter = dto.counterAmount,
               let index = bids.firstIndex(where: { $0.id == dto.id }) else { return }
+        if GigScopeFlags.shared.isOn, dto.counterInclude?.isEmpty == false || dto.counterMessage?.isEmpty == false {
+            // What else is asked for, in rows or in words, is read on the task's page before anyone says yes to it.
+            onOpenBid(dto)
+            return
+        }
         let previous = bids
         bids[index] = Self.counterRespondedCopy(of: bids[index], accepted: true)
         rebuild()
@@ -714,6 +741,7 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
                 text: "Counter accepted — your bid is now \(OffersViewModel.formatPrice(counter)).",
                 kind: .success
             )
+            if GigScopeFlags.shared.isOn { await refresh() }
         } catch {
             bids = previous
             rebuild()
@@ -738,6 +766,7 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
                 as: PlaceBidResponse.self
             )
             toast = ToastMessage(text: "Counter declined — your original bid stands.", kind: .success)
+            if GigScopeFlags.shared.isOn { await refresh() }
         } catch {
             bids = previous
             rebuild()
@@ -878,7 +907,8 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
             if case let .countered(amount) = status {
                 return .counter(amount: amount)
             }
-            return dto.postedPrice == nil ? .edit : .offer
+            // Changing one that is reserved would end that.
+            return dto.postedPrice == nil && dto.badge?.key != "reserved" ? .edit : .offer
         case MyBidsTab.accepted:
             // "Mark complete" only when the gig is in progress; before
             // that the worker just messages the poster.
@@ -953,9 +983,9 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
         let budget = formatBudgetSublabel(dto.gig?.price)
         let title = dto.gig?.title?.isEmpty == false ? (dto.gig?.title ?? "Bid") : "Bid"
         let chip = RowChip(
-            text: projection.status.label,
-            icon: projection.status.icon,
-            tint: .status(projection.status.chipVariant)
+            text: dto.badge?.label ?? projection.status.label,
+            icon: dto.badge == nil ? projection.status.icon : nil,
+            tint: .status(dto.badge?.chipVariant ?? projection.status.chipVariant)
         )
 
         return RowModel(
@@ -969,7 +999,7 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
             chips: [chip],
             metaTail: metaTail(for: dto, status: projection.status, now: now),
             highlight: highlight(for: projection),
-            footer: footer(for: projection.footer, callbacks: callbacks, bidId: dto.id)
+            footer: footer(for: projection.footer, callbacks: callbacks, bidId: dto.id, isDeal: dto.badge != nil)
         )
     }
 
@@ -1004,6 +1034,10 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     /// a sentence prefix when the backend lands a `poster: {…}` field
     /// (planned with the P3 enrichment PR).
     private static func subtitle(for dto: BidDTO, now: Date) -> String {
+        // The poster can't take it until the helper has looked at it again.
+        if GigScopeFlags.isOnAnywhere, dto.scopeOutdated == true, dto.status == "pending" {
+            return dto.postedPrice == nil ? "The task changed. Check your bid." : "The task changed. Check your offer."
+        }
         var parts: [String] = []
         if let category = dto.gig?.category, !category.isEmpty {
             parts.append(humanizeCategory(category))
@@ -1058,7 +1092,8 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     private static func footer(
         for variant: MyBidsFooter,
         callbacks: RowCallbacks,
-        bidId: String = ""
+        bidId: String = "",
+        isDeal: Bool = false
     ) -> RowFooter? {
         switch variant {
         case .none:
@@ -1081,7 +1116,7 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
         case .offer:
             return RowFooter(actions: [
                 RowFooterAction(
-                    title: "Take it back",
+                    title: isDeal ? "Withdraw" : "Take it back",
                     icon: .x,
                     variant: .destructive,
                     identifier: "myBids.offer_\(bidId).takeBack",
@@ -1175,7 +1210,8 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     }
 
     public static func formatBudgetSublabel(_ price: Double?) -> String? {
-        guard let price, price > 0 else { return nil }
+        // A task without a price is stored with 0, or with 1 when it came from the composer.
+        guard let price, price > (GigScopeFlags.shared.isOn ? 1 : 0) else { return nil }
         return "budget \(OffersViewModel.formatPrice(price))"
     }
 
@@ -1292,6 +1328,8 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
             topPrice: dto.topPrice,
             postedPrice: dto.postedPrice
         )
+        // What the bid covers stays with it, or an edit would open without it.
+        .withScope(of: dto)
     }
 
     /// Build an optimistic copy of a bid that's just been withdrawn.
