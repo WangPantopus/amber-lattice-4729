@@ -81,8 +81,10 @@ data class ReserveSheetDto(
 @JsonClass(generateAdapter = true)
 data class CardHoldSheetDto(
     val title: String = "",
+    /** No hold can be allowed just now, and until when: "Ask me before any hold" still can. */
+    val blocked: HoldBlockedDto? = null,
     val cards: List<HoldCardDto> = emptyList(),
-    /** There is no credit card: what to do. */
+    /** There is no credit card: what to do. With [blocked] it says the same. */
     @Json(name = "no_card") val noCard: String? = null,
     @Json(name = "per_purchase") val perPurchase: HoldLimitDto = HoldLimitDto(),
     val month: HoldLimitDto = HoldLimitDto(),
@@ -123,6 +125,8 @@ data class HoldLimitDto(
     val cents: Int = 0,
     @Json(name = "most_cents") val mostCents: Int? = null,
     val text: String = "",
+    /** Of what they used: said when less is left than one purchase may cost. */
+    val line: String? = null,
 ) {
     override fun toString(): String = "HoldLimit"
 }
@@ -203,6 +207,8 @@ data class HoldWordsDto(
     val text: String = "",
     @Json(name = "text_key") val textKey: String = "",
     val button: String = "",
+    /** The month, for what they chose: less is left than that. */
+    val line: String? = null,
 ) {
     override fun toString(): String = "HoldWords"
 }
