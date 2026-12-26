@@ -6,7 +6,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { RecipientSearchResult } from '@pantopus/api';
-import { mailbox } from '@pantopus/api';
+import { mailbox, mailCompose } from '@pantopus/api';
+import Link from 'next/link';
 import type { LetterChatDraft } from '@pantopus/types';
 import { chosenUsername } from '@pantopus/utils';
 import ModalShell from '@/components/ui/ModalShell';
@@ -17,8 +18,10 @@ import { extractApiError } from '@/lib/auth-utils';
 type Person = Pick<RecipientSearchResult, 'userId' | 'name' | 'username' | 'homeAddress'>;
 const FIELD = 'w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-base text-app-text sm:text-sm focus:outline-none focus:ring-2 focus:ring-primary-400/40';
 
-export default function WriteLetter({ letter, onClose, onSent, onForHome }: {
+export default function WriteLetter({ letter, hasHome, onClose, onSent, onForHome }: {
   letter: LetterChatDraft | null;
+  /** They added a home, verified or not. */
+  hasHome: boolean;
   onClose: () => void;
   onSent: (name: string) => void;
   /** Opens the form for mail to one of your own homes; null for somebody without one. */
@@ -35,6 +38,9 @@ export default function WriteLetter({ letter, onClose, onSent, onForHome }: {
   const asking = useRef(false);
   useEffect(() => { const timer = setTimeout(() => setAsked(words.trim()), 250); return () => clearTimeout(timer); }, [words]);
   const found = useQuery({ queryKey: ['letter-people', asked], queryFn: () => searchCardRecipients(asked), enabled: !to && asked.length >= 2, staleTime: 30_000 });
+  // The send refuses somebody without a verified home: said here, before a letter is written.
+  const sender = useQuery({ queryKey: ['letter-sender'], queryFn: () => mailCompose.getLetterSender(), retry: false, staleTime: 60_000 });
+  const refused = sender.data?.can_send === false;
   const first = to?.name.trim().split(/\s+/)[0];
 
   const close = async () => {
@@ -49,7 +55,7 @@ export default function WriteLetter({ letter, onClose, onSent, onForHome }: {
   };
 
   const send = async () => {
-    if (sending) return;
+    if (sending || refused) return;
     if (!to) { setProblem({ field: 'to', text: 'Choose who it’s for.' }); document.getElementById(`${id}-to`)?.focus(); return; }
     const content = body.trim();
     if (!content) { setProblem({ field: 'body', text: 'Write something first.' }); document.getElementById(`${id}-body`)?.focus(); return; }
@@ -72,8 +78,14 @@ export default function WriteLetter({ letter, onClose, onSent, onForHome }: {
 
   return (
     <ModalShell open title="Write a letter" onClose={() => void close()} onCancel={() => void close()} cancelLabel="Cancel"
-      submitLabel={first ? `Send to ${first}` : 'Send'} submitting={sending} onSubmit={() => void send()}>
+      submitLabel={first ? `Send to ${first}` : 'Send'} submitting={sending} submitDisabled={refused} onSubmit={() => void send()}>
       <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+        {refused && (
+          <div role="status" className="rounded-xl border border-app-border bg-app-surface-sunken px-4 py-3 text-sm text-app-text" data-testid="letter-needs-home">
+            <p>A letter goes out from a verified home, and {hasHome ? 'yours isn’t verified yet' : 'you haven’t added yours yet'}.</p>
+            <Link href={hasHome ? '/app/place?verify=1' : '/app/homes/new'} onClick={onClose} className="mt-1 inline-block font-semibold underline">{hasHome ? 'Verify your home' : 'Add your home'}</Link>
+          </div>
+        )}
         <div>
           <label htmlFor={`${id}-to`} className="mb-1 block text-sm font-medium text-app-text">To</label>
           {to ? (

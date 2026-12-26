@@ -39,7 +39,7 @@ export default function ComposeLetter({ onClose, letter = null }: {
   const sent = () => { void queryClient.invalidateQueries({ queryKey: mailboxKeys.all }); };
 
   if (!forHome) {
-    return <WriteLetter letter={letter} onClose={onClose} onForHome={availableHomes.length ? () => setForHome(true) : null}
+    return <WriteLetter letter={letter} hasHome={(homesReply?.homes ?? []).length > 0} onClose={onClose} onForHome={availableHomes.length ? () => setForHome(true) : null}
       onSent={(name) => { sent(); toast.success(`Your letter to ${name} is on its way. It arrives with the next morning’s delivery.`); }} />;
   }
   return (
