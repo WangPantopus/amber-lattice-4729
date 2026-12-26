@@ -84,7 +84,7 @@ async function tell(row, listing, one) {
 /** The switch went off, or the item changed: the permission goes with it and has to be given anew, so that nothing that came meanwhile is taken. */
 async function withdraw(row, { changed = null } = {}) {
   if (await dealStore.change(row, { config: { ...row.config, auto: null } })) {
-    await standing.notify(row.user_id, { title: 'I won’t say yes by myself', body: changed ? `${changed} changed. Allow it again if you still want it. I go on comparing your offers, and you accept.` : 'That isn’t available right now. I go on comparing your offers, and you accept.', link: `pantopus://deals/${row.id}`, key: `deal:${row.id}:auto-off:${row.revision}`, ruleId: row.id, kind: 'deal_auto_off', expiresAt: Date.now() + dealStore.KEEP_MS });
+    await standing.notify(row.user_id, { title: 'Automatic acceptance is off', body: changed ? `${changed} changed. Allow it again if you still want it. I go on comparing your offers, and you accept.` : 'That isn’t available right now. I go on comparing your offers, and you accept.', link: `pantopus://deals/${row.id}`, key: `deal:${row.id}:auto-off:${row.revision}`, ruleId: row.id, kind: 'deal_auto_off', expiresAt: Date.now() + dealStore.KEEP_MS });
   }
 }
 

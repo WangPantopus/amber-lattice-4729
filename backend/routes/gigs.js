@@ -4651,7 +4651,7 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
         userId: uid,
         type: 'bid_on_standby',
         title: `Someone else was picked for "${gigTitle}"`,
-        body: 'Your offer still stands until it lapses, in case plans change. You can take it back any time.',
+        body: 'Your offer still stands until it lapses, in case plans change. You can withdraw it any time.',
         icon: '⏳',
         link: `/gigs/${gigId}`,
         metadata: { gig_id: gigId },
