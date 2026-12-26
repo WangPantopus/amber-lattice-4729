@@ -92,6 +92,8 @@ struct CompareBidPicked: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
+            // The portrait comes first, at the largest text over the name.
+            if typeSize.isAccessibilitySize { BidderFace(person: bid.person, size: 72) }
             Button(action: onOpen) {
                 HStack(alignment: .center, spacing: Spacing.s3) {
                     if !typeSize.isAccessibilitySize { BidderFace(person: bid.person, size: 56) }
@@ -151,6 +153,12 @@ struct CompareBidPicked: View {
 }
 
 extension GigCompareBid {
+    /// "Alex · $85".
+    var inTwo: String {
+        let first = person.name.split(separator: " ").first.map(String.init) ?? person.name
+        return "\(first) · \(card?.price ?? DealMoney.text(cents: amountCents))"
+    }
+
     /// "Everything you asked for", in place of the whole list, where it is. Else what is and isn't part of it.
     var inShort: String? {
         guard isComplete, let line = card?.completeLine else { return scopeLine }
@@ -297,6 +305,11 @@ struct CompareBidCard: View {
         .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)
         .dealBox(isChosen: isOpen)
+        .overlay {
+            if isPicked, !isOpen {
+                RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).strokeBorder(Theme.Color.primary600, lineWidth: 2)
+            }
+        }
     }
 
     @ViewBuilder private var badges: some View {

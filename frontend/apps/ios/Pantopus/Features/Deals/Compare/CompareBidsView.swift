@@ -121,6 +121,10 @@ struct CompareBidsView: View {
         bids.isEmpty && talks.isEmpty
     }
 
+    private var reservation: GigReservation? {
+        model.hired == nil && model.page?.booked == nil ? model.page?.reservation : nil
+    }
+
     var body: some View {
         ListBesideDetail(
             opened: Binding(get: { opened.flatMap { isHere($0) ? $0 : nil } }, set: { opened = $0 }),
@@ -129,13 +133,17 @@ struct CompareBidsView: View {
             list: { isBeside in list(isBeside: isBeside) },
             detail: { detail($0) { opened = nil } },
             placeholder: {
-                BesideListNote(
-                    icon: .copy,
-                    title: model.title,
-                    line: model.speaksOfOffers
-                        ? "Choose someone to see everything they include." : "Choose a bid to see everything it includes.",
-                    identifier: "compareBids.placeholder"
-                )
+                if let reservation {
+                    ReservedBeside(model: model, reservation: reservation)
+                } else {
+                    BesideListNote(
+                        icon: .copy,
+                        title: model.title,
+                        line: model.speaksOfOffers
+                            ? "Choose someone to see everything they include." : "Choose a bid to see everything it includes.",
+                        identifier: "compareBids.placeholder"
+                    )
+                }
             }
         )
         .background(Theme.Color.appBg)
@@ -314,15 +322,14 @@ struct CompareBidsView: View {
                 }
                 .id(Opened.bid(bid.id))
                 .arrowKeyHighlight(highlighted == .bid(bid.id))
+                if isBeside, isPicked, let line = page.recommendation?.line { DealWhy(line: line, identifier: "compareBids.why") }
                 if !isBeside, let talk = bid.talk {
                     GigTalkCard(
                         isLive: talk.isLive, line: talk.line, badge: talk.badge, identifier: "compareBids.talk.\(bid.id)"
                     ) { open(.talk(talk.id)) }
                 }
             }
-            if isBeside, let line = page.recommendation?.line {
-                DealWhy(line: line, identifier: "compareBids.why")
-            } else if page.recommendation == nil, let words = page.noPick {
+            if page.recommendation == nil, let words = page.noPick {
                 DealCard(title: words, tone: .info, identifier: "compareBids.noPick")
             }
             if let line = page.reviewLine { DealNote(text: line).accessibilityIdentifier("compareBids.reviewBy") }
@@ -411,7 +418,21 @@ private extension CompareBidsView {
                 identifier: "compareBids.booked",
                 action: onOpenTask
             )
-            if let bidId = booked.bidId { ReservationReceiptRow(gigId: model.gigId, bidId: bidId, asksFirst: true) }
+            if let bidId = booked.bidId {
+                let about = model.bid(bidId)?.inTwo ?? booked.title
+                ReservationReceiptRow(gigId: model.gigId, bidId: bidId, about: about, asksFirst: true)
+            }
+        } else if let reservation = page.reservation, isBeside {
+            // Two lines here, the whole of it beside them (drawing 64).
+            DealCard(
+                title: reservation.title,
+                line: reservation.lead,
+                badge: reservation.badge,
+                isChosen: opened == nil,
+                isComplete: false,
+                opens: true,
+                identifier: "compareBids.reserved"
+            ) { opened = nil }
         } else if let reservation = page.reservation {
             ReservedHelperCard(model: model, reservation: reservation, bid: model.bid(reservation.bidId), hasBar: !isBeside)
         } else if let released = model.released {
@@ -422,7 +443,7 @@ private extension CompareBidsView {
                     line: stands ? "Nothing was charged. Their bid is still open." : "Nothing was charged.",
                     identifier: "compareBids.released"
                 )
-                ReservationReceiptRow(gigId: model.gigId, bidId: released.bidId)
+                ReservationReceiptRow(gigId: model.gigId, bidId: released.bidId, about: model.bid(released.bidId)?.inTwo)
             }
         }
     }
