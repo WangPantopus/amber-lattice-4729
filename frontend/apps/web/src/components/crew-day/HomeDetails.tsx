@@ -64,7 +64,7 @@ export default function HomeDetails({ code, options, addOns, homes = [], draft, 
         </fieldset>
       )}
       {draft.homeId === null && (
-        <div className="grid grid-cols-[1fr_6.5rem] gap-3">
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(4.5rem,28%)] gap-3">
           <Field label="Your address" hint="Only the crew and Pantopus see it.">
             {(p) => <AddressAutocomplete id={p.id} value={draft.typed} streetOnly quietUntilTyped hintText={null} inputClassName={inputClass} placeholder="House number and street"
               onChange={(typed) => set({ typed, address: null })}

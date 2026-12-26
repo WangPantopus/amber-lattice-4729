@@ -111,7 +111,7 @@ export default function CrewDayPage({ businessId, dayId }: { businessId: string;
           {day.can_edit && day.editable_fields.length > 0 && <Link href={`/app/businesses/${businessId}/crew-days/d/${day.id}/edit`} className={`${secondaryButton} !w-auto`}><Pencil className="h-4 w-4" aria-hidden />Edit</Link>}
         </div>
       </div>
-      <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+      <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
         <div className="space-y-5">
           <StateCard tone={state.tone} title={state.title} body={state.body}>{state.key === 'forming' && day.min_homes && <Progress committed={Math.min(day.committed, day.min_homes)} needed={day.min_homes} />}</StateCard>
           {!sheet && <Problem>{problem}</Problem>}

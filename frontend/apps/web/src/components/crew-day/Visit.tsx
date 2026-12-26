@@ -123,7 +123,7 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
   const address = visit.address ? [visit.address.line, visit.address.city].filter(Boolean).join(', ') : null;
 
   return (
-    <div className="mx-auto grid max-w-5xl gap-5 px-4 py-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-8 lg:py-8">
+    <div className="mx-auto grid max-w-5xl grid-cols-1 gap-5 px-4 py-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-8 lg:py-8">
       <div className="space-y-5">
         <div>
           <p className="text-sm font-semibold text-app-text-secondary">{day.street_label}, {day.city}</p>

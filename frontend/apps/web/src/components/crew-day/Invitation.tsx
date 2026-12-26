@@ -100,7 +100,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
         : mine ? <Link href={mine} className={primaryButton}>Open my visit</Link>
           : canPrice ? <button type="button" className={primaryButton} onClick={() => go('price')}>{isOpen ? 'Check my price' : 'Join the waitlist'}<ArrowRight className="h-4 w-4" aria-hidden /></button> : null}
       {canPrice && !crewSide && !mine && <p className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">No account or card to ask. Pay after the work.</p>}
-      <div className="flex flex-wrap justify-center gap-x-1 [&>button]:whitespace-nowrap [&>button]:px-2">
+      <div className="flex flex-wrap justify-center gap-x-1 [&>button]:px-2">
         {!crewSide && !mine && <button type="button" className={quietButton} onClick={() => go('ask')}><MessageCircle className="h-4 w-4" aria-hidden />Ask {crewName}</button>}
         {canPrice && <button type="button" className={quietButton} onClick={() => void shareInvitation(day)}><Share2 className="h-4 w-4" aria-hidden />Share with a neighbor</button>}
       </div>
@@ -117,7 +117,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
             <StreetPicture className="block h-32 w-full sm:h-48 lg:h-64" />
             <span className="absolute left-4 top-3 inline-flex items-center gap-1.5 rounded-full bg-white/90 px-3 py-1.5 text-[0.8125rem] font-semibold text-[#1b425d] shadow-sm"><MapPin className="h-4 w-4" aria-hidden />{day.street_label}, {day.city}</span>
           </div>
-          <div className="mx-auto grid max-w-xl gap-6 px-4 py-5 lg:max-w-none lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-10 lg:px-0 lg:py-8">
+          <div className="mx-auto grid max-w-xl grid-cols-1 gap-6 px-4 py-5 lg:max-w-none lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-10 lg:px-0 lg:py-8">
             <div className="space-y-5">
               <div className="space-y-2">
                 <h1 className="text-[1.75rem] font-bold leading-tight tracking-tight sm:text-3xl">{day.service_label}</h1>
