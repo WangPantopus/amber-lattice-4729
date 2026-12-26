@@ -24,12 +24,6 @@ struct MyListingsView: View {
                 [HubRoute.listingDetail(listingId: row.id), YouRoute.listingDetail(listingId: row.id)]
             }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-            .navigationDestination(isPresented: $viewModel.showsSelling) {
-                SellingView(onSell: { viewModel.sell() }, onBack: { viewModel.showsSelling = false })
-                    .readableColumn()
-                    .toolbar(.hidden, for: .navigationBar)
-                    .pushedPage("selling")
-            }
             .onAppear { Analytics.track(.screenMyListingsViewed) }
     }
 }

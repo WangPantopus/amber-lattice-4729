@@ -161,6 +161,8 @@ public enum HubRoute: Hashable {
     /// The viewer's own listings (Active / Sold / Drafts). Reached from the
     /// Hub nav-drawer's "My Listings" row.
     case myListings
+    /// Everything they sell, public or private, with its offers (`deal_private`).
+    case selling
     case pulsePost(postId: String)
     /// Bills list for a home (T5.2.2 / P13).
     case homeBills(homeId: String)
@@ -2670,10 +2672,14 @@ public struct HubTabRoot: View {
                     onOpenListing: { listingId in
                         Task { @MainActor in push(.listingDetail(listingId: listingId)) }
                     },
-                    onCompose: { Task { @MainActor in push(.composeListing) } }
+                    onCompose: { Task { @MainActor in push(.composeListing) } },
+                    onOpenSelling: { Task { @MainActor in push(.selling) } }
                 )
             )
             .pushedPage("myListings")
+        case .selling:
+            SellingView(onSell: { push(.composeListing) }, onBack: { pop() })
+                .pushedPage("selling")
         case .myClaims:
             MyClaimsListView(
                 viewModel: MyClaimsListViewModel(
@@ -5442,7 +5448,7 @@ extension HubRoute {
         case .professionalProfile:
             LaunchFeatures.personas && LaunchFeatures.openGigs
         // Launch cut #3 (Marketplace).
-        case .myListings, .marketplace, .listingDetail, .composeListing, .editListing, .listingOffers, .findItem, .listingPart:
+        case .myListings, .selling, .marketplace, .listingDetail, .composeListing, .editListing, .listingOffers, .findItem, .listingPart:
             LaunchFeatures.marketplace
         case .deal:
             LaunchFeatures.openGigs || LaunchFeatures.marketplace

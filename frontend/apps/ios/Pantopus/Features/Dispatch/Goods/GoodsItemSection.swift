@@ -310,8 +310,21 @@ struct GoodsItemSection: View {
         .hasUnsavedChanges(takesPhotos && !photos.photos.isEmpty)
     }
 
+    /// Each step's photos are its own: the tray starts empty again once a step went through, so none may still be going up.
+    private func pickedUp() async {
+        await actions.handoff("picked_up", photos: photos.fileIds)
+        if actions.problem == nil { photos = DispatchPhotoTray() }
+    }
+
+    private func returned() async {
+        await actions.handoff("returned", photos: photos.fileIds)
+        if actions.problem == nil { photos = DispatchPhotoTray() }
+    }
+}
+
+private extension GoodsItemSection {
     /// A want: Demand Watch (D2-INV-4: a quiet heads-up, never an empty list).
-    private var wantPanel: some View {
+    var wantPanel: some View {
         DispatchPanel(identifier: "goods.want") {
             let watching = goods?.watch?.state == "watching"
             DispatchNote(
@@ -328,19 +341,6 @@ struct GoodsItemSection: View {
         }
     }
 
-    /// Each step's photos are its own: the tray starts empty again once a step went through, so none may still be going up.
-    private func pickedUp() async {
-        await actions.handoff("picked_up", photos: photos.fileIds)
-        if actions.problem == nil { photos = DispatchPhotoTray() }
-    }
-
-    private func returned() async {
-        await actions.handoff("returned", photos: photos.fileIds)
-        if actions.problem == nil { photos = DispatchPhotoTray() }
-    }
-}
-
-private extension GoodsItemSection {
     /// The price and the hour the search that found it showed, where the owner still has that hour.
     func startOffer() {
         guard can?.offer == true, goods?.myOffer == nil, offerText.isEmpty,
