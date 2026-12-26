@@ -157,8 +157,7 @@ class HoldPermissionViewModel
             val asked = now.asked ?: return
             if (now.working) return
             _ui.update { it.copy(working = true, problem = null) }
-            // A phone that can't say how it knew them doesn't count: then they sign in again.
-            viewModelScope.launch { prove(asked, if (sensor() == null) BY_PASSWORD else null) }
+            viewModelScope.launch { prove(asked, null) }
         }
 
         private suspend fun prove(
@@ -242,7 +241,7 @@ class HoldPermissionViewModel
         }
 
         /** Which sensor a strong proof of this phone comes from. A phone with both doesn't tell an app which one it was. */
-        private fun sensor(): String? = SENSORS[lock.biometricLabel.value]
+        private fun sensor(): String = SENSORS[lock.biometricLabel.value] ?: EITHER
 
         companion object {
             const val DEAL_KEY = "dealId"
@@ -250,6 +249,7 @@ class HoldPermissionViewModel
             private const val FORBIDDEN = 403
             private const val CHANGED = "Your search has changed. Look at it again first."
             private val BY_PASSWORD = listOf(StepUpCoordinator.METHOD_PASSWORD)
+            private const val EITHER = "biometric"
             private val SENSORS = mapOf("Fingerprint" to "fingerprint", "Face Unlock" to "face")
 
             /** `403 STEP_UP_REQUIRED`, and signing in again is the way. */

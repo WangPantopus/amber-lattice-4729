@@ -200,7 +200,7 @@ class HandoverViewModel
             return when {
                 agreed != null -> agreed
                 mine.any { it.status in WAITING } -> null
-                else -> mine.filter { it.reservation != null }.maxByOrNull { it.updatedAt.orEmpty() }
+                else -> mine.filter { it.reservation != null || it.receipt != null }.maxByOrNull { it.updatedAt.orEmpty() }
             }
         }
 

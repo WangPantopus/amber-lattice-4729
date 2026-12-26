@@ -139,7 +139,7 @@ private fun OwnOfferCard(
                 onClick = onOpen,
             ) { DealBadge(offer.badge) }
         offer.isCanceled ->
-            DealCard(CANCELED, null, Modifier.testTag("listingDetail.canceled"), onClick = onOpen.takeIf { offer.hasMore }) {
+            DealCard(CANCELED, null, Modifier.testTag("listingDetail.canceled"), onClick = onOpen.takeIf { offer.hasPage }) {
                 DealBadge(offer.badge)
             }
         offer.status == "completed" ->
@@ -147,7 +147,7 @@ private fun OwnOfferCard(
                 "It’s yours",
                 WRONG.takeIf { offer.hasMore } ?: price?.let { "You agreed on $it. This sale is done." } ?: "This one is done.",
                 Modifier.testTag("listingDetail.bought"),
-                onClick = onOpen.takeIf { offer.hasMore },
+                onClick = onOpen.takeIf { offer.hasPage },
             ) { DealBadge(offer.badge) }
         !offer.stands && offer.status != "withdrawn" && offer.isRecent -> EndedOfferCard(offer, forSale)
     }
@@ -159,6 +159,9 @@ private val ListingOfferDto.isStillOpen: Boolean
 
 /** For two days after it ended its page still says what became of the money, and takes a problem. */
 private val ListingOfferDto.hasMore: Boolean get() = reservation?.now != null
+
+/** Longer than that where Pantopus held their card by itself: the way to what they had allowed stays. */
+private val ListingOfferDto.hasPage: Boolean get() = hasMore || receipt != null
 private const val WRONG = "If something is wrong with it, say so here within two days."
 
 /** What the badge of a sale says when nothing is open. */

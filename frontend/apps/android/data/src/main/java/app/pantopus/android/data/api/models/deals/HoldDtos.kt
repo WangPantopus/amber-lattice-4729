@@ -153,7 +153,7 @@ data class HoldYes(
     val hold: HoldChoice?,
     /** The words they read, by the key that came with them. */
     val textKey: String? = null,
-    /** `face` or `fingerprint`, as it really was; null after a password. */
+    /** `face` or `fingerprint`, as it really was, or `biometric` where the phone doesn't tell which; null after a password. */
     val verifiedBy: String? = null,
 ) {
     /** Written whole, `null` included: the server asks for each. */
@@ -210,6 +210,15 @@ data class HoldWordsDto(
 data class HoldPermissionResponse(
     val permission: HoldPermissionDto? = null,
 )
+
+/** On the buyer's own offer: "See permission and receipt", and how much of their month it takes. */
+@JsonClass(generateAdapter = true)
+data class HoldReceiptLinkDto(
+    val label: String,
+    val month: HoldTextOfMonthDto? = null,
+) {
+    override fun toString(): String = "HoldReceiptLink"
+}
 
 /** `GET /api/ai/hold-receipts/:offerId`: what they allowed, what it had to be, and what happened. The buyer's own. */
 @JsonClass(generateAdapter = true)

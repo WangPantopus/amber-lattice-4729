@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import app.pantopus.android.data.api.models.ai.AICareConfirmDto
 import app.pantopus.android.data.api.models.deals.HandoverNowDto
 import app.pantopus.android.data.api.models.deals.KeptConfirmDto
+import app.pantopus.android.data.api.models.deals.KeptOfferDto
 import app.pantopus.android.data.api.models.deals.KeptPayDto
 import app.pantopus.android.data.api.models.deals.KeptReservationDto
 import app.pantopus.android.data.deals.HandoverStep
@@ -95,8 +96,16 @@ internal fun BuyerPart(
         }
         AtTheDoor(ui, now, free, viewModel, routes.onCode)
     }
-    // Also once it was canceled or paid: it says what they had allowed.
-    kept.receipt?.let { CareTextAction(it.label, routes.onReceipt, Modifier.fillMaxWidth().testTag("handover.receipt")) }
+    ReceiptLink(offer, routes.onReceipt)
+}
+
+/** What they had allowed, and what came of it: also once it was canceled or paid. */
+@Composable
+internal fun ReceiptLink(
+    offer: KeptOfferDto?,
+    onReceipt: () -> Unit,
+) {
+    offer?.receipt?.let { CareTextAction(it.label, onReceipt, Modifier.fillMaxWidth().testTag("handover.receipt")) }
 }
 
 /**

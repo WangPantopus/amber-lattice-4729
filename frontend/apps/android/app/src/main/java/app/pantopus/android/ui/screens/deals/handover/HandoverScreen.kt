@@ -114,7 +114,10 @@ fun HandoverScreen(
                 if (ui.code != null) KeptCode(ui.code) { showsCode = true }
             }
             !ui.isRead -> CareRowsPlaceholder(rows = 4)
-            offer?.reservation == null -> NothingHere(ui, routes.onListing)
+            offer?.reservation == null -> {
+                NothingHere(ui, routes.onListing)
+                ReceiptLink(offer) { offer?.id?.let(routes.onReceipt) }
+            }
             else ->
                 Kept(ui, offer, online, viewModel, routes) {
                     viewModel.lookForCode()
@@ -288,7 +291,8 @@ private fun What(
     // Nothing is owed and nobody is expected any more.
     if (ui.now?.state == HandoverNowDto.CANCELED) return@DealGroup
     val rows = offer.view?.rows.orEmpty().ifEmpty { listOf(LabeledValueDto("Payment total", dollars(offer.cents))) }
-    DealRows(rows, Modifier.testTag("handover.rows"))
+    val month = offer.receipt?.month?.let { LabeledValueDto(it.line, it.text) }
+    DealRows(rows + listOfNotNull(month), Modifier.testTag("handover.rows"))
     // Once a card is held, the page says it with the payment's own fee.
     offer.view?.money?.rows?.takeIf { ui.isSeller && ui.isBeforeTheHold }?.let { DealRows(it, Modifier.testTag("handover.money")) }
     ui.clock?.let { DealNote("Times are where it is: $it.", Modifier.testTag("handover.clock")) }
