@@ -614,8 +614,7 @@ struct PlaceDashboardView: View {
                 homeId: viewModel.homeId,
                 moveInDate: viewModel.moveInDate,
                 needsPickupDay: intel.groups.flatMap(\.sections).compactMap(\.addressCalendar).first?.needsPickupDay,
-                onOpenDetail: openMovedStep,
-                onOpenMailDay: viewModel.onOpenMailDay
+                onOpenDetail: openMovedStep
             ) { movedCardDismissed.insert(viewModel.homeId) }
                 .id(viewModel.homeId)
                 .padding(.top, items.isEmpty ? 0 : 10)
@@ -918,14 +917,14 @@ struct PlaceDashboardView: View {
         }
     }
 
-    /// Today's Pulse, inside Today at this address: the chip, the headline,
-    /// the nudge and the way to the whole Pulse (a claim's opens Today).
+    /// What today holds at this address, inside Today: the chip, the headline,
+    /// the nudge and the way to all of it (a claim's opens Today).
     private func pulseBlock(_ intel: PlaceIntelligence, claim: OwnershipClaimDTO?) -> some View {
         let pulse = PlacePresentation.derivePulse(intel)
         return VStack(alignment: .leading, spacing: 6) {
             PlaceRowDivider()
             HStack {
-                Text("TODAY'S PULSE")
+                Text("YOUR ADDRESS TODAY")
                     .font(.system(size: 11, weight: .bold))
                     .kerning(0.77)
                     .foregroundStyle(Theme.Color.appTextSecondary)
@@ -943,9 +942,9 @@ struct PlaceDashboardView: View {
                     .lineLimit(3)
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
-            // A claim's Pulse opens this home's Today page, which the group's own "Open Today" right below does too.
+            // A claim's opens this home's Today page, which the group's own "Open Today" right below does too.
             if claim == nil {
-                PlaceInlineAction(title: "Open Pulse", identifier: "place.hero", action: viewModel.onOpenPulse)
+                PlaceInlineAction(title: "See everything today", identifier: "place.hero", action: viewModel.onOpenPulse)
             }
         }
         .accessibilityElement(children: .contain)
@@ -1035,7 +1034,11 @@ struct PlaceDashboardView: View {
                     .accessibilityIdentifier("place.messageNeighbor")
                     PlaceRowDivider()
                     Button { viewModel.onOpenInbox() } label: {
-                        PlaceActionRowLabel(icon: .inbox, title: "Your inbox", subtitle: "Heads-ups from verified homes nearby.")
+                        PlaceActionRowLabel(
+                            icon: .inbox,
+                            title: "Notes from homes near you",
+                            subtitle: "What verified homes sent you. Never who."
+                        )
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("place.inbox")

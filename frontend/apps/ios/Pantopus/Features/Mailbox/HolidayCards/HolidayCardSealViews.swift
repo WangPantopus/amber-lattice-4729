@@ -333,7 +333,7 @@ struct HolidayCardSentView: View {
                         }
                         .accessibilityIdentifier("sendCardTakeBack")
                     }
-                    HolidayCardWaxButton(title: "Back to your mail", action: onDone)
+                    HolidayCardWaxButton(title: "Done", action: onDone)
                         .accessibilityIdentifier("sendCardBackToMail")
                     if let onSeeInSent {
                         Button(action: onSeeInSent) {
@@ -471,7 +471,7 @@ struct HolidayCardsClosedView: View {
             Text("The cards you received stay in your mailbox.")
                 .font(.system(size: 15))
                 .foregroundStyle(HolidayCardDesk.muted(scheme))
-            HolidayCardWaxButton(title: "Back to your mail", action: onDone)
+            HolidayCardWaxButton(title: "Done", action: onDone)
                 .padding(.top, Spacing.s4)
         }
         .multilineTextAlignment(.center)

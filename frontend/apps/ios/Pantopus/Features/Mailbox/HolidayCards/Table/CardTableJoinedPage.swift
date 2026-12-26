@@ -20,7 +20,7 @@ struct CardTableJoinedPage: View {
     /// A received photo card's photo this reader uncovered on its table: a stranger's photo stays covered until then.
     var photoUncovered = false
     /// What ✕ says it does.
-    var closeLabel = "Back to the Mailbox"
+    var closeLabel = "Close"
     /// The ⋯ menu: the Vault, Shred, Report and Block on a reply received (none on your own).
     var menuItems: [CardTableMenuItem] = []
     /// A line over the table for a moment ("Report sent.").

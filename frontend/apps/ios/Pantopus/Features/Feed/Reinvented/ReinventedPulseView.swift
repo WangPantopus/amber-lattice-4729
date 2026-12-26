@@ -154,8 +154,8 @@ struct ReinventedPulseView: View {
         .alert(linkNote ?? "", isPresented: Binding(get: { linkNote != nil }, set: { if !$0 { linkNote = nil } })) {
             Button("OK", role: .cancel) {}
         }
-        // The Studio closed (`ReinventedStudioCover`, on the Pulse tab's root): what it posted may be in the list.
-        .onChange(of: ReinventedStudioPresenter.shared.closings) { _, _ in
+        // The Studio closed (`ReinventedStudioCover`), what it posted may be in the list; or what Pulse leaves out changed.
+        .onChange(of: ReinventedStudioPresenter.shared.closings + filterStore.leftOutChanges) { _, _ in
             Task { await model.refresh() }
         }
         .modifier(ReinventedPulseOwnWindow(map: map) { onRoute?(.compose(intent: PulseIntent.all.rawValue, opening: $0)) })

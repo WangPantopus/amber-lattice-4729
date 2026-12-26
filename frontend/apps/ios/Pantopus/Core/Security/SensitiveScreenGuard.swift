@@ -163,11 +163,22 @@ public struct SensitiveScreenGuard<Content: View>: View {
             hasPassed = true
         case .cancelled:
             phase = .rejected(message: nil)
-            onRejected()
+            await leave()
         case let .failed(message):
             phase = .rejected(message: message)
-            onRejected()
+            await leave()
         }
+    }
+
+    /// Closes the screen once the app is in use again: the prompt leaves it inactive for a moment. A screen taken off its
+    /// stack in that moment, with its tab going out of sight, stayed there and took the next one opened down with it, so
+    /// asking again after a cancel went back at once even when the face matched.
+    private func leave() async {
+        for _ in 0..<20 where UIApplication.shared.applicationState != .active {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard case .rejected = phase else { return }
+        onRejected()
     }
 
     private func retry() {

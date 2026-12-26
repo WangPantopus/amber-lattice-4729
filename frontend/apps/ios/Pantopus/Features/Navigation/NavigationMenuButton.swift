@@ -20,6 +20,8 @@ enum NavigationMenuAction: Equatable {
     case backToPlace
     /// The Identity Center (launch cut #2, Personas).
     case identityCenter
+    /// "Send a Christmas card" from a chat, a person's page, Today or the menu; with an id, to that person. Back returns there.
+    case christmasCard(toUserId: String?, toName: String?)
 }
 
 /// The menu button that opens the side menu. Outside the tab view (a

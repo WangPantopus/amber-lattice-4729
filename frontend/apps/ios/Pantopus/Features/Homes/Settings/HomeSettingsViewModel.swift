@@ -42,12 +42,11 @@ public enum HomeSettingsRoute: Sendable, Hashable {
     case accessCodes
     case trustedNeighbors
     case security
-    /// A14.2 (policy variant) — per-home ownership security policy
-    /// (`/api/homes/:id/security`). Distinct from `.security`, which is
-    /// the 9-toggle privacy screen on `/api/homes/:id/privacy`.
+    /// A14.2 (policy variant) — per-home ownership security policy (`/api/homes/:id/security`), not `.security`'s 9 toggles.
     case ownershipSecurity
     case people
-    case inviteLink
+    /// Somebody who moves in, and somebody who comes by for a time.
+    case invite, guestPasses
     case homeNotifications
     case leaveHome
     case cancelClaim
@@ -67,9 +66,8 @@ public final class HomeSettingsViewModel: GroupedListDataSource {
     public private(set) var staleNotice: String?
 
     public let homeId: String
-    /// Identity strip above the first group. Seeded from sample for
-    /// previews; replaced with real `home.name` + verification chip once
-    /// the live fetch resolves.
+    /// Identity strip above the first group. Seeded from sample for previews; replaced with real `home.name` +
+    /// verification chip once the live fetch resolves.
     public private(set) var identity: HomeSettingsSampleData.Identity
 
     /// Established vs newly-claimed shape. Seeded for previews; derived
@@ -83,16 +81,14 @@ public final class HomeSettingsViewModel: GroupedListDataSource {
     /// carries `home.edit`. The backend enforces the same gate on
     /// `PATCH /api/homes/:id` (`home.js:3110`).
     public private(set) var canEditHome = false
-    /// "Invite link" opens the guest-pass manager, which only viewers with
-    /// `members.manage` may use (the server answers everyone else 403). Shown
-    /// when `GET /:id/me` didn't load, as before.
+    /// "Invite someone" and "Guest passes" are for viewers with `members.manage` (the server answers everyone else
+    /// 403). Shown when `GET /:id/me` didn't load, as before.
     private var showsGuestPasses = true
     /// The viewer's effective permissions from `GET /:id/me`, so rows the
     /// server would refuse (Privacy, Access codes, People…) aren't offered.
     /// Nil when `/me` didn't load: every row shows, as before.
     private var viewerAccess: HomeAccessDTO?
-    /// True while the identity card renders the text field instead of
-    /// the home name.
+    /// True while the identity card renders the text field instead of the home name.
     public private(set) var isRenaming = false
     /// Draft the text field binds to.
     public var renameDraft = ""
@@ -121,7 +117,7 @@ public final class HomeSettingsViewModel: GroupedListDataSource {
         var trustedNeighbors: String?
         var privacy: String?
         var people: String?
-        var inviteLink: String?
+        var guestPasses: String?
         var notifications: String?
     }
 
@@ -137,7 +133,8 @@ public final class HomeSettingsViewModel: GroupedListDataSource {
         "privacy": .security,
         "ownershipSecurity": .ownershipSecurity,
         "people": .people,
-        "inviteLink": .inviteLink,
+        "invite": .invite,
+        "guestPasses": .guestPasses,
         "homeNotifications": .homeNotifications,
         "leaveHome": .leaveHome,
         "cancelClaim": .cancelClaim
@@ -383,7 +380,7 @@ public final class HomeSettingsViewModel: GroupedListDataSource {
                 trustedNeighbors: "3 approved",
                 privacy: "Verified homes only",
                 people: "4 members · 1 pending",
-                inviteLink: "Active · expires in 12 days",
+                guestPasses: "Active · expires in 12 days",
                 notifications: "Push, email digest"
             )
         case .pending:
@@ -396,7 +393,7 @@ public final class HomeSettingsViewModel: GroupedListDataSource {
                 trustedNeighbors: "Available after verification",
                 privacy: "Available after verification",
                 people: "Just you",
-                inviteLink: "Available after verification",
+                guestPasses: "Available after verification",
                 notifications: "Default"
             )
         }
@@ -461,11 +458,14 @@ extension HomeSettingsViewModel {
     }
 
     private func membersGroup() -> GroupedListGroup {
-        let rows: [GroupedListRow] = (allows("members.view")
-            ? [GroupedListRow(id: "people", label: "People", subtext: subtexts.people, control: .chevron)]
-            : []) + (showsGuestPasses
-            ? [GroupedListRow(id: "inviteLink", label: "Invite link", subtext: subtexts.inviteLink, control: .chevron)]
-            : [])
+        var rows: [GroupedListRow] = []
+        if allows("members.view") {
+            rows.append(GroupedListRow(id: "people", label: "People", subtext: subtexts.people, control: .chevron))
+        }
+        if showsGuestPasses {
+            rows.append(GroupedListRow(id: "invite", label: "Invite someone", subtext: "To live here with you", control: .chevron))
+            rows.append(GroupedListRow(id: "guestPasses", label: "Guest passes", subtext: subtexts.guestPasses, control: .chevron))
+        }
         return GroupedListGroup(id: "members", overline: "Members", rows: rows)
     }
 
