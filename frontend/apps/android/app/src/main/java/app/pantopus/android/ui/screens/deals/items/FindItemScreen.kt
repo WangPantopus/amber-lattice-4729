@@ -34,6 +34,7 @@ import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.screens.autopilot.DecisionButton
 import app.pantopus.android.ui.screens.autopilot.DecisionSheet
 import app.pantopus.android.ui.screens.autopilot.DecisionUi
+import app.pantopus.android.ui.screens.compose.listing.ComesIntoView
 import app.pantopus.android.ui.screens.deals.AT_THE_SAME_PRICE
 import app.pantopus.android.ui.screens.deals.AdjustRow
 import app.pantopus.android.ui.screens.deals.ChoiceKind
@@ -422,30 +423,34 @@ private fun FindRules(
     val draft = ui.draft
     var musts by rememberSaveable { mutableStateOf(false) }
     DealLabel("Your rules")
-    DealRowsCard(
-        rows =
-            buildList<@Composable () -> Unit> {
-                add {
-                    DollarsRow(
-                        if (draft.way == FindItemDraft.DELIVERY) "Max total, delivered" else "Max total",
-                        draft.limit,
-                        draft.limitProblem ?: ui.problem("limit_cents"),
-                        "findItem.limit",
-                        from = ui.said.from("limit_cents"),
-                    ) { viewModel.change(draft.copy(limit = it)) }
-                }
-                if (asksFirst) add { FindFirst(ui, viewModel) }
-                add {
-                    DealRow(
-                        "Must have",
-                        ui.mustWords(),
-                        Modifier.testTag("findItem.must"),
-                        onClick = { musts = true },
-                        from = ui.said.from("must"),
-                    )
-                }
-            },
-    )
+    // Pressed at the foot of the page while one of them is missing: they come into view, with why.
+    val missing = ui.tried && listOfNotNull("limit_cents", AIM.takeIf { asksFirst }).any { ui.problem(it) != null }
+    ComesIntoView(there = missing, times = ui.tries) {
+        DealRowsCard(
+            rows =
+                buildList<@Composable () -> Unit> {
+                    add {
+                        DollarsRow(
+                            if (draft.way == FindItemDraft.DELIVERY) "Max total, delivered" else "Max total",
+                            draft.limit,
+                            draft.limitProblem ?: ui.problem("limit_cents"),
+                            "findItem.limit",
+                            from = ui.said.from("limit_cents"),
+                        ) { viewModel.change(draft.copy(limit = it)) }
+                    }
+                    if (asksFirst) add { FindFirst(ui, viewModel) }
+                    add {
+                        DealRow(
+                            "Must have",
+                            ui.mustWords(),
+                            Modifier.testTag("findItem.must"),
+                            onClick = { musts = true },
+                            from = ui.said.from("must"),
+                        )
+                    }
+                },
+        )
+    }
     ui.problem("must")?.let { DealProblem(it) }
     if (musts) MustSheet(ui, onSave = { viewModel.change(draft.copy(must = it)) }) { musts = false }
 }
