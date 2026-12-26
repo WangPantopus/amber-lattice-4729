@@ -127,6 +127,8 @@ android {
         ignoreTestSources = true
         // `:app:lintDebug` checks the data layer (`:data`) too, against the app's own manifest.
         checkDependencies = true
+        // Without calls their service isn't in the manifest, and its code never runs. No other service starts itself this way.
+        if (!voiceCalls) disable += "ForegroundServiceType"
     }
 
     kotlinOptions {
