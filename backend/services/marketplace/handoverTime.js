@@ -119,8 +119,8 @@ async function change({ offerId, userId, listing, what, id = null, ...given }) {
   }
   const zone = handoff.zoneOf(listing);
   const other = side === 'buyer' ? offer.seller_id : offer.buyer_id;
-  if (done.error) throw refusal(done, { side, zone, name: done.error === 'OPEN' ? await sales.getUserName(other) : null });
-  if (!done.again) await tell(done, { what, zone, who: await sales.getUserName(userId), to: other });
+  if (done.error) throw refusal(done, { side, zone, name: done.error === 'OPEN' ? await sales.getUserName(other, userId) : null });
+  if (!done.again) await tell(done, { what, zone, who: await sales.getUserName(userId, other), to: other });
   return { offer: done.offer };
 }
 
