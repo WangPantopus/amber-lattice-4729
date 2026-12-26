@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { MessageCircle } from 'lucide-react';
 import * as api from '@pantopus/api';
+import { MyReservation } from '@/components/deals/ReservedForYou';
 import { askingAdult } from '@/lib/askingAdult';
 import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
@@ -241,6 +242,7 @@ export default function BidPanel({
         <p className="text-sm text-app-text-secondary mb-4">
           Status: <span className="font-semibold">{String(myBid?.status || 'pending')}</span>
         </p>
+        {myBidStatus === 'pending' ? <div className="mb-4 empty:hidden"><MyReservation gigId={gigId} asOf={`${myBid?.id}:${myBidStatus}`} /></div> : null}
 
         <form onSubmit={handlePlaceOrUpdateBid} className="space-y-4">
           <div>
@@ -291,9 +293,16 @@ export default function BidPanel({
     return (
       <div className="bg-app-surface rounded-xl p-6 border border-app-border">
         <h3 className="text-lg font-semibold text-app-text mb-1">{quotes ? 'Your quote' : 'Your Bid'}</h3>
-        <p className="text-sm text-app-text-secondary mb-4">
-          Status: <span className="font-semibold capitalize">{myBidStatus || 'pending'}</span>
-        </p>
+        {myBidStatus === 'pending_payment' ? (
+          <div className="mb-4 space-y-2.5">
+            <p className="text-sm font-semibold text-app-text" data-testid="myBid.beingPaid">They’re booking you now.</p>
+            <MyReservation gigId={gigId} asOf={`${myBid?.id}:${myBidStatus}`} />
+          </div>
+        ) : (
+          <p className="text-sm text-app-text-secondary mb-4">
+            Status: <span className="font-semibold capitalize">{myBidStatus || 'pending'}</span>
+          </p>
+        )}
         <div className="flex gap-2">
           {myBidStatus === 'accepted' && (
             <button

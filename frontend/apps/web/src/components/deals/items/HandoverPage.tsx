@@ -234,6 +234,9 @@ function SellerPart({ listingId, offer, now, act, busy, off, said }: { listingId
   const [sheet, setSheet] = useState(false);
   const [typing, setTyping] = useState(false);
   const [code, setCode] = useState('');
+  const field = useRef<HTMLInputElement>(null);
+  /** Somebody stands at the door: the field is ready as soon as it is there, and again after a wrong code. */
+  const toField = () => setTimeout(() => field.current?.focus(), 0);
   const ask = async (asks: { label: string; title?: string; body?: string; yes?: string; no?: string }) => !asks.title || askFirst({ title: asks.title, description: asks.body ?? '', confirmLabel: asks.yes ?? asks.label, cancelLabel: asks.no ?? 'Not now' });
   const still = async () => { if (now.still_have && await ask(now.still_have)) await act('still', () => dealItems.stillHaveItem(listingId, offer.id)); };
   const theyHaveIt = async () => { if (now.handed_over && await ask(now.handed_over)) await act('handed', () => dealItems.handedOver(listingId, offer.id)); };
@@ -242,7 +245,7 @@ function SellerPart({ listingId, offer, now, act, busy, off, said }: { listingId
     if (now.cancel.reasons) { setSheet(true); return; }
     if (await askFirst({ title: 'Cancel this sale?', description: now.cancel.line, confirmLabel: 'Cancel this sale', cancelLabel: 'Keep it', variant: 'destructive' })) await act('cancel', () => dealItems.letGo(listingId, offer.id));
   };
-  const enter = async () => { if (code.length === 6) { await act('code', () => dealItems.confirmHandoverCode(listingId, offer.id, code)); setCode(''); } };
+  const enter = async () => { if (code.length === 6) { await act('code', () => dealItems.confirmHandoverCode(listingId, offer.id, code)); setCode(''); toField(); } };
   return (
     <>
       {now.way_out && now.still_have ? <Note testId="handover.wayOut">{now.way_out}</Note> : null}
@@ -253,14 +256,14 @@ function SellerPart({ listingId, offer, now, act, busy, off, said }: { listingId
           {typing && now.code.enabled ? (
             <form className="space-y-2.5 rounded-2xl border border-app-border bg-app-surface p-4" data-testid="handover.codeForm" onSubmit={(event) => { event.preventDefault(); void enter(); }}>
               <label className="block text-[15px] font-semibold text-app-text">The buyer’s six digits
-                <input inputMode="numeric" autoComplete="off" maxLength={7} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} aria-describedby="handover-code-note" className={`mt-1.5 w-full text-center !text-[24px] tracking-[0.2em] ${FIELD}`} data-testid="handover.codeField" />
+                <input ref={field} inputMode="numeric" autoComplete="off" maxLength={7} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} aria-describedby="handover-code-note" className={`mt-1.5 w-full text-center !text-[24px] tracking-[0.2em] ${FIELD}`} data-testid="handover.codeField" />
               </label>
               <p id="handover-code-note" className="px-1 text-[14px] leading-5 text-app-text-secondary">{said ?? `It charges their card. ${now.code.tries_left === 1 ? 'One try is' : `${now.code.tries_left ?? 5} tries are`} left.`}</p>
               <button type="submit" disabled={off || code.length !== 6} className={`w-full ${FILLED_BUTTON}`} data-testid="handover.codeSend">{busy === 'code' ? 'Checking payment…' : 'Confirm with this code'}</button>
             </form>
           ) : (
             <div className="text-center">
-              <button type="button" onClick={() => setTyping(true)} disabled={off || !now.code.enabled} aria-describedby={now.code.why ? 'handover-code-why' : undefined} className={TEXT_BUTTON} data-testid="handover.enterCode">{now.code.label}</button>
+              <button type="button" onClick={() => { setTyping(true); toField(); }} disabled={off || !now.code.enabled} aria-describedby={now.code.why ? 'handover-code-why' : undefined} className={TEXT_BUTTON} data-testid="handover.enterCode">{now.code.label}</button>
               {now.code.why ? <p id="handover-code-why" className="px-1 text-[14px] leading-5 text-app-text-secondary">{now.code.why}</p> : null}
             </div>
           )}

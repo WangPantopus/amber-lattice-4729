@@ -27,7 +27,7 @@ import { PLAN_PATH } from './paths';
 import UsedHere from './Uses';
 
 interface PlanDraft { target: string; weekend: string; sat: { on: boolean; from: string; to: string }; sun: { on: boolean; from: string; to: string }; categories: string[]; radius: string; rate: string; buffer: string; most: string; trip: string; perMile: string; learned: deals.Learned[] }
-interface Loaded { start: PlanDraft; saved: { id: string; revision: number } | null; uses: dealLearning.Used[]; weekends: { value: string; label: string }[] }
+interface Loaded { start: PlanDraft; saved: { id: string; revision: number } | null; uses: dealLearning.Used[]; weekends: { value: string; label: string }[]; /** The nearest weekend has a plan already: this form is for the next one. */ taken: { words: string; id?: string } | null }
 
 const day = (terms: deals.HelperTerms, weekday: number, fallback: [string, string]) => { const one = terms.windows.find((window) => window.days.includes(weekday)); return { on: !!one, from: one?.from ?? fallback[0], to: one?.to ?? fallback[1] }; };
 const draftOf = (terms: deals.HelperTerms): PlanDraft => ({
@@ -42,9 +42,21 @@ const termsOf = (draft: PlanDraft): Partial<deals.HelperTerms> => ({
 /** "Jan 2–3", from the Saturday. */
 export const weekendLabel = (saturday: string) => { const [y, m, d] = saturday.split('-').map(Number); const [a, b] = [new Date(y, m - 1, d), new Date(y, m - 1, d + 1)]; const word = (at: Date) => at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); return a.getMonth() === b.getMonth() ? `${word(a)}–${b.getDate()}` : `${word(a)} – ${word(b)}`; };
 const nextWeek = (saturday: string, weeks: number) => { const [y, m, d] = saturday.split('-').map(Number); const at = new Date(y, m - 1, d + 7 * weeks); return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`; };
+/** This Saturday, or the next: as the server counts them. */
+const thisSaturday = () => { const now = new Date(); return nextWeek(`${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate() + ((6 - now.getDay() + 7) % 7)}`, 0); };
+const emptyPlan = (weekend_of: string | null) => ({ plan: { weekend_of, target_cents: null, most_jobs: 4 } });
+const FOUR = [0, 1, 2, 3];
+/** There is one plan for a weekend: the first one without. */
+async function nextFree() {
+  for (const n of FOUR) {
+    const first = await deals.previewSearch(emptyPlan(nextWeek(thisSaturday(), n)), null).catch((error) => { if (codeOf(error) !== 'DEAL_EXISTS') throw error; return null; });
+    if (first) return first;
+  }
+  return null;
+}
 const whole = (typed: string, most: number, least = 0) => /^\d+$/.test(typed) && Number(typed) >= least && Number(typed) <= most;
 
-function PlanForm({ start, saved, uses, weekends, onDone, onReload }: Loaded & { onDone: (id: string) => void; onReload: () => void }) {
+function PlanForm({ start, saved, uses, weekends, taken, onDone, onReload }: Loaded & { onDone: (id: string) => void; onReload: () => void }) {
   const client = useQueryClient();
   const offline = !useOnlineStatus().isOnline;
   const [draft, setDraft] = useState(start);
@@ -107,6 +119,7 @@ function PlanForm({ start, saved, uses, weekends, onDone, onReload }: Loaded & {
   return (
     <form className="space-y-4" data-testid="planWeekend" onSubmit={(event) => { event.preventDefault(); void build(); }}>
       {noHome ? <InfoCard tone="warn" title="Add your home to plan near it." line="The distance is counted from your home. Nobody sees it." testId="plan.noHome"><Link href="/app/homes/new" className={TEXT_BUTTON}>Add your home</Link></InfoCard> : null}
+      {taken ? <InfoCard tone="plain" title={taken.words} testId="plan.taken">{taken.id ? <Link href={dealPath(taken.id)} className={TEXT_BUTTON}>Open it</Link> : null}</InfoCard> : null}
       <h2 className="px-1 text-[21px] font-bold leading-7 text-app-text">How much do you want to earn?</h2>
       <div className={FIELDS}>
         {amount('Target after costs', 'target', '', wrong.target ?? said('plan.target_cents'))}
@@ -154,11 +167,17 @@ export default function PlanWeekend({ id = null }: { id?: string | null }) {
     setRead(null); setFailed(null);
     (async () => {
       const now = id ? await deals.getDeal(id) : null;
-      const first = await deals.previewSearch(now ? now.terms : { plan: { weekend_of: null, target_cents: null, most_jobs: 4 } }, now ? { id: now.id, revision: now.revision } : null);
+      let taken: Loaded['taken'] = null;
+      const first = await deals.previewSearch(now ? now.terms : emptyPlan(null), now ? { id: now.id, revision: now.revision } : null).catch(async (error) => {
+        const free = !now && codeOf(error) === 'DEAL_EXISTS' ? await nextFree() : null;
+        if (!free) throw error;
+        taken = { words: reasonOf(error), id: (error as { data?: { rule_id?: string } }).data?.rule_id };
+        return free;
+      });
       const start = draftOf(first.terms);
-      const from = start.weekend;
-      const weekends = from ? [0, 1, 2, 3].map((n) => { const value = nextWeek(from, n); return { value, label: weekendLabel(value) }; }) : [{ value: '', label: 'The next one' }];
-      if (current) setRead({ start, saved: now ? { id: now.id, revision: now.revision } : null, uses: first.uses ?? [], weekends });
+      const from = taken ? thisSaturday() : start.weekend;
+      const weekends = from ? FOUR.map((n) => { const value = nextWeek(from, n); return { value, label: weekendLabel(value) }; }) : [{ value: '', label: 'The next one' }];
+      if (current) setRead({ start, saved: now ? { id: now.id, revision: now.revision } : null, uses: first.uses ?? [], weekends, taken });
     })().catch((error) => { if (current) setFailed({ words: isRefusal(error) ? reasonOf(error) : NOT_LOADED, id: (error as { data?: { rule_id?: string } }).data?.rule_id, refused: isRefusal(error) }); });
     return () => { current = false; };
   }, [allowed, id, round]);
