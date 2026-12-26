@@ -4511,7 +4511,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     LaunchedEffect(online, navDrawerState.targetValue) { if (online) switcher.readMissing() }
     // A business kept from last time shows its menu only once Business Mode is open (R6); until then, Personal.
     // A Home's lasts while its pages are open (December 26): Back past them, or another tab, and it is Personal again.
-    val onHomePages = topRoute != null && navController.isOnBackStack(ChildRoutes.HOME_DASHBOARD)
+    // Not over Messages, whose Back returns to them.
+    val onHomePages = topRoute != null && (onMessages || navController.isOnBackStack(ChildRoutes.HOME_DASHBOARD))
     val drawerContext =
         (switcherState.context as? NavigationDrawerContext.Personal)?.let { NavigationDrawerContext.Personal(name = currentHandle) }
             ?: switcherState.context.takeUnless {
