@@ -97,6 +97,8 @@ private fun TakenCareRoutes.open(control: AICareControlDto) {
 @Suppress("LongMethod", "CyclomaticComplexMethod") // One list, and the sheets it opens.
 fun TakenCareScreen(
     routes: TakenCareRoutes,
+    /** "Find it for me"; null while it is off. */
+    onFindItem: (() -> Unit)? = null,
     viewModel: TakenCareViewModel = hiltViewModel(),
 ) {
     val stored by viewModel.page.collectAsStateWithLifecycle()
@@ -159,6 +161,7 @@ fun TakenCareScreen(
                         ),
                     )
             }
+            if (data != null) onFindItem?.let { FindItemEntry(it) }
             data?.awayRow?.let { GoingAwayRow(it, routes.onOpenLink) }
         }
     }

@@ -57,6 +57,19 @@ internal fun SellWithPantopus(
     }
 }
 
+/** Over the photos: the rest of the form is there already. */
+@Composable
+internal fun FromDraft(
+    state: ListingComposeUiState,
+    onStartOver: () -> Unit,
+) {
+    if (!state.fromDraft) return
+    DealGroup(Modifier.testTag("listing.fromDraft")) {
+        DealCard("From your draft", listOf(state.form.title.trim(), "Add your photos again.").filter { it.isNotEmpty() }.joinToString(". "))
+        DealNoteAction(null, "Start over", onStartOver, Modifier.testTag("listing.startOver"), arrow = false)
+    }
+}
+
 /** "Sell with Pantopus" over the listing's form (04A). Nothing is posted and nothing is turned on from here. */
 @Composable
 internal fun SellOverForm(
@@ -77,7 +90,7 @@ internal fun SellOverForm(
                     enabled = form.reading.settled && form.draft.isReadable,
                     tag = "sell.yes",
                 ),
-                DealAction("Not now", vm.sell::close, tag = "sell.no"),
+                DealAction("Save draft", vm::saveDraft, tag = "sell.no"),
                 form.missing,
             )
         },

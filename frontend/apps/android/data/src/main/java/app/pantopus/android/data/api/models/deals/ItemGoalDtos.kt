@@ -106,7 +106,7 @@ data class ItemPreviewResponse(
     val strategies: List<DealLevelDto> = emptyList(),
     /** What the minimum after fees means for the price, paid by card. */
     @Json(name = "gross_cents") val grossCents: Int? = null,
-    val automatic: DealLevelDto? = null,
+    val automatic: AutomaticYesDto? = null,
     @Json(name = "private_line") val privateLine: String? = null,
     @Json(name = "linked_line") val linkedLine: String? = null,
 ) : ReadPermission {
@@ -116,6 +116,14 @@ data class ItemPreviewResponse(
 
     override fun toString(): String = "ItemPreviewAnswer"
 }
+
+/** "Say yes for me": there only where it is [offered]. */
+@JsonClass(generateAdapter = true)
+data class AutomaticYesDto(
+    val title: String = "",
+    val line: String? = null,
+    val offered: Boolean = false,
+)
 
 /** One that fits, or would if its listing said more ([fit] `ask`). */
 @JsonClass(generateAdapter = true)

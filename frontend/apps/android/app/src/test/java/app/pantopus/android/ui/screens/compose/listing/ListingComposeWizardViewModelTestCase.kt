@@ -63,7 +63,12 @@ abstract class ListingComposeWizardViewModelTestCase {
     }
 
     protected fun makeVm(savedStateHandle: SavedStateHandle = SavedStateHandle()) =
-        ListingComposeWizardViewModel(repo, savedStateHandle, networkMonitor, aiRepo, uploadRepo, mockk(), mockk(), dealSwitches)
+        ListingComposeWizardViewModel(
+            repo, savedStateHandle, networkMonitor, aiRepo, uploadRepo, mockk(), mockk(), dealSwitches,
+            mockk(
+                relaxed = true,
+            ),
+        )
 
     protected fun makeEditVm(
         listingId: String = "listing_42",

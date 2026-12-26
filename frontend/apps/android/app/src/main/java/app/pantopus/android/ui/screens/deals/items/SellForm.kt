@@ -9,6 +9,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import app.pantopus.android.data.api.models.deals.AutomaticYesDto
 import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.ItemPreviewResponse
 import app.pantopus.android.ui.components.CareTextAction
@@ -244,7 +245,7 @@ private fun ComeDown(
 /** One automatic yes, on a switch of its own: off each time a new permission is given. */
 @Composable
 private fun SayYes(
-    offered: DealLevelDto,
+    offered: AutomaticYesDto,
     form: SellForm,
     onChange: (SellDraft) -> Unit,
 ) = DealGroup {

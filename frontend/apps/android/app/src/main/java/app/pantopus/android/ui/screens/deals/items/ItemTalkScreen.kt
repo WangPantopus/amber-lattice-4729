@@ -43,6 +43,7 @@ import app.pantopus.android.data.api.models.deals.TalkOfferDto
 import app.pantopus.android.data.api.models.deals.TalkStepDto
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
+import app.pantopus.android.ui.components.CareRowDivider
 import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.components.ToastController
@@ -89,7 +90,10 @@ internal fun ItemOfferCard(
     whenLine: String? = null,
     why: List<String> = emptyList(),
 ) = OfferCard(by, offer.asOffer(), modifier, automatic, whenLine, why = why) {
-    offer.rows.forEach { DealRow(it.label, it.value, strong = it.strong) }
+    offer.rows.forEach {
+        CareRowDivider(startsAtWords = false)
+        DealRow(it.label, it.value, strong = it.strong)
+    }
 }
 
 private fun ItemTalkOfferDto.asOffer() = TalkOfferDto(priceLine = priceLine, timeLine = timeLine, changes = changes)

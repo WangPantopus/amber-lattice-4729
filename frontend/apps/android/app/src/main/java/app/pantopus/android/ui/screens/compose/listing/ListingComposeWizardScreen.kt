@@ -281,6 +281,7 @@ private fun ListingComposeStepContent(
             if (viewModel.isCameraCaptureStep) {
                 CameraCaptureStep(state = state, vm = viewModel, onOpenLibrary = openPhotoPicker)
             } else {
+                FromDraft(state, viewModel::startOver)
                 PhotosStep(
                     state = state,
                     onAdd = openPhotoPicker,

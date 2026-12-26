@@ -92,7 +92,8 @@ text; and the real TalkBack on a discussion (who, what changed, the total, the r
 
 ## Not checked, and still weak
 
-- Not checked: the helper's instruction turned on and speaking by itself, a block during a discussion, a push over Google's service, a
-  physical phone, tablets and folding phones, and dark mode, which this app doesn't have.
+- Seen after this was first written: a helper's own instruction making an offer by itself, with the most for a day, and a block that
+  ends a discussion.
+- Not checked: a push over Google's service, a physical phone, tablets and folding phones, and dark mode, which this app doesn't have.
 - The refusal "Pantopus can handle 5 at a time" has no button to where one can be stopped.
 - A sheet that is swiped away loses what was typed; only the app being ended keeps it.

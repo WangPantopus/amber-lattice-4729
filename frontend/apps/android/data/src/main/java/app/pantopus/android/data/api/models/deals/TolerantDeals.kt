@@ -62,6 +62,7 @@ internal val TolerantDeals =
                 QuestionPublishDto::class.java,
                 QuestionDoneDto::class.java,
                 ItemPreviewResponse::class.java,
+                AutomaticYesDto::class.java,
                 ItemGoalDto::class.java,
                 ItemMatchDto::class.java,
                 MatchMissingDto::class.java,

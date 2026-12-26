@@ -79,7 +79,7 @@ internal fun ItemTermsFields(
     }
     DealGroup {
         DealLabel("How")
-        choices.ways.forEach { way -> WayChoice(way, draft, onChange, onAddHome) }
+        choices.ways.forEach { way -> WayChoice(way, draft, onChange, buyer, onAddHome) }
         if (draft.way == ItemTermsDto.DELIVERY) {
             DealNote("You settle where to bring it in Messages, after a yes. No address goes into an offer.")
         }
@@ -99,12 +99,14 @@ private fun WayChoice(
     way: ItemWayDto,
     draft: ItemTermsDraft,
     onChange: (ItemTermsDraft) -> Unit,
+    buyer: Boolean,
     onAddHome: (() -> Unit)?,
 ) {
+    val onTop = "Comes on top of ${if (buyer) "your price" else "the price of the item"}."
     // Another way has other hours.
     DealChoice(
         way.label,
-        if (way.enabled) "Comes on top of your price.".takeIf { way.priceCents > 0 } else way.why,
+        if (way.enabled) onTop.takeIf { way.priceCents > 0 } else way.why,
         chosen = way.enabled && draft.way == way.handoff,
         onChoose = { if (draft.way != way.handoff) onChange(draft.copy(way = way.handoff, pick = null)) },
         modifier = Modifier.testTag("itemTerms.way.${way.handoff}"),

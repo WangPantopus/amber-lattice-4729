@@ -5483,6 +5483,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     MarketplaceScreen(
                         onOpenListing = { listingId -> navController.navigate(ChildRoutes.listingDetail(listingId)) },
                         onCompose = { navController.navigate(ChildRoutes.COMPOSE_LISTING) },
+                        onFindItem = rememberFindItemOpener(navController),
                     )
                 }
                 composable(PantopusRoute.Messages.path) {
