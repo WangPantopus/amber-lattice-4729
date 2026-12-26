@@ -10,9 +10,10 @@ const parsePostGISPoint = require('../utils/parsePostGISPoint');
 const { hydrateTaskPeople, serializeTaskPerson } = require('../utils/listingCreatorIdentity');
 const gigPriceRules = require('./gigPriceRules');
 const scope = require('./deals/scope');
+const badges = require('./deals/badge');
 
 // What `load` reads of the task.
-const GIG_FIELDS = 'id, user_id, status, category, exact_location, approx_location, requirements, scope_version';
+const GIG_FIELDS = 'id, user_id, status, payment_status, owner_confirmed_at, category, exact_location, approx_location, requirements, scope_version';
 
 // The bidder is named by their Local Profile (hydrateTaskPeople, before this), with the track record the poster
 // weighs bids by.
@@ -197,7 +198,7 @@ async function load(gig, { whole = false } = {}) {
   // What a bid includes, only on a task that asks (docs/product/deal-agent/02-pilot-contract.md, section 4): elsewhere the answer
   // is the one installed apps know.
   return offers.map(({ starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include, ...offer }, i) => (
-    { ...offer, ...scope.bidScope(gig, offers[i]) }));
+    { ...offer, ...scope.bidScope(gig, offers[i]), ...badges.onBid(gig, offers[i], 'poster') }));
 }
 
 module.exports = { GIG_FIELDS, load };
