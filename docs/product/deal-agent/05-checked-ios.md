@@ -372,3 +372,22 @@ accepted for you" over a yes that waits (the review has the poster's part under 
 - A result with "$45 below asking" or a delivery, 63B, 44B and 45B, and a work search without a match: their code was read, no picture was taken.
 - The sheets of the handover (60, 61, 82) were read in the code this time; they were seen in phase 5.
 
+# A new time for a handover that both agree on
+
+December 26, 2026, contract 11.1 (`09-commitment-contract.md`). Switched off with `deal_reserve`, as everything about a handover.
+
+| Where | What it does |
+|---|---|
+| The page of a handover, both sides | "Suggest another time" is a row beside the others. The one that waits stands above everything else: "Yes, that works" and "No, keep …", or "Take it back" for whoever suggested it |
+| The form | The seller's own hours first, then "Another day or time", which offers nothing before the server's `from` or after its `until`. What the bank's hold allows stands above it. A refusal is said in the form, where the time was chosen |
+| The listing and the seller's page of an offer | The suggestion stands as a card of its own over "You agreed on …": the notice opens the listing |
+| After two changes, or five suggestions of one side | The server's note in place of the row |
+
+**After an answer only the agreed hour says which time counts.** Whoever takes a suggestion back, or says no, a moment after the other one's yes
+reads "Maya said yes first. Sun · 2–3 PM counts now."; whoever says yes to one that is gone reads that the time they had stands. A lost answer is
+recognised by the suggestion itself being gone, so nothing is sent twice and nobody reads an error about something that worked.
+
+**The buyer's code** for the old time is dropped before the new one is fetched, so an old one is never shown. Without a connection at that moment
+there is none for the new time until the phone was online once.
+
+**"Don't hand it over until this page says Paid."** is bold on the seller's card, too, not only on the page.
