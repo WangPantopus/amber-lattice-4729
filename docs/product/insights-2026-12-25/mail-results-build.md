@@ -1,10 +1,10 @@
 # Mail results: how part 1 is built
 
 The [design](README.md) says what and why. This says how, for whoever finishes it. The founder approved these drawings on
-December 25 ("Do step 1, then stop: Trustworthy mail results"). Part 1 only: parts 2 to 4 wait for the founder's word.
+December 25. This is part 1; on December 26 the founder said to go on with the rest at full scope.
 
 **State on December 26: the server, the website, iPhone, iPad, the open Duo and Android are done and tried on a real local
-database, as the shop and as a resident. It waits for the merge (last section).**
+database, as the shop and as a resident. **
 
 ## The one idea
 
@@ -127,7 +127,7 @@ Then, on all of them
 - [x] An app from before this still shows its own page: `dev`'s answer for 37 campaigns is in the new one, unchanged
 - [x] A fresh reader's critique of the new screens, then one more pass (two rounds at most)
 
-## Before merging
+## Merging
 
-- Not before the update to production of December 27 or 28 is live, and the founder or the session leading it says so.
-- The migration is dated December 28, 12:00. Date it after the newest one on `dev` just before merging, or staging refuses it.
+- The founder took the hold off on December 26: it merges into `dev` once its checks are green, and goes out with the next update.
+- The migration is `20261226100000_mail_results.sql`. Its date must be after the newest one on `dev` at that moment, or staging refuses it.
