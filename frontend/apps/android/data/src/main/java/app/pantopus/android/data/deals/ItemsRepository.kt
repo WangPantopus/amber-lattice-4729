@@ -35,11 +35,11 @@ import app.pantopus.android.data.api.services.ItemsApi
 import app.pantopus.android.data.api.services.PrivateItemsApi
 import app.pantopus.android.data.dispatch.GoodsRepository
 import com.squareup.moshi.Moshi
+import org.json.JSONObject
+import retrofit2.HttpException
 import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
-import org.json.JSONObject
-import retrofit2.HttpException
 
 /** The instructions that are changed, as they were read: another revision now is refused. */
 data class ItemRule(
