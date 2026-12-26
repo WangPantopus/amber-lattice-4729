@@ -464,7 +464,7 @@ async function myBusinesses(userId) {
       hidden_at: r.hidden_at,
       knows_you_as: me?.first || null,
     })),
-    note: 'These businesses keep a record of you because you paid, booked or joined something with them. They see your first name and what you bought. Never your address, phone or email.',
+    note: 'These businesses keep a record of you because you paid, booked or joined something with them. They see your first name and what you bought, and your whole name on a booking or an invoice. Never your address, phone or email.',
   };
 }
 
