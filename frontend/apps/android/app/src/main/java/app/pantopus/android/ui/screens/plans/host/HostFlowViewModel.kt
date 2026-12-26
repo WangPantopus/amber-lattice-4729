@@ -670,7 +670,10 @@ class HostFlowViewModel
             }
             fromAgreed = agreed
             _ui.update {
-                it.copy(draft = if (it.draft.kind == null) it.draft else it.draft.filledFrom(agreed, it.zone, it.privateOn))
+                if (it.draft.kind == null) return@update it
+                // What it fills in isn't the host's own: a form nobody touched still closes without asking.
+                val filled = it.draft.filledFrom(agreed, it.zone, it.privateOn)
+                it.copy(draft = filled, startedWith = if (it.hasOwnInput) it.startedWith else filled.input())
             }
         }
 
