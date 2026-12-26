@@ -275,16 +275,8 @@ final class GuidanceCenter {
     }
 
     /// The screen on top in the window in use: the last one to appear there that is still showing.
-    private var currentScreen: GuidanceScreenEntry? {
+    var currentScreen: GuidanceScreenEntry? {
         screens.last { $0.entry.isInWindowInUse }?.entry
-    }
-
-    /// Today itself is on screen, past its first question, and nothing is open, being typed or moving: something may come
-    /// up by itself without lying over what the person is doing (`BriefingNoticeView`, the Pantopus AI notice).
-    var todayIsQuiet: Bool {
-        guard presentation == nil, let entry = currentScreen, entry.screen == .today, entry.ready, !entry.variants.withoutPlace
-        else { return false }
-        return GuidanceBlockers.reason(center: self) == nil
     }
 
     // MARK: - Anchors

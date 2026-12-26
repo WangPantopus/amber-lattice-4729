@@ -161,7 +161,8 @@ public final class NotificationSettingsViewModel: GroupedListDataSource {
     }
 
     private func readSuggestionsStanding() async {
-        guard preferences?.suggestionsEnabled == true, let standing = await AINotice.shared.standing(), preferencesScopeIsCurrent else { return }
+        guard preferences?.suggestionsEnabled == true,
+              let standing = await AINotice.shared.standing(), preferencesScopeIsCurrent else { return }
         suggestionsStanding = standing
         screenChanged()
     }
