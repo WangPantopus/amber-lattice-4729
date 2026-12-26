@@ -115,6 +115,7 @@ object HomeSettingsSampleData {
                         rows =
                             listOf(
                                 GroupedListRow("people", "People", subtext = "4 members · 1 pending", control = RowControl.Chevron),
+                                GroupedListRow("invite", "Invite someone", subtext = "To live here with you", control = RowControl.Chevron),
                                 GroupedListRow(
                                     "guestPasses",
                                     "Guest passes",
@@ -180,6 +181,7 @@ object HomeSettingsSampleData {
                         rows =
                             listOf(
                                 GroupedListRow("people", "People", subtext = "Just you", control = RowControl.Chevron),
+                                GroupedListRow("invite", "Invite someone", subtext = "To live here with you", control = RowControl.Chevron),
                                 GroupedListRow(
                                     "guestPasses",
                                     "Guest passes",

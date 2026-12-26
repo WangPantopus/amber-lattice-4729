@@ -65,6 +65,7 @@ import app.pantopus.android.ui.components.CreateAskButton
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.MessagesButton
 import app.pantopus.android.ui.components.NavigationMenuButton
+import app.pantopus.android.ui.components.NotificationsButton
 import app.pantopus.android.ui.components.OfflineBanner
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.RefreshFailedLine
@@ -843,6 +844,7 @@ private fun TodayTitleRow(
         if (onOpenMenu != null) {
             ShopSearchButton(testTag = "today.shop", modifier = Modifier.offset(y = (-10).dp), size = 40.dp)
             CreateAskButton(testTag = "today.create", modifier = Modifier.offset(y = (-10).dp), size = 40.dp)
+            NotificationsButton(testTag = "today.notifications", modifier = Modifier.offset(y = (-10).dp))
         }
         if (onOpenMenu != null) MessagesButton(testTag = "today.chat", modifier = Modifier.offset(y = (-10).dp))
     }

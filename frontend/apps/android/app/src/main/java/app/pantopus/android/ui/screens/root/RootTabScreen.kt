@@ -109,6 +109,8 @@ import app.pantopus.android.ui.components.NavigationDrawerPersonalCounts
 import app.pantopus.android.ui.components.NavigationDrawerSwitchChoice
 import app.pantopus.android.ui.components.NavigationDrawerSwitchTarget
 import app.pantopus.android.ui.components.NavigationDrawerSwitcher
+import app.pantopus.android.ui.components.NotificationsEntry
+import app.pantopus.android.ui.components.NotificationsEntryHolder
 import app.pantopus.android.ui.components.OfflineBannerHost
 import app.pantopus.android.ui.components.RefreshOnStoreChange
 import app.pantopus.android.ui.components.composeEmail
@@ -3591,6 +3593,17 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
         }
     SideEffect { if (MessagesEntryHolder.current != messagesEntry) MessagesEntryHolder.current = messagesEntry }
     DisposableEffect(Unit) { onDispose { MessagesEntryHolder.current = null } }
+    // The bell on Today (December 26): the notices Place's bell opens, over Today, with how many are unread.
+    val bellBadge: BellBadgeViewModel = hiltViewModel()
+    val unreadNotices by bellBadge.count.collectAsStateWithLifecycle()
+    LaunchedEffect(currentRoute) { if (currentRoute == PantopusRoute.Today) bellBadge.refresh() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { bellBadge.refresh() }
+    val noticesEntry =
+        remember(unreadNotices) {
+            NotificationsEntry(unread = unreadNotices, open = { navController.navigate(ChildRoutes.NOTIFICATIONS) { launchSingleTop = true } })
+        }
+    SideEffect { if (NotificationsEntryHolder.current != noticesEntry) NotificationsEntryHolder.current = noticesEntry }
+    DisposableEffect(Unit) { onDispose { NotificationsEntryHolder.current = null } }
     // The quote above a chat reply opens its Moment in the viewer, while Moments is on.
     val momentScope = rememberCoroutineScope()
     val openMoment: (String, () -> Unit) -> Unit =
@@ -4494,12 +4507,21 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     // opens: its "Open <Business>" chip and Needs you don't wait for the next launch. The kept business stays closed (L36).
     LaunchedEffect(online, navDrawerState.targetValue) { if (online) switcher.readMissing() }
     // A business kept from last time shows its menu only once Business Mode is open (R6); until then, Personal.
+    // A Home's lasts while its pages are open (December 26): Back past them, or another tab, and it is Personal again.
+    val onHomePages = topRoute != null && navController.isOnBackStack(ChildRoutes.HOME_DASHBOARD)
     val drawerContext =
         (switcherState.context as? NavigationDrawerContext.Personal)?.let { NavigationDrawerContext.Personal(name = currentHandle) }
             ?: switcherState.context.takeUnless {
-                it is NavigationDrawerContext.Business && !navController.isOnBackStack(ChildRoutes.BIZ_HOME)
+                (it is NavigationDrawerContext.Business && !navController.isOnBackStack(ChildRoutes.BIZ_HOME)) ||
+                    (it is NavigationDrawerContext.Home && !onHomePages)
             }
             ?: NavigationDrawerContext.Personal(name = currentHandle)
+    LaunchedEffect(switcherState.context, onHomePages) {
+        if (switcherState.context !is NavigationDrawerContext.Home || onHomePages) return@LaunchedEffect
+        // Its overview is opening right after the pick; a launch, or a way out, has none a moment later either.
+        delay(HOME_MENU_SETTLE_MS)
+        switcher.pick(NavigationDrawerSwitchChoice.Personal)
+    }
     // The switcher folds back up whenever the menu closes.
     LaunchedEffect(navDrawerState.isClosed) { if (navDrawerState.isClosed) drawerSwitcherOpen = false }
     // Nav simplification (spec 2.1, 2.2): Active now, "Open <Business>", Needs you's live rows and the Create or ask
@@ -4861,7 +4883,19 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             },
                         )
                     },
-                onBackToPersonal = leaveBusiness.takeIf { inBusinessMode },
+                onBackToPersonal =
+                    when {
+                        inBusinessMode -> leaveBusiness
+                        // Out of a Home: Your Place, the Place tab's root.
+                        drawerContext is NavigationDrawerContext.Home -> {
+                            {
+                                switcher.pick(NavigationDrawerSwitchChoice.Personal)
+                                navDrawerScope.launch { navDrawerState.close() }
+                                navController.openTabRoot(PantopusRoute.Place)
+                            }
+                        }
+                        else -> null
+                    },
             )
         },
     ) {
@@ -5899,6 +5933,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenAccessCodes = { homeId, homeName ->
                             navController.navigate(ChildRoutes.accessCodes(homeId, homeName))
                         },
+                        onOpenGuestPasses = { homeId -> navController.navigate(ChildRoutes.guestPasses(homeId)) },
                         onOpenTasks = { homeId ->
                             navController.navigate(ChildRoutes.homeTasks(homeId))
                         },
@@ -6305,7 +6340,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onNavigate = { route -> navController.navigate(route) },
                     )
                 }
-                composable(SchedulingRoutes.ONE_OFF_LINK_GENERATOR) {
+                composable(SchedulingRoutes.ONE_OFF_LINK_GENERATOR, arguments = schedulingOwnerNavArgs()) {
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
                     if (!LaunchFeatures.publicScheduling) return@composable LaunchCutPlaceholder("Scheduling", navController)
                     OneOffLinkGeneratorScreen(
@@ -6447,7 +6482,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onNavigate = { route -> navController.navigate(route) },
                     )
                 }
-                composable(SchedulingRoutes.WAITLIST) {
+                composable(
+                    SchedulingRoutes.WAITLIST,
+                    arguments = schedulingOwnerNavArgs() + optionalStringNavArg(SchedulingRoutes.ARG_EVENT_TYPE_ID),
+                ) {
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
                     if (!LaunchFeatures.publicScheduling) return@composable LaunchCutPlaceholder("Scheduling", navController)
                     WaitlistScreen(
@@ -12403,6 +12441,9 @@ private class BizLinkHolder {
         return tabsOpen()
     }
 }
+
+/** How long the menu waits for a picked Home's overview before it takes the person to have left it. */
+private const val HOME_MENU_SETTLE_MS = 600L
 
 private const val BIZ_LINK_WAIT_MS = 4_000L
 

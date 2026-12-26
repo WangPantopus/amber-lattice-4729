@@ -717,8 +717,8 @@ fun NavigationDrawer(
     onBackToHub: () -> Unit,
     modifier: Modifier = Modifier,
     /**
-     * Business Mode (spec 3.1, R6): `← Back to Personal` right under the pill, in the business's menu; null keeps the
-     * old "Back to Place" row at the bottom.
+     * `← Back to Personal` right under the pill, in a business's menu (spec 3.1, R6) and a Home's (December 26); null
+     * keeps the old "Back to Place" row at the bottom.
      */
     onBackToPersonal: (() -> Unit)? = null,
     /** The pill's switcher: whether it is dropped down, and the person's Homes and Businesses. */
@@ -770,7 +770,7 @@ fun NavigationDrawer(
             } else {
                 val personal = context is NavigationDrawerContext.Personal
                 if (personal) ownerChip?.let { OwnerChipRow(it) }
-                if (context is NavigationDrawerContext.Business) onBackToPersonal?.let { BackToPersonalRow(it) }
+                if (!personal) onBackToPersonal?.let { BackToPersonalRow(it) }
                 if (personal && personalLeadingRow != null) {
                     Spacer(Modifier.height(Spacing.s1))
                     personalLeadingRow()
@@ -783,7 +783,7 @@ fun NavigationDrawer(
                 sections.filter { it.folded }.flatMap { it.items }.takeIf { it.isNotEmpty() }?.let { more ->
                     MoreGroup(items = more, onSelect = onSelect)
                 }
-                if (context.showsBackToHub() && !(context is NavigationDrawerContext.Business && onBackToPersonal != null)) {
+                if (context.showsBackToHub() && onBackToPersonal == null) {
                     BackToHubRow(onClick = onBackToHub)
                 }
             }
@@ -791,7 +791,8 @@ fun NavigationDrawer(
         }
         // Settings | Help (spec 2.2's footer, BRIEF R7): one line pinned under the personal menu, so Help and the
         // in-app Send feedback behind it stay one tap from the menu (Google Play's child-safety contact, Dec 3).
-        if (context is NavigationDrawerContext.Personal && !switcher.open) {
+        // A Home's menu has it too: its rows are more than a screen, and the way to the person's own settings with them.
+        if (context !is NavigationDrawerContext.Business && !switcher.open) {
             SettingsHelpFooter(onSelect = onSelect)
         }
     }
@@ -1144,7 +1145,7 @@ private fun DrawerCount(
     }
 }
 
-/** `← Back to Personal`: one tap out of Business Mode, always at the top of the business's menu. */
+/** `← Back to Personal`: one tap out of a business or a Home, always at the top of its menu. */
 @Composable
 private fun BackToPersonalRow(onClick: () -> Unit) {
     Row(

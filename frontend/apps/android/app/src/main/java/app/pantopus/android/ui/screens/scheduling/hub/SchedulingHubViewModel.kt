@@ -658,6 +658,14 @@ class SchedulingHubViewModel
             if (canEdit) {
                 rows +=
                     HubManageItem(
+                        id = "oneOffLink",
+                        icon = PantopusIcon.Link,
+                        label = "One-off link",
+                        value = "For one person",
+                        route = SchedulingRoutes.oneOffLink(owner.routeKind, owner.ownerRouteId),
+                    )
+                rows +=
+                    HubManageItem(
                         id = "settings",
                         icon = PantopusIcon.Settings,
                         label = "Settings",

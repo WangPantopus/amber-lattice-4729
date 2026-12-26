@@ -91,6 +91,8 @@ fun HomeDashboardScreen(
     onOpenEmergency: ((String) -> Unit)? = null,
     onOpenPackages: ((String) -> Unit)? = null,
     onOpenAccessCodes: ((homeId: String, homeName: String?) -> Unit)? = null,
+    /** The "Guest passes" tile. */
+    onOpenGuestPasses: ((String) -> Unit)? = null,
     onOpenTasks: ((String) -> Unit)? = null,
     onOpenMaintenance: ((String) -> Unit)? = null,
     onOpenIssues: ((String) -> Unit)? = null,
@@ -312,6 +314,14 @@ fun HomeDashboardScreen(
                 viewModel.currentHomeId()?.let { homeId ->
                     onOpenAccessCodes?.invoke(homeId, viewModel.currentHomeName())
                         ?: openPlaceholder(actionId)
+                }
+            "guest_passes" ->
+                viewModel.currentHomeId()?.let { homeId ->
+                    onOpenGuestPasses?.invoke(homeId) ?: openPlaceholder(actionId)
+                }
+            "view_owners" ->
+                viewModel.currentHomeId()?.let { homeId ->
+                    onOpenOwnership?.invoke(homeId) ?: openPlaceholder(actionId)
                 }
             "view_tasks" ->
                 viewModel.currentHomeId()?.let { homeId ->
