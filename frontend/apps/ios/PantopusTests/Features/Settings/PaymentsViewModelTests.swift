@@ -271,7 +271,7 @@ final class PaymentsViewModelTests: XCTestCase {
         XCTAssertEqual(rows[0].amount, "+$120.00")
         XCTAssertFalse(rows[0].isOutgoing)
         XCTAssertTrue(rows[0].meta.contains("from Ana Ruiz"))
-        XCTAssertTrue(rows[0].meta.contains("Succeeded"))
+        XCTAssertTrue(rows[0].meta.contains("Paid"))
         XCTAssertEqual(rows[1].kind, .tip, "tips carry the star treatment")
         XCTAssertEqual(rows[1].amount, "-$25.00")
         XCTAssertTrue(rows[1].meta.contains("to Sam Cole"))
