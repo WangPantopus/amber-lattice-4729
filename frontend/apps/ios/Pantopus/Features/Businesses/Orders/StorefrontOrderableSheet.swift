@@ -12,45 +12,61 @@ import SwiftUI
 
 /// On the Orders screen, while ordering is on. Nothing from a server that doesn't say.
 struct StorefrontOrderableNotice: View {
+    let businessId: String
     let settings: CommerceSettingsDTO?
     let onChoose: @MainActor () -> Void
+    /// Someone who may change items but not the settings (an Editor): asked of the server, for them alone.
+    @State private var editsItems = false
 
     var body: some View {
         if let settings, settings.orderingEnabled, let orderable = settings.orderableItems {
             let ready = settings.itemsToTurnOn ?? 0
             let incomplete = settings.itemsNeedingChoices ?? 0
-            if orderable == 0 {
-                VStack(alignment: .leading, spacing: Spacing.s2) {
-                    let why = Self.why(ready: ready, incomplete: incomplete, canEdit: settings.canEdit)
-                    StorefrontNotice(
-                        icon: .alertTriangle,
-                        text: "Nothing on your page can be ordered yet. \(why)",
-                        tone: .warning
-                    )
-                    if ready + incomplete > 0, settings.canEdit {
-                        PantopusButton(title: ready > 0 ? "Choose what people can order" : "See which", kind: .business) { onChoose() }
+            let mayChoose = settings.canEdit || editsItems
+            Group {
+                if orderable == 0 {
+                    VStack(alignment: .leading, spacing: Spacing.s2) {
+                        StorefrontNotice(
+                            icon: .alertTriangle,
+                            title: "Nothing on your page can be ordered yet",
+                            text: Self.why(ready: ready, incomplete: incomplete, mayChoose: mayChoose),
+                            tone: .warning
+                        )
+                        if ready + incomplete > 0, mayChoose {
+                            PantopusButton(title: ready > 0 ? "Choose what people can order" : "See which", kind: .business) {
+                                onChoose()
+                            }
                             .accessibilityIdentifier("businessOrders.chooseOrderable")
-                    }
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("businessOrders.nothingOrderable")
-            } else if ready + incomplete > 0 {
-                HStack(spacing: Spacing.s2) {
-                    Text("\(Self.items(ready + incomplete)) on your page can't be ordered yet.")
-                        .scaledFont(13.5)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if settings.canEdit {
-                        Button { onChoose() } label: {
-                            Text("Choose").frame(minHeight: 44).pointerClickArea().pointerHighlightsWords()
                         }
-                        .scaledFont(13.5, weight: .semibold)
-                        .foregroundStyle(Theme.Color.business)
-                        .accessibilityIdentifier("businessOrders.chooseOrderable")
                     }
-                    Spacer(minLength: Spacing.s0)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("businessOrders.nothingOrderable")
+                } else if ready + incomplete > 0 {
+                    someLeft(ready + incomplete, mayChoose: mayChoose)
                 }
             }
+            .task(id: ready + incomplete > 0 && !settings.canEdit) {
+                guard ready + incomplete > 0, !settings.canEdit else { return }
+                editsItems = await BusinessCatalogRights.mayEditItems(of: businessId)
+            }
+        }
+    }
+
+    private func someLeft(_ count: Int, mayChoose: Bool) -> some View {
+        HStack(spacing: Spacing.s2) {
+            Text("\(Self.items(count)) on your page can't be ordered yet.")
+                .scaledFont(13.5)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if mayChoose {
+                Button { onChoose() } label: {
+                    Text("Choose").frame(minHeight: 44).pointerClickArea().pointerHighlightsWords()
+                }
+                .scaledFont(13.5, weight: .semibold)
+                .foregroundStyle(Theme.Color.business)
+                .accessibilityIdentifier("businessOrders.chooseOrderable")
+            }
+            Spacer(minLength: Spacing.s0)
         }
     }
 
@@ -58,14 +74,14 @@ struct StorefrontOrderableNotice: View {
         count == 1 ? "1 item" : "\(count) items"
     }
 
-    private static func why(ready: Int, incomplete: Int, canEdit: Bool) -> String {
+    private static func why(ready: Int, incomplete: Int, mayChoose: Bool) -> String {
         guard ready + incomplete > 0 else {
             return "People can order products and menu items that have one price of at least $0.50. Add one, or give an item one price."
         }
+        let when = mayChoose ? "as soon as you say so" : "once the owner or an admin says so"
         return [
-            ready > 0 ? "\(items(ready)) can be ordered as soon as you say so." : nil,
-            incomplete > 0 ? "\(items(incomplete)) need\(incomplete == 1 ? "s" : "") sizes, colors or other choices first." : nil,
-            canEdit ? nil : "Ask the owner or an admin to choose."
+            ready > 0 ? "\(items(ready)) can be ordered \(when)." : nil,
+            incomplete > 0 ? "\(items(incomplete)) need\(incomplete == 1 ? "s" : "") sizes, colors or other choices first." : nil
         ].compactMap { $0 }.joined(separator: " ")
     }
 }
@@ -109,8 +125,9 @@ final class StorefrontOrderableModel {
 
     func load() async {
         do {
-            let answer: BusinessCatalogManagedItemsResponse = try await api.request(BusinessCatalogEndpoints.items(businessId: businessId))
-            let off = answer.items.filter(Self.isOneAndOff)
+            let active = BusinessCatalogStatus.active.rawValue
+            let items = try await BusinessCatalogPages.items(businessId: businessId, status: active, client: api)
+            let off = items.filter(Self.isOneAndOff)
             ready = off.filter { !Self.needsChoices($0) }.map(Self.item)
             incomplete = off.filter(Self.needsChoices).map(Self.item)
             ticked.formIntersection(ready.map(\.id))
@@ -199,9 +216,10 @@ struct StorefrontOrderableSheet: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) { if !model.ready.isEmpty { bottom } }
         }
         .task { await model.load() }
-        .interactiveDismissDisabled(model.isSaving)
+        // On a big screen a tap beside it would drop what is ticked: Close does that.
+        .keepsTypedWords(!model.ticked.isEmpty, isBusy: model.isSaving)
         .accessibilityIdentifier("businessOrders.orderableSheet")
-        .closesOnEscape("Close") { dismiss() }
+        .closesOnEscape("Close", enabled: model.ticked.isEmpty && !model.isSaving) { dismiss() }
         .presentationSizingPageOnIPad()
     }
 
@@ -220,21 +238,21 @@ struct StorefrontOrderableSheet: View {
                 subcopy: message,
                 cta: EmptyState.CTA(title: "Try again") { await model.load() }
             )
-            .frame(maxHeight: .infinity)
+            .centeredClearOfFold()
         case .loaded where model.ready.isEmpty && model.incomplete.isEmpty:
             EmptyState(
                 icon: .checkCircle,
                 headline: "Nothing is left to switch on",
                 subcopy: "Everything on your page with one price can be ordered."
             )
-            .frame(maxHeight: .infinity)
+            .centeredClearOfFold()
         case .loaded:
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     if !model.ready.isEmpty {
                         words("""
-                        Tick what people can order for pickup. Does it come in sizes or colors? \
-                        Add those choices to the item first.
+                        These can't be ordered yet. Tick the ones people can order for pickup. \
+                        Something that comes in sizes or colors? Leave it, and add its choices in your catalog.
                         """)
                     }
                     if model.ready.count > 1 {
@@ -257,7 +275,7 @@ struct StorefrontOrderableSheet: View {
                             .accessibilityAddTraits(.isHeader)
                         words("""
                         Their sizes or colors couldn't be imported, so people couldn't say which one they want. \
-                        Open them in your catalog.
+                        In your catalog, open one, turn on \u{201C}Order for pickup\u{201D} and add its choices.
                         """)
                         card(model.incomplete) { named($0) }
                     }
@@ -281,7 +299,7 @@ struct StorefrontOrderableSheet: View {
             .disabled(model.ticked.isEmpty)
             .accessibilityIdentifier("businessOrders.orderable.save")
         }
-        .readableWidth()
+        .padBottomActionWidth()
         .padding(Spacing.s4)
         .frame(maxWidth: .infinity)
         .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))

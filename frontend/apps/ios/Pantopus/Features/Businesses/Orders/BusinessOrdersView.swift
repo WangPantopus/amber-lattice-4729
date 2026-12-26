@@ -257,7 +257,7 @@ private extension BusinessOrdersView {
             .padding(.horizontal, Spacing.s3)
             .background(Theme.Color.warningBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
-        StorefrontOrderableNotice(settings: viewModel.settings) { sheet = .orderable }
+        StorefrontOrderableNotice(businessId: viewModel.businessId, settings: viewModel.settings) { sheet = .orderable }
         if let unlock = viewModel.unlock, let onOpenPayments, viewModel.settings?.canEditMoney == true {
             unlockCard(unlock, onOpenPayments)
         }

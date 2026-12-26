@@ -84,8 +84,9 @@ struct PlanWhosComingScreen: View {
         ) { row in
             Button("Remove", role: .destructive) { remove(row) }
             Button("Not now", role: .cancel) {}
-        } message: { _ in
-            Text("Their invitation will stop working.")
+        } message: { row in
+            // Someone who came without an invitation: the plan page's words for removing a guest.
+            Text(row.inviteId == nil ? model.removingLoses(row) : "Their invitation will stop working.")
         }
         .alert(
             // The shipped Requests screen's words.
@@ -244,7 +245,8 @@ struct PlanWhosComingScreen: View {
 
     /// An account's row opens its profile; a guest's, an address's or a text invite's is plain.
     @ViewBuilder private func personRowMain(_ row: PlanWhoRow) -> some View {
-        let content = HStack(spacing: Spacing.s3) {
+        // Level with the name when there are words under it.
+        let content = HStack(alignment: row.note?.isEmpty == false ? .top : .center, spacing: Spacing.s3) {
             leading(row)
             words(row)
         }

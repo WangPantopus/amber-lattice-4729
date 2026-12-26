@@ -326,9 +326,11 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
         (CatalogPrice.cents(price) ?? 0) >= 50 && CatalogPrice.cents(priceMax) == nil
     }
 
-    /// The switch is on by itself, and the item has no price to order it at yet.
+    /// The switch is on by itself, and the item has no price to order it at yet. Once choices, minutes or a count are
+    /// typed, it is the owner's: saved without them, they would be gone without a word.
     var waitsForPrice: Bool {
-        orderableByDefault && !hasOnePrice
+        orderableByDefault && !hasOnePrice && options.isEmpty
+            && [prepMinutes, stock].allSatisfy { $0.trimmingCharacters(in: .whitespaces).isEmpty }
     }
 
     public var stockError: String? {

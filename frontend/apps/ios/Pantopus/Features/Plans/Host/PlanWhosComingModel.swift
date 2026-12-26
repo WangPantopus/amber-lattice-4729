@@ -255,6 +255,15 @@ final class PlanWhosComingModel {
         )
     }
 
+    /// What someone who came without an invitation loses, as the plan's page says it (`PlanFooter`).
+    func removingLoses(_ row: PlanWhoRow) -> String {
+        guard isAtHome || card?.isOnline == true else {
+            return "They lose the plan, the exact place, the note and the chat from now on."
+        }
+        return "\(PlanCardLines.firstName(row.name)) has already seen the \(card?.isOnline == true ? "link" : "address"). "
+            + "They lose the plan, the note and the chat from now on."
+    }
+
     /// Who is in without an invitation: someone who asked, or a friend's friend. (Guests without an account are always in
     /// the list by theirs.)
     private func othersComing(besides invited: [PlanInviteRowDTO]) -> [PlanWhoRow] {
