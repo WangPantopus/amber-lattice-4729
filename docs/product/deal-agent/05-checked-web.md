@@ -229,6 +229,20 @@ both sides against a local server with the server's parts of all three and a sta
 Also seen: the answer to a yes lost on the way (found again) and a yes that never arrived (nothing claimed), a search changed on another device under the open page, a suggestion taken back while the yes to
 it was on its way, somebody else having decided about a fee first, offline, a debit card, no credit card, each switch off (no trace), 390 and 1,280 px, and double size in 320 px.
 
+Later the same morning: that a reservation is over, read by both sides after they missed the notice (`ended_reservation`), and one badge, the server's, on a listing that is on hold.
+
+## What a fresh look found
+
+Somebody who hadn't built it read the code against the servers' and found 13 points. All are repaired; the first six were played as they were found, in Chrome.
+
+- With the one free waiver used up on another task, the dialog went on saying "waived this time" and would have sent the terms with the fee. Now every sentence about the fee comes from the same reading of the terms that is sent, and a change is said and has to be read first.
+- After a reading that failed, "Check status" brought back the terms with the fee under a reason that waives it.
+- A request that was kept with the fee in it could not be sent again.
+- A cancellation that got lost looked done when the seller suggested another time in the same moment.
+- Saving a search ended a standing permission without a word. The form says so now, and leads back to it.
+- "Handle everything" was offered for a search that repeats, and "Ask before reserving" stood under a permission that it didn't take back.
+- Smaller: the payment's panel asked people to contact support while somebody looks at the fee; the admin's page said "Both are told" before they were; a time of more than 12 hours was refused without saying why.
+
 ## Decided on the web
 
 | Decision | Why |
