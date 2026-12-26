@@ -1,0 +1,393 @@
+@file:Suppress("PackageNaming")
+
+package app.pantopus.android.ui.screens.deals.handover
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.deals.HandoverCodeDto
+import app.pantopus.android.data.api.models.deals.HandoverNowDto
+import app.pantopus.android.data.api.models.deals.KeptOfferDto
+import app.pantopus.android.data.api.models.listing_offers.ListingCheckoutSummaryDto
+import app.pantopus.android.data.api.models.listing_offers.ListingOfferDto
+import app.pantopus.android.data.api.models.payments.CreatePaymentIntentRequest
+import app.pantopus.android.data.api.models.payments.PaymentIntentSheetParamsDto
+import app.pantopus.android.data.api.net.NetworkError
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.deals.HandoverRepository
+import app.pantopus.android.data.deals.HandoverStep
+import app.pantopus.android.data.deals.HandoverWent
+import app.pantopus.android.data.listings.ListingsRepository
+import app.pantopus.android.data.network.NetworkMonitor
+import app.pantopus.android.data.payments.PaymentsRepository
+import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.bid.otherClockName
+import app.pantopus.android.ui.screens.gigs.gigInstant
+import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.time.Instant
+import javax.inject.Inject
+
+/** Why a step didn't happen, and which: a wrong code is said at its field. */
+data class HandoverSaid(
+    val what: String,
+    val words: String,
+)
+
+data class HandoverUi(
+    val offer: KeptOfferDto? = null,
+    /** The item's title. */
+    val title: String? = null,
+    val isSeller: Boolean = false,
+    val loading: Boolean = true,
+    /** The offers were read at least once: without this one among them there is nothing here. */
+    val isRead: Boolean = false,
+    val failed: Boolean = false,
+    /** The step that is under way. */
+    val busy: String? = null,
+    val said: HandoverSaid? = null,
+    /** The page has just become another one: no button answers for a moment. */
+    val rests: Boolean = false,
+    /** Counts how often it became another one: the page goes back to its top. */
+    val turns: Int = 0,
+    /** "Pacific Time", when the phone is on another clock than the item. */
+    val clock: String? = null,
+    /** The buyer's code that counts now. Never kept anywhere else. */
+    val code: HandoverCodeDto? = null,
+    val looksForCode: Boolean = false,
+    /** The card was given to the bank, and its answer isn't here yet. */
+    val waitsForBank: Boolean = false,
+) {
+    val now: HandoverNowDto? get() = offer?.reservation?.now
+
+    /** The other one's first name, or who they are. */
+    val other: String get() = if (isSeller) offer?.buyer?.first ?: "the buyer" else offer?.seller?.first ?: "the seller"
+
+    val otherId: String? get() = if (isSeller) offer?.buyerId else offer?.sellerId
+
+    override fun toString(): String = "HandoverUi(${now?.state})"
+}
+
+/**
+ * An item that is kept for its buyer, from the seller's yes to the money (docs/product/deal-agent/09-commitment-contract.md,
+ * section 5; drawings 58 to 62, 82 and 83). The server says every sentence and which buttons there are. A step is sent once,
+ * and then the page is read again whatever came of it: somebody else may have been first, and the page as it is now says so.
+ */
+@HiltViewModel
+@Suppress("TooManyFunctions", "LongParameterList")
+class HandoverViewModel
+    @Inject
+    constructor(
+        private val handover: HandoverRepository,
+        private val listings: ListingsRepository,
+        private val payments: PaymentsRepository,
+        private val auth: AuthRepository,
+        network: NetworkMonitor,
+        saved: SavedStateHandle,
+    ) : ViewModel() {
+        val listingId: String = checkNotNull(saved[LISTING_KEY])
+        val offerId: String = checkNotNull(saved[OFFER_KEY])
+
+        val online: StateFlow<Boolean> = network.isOnline
+
+        private val _ui = MutableStateFlow(HandoverUi())
+        val ui: StateFlow<HandoverUi> = _ui.asStateFlow()
+
+        /** The card's own form is ready to be shown, once. */
+        private val _cardForm = MutableStateFlow<PaymentIntentSheetParamsDto?>(null)
+        val cardForm: StateFlow<PaymentIntentSheetParamsDto?> = _cardForm.asStateFlow()
+
+        private var reading: Job? = null
+        private var following: Job? = null
+        private var resting: Job? = null
+
+        /** The hold and terms the code in hand is for. A yes that didn't go through uses the code up. */
+        private var codeFor: String? = null
+        private var usedUp = 0
+
+        private val me: String? get() = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
+
+        // ---- Reading ----
+
+        fun load() {
+            if (reading?.isActive == true) return
+            _ui.update { it.copy(loading = true) }
+            reading = viewModelScope.launch { read() }
+            if (_ui.value.title == null) readTitle()
+        }
+
+        private fun readTitle() {
+            viewModelScope.launch {
+                val title = (listings.detail(listingId) as? NetworkResult.Success)?.data?.listing?.title ?: return@launch
+                _ui.update { it.copy(title = title) }
+            }
+        }
+
+        /** The offer as the server has it now; null when that couldn't be read. */
+        private suspend fun read(): KeptOfferDto? =
+            when (val result = handover.offers(listingId)) {
+                is NetworkResult.Success -> {
+                    val offer = result.data.firstOrNull { it.id == offerId }
+                    draw(offer)
+                    offer
+                }
+                is NetworkResult.Failure -> {
+                    // Not theirs, or gone: that is an answer. Anything else leaves the page that is there.
+                    val gone = result.error is NetworkError.Forbidden || result.error == NetworkError.NotFound
+                    if (gone) draw(null) else _ui.update { it.copy(loading = false, failed = !it.isRead) }
+                    null
+                }
+            }
+
+        private fun draw(offer: KeptOfferDto?) {
+            val before = _ui.value
+            offer?.let(::settleWithTheListing)
+            val waiting = offer != null && offer.checkout.waitsStill && payments.isListingConfirmationPending(me, listingId)
+            _ui.update {
+                it.copy(
+                    offer = offer,
+                    isSeller = offer != null && offer.sellerId == me,
+                    loading = false,
+                    isRead = true,
+                    failed = false,
+                    clock = offer?.view?.terms?.window?.zone.otherClockName(),
+                    waitsForBank = waiting,
+                    code = it.code.takeIf { offer.codeKey == codeFor },
+                )
+            }
+            if (before.isRead && before.offer.mark != offer.mark) turned()
+            fetchCodeIfNew()
+        }
+
+        /** The listing's own page remembers a card that was just given to the bank, too: once that is answered, neither waits. */
+        private fun settleWithTheListing(offer: KeptOfferDto) {
+            val checkout = offer.checkout ?: return
+            val summary = ListingCheckoutSummaryDto(checkout.state, checkout.canContinue, checkout.paymentStatus)
+            me?.let { payments.reconcileListingConfirmation(it, listingId, ListingOfferDto(id = offer.id, checkout = summary)) }
+        }
+
+        /** Another page than a moment ago: a second press meant for the one before does nothing. */
+        private fun turned() {
+            resting?.cancel()
+            _ui.update { it.copy(rests = true, turns = it.turns + 1) }
+            resting =
+                viewModelScope.launch {
+                    delay(REST)
+                    _ui.update { it.copy(rests = false) }
+                }
+        }
+
+        /**
+         * Read again by itself while the page is open: every few seconds while the bank is asked or somebody stands at the door,
+         * else once a minute, and in the moment a button's time comes.
+         */
+        fun follow() {
+            if (following?.isActive == true) return
+            following =
+                viewModelScope.launch {
+                    while (isActive) {
+                        delay(_ui.value.nextLook())
+                        if (_ui.value.busy == null && online.value && _ui.value.offer != null) read()
+                    }
+                }
+        }
+
+        fun unfollow() {
+            following?.cancel()
+            following = null
+        }
+
+        // ---- The steps ----
+
+        private val isFree: Boolean get() = _ui.value.let { it.busy == null && !it.rests } && online.value
+
+        /** One step, then the page as the server has it. [onDone]: whether it went. */
+        fun send(
+            what: String,
+            step: HandoverStep,
+            onDone: (Boolean) -> Unit = {},
+        ) {
+            if (!isFree) return
+            _ui.update { it.copy(busy = what, said = null) }
+            viewModelScope.launch {
+                // Whoever leaves the page meanwhile has still sent it.
+                withContext(NonCancellable) {
+                    val before = _ui.value.offer.mark
+                    val went = handover.send(listingId, offerId, step)
+                    // The seller may have typed it, or the bank said no: another code counts from here on.
+                    if (went != HandoverWent.Went && step is HandoverStep.Confirm) usedUp += 1
+                    reading?.cancel()
+                    val now = read()
+                    // Somebody was first, or only the answer got lost: then the page as it is now says it all.
+                    val moved = now != null && now.mark != before
+                    val done = went == HandoverWent.Went || moved
+                    val said = if (done) null else HandoverSaid(what, (went as? HandoverWent.Refused)?.words ?: DealWords.UNHEARD)
+                    _ui.update { it.copy(busy = null, said = said) }
+                    onDone(done)
+                }
+            }
+        }
+
+        fun saidRead() = _ui.update { it.copy(said = null) }
+
+        // ---- The buyer's code ----
+
+        private val KeptOfferDto?.codeKey: String?
+            get() {
+                val seen = this?.checkout?.confirm?.takeIf { reservation?.now?.code?.fetch == true } ?: return null
+                return "${seen.termsKey ?: return null}:${seen.totalCents}:$usedUp"
+            }
+
+        /** Fetched as soon as there is a hold, so that it is on the phone at a door without a connection. */
+        private fun fetchCodeIfNew() {
+            val key = _ui.value.offer.codeKey ?: return
+            if (key == codeFor && _ui.value.code != null) return
+            if (!online.value || _ui.value.looksForCode) return
+            viewModelScope.launch { fetchCode() }
+        }
+
+        private suspend fun fetchCode() {
+            val offer = _ui.value.offer ?: return
+            val key = offer.codeKey ?: return
+            val seen = offer.checkout?.confirm ?: return
+            when (val result = handover.code(listingId, offerId, seen)) {
+                is NetworkResult.Success -> {
+                    codeFor = key
+                    _ui.update { it.copy(code = result.data) }
+                }
+                // A refusal takes the old one away; without a connection it stays.
+                is NetworkResult.Failure ->
+                    if (result.error.code in REFUSED) {
+                        codeFor = null
+                        _ui.update { it.copy(code = null) }
+                    }
+            }
+        }
+
+        /**
+         * The code is about to be shown: whether it still counts is asked for a few seconds at most, so that a poor connection at
+         * the door still shows the one that is here.
+         */
+        fun lookForCode() {
+            if (!online.value || _ui.value.looksForCode) return
+            _ui.update { it.copy(looksForCode = true) }
+            viewModelScope.launch {
+                withTimeoutOrNull(CODE_WAIT) { fetchCode() }
+                _ui.update { it.copy(looksForCode = false) }
+            }
+        }
+
+        // ---- Holding the card ----
+
+        /** The card is typed into Stripe's own form. Nothing is charged by it. */
+        fun holdCard() {
+            if (!isFree || _ui.value.waitsForBank) return
+            _ui.update { it.copy(busy = HOLD, said = null) }
+            viewModelScope.launch {
+                val result = payments.createPaymentIntent(CreatePaymentIntentRequest(listingId = listingId, offerId = offerId))
+                val form = (result as? NetworkResult.Success)?.data?.takeIf { !it.clientSecret.isNullOrBlank() }
+                if (form != null) {
+                    _cardForm.value = form
+                    return@launch
+                }
+                val before = _ui.value.offer.mark
+                val now = read()
+                val words = (result as? NetworkResult.Failure)?.error?.takeIf { it.code in REFUSED }?.message ?: NOT_OPENED
+                _ui.update { it.copy(busy = null, said = HandoverSaid(HOLD, words).takeIf { now == null || now.mark == before }) }
+            }
+        }
+
+        fun cardFormShown() {
+            _cardForm.value = null
+        }
+
+        /** The form is closed. "Held" is said once the server has read it at the bank, never because the form is done. */
+        fun cardFormClosed(outcome: CheckoutOutcome) {
+            viewModelScope.launch {
+                val said =
+                    when (outcome) {
+                        CheckoutOutcome.Paid -> {
+                            me?.let { payments.markListingConfirmationPending(it, listingId, offerId) }
+                            withContext(NonCancellable) { waitForHold() }
+                            null
+                        }
+                        CheckoutOutcome.Canceled -> null
+                        is CheckoutOutcome.Declined -> "${outcome.message ?: "The card didn’t go through."} $NOTHING_HELD"
+                    }
+                if (outcome != CheckoutOutcome.Paid) read()
+                _ui.update { it.copy(busy = null, said = said?.let { words -> HandoverSaid(HOLD, words) }) }
+            }
+        }
+
+        private suspend fun waitForHold() {
+            repeat(HOLD_LOOKS) {
+                val offer = read()
+                if (offer != null && (offer.reservation?.now != null || offer.status != KeptOfferDto.ACCEPTED)) return
+                delay(HOLD_LOOK_EVERY)
+            }
+        }
+
+        override fun onCleared() {
+            unfollow()
+        }
+
+        companion object {
+            const val LISTING_KEY = "listingId"
+            const val OFFER_KEY = "offerId"
+            const val HOLD = "hold"
+            private const val NOT_OPENED = "We couldn’t open the card form. Nothing was held. Try again."
+            private const val NOTHING_HELD = "Nothing is held, and nothing was charged."
+            private const val REST = 1_200L
+            private const val CODE_WAIT = 3_000L
+            private const val HOLD_LOOKS = 8
+            private const val HOLD_LOOK_EVERY = 1_500L
+            private val REFUSED = 400..499
+        }
+    }
+
+/** What stands on the page, in short: when it differs, the page is another one. */
+internal val KeptOfferDto?.mark: String?
+    get() = this?.let { "${it.status}:${it.reservation?.state}:${it.reservation?.now?.mark}:${it.view?.outdated != null}" }
+
+/** The bank was given the card, and the server still reads as if nothing had come of it. */
+private val app.pantopus.android.data.api.models.deals.KeptCheckoutDto?.waitsStill: Boolean
+    get() = this != null && canContinue && state != "retry"
+
+private const val SECONDS_CHECKING = 4_000L
+private const val SECONDS_AT_DOOR = 6_000L
+private const val MINUTE = 60_000L
+private const val A_MOMENT = 500L
+
+/** In how many milliseconds the page is worth another look. */
+internal fun HandoverUi.nextLook(at: Instant = Instant.now()): Long {
+    val now = now
+    val confirm = offer?.checkout?.confirm
+    // From the handover time on, whatever was said meanwhile: somebody waits at the door for "Paid".
+    val atDoor =
+        now != null && now.state != HandoverNowDto.PAID &&
+            listOf(now.handedOver?.enabled, now.handedOver?.done, now.code?.enabled, now.problem?.enabled, confirm?.enabled).any { it == true }
+    val every =
+        when {
+            now?.state == HandoverNowDto.CHECKING || waitsForBank -> SECONDS_CHECKING
+            atDoor -> SECONDS_AT_DOOR
+            else -> MINUTE
+        }
+    val next =
+        listOf(confirm?.opensAt, now?.cancel?.freeUntil, now?.code?.showFrom)
+            .mapNotNull { gigInstant(it)?.toEpochMilli()?.minus(at.toEpochMilli()) }
+            .filter { it > 0 }
+            .minOrNull()
+    return minOf(every, next?.plus(A_MOMENT) ?: every)
+}

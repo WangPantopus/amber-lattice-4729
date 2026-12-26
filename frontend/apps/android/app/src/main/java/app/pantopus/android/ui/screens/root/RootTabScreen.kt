@@ -762,6 +762,27 @@ internal fun settingsPaymentsRoute(): String = ChildRoutes.SETTINGS_PAYMENTS
 
 internal fun addHomeRoute(): String = ChildRoutes.ADD_HOME
 
+/** A listing's own page, from an item that is kept (HandoverPages.kt). */
+internal fun listingDetailRoute(listingId: String): String = ChildRoutes.listingDetail(listingId)
+
+/** A chat with the other one about it: the item is its topic. */
+internal fun chatAboutListingRoute(
+    userId: String,
+    name: String,
+    listingId: String,
+    title: String,
+): String =
+    ChildRoutes.chatConversationFromPicker(
+        userId = userId,
+        displayName = name,
+        initials = initialsFromName(name),
+        verified = false,
+        locality = null,
+        topicType = "listing",
+        topicRefId = listingId,
+        topicTitle = title.ifBlank { "Listing" },
+    )
+
 /** A home's list of tasks. */
 internal fun homeTasksRoute(homeId: String): String = ChildRoutes.homeTasks(homeId)
 

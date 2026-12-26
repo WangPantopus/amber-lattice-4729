@@ -40,6 +40,17 @@ internal val TolerantDeals =
                 TalkReasonDto::class.java,
                 TalkListResponse::class.java,
                 TalkPreviewResponse::class.java,
+                // An item that is kept (HandoverDtos.kt). Not an offer, a reason or a thing to look at: none of those may be missing in silence.
+                KeptOffersResponse::class.java,
+                KeptViewDto::class.java,
+                KeptCheckoutDto::class.java,
+                ReservationDto::class.java,
+                HandoverNowDto::class.java,
+                HandoverAskDto::class.java,
+                HandoverCancelDto::class.java,
+                HandoverCodeWayDto::class.java,
+                HandoverProblemDto::class.java,
+                HasItDto::class.java,
             ),
         // Without them the page still stands: no pick, no instruction known yet, no discussion.
         optionalTypes =
@@ -50,5 +61,6 @@ internal val TolerantDeals =
                 TalkProposeDto::class.java,
                 BidTalkDto::class.java,
                 TalkStartDto::class.java,
+                KeptBadgeDto::class.java,
             ),
     )

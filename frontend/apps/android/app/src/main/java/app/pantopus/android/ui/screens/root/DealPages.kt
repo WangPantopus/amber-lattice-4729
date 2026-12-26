@@ -221,6 +221,7 @@ private fun textArguments(vararg keys: String) = keys.map { navArgument(it) { ty
 fun NavGraphBuilder.dealPages(nav: NavHostController) {
     comparePages(nav)
     talkPage(nav)
+    handoverPage(nav)
     composable(
         route = DealPages.BID_FORM,
         arguments =
