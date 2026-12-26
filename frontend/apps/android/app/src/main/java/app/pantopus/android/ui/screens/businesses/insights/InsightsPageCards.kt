@@ -214,7 +214,7 @@ private fun InsightsPageRow(row: InsightsRowDto) {
         horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(text = row.label, color = palette.text, fontSize = 14.sp)
+            Text(text = row.label, color = palette.text, fontSize = 14.sp, lineHeight = 19.sp)
             row.sub?.let { InsightsNote(it) }
         }
         Column(horizontalAlignment = Alignment.End, modifier = Modifier.widthIn(max = 180.dp)) {
@@ -265,6 +265,7 @@ private fun InsightsTable(block: InsightsBlockDto) {
                     text = row.label,
                     color = palette.text,
                     fontSize = 14.sp,
+                    lineHeight = 20.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.weight(1f),
                 )
