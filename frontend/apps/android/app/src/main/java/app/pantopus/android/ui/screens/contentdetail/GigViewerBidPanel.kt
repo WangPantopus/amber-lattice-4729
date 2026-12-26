@@ -267,10 +267,9 @@ private fun settledNote(
 ): String? =
     when (status) {
         "accepted" -> "This $word was accepted — the task details are below."
+        // The words of the website and the iPhone.
         ViewerBidStatus.PAYING ->
-            "The poster picked you and is paying now. Wait for confirmation before preparing or leaving.".takeUnless {
-                isReserved
-            }
+            "They’re booking you now. Wait for confirmation before preparing or leaving.".takeUnless { isReserved }
         else -> "This task is no longer taking $word changes."
     }
 
