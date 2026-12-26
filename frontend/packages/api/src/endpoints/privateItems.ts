@@ -171,13 +171,15 @@ export interface PrivateForm {
   /** The public listing it takes the place of, as it was reviewed. */
   replaces?: { listing_id: string; review_key: string } | null;
 }
+/** What a seller receives of an amount, by the server alone. */
+export interface SellerSum { amount_cents: number; fee_cents: number; you_receive_cents: number; line: string }
 export interface PrivateReview {
   audience_line: string;
   title: string;
   problems: { field: string | null; line: string; needs: string | null }[];
   rows: { label: string; value: string }[];
   /** What is left of each amount after the card fee, by the server. */
-  sums?: { price: string | null; least: string | null };
+  sums?: { ask: SellerSum | null; floor: SellerSum | null; least: { amount_cents: number; line: string } | null };
   facts: { key: string; label: string; text: string }[];
   others_see: string;
   runner_note: string | null;

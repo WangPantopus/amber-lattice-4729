@@ -30,6 +30,8 @@ data class CompareBidsResponse(
     val empty: CompareEmptyDto? = null,
     /** The poster's own instructions for this task, or null: none yet. */
     val deal: DealRefDto? = null,
+    /** People who suggested terms and have no bid yet: "For discussion", under the bids. */
+    val talks: List<TalkItemDto> = emptyList(),
 )
 
 @JsonClass(generateAdapter = true)
@@ -84,6 +86,10 @@ data class ComparedBidDto(
     @Json(name = "take_back") val takeBack: CounterButtonDto? = null,
     /** "Alex said no to $80.", once a change was answered. */
     @Json(name = "counter_line") val counterLine: String? = null,
+    /** "Suggest a change", as an offer for discussion: in place of [counter] when it is there. */
+    val propose: TalkProposeDto? = null,
+    /** The discussion there is about this bid. */
+    val talk: BidTalkDto? = null,
 ) {
     val isComplete: Boolean get() = scopeState == "complete"
 
@@ -102,7 +108,9 @@ data class ComparedPersonDto(
     @Json(name = "rating_line") val ratingLine: String? = null,
     @Json(name = "rating_short") val ratingShort: String? = null,
     val badges: List<String> = emptyList(),
-)
+) {
+    val firstName: String get() = name.substringBefore(' ')
+}
 
 @JsonClass(generateAdapter = true)
 data class ComparedRowDto(

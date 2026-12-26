@@ -35,6 +35,8 @@ const [FROM, TO] = [8, 19];
 // An instruction goes on this long after the end they named: the first reservation may run out, and the next best bid gets its turn.
 const AFTER_MS = 48 * HOUR;
 const MOST_UNPAID = 2;
+// The round comes every two minutes and can be late: a bid that is about to run out is reserved this much before its last two whole hours begin.
+const EARLY_MS = 15 * 60 * 1000;
 
 // ─── When ──────────────────────────────────────────────────────────────────
 
@@ -54,10 +56,11 @@ function lastIn(ms, zone) {
   const time = words.at(ms, zone);
   return (hourOf(time) > TO ? at7(time) : at7(time.minus({ days: 1 }))).toMillis();
 }
-/** When to reserve this bid: at the end they named, or while it still has two whole hours, whichever is first. Pure. */
+/** When to reserve this bid: at the end they named, or a little before it has only two whole hours left, whichever is first. Pure. */
 function actAt({ until, expiresAt = null, zone }) {
   const planned = nextIn(until, zone);
-  return expiresAt && expiresAt < planned + reserve.HOLD_MS ? Math.min(planned, lastIn(expiresAt - reserve.HOLD_MS, zone)) : planned;
+  const needs = reserve.HOLD_MS + EARLY_MS;
+  return expiresAt && expiresAt < planned + needs ? Math.min(planned, lastIn(expiresAt - needs, zone)) : planned;
 }
 
 // ─── One instruction ───────────────────────────────────────────────────────
@@ -151,4 +154,4 @@ async function runAll(now = Date.now()) {
   }
 }
 
-module.exports = { SWITCH, AFTER_MS, on, consider, runAll, actAt, nextIn };
+module.exports = { SWITCH, AFTER_MS, EARLY_MS, on, consider, runAll, actAt, nextIn };
