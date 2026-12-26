@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.auth
 
+import app.pantopus.android.ui.screens.shared.form.PhoneAsTyped
 import java.time.LocalDate
 import java.time.Period
 
@@ -13,7 +14,6 @@ import java.time.Period
 object AuthValidation {
     private val emailRegex = Regex("^[A-Z0-9a-z._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}$")
     private val usernameRegex = Regex("^[a-z0-9_]+$")
-    private val phoneRegex = Regex("^\\+[1-9]\\d{1,14}$")
 
     fun email(value: String): String? {
         val trimmed = value.trim()
@@ -70,15 +70,8 @@ object AuthValidation {
         today: LocalDate = LocalDate.now(),
     ): String? = if (date == null) null else dateOfBirth(date, today)
 
-    fun phoneOptional(value: String): String? {
-        val trimmed = value.trim()
-        if (trimmed.isEmpty()) return null
-        return if (phoneRegex.containsMatchIn(trimmed)) {
-            null
-        } else {
-            "Phone must be in E.164 format, e.g. +15555550123."
-        }
-    }
+    /** Empty allowed; otherwise a phone number as people type it. */
+    fun phoneOptional(value: String): String? = PhoneAsTyped.problem(value)
 
     /** 0..3 bucket: 0 empty / 1 weak / 2 fair / 3 strong. Length is the rule, as on the server and the website. */
     fun passwordStrength(value: String): Int =

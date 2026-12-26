@@ -75,14 +75,9 @@ enum AuthValidation {
         return nil
     }
 
-    /// Empty allowed; E.164 if present.
+    /// Empty allowed; otherwise a phone number as people type it.
     static func phoneOptional(_ value: String) -> String? {
-        let trimmed = value.trimmingCharacters(in: .whitespaces)
-        if trimmed.isEmpty { return nil }
-        let pattern = #"^\+[1-9]\d{1,14}$"#
-        return trimmed.range(of: pattern, options: .regularExpression) != nil
-            ? nil
-            : "Phone must be in E.164 format, e.g. +15555550123."
+        PhoneAsTyped.problem(value)
     }
 
     /// 0..3 strength bucket: 0 empty / 1 weak / 2 fair / 3 strong.
