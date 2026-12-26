@@ -25,6 +25,8 @@ final class ItemOffersModel {
         case confirm
         /// It is done, with nothing charged: they paid another way, or there was nothing to pay.
         case finish(paidAnotherWay: Bool)
+        /// The yes is taken back while nothing is held.
+        case letGo
     }
 
     struct Question: Identifiable {
@@ -43,6 +45,10 @@ final class ItemOffersModel {
     let listingId: String
     private(set) var stage = Stage.reading
     private(set) var page: ItemInbox?
+    /// What the server says of whoever it is kept for, by offer: until when, and how it changes hands.
+    private(set) var kept: [String: ItemReservation] = [:]
+    /// Under way, or ended a moment ago: that one may have left the list.
+    private(set) var handover: ListingOfferDTO?
     /// Of which offer, and what is on its way.
     private(set) var busy: (offer: String, step: Step)?
     /// Said on an offer's own page.
@@ -109,12 +115,21 @@ final class ItemOffersModel {
             guard read == number else { return }
             page = fresh
             stage = .ready
+            await readKept(read)
         } catch {
             guard read == number, !Task.isCancelled else { return }
             if case APIError.notFound = error { await DealItemsFlags.shared.recheck() }
             // What was there stays; its buttons ask the server anyway.
             if page == nil { stage = .unread(DealWords.reading(error)) }
         }
+    }
+
+    /// Without an answer the list stays as it says.
+    private func readKept(_ read: Int) async {
+        let list = ListingOffersEndpoints.list(listingId: listingId)
+        guard let answer: ListingOffersResponse = try? await api.request(list), read == number else { return }
+        kept = Dictionary(answer.offers.compactMap { offer in offer.reservation.map { (offer.id, $0) } }) { first, _ in first }
+        handover = HandoverModel.underWay(in: answer.offers)
     }
 
     /// Reads again every minute, for as long as the page is shown: an offer that ran out leaves the list.
@@ -170,6 +185,17 @@ final class ItemOffersModel {
                 : "This ends the sale.",
             yes: isUnpaid ? "Yes, mark it done" : "Mark it done",
             no: "Not yet"
+        )
+    }
+
+    func asksToLetGo(_ offer: ItemInboxOffer) {
+        asking = Question(
+            step: .letGo,
+            offer: offer,
+            title: "Withdraw your acceptance?",
+            body: "It\u{2019}s on sale again, and \(offer.firstName) is told.",
+            yes: "Withdraw acceptance",
+            no: "Keep it"
         )
     }
 
@@ -235,6 +261,8 @@ final class ItemOffersModel {
             )
         case .confirm:
             ListingOffersEndpoints.complete(listingId: listingId, offerId: offer.id, body: CompleteListingOfferBody())
+        case .letGo:
+            ListingOffersEndpoints.letGo(listingId: listingId, offerId: offer.id)
         case let .finish(paidAnotherWay):
             ListingOffersEndpoints.complete(
                 listingId: listingId, offerId: offer.id, body: CompleteListingOfferBody(paidAnotherWay: paidAnotherWay)
@@ -248,6 +276,7 @@ final class ItemOffersModel {
         case .pass: "Passed."
         case let .ask(cents): "Sent. You asked for \(DealMoney.text(cents: cents))."
         case .confirm, .finish: "Done. It\u{2019}s sold."
+        case .letGo: "Done. It\u{2019}s on sale again, and \(offer.firstName) is told."
         }
     }
 
@@ -259,6 +288,7 @@ final class ItemOffersModel {
         case .pass: now?.isLive != true
         case let .ask(cents): now?.status == "countered" && now?.counterCents == cents
         case .confirm, .finish: now?.status == "completed"
+        case .letGo: now?.status != "accepted"
         }
     }
 }

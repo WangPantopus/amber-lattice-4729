@@ -14,6 +14,8 @@ final class ItemOffering {
     /// What follows once their offer's page has closed.
     enum Next {
         case message, pay
+        /// The page on which it changes hands, of this offer.
+        case handover(String)
     }
 
     /// The form of a new one.
@@ -21,6 +23,8 @@ final class ItemOffering {
     /// "Suggest terms first", and the discussion that is open.
     var beginning: ItemTalkOfferModel?
     var talk: OpenedTalk?
+    /// The page on which it changes hands, of which offer.
+    var handover: String?
     /// Their own, as it was when its page opened.
     var own: ListingOfferDTO?
     /// The question asked over the listing itself: "Do you have it?".
@@ -110,6 +114,13 @@ struct OffersOnItem: ViewModifier {
                     .pushedPage(talk)
             }
             .onChange(of: offering.talk) { _, talk in if talk == nil { readAgain() } }
+            .navigationDestination(item: $offering.handover) { offer in
+                ItemPlaceView(place: .handover(listingId: listingId, offer: offer), onLookAgain: lookAgain) { offering.handover = nil }
+                    .readableColumn()
+                    .toolbar(.hidden, for: .navigationBar)
+                    .pushedPage(offer)
+            }
+            .onChange(of: offering.handover) { _, offer in if offer == nil { readAgain() } }
             .sheet(item: $offering.own, onDismiss: goOn) { opened in own(opened) }
             .alert(
                 offering.confirming?.title ?? "",
@@ -119,6 +130,15 @@ struct OffersOnItem: ViewModifier {
                 Button(question.yes) { Task { await confirm() } }
                 Button(question.no, role: .cancel) {}
             } message: { Text($0.body) }
+    }
+
+    /// Back on the listing, their own offer opens with what the seller corrected.
+    private func lookAgain() {
+        offering.handover = nil
+        Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            offering.showOwn(listing.ownOffer)
+        }
     }
 
     private func readAgain() {
@@ -143,8 +163,11 @@ struct OffersOnItem: ViewModifier {
             offer: offer,
             zone: offer.view?.terms?.window?.zone ?? listing.rawListing?.item?.handoff?.zone,
             model: model,
-            pay: listing.canPay ? DealAct(title: "Continue checkout", identifier: "myOffer.pay") { leave(for: .pay) } : nil,
+            pay: listing.canPay ? DealAct(
+                title: offer.reservation?.pay?.button ?? "Continue checkout", identifier: "myOffer.pay"
+            ) { leave(for: .pay) } : nil,
             onMessage: { leave(for: .message) },
+            onHandover: { leave(for: .handover(offer.id)) },
             onStep: { step in Task { await run(step, offer, model) } },
             onClose: { offering.own = nil }
         )
@@ -161,6 +184,7 @@ struct OffersOnItem: ViewModifier {
         switch offering.next {
         case .message: onMessage()
         case .pay: onPay()
+        case let .handover(id): offering.handover = id
         case nil: break
         }
         offering.next = nil
@@ -171,9 +195,11 @@ struct OffersOnItem: ViewModifier {
         // What the listing says now decides, whichever way it went.
         await listing.refresh()
         switch went {
+        case .asksAgain:
+            break
         case let .done(words):
             // After a yes the same page goes on with what comes next.
-            if step != .agree { offering.own = nil }
+            if ![.agree, .agreeOverLimit].contains(step) { offering.own = nil }
             onSaid(words, .success)
         case .stays:
             guard listing.ownOffer?.id != offer.id else { return }
@@ -190,7 +216,7 @@ struct OffersOnItem: ViewModifier {
         await listing.refresh()
         switch went {
         case let .done(words): onSaid(words, .success)
-        case .stays: offering.refused = model.problem ?? DealWords.unsure
+        case .stays, .asksAgain: offering.refused = model.problem ?? DealWords.unsure
         }
     }
 }

@@ -3,7 +3,8 @@
 //  Pantopus
 //
 //  The question before "Pause all" for someone with deals (`docs/product/deal-agent/design-revision-2.html`, 08A): what
-//  will stop, what stays, and what has to be looked at again. "Paused" is said only once the server has confirmed it.
+//  will stop, what stays, and what has to be looked at again. "Paused" is said only once the server has confirmed it. The button stands
+//  above what stays (`17-review-screens.html`, 83B): the list has no limit, and stopping never waits for scrolling.
 //
 
 import SwiftUI
@@ -24,7 +25,12 @@ struct PauseAllSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     if let answer {
-                        content(answer)
+                        DealHeading(text: answer.title)
+                        // Something that is said in one sentence, not a card to open.
+                        if let what = answer.cards.first {
+                            DealNote(text: [what.title + ".", what.line].compactMap(\.self).joined(separator: " "))
+                                .accessibilityIdentifier("pauseAll.what")
+                        }
                     } else if couldNotRead {
                         DealUnread { await read() }
                     } else {
@@ -33,14 +39,15 @@ struct PauseAllSheet: View {
                     if viewModel.pauseFailed {
                         DealCard(title: TakenCareSentences.pauseUnsure, tone: .warning, identifier: "pauseAll.failed")
                     }
+                    // Stopping never waits for the explanation: without it the button is there all the same.
+                    if answer != nil || couldNotRead { buttons }
+                    if let answer { stays(answer) }
                 }
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s2)
                 .padding(.bottom, Spacing.s6)
             }
             .scrollBounceBehavior(.basedOnSize)
-            // Stopping never waits for the explanation: without it the button is there all the same.
-            if answer != nil || couldNotRead { buttons }
         }
         .background(Theme.Color.appBg)
         .task { await read() }
@@ -52,13 +59,31 @@ struct PauseAllSheet: View {
         .accessibilityIdentifier("pauseAll")
     }
 
-    private func content(_ answer: PausePreviewResponse) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            DealHeading(text: answer.title)
-            ForEach(answer.cards, id: \.self) { card in
-                DealCard(title: card.title, line: card.line, tone: tone(card.tone), identifier: "pauseAll.card")
-            }
-            if let note = answer.note { DealNote(text: note) }
+    @ViewBuilder
+    private func stays(_ answer: PausePreviewResponse) -> some View {
+        let cards = Array(answer.cards.dropFirst())
+        if !cards.isEmpty { DealOverline(text: "What stays") }
+        ForEach(cards, id: \.self) { card in
+            DealCard(
+                title: card.title,
+                line: [card.line, card.button].compactMap(\.self).joined(separator: "\n"),
+                tone: tone(card.tone),
+                opens: card.link != nil,
+                identifier: "pauseAll.card",
+                action: card.link.map { link in { open(link) } }
+            )
+        }
+        if let note = answer.note { DealNote(text: note) }
+    }
+
+    /// Where it can be ended by hand.
+    private func open(_ link: String) {
+        guard !isBusy, let url = URL(string: link) else { return }
+        onClose()
+        Task {
+            // The sheet goes first.
+            try? await Task.sleep(for: .milliseconds(400))
+            DeepLinkRouter.shared.handle(url: url)
         }
     }
 
@@ -81,7 +106,8 @@ struct PauseAllSheet: View {
                 Task { if await viewModel.pauseAll() { onClose() } }
             },
             quiet: DealAct(title: answer?.no ?? "Keep running", isEnabled: !isBusy, identifier: "pauseAll.no", run: onClose),
-            why: NetworkMonitor.shared.isOnline ? nil : "You\u{2019}re offline. Nothing is paused yet."
+            why: NetworkMonitor.shared.isOnline ? nil : "You\u{2019}re offline. Nothing is paused yet.",
+            isInline: true
         )
     }
 

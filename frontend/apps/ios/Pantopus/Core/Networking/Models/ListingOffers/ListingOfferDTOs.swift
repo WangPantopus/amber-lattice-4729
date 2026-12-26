@@ -56,6 +56,8 @@ public struct ListingOfferDTO: Decodable, Sendable, Hashable, Identifiable {
     public let acceptedUntil: String?
     /// Where it stands, in the server's one word; only while `view` is there.
     public let badge: DealBadge?
+    /// It is kept for its buyer, and how it changes hands; only while the server keeps things like that.
+    public let reservation: ItemReservation?
 
     public init(
         id: String,
@@ -78,7 +80,8 @@ public struct ListingOfferDTO: Decodable, Sendable, Hashable, Identifiable {
         checkout: ListingCheckoutSummary? = nil,
         view: ItemOfferView? = nil,
         acceptedUntil: String? = nil,
-        badge: DealBadge? = nil
+        badge: DealBadge? = nil,
+        reservation: ItemReservation? = nil
     ) {
         self.id = id
         self.listingId = listingId
@@ -101,10 +104,11 @@ public struct ListingOfferDTO: Decodable, Sendable, Hashable, Identifiable {
         self.view = view
         self.acceptedUntil = acceptedUntil
         self.badge = badge
+        self.reservation = reservation
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, amount, message, status, buyer, seller, checkout, view, badge
+        case id, amount, message, status, buyer, seller, checkout, view, badge, reservation
         case acceptedUntil = "accepted_until"
         case listingId = "listing_id"
         case buyerId = "buyer_id"

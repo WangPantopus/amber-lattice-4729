@@ -134,6 +134,7 @@ public struct ListingDetailView: View {
             if let words { toast = ToastMessage(text: words, kind: .success) }
             Task { await waiting.read(viewModel.rawListing) }
         })
+        .modifier(CodeWithoutConnection(isUnread: isUnread, listingId: viewModel.listingId) { offering.handover = $0 })
         .onChange(of: listedFacts) { old, new in
             if old != nil, new != nil { besideList?.itemChanged() }
         }
@@ -144,32 +145,15 @@ public struct ListingDetailView: View {
         viewModel.rawListing?.isFree == true
     }
 
-    /// Owner-only overflow: "Edit listing" surfaces here so the dock can
-    /// stay clean ("Message" + "View offers"). Buyers see no overflow at
-    /// all (avoids signaling actions they can't perform).
-    private var overflowItems: [ContentDetailOverflowItem] {
-        guard let listing = viewModel.rawListing else { return [] }
-        let send = ContentDetailOverflowItem(label: "Send in a chat", icon: .send, identifier: "listingDetail.sendInChat") {
-            sendingInChat = ChatItemRef(kind: "listing", id: listing.id)
-        }
-        guard let onEditListing, viewModel.isOwnedByMe else { return [send] }
-        return [
-            send,
-            ContentDetailOverflowItem(
-                label: "Edit listing",
-                icon: .pencil,
-                identifier: "listingDetailEditListing"
-            ) {
-                onEditListing(listing)
-            }
-        ]
-    }
-
     /// Drive the dock's primary action. When the listing is owned by
     /// the current user — surfaced server-side via the listing payload
     /// — and the host wired an `onViewOffers` callback, we push to the
     /// seller's offers panel instead of the buyer's "Make offer" sheet.
     private func handlePrimaryAction() {
+        if viewModel.opensHandover {
+            offering.handover = viewModel.handover?.id
+            return
+        }
         if viewModel.asksToConfirm {
             offering.askToConfirm(viewModel.acceptedOffer)
             return
@@ -350,6 +334,32 @@ public struct ListingDetailView: View {
 // MARK: - The item, and offers on it
 
 private extension ListingDetailView {
+    var isUnread: Bool {
+        if case .error = viewModel.state { return true }
+        return false
+    }
+
+    /// Owner-only overflow: "Edit listing" surfaces here so the dock can
+    /// stay clean ("Message" + "View offers"). Buyers see no overflow at
+    /// all (avoids signaling actions they can't perform).
+    var overflowItems: [ContentDetailOverflowItem] {
+        guard let listing = viewModel.rawListing else { return [] }
+        let send = ContentDetailOverflowItem(label: "Send in a chat", icon: .send, identifier: "listingDetail.sendInChat") {
+            sendingInChat = ChatItemRef(kind: "listing", id: listing.id)
+        }
+        guard let onEditListing, viewModel.isOwnedByMe else { return [send] }
+        return [
+            send,
+            ContentDetailOverflowItem(
+                label: "Edit listing",
+                icon: .pencil,
+                identifier: "listingDetailEditListing"
+            ) {
+                onEditListing(listing)
+            }
+        ]
+    }
+
     /// What My listings shows of this one: a change here (edited, an offer accepted) reads the rows beside it again.
     var listedFacts: [String?]? {
         viewModel.rawListing.map { listing in
@@ -405,6 +415,8 @@ private extension ListingDetailView {
                 offer: viewModel.ownOffer,
                 ended: viewModel.endedOffer,
                 isForSale: viewModel.rawListing?.status == "active",
+                handover: viewModel.handover,
+                onHandover: { offering.handover = $0.id },
                 onOpen: { offering.showOwn(viewModel.ownOffer) },
                 onMessage: handleMessage
             )
@@ -417,6 +429,11 @@ private extension ListingDetailView {
                 .padding(.top, Spacing.s4)
             }
         } else if DealItemsFlags.shared.isOn, let listing = viewModel.rawListing {
+            if let handover = viewModel.handover, let now = handover.reservation?.now {
+                HandoverCard(now: now, isSeller: true) { offering.handover = handover.id }
+                    .padding(.horizontal, Spacing.s5)
+                    .padding(.top, Spacing.s4)
+            }
             if !waiting.questions.isEmpty {
                 WaitingQuestions(questions: waiting.questions) { waiting.answer($0, listingId: listing.id) }
             }

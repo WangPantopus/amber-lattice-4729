@@ -137,7 +137,12 @@ struct ItemOfferPage: View {
         if let line = ItemOffersModel.standing(offer) {
             DealCard(title: line, tone: offer.status == "completed" ? .good : .info, identifier: "itemOffer.standing")
         }
-        if let payment = offer.view.payment {
+        if let now = model.kept[offer.id]?.now {
+            // With a card held it changes hands on a page of its own.
+            HandoverCard(now: now, isSeller: true) { places.onHandover(offer.id) }
+        } else if offer.status == "accepted", let kept = model.kept[offer.id], let title = kept.title {
+            DealCard(title: title, line: kept.line, tone: .warning, identifier: "itemOffer.reserved")
+        } else if let payment = offer.view.payment {
             DealCard(
                 title: payment.line,
                 tone: payment.state == "authorized" ? .info : payment.confirmed == true ? .good : .warning,
@@ -187,10 +192,14 @@ private struct ItemOfferNext: View {
         offer.view.payment?.state == "authorized"
     }
 
+    private var kept: ItemReservation? {
+        model.kept[offer.id]
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if offer.status == "accepted" {
-                if let line = offer.heldLine { DealNote(text: line).accessibilityIdentifier("itemOffer.held") }
+                if kept == nil, let line = offer.heldLine { DealNote(text: line).accessibilityIdentifier("itemOffer.held") }
                 DealOverline(text: "Next")
                 PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                     DealRow(
@@ -199,7 +208,7 @@ private struct ItemOfferNext: View {
                         opens: true,
                         identifier: "itemOffer.address"
                     ) { places.onMessage(offer) }
-                    if ItemOfferButtons.wait(offer) == nil {
+                    if ItemOfferButtons.wait(offer) == nil, kept?.now == nil {
                         PlaceRowDivider()
                         // With a card held, the buyer's own yes ends it; this lets the hold go.
                         DealRow(
@@ -208,6 +217,16 @@ private struct ItemOfferNext: View {
                             opens: true,
                             identifier: "itemOffer.done"
                         ) { model.asksToFinish(offer) }
+                        if kept != nil {
+                            PlaceRowDivider()
+                            HandoverRow(
+                                title: "Withdraw acceptance",
+                                isDestructive: true,
+                                isBusy: model.busy?.step == .letGo,
+                                rests: model.busy != nil || !NetworkMonitor.shared.isOnline,
+                                identifier: "itemOffer.letGo"
+                            ) { model.asksToLetGo(offer) }
+                        }
                     }
                 }
                 DealNote(text: "You share your exact address in Messages, when you\u{2019}re ready.")
@@ -296,7 +315,18 @@ struct ItemOfferButtons: View {
         DealAct(title: "Message \(offer.firstName)", identifier: "itemOffer.chat") { places.onMessage(offer) }
     }
 
-    private var taken: some View {
+    @ViewBuilder private var taken: some View {
+        if model.kept[offer.id]?.now != nil {
+            DealBottomBar(
+                primary: DealAct(title: "Go to the handover", identifier: "itemOffer.handover") { places.onHandover(offer.id) },
+                quiet: message
+            )
+        } else {
+            waiting
+        }
+    }
+
+    private var waiting: some View {
         let isHeld = offer.view.payment?.state == "authorized"
         let wait = Self.wait(offer)
         let confirm = DealAct(

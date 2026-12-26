@@ -17,6 +17,8 @@ struct ItemOffersPlaces {
     let onOpenPerson: @MainActor (String) -> Void
     let onMessage: @MainActor (ItemInboxOffer) -> Void
     let onReview: @MainActor (ItemInboxOffer) -> Void
+    /// The page on which it changes hands.
+    var onHandover: @MainActor (String) -> Void = { _ in }
 }
 
 struct ItemOffersView: View {
@@ -25,6 +27,8 @@ struct ItemOffersView: View {
         case offer(String)
         /// A discussion.
         case talk(String)
+        /// How it changes hands with this offer's buyer.
+        case handover(String)
     }
 
     @State private var model: ItemOffersModel
@@ -60,7 +64,18 @@ struct ItemOffersView: View {
     }
 
     private var isEmpty: Bool {
-        offers.isEmpty && talks.isEmpty
+        offers.isEmpty && talks.isEmpty && ended == nil
+    }
+
+    /// What became of a handover whose offer has left the list.
+    private var ended: ListingOfferDTO? {
+        model.handover.flatMap { model.offer($0.id) == nil ? $0 : nil }
+    }
+
+    private var fromAnOffer: ItemOffersPlaces {
+        var places = places
+        places.onHandover = { open(.handover($0)) }
+        return places
     }
 
     var body: some View {
@@ -89,6 +104,7 @@ struct ItemOffersView: View {
         // It is said once: opened again from its row, nothing was just sent.
         .onChange(of: opened) { before, _ in if before != nil { begun = nil } }
         .onChange(of: pushed) { _, now in if now == nil { begun = nil } }
+        .onChange(of: isHandingOver) { was, _ in if was { Task { await model.read() } } }
         .navigationDestination(item: $pushed) { page in
             detail(page) { pushed = nil }
                 .readableColumn()
@@ -122,11 +138,22 @@ struct ItemOffersView: View {
             ItemOfferPage(
                 model: model,
                 offerId: id,
-                places: places,
+                places: fromAnOffer,
                 onBack: onClose,
                 onCounter: { countering = $0 },
                 onSuggest: { suggest($0) },
                 onOpenTalk: { open(.talk($0)) }
+            )
+        case let .handover(id):
+            HandoverView(
+                model: HandoverModel(listingId: model.listingId, offerId: id, title: model.page?.title),
+                places: HandoverPlaces(
+                    onBack: onClose,
+                    onMessage: { person in
+                        if let offer = model.offer(id) { places.onMessage(offer) } else { places.onOpenPerson(person.id) }
+                    },
+                    onLookAgain: onClose
+                )
             )
         case let .talk(id):
             GigTalkPageView(
@@ -140,6 +167,11 @@ struct ItemOffersView: View {
                 )
             )
         }
+    }
+
+    private var isHandingOver: Bool {
+        if case .handover = pushed ?? opened { return true }
+        return false
     }
 
     private func open(_ page: Opened) {
@@ -221,6 +253,9 @@ struct ItemOffersView: View {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     if !isBeside { DealHeading(text: model.heading) }
                     DealNote(text: [page.title, page.askingLine].compactMap(\.self).joined(separator: " \u{00B7} "))
+                    if let ended, let now = ended.reservation?.now {
+                        HandoverCard(now: now, isSeller: true) { open(.handover(ended.id)) }
+                    }
                     if let empty = page.empty {
                         EmptyState(icon: .handCoins, headline: empty.title, subcopy: empty.line ?? "")
                             .padding(.top, Spacing.s10)
@@ -248,7 +283,7 @@ struct ItemOffersView: View {
 
     /// Its own page stands beside the list, or its discussion.
     private func isOpen(_ offer: ItemInboxOffer) -> Bool {
-        opened == .offer(offer.id) || offer.talk.map { opened == .talk($0.id) } == true
+        [.offer(offer.id), .handover(offer.id)].contains(opened) || offer.talk.map { opened == .talk($0.id) } == true
     }
 
     /// People who suggested terms and have no offer yet.
@@ -433,7 +468,7 @@ struct AsksAboutItemOffer: ViewModifier {
             isPresented: Binding(get: { model.asking != nil && !rests }, set: { if !$0 { model.asking = nil } }),
             presenting: model.asking
         ) { question in
-            Button(question.yes, role: question.step == .pass ? .destructive : nil) {
+            Button(question.yes, role: [.pass, .letGo].contains(question.step) ? .destructive : nil) {
                 Task { await model.run(question.step, on: question.offer) }
             }
             Button(question.no, role: .cancel) {}
