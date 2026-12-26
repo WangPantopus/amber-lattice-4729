@@ -433,6 +433,11 @@ public enum PantopusIcon: String, CaseIterable, Sendable {
     case scale
     case coffee
     case bedDouble = "bed-double"
+    /// What a thing for sale is, where it has no photo.
+    case sofa
+    case armchair
+    case lampDesk = "lamp-desk"
+    case bike
     case house
     case move
     case ellipsis
@@ -838,6 +843,10 @@ public enum PantopusIcon: String, CaseIterable, Sendable {
         case .scale: "scalemass"
         case .coffee: "cup.and.saucer"
         case .bedDouble: "bed.double"
+        case .sofa: "sofa"
+        case .armchair: "chair"
+        case .lampDesk: "lamp.desk"
+        case .bike: "bicycle"
         case .house: "house"
         case .move: "arrow.up.and.down.and.arrow.left.and.right"
         case .ellipsis: "ellipsis"

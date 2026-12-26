@@ -33,9 +33,15 @@ public struct AITakenCareOfResponse: Decodable, Sendable, Hashable {
     public let hasEarlier: Bool
     public let off: [AITakenCareRowDTO]
     public let awayRow: AwayRow?
+    /// The person has the deal agent: Pause all then says first what it stops.
+    public let deals: Bool
+    /// "Your December", in the month after, when something was completed in it.
+    public let recap: DealRecapRow?
+    /// One question, one suggestion and the week behind, for people with `deal_learning`.
+    public let learning: LearningBlock?
 
     fileprivate enum CodingKeys: String, CodingKey {
-        case paused, count, empty, off
+        case paused, count, empty, off, deals, recap, learning
         case comingUp = "coming_up"
         case doneToday = "done_today"
         case doneProblem = "done_problem"
@@ -56,10 +62,20 @@ public extension AITakenCareOfResponse {
         hasEarlier = try container.decodeIfPresent(Bool.self, forKey: .hasEarlier) ?? false
         off = try container.decodeIfPresent([AITakenCareRowDTO].self, forKey: .off) ?? []
         awayRow = container.lenient(AwayRow.self, forKey: .awayRow)
+        deals = (try? container.decodeIfPresent(Bool.self, forKey: .deals)) ?? false
+        recap = container.lenient(DealRecapRow.self, forKey: .recap)
+        learning = container.lenient(LearningBlock.self, forKey: .learning).flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 
 /// One thing Pantopus does for the person, and the page about it.
+public extension AITakenCareOfResponse {
+    /// Something for "Done today", or before it.
+    var hasDone: Bool {
+        hasEarlier || !doneToday.isEmpty || doneProblem != nil || learning?.again != nil || learning?.week != nil
+    }
+}
+
 public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
     public struct Detail: Decodable, Sendable, Hashable {
         public let sentence: String
@@ -102,6 +118,21 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
             case tableWithdraw = "table_withdraw"
             case tableLetGo = "table_let_go"
             case open
+            /// A deal's own (`docs/product/deal-agent/02-pilot-contract.md`, section 11): `targetId` is the deal.
+            case dealOpen = "deal_open"
+            case dealEdit = "deal_edit"
+            case dealPause = "deal_pause"
+            case dealResume = "deal_resume"
+            case dealEnd = "deal_end"
+            /// "See the settled terms": opens the discussion, or the list of them.
+            case dealTalk = "deal_talk"
+            /// Something that repeats: each opens the sheet with what is saved.
+            case repeatEdit = "repeat_edit"
+            case repeatResume = "repeat_resume"
+            case repeatAgain = "repeat_again"
+            /// A search of the home this person joined (`docs/product/deal-agent/11-household-search-contract.md`): `targetId` is it.
+            case homeOpen = "home_open"
+            case homeLeave = "home_leave"
         }
 
         public let kind: String
@@ -125,7 +156,7 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
         /// Nil for one this app doesn't know, or that lacks what it is sent with.
         public var known: Kind? {
             guard let kind = Kind(rawValue: kind) else { return nil }
-            return (kind == .open ? link : targetId) == nil ? nil : kind
+            return ([.open, .dealOpen, .dealTalk, .homeOpen].contains(kind) ? link : targetId) == nil ? nil : kind
         }
 
         private enum CodingKeys: String, CodingKey {
@@ -138,7 +169,7 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
 
     public let id: String
     /// `weekly_plan`, `pickup_reminder`, `repeating_plan`, `check_back`, `plan_alert`, `home_ask`, `refund_ask`,
-    /// `plan_weather` or `table`.
+    /// `plan_weather`, `table`, `deal_work`, `deal_bids`, `deal_buy`, `deal_sell`, `deal_repeat` or `deal_home`.
     public let kind: String
     public let title: String
     /// What happens next, or why it is off.
@@ -149,8 +180,24 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
     /// At most five, newest first.
     public let lately: [Time]?
     public let controls: [Control]?
+    /// A deal has a page of its own: this is its id.
+    public let dealId: String?
+    /// Counts up with each change of a deal's terms or state.
+    public let revision: Int?
     /// On a plan's row: `dry`, `likely` (rain or snow), or nil.
     public let weather: String?
+    /// What a deal did so far, from what is on record.
+    public let progress: DealProgress?
+    /// "Shared with your home", on its owner's own row.
+    public let homeLine: String?
+    /// Only while this person's decision is what is missing.
+    public let badge: DealBadge?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, title, line, state, detail, lately, controls, weather, revision, progress, badge
+        case homeLine = "home_line"
+        case dealId = "deal_id"
+    }
 
     /// A table asked for at a café has a page of its own: the request's id.
     public var tableId: String? {
@@ -158,6 +205,12 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
         let link = controls?.first { $0.known == .open }?.link.flatMap(URL.init(string:))?.lastPathComponent
         let target = controls?.first { $0.known == .tableWithdraw || $0.known == .tableLetGo }?.targetId
         return [link, target].compactMap { $0.flatMap(UUID.init(uuidString:))?.uuidString.lowercased() }.first
+    }
+
+    /// A search of the home that this person joined has a page of its own too.
+    public var homeSearchId: String? {
+        guard kind == "deal_home" else { return nil }
+        return controls?.first { $0.known == .homeOpen || $0.known == .homeLeave }?.targetId
     }
 
     /// The buttons this app has, in the server's order.

@@ -63,13 +63,17 @@ public struct AIChatStreamRequest: Encodable, Sendable {
     /// Then the drafts this build opens in the app's own composers (`AIComposerDraft.cardNames`).
     /// Then `ask_bar`, while the simpler Today is on for the person: the assistant describes its Ask bar and "Taken care
     /// of" in place of the four quick buttons. `idea`: one idea nearby as a card (`finding_things`); `order`:
-    /// one order to look at, the same way.
+    /// one order to look at, the same way. `deals`: this app opens "Find work for me" (`deal_agent`); `item_deals`:
+    /// "Find it for me".
     public static var supportedCards: [String] {
-        ["pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch", "new_menu"]
-            + (LaunchFeatures.mailbox && LaunchFeatures.holidayCards ? ["card_sheet"] : [])
-            + (TakenCareOfFlags.isOnAnywhere ? ["ask_bar"] : [])
-            + (FindingThingsFlags.isOnAnywhere ? ["idea", "order"] : [])
-            + AIComposerDraft.cardNames
+        var cards = ["pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch", "new_menu"]
+        if LaunchFeatures.mailbox, LaunchFeatures.holidayCards { cards.append("card_sheet") }
+        if TakenCareOfFlags.isOnAnywhere { cards.append("ask_bar") }
+        if FindingThingsFlags.isOnAnywhere { cards += ["idea", "order"] }
+        if DealAgentFlags.isOnAnywhere { cards.append("deals") }
+        if ItemDealsFlags.isOnAnywhere { cards.append("item_deals") }
+        if DealAgentFlags.isOnAnywhere || ItemDealsFlags.isOnAnywhere { cards.append("deal_card") }
+        return cards + AIComposerDraft.cardNames
     }
 
     /// Added to `cards` when this phone's identity check for Mail and the
@@ -2945,6 +2949,9 @@ public final class ChatConversationViewModel {
             switch outcome {
             case let .done(done): $0.done[key] = done
             case let .failed(message): $0.failures[itemId ?? ""] = message
+            case let .stale(message):
+                $0.failures[itemId ?? ""] = message
+                $0.needsNewReading = $0.envelope.deal != nil
             }
         }
         if case let .done(done) = outcome {

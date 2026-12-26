@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -70,6 +71,7 @@ sealed interface PantopusFieldState {
  * @param minLines More than one makes it a box for a few sentences, which grows with them.
  */
 @Composable
+@Suppress("CyclomaticComplexMethod")
 fun PantopusTextField(
     label: String,
     value: String,
@@ -89,26 +91,29 @@ fun PantopusTextField(
     minLines: Int = 1,
     /** A field opened to change what is in it: the cursor starts after the words, not before them. */
     cursorAtEnd: Boolean = false,
+    /** The name is on the field itself, so TalkBack stops there also while it is empty, and says it once. */
+    namesTheField: Boolean = false,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
     val border = borderColor(state, isFocused)
     val (typed, onType) = rememberTyped(value, cursorAtEnd, onValueChange)
 
+    val base =
+        when (state) {
+            is PantopusFieldState.Error -> "$label, error: ${state.message}"
+            PantopusFieldState.Valid -> "$label, valid"
+            PantopusFieldState.Default -> label
+        }
+    val named = Modifier.semantics { contentDescription = if (isRequired) "$base, required" else base }
+
     Column(
-        modifier =
-            modifier.semantics {
-                val base =
-                    when (state) {
-                        is PantopusFieldState.Error -> "$label, error: ${state.message}"
-                        PantopusFieldState.Valid -> "$label, valid"
-                        PantopusFieldState.Default -> label
-                    }
-                contentDescription = if (isRequired) "$base, required" else base
-            },
+        modifier = if (namesTheField) modifier else modifier.then(named),
         verticalArrangement = Arrangement.spacedBy(Spacing.s1),
     ) {
         Row(
+            // Over what was written TalkBack reads the words, not the field's name, so there the label stays a stop of its own.
+            modifier = if (namesTheField && value.isEmpty()) Modifier.clearAndSetSemantics {} else Modifier,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -170,6 +175,7 @@ fun PantopusTextField(
                 modifier =
                     Modifier
                         .weight(1f)
+                        .then(if (namesTheField) named else Modifier)
                         .then(if (fieldTestTag != null) Modifier.testTag(fieldTestTag) else Modifier),
                 decorationBox = { inner ->
                     if (value.isEmpty()) {

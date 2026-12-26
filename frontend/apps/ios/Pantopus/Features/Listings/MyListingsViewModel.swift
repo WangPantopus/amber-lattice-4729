@@ -77,9 +77,21 @@ final class MyListingsViewModel: ListOfRowsDataSource {
 
     private(set) var state: ListOfRowsState = .loading
 
+    /// With private matches on, both kinds and every offer stand in one place of their own.
+    var banner: BannerConfig? {
+        guard DealPrivateFlags.shared.isOn else { return nil }
+        return BannerConfig(
+            icon: .handCoins,
+            title: "Everything you sell, in one place",
+            subtitle: "Public listings, private matches and every offer",
+            onTap: onOpenSelling
+        )
+    }
+
     private let api: APIClient
     private let onOpenListing: (String) -> Void
     private let onCompose: @Sendable () -> Void
+    private let onOpenSelling: @Sendable () -> Void
 
     private var allListings: [ListingDTO] = []
     /// Nil until a load succeeds, and again after one fails: a failed load
@@ -90,12 +102,14 @@ final class MyListingsViewModel: ListOfRowsDataSource {
         api: APIClient = .shared,
         initialTab: MyListingsTab = .active,
         onOpenListing: @escaping (String) -> Void = { _ in },
-        onCompose: @escaping @Sendable () -> Void = {}
+        onCompose: @escaping @Sendable () -> Void = {},
+        onOpenSelling: @escaping @Sendable () -> Void = {}
     ) {
         self.api = api
         selectedTab = initialTab.rawValue
         self.onOpenListing = onOpenListing
         self.onCompose = onCompose
+        self.onOpenSelling = onOpenSelling
     }
 
     func load() async {

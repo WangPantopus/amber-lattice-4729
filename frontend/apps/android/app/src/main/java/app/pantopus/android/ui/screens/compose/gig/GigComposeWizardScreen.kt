@@ -6,6 +6,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -57,6 +58,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
+import app.pantopus.android.data.api.models.gigs.GigPriceStyle
 import app.pantopus.android.data.gigs.GigCameraPhotos
 import app.pantopus.android.ui.components.FutureDateTimePickerDialogs
 import app.pantopus.android.ui.components.ListKeptAboveKeyboard
@@ -64,6 +66,7 @@ import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.rememberAddressSearchArea
 import app.pantopus.android.ui.screens.gigs.gigMoney
+import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.screens.shared.wizard.WizardShell
 import app.pantopus.android.ui.screens.shared.wizard.blocks.FormFieldsBlock
 import app.pantopus.android.ui.screens.shared.wizard.blocks.HeadlineBlock
@@ -175,6 +178,11 @@ fun GigComposeWizardScreen(
                 viewModel.acknowledgeEvent()
                 onDismiss()
             }
+            GigComposeOutboundEvent.DraftSaved -> {
+                viewModel.acknowledgeEvent()
+                Toast.makeText(context, "Draft saved. It’s at the top of the tasks.", Toast.LENGTH_LONG).show()
+                onDismiss()
+            }
             is GigComposeOutboundEvent.OpenGigDetail -> {
                 viewModel.acknowledgeEvent()
                 onOpenGigDetail(event.gigId)
@@ -198,6 +206,10 @@ fun GigComposeWizardScreen(
     WizardShell(
         model = viewModel,
         modifier = Modifier.testTag(GIG_COMPOSE_SCREEN_TAG),
+        // The review starts at what everyone sees, not where the step before was left.
+        scrollResetKey = state.form.currentStep.takeIf { state.includes != null },
+        // The phone's Back goes one step back, as in the other wizards, instead of dropping what was typed.
+        handleSystemBack = state.includes != null,
     ) {
         when (state.form.currentStep) {
             GigComposeStep.Describe ->
@@ -216,16 +228,22 @@ fun GigComposeWizardScreen(
                     ManualPickerStep(state, viewModel)
                 }
             GigComposeStep.FillGaps -> FillGapsStep(state, viewModel)
+            GigComposeStep.Includes -> IncludesStep(state, viewModel)
             GigComposeStep.BudgetMode ->
                 PriceStep(state, viewModel) {
                     GigHoldCardSection(price = state.form.priceValue, card = state.form.holdCard, onCard = viewModel::setHoldCard)
                 }
-            GigComposeStep.Review -> ReviewStep(state, viewModel)
-            GigComposeStep.Success -> SuccessStep(state, viewModel)
+            GigComposeStep.Review -> if (state.includes != null) ReviewTaskStep(state, viewModel) else ReviewStep(state, viewModel)
+            GigComposeStep.Success -> {
+                SuccessStep(state, viewModel)
+                PostedInstructionsNote(state, viewModel)
+            }
         }
         state.errorMessage?.let { ErrorBanner(it) }
         state.infoMessage?.let { InfoNote(it) }
     }
+
+    state.handleItSheet?.let { ComposerHandleItSheet(it, state, viewModel) }
 
     // E.1 — composer picker sheets presented over the wizard. The
     // attachment sheet's sources launch the real pickers (P0.2).
@@ -334,6 +352,7 @@ private fun WhenSection(
         }
         if (state.form.scheduleType == GigComposeScheduleType.OneTime) {
             OneTimeDateRow(state, vm)
+            if (state.includes != null) WindowEndRow(state, vm)
         }
     }
 }
@@ -692,8 +711,12 @@ internal fun PriceStep(
 ) {
     // Covers a restored wizard landing directly on this step; each visit reads the range for the current category and address.
     LaunchedEffect(Unit) { vm.fetchTypicalPrice() }
-    HeadlineBlock("Price")
-    SubcopyBlock("Helpers see this on the task.")
+    if (state.includes != null) {
+        PriceStepTask(state, vm)
+    } else {
+        HeadlineBlock("Price")
+        SubcopyBlock("Helpers see this on the task.")
+    }
     GigPriceFields(
         choice =
             GigPriceChoice(
@@ -706,8 +729,10 @@ internal fun PriceStep(
         onWay = vm::selectWay,
         onPrice = vm::setPrice,
         ways = GigEngagementMode.entries.filter { state.form.beneficiaryUserId == null || it != GigEngagementMode.InstantAccept },
+        category = state.form.category?.backendLabel,
         holdCard = holdCard,
     )
+    if (state.offersHandleIt && state.form.way != GigEngagementMode.InstantAccept) HandleItEntry(state, vm)
 }
 
 // MARK: - Step 4: Review & post
@@ -767,7 +792,7 @@ private fun UndoneToast(onDismiss: () -> Unit) {
 
 private const val UNDONE_TOAST_MS = 4_000L
 
-private fun photosSummary(count: Int): String =
+internal fun photosSummary(count: Int): String =
     when (count) {
         0 -> "None"
         1 -> "1 photo"
@@ -797,7 +822,7 @@ private fun formattedScheduledStart(
             .format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT))
     }.getOrNull() ?: fallback
 
-private fun locationSummary(form: GigComposeFormState): String =
+internal fun locationSummary(form: GigComposeFormState): String =
     when (form.locationMode) {
         null -> "—"
         GigComposeLocationMode.YourAddress -> form.homeAddress?.takeIf { it.isComplete }?.let(::placeSummary) ?: "Your saved address"
@@ -836,7 +861,7 @@ private fun SuccessStep(
     val result = state.postResult
     SuccessHeroBlock(
         headline = "Task posted",
-        subcopy = "Helpers can now see it on the Gigs feed. ${postedNextLine(state.form.way)}",
+        subcopy = "Helpers can now see it on the Gigs feed. ${postedNextLine(state.form)}",
     )
     if (result != null) {
         Column(
@@ -856,11 +881,12 @@ private fun SuccessStep(
     }
 }
 
-private fun postedNextLine(way: GigEngagementMode): String =
-    when (way) {
+private fun postedNextLine(form: GigComposeFormState): String =
+    when (form.way) {
         GigEngagementMode.CuratedOffers -> "We'll notify you when offers come in."
         GigEngagementMode.InstantAccept -> "We'll notify you when someone accepts."
-        GigEngagementMode.Quotes -> "We'll notify you when quotes come in."
+        GigEngagementMode.Quotes ->
+            "We'll notify you when ${offerWord(GigPriceStyle.QUOTES, 2, form.category?.backendLabel ?: "Other")} come in."
     }
 
 @Composable

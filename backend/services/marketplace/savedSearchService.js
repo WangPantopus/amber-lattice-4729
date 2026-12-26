@@ -58,6 +58,22 @@ async function searchesAround({ latitude, longitude }) {
   return around.filter((search) => haversineMiles(latitude, longitude, search.latitude, search.longitude) <= Number(search.radius_miles));
 }
 
+/**
+ * The searches Pantopus is already looking after for their owner ("Find it for me", docs/product/deal-agent/07-items-contract.md, section 7): what
+ * fits is told from there, once. What a goal wouldn't tell, because it asks for more, the alert still says. Unread, it goes out as ever.
+ * Answers the ids of the searches whose goal tells of this listing.
+ */
+async function toldByGoals(searches, listing) {
+  if (!searches.length) return new Set();
+  const { data, error } = await supabaseAdmin.from('AgentRule').select('id, user_id, config, created_at').eq('kind', 'deal').eq('enabled', true).eq('config->>role', 'buyer')
+    .not('config->>saved_search_id', 'is', null).in('user_id', [...new Set(searches.map((search) => search.user_id))].slice(0, 200)).gt('ends_at', new Date().toISOString());
+  if (error) logger.warn('savedSearch.match.goals_unread', { error: error.message });
+  if (!data?.length) return new Set();
+  const { wouldTell } = require('../deals/items/find');
+  const told = await Promise.all(data.map((row) => wouldTell(row, listing).catch((err) => { logger.warn('savedSearch.match.goal_unread', { error: err.message }); return false; })));
+  return new Set(data.filter((_, i) => told[i]).map((row) => row.config.saved_search_id));
+}
+
 // ─── Public API ──────────────────────────────────────────────
 
 /**
@@ -73,9 +89,10 @@ async function matchNewListing(listing) {
     if (!point) return { matchedCount: 0 };
 
     const quietSince = Date.now() - QUIET_MINUTES * 60 * 1000;
-    const hits = (await searchesAround(point)).filter((search) => String(search.user_id) !== String(listing.user_id)
-      && !(Date.parse(search.last_matched_at) > quietSince)
-      && isMatch(listing, search));
+    const near = await searchesAround(point);
+    const matching = near.filter((search) => String(search.user_id) !== String(listing.user_id) && isMatch(listing, search));
+    const byGoal = await toldByGoals(matching, listing);
+    const hits = matching.filter((search) => !byGoal.has(search.id) && !(Date.parse(search.last_matched_at) > quietSince));
     // One notice for each person, whichever of their searches it answers.
     const byPerson = new Map();
     for (const search of hits) byPerson.set(search.user_id, [...(byPerson.get(search.user_id) || []), search]);
