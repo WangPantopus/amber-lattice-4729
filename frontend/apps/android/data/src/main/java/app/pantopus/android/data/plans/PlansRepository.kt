@@ -2,6 +2,8 @@
 
 package app.pantopus.android.data.plans
 
+import app.pantopus.android.data.api.models.chats.AgreedPlanBody
+import app.pantopus.android.data.api.models.chats.AgreedTimeDto
 import app.pantopus.android.data.api.models.plans.AcceptRequestBody
 import app.pantopus.android.data.api.models.plans.AskToJoinBody
 import app.pantopus.android.data.api.models.plans.AskToJoinResponse
@@ -362,6 +364,17 @@ class PlansRepository
          * and on any failure: "Host as" then simply doesn't show.
          */
         suspend fun hostAs(): List<HostAsBusinessDto> = (safeApiCall { api.hostAs() } as? NetworkResult.Success)?.data?.businesses.orEmpty()
+
+        /** "Make it a plan": the time two people agreed on in their chat, by the message it stands in. */
+        suspend fun agreedTime(messageId: String): NetworkResult<AgreedTimeDto> = safeApiCall { api.agreedTime(messageId).agreed }
+
+        /** The card in the chat leads to the plan from now on. If that isn't kept, the plan stands all the same. */
+        suspend fun agreedPlanMade(
+            messageId: String,
+            planId: String,
+        ) {
+            safeApiCall { api.agreedPlanMade(messageId, AgreedPlanBody(planId)) }
+        }
 
         /**
          * A business's upcoming plans for its page (B6). Empty while Plans or the switch is off, for a business with

@@ -128,6 +128,33 @@ data class ChatItemCardsBody(
     @Json(name = "message_ids") val messageIds: List<String>,
 )
 
+/** A time two people agreed on in their chat, for "Make it a plan": `GET /api/chat/items/agreed/:messageId`. */
+@JsonClass(generateAdapter = true)
+data class AgreedTimeDto(
+    val id: String,
+    val title: String = "",
+    @Json(name = "starts_at") val startsAt: String,
+    val with: AgreedPersonDto,
+    /** The plan one of the two already made of it. */
+    @Json(name = "plan_id") val planId: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class AgreedPersonDto(
+    val id: String,
+    val name: String = "",
+)
+
+@JsonClass(generateAdapter = true)
+data class AgreedTimeResponse(
+    val agreed: AgreedTimeDto,
+)
+
+@JsonClass(generateAdapter = true)
+data class AgreedPlanBody(
+    @Json(name = "plan_id") val planId: String,
+)
+
 @JsonClass(generateAdapter = true)
 data class ChatItemActBody(
     @Json(name = "message_id") val messageId: String,

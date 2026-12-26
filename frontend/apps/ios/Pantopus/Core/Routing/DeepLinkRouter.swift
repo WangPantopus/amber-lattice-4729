@@ -336,7 +336,8 @@ final class DeepLinkRouter {
         /// `/plans/:id/edit` — the host changes the plan, with what a suggestion filled in (contract 15, section 4).
         case planChange(id: String, ask: PlanChangeAsk)
         /// `/plans/new` — the host composer (H1).
-        case planNew
+        /// `agreed`: the message a time two people agreed on stands in ("Make it a plan").
+        case planNew(agreed: String? = nil)
         /// `/pay/:token`: a business's payment link. `stopsEmails` from its email's "Don't send me payment requests".
         case payLink(token: String, coupon: LinkCoupon? = nil, stopsEmails: Bool = false)
         /// `/pay/b/:username`: a business's counter (its QR).
@@ -768,7 +769,7 @@ final class DeepLinkRouter {
         case "plans", "plan":
             // `/plans` (the tab), `/plans/new`, `/plans/:id`, `/plans/:id/requests`.
             guard let id = segments.dropFirst().first, !id.isEmpty else { return .plans }
-            if id == "new" { return .planNew }
+            if id == "new" { return .planNew(agreed: queryValue("agreed", in: comps)) }
             if segments.dropFirst(2).first == "requests" { return .planRequests(id: id) }
             if segments.dropFirst(2).first == "guests" { return .planGuests(id: id) }
             if segments.dropFirst(2).first == "check" { return .planCheck(id: id) }

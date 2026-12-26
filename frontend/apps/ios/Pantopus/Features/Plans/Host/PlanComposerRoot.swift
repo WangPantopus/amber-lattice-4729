@@ -37,7 +37,7 @@ struct PlanComposerRoot: View {
         // "Host again" (A5) opens on the preview of the same plan next week.
         _path = State(initialValue: start?.again != nil ? [.preview] : [])
         self.onFinish = onFinish
-        startsAtDetails = start != nil && start?.fromMoment == nil
+        startsAtDetails = start != nil && start?.fromMoment == nil && start?.agreed == nil
         samePeopleFrom = start?.samePeopleFrom
     }
 
@@ -258,7 +258,7 @@ struct PlanTypePicker: View {
     }
 
     private var asksWhoHosts: Bool {
-        model.map { !$0.hostAsOptions.isEmpty && $0.fromMoment == nil } ?? false
+        model.map { !$0.hostAsOptions.isEmpty && $0.fromMoment == nil && $0.fromAgreed == nil } ?? false
     }
 
     private var hasOtherStarts: Bool {
