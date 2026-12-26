@@ -247,6 +247,8 @@ async function buildDraft(businessUserId, actorUserId, input, now = new Date()) 
     fine_print: finePrint(creativeIn, offer, endsAt, timeZone),
     fine_print_custom: Boolean(creativeIn.fine_print),
     offer,
+    // What the business wants from it; it only chooses what the composer offers first.
+    goal: input.goal || null,
     // What the composer chose, kept so a later change starts from the same answers.
     deliver_on: input.deliver_on || null,
     expires_in_days: input.expires_on ? null : (input.expires_in_days || 14),
@@ -404,6 +406,7 @@ function composerOf(row) {
   const offer = creative.offer || null;
   return {
     name: row.name || null,
+    goal: creative.goal || null,
     format: row.format,
     audience_mode: row.audience_mode,
     audience_segment: row.audience_segment || 'all',
@@ -446,6 +449,7 @@ function inputOf(row) {
   const offer = creative.offer || null;
   return {
     name: row.name,
+    goal: creative.goal || undefined,
     format: row.format,
     audience_mode: row.audience_mode,
     audience_segment: row.audience_segment,

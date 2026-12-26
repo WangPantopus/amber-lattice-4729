@@ -9,6 +9,9 @@
  *                                                                  `results` (its line in words), and `card` (90 days)
  *   GET   /:businessId/mail-campaigns/totals           ads.view    ?period=90|all: the page of totals, in words
  *   GET   /:businessId/mail-campaigns/order-targets    ads.view    what a coupon's "Order on Pantopus" can open
+ *   GET   /:businessId/mail-campaigns/composer-help    ads.view    goals, notice templates and where a button can lead
+ *   GET   /:businessId/mail-campaigns/:campaignId/forecast
+ *                                                      ads.view    a draft's likely reads and cost, and checks before paying
  *   GET   /:businessId/mail-campaigns/:campaignId      ads.view    one campaign, with `composer` (the composer's
  *                                                                  answers) and its order target as it stands now
  *   POST  /:businessId/mail-campaigns                  ads.manage  a draft (and, for a coupon, its offer)
@@ -39,6 +42,7 @@ const notes = require('../services/mailCampaigns/notes');
 const orderTargets = require('../services/mailCampaigns/orderTargets');
 const C = require('../services/mailCampaigns/constants');
 const totals = require('../services/campaignMoney/totals');
+const forecast = require('../services/mailCampaigns/forecast');
 
 const router = express.Router();
 const flagged = requireFeatureFlag(C.FLAG);
@@ -91,6 +95,7 @@ const offerSchema = Joi.object({
 
 const draftFields = {
   name: Joi.string().trim().max(120),
+  goal: Joi.string().valid(...C.GOALS).allow(null),
   format: Joi.string().valid(...C.FORMATS),
   ...audienceFields,
   budget_total_cents: Joi.number().integer().min(0).max(C.BUDGET_MAX_CENTS),
@@ -179,6 +184,27 @@ router.get('/:businessId/mail-campaigns/totals', verifyToken, flagged, async (re
   } catch (err) {
     if (err?.code === 'MAIL_TOTALS_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
     return sendError(res, err, 'mailCampaigns.totals_failed');
+  }
+});
+
+router.get('/:businessId/mail-campaigns/composer-help', verifyToken, flagged, async (req, res) => {
+  try {
+    const acting = await actingFor(req, res, 'ads.view');
+    if (!acting) return undefined;
+    return res.json(await forecast.helpFor(acting.business));
+  } catch (err) {
+    return sendError(res, err, 'mailCampaigns.composer_help_failed');
+  }
+});
+
+router.get('/:businessId/mail-campaigns/:campaignId/forecast', verifyToken, flagged, async (req, res) => {
+  try {
+    if (!UUID.test(req.params.campaignId)) return res.status(404).json({ error: "That campaign isn't one of this business's.", code: 'CAMPAIGN_NOT_FOUND' });
+    const acting = await actingFor(req, res, 'ads.view');
+    if (!acting) return undefined;
+    return res.json(await forecast.forecastFor(acting.business, req.params.campaignId));
+  } catch (err) {
+    return sendError(res, err, 'mailCampaigns.forecast_failed');
   }
 });
 

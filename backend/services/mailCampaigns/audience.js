@@ -14,7 +14,7 @@
  */
 
 const { MAIL_PROVEN_SOURCES } = require('../../utils/homeMailAccess');
-const { DEFAULT_MAX_OFFERS_PER_WEEK } = require('./constants');
+const { DEFAULT_MAX_OFFERS_PER_WEEK, FEEDBACK_REST_DAYS } = require('./constants');
 const categories = require('./categories');
 
 const PROVEN_SOURCES_SQL = MAIL_PROVEN_SOURCES.map((s) => `'${s}'`).join(', ');
@@ -69,6 +69,9 @@ function audienceWhere(target, p) {
       AND COALESCE(hn.start_at, hn.created_at) >= now() - interval '90 days')`);
   } else if (target.audience_segment === 'non_customers') {
     clauses.push(`NOT ${knownCustomer()}`);
+    // A home that said it is a customer already ("Is this useful?"), even one that only pays in cash.
+    clauses.push(`NOT EXISTS (SELECT 1 FROM "CampaignDelivery" ds WHERE ds.home_id = h.id AND ds.business_user_id = ${business()}::uuid
+      AND ds.feedback = 'already_customer')`);
   } else if (target.audience_segment === 'returning_customers') {
     clauses.push(knownCustomer());
   }
@@ -84,6 +87,7 @@ function audienceWhere(target, p) {
  *                     business's own categories fold into none of them
  *   weekly_cap        the household already has its week's offers (rolling 7 days before this delivery)
  *   cooldown          this business reached the home in the last 14 days
+ *   asked_for_fewer   the home said "Not for me" or "Fewer like this" of one of its pieces lately (FEEDBACK_REST_DAYS)
  *   personal_off      every proven resident turned ads off, stopped this business for themselves, or is blocked with it
  *                     (a block either way)
  * @param {object} ctx  { business_user_id, categories (the business's own, free text), campaign_id, cap_window_start,
@@ -105,6 +109,8 @@ function suppressionCase(ctx, p) {
       WHEN EXISTS (SELECT 1 FROM "CampaignDelivery" d WHERE ${otherDelivery}
         AND d.business_user_id = ${business}::uuid
         AND d.deliver_at >= ${p.add(ctx.cooldown_window_start)}::timestamptz) THEN 'cooldown'
+      WHEN EXISTS (SELECT 1 FROM "CampaignDelivery" d WHERE d.home_id = h.id AND d.business_user_id = ${business}::uuid
+        AND d.feedback IN ('not_for_me', 'fewer') AND d.feedback_at >= now() - interval '${FEEDBACK_REST_DAYS} days') THEN 'asked_for_fewer'
       WHEN NOT EXISTS (SELECT 1 FROM "HomeOccupancy" hr
         LEFT JOIN "MailPreferences" mp ON mp.user_id = hr.user_id
         WHERE hr.home_id = h.id AND ${provenResident('hr')}

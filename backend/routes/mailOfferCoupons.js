@@ -36,6 +36,7 @@ const readSessions = require('../services/coupons/readSessions');
 const redemptions = require('../services/coupons/offerRedemptions');
 
 const activity = require('../services/mailCampaigns/activity');
+const savings = require('../services/mailCampaigns/savings');
 
 const router = express.Router();
 
@@ -115,6 +116,23 @@ router.post('/:deliveryId/tap', savedGate, validate(Joi.object({ what: Joi.strin
   }
 });
 
+// Before the piece's own address: "savings" is no piece.
+router.get('/savings', verifyToken, shelfGate, async (req, res) => {
+  try {
+    res.json({ page: await savings.savingsFor(req.user) });
+  } catch (err) {
+    sendError(res, err, "Couldn't add up your savings just now. Try again in a moment.", 'Offer savings error');
+  }
+});
+
+router.post('/:deliveryId/feedback', savedGate, validate(Joi.object({ what: Joi.string().valid(...savings.SAYS).required() })), async (req, res) => {
+  try {
+    res.json(await savings.say(await deliveries.readableDelivery(req.params.deliveryId, req.offerUser.id, { allowExpired: true }), req.body.what, req.offerUser));
+  } catch (err) {
+    sendError(res, err, "Couldn't save that just now. Try again in a moment.", 'Offer feedback error');
+  }
+});
+
 router.post('/:deliveryId/share', gate, async (req, res) => {
   try {
     res.json(await activity.shareWithHome(await deliveries.readableDelivery(req.params.deliveryId, req.offerUser.id), req.offerUser));
@@ -127,7 +145,10 @@ router.get('/:deliveryId', savedGate, async (req, res) => {
   try {
     const loaded = await deliveries.readableDelivery(req.params.deliveryId, req.offerUser.id, { allowExpired: true });
     const redemption = await redemptions.redemptionForDelivery(loaded, req.offerUser.id);
-    res.json({ offer: await deliveries.offerView(loaded, redemption, req.offerUser) });
+    // Why it came, and what they may say about it. The offer stands without them.
+    const why = await savings.whyFor(loaded).catch(() => null);
+    const offer = await deliveries.offerView(loaded, redemption, req.offerUser);
+    res.json({ offer: { ...offer, why, feedback: loaded.delivery.feedback || null, feedback_choices: loaded.delivery.home_id ? savings.CHOICES : [] } });
   } catch (err) {
     sendError(res, err, 'Failed to load this offer', 'Offer read error');
   }
