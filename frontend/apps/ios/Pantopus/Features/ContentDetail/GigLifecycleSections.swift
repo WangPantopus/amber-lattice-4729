@@ -222,6 +222,8 @@ struct GigOwnerBidsPanel: View {
             statusPill(
                 label: isSetPrice ? "Passed" : "Rejected", icon: .x, fg: Theme.Color.appTextSecondary, bg: Theme.Color.appSurfaceSunken
             )
+        } else if status == "withdrawn" {
+            statusPill(label: "Withdrawn", icon: .undo2, fg: Theme.Color.appTextSecondary, bg: Theme.Color.appSurfaceSunken)
         } else if status == "pending" {
             waitsNote(bid)
             actionRow(bid, inFlight: inFlight)

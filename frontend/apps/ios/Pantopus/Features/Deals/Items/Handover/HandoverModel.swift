@@ -222,11 +222,13 @@ final class HandoverModel {
         return isAtTheDoor && now.state != "paid" ? 6 : 60
     }
 
-    func follow(_ rhythm: Rhythm) async {
+    func follow(_ rhythm: Rhythm, whileOnTop isOnTop: () -> Bool) async {
         while !Task.isCancelled {
             let untilNext = rhythm.next.map { $0.timeIntervalSinceNow + 0.5 } ?? .infinity
             let wait = untilNext > 0 ? min(rhythm.seconds, untilNext) : rhythm.seconds
             try? await Task.sleep(for: .seconds(wait))
+            // Under another page it waits, and reads as soon as it is on top again.
+            while !Task.isCancelled, !isOnTop() { try? await Task.sleep(for: .seconds(1)) }
             if !Task.isCancelled, busy == nil { await read() }
         }
     }
