@@ -1,16 +1,17 @@
 'use client';
 
-// Launch cut #8 (Mail extras): the Mailbox menu's "Write a letter" opens the
-// composer the old list page offered (that page retired when Mail became its
-// own tab, 2026-10-27). The composer needs who you are and the homes you can
-// send from; its result shows as a toast.
+// The Mailbox menu's "Write a letter": a letter to a person (WriteLetter). Mail for one of your own homes is the form
+// the old list page offered (ComposeMailModal), opened from there; it needs who you are and those homes. The result
+// shows as a toast.
 
+import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMe } from '@/lib/me';
 import { myHomesQuery } from '@/lib/myHomes';
 import { mailboxKeys } from '@/lib/mailbox-queries';
 import { toast } from '@/components/ui/toast-store';
 import ComposeMailModal from './ComposeMailModal';
+import WriteLetter from './WriteLetter';
 import type { AvailableHome } from './mailbox-types';
 import type { LetterChatDraft } from '@pantopus/types';
 
@@ -34,14 +35,21 @@ export default function ComposeLetter({ onClose, letter = null }: {
       };
     });
 
+  const [forHome, setForHome] = useState(false);
+  const sent = () => { void queryClient.invalidateQueries({ queryKey: mailboxKeys.all }); };
+
+  if (!forHome) {
+    return <WriteLetter letter={letter} onClose={onClose} onForHome={availableHomes.length ? () => setForHome(true) : null}
+      onSent={(name) => { sent(); toast.success(`Your letter to ${name} is on its way. It arrives with the next morning’s delivery.`); }} />;
+  }
   return (
     <ComposeMailModal
       currentUserId={me?.id ?? ''}
       availableHomes={availableHomes}
       scopeHomeId=""
-      letter={letter}
+      letter={null}
       onClose={onClose}
-      onSent={() => { void queryClient.invalidateQueries({ queryKey: mailboxKeys.all }); }}
+      onSent={sent}
       setActionError={(message) => { if (message) toast.error(message); }}
       setActionSuccess={(message) => { if (message) toast.success(message); }}
     />
