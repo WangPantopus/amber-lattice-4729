@@ -43,6 +43,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.closesKeyboardOnTapOrScroll
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBarAction
 import app.pantopus.android.ui.theme.PantopusColors
@@ -548,7 +549,7 @@ private fun SettingsSection(
                     checked = draft.isVisible,
                     onCheckedChange = { onDraftChange(draft.copy(isVisible = it)) },
                     colors = SwitchDefaults.colors(checkedTrackColor = PantopusColors.primary600),
-                    modifier = Modifier.testTag("businessPageBlocks.editor.visible"),
+                    modifier = Modifier.switchName("Visible to visitors").testTag("businessPageBlocks.editor.visible"),
                 )
             }
             // No Padding / Background: no page renders block settings, so they changed nothing (as on the web).

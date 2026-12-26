@@ -290,6 +290,8 @@ class InsightsReport(
                 "search" to "Search",
                 "plan" to "Plans",
                 "mail_coupon" to "Digital Mail",
+                "mail_offer" to "Local Offers",
+                "mail_note" to "Your notes",
                 "direct_link" to "Direct link",
                 "public_page" to "Your page link",
             )

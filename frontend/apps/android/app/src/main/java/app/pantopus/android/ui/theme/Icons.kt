@@ -233,6 +233,7 @@ import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Upload
@@ -380,6 +381,9 @@ enum class PantopusIcon(
     Gauge("gauge"),
     Infinity("infinity"),
     HandCoins("hand-coins"),
+
+    /** A tap: what homes did with a piece of business mail (iOS `handPointer`). */
+    HandPointer("hand-pointer"),
     Package("package"),
     Flower("flower"),
     Compass("compass"),
@@ -893,6 +897,7 @@ internal fun PantopusIcon.source(): IconSource =
         PantopusIcon.Gauge -> IconSource.Material(Icons.Filled.Speed)
         PantopusIcon.Infinity -> IconSource.Material(Icons.Filled.AllInclusive)
         PantopusIcon.HandCoins -> IconSource.Material(Icons.Filled.Payments)
+        PantopusIcon.HandPointer -> IconSource.Material(Icons.Filled.TouchApp)
         PantopusIcon.Package -> IconSource.Material(Icons.Filled.Inventory2)
         PantopusIcon.Flower -> IconSource.Material(Icons.Filled.LocalFlorist)
         PantopusIcon.Compass -> IconSource.Material(Icons.Filled.Explore)

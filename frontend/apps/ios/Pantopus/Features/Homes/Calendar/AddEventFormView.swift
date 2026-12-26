@@ -119,7 +119,7 @@ private struct EventSection<Content: View>: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if let overline {
                 Text(overline, style: .overline)
-                    .foregroundStyle(Theme.Color.homeDark)
+                    .foregroundStyle(Theme.Color.home)
                     .accessibilityAddTraits(.isHeader)
             }
             VStack(alignment: .leading, spacing: Spacing.s3) {
@@ -273,7 +273,7 @@ private struct CategoryPill: View {
                     .frame(width: 8, height: 8)
                 Text(category.pickerLabel)
                     .font(.system(size: 12, weight: isSelected ? .bold : .semibold))
-                    .foregroundStyle(isSelected ? Theme.Color.homeDark : Theme.Color.appTextStrong)
+                    .foregroundStyle(isSelected ? Theme.Color.home : Theme.Color.appTextStrong)
                     .lineLimit(1)
             }
             .padding(.horizontal, Spacing.s3)
@@ -303,7 +303,7 @@ private struct ScheduleGroup: View {
             VStack(spacing: Spacing.s0) {
                 // All-day
                 ValueRow(label: "All-day") {
-                    Toggle("", isOn: $viewModel.allDay)
+                    Toggle("All-day", isOn: $viewModel.allDay)
                         .labelsHidden()
                         .toggleStyle(SwitchToggleStyle(tint: Theme.Color.home))
                         .accessibilityIdentifier("addEvent_allDayToggle")
@@ -455,7 +455,7 @@ private struct AttendeesGroup: View {
                     Spacer()
                     Text("\(viewModel.selectedAttendeeIds.count) selected")
                         .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Theme.Color.homeDark)
+                        .foregroundStyle(Theme.Color.home)
                         .accessibilityIdentifier("addEvent_assignedCount")
                 }
 
@@ -601,11 +601,11 @@ private struct ReminderChip: View {
         Button(action: onTap) {
             HStack(spacing: Spacing.s1) {
                 if isOn {
-                    Icon(.check, size: 12, strokeWidth: 3, color: Theme.Color.homeDark)
+                    Icon(.check, size: 12, strokeWidth: 3, color: Theme.Color.home)
                 }
                 Text(label)
                     .font(.system(size: 12, weight: isOn ? .bold : .semibold))
-                    .foregroundStyle(isOn ? Theme.Color.homeDark : Theme.Color.appTextStrong)
+                    .foregroundStyle(isOn ? Theme.Color.home : Theme.Color.appTextStrong)
             }
             .padding(.horizontal, Spacing.s3)
             .padding(.vertical, 7)
@@ -631,7 +631,7 @@ private struct RequestRsvpGroup: View {
         EventSection {
             VStack(alignment: .leading, spacing: Spacing.s1) {
                 ValueRow(label: "Request RSVP from attendees") {
-                    Toggle("", isOn: Binding(
+                    Toggle("Request RSVP from attendees", isOn: Binding(
                         get: { viewModel.requestRsvp },
                         set: { viewModel.setRequestRsvp($0) }
                     ))

@@ -19,6 +19,7 @@ const { sunPosition } = require('../services/moments/sunPosition');
 const media = require('../services/moments/momentMedia');
 const momentCheck = require('../services/moments/momentCheck');
 const momentPlace = require('../services/moments/momentPlace');
+const cardTravel = require('../services/cardTravel');
 const momentChat = require('../services/moments/momentChat');
 const { adultStatus, confirmAdult } = require('../services/adultAttestation');
 const momentUpload = require('../services/moments/momentUpload');
@@ -358,6 +359,18 @@ router.get('/limits', async (req, res) => {
   }
 });
 
+/**
+ * GET /towns?q=<a few letters or a ZIP code> — the towns a card of words may name ({ source: 'town', town_id }): up to 8
+ * of the server's own list, { towns: [{ id, label, … }] }, bigger towns first. No call to an outside service.
+ */
+router.get('/towns', (req, res) => {
+  try {
+    res.json({ towns: cardTravel.searchTowns(String(req.query.q || '').slice(0, 64), { around: true }) });
+  } catch (error) {
+    sendError(res, error, 'towns');
+  }
+});
+
 // ─── Posting ────────────────────────────────────────────────────────────────
 
 const createSchema = Joi.object({
@@ -384,6 +397,9 @@ const createSchema = Joi.object({
     Joi.object({ source: Joi.string().valid('capture').required(), ...point, taken_at: Joi.string().isoDate().required() }),
     // No location (founder 2026-11-11): no pin, not on the map; only the author's connections see it.
     Joi.object({ source: Joi.string().valid('none').required() }),
+    // A town the author typed (founder 2026-12-26), for a card of words only: someone who shares no location and has no
+    // connections yet. By its id in the server's town list (cardTravel.searchTowns); shown as that town's area.
+    Joi.object({ source: Joi.string().valid('town').required(), town_id: Joi.string().max(16).required() }),
   ).when('post_as', { is: 'business', then: Joi.optional().allow(null), otherwise: Joi.required() }),
   // When an album photo or video pinned where you are (its file doesn't say where) was taken (optional; a `capture`
   // location carries its own `taken_at`). One taken more than a day ago says so on the Moment.
@@ -593,7 +609,7 @@ router.post('/', createLimiter, async (req, res) => {
     const underPenName = body.post_as === 'pen_name';
     let pen = null;
     if (underPenName) {
-      const refusal = req.user.accountType === 'curator' || body.location.source === 'none' || body.audience !== 'nearby'
+      const refusal = req.user.accountType === 'curator' || ['none', 'town'].includes(body.location.source) || body.audience !== 'nearby'
         ? { status: 400, code: 'PEN_NAME_AUDIENCE', message: 'A made-up name can post to people nearby only. The fewer people who see a Moment, the easier it is to guess who made it.' }
         // A long video's later parts are found by the account that made the first; under a made-up name there is none.
         : body.series ? { status: 400, code: 'PEN_NAME_NOT_FOR_THIS', message: "A video posted in parts can't go out under a made-up name. Post one of up to a minute." }
@@ -604,6 +620,16 @@ router.post('/', createLimiter, async (req, res) => {
       pen = await penName.write.requireName(req.user.id);
       Object.assign(body, { show_area: false, altitude: null, taken_here: false, show_weather: false });
     }
+    // A typed town: words only (a photo or video stays where it was taken), never under a made-up name (refused above).
+    const town = body.location.source === 'town' ? momentPlace.townArea(cardTravel.townById(body.location.town_id)) : null;
+    if (body.location.source === 'town') {
+      if (body.kind !== 'text') throw store.fail(400, 'MOMENT_INVALID', 'A photo or video stays where it was taken. Only words can go to a town you type.');
+      if (!town) throw store.fail(422, 'TOWN_NOT_FOUND', 'Choose your town from the list.');
+      Object.assign(body, {
+        location: { source: 'town', latitude: town.latitude, longitude: town.longitude },
+        show_area: true, venue_id: null, place_key: null, pin: null, altitude: null,
+      });
+    }
     // No location: connections only, no area, no place.
     const unplaced = body.location.source === 'none';
     if (unplaced) Object.assign(body, { audience: 'connections', show_area: false, venue_id: null, place_key: null });
@@ -612,7 +638,7 @@ router.post('/', createLimiter, async (req, res) => {
     const skyFor = await store.skyOn(req.user);
     // A made-up-name Moment always floats over its area (or sits at a public place with its own picture taken there),
     // whatever the Sky's switch says for its writer.
-    const sky = !unplaced && (skyFor || underPenName);
+    const sky = !unplaced && !town && (skyFor || underPenName);
     // "Share later" (with the Sky on, a Moment with no place too): the time it shares, worked out now.
     const shareAt = skyFor && body.share_later
       ? momentSchedule.shareAtFor(body.share_later, Date.now(),
@@ -626,7 +652,7 @@ router.post('/', createLimiter, async (req, res) => {
     if (!sky && body.venue_id && !body.show_area && !venue) {
       throw store.fail(422, 'PLACE_NOT_NEARBY', "That place is too far from this Moment's pin. Pick one nearby.");
     }
-    const area = sky ? placed.area : null;
+    const area = sky ? placed.area : town && skyFor ? town.area : null;
     const location = venue ? { ...body.location, latitude: venue.latitude, longitude: venue.longitude } : body.location;
     const { latitude, longitude } = location;
     let found;
@@ -635,6 +661,8 @@ router.post('/', createLimiter, async (req, res) => {
     let markHomeClear = false;
     if (unplaced) {
       [found, atHome] = [{ place_label: null, area_label: null, places: [] }, false];
+    } else if (town) {
+      [found, atHome] = [{ place_label: town.label, area_label: town.label, places: [{ key: 'town', label: town.label }] }, false];
     } else if (sky && (venue || area)) {
       // A pin at a place says the place's name; a Moment over its area the area's town, read at the area's point.
       const town = area ? await momentPlace.townAt(area.latitude, area.longitude) : null;

@@ -70,22 +70,33 @@ function namedPerson(person, people) {
   const named = chatPersonRow(person, people);
   return Object.fromEntries(Object.keys(person).map((key) => [key, named[key]]));
 }
-async function inviterId(invitationId) {
+// Who invited, and the words they added: { invited_by, message }, or {} when it can't be read.
+async function inviterAndWords(invitationId) {
   try {
-    const { data, error } = await db.from('HomeInvite').select('invited_by').eq('id', invitationId).maybeSingle();
-    return error ? null : data?.invited_by || null;
-  } catch (_) { return null; }
+    const { data, error } = await db.from('HomeInvite').select('invited_by, message').eq('id', invitationId).maybeSingle();
+    return error ? {} : data || {};
+  } catch (_) { return {}; }
+}
+// The inviter's words stay with the invitation: its page says them as the email does. Best effort, an invitation
+// without them is still one.
+async function keepWords(invitationId, message) {
+  const words = typeof message === 'string' ? message.trim() : '';
+  if (!words || !invitationId) return;
+  try {
+    const { error } = await db.from('HomeInvite').update({ message: words }).eq('id', invitationId);
+    if (error) logger.warn('Home invitation words not kept', { inviteId: invitationId, errorCode: error.code });
+  } catch (err) { logger.warn('Home invitation words not kept', { inviteId: invitationId, errorCode: err.code }); }
 }
 // A preview's inviter ({ name, username, profilePicture }) carries no id; it is the invitation's invited_by. The SQL
 // names them coalesce(name, first_name, username, 'Someone'), and a made-up username isn't a name.
 async function namePreview(preview) {
   if (!preview?.inviter || typeof preview.inviter.name !== 'string') return preview;
-  const invitedBy = await inviterId(preview.invitation?.id);
+  const { invited_by: invitedBy, message } = await inviterAndWords(preview.invitation?.id);
   const person = invitedBy ? (await loadChatPeople([invitedBy])).get(String(invitedBy)) : null;
   const inviter = person
     ? { ...preview.inviter, name: person.displayName, username: person.handle || null, profilePicture: person.avatarUrl || null }
     : { ...preview.inviter, name: nameUnlessMadeUp(preview.inviter.name, 'Someone') };
-  return { ...preview, inviter };
+  return { ...preview, invitation: { ...preview.invitation, message: message || null }, inviter };
 }
 async function write({ homeId, actorId, action, payload = {} }) {
   const result = await rpc('write_home_invitation', { p_home_id: homeId, p_actor_id: actorId, p_action: action,
@@ -169,6 +180,7 @@ async function blockedInvitee(inviterUserId, inviteeUserId) {
 async function notifyCreated(result,message) {
   if (result.replayed) return false;
   const invite = result.invitation;
+  await keepWords(invite.id, message);
   if (await blockedInvitee(invite.invited_by, invite.invitee_user_id)) return false;
   const inviterName = await personName(invite.invited_by, 'Someone');
   let emailSent = false;
@@ -190,7 +202,10 @@ async function notifyCreated(result,message) {
 async function notifySenderDelivery(result, message) {
   const invite = result.invitation;
   // A resend goes out in the original inviter's name, who may be another manager than the one resending.
-  const invitedBy = await inviterId(invite.id);
+  if (message) await keepWords(invite.id, message);
+  // Sent again, it says the words it was first sent with.
+  const { invited_by: invitedBy, message: kept } = await inviterAndWords(invite.id);
+  const words = message || kept || null;
   const inviterName = await personName(invitedBy, 'Someone');
   const proof = { email: result.delivery_email ? 'unconfirmed' : 'not_requested',
     in_app: invite.invitee_user_id ? 'unconfirmed' : 'not_requested' };
@@ -199,7 +214,7 @@ async function notifySenderDelivery(result, message) {
     try {
       const delivery = await require('./emailService').sendHomeInviteEmail({ toEmail:result.delivery_email,
         inviterName, homeName:result.home_label, homeCity:result.home_city,
-        role:invite.proposed_role, token:invite.token, message:message || null, isExistingUser:!!invite.invitee_user_id });
+        role:invite.proposed_role, token:invite.token, message:words, isExistingUser:!!invite.invitee_user_id });
       if (delivery?.success === true && delivery?.preview !== true) proof.email = 'provider_accepted';
     } catch { logger.warn('Home invitation email handoff unconfirmed', { inviteId:invite.id }); }
   }
