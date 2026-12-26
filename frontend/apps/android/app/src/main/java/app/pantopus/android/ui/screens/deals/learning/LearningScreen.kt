@@ -41,6 +41,7 @@ import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.components.CareTone
 import app.pantopus.android.ui.components.largestText
+import app.pantopus.android.ui.screens.deals.DealAction
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealCouldntLoad
 import app.pantopus.android.ui.screens.deals.DealGroup
@@ -116,7 +117,13 @@ private fun LearningBody(
 ) {
     val waits = ui.busy != null || !online
     DealNoteStrong(page.promise)
-    ui.problem?.let { DealSaid(it, Modifier.testTag("learning.problem")) }
+    ui.problem?.let {
+        DealSaid(
+            it,
+            Modifier.testTag("learning.problem"),
+            action = DealAction("Check again", viewModel::load, enabled = !ui.loading, tag = "learning.checkAgain").takeIf { ui.unsure },
+        )
+    }
     ui.said?.let { DealCard(it, null, Modifier.testTag("learning.said"), tone = DealTone.Info, live = true) }
     if (!online) DealCard(LearningWords.OFFLINE, null, tone = DealTone.Warn, live = true)
     DealGroup { page.sources.forEach { source -> SourceCard(source, enabled = !waits) { onToggle(source) } } }
