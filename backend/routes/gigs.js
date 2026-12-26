@@ -4273,16 +4273,14 @@ router.get('/:gigId/compare', verifyToken, scopeRoute(async (req, res) => {
 
 // ─── Reserving one before paying (docs/product/deal-agent/09-commitment-contract.md, section 4) ───
 const reserveRoute = (handler) => dealRoute(dealReserve.reserveOn, () => new DealError(404, 'RESERVE_OFF', 'Not found'), handler);
-const reserveSchema = Joi.object({ request_id: Joi.string().uuid(), amount_cents: Joi.number().integer().min(0).required(), cap_cents: Joi.number().integer().min(1).max(99999999).allow(null).default(null) });
 
-/** POST /api/gigs/:gigId/bids/:bidId/reserve: keeps this one until `reservation.until`. Nothing is paid, and nobody is booked. */
-router.post('/:gigId/bids/:bidId/reserve', verifyToken, validate(reserveSchema), reserveRoute(async (req, res) => {
-  const gig = await comparedGig(req);
-  const { status, reservation } = await dealReserve.reserve(req.user, gig, req.params.bidId, req.body);
-  res.status(status).json({ reservation });
+/** POST /api/gigs/:gigId/bids/:bidId/reserve: refused for a person since the founder's review. Pantopus reserves its own pick (services/deals/autoReserve.js). */
+router.post('/:gigId/bids/:bidId/reserve', verifyToken, reserveRoute(async (req) => {
+  await comparedGig(req);
+  throw dealReserve.refuseByHand();
 }));
 
-/** POST /api/gigs/:gigId/bids/:bidId/reserve/cancel: lets it go, for free. */
+/** POST /api/gigs/:gigId/bids/:bidId/reserve/cancel: releases it, for free. */
 router.post('/:gigId/bids/:bidId/reserve/cancel', verifyToken, reserveRoute(async (req, res) => {
   res.json(await dealReserve.cancel(await comparedGig(req), req.params.bidId));
 }));
