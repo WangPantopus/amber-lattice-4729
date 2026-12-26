@@ -13,7 +13,7 @@ BEGIN;
 --
 -- Role rows somebody already set, refusals included, and every change made for one person stay as they are. Ages, end
 -- dates, visibility and the source-mail rule still apply on top. Invitations keep the terms they were sent with, so open
--- ones for a member, a manager or an admin end with INVITE_POLICY_CHANGED and are sent again.
+-- ones for a member, a manager or an admin end here (last statement) and are sent again.
 SET LOCAL lock_timeout = '5s';
 
 INSERT INTO public."HomeRolePermission" (role_base, permission, allowed) VALUES
@@ -212,7 +212,17 @@ UPDATE public."HomeOccupancy" o SET
   can_view_sensitive = a.permissions ? 'sensitive.view'
 FROM (SELECT id, public.home_effective_access(home_id, user_id)->'permissions' AS permissions FROM public."HomeOccupancy"
   WHERE is_active AND verification_status = 'verified' AND coalesce(role_base, public.home_invite_role(role)) IN ('admin', 'manager')) a
-WHERE o.id = a.id;
+WHERE o.id = a.id AND jsonb_array_length(a.permissions) > 0;
+
+-- An open invitation keeps the rights its role had when it was sent, and answers INVITE_POLICY_CHANGED once the role
+-- holds something else. Left waiting it could be neither accepted nor sent again, and would keep a new one from being
+-- sent for up to seven days. It ends now instead, so the household can invite the person again at once.
+UPDATE public."HomeInvite" i SET expires_at = now()
+WHERE i.status = 'pending' AND (i.expires_at IS NULL OR i.expires_at > now()) AND i.admission_policy IS NOT NULL
+  AND i.admission_policy->>'role_base' IN ('member', 'manager', 'admin')
+  AND i.admission_policy IS DISTINCT FROM public.home_invite_policy(
+    coalesce(i.proposed_role_base::text, i.proposed_role),
+    CASE WHEN i.proposed_preset_key LIKE 'access_request:%' THEN NULL ELSE i.proposed_preset_key END);
 
 REVOKE ALL ON FUNCTION public.home_effective_access(uuid, uuid), public.group_chat_people(uuid, uuid[])
   FROM PUBLIC, anon, authenticated;

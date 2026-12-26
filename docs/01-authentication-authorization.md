@@ -446,6 +446,13 @@ database's permission enum, so compare a permission list with the database's thr
 having a role in a home: a guest or service provider doesn't live there, nor an owner with their tenant or with anybody at
 a home that is rented out (`homesLivedInTogether` in `utils/visibilityPolicy.js`, `group_chat_people` in SQL).
 
+**Reading the calendar isn't running it.** A home's bookings, with the visitor's email, phone and answers, and who is
+free when need `calendar.edit` (`canManageOwner` in `services/scheduling/schedulingShared.js`).
+
+**Inviting.** On the website "Roommate" gives `member` and "Tenant" gives `lease_resident`. Only an owner invites an
+admin. An invitation keeps the rights its role had when it was sent: a migration that changes a role's rows must also end
+the open invitations for that role, as this one does, or they can be neither accepted nor sent again.
+
 ### 6.4 Home Authority (`middleware/requireAuthority.js`)
 
 Verifies a user has **verified ownership authority** over a home. Resolution chain:

@@ -251,7 +251,9 @@ async function read({ homeId, actorId, includeHealthScore = false }) {
       .eq('home_id', homeId).eq('subject_type', 'user').in('subject_id', members.map(member => member.user_id)).neq('owner_status', 'revoked')),
     loadChatPeopleAndNames(members.map(member => member.user_id)).catch(() => { throw failure(); }),
   ]) : [[], { names: new Map(), people: new Map() }];
-  const owners = new Map(ownerRows.map(owner => [owner.subject_id, owner]));
+  // An unfinished or disputed claim to own the home is for its owners, and for the person whose claim it is.
+  const owners = new Map(ownerRows.filter(owner => owner.owner_status === 'verified' || owner.subject_id === actorId
+    || has('ownership.manage')).map(owner => [owner.subject_id, owner]));
   const enrichedMembers = members.map(member => {
     const owner = owners.get(member.user_id);
     const person = memberPeople.get(String(member.user_id));

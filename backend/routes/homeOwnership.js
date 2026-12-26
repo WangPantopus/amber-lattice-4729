@@ -155,6 +155,10 @@ const QUORUM_PROPOSAL_FIELDS = {
   FREEZE_HOME: Joi.object({}),
 };
 
+// Who owns the home, who may claim it, and whether its owner lives there or rents it out are for its owners alone.
+const OWNERS_ONLY_CHANGES = ['CHANGE_OWNER_CLAIM_POLICY', 'CHANGE_TENURE_MODE', 'CHANGE_PRIMARY_OWNER'];
+const OWNERS_ONLY_REFUSAL = { error: 'Only an owner can change this about the home.', code: 'OWNERSHIP_MANAGE_REQUIRED' };
+
 const proposeQuorumSchema = Joi.object({
   action_type: Joi.string().valid(...Object.keys(QUORUM_PROPOSAL_FIELDS)).required(),
   metadata: Joi.object().unknown(true).default({}),
@@ -1432,7 +1436,8 @@ router.patch('/:id/security', verifyToken, validate(updateSecuritySchema), async
       beforeData.privacy_mask_level = home.privacy_mask_level;
       updates.privacy_mask_level = req.body.privacy_mask_level;
     }
-    if (req.body.tenure_mode) {
+    if (req.body.tenure_mode && req.body.tenure_mode !== home.tenure_mode) {
+      if (!access.permissions.includes('ownership.manage')) return res.status(403).json(OWNERS_ONLY_REFUSAL);
       beforeData.tenure_mode = home.tenure_mode;
       updates.tenure_mode = req.body.tenure_mode;
     }
@@ -1532,6 +1537,9 @@ router.post('/:id/quorum-actions', verifyToken, validate(proposeQuorumSchema), a
     const access = await checkHomePermission(homeId, userId, 'quorum.propose');
     if (!access.hasAccess) {
       return res.status(403).json({ error: 'Not authorized' });
+    }
+    if (OWNERS_ONLY_CHANGES.includes(action_type) && !access.permissions.includes('ownership.manage')) {
+      return res.status(403).json(OWNERS_ONLY_REFUSAL);
     }
 
     // Only the fields this change uses are stored, so a proposal can't carry another home's owner or a made-up record.
