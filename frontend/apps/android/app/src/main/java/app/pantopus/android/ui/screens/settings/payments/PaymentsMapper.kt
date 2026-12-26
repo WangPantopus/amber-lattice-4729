@@ -176,8 +176,10 @@ object PaymentsMapper {
             isPayout ||
                 entry.direction?.lowercase(Locale.US) == "debit" ||
                 (entry.direction == null && entry.isSender == true)
+        val charged = isPayout || entry.status !in NEVER_CHARGED
         val kind =
             when {
+                !charged -> PaymentsTransaction.Kind.NotCharged
                 isTip -> PaymentsTransaction.Kind.Tip
                 isPayout -> PaymentsTransaction.Kind.Payout
                 isOutgoing -> PaymentsTransaction.Kind.Sent
@@ -188,7 +190,12 @@ object PaymentsMapper {
             kind = kind,
             title = transactionTitle(entry, isPayout),
             meta = transactionMeta(entry, isPayout, isOutgoing),
-            amount = (if (isOutgoing) "-" else "+") + centsToCurrency(entry.amountCents),
+            amount =
+                when {
+                    !charged -> ""
+                    isOutgoing -> "-"
+                    else -> "+"
+                } + centsToCurrency(entry.amountCents),
             isOutgoing = isOutgoing,
             refundNote = entry.refundNote,
         )
@@ -216,7 +223,7 @@ object PaymentsMapper {
     ): String {
         val parts = mutableListOf<String>()
         shortDate(entry.createdAt)?.let { parts += it }
-        val status = if (entry.refundNote == null) entry.status?.takeIf { it.isNotEmpty() }?.let(::humanised) else REFUND_CAME_BACK
+        val status = if (entry.refundNote == null) (if (isPayout) PAYOUT_WORDS else PAYMENT_WORDS)[entry.status] else REFUND_CAME_BACK
         status?.let { parts += it }
         if (!isPayout) {
             val counterparty = if (isOutgoing) entry.payee?.displayName else entry.payer?.displayName
@@ -227,7 +234,51 @@ object PaymentsMapper {
         return parts.joinToString(" · ")
     }
 
-    /** `gig_payment` → `Gig payment`, `authorize_pending` → `Authorize pending`. */
+    /** A payment that never took money: canceled, refused or not finished (the website's `NEVER_CHARGED`). */
+    private val NEVER_CHARGED =
+        setOf(
+            "none",
+            "setup_pending",
+            "ready_to_authorize",
+            "authorize_pending",
+            "authorized",
+            "authorization_failed",
+            "capture_pending",
+            "canceled",
+            "failed",
+        )
+
+    /** What became of a payment and of a payout, for the person whose money it is (the website's words). */
+    private val PAYMENT_WORDS =
+        mapOf(
+            "setup_pending" to "Not charged",
+            "ready_to_authorize" to "Not charged",
+            "authorize_pending" to "Not charged yet",
+            "authorized" to "On hold, not charged yet",
+            "authorization_failed" to "Not charged",
+            "capture_pending" to "Not charged yet",
+            "canceled" to "Not charged",
+            "failed" to "Not charged",
+            "captured_hold" to "Paid",
+            "transfer_scheduled" to "Paid",
+            "transfer_pending" to "Paid",
+            "transferred" to "Paid",
+            "succeeded" to "Paid",
+            "refund_pending" to "Refund on the way",
+            "refunded_partial" to "Partly refunded",
+            "refunded_full" to "Refunded",
+            "disputed" to "In dispute",
+        )
+    private val PAYOUT_WORDS =
+        mapOf(
+            "paid" to "Paid out",
+            "pending" to "On the way",
+            "in_transit" to "On the way",
+            "failed" to "Didn't go through",
+            "canceled" to "Canceled",
+        )
+
+    /** `gig_payment` → `Gig payment`. */
     private fun humanised(raw: String): String = raw.replace('_', ' ').replaceFirstChar(Char::uppercase)
 
     private val centsFormat: NumberFormat =
