@@ -712,7 +712,7 @@ function planGuestEmailContent(kind, words) {
       subject: `${words.hostFirst} changed ${what} of ${title}`,
       heading: `${words.hostFirst} changed ${what}`,
       lines: [],
-      facts: [title, words.changed !== 'place' ? words.when : null, words.changed !== 'time' ? words.newPlace : null].filter(Boolean),
+      facts: [title, words.changed !== 'place' ? words.when : null, words.changed !== 'place' && words.was ? `It was ${words.was}` : null, words.changed !== 'time' ? words.newPlace : null].filter(Boolean),
       button: 'Open your invitation',
       after: [],
       footer,
