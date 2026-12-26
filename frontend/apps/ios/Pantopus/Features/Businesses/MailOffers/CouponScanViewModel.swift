@@ -13,24 +13,13 @@ import Observation
 @Observable
 @MainActor
 final class CouponScanViewModel {
-    enum Tone: Equatable {
-        case warning
-        case error
-    }
-
-    /// A coupon that can't be used, or a code that isn't one.
-    struct Refusal: Equatable {
-        let title: String
-        var detail: String?
-        let tone: Tone
-    }
-
     enum Phase: Equatable {
         case entry
         /// Looked up and valid: the last check before it is used.
         case confirming(ScannedCouponDTO)
         case redeemed(CouponRedeemedDTO)
-        case refused(Refusal)
+        /// Why it can't be used, in the server's words.
+        case refused(CouponRefusalDTO)
     }
 
     private enum Source {
@@ -47,10 +36,14 @@ final class CouponScanViewModel {
     /// In place of a discount: why this subtotal can't take the coupon (the server's sentence, on a refused redeem),
     /// that it isn't an amount, or that the discount couldn't be worked out.
     private(set) var subtotalNote: String?
+    /// What comes off the amount on screen, or why nothing does.
+    private(set) var priced: ScannedCouponDTO.Discount?
 
     let businessId: String
     private let api: APIClient
     @ObservationIgnored private var source: Source?
+    /// The good coupon being used: "Change the amount" goes back to it.
+    @ObservationIgnored private var lookedUp: ScannedCouponDTO?
     @ObservationIgnored private var pricingTask: Task<Void, Never>?
 
     init(businessId: String, api: APIClient = .shared) {
@@ -106,14 +99,15 @@ final class CouponScanViewModel {
     private func verify(_ found: Source) async {
         guard !isLooking else { return }
         isLooking = true
+        source = found
         defer { isLooking = false }
         do {
             let reply: CouponVerifyResponse = try await send(
                 MailCampaignsEndpoints.verifyCoupon(businessId: businessId, body: body(found, subtotal: nil))
             )
-            source = found
             subtotalText = ""
             subtotalNote = nil
+            priced = nil
             show(reply.coupon)
         } catch {
             let refused = await refusal(for: error, fallback: "Couldn't check this coupon. Please try again.")
@@ -122,20 +116,27 @@ final class CouponScanViewModel {
     }
 
     private func show(_ coupon: ScannedCouponDTO) {
-        switch coupon.state {
-        case "valid":
+        if coupon.state == "valid" {
+            lookedUp = coupon
             phase = .confirming(coupon)
-        case "redeemed":
-            phase = .refused(Self.alreadyRedeemed(at: coupon.redeemedAt))
-        case "expired":
-            phase = .refused(Refusal(title: "Expired", detail: "This coupon can no longer be used.", tone: .error))
-        default:
-            // In a checkout, online only, cancelled: the server's own words.
-            phase = .refused(Refusal(title: coupon.stateText, detail: nil, tone: .warning))
+        } else {
+            // An older server names no refusal: its own word for the state.
+            phase = .refused(coupon.refusal ?? CouponRefusalDTO(
+                kind: coupon.state, title: coupon.stateText, body: "It can\u{2019}t be used here.", button: "Scan another"
+            ))
         }
     }
 
-    // MARK: - The receipt subtotal
+    // MARK: - What was spent
+
+    /// One of the business's usual amounts tapped in place of typing; a second tap on it clears it.
+    func pickAmount(_ cents: Int) {
+        subtotalText = subtotalCents == cents ? "" : String(format: "%d.%02d", cents / 100, cents % 100)
+    }
+
+    func isPicked(_ cents: Int) -> Bool {
+        subtotalCents == cents
+    }
 
     /// Asks the server what comes off this subtotal, shortly after the last keystroke.
     func subtotalChanged() {
@@ -146,6 +147,12 @@ final class CouponScanViewModel {
         if subtotalIsUnreadable {
             isPricing = false
             subtotalNote = Self.unreadableSubtotal
+            return
+        }
+        guard subtotal != nil else {
+            // Nothing typed: what the last amount worked out no longer applies, and there is nothing to ask.
+            isPricing = false
+            priced = nil
             return
         }
         isPricing = true
@@ -168,12 +175,13 @@ final class CouponScanViewModel {
         }
         guard !Task.isCancelled else { return }
         isPricing = false
-        guard case .confirming = phase else { return }
+        guard case .confirming = phase, !isRedeeming else { return }
         if let coupon {
-            show(coupon)
+            if coupon.state == "valid" { priced = coupon.discount } else { show(coupon) }
         } else {
             // The discount on screen was for another subtotal; redeeming asks again.
-            subtotalNote = "Couldn\u{2019}t work out the discount just now. Redeeming asks again."
+            priced = nil
+            subtotalNote = "Couldn\u{2019}t work out the discount just now. Using it asks again."
         }
     }
 
@@ -195,60 +203,64 @@ final class CouponScanViewModel {
             )
             phase = .redeemed(reply)
         } catch {
-            let failure = MailOffersFailure(error, fallback: "Couldn't redeem this coupon. Please try again.")
-            if failure.status == 422 {
-                // The subtotal is under the minimum, or the coupon doesn't apply to it: the coupon is still good.
-                subtotalNote = failure.message
-                return
-            }
-            let refused = await refusal(for: error, fallback: "Couldn't redeem this coupon. Please try again.")
+            let refused = await refusal(for: error, fallback: "Couldn't use this coupon. Please try again.")
             phase = .refused(refused)
         }
     }
 
-    /// "Scan another" and "Try again": back to the camera and the code field.
+    /// A refusal's button. Too small a purchase goes back to the amount, a coupon in a checkout is looked up again, and
+    /// any other goes back to a new scan.
+    func goOn(from refusal: CouponRefusalDTO) async {
+        switch refusal.kind {
+        case "min_purchase":
+            guard let coupon = lookedUp else { return reset() }
+            subtotalText = ""
+            priced = nil
+            phase = .confirming(coupon)
+        case "in_checkout":
+            guard let source else { return reset() }
+            await verify(source)
+        default: reset()
+        }
+    }
+
+    /// "Scan another": back to the camera and the code field.
     func reset() {
         pricingTask?.cancel()
         source = nil
+        lookedUp = nil
         codeText = ""
         subtotalText = ""
         subtotalNote = nil
+        priced = nil
         isPricing = false
         phase = .entry
     }
 
     // MARK: - Refusals
 
-    private static let unreadableSubtotal = "Enter the subtotal in dollars, like 24.50."
+    private static let unreadableSubtotal = "Enter an amount in dollars, like 24.50."
 
-    private static func alreadyRedeemed(at redeemedAt: String?) -> Refusal {
-        Refusal(
-            title: "Already redeemed",
-            detail: MailOffersFormat.agoText(redeemedAt).map { "Used \($0)" },
-            tone: .warning
-        )
-    }
-
-    private func refusal(for error: any Error, fallback: String) async -> Refusal {
+    private func refusal(for error: any Error, fallback: String) async -> CouponRefusalDTO {
+        if let refusal = CouponErrorBody.from(error)?.refusal { return refusal }
         let failure = MailOffersFailure(error, fallback: fallback)
-        switch failure.code {
-        case "ALREADY_REDEEMED":
-            return Self.alreadyRedeemed(at: CouponErrorBody.from(error)?.redeemedAt)
-        case "COUPON_EXPIRED":
-            return Refusal(title: "Expired", detail: failure.message, tone: .error)
-        case "QR_EXPIRED", "COUPON_IN_USE", "COUPON_NOT_VALID":
-            return Refusal(title: failure.message, detail: nil, tone: .warning)
-        case "COUPON_CODE_INVALID", "COUPON_NOT_FOUND":
-            return Refusal(title: failure.message, detail: "Check the code, or ask the customer to show the coupon again.", tone: .error)
-        default:
-            break
-        }
         if failure.isNotFound {
             // Not a coupon answer: the switch may have gone off for this account.
             await MailCampaignFlags.shared.recheck()
-            return Refusal(title: "Coupon scanning isn\u{2019}t available right now", detail: nil, tone: .error)
+            return CouponRefusalDTO(
+                kind: "off",
+                title: "Coupon scanning isn\u{2019}t available right now",
+                body: "Try again in a little while.",
+                button: "Scan another"
+            )
         }
-        return Refusal(title: "Couldn\u{2019}t check this coupon", detail: failure.message, tone: .error)
+        // No answer (no connection, say): the same code is tried again, as one held by a checkout is.
+        return CouponRefusalDTO(
+            kind: "in_checkout",
+            title: "Couldn\u{2019}t check this coupon",
+            body: failure.message,
+            button: "Try again"
+        )
     }
 
     // MARK: - Transport

@@ -343,7 +343,7 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
 
     // MARK: - Dependencies
 
-    private let listingId: String
+    let listingId: String
     private let listingTitleHint: String?
     private let api: APIClient
     private let onShareListing: @MainActor () -> Void
@@ -558,6 +558,19 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
     /// The buyer whose profile an offer's row opens; nil for an offer read without its buyer.
     func buyerId(ofOffer id: String) -> String? {
         offers.first { $0.id == id }?.buyer?.id
+    }
+
+    /// From an offer's own page (`deal_items`), to where its row leads too.
+    func openBuyer(of offer: ListingOfferDTO) {
+        if let buyer = offer.buyer { onOpenBuyer(buyer) }
+    }
+
+    func openPerson(_ id: String) {
+        onOpenBuyer(ListingOfferUserDTO(id: id))
+    }
+
+    func messageBuyer(of offer: ListingOfferDTO) {
+        onMessageBuyer(offer)
     }
 
     private func callbacks(for dto: ListingOfferDTO) -> RowCallbacks {
@@ -816,7 +829,9 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
             createdAt: previous.createdAt,
             updatedAt: ISO8601DateFormatter().string(from: Date()),
             buyer: previous.buyer,
-            seller: previous.seller
+            seller: previous.seller,
+            checkout: previous.checkout,
+            acceptedUntil: previous.acceptedUntil
         )
         rebuild()
     }
@@ -843,7 +858,9 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
                 createdAt: offer.createdAt ?? previous.createdAt,
                 updatedAt: offer.updatedAt ?? previous.updatedAt,
                 buyer: previous.buyer,
-                seller: previous.seller
+                seller: previous.seller,
+                checkout: offer.checkout ?? previous.checkout,
+                acceptedUntil: offer.acceptedUntil ?? previous.acceptedUntil
             )
         } else {
             offers.append(offer)

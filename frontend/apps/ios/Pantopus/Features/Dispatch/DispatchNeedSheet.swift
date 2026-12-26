@@ -67,6 +67,7 @@ struct DispatchNeedSheet: View {
                 case let .request(id):
                     DispatchDetailView(dispatchId: id) { path.removeAll() }
                         .toolbar(.hidden, for: .navigationBar)
+                        .pushedPage(id)
                 case let .pulseAsk(text):
                     // D2-INV-4: nobody to ask, so a calm ask in the Pulse composer, which first asks where it goes.
                     PulseComposeFlowView(

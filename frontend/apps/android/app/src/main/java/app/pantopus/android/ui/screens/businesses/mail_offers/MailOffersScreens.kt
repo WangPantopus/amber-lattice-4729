@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,16 +38,24 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import app.pantopus.android.data.api.models.mailoffers.CampaignBudgetDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignFunnelStepDto
+import app.pantopus.android.data.api.models.mailoffers.CampaignMetricsCampaignDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignMetricsDto
+import app.pantopus.android.data.api.models.mailoffers.CampaignResultsPageDto
 import app.pantopus.android.data.api.models.mailoffers.MailCampaignDto
+import app.pantopus.android.data.api.models.mailoffers.ResultsActionDto
+import app.pantopus.android.data.api.models.mailoffers.ResultsQuestionDto
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
@@ -52,6 +63,8 @@ import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
+import app.pantopus.android.ui.screens.businesses.orders.OrderingSettingsHost
+import app.pantopus.android.ui.screens.businesses.orders.OrderingSettingsViewModel
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBarAction
@@ -60,6 +73,7 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import com.stripe.android.paymentsheet.rememberPaymentSheet
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 /**
@@ -178,7 +192,7 @@ fun MailOffersScreen(
             },
         )
     }
-    if (scanning) ScanCouponSheet(viewModel = scanner, onDismiss = { scanning = false })
+    if (scanning) ScanCouponSheet(viewModel = scanner, businessName = businessName, onDismiss = { scanning = false })
 }
 
 @Composable
@@ -210,11 +224,12 @@ private fun CampaignRow(
             )
             StatusPill(campaign.status)
         }
+        val arrived = campaign.deliveredCount > 0 || campaign.deliveredCountHidden
         Text(
             listOfNotNull(
                 formatLabel(campaign.format),
                 campaign.creative.offer?.pill,
-                MoneyText.dayLabel(campaign.deliverAt)?.let { "Goes out $it" },
+                MoneyText.dayLabel(campaign.deliverAt)?.let { if (arrived) "Arrived $it" else "Goes out $it" },
             ).joinToString(" · "),
             color = PantopusColors.appTextSecondary,
             fontSize = 13.sp,
@@ -280,22 +295,41 @@ private fun StatusPill(status: String) {
 }
 
 /**
- * Wave E: one campaign's page (spec §2, surface 3). The budget meter, the status with Pause, Resume and End, the
- * funnel from delivered to redeemed, sales, and what the same homes would have cost on paper. Every number is an
+ * Wave E: one campaign's page: the results the server writes for every app ([CampaignResults]), with its Pause, Resume and
+ * End. One that isn't paid for yet has no such page and shows its status and how to pay instead. Every number is an
  * aggregate from the server; a count behind too few homes is withheld, and no home or person is ever named.
  */
+@Suppress("LongParameterList")
 @Composable
 fun CampaignDashboardScreen(
-    canManage: Boolean,
+    businessName: String,
+    access: MailOffersAccess,
     onBack: () -> Unit,
+    onOpenCampaign: (campaignId: String) -> Unit,
     viewModel: CampaignDashboardViewModel = hiltViewModel(),
+    composer: MailCampaignComposerViewModel = hiltViewModel(),
+    scanner: ScanCouponViewModel = hiltViewModel(),
+    ordering: OrderingSettingsViewModel = hiltViewModel(),
 ) {
+    val canManage = access.manages
+    var scanning by remember { mutableStateOf(false) }
+    var choosing by rememberSaveable { mutableStateOf(false) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
     var confirmEnd by remember { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
         viewModel.load()
         onPauseOrDispose { }
+    }
+    // Every half a minute while the page is in front.
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(Unit) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(READ_AGAIN_MS)
+                viewModel.poll()
+            }
+        }
     }
     LaunchedEffect(Unit) { viewModel.notice.collect { (text, failed) -> if (failed) toast.error(text) else toast.success(text) } }
     // A campaign saved but not paid yet is paid from here, through the same Stripe sheet as the composer's.
@@ -318,7 +352,11 @@ fun CampaignDashboardScreen(
     Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag("campaignDashboard")) {
         Column(Modifier.fillMaxSize()) {
             ContentDetailTopBar(
-                title = (state as? CampaignDashboardUiState.Loaded)?.metrics?.campaign?.name?.takeIf { it.isNotBlank() } ?: "Campaign",
+                title =
+                    when ((state as? CampaignDashboardUiState.Loaded)?.metrics?.campaign?.format) {
+                        "customer_note" -> "Note"
+                        else -> "Campaign"
+                    },
                 onBack = onBack,
                 action =
                     ContentDetailTopBarAction(
@@ -334,8 +372,9 @@ fun CampaignDashboardScreen(
                         Modifier.padding(Spacing.s4).testTag("campaignDashboard.loading"),
                         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
                     ) {
-                        Shimmer(width = 360.dp, height = 110.dp, cornerRadius = Radii.xl, modifier = Modifier.fillMaxWidth())
-                        Shimmer(width = 360.dp, height = 220.dp, cornerRadius = Radii.xl, modifier = Modifier.fillMaxWidth())
+                        listOf(220, 130, 150, 66, 66).forEach { tall ->
+                            Shimmer(width = 360.dp, height = tall.dp, cornerRadius = Radii.xl, modifier = Modifier.fillMaxWidth())
+                        }
                     }
                 is CampaignDashboardUiState.Error ->
                     EmptyState(
@@ -347,41 +386,74 @@ fun CampaignDashboardScreen(
                         tint = PantopusColors.businessBg,
                         accent = PantopusColors.business,
                     )
-                is CampaignDashboardUiState.Loaded ->
-                    DashboardBody(
-                        metrics = shown.metrics,
-                        working = shown.working,
-                        canManage = canManage,
-                        onAct = { action -> if (action == "end") confirmEnd = true else viewModel.act(action) },
-                        onFund = viewModel::fund,
-                    )
+                is CampaignDashboardUiState.Loaded -> {
+                    val onAct = { action: String -> if (action == "end") confirmEnd = true else viewModel.act(action) }
+                    val page = shown.metrics.page
+                    if (page == null) {
+                        DashboardBody(
+                            metrics = shown.metrics,
+                            working = shown.working,
+                            canManage = canManage,
+                            onAct = onAct,
+                            onFund = viewModel::fund,
+                        )
+                    } else {
+                        ResultsBody(
+                            shown = shown,
+                            page = page,
+                            access = access,
+                            onAct = onAct,
+                            onRefresh = viewModel::load,
+                            onChooseCampaigns = { choosing = true },
+                            onSuggested = { action ->
+                                when (action.kind) {
+                                    "draft" -> action.change?.let { viewModel.draftAgain(it, composer::openOn) }
+                                    "scan_coupon" -> scanning = true
+                                    "ordering_settings" -> ordering.open()
+                                }
+                            },
+                        )
+                        if (choosing) {
+                            page.sections.firstOrNull { it.choices.isNotEmpty() }?.let { compare ->
+                                CompareCampaignsSheet(
+                                    title = page.head.title,
+                                    choices = compare.choices,
+                                    most = compare.most,
+                                    comparing = shown.working == CampaignDashboardViewModel.COMPARE,
+                                    onCompare = { ids -> viewModel.compareWith(ids) { choosing = false } },
+                                    onDismiss = { choosing = false },
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
         ToastHost(controller = toast)
     }
+    val composing by composer.showing.collectAsStateWithLifecycle()
+    if (composing) {
+        MailCampaignComposerSheet(
+            businessName = businessName,
+            viewModel = composer,
+            onDismiss = composer::close,
+            onDone = { made ->
+                composer.close()
+                if (made != null) onOpenCampaign(made)
+            },
+        )
+    }
+    if (scanning) ScanCouponSheet(viewModel = scanner, businessName = businessName, onDismiss = { scanning = false })
+    OrderingSettingsHost(ordering)
     if (confirmEnd) {
-        val metrics = (state as? CampaignDashboardUiState.Loaded)?.metrics
-        val refundable = metrics?.budget?.refundableCents
-        // A free note has no budget: nothing goes back to a card.
-        val isNote = metrics?.campaign?.format == "customer_note"
+        // The server's words: what homes keep, and what really goes back to the card.
+        val asked =
+            (state as? CampaignDashboardUiState.Loaded)?.metrics?.page?.head?.endQuestion
+                ?: ResultsQuestionDto("End this campaign?", "This can’t be undone.", "End", "Don’t end it")
         AlertDialog(
             onDismissRequest = { confirmEnd = false },
-            title = { Text(if (isNote) "End this note?" else "End this campaign?") },
-            text = {
-                Text(
-                    if (isNote) {
-                        "It leaves everyone's Mail now. This can't be undone."
-                    } else {
-                        "Residents keep the coupons they saved, and no more reads are billed. " +
-                            (
-                                refundable?.takeIf { it > 0 }?.let {
-                                    "About ${MoneyText.money(it)} of unspent budget goes back to your card in about two days."
-                                }
-                                    ?: "Any unspent budget goes back to your card in about two days."
-                            )
-                    },
-                )
-            },
+            title = { Text(asked.title) },
+            text = { Text(asked.body) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -389,10 +461,114 @@ fun CampaignDashboardScreen(
                         viewModel.act("end")
                     },
                     modifier = Modifier.testTag("campaignDashboard.end.confirm"),
-                ) { Text(if (isNote) "End note" else "End and refund", color = PantopusColors.error) }
+                ) { Text(asked.confirm, color = PantopusColors.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text("Keep running") } },
+            dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text(asked.keep) } },
         )
+    }
+}
+
+/** What this member may do from Mail & Offers. */
+data class MailOffersAccess(
+    /** Write, pay for, pause and end campaigns. */
+    val manages: Boolean,
+    /** Take coupons at the counter. */
+    val scans: Boolean,
+    /** Change how the business takes orders. */
+    val setsOrdering: Boolean,
+)
+
+private const val READ_AGAIN_MS = 30_000L
+
+/** The results the server wrote, with what this member may do about them. */
+@Composable
+private fun ResultsBody(
+    shown: CampaignDashboardUiState.Loaded,
+    page: CampaignResultsPageDto,
+    access: MailOffersAccess,
+    onAct: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onChooseCampaigns: () -> Unit,
+    onSuggested: (ResultsActionDto) -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.s4).navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s3),
+    ) {
+        shown.staleSince?.let { since ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("mailResults.stale")) {
+                Text(
+                    "Couldn’t refresh this. What you see is from $since.",
+                    color = PantopusColors.appTextSecondary,
+                    fontSize = 13.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onRefresh) { Text("Try again", color = PantopusColors.primary600, fontSize = 13.sp) }
+            }
+        }
+        CampaignResults(
+            page = page,
+            actions =
+                ResultsActions(
+                    canAct = { action ->
+                        when (action.kind) {
+                            "draft" -> access.manages && action.change != null
+                            "scan_coupon" -> access.scans
+                            "ordering_settings" -> access.setsOrdering
+                            else -> false
+                        }
+                    },
+                    onAct = onSuggested,
+                    acting = shown.working == CampaignDashboardViewModel.DRAFT,
+                    onChooseCampaigns = onChooseCampaigns,
+                ),
+        ) { if (access.manages) CampaignControls(shown.metrics.campaign, shown.working, onAct, page.head.endLabel) }
+    }
+}
+
+/** Pause or Resume, and End; under each other at the largest text sizes. */
+@Composable
+private fun CampaignControls(
+    campaign: CampaignMetricsCampaignDto,
+    working: String?,
+    onAct: (String) -> Unit,
+    endLabel: String? = null,
+) {
+    if (!campaign.canPause && !campaign.canResume && !campaign.canEnd) return
+    val buttons: @Composable (Modifier) -> Unit = { modifier ->
+        if (campaign.canPause) {
+            GhostButton("Pause", { onAct("pause") }, modifier.testTag("campaignDashboard.pause"), working == "pause", working == null)
+        }
+        if (campaign.canResume) {
+            PrimaryButton("Resume", { onAct("resume") }, modifier.testTag("campaignDashboard.resume"), working == "resume", working == null)
+        }
+        if (campaign.canEnd) {
+            TextButton(
+                onClick = { onAct("end") },
+                enabled = working == null,
+                modifier = modifier.heightIn(min = 48.dp).testTag("campaignDashboard.end"),
+            ) {
+                Text(
+                    when {
+                        working == "end" -> "Ending…"
+                        endLabel != null -> endLabel
+                        campaign.format == "customer_note" -> "End note"
+                        else -> "End and refund"
+                    },
+                    color = PantopusColors.error,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+    if (hugeText()) {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) { buttons(Modifier.fillMaxWidth()) }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalAlignment = Alignment.CenterVertically) {
+            buttons(Modifier.weight(1f))
+        }
     }
 }
 
@@ -445,38 +621,7 @@ private fun DashboardBody(
                     modifier = Modifier.fillMaxWidth().testTag("campaignDashboard.fund"),
                 )
             }
-            val hasControls = campaign.canPause || campaign.canResume || campaign.canEnd
-            if (canManage && hasControls) {
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                    if (campaign.canPause) {
-                        GhostButton(
-                            "Pause",
-                            { onAct("pause") },
-                            Modifier.weight(1f).testTag("campaignDashboard.pause"),
-                            working == "pause",
-                            working == null,
-                        )
-                    }
-                    if (campaign.canResume) {
-                        GhostButton(
-                            "Resume",
-                            { onAct("resume") },
-                            Modifier.weight(1f).testTag("campaignDashboard.resume"),
-                            working == "resume",
-                            working == null,
-                        )
-                    }
-                    if (campaign.canEnd) {
-                        GhostButton(
-                            if (isNote) "End note" else "End and refund",
-                            { onAct("end") },
-                            Modifier.weight(1f).testTag("campaignDashboard.end"),
-                            working == "end",
-                            working == null,
-                        )
-                    }
-                }
-            }
+            if (canManage) CampaignControls(campaign, working, onAct)
         }
         Card {
             CardTitle(if (hasCoupon) "From mailbox to sale" else "In the mailbox")

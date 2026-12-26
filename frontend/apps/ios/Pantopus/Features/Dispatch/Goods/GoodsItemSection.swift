@@ -53,6 +53,10 @@ struct GoodsItemSection: View {
             if !room.isBeside, let specs = goods?.item?.itemSpecs {
                 GoodsItemPanel(dispatch: dispatch, specs: specs, room: room.width)
             }
+            if goods?.item?.side != "want", goods?.item != nil, DealPrivateFlags.shared.isOn {
+                PrivateFacts(dispatchId: dispatch.id, isMine: dispatch.role == "requester", category: goods?.item?.itemSpecs?.category)
+                if dispatch.role == "requester", !DispatchStatusLook.isClosed(dispatch.status ?? "") { PrivateSell(id: dispatch.id) }
+            }
             if goods?.item?.side == "want" { wantPanel }
             if dispatch.role == "requester", !(goods?.offers ?? []).isEmpty { offersPanel }
             if dispatch.role != "requester", goods?.item?.side != "want" { prospectPanel }
@@ -168,8 +172,10 @@ struct GoodsItemSection: View {
                     .accessibilityIdentifier("goods.pay")
                 }
                 if mine.can?.withdraw == true {
-                    GhostButton(title: "Take my offer back", isLoading: actions.working == "withdraw") { await actions.withdraw() }
-                        .accessibilityIdentifier("goods.withdraw")
+                    GhostButton(title: isKept ? "Withdraw offer" : "Take my offer back", isLoading: actions.working == "withdraw") {
+                        await actions.withdraw()
+                    }
+                    .accessibilityIdentifier("goods.withdraw")
                 }
             } else if can?.offer == true {
                 offerForm
@@ -193,6 +199,7 @@ struct GoodsItemSection: View {
             }
         }
         .hasUnsavedChanges(hasMoreToSend)
+        .onAppear(perform: startOffer)
     }
 
     private var offerForm: some View {
@@ -306,8 +313,26 @@ struct GoodsItemSection: View {
         .hasUnsavedChanges(takesPhotos && !photos.photos.isEmpty)
     }
 
+    /// Each step's photos are its own: the tray starts empty again once a step went through, so none may still be going up.
+    private func pickedUp() async {
+        await actions.handoff("picked_up", photos: photos.fileIds)
+        if actions.problem == nil { photos = DispatchPhotoTray() }
+    }
+
+    private func returned() async {
+        await actions.handoff("returned", photos: photos.fileIds)
+        if actions.problem == nil { photos = DispatchPhotoTray() }
+    }
+}
+
+private extension GoodsItemSection {
+    /// Something to keep, not to borrow or rent.
+    var isKept: Bool {
+        ["item_sale", "item_free"].contains(dispatch.routeMode)
+    }
+
     /// A want: Demand Watch (D2-INV-4: a quiet heads-up, never an empty list).
-    private var wantPanel: some View {
+    var wantPanel: some View {
         DispatchPanel(identifier: "goods.want") {
             let watching = goods?.watch?.state == "watching"
             DispatchNote(
@@ -321,18 +346,17 @@ struct GoodsItemSection: View {
                 }
                 .accessibilityIdentifier("goods.watch")
             }
+            if watching, goods?.item?.itemWant?.isToKeep == true { WatchHandled(watchId: dispatch.id) }
         }
     }
 
-    /// Each step's photos are its own: the tray starts empty again once a step went through, so none may still be going up.
-    private func pickedUp() async {
-        await actions.handoff("picked_up", photos: photos.fileIds)
-        if actions.problem == nil { photos = DispatchPhotoTray() }
-    }
-
-    private func returned() async {
-        await actions.handoff("returned", photos: photos.fileIds)
-        if actions.problem == nil { photos = DispatchPhotoTray() }
+    /// The price and the hour the search that found it showed, where the owner still has that hour.
+    func startOffer() {
+        guard can?.offer == true, goods?.myOffer == nil, offerText.isEmpty,
+              let start = PrivateOfferHandover.take(for: dispatch.id) else { return }
+        offerText = DealMoney.typed(cents: start.amountCents)
+        let from = DealTimes.date(start.window?.startAt)
+        window = from.flatMap { from in goods?.slots.first { DealTimes.date($0.startAt) == from } }
     }
 }
 

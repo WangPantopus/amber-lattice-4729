@@ -108,6 +108,7 @@ function mockRes() {
     _json: null,
     status(code) { res.statusCode = code; return res; },
     json(data) { res._json = data; return res; },
+    set() { return res; },
   };
   return res;
 }
