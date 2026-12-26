@@ -34,10 +34,6 @@ struct GigStopView: View {
             }
             .onDisappear { model.retire() }
             .onChange(of: model.maySubmit) { _, allowed in if !allowed { confirming = false } }
-            .confirmationDialog(actionLabel + "?", isPresented: $confirming, titleVisibility: .visible) {
-                Button(actionLabel, role: .destructive) { Task { await model.submit() } }
-                Button("Keep task", role: .cancel) {}
-            } message: { Text(model.consequence) }
         }
         .closesOnEscape(model.completed ? "Done" : "Close", perform: close)
     }
@@ -75,6 +71,11 @@ struct GigStopView: View {
                 Button(actionLabel, role: .destructive) { confirming = true }
                     .disabled(!model.maySubmit || model.choice == nil)
                     .accessibilityIdentifier("gigStop.submit")
+                    // On the button that asks: the bubble points at it.
+                    .confirmationDialog(actionLabel + "?", isPresented: $confirming, titleVisibility: .visible) {
+                        Button(actionLabel, role: .destructive) { Task { await model.submit() } }
+                        Button("Keep task", role: .cancel) {}
+                    } message: { Text(model.consequence) }
             }
         }
     }
