@@ -109,6 +109,7 @@ struct HandoverView: View {
     private func top(_ offer: ListingOfferDTO, _ now: HandoverNow) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             HandoverStanding(now: now, badge: offer.badge, isSeller: model.isSeller).id(HandoverStanding.place)
+            if !model.isSeller { HoldFreeUntil(offer: offer) }
             if let warning = now.warning { DealCard(title: warning, tone: .warning, identifier: "handover.warning") }
             // A wrong code is said at its field.
             if let said = model.said, !(said.step == .code && now.code?.enabled == true) { HandoverSaid(words: said.words) }

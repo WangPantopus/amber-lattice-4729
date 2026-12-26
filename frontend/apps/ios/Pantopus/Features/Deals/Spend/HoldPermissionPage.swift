@@ -14,11 +14,19 @@ struct HoldPermissionPage: View {
     private let onBack: @MainActor () -> Void
     /// Allowed, as the server says it.
     private let onAllowed: @MainActor (HoldPermission) -> Void
+    /// Taken back here: the search's page says so.
+    private let onTakenBack: @MainActor (String) -> Void
 
-    init(dealId: String, onBack: @escaping @MainActor () -> Void, onAllowed: @escaping @MainActor (HoldPermission) -> Void) {
+    init(
+        dealId: String,
+        onBack: @escaping @MainActor () -> Void,
+        onAllowed: @escaping @MainActor (HoldPermission) -> Void,
+        onTakenBack: @escaping @MainActor (String) -> Void
+    ) {
         _model = State(initialValue: HoldPermissionModel(dealId: dealId))
         self.onBack = onBack
         self.onAllowed = onAllowed
+        self.onTakenBack = onTakenBack
     }
 
     private var title: String {
@@ -77,7 +85,7 @@ struct HoldPermissionPage: View {
         case .ready:
             if let sheet = model.sheet {
                 switch model.step {
-                case .reserve: HoldReserveStep(model: model, sheet: sheet, onAsk: onBack)
+                case .reserve: HoldReserveStep(model: model, sheet: sheet, onAsk: onBack, onTakenBack: onTakenBack)
                 case .payment: HoldPaymentStep(model: model, sheet: sheet)
                 case .hours: HoldHoursStep(model: model, hours: sheet.hold.hours)
                 case .words: if let words = model.words { HoldWordsStep(model: model, words: words, onAllowed: onAllowed) }
@@ -103,6 +111,7 @@ private struct HoldReserveStep: View {
     @Bindable var model: HoldPermissionModel
     let sheet: HoldPermissionSheet
     let onAsk: @MainActor () -> Void
+    let onTakenBack: @MainActor (String) -> Void
 
     var body: some View {
         WideColumns {
@@ -113,10 +122,9 @@ private struct HoldReserveStep: View {
             .padding(.bottom, Spacing.s3)
             .placeColumn(.leading, order: 0)
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                if let given = sheet.given {
-                    DealCard(title: given.title, line: given.line, tone: .good, identifier: "hold.given")
-                }
-                if let blocked = sheet.blocked {
+                if let given = sheet.given, !model.isChanging {
+                    stands(given)
+                } else if let blocked = sheet.blocked {
                     DealCard(title: blocked.line, tone: .warning, identifier: "hold.blocked")
                     DealBottomBar(primary: DealAct(title: "Back to your search", identifier: "hold.back") { onAsk() }, isInline: true)
                 } else {
@@ -124,6 +132,7 @@ private struct HoldReserveStep: View {
                         title: sheet.reserve.option.title ?? "",
                         line: sheet.reserve.option.line,
                         isChosen: model.reserves,
+                        isChoice: true,
                         identifier: "hold.reserve"
                     ) { model.reserves.toggle() }
                     HoldNote(words: sheet.reserve.note)
@@ -134,7 +143,7 @@ private struct HoldReserveStep: View {
                             model.edited()
                             model.step = .payment
                         },
-                        quiet: DealAct(title: sheet.reserve.ask, identifier: "hold.askFirst") { onAsk() },
+                        quiet: DealAct(title: model.isChanging ? "Keep it as it is" : sheet.reserve.ask, identifier: "hold.askFirst") { onAsk() },
                         why: model.reserves ? nil : "Tap \u{201C}\(sheet.reserve.option.title ?? "")\u{201D} first.",
                         isNextStep: true,
                         isInline: true
@@ -142,6 +151,25 @@ private struct HoldReserveStep: View {
                 }
             }
             .placeColumn(.trailing, order: 1)
+        }
+    }
+
+    /// Something is allowed already: what, with the way to take it back right under it. Nothing here looks like a yes that is missing.
+    @ViewBuilder
+    private func stands(_ given: HoldPermission) -> some View {
+        HoldPermissionCard(dealId: model.dealId, permission: given) { words, kind in
+            if kind == .success { onTakenBack(words) } else { model.say(words) }
+        }
+        if let text = given.text {
+            DealOverline(text: "What you allowed")
+            DealNote(text: text)
+        }
+        HoldRefusal(model: model)
+        if sheet.blocked == nil {
+            DealQuietButton(act: DealAct(title: "Allow something else instead", identifier: "hold.change") {
+                model.edited()
+                model.isChanging = true
+            })
         }
     }
 }
@@ -169,6 +197,7 @@ private struct HoldPaymentStep: View {
                     title: hold.option.title ?? "",
                     line: hold.option.line,
                     isChosen: model.holds,
+                    isChoice: true,
                     identifier: "hold.allowOne"
                 ) { model.holds.toggle() }
                 ForEach(hold.notes.filter { $0.title != nil }, id: \.self) { HoldNote(words: $0) }
@@ -232,7 +261,7 @@ private struct HoldPaymentStep: View {
             PlaceRowDivider()
             DealAmountRow(label: "Monthly cap", text: $model.month, problem: model.problem("month_cents"), identifier: "hold.month")
             PlaceRowDivider()
-            DealRow(label: "Used this month", value: hold.used.text, identifier: "hold.used")
+            DealRow(label: "Used this month", value: hold.used.text, note: model.leftThisMonth, identifier: "hold.used")
             PlaceRowDivider()
             DealRow(
                 label: "Hours",

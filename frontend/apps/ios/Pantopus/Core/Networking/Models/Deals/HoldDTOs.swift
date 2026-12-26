@@ -29,9 +29,11 @@ public struct HoldPermission: Decodable, Sendable, Hashable {
     public let line: String?
     /// Nil while nothing is allowed.
     public let takeBack: TakeBack?
+    /// The words they allowed, where the server sends them along.
+    public let text: String?
 
     private enum CodingKeys: String, CodingKey {
-        case state, title, line
+        case state, title, line, text
         case takeBack = "take_back"
     }
 }

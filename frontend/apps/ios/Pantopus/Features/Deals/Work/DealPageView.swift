@@ -176,7 +176,7 @@ struct DealPageView: View {
         case let .deal(id):
             DealPageView(id: id, onBack: { over = nil }, onChanged: onChanged)
         case .hold:
-            HoldPermissionPage(dealId: model.id, onBack: { over = nil }, onAllowed: allowed)
+            HoldPermissionPage(dealId: model.id, onBack: { over = nil }, onAllowed: { said($0.title) }, onTakenBack: { said($0) })
         case let .talk(gigId, id):
             GigTalkScreen(
                 gigId: gigId,
@@ -398,15 +398,13 @@ private extension DealPageView {
     }
 
     func holdPermission(_ permission: HoldPermission) -> some View {
-        HoldPermissionCard(dealId: model.id, permission: permission, onOpen: { over = .hold }, onSaid: { words, kind in
-            model.toast = ToastMessage(text: words, kind: kind)
-            Task { await model.read() }
-        })
+        HoldPermissionCard(dealId: model.id, permission: permission, onOpen: { over = .hold }, onSaid: { said($0, $1) })
     }
 
-    func allowed(_ permission: HoldPermission) {
+    /// Allowed, or taken back, here or on the permission's own page.
+    func said(_ words: String, _ kind: ToastKind = .success) {
         over = nil
-        model.toast = ToastMessage(text: permission.title, kind: .success)
+        model.toast = ToastMessage(text: words, kind: kind)
         Task { await model.read() }
     }
 

@@ -39,6 +39,8 @@ final class HoldPermissionModel {
     var month = ""
     var hours = HoldHours(week: .init(from: "", to: ""), weekend: .init(from: "", to: ""))
     var isChoosingCard = false
+    /// Something is allowed already, and they want to allow something else.
+    var isChanging = false
     private(set) var words: HoldPermissionWords?
     /// What the words were written for: a card and its limits, or asking before any hold.
     private var chosen: HoldPermissionBody?
@@ -104,7 +106,9 @@ final class HoldPermissionModel {
         case "per_purchase_cents": return Self.problem(perPurchase, hold.perPurchase)
         case "month_cents":
             if let words = Self.problem(month, hold.month) { return words }
-            guard let month = DealMoney.cents(typed: month), let one = DealMoney.cents(typed: perPurchase) else { return nil }
+            // The purchase says its own mistake: the month is right then.
+            guard Self.problem(perPurchase, hold.perPurchase) == nil,
+                  let month = DealMoney.cents(typed: month), let one = DealMoney.cents(typed: perPurchase) else { return nil }
             return month < one ? "The month can\u{2019}t be less than one purchase." : nil
         default: return nil
         }
@@ -121,6 +125,20 @@ final class HoldPermissionModel {
         if let none = sheet?.hold.noCard { return none }
         guard card?.can == true else { return "Choose a card first." }
         return problem("per_purchase_cents") == nil && problem("month_cents") == nil ? nil : "Look at the amounts first."
+    }
+
+    /// "$270 left", under what was used this month, by the cap as it is typed. Less than one purchase says so.
+    var leftThisMonth: String? {
+        guard let used = sheet?.hold.used.cents, problem("month_cents") == nil, let cap = DealMoney.cents(typed: month) else { return nil }
+        guard cap > used else { return "Nothing is left this month." }
+        let left = DealMoney.text(cents: cap - used)
+        guard let one = DealMoney.cents(typed: perPurchase), problem("per_purchase_cents") == nil, cap - used < one else { return "\(left) left" }
+        return "Only \(left) is left this month."
+    }
+
+    /// Said over the buttons, like a refusal.
+    func say(_ words: String) {
+        (refusal, refusedField) = (words, nil)
     }
 
     /// Something was changed: what was refused was about something else.
