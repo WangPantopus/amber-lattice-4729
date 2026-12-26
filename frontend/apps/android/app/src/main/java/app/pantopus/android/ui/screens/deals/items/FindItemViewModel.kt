@@ -241,7 +241,7 @@ class FindItemViewModel
         private fun savedClock(
             clock: DealFields,
             over: Boolean,
-        ): RepeatDraft = RepeatDraft.from(clock).let { if (over) it.copy(until = null) else it }
+        ): RepeatDraft = RepeatDraft.from(clock, saved = true).let { if (over) it.copy(until = null) else it }
 
         /** What the marketplace was asked for goes along; everything else is the server's to fill in. */
         private fun opening(): RawJson = FindItemDraft.opening(saved[QUERY_KEY], saved[CATEGORY_KEY], saved[SEARCH_KEY])

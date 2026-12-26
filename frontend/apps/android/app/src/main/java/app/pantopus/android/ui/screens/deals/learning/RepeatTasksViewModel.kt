@@ -133,7 +133,7 @@ class RepeatTasksViewModel
                     windows = repeat.windows(),
                     limit = terms.number("limit_cents")?.let { typedDollars(it / 100.0) }.orEmpty(),
                     priority = terms.text("priority") ?: "best_value",
-                    repeat = RepeatDraft.from(repeat).copy(on = true),
+                    repeat = RepeatDraft.from(repeat, saved = dealId != null).copy(on = true),
                 )
             _ui.update { it.copy(draft = draft, loading = false) }
             follow()

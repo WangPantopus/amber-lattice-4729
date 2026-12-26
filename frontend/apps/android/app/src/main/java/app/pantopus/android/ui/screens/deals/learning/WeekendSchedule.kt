@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -53,16 +54,17 @@ import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 
-/** How each state of a job looks and what a screen reader says of it. None is ever drawn as another. */
+/** How each state of a job looks. None is ever drawn as another. */
 private enum class JobLook(
     val wire: String,
-    /** Before the server's own line, for whoever doesn't see the card. */
+    /** Under a job's name in the breakdown. */
     val says: String,
     val ink: Color,
     val fill: Color,
     val edge: Color,
     /** A broken outline: it is only suggested. */
     val open: Boolean = false,
+    val booked: Boolean = true,
 ) {
     Paid("paid", "Paid", PantopusColors.success, PantopusColors.successBg, PantopusColors.successLight),
     Done("done", "Done, not paid yet", PantopusColors.success, PantopusColors.appSurface, PantopusColors.appBorder),
@@ -73,6 +75,7 @@ private enum class JobLook(
         PantopusColors.primary700,
         PantopusColors.appSurface,
         PantopusColors.appBorder,
+        booked = false,
     ),
     Suggested(
         "suggested",
@@ -81,6 +84,7 @@ private enum class JobLook(
         Color.Transparent,
         PantopusColors.appBorderStrong,
         open = true,
+        booked = false,
     ),
     Problem("problem", "Not counted", PantopusColors.warning, PantopusColors.warningBg, PantopusColors.warmAmberBorder),
     ;
@@ -101,11 +105,14 @@ private const val GO = "go"
 @Composable
 fun WeekendSchedule(
     schedule: WeekendScheduleDto,
+    /** "PLANNING YOUR WEEKEND" */
+    status: String?,
     onOpenLink: (String) -> Unit,
 ) {
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     val sums = schedule.breakdown.jobs
     DealGroup(Modifier.testTag("schedule")) {
+        status?.let { DealLabel(it.lowercase().replaceFirstChar { c -> c.uppercase() }, Modifier.testTag("deal.status")) }
         DealHeading(schedule.title, Modifier.testTag("schedule.title"))
         DealRows(schedule.money, Modifier.testTag("schedule.money"))
         Text(
@@ -165,7 +172,8 @@ private fun JobCard(
     onClick: (() -> Unit)?,
 ) {
     val look = JobLook.of(job.state)
-    val said = "${job.timeLine}. ${job.title}. ${look.says}. ${job.line}"
+    // The server's line says the state; that nothing is booked yet is seen by its outline alone.
+    val said = listOfNotNull(job.timeLine, job.title, "Not booked".takeIf { !look.booked }, job.line).joinToString(". ")
     Row(
         modifier =
             Modifier
@@ -181,7 +189,7 @@ private fun JobCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(modifier = Modifier.weight(1f).clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 "${job.timeLine} · ${job.title}",
                 fontSize = 16.sp,

@@ -146,7 +146,14 @@ data class RepeatDraft(
             )
         }
 
-        fun from(fields: DealFields?): RepeatDraft {
+        /**
+         * [saved]: the clock of one that repeats already, which always says whether there are quiet hours. The pages' reader drops a
+         * `null`, so there a missing one means none; anywhere else it only wasn't said.
+         */
+        fun from(
+            fields: DealFields?,
+            saved: Boolean = false,
+        ): RepeatDraft {
             if (fields == null) return RepeatDraft()
             val zone = zoneOf(fields)
             val quiet = fields.fields("quiet")
@@ -158,7 +165,7 @@ data class RepeatDraft(
                 mostEach = (fields.int("most_each") ?: 1).toString(),
                 most = fields.int("most")?.toString().orEmpty(),
                 cap = fields.number("cap_cents")?.let { typedDollars(it / 100.0) }.orEmpty(),
-                quiet = !fields.isNull("quiet"),
+                quiet = if (saved) quiet != null else !fields.isNull("quiet"),
                 from = quiet?.text("from") ?: "21:00",
                 to = quiet?.text("to") ?: "08:00",
             )

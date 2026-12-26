@@ -184,7 +184,8 @@ class FindWorkViewModel
                     terms = page?.terms
                     clock = page?.terms?.repeat?.let(::DealFields)
                     // An end that has passed isn't kept: twelve weeks on, until they say another day.
-                    clock?.let { repeat = RepeatDraft.from(it).let { draft -> if (over) draft.copy(until = null) else draft } }
+                    clock?.let { repeat = RepeatDraft.from(it, saved = true) }
+                    if (over) repeat = repeat.copy(until = null)
                 } else {
                     // Empty terms: the server's own first ones, with "Choose at least one kind of job" which isn't said yet. After
                     // something that went well they are filled in with what that was.

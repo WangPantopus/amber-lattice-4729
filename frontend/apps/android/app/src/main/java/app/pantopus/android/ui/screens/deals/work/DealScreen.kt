@@ -178,6 +178,8 @@ private fun DealPageResponse.barControls(): Pair<AICareControlDto?, AICareContro
     val by = offered.associateBy { it.kind }
     return when {
         state == DealPageResponse.OVER -> null to by[DealControls.DELETE]
+        // The one filled button of a weekend is the job to look at; pausing stands with the others at the end.
+        schedule != null -> null to by[DealControls.EDIT]
         !isKnown -> null to null
         by[DealControls.RESUME] != null -> by[DealControls.RESUME] to by[DealControls.EDIT]
         nothingYet -> by[DealControls.EDIT] to by[DealControls.END]
@@ -206,7 +208,7 @@ private fun DealBody(
         SaidYes(page.yeses, routes.onOpenLink)
         DealTalks(page, routes.onOpenLink)
     }
-    page.schedule?.let { WeekendSchedule(it, routes.onOpenLink) }
+    page.schedule?.let { WeekendSchedule(it, page.statusLine, routes.onOpenLink) }
     when {
         page.state != DealPageResponse.ON || !page.isHelper -> Standing(page, ui, routes, onLook)
         page.nothingYet && none != null -> {
@@ -314,7 +316,7 @@ private fun SaidYes(
 @Composable
 private fun YourSearch(page: DealPageResponse) =
     DealGroup {
-        DealLabel("Your search")
+        DealLabel(if (page.schedule != null) "Your plan" else "Your search")
         DealRows(page.summary, Modifier.testTag("deal.summary"))
         DealNote(NEVER_WIDER)
     }

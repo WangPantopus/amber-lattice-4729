@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.deals.learning
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -149,7 +150,7 @@ private fun PlanForm(
         routes.onDeal,
         viewModel::reload,
     )
-    CareTextAction("Not now", routes.onBack, Modifier.testTag("plan.notNow"), enabled = !ui.busy)
+    CareTextAction("Not now", routes.onBack, Modifier.fillMaxWidth().testTag("plan.notNow"), enabled = !ui.busy)
 }
 
 @Composable
@@ -169,6 +170,7 @@ private fun PlanRows(
                         draft.target,
                         ui.problem(PlanDraft.TARGET),
                         "plan.target",
+                        placeholder = "$",
                     ) { change(draft.copy(target = it)) }
                 },
                 { ChoiceRow("Weekend", ui.weekends, draft.weekend.orEmpty(), "plan.weekend") { change(draft.copy(weekend = it)) } },
@@ -254,8 +256,9 @@ private fun DaySheet(
                 tone = CareTone.Sky,
                 title = name,
                 primary = DecisionButton("Save", SAVE, enabled = !wrong),
+                quiet = listOf(DecisionButton("Not now", "close")),
             ),
-        onButton = { onSave(day) },
+        onButton = { if (it.key == SAVE) onSave(day) else onClose() },
         onClose = onClose,
         picture = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
