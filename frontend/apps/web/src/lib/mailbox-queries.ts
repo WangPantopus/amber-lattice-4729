@@ -474,6 +474,15 @@ export function useMailSearch(query: string) {
 }
 
 /** Whether the person owns a business: the Biz drawer is for business owners. */
+/** Which of the Mailbox's other pages have something in them; a page it doesn't speak of counts as having some. */
+export function useMailboxPages() {
+  return useQuery<Partial<Record<api.MailboxPageKey, boolean>>, MailboxApiError>({
+    queryKey: [...mailboxKeys.all, 'pages'],
+    queryFn: api.getMailboxPages,
+    staleTime: STALE_30S,
+  });
+}
+
 export function useOwnsBusiness() {
   return useQuery<{ businesses: { role_base: string }[] }, unknown, boolean>({
     queryKey: [...mailboxKeys.all, 'owns-business'],
