@@ -105,6 +105,7 @@ private fun HoldReceiptPage(
 @Composable
 private fun Receipt(receipt: HoldReceiptDto) {
     DealHeading("${receipt.title} · ${receipt.price}")
+    receipt.why?.let { DealCard(it, null, Modifier.testTag("receipt.why")) }
     val sums =
         listOfNotNull(
             receipt.parts?.let { LabeledValueDto("Price and delivery", it) },
