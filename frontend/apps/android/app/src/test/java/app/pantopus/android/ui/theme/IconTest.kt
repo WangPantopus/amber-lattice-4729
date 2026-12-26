@@ -361,6 +361,8 @@ class IconTest {
             "pipette",
             // "What would make today better?": something to do, on foot.
             "footprints",
+            // Mail results: what homes tapped.
+            "hand-pointer",
         )
 
     @Test

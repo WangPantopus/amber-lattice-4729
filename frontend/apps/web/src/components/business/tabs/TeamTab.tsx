@@ -39,19 +39,19 @@ export default function TeamTab({ businessId, access, onUpdate }: TeamTabProps) 
 
   const handleRemove = async (seat: SeatListItem) => {
     const yes = await confirmStore.open({
-      title: 'Remove this seat?',
-      description: `"${seat.display_name || 'Unnamed seat'}" will be deactivated and lose all access to this business.`,
+      title: `Remove ${seat.display_name || 'this person'} from the team?`,
+      description: 'They can’t open this business any more. You can invite them again later.',
       confirmLabel: 'Remove',
       variant: 'destructive',
     });
     if (!yes) return;
     try {
       await api.businessSeats.removeSeat(businessId, seat.id);
-      toast.success('Seat removed');
+      toast.success('Removed from the team');
       fetchSeats();
       onUpdate();
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : 'Failed to remove seat';
+      const msg = e instanceof Error ? e.message : 'That couldn’t be removed. Please try again.';
       toast.error(msg);
     }
   };
@@ -76,9 +76,9 @@ export default function TeamTab({ businessId, access, onUpdate }: TeamTabProps) 
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-lg font-semibold text-app">Team Seats</h2>
+          <h2 className="text-lg font-semibold text-app">Team</h2>
           <p className="text-sm text-app-secondary mt-0.5">
-            Manage business identities. Each seat is an opaque identity — personal accounts stay private.
+            Invite someone to help run the business. You choose what each person can see and do.
           </p>
         </div>
         {canManage && (
@@ -86,7 +86,7 @@ export default function TeamTab({ businessId, access, onUpdate }: TeamTabProps) 
             onClick={() => setShowInvite(true)}
             className="px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition"
           >
-            Create seat
+            Invite a teammate
           </button>
         )}
       </div>
@@ -95,16 +95,16 @@ export default function TeamTab({ businessId, access, onUpdate }: TeamTabProps) 
       <div className="flex items-start gap-3 rounded-xl border border-violet-200 bg-violet-50 px-5 py-4">
         <ShieldCheck className="w-5 h-5 text-violet-600 flex-shrink-0 mt-0.5" />
         <div>
-          <p className="text-sm font-medium text-violet-800">Profiles & Privacy active</p>
+          <p className="text-sm font-medium text-violet-800">Personal profiles stay private</p>
           <p className="text-xs text-violet-600 mt-0.5">
-            Team members interact through their seat identity. Personal profiles, connections, and activity remain completely separated.
+            Customers see a teammate’s name on the team, never their own profile, connections or activity.
           </p>
         </div>
       </div>
 
       {loading ? (
         <div className="rounded-xl border border-app bg-surface p-8 text-center">
-          <div className="text-app-secondary text-sm">Loading seats…</div>
+          <div className="text-app-secondary text-sm">Loading the team…</div>
         </div>
       ) : loadFailure ? (
         <div className="rounded-xl border border-app bg-surface p-10 text-center">
@@ -130,16 +130,16 @@ export default function TeamTab({ businessId, access, onUpdate }: TeamTabProps) 
           <div className="w-12 h-12 rounded-xl bg-surface-muted flex items-center justify-center mx-auto mb-3">
             <Users className="w-6 h-6 text-app-secondary" />
           </div>
-          <p className="text-sm font-medium text-app mb-1">No seats yet</p>
+          <p className="text-sm font-medium text-app mb-1">Nobody else yet</p>
           <p className="text-xs text-app-secondary mb-4">
-            {canManage ? 'Create a seat and invite someone to join.' : 'Nobody else has a seat yet.'}
+            {canManage ? 'Invite someone to take orders, answer customers or keep the page up to date.' : 'Nobody else is on this team yet.'}
           </p>
           {canManage && (
             <button
               onClick={() => setShowInvite(true)}
               className="px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition"
             >
-              Create first seat
+              Invite a teammate
             </button>
           )}
         </div>
@@ -169,7 +169,7 @@ export default function TeamTab({ businessId, access, onUpdate }: TeamTabProps) 
           {pendingSeats.length > 0 && (
             <div>
               <h3 className="text-sm font-medium text-app-secondary mb-2">
-                Pending invites ({pendingSeats.length})
+                Invited, not joined yet ({pendingSeats.length})
               </h3>
               <div className="rounded-xl border border-amber-200 bg-amber-50/50 divide-y divide-amber-200">
                 {pendingSeats.map((seat) => (
@@ -189,7 +189,7 @@ export default function TeamTab({ businessId, access, onUpdate }: TeamTabProps) 
           {otherSeats.length > 0 && (
             <div>
               <h3 className="text-sm font-medium text-app-secondary mb-2">
-                Inactive ({otherSeats.length})
+                Didn’t join ({otherSeats.length})
               </h3>
               <div className="rounded-xl border border-app bg-surface-muted divide-y divide-app">
                 {otherSeats.map((seat) => (

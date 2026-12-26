@@ -146,7 +146,7 @@ struct CancellationPolicyEditorView: View {
                 }
                 BizRowDivider()
                 customRow(icon: .lock, label: "Deposit is non-refundable") {
-                    Toggle("", isOn: Binding(
+                    Toggle("Deposit is non-refundable", isOn: Binding(
                         get: { model.depositNonRefundable },
                         set: { model.depositNonRefundable = $0 }
                     ))

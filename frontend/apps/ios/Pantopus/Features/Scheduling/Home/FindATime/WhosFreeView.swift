@@ -42,7 +42,7 @@ struct WhosFreeView: View {
                     // while showing offline-cached data (FrameComposing / FrameOffline).
                     let addMuted = isOffline || viewModel.phase == .loading
                     Button("Add") { viewModel.startFindATime() }
-                        .foregroundStyle(addMuted ? Theme.Color.appTextMuted : Theme.Color.homeDark)
+                        .foregroundStyle(addMuted ? Theme.Color.appTextMuted : Theme.Color.home)
                         .disabled(addMuted)
                 }
             }
@@ -248,7 +248,7 @@ struct WhosFreeView: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 11, weight: isOn ? .bold : .semibold))
-                .foregroundStyle(isOn ? Theme.Color.homeDark : Theme.Color.appTextStrong)
+                .foregroundStyle(isOn ? Theme.Color.home : Theme.Color.appTextStrong)
                 .padding(.horizontal, Spacing.s3)
                 .padding(.vertical, 5)
                 .background(isOn ? Theme.Color.homeBg : Theme.Color.appSurface)
@@ -357,12 +357,12 @@ struct WhosFreeView: View {
                 viewModel.findATimeHere(member: selected.member, day: selected.day)
             } label: {
                 HStack(spacing: Spacing.s2) {
-                    Icon(.users, size: 13, color: Theme.Color.homeDark)
+                    Icon(.users, size: 13, color: Theme.Color.home)
                     Text("Find a time here")
                     Spacer()
                 }
                 .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Theme.Color.homeDark)
+                .foregroundStyle(Theme.Color.home)
                 .padding(.horizontal, Spacing.s2)
                 .padding(.vertical, Spacing.s2)
                 .frame(minHeight: WideLayout.isBigScreen ? 44 : nil)

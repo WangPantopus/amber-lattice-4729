@@ -15,6 +15,8 @@ import SwiftUI
 struct LocalOffersShelf: View {
     let shelf: LocalOffersShelfDTO
     let onOpen: @MainActor (LocalOfferItemDTO) -> Void
+    /// Takes a piece off the shelf.
+    let onRemove: @MainActor (LocalOfferItemDTO) -> Void
     let onManage: @MainActor () -> Void
 
     /// Folded away by the person; kept across launches.
@@ -27,7 +29,8 @@ struct LocalOffersShelf: View {
                 // Two across where the Mailbox has a big screen to itself, a phone's width each.
                 MailCardGrid(minimum: 280, spacing: Spacing.s2) {
                     ForEach(shelf.items) { item in
-                        LocalOfferRow(item: item) { onOpen(item) }
+                        LocalOfferRow(item: item, onOpen: { onOpen(item) }, onRemove: { onRemove(item) })
+                            .notesOfferOnScreen(item.deliveryId)
                     }
                 }
                 .padding(.top, Spacing.s3)
@@ -124,8 +127,38 @@ struct LocalOffersShelf: View {
 private struct LocalOfferRow: View {
     let item: LocalOfferItemDTO
     let onOpen: @MainActor () -> Void
+    let onRemove: @MainActor () -> Void
 
     var body: some View {
+        HStack(spacing: Spacing.s0) {
+            openButton
+            removeButton
+        }
+        // As tall as the one beside it on a big screen.
+        .frame(maxHeight: WideLayout.isBigScreen ? .infinity : nil)
+        .background(Theme.Color.appBg)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .stroke(item.unread ? Theme.Color.warningLight : Theme.Color.appBorder, lineWidth: 1)
+        )
+        .accessibilityElement(children: .contain)
+    }
+
+    private var removeButton: some View {
+        Button { onRemove() } label: {
+            Icon(.x, size: 15, color: Theme.Color.appTextMuted)
+                .frame(width: 40)
+                .frame(minHeight: 44, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.sm)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Remove the offer from \(item.business.name)")
+        .accessibilityIdentifier("localOffer.remove.\(item.deliveryId)")
+    }
+
+    private var openButton: some View {
         Button {
             onOpen()
         } label: {
@@ -177,16 +210,8 @@ private struct LocalOfferRow: View {
                 }
             }
             .padding(.vertical, 10)
-            .padding(.trailing, Spacing.s3)
             .padding(.leading, Spacing.s2)
-            // As tall as the one beside it on a big screen.
             .frame(maxHeight: WideLayout.isBigScreen ? .infinity : nil)
-            .background(Theme.Color.appBg)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                    .stroke(item.unread ? Theme.Color.warningLight : Theme.Color.appBorder, lineWidth: 1)
-            )
             .contentShape(Rectangle())
             .pointerCardHover()
         }
@@ -309,6 +334,7 @@ struct MailLocalOffersSection: View {
                 LocalOffersShelf(
                     shelf: shelf,
                     onOpen: { viewModel.openLocalOffer($0) },
+                    onRemove: { item in Task { await viewModel.removeLocalOffer(item) } },
                     onManage: { viewModel.openOfferSettings() }
                 )
                 if let earn = viewModel.earnSummary {
@@ -317,6 +343,8 @@ struct MailLocalOffersSection: View {
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s5)
+            // The last piece's × clears the round "Write a letter" button over the end of the list.
+            .padding(.bottom, Spacing.s16)
         } else if let line = viewModel.emptyShelfLine {
             LocalOffersEmptyLine(text: line) { viewModel.openOfferSettings() }
                 .padding(.horizontal, Spacing.s4)

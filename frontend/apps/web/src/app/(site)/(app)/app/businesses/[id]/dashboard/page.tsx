@@ -469,7 +469,9 @@ export default function BusinessDashboardPage() {
         {tabAllowed && tab === 'payments' && <PaymentsTab businessId={businessId} />}
         {tabAllowed && tab === 'insights' && <InsightsTab businessId={businessId} businessUsername={business?.username} can={can} />}
         {tabAllowed && tab === 'mail' && business && (
-          <MailOffersTab businessId={businessId} business={business} profile={profile} locations={locations} canManage={can('ads.manage')} />
+          <MailOffersTab businessId={businessId} business={business} profile={profile} locations={locations} canManage={can('ads.manage')}
+            onScan={canScanCoupons ? () => setScanOpen(true) : null}
+            onOrderingSettings={opens('orders') && commerceSettings ? () => router.push(`${businessTabHref(businessId, 'orders')}&panel=settings`) : null} />
         )}
         {tabAllowed && tab === 'customers' && <CustomersTab businessId={businessId} access={customerAccess} />}
         {tabAllowed && tab === 'loyalty' && <LoyaltyTab businessId={businessId} canEdit={can('catalog.manage')} />}
@@ -483,7 +485,7 @@ export default function BusinessDashboardPage() {
         {tabAllowed && tab === 'inbox' && <InboxTab businessId={businessId} />}
         {tabAllowed && tab === 'orders' && (
           <OrdersTab businessId={businessId} username={profile?.is_published ? business?.username : null} settings={commerceSettings} onSettings={takeSettings} live={orders} isOwner={access.isOwner} canEditItems={can('catalog.edit')} payoutsHref={payoutsHref}
-            openOrderId={searchParams.get('order')} openRefunds={searchParams.get('view') === 'refunds'} onOrderClosed={() => router.replace(businessTabHref(businessId, 'orders'))} />
+            openOrderId={searchParams.get('order')} openRefunds={searchParams.get('view') === 'refunds'} openSettings={searchParams.get('panel') === 'settings'} onOrderClosed={() => router.replace(businessTabHref(businessId, 'orders'))} />
         )}
         {tabAllowed && tab === 'quotes' && <QuotesTab businessId={businessId} canReply={can('inbox.reply')} canQuote={can('quotes.manage')} />}
         {tab === 'settings' && !can('profile.edit') && <p className="text-sm text-app-secondary">Your role cannot edit business settings. Ask the business owner for access.</p>}

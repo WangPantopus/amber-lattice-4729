@@ -605,6 +605,7 @@ app.use('/api/pos', require('./routes/businessPosSync').oauthRouter); // Wave D:
 app.use('/api/go-to', require('./routes/goTo')); // The screens a search asks for (services/goTo)
 app.use('/api/tax-appeal', require('./routes/taxAppeal')); // "Tax appeal": whether the county values a home too high, and what to do (services/taxAppeal.js)
 app.use('/api/wallet', walletRoutes);          // Wallet/balance
+app.use('/api/insights', require('./routes/insights')); // A person's own insights: their money, and what happened to what they shared
 app.use('/api/money', require('./routes/money')); // Money loop: To pay count, money cards in chats, request emails
 app.use('/api/relationships', relationshipRoutes); // Trust graph (connections)
 app.use('/api/privacy', privacyRoutes);            // Privacy settings & blocks (Identity Firewall)

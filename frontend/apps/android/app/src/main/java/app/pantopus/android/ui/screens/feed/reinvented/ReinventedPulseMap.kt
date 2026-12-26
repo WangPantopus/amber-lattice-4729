@@ -95,6 +95,7 @@ import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.rememberCameraPositionState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -110,6 +111,9 @@ private const val OPEN_GLIDE_MS = 1_400
 
 /** How many frames the map is given to be attached and laid out before only Google's own "loaded" can say it is ready. */
 private const val LAID_OUT_FRAMES = 600
+
+/** After those frames, how often the map is asked again whether it is there. */
+private const val LAID_OUT_RETRY_MS = 150L
 
 /**
  * The one map (PHASE-1 §2 piece 7, flat first: board B4): a ring is a Moment (today's ring pin), a mark on the ground is
@@ -200,13 +204,18 @@ private fun rememberMapReady(
     val ready = remember { mutableStateOf(false) }
     LaunchedEffect(camera, mapSize) {
         if (ready.value || mapSize.width <= 0 || mapSize.height <= 0) return@LaunchedEffect
-        repeat(LAID_OUT_FRAMES) {
-            if (ready.value) return@LaunchedEffect
+        // Each frame at first; a phone that is busy just then (+ pressed while Pulse opens) is asked on, now and again, until
+        // the map is there: the list that follows it waits for nothing else.
+        var frames = 0
+        while (!ready.value) {
             if (camera.boxIn(0f, 0f, mapSize.width.toFloat(), mapSize.height.toFloat()) != null) {
                 ready.value = true
-                return@LaunchedEffect
+            } else if (frames < LAID_OUT_FRAMES) {
+                frames += 1
+                withFrameNanos { }
+            } else {
+                delay(LAID_OUT_RETRY_MS)
             }
-            withFrameNanos { }
         }
     }
     return ready

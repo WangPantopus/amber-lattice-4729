@@ -1108,14 +1108,14 @@ async function sendMonthlyReceipt(toEmail, receipt) {
     <!-- Body -->
     <div style="padding:32px;">
       ${section('💰', 'Earnings', [
-        ['Gigs completed', earnings.gig_count],
-        ['Total earned', `$${earningsDollars}`],
-        ['Top category', earnings.top_category || 'N/A'],
+        ['Total earned, after fees', `$${earningsDollars}`],
+        ['Tasks you were paid for', earnings.gig_count],
+        ['Top category', earnings.top_category],
       ])}
 
       ${section('🛒', 'Spending', [
-        ['Gigs posted (completed)', spending.gig_count],
-        ['Total spent', `$${spendingDollars}`],
+        ['Total spent, after refunds', `$${spendingDollars}`],
+        ['Tasks you hired for', spending.gig_count],
       ])}
 
       ${showMarketplace ? section('🏪', 'Marketplace', [
@@ -1547,7 +1547,7 @@ View Support Train: ${appUrl}
  */
 function buildDisplayNameMigrationEmailContent({ username, previousDisplayName }) {
   const subject = "We've updated how your name is displayed on Pantopus";
-  const settingsUrl = `${APP_URL}/settings/profile`;
+  const settingsUrl = `${APP_URL}/app/profile/edit`;
   const safeUsername = escapeHtml(username);
   const safePrevious = escapeHtml(previousDisplayName);
   const safeSettingsUrl = escapeHtml(settingsUrl);
