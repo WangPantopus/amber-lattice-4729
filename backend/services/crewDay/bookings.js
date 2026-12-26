@@ -136,7 +136,7 @@ function pointOf(body) {
 async function quote(code, body = {}, user = null) {
   const day = await liveDayByCode(code);
   // One of the signed-in person's own homes is known by its id: its point never leaves the server.
-  const own = body.home_id && user ? (await store.myHomes(user.id)).find((h) => String(h.id) === String(body.home_id)) : null;
+  const own = body.home_id && user ? (await store.myHomes(user.id, { pricing: true })).find((h) => String(h.id) === String(body.home_id)) : null;
   const point = own?.point || pointOf(body);
   const price = priceFor(day, body.option_id, body.add_on_ids || []);
   const reaches = rules.inArea(day, point);
@@ -166,9 +166,9 @@ function addressKey(address) {
 async function homeFrom(day, body, userId) {
   let address;
   if (body.home_id && userId) {
-    const home = (await store.myHomes(userId)).find((h) => String(h.id) === String(body.home_id));
+    const home = (await store.myHomes(userId, { pricing: true })).find((h) => String(h.id) === String(body.home_id));
     if (!home?.point) throw invalid("We couldn't find that home. Pick your address instead.", 'home_id');
-    address = { home_id: home.id, line: home.line, city: home.city, state: home.state, zip: home.zip, ...home.point };
+    address = { home_id: home.trusted ? home.id : null, line: home.line, city: home.city, state: home.state, zip: home.zip, ...home.point };
   } else {
     const a = body.address || {};
     const line = text(a.line, 160);

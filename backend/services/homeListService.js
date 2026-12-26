@@ -2,7 +2,7 @@ const db = require('../config/supabaseAdmin');
 const directDb = require('../config/directDb');
 const logger = require('../utils/logger');
 const { getUserAccess } = require('../utils/homePermissions');
-const { currentOccupancy, resolveHomeRole } = require('../utils/homeAccessPolicy');
+const { currentOccupancy, resolveHomeRole, NON_RESIDENT_ROLES } = require('../utils/homeAccessPolicy');
 const { deleteEligibility, eligibilityAnswer } = require('./homeAuthorityService');
 const claimsConfig = require('../config/householdClaims');
 const claimsPolicy = require('./homeClaimRoutingService');
@@ -331,6 +331,23 @@ async function storedDefault(actorId) {
   }
 }
 
+// Whether the Home a person chose as theirs goes first in their lists: they can open it now with its household, not as
+// its guest and not as a setup only they see. Apps that need "my home" take the first one (a plan at "My place").
+const goesFirst = opening => opening.mode === 'shared' && !NON_RESIDENT_ROLES.has(opening.access.effective_role_base);
+
+// The Home the person chose as theirs while it goes first, else null; also null when a read fails, so that a list keeps
+// the order it has.
+async function chosenFirst(actorId) {
+  const chosen = await storedDefault(actorId);
+  if (!chosen) return null;
+  try {
+    return goesFirst(await state(chosen, actorId)) ? chosen : null;
+  } catch (err) {
+    logger.warn('Chosen home not checked', causeOf(err));
+    return null;
+  }
+}
+
 // home_delete_eligibility for the list's "Delete Home" flag; on a direct connection when DIRECT_DB_READS says so.
 function deletable(homeId, actorId) {
   return throughDirect('home_delete_eligibility', async () => {
@@ -402,7 +419,10 @@ async function read(actorId, { primary = false, legacy = false } = {}) {
   // so clients needn't repeat the whole authority pipeline. A chosen default
   // or a private setup is not necessarily a primary residence.
   const primaryHome = entries.filter(entry => entry.opening.mode === 'shared').sort(landingOrder)[0];
-  return { homes: entries.map(entry => entry.card), primary_home: primaryHome?.card || null };
+  // The Home they chose as theirs comes first; without a choice the list stays newest first.
+  const first = entries.find(entry => entry.homeId === chosen && goesFirst(entry.opening));
+  const listed = first ? [first, ...entries.filter(entry => entry !== first)] : entries;
+  return { homes: listed.map(entry => entry.card), primary_home: primaryHome?.card || null };
 }
 // Every failed list request leaves one log line with its cause; an unexpected
 // exception (a bug) is logged as itself rather than hidden behind the 503.
@@ -421,4 +441,4 @@ async function homeDeleted(error, homeId) {
   if (error?.code !== 'HOME_LIST_UNAVAILABLE') return false;
   try { return await checked(db.from('Home').select('id').eq('id', homeId).maybeSingle()) === null; } catch { return false; }
 }
-module.exports = { read, readAccessState: state, ownRequests, WAITING_NAME, sendError, homeDeleted };
+module.exports = { read, readAccessState: state, chosenFirst, ownRequests, WAITING_NAME, sendError, homeDeleted };

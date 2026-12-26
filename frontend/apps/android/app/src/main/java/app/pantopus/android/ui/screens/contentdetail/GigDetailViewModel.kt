@@ -17,6 +17,7 @@ import app.pantopus.android.data.api.models.gigs.GigChangeOrderMutationResponse
 import app.pantopus.android.data.api.models.gigs.GigChangeOrderType
 import app.pantopus.android.data.api.models.gigs.GigDto
 import app.pantopus.android.data.api.models.gigs.GigFulfillmentStatus
+import app.pantopus.android.data.api.models.gigs.GigMyBidResponse
 import app.pantopus.android.data.api.models.gigs.GigPaymentResponse
 import app.pantopus.android.data.api.models.gigs.GigPriceStyle
 import app.pantopus.android.data.api.models.gigs.GigQuestionDto
@@ -1142,7 +1143,7 @@ class GigDetailViewModel
             // "hasn't bid" case stays a single request; only a *failed*
             // call or a countered bid needs the my-bids enrichment.
             val resolved = myBid is NetworkResult.Success
-            var bid: BidDto? = if (myBid is NetworkResult.Success) myBid.data.bid?.copy(reservation = myBid.data.reservation) else null
+            var bid: BidDto? = if (myBid is NetworkResult.Success) myBid.data.withReservation() else null
             val needsCounterFields = bid?.status?.lowercase() == "countered"
             if (!resolved || needsCounterFields) {
                 val mine = offersRepo.myBids(limit = MY_BIDS_LOOKUP_LIMIT)
@@ -3318,3 +3319,10 @@ private fun gigV1PriceCaption(
         awarded && !gig.hasPostedPrice -> "winning ${offerWord(gig.priceStyle, category = gig.category)}"
         else -> GigPriceCopy.priceCaption(gig)
     }
+
+/** Whether this helper is reserved, or was, stands beside the bid in the answer. */
+private fun GigMyBidResponse.withReservation(): BidDto? =
+    bid?.copy(
+        reservation = reservation,
+        endedReservation = endedReservation ?: bid?.endedReservation,
+    )

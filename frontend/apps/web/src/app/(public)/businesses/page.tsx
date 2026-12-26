@@ -85,6 +85,10 @@ const GROUPS = [
     biz: true,
     items: [
       {
+        text: 'Fill a day on one street',
+        small: 'Open a Crew Day around a job you already have. Nearby homes get their own price from one link, reserve with a card and pay after the work is done.',
+      },
+      {
         text: 'Send invoices and get paid by card',
         small: 'Bill households directly through Pantopus after a job or a street Crew Day. Invoices arrive in their digital Mail with a Pay button.',
       },
@@ -154,6 +158,7 @@ const questions = (fees: BusinessFees | null) => [
 ];
 
 const DEEPER = [
+  { href: '/crew-day', label: 'Crew Day', text: 'Serve several homes on one street in one trip.' },
   ...(isLaunchCutPath('/businesses/explore') ? [] : [{ href: '/businesses/explore', label: 'Find a business', text: 'Businesses with a page on Pantopus, by place and kind, with hours and reviews.' }]),
   { href: '/pricing', label: 'Pricing', text: 'What is free on Pantopus and what costs money.' },
   { href: '/mail', label: 'Mail', text: 'Bills, notices and offers delivered to verified homes at 7 a.m.' },

@@ -14,6 +14,8 @@ interface GigStopApi {
     suspend fun preview(
         @Path("gigId") gigId: String,
         @Query("action") action: String,
+        /** A private one that changes the late fee: the terms are read as they are for it. */
+        @Query("reason") reason: String? = null,
     ): GigStopPreview
 
     @GET("api/gigs/{gigId}/stop-requests/{requestId}")
