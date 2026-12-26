@@ -317,6 +317,13 @@ final class MailCampaignComposerViewModel {
         let untouched = campaignId == nil && !hasUnsavedAnswers
         defer { if untouched { keepAnswers() } }
         format = chosen
+        // "We're closed [day]" is a notice's, never a coupon's.
+        if chosen == "coupon", help?.notices.contains(where: isStarted) == true {
+            headline = ""
+            bodyText = ""
+            ctaLabel = ""
+            ctaURL = ""
+        }
         estimate = nil
         estimateError = nil
         if chosen == "customer_note" {

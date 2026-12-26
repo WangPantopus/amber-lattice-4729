@@ -85,6 +85,11 @@ struct MailMarginAsk: View {
             RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                 .stroke(isTyping ? Theme.Color.primary600 : Theme.Color.appBorderStrong, lineWidth: isTyping ? 1.5 : 1)
         )
+        // Tapping the number picks all of it, so what is typed takes its place.
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
+            guard let field = note.object as? UITextField, field.keyboardType == .numberPad, field.text == typed else { return }
+            Task { @MainActor in field.selectAll(nil) }
+        }
         .onChange(of: typed) { _, new in
             let digits = String(new.filter(\.isNumber).prefix(3))
             if digits != new { typed = digits }

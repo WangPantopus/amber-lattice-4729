@@ -459,7 +459,12 @@ class MailCampaignComposerViewModel
         fun edit(change: (ComposerForm) -> ComposerForm) {
             if (_state.value.locked) return
             val before = _state.value.form
-            val after = change(before)
+            val changed = change(before)
+            // "We're closed [day]" is a notice's, never a coupon's.
+            val fromNotice =
+                changed.format == CampaignFormat.Coupon && before.format != CampaignFormat.Coupon &&
+                    _state.value.help?.notices.orEmpty().any { it.headline == changed.headline && it.body == changed.body }
+            val after = if (fromNotice) changed.copy(headline = "", body = "", ctaLabel = "", ctaUrl = "") else changed
             _state.update { it.copy(form = after, error = null) }
             val audienceMoved =
                 before.radiusMiles != after.radiusMiles || before.byZip != after.byZip || before.zipcodes != after.zipcodes ||

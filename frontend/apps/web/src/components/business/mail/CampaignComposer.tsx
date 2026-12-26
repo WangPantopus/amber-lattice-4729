@@ -325,8 +325,11 @@ export default function CampaignComposer({ businessId, business, verified, locat
     return () => { cancelled = true; };
   }, [businessId]);
   const formatLocked = Boolean(saved) && Boolean(draft);
+  /** The form in another format. "We're closed [day]" is a notice's, never a coupon's: those words don't go along. */
+  const inFormat = (f: Form, format: Format): Form => ({ ...f, format, ...(format === 'coupon' && help?.notices.some((n) => n.headline === f.headline && n.body === f.body)
+    ? { headline: '', body: '', ctaLabel: '', ctaUrl: '' } : {}) });
   const chooseGoal = (goal: mailCampaigns.ComposerHelp['goals'][number]) => {
-    setForm((f) => ({ ...f, goal: f.goal === goal.key ? null : goal.key, ...(f.goal === goal.key ? {} : { format: formatLocked ? f.format : goal.format, segment: goal.segment ?? 'all' }) }));
+    setForm((f) => (f.goal === goal.key ? { ...f, goal: null } : { ...inFormat(f, formatLocked ? f.format : goal.format), goal: goal.key, segment: goal.segment ?? 'all' }));
     setReach(null);
     setError('');
   };
@@ -610,7 +613,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
                 const suits = (help?.goals.find((g) => g.key === form.goal)?.format ?? 'coupon') === f.key;
                 const tag = [f.tag, suits ? 'Recommended' : null].filter(Boolean).join(' · ');
                 return (
-                  <button key={f.key} type="button" role="radio" aria-checked={on} onClick={() => { if (form.format === f.key) return; set('format', f.key); setReach(null); }}
+                  <button key={f.key} type="button" role="radio" aria-checked={on} onClick={() => { if (form.format === f.key) return; setForm((was) => inFormat(was, f.key)); setError(''); setReach(null); }}
                     disabled={Boolean(saved) && saved?.format !== f.key && Boolean(draft)}
                     className={`rounded-xl border p-3 text-left transition disabled:opacity-40 ${on ? 'border-2 border-violet-600 bg-violet-50/60 dark:bg-violet-950/25' : 'border-app-border bg-app-surface hover:bg-app-hover'}`}>
                     <span className="flex items-center justify-between gap-2">
