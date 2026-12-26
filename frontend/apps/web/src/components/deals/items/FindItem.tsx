@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { dealItems, deals, listings, location, type homeSearches } from '@pantopus/api';
+import { dealItems, deals, listings, location, type homeSearches, type dealLearning } from '@pantopus/api';
 import { LISTING_CATEGORIES } from '@pantopus/ui-utils';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { savedChanged, savedHref } from '@/components/saved/saved';
@@ -15,7 +15,7 @@ import { needsYouChanged } from '@/components/takenCareOf/keys';
 import Link from '@/components/takenCareOf/OnlineLink';
 import { CouldNotLoad, FILLED_BUTTON, PageFrame, QUIET_BUTTON, RowsWaiting, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { toast } from '@/components/ui/toast-store';
-import { TAKEN_CARE_OF_PATH, useItemDeals } from '@/lib/takenCareOf';
+import { TAKEN_CARE_OF_PATH, useItemDeals, useLearning } from '@/lib/takenCareOf';
 import { useDealPage } from '../guard';
 import ClockNote from '../ClockNote';
 import AlreadyLooking, { JoinedAlready } from '../home/AlreadyLooking';
@@ -27,6 +27,11 @@ import Permission, { Levels, samePermission, useReadBack } from '../Permission';
 import { toField } from '../times';
 import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, PROMISE, codeOf, isRefusal, reasonOf } from '../words';
 import { CONDITION_CHOICES, WAY_LABELS, findDraft, findTerms, findWrong, mustsOf, takeHanded, type FindDraft } from './find';
+import { takeRepeat } from '../learn/handed';
+import RepeatFields from '../learn/RepeatFields';
+import { NO_REPEAT, repeatDraft, repeatTerms, repeatWrong, type RepeatDraft } from '../learn/repeat';
+import SuggestionCard from '../learn/SuggestionCard';
+import UsedHere from '../learn/Uses';
 import MustFields from './MustFields';
 import { useFactList } from './useItems';
 
@@ -38,7 +43,7 @@ function Dollars({ id, value, onChange, placeholder = 'None', testId }: { id: st
   return <span className="flex items-center gap-1.5"><span aria-hidden className="text-[16px] font-semibold text-app-text-secondary">$</span><input id={id} inputMode="decimal" autoComplete="off" placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value.replace(/[^\d.]/g, '').slice(0, 8))} className={`w-24 text-right ${FIELD}`} data-testid={testId} /></span>;
 }
 
-function FindForm({ start, saved, zone, onDone, onReload }: { start: FindDraft; saved: Saved | null; /** The clock at their home. */ zone: string | null; onDone: (id: string) => void; onReload: () => void }) {
+function FindForm({ start, saved, zone, repeat: firstRepeat, repeated, onDone, onReload }: { start: FindDraft; saved: Saved | null; /** "Repeat this": its row, and what is saved of it. */ repeat: RepeatDraft; repeated: dealLearning.RepeatTerms | null; /** The clock at their home. */ zone: string | null; onDone: (id: string) => void; onReload: () => void }) {
   const client = useQueryClient();
   const router = useRouter();
   const offline = !useOnlineStatus().isOnline;
@@ -62,10 +67,16 @@ function FindForm({ start, saved, zone, onDone, onReload }: { start: FindDraft; 
   const wanted = Object.values(draft.must).some((value) => (typeof value === 'object' ? value.w || value.d || value.h : value));
   const must = facts ? mustsOf(draft, facts) : wanted && understood.kind ? null : [];
   const wrong = findWrong(draft);
-  const readable = !Object.keys(wrong).length && !!must;
-  const terms = findTerms(draft, must ?? [], zone);
-  const back = useReadBack(readable ? JSON.stringify([terms, saved, shared]) : null, () => dealItems.previewFind(terms, saved, shared));
-  const household = back.read?.household;
+  const learning = useLearning().on;
+  const [again, setAgain] = useState(firstRepeat);
+  /** It repeats: each time has its own end, a day by itself, and nobody at home shares it. */
+  const repeating = learning && again.on;
+  const readable = !Object.keys(wrong).length && !!must && !(repeating && Object.keys(repeatWrong(again)).length);
+  const terms = findTerms(repeating ? { ...draft, by: '', until: '' } : draft, must ?? [], zone);
+  const clock = repeating ? repeatTerms(again, zone, repeated) : null;
+  const read = () => dealItems.previewFind(terms, saved, repeating ? undefined : shared, clock);
+  const back = useReadBack(readable ? JSON.stringify([terms, saved, repeating ? null : shared, clock]) : null, read);
+  const household = repeating ? null : back.read?.household;
   const existing = !saved && !apart && household?.existing && !household.existing.joined ? household.existing : null;
   const existingId = existing?.id;
   const { settled } = back;
@@ -86,7 +97,7 @@ function FindForm({ start, saved, zone, onDone, onReload }: { start: FindDraft; 
   const said = (field: string) => { const line = problems.find((problem) => problem.field === field)?.line; return line && (tried || (field === 'target_cents' ? !!draft.aim.trim() : field !== 'query')) ? line : undefined; };
   const noHome = problems.some((problem) => problem.field === 'radius_miles');
   const shownFields = ['query', 'radius_miles', 'by', 'until', 'must', 'target_cents', 'last_cents', 'same_day_cents'];
-  const others = problems.filter((problem) => !shownFields.includes(problem.field ?? ''));
+  const others = problems.filter((problem) => !shownFields.includes(problem.field ?? '') && !(repeating && /^repeat\./.test(problem.field ?? '')));
   const negotiating = draft.level === 'negotiate';
   const offered = back.read?.levels.some((level) => level.id === 'negotiate' && level.offered) ?? false;
   const kinds = list?.kinds ?? [];
@@ -101,14 +112,14 @@ function FindForm({ start, saved, zone, onDone, onReload }: { start: FindDraft; 
     if (!back.read.card_id) { document.querySelector('[data-problem]')?.scrollIntoView({ block: 'center' }); return; }
     setWorking('start'); setFailure(null);
     try {
-      const fresh = Date.parse(back.read.expires_at ?? '') > Date.now() + 60_000 ? back.read : await dealItems.previewFind(terms, saved, shared);
+      const fresh = Date.parse(back.read.expires_at ?? '') > Date.now() + 60_000 ? back.read : await read();
       if (!fresh.card_id || !samePermission(back.read, fresh)) { back.again(); setFailure({ words: 'What I may do has changed. Read it once more.' }); return; }
       const rule = await deals.startDeal(fresh.card_id);
       void client.invalidateQueries({ queryKey: DEAL_KEY });
       needsYouChanged(client);
       savedChanged(client);
       if (whose === 'home' && rule.home_shared === false) toast.info('I’m looking. This is just yours: nobody else lives at this home on Pantopus.');
-      else toast.success(saved ? 'Saved. I’m looking with these from now on.' : negotiating ? 'I’m looking. You approve before anything is bought.' : 'I’m looking. You make every offer.');
+      else toast.success(repeating ? (saved ? 'Saved. It goes on with these.' : 'It repeats from now on. You say yes to each one.') : saved ? 'Saved. I’m looking with these from now on.' : negotiating ? 'I’m looking. You approve before anything is bought.' : 'I’m looking. You make every offer.');
       onDone(rule.id);
     } catch (error) {
       const code = codeOf(error);
@@ -175,18 +186,25 @@ function FindForm({ start, saved, zone, onDone, onReload }: { start: FindDraft; 
           {(id) => <select id={id} value={draft.condition} onChange={(event) => change({ condition: event.target.value })} className={`max-w-full ${FIELD}`} data-testid="findItem.condition">{CONDITION_CHOICES.map((one) => <option key={one.value} value={one.value}>{one.label}</option>)}</select>}
         </FieldRow>
         <OneOf label="How do you want it?" options={(['delivery', 'pickup', 'either'] as const).map((value) => ({ value, label: WAY_LABELS[value] }))} value={draft.way} onChange={(way) => change({ way })} testId="findItem.way" />
-        <FieldRow label={`${draft.way === 'either' ? 'Pickup or delivery' : WAY_LABELS[draft.way]} by`} note={draft.by ? undefined : 'Empty: no day in particular.'} hint={hint(said('by'))}>
+        {learning && draft.way === 'either' ? (
+          <FieldRow label="At the same price">
+            {(id) => <select id={id} value={(draft.prefer === undefined ? back.read?.terms.prefer : draft.prefer) ?? ''} onChange={(event) => change({ prefer: (event.target.value || null) as FindDraft['prefer'], learned: draft.learned.filter((one) => one.field !== 'prefer') })} className={`max-w-full ${FIELD}`} data-testid="findItem.prefer"><option value="">Nothing first</option><option value="delivery">Delivery first</option><option value="pickup">Pickup first</option></select>}
+          </FieldRow>
+        ) : null}
+        {learning && draft.way === 'either' && back.read?.uses?.some((one) => one.field === 'prefer') ? <div className="px-3.5 py-2.5"><UsedHere uses={back.read.uses} field="prefer" /></div> : null}
+        {learning && back.read?.suggestion ? <div className="p-3"><SuggestionCard key={back.read.suggestion.seen} suggestion={back.read.suggestion} onAnswered={(answer) => { const way = back.read?.suggestion?.id.split(':').pop(); if (answer === 'once' && (way === 'delivery' || way === 'pickup')) change({ prefer: way, learned: [] }); else back.again(); }} /></div> : null}
+        {repeating ? null : <FieldRow label={`${draft.way === 'either' ? 'Pickup or delivery' : WAY_LABELS[draft.way]} by`} note={draft.by ? undefined : 'Empty: no day in particular.'} hint={hint(said('by'))}>
           {(id) => <input id={id} type="datetime-local" value={draft.by} onChange={(event) => change({ by: event.target.value })} className={`max-w-full ${FIELD}`} data-testid="findItem.by" />}
-        </FieldRow>
+        </FieldRow>}
         <FieldRow label="Search within" hint={hint(wrong.radius)}>
           {(id) => <span className="flex items-center gap-1.5 text-[15px] text-app-text-secondary"><input id={id} inputMode="numeric" autoComplete="off" value={draft.radius} onChange={(event) => change({ radius: event.target.value.replace(/\D/g, '').slice(0, 2) })} className={`w-20 text-right ${FIELD}`} data-testid="findItem.radius" />miles</span>}
         </FieldRow>
         <FieldRow label="Max total" note="With delivery. Only you see it." hint={hint(wrong.limit)}>
           {(id) => <Dollars id={id} value={draft.limit} onChange={(limit) => change({ limit })} testId="findItem.limit" />}
         </FieldRow>
-        <FieldRow label="Stop looking" hint={hint(said('until'))}>
+        {repeating ? null : <FieldRow label="Stop looking" hint={hint(said('until'))}>
           {(id) => <input id={id} type="datetime-local" value={draft.until || toField(back.read?.terms.until, zone)} onChange={(event) => change({ until: event.target.value })} className={`max-w-full ${FIELD}`} data-testid="findItem.until" />}
-        </FieldRow>
+        </FieldRow>}
       </div>
       <ClockNote zone={zone} where="at your home" />
       <Segments label="Priority" options={[...PRIORITIES]} value={draft.priority} onChange={(priority) => change({ priority })} testId="findItem.priority" />
@@ -208,6 +226,7 @@ function FindForm({ start, saved, zone, onDone, onReload }: { start: FindDraft; 
           </div>
         </>
       ) : null}
+      {learning && (!saved || repeating) ? <RepeatFields role="buyer" draft={again} always={!!saved} onChange={(part) => { setFailure(null); setAgain((now) => ({ ...now, ...part })); }} problems={problems} /> : null}
       <Choice on={draft.ask} title="Ask sellers what their listing doesn’t say" line="A seller reads the question, never who asked it." onChange={(ask) => change({ ask })} testId="findItem.ask" />
       {household ? <WhoseSearch options={household.options} value={whose ?? household.choice} onChange={(next) => { setFailure(null); setWhose(next); }} /> : null}
       {back.read ? <div aria-busy={!back.settled} className={back.settled ? '' : 'opacity-60'}><Permission words={back.read} others={(whose ?? household?.choice) === 'home' ? 'What sellers and others at home see' : 'What sellers see'} /></div>
@@ -218,16 +237,16 @@ function FindForm({ start, saved, zone, onDone, onReload }: { start: FindDraft; 
         ) : <p role="status" className="px-1 text-[15px] text-app-text-secondary">{readable ? 'Reading it back…' : must === null ? 'Loading what it can have…' : 'Check the amounts above first.'}</p>}
       {back.read?.private_line ? <Note testId="findItem.privateLine">{back.read.private_line}</Note> : null}
       {back.read?.linked_line ? <Note testId="findItem.linkedLine">{back.read.linked_line}</Note> : null}
-      {back.read ? <Note testId="findItem.ends">{back.read.ends_line} {negotiating ? 'You approve before I buy.' : 'You make every offer.'}</Note> : null}
+      {back.read ? <Note testId="findItem.ends">{back.read.ends_line} {repeating ? '' : negotiating ? 'You approve before I buy.' : 'You make every offer.'}</Note> : null}
       <Note>{PROMISE}</Note>
       {others.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status />)}
       {tried && back.read && !back.read.card_id && !others.length ? <InfoCard tone="warn" title={problems[0]?.line ?? 'Something above isn’t right yet.'} status testId="findItem.problem" /> : null}
       {failure ? <InfoCard tone="warn" title={failure.words} status testId="findItem.failure">{failure.id ? <Link href={dealPath(failure.id)} className={TEXT_BUTTON}>Open it</Link> : failure.paused ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : failure.stale ? <button type="button" onClick={onReload} className={TEXT_BUTTON}>Show what’s saved</button> : null}</InfoCard> : null}
       {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
       <div className="space-y-1.5">
-        <button type="submit" disabled={working !== null || offline || noHome || !readable || !back.settled} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="findItem.start">{working === 'start' ? 'Saving…' : saved ? 'Use these instructions' : 'Start looking'}</button>
-        {saved ? null : <button type="button" onClick={() => { void saveOnly(); }} disabled={working !== null || offline} className={`w-full ${QUIET_BUTTON}`} data-testid="findItem.saveOnly">{working === 'save' ? 'Saving…' : 'Save search only'}</button>}
-        {saved ? null : <p className="px-1 text-center text-[14px] leading-5 text-app-text-secondary">{draft.searchId ? 'Then it stays the alert it is.' : 'An alert keeps the words, the kind of thing, the price and the distance. It doesn’t know what it must have, or by when.'}{(whose ?? household?.choice) === 'home' ? ' It’s just yours.' : ''}</p>}
+        <button type="submit" disabled={working !== null || offline || noHome || !readable || !back.settled} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="findItem.start">{working === 'start' ? 'Saving…' : saved ? 'Use these instructions' : repeating ? 'Start repeating' : 'Start looking'}</button>
+        {saved || repeating ? null : <button type="button" onClick={() => { void saveOnly(); }} disabled={working !== null || offline} className={`w-full ${QUIET_BUTTON}`} data-testid="findItem.saveOnly">{working === 'save' ? 'Saving…' : 'Save search only'}</button>}
+        {saved || repeating ? null : <p className="px-1 text-center text-[14px] leading-5 text-app-text-secondary">{draft.searchId ? 'Then it stays the alert it is.' : 'An alert keeps the words, the kind of thing, the price and the distance. It doesn’t know what it must have, or by when.'}{(whose ?? household?.choice) === 'home' ? ' It’s just yours.' : ''}</p>}
       </div>
     </form>
   );
@@ -242,8 +261,9 @@ export default function FindItem({ id = null }: { id?: string | null }) {
   const search = params.get('search');
   /** A quiet heads-up of theirs that is given to this search (08-private-matches-contract.md, section 4). */
   const watch = params.get('watch');
+  const wantsRepeat = params.get('repeat') === '1';
   const allowed = useDealPage(useItemDeals(), pathname, '/app/marketplace');
-  const [read, setRead] = useState<{ start: FindDraft; saved: Saved | null; zone: string | null } | null>(null);
+  const [read, setRead] = useState<{ start: FindDraft; saved: Saved | null; zone: string | null; repeat: RepeatDraft; repeated: dealLearning.RepeatTerms | null } | null>(null);
   const [failed, setFailed] = useState(false);
   const [refused, setRefused] = useState<{ words: string; full: boolean } | null>(null);
   const [round, setRound] = useState(0);
@@ -255,9 +275,13 @@ export default function FindItem({ id = null }: { id?: string | null }) {
       const now = id ? await dealItems.getItemDeal(id) : null;
       if (now && now.role !== 'buyer') { router.replace(dealPath(now.id)); return; }
       const handed = now || search || watch ? null : takeHanded();
+      // "Repeat this" after something went well, or the one that repeats already.
+      const kept = now || !wantsRepeat ? null : takeRepeat('buyer');
+      const repeated = (now?.terms as { repeat?: dealLearning.RepeatTerms } | undefined)?.repeat ?? null;
       // What the server would fill in: its defaults, a saved search's own words, or what runs now. It gives no permission.
-      const first = await dealItems.previewFind(now ? now.terms : search ? { saved_search_id: search } : watch ? { watch_id: watch } : handed ?? {}, now ? { id: now.id, revision: now.revision } : null);
-      if (current) setRead({ zone: first.terms.zone ?? null, start: findDraft(first.terms, !!now, first.terms.zone ?? null), saved: now ? { id: now.id, revision: now.revision } : null });
+      const first = await dealItems.previewFind(now ? now.terms : search ? { saved_search_id: search } : watch ? { watch_id: watch } : kept?.terms ?? handed ?? {}, now ? { id: now.id, revision: now.revision } : null, undefined, repeated);
+      const clock = first.terms.zone ?? null;
+      if (current) setRead({ repeated, repeat: repeated ? repeatDraft(repeated, clock) : { ...(kept ? repeatDraft(kept.repeat, clock) : NO_REPEAT), on: wantsRepeat && !now }, zone: first.terms.zone ?? null, start: findDraft(first.terms, !!now, first.terms.zone ?? null), saved: now ? { id: now.id, revision: now.revision } : null });
     })().catch((error) => {
       if (!current) return;
       // It runs already: that one is what they mean.
@@ -267,7 +291,7 @@ export default function FindItem({ id = null }: { id?: string | null }) {
       if (['DEAL_LIMIT', 'SEARCH_NOT_FOUND', 'WATCH_NOT_FOUND', 'WATCH_TO_BORROW'].includes(codeOf(error) ?? '')) setRefused({ words: reasonOf(error), full: codeOf(error) === 'DEAL_LIMIT' }); else setFailed(true);
     });
     return () => { current = false; };
-  }, [allowed, id, search, watch, round, router, client]);
+  }, [allowed, id, search, watch, wantsRepeat, round, router, client]);
   return (
     <PageFrame title={id ? 'Change search' : 'Find it for me'} back={id ? dealPath(id) : TAKEN_CARE_OF_PATH} testId="findItem.screen">
       {read ? <FindForm key={read.saved?.revision ?? 0} {...read} onDone={(rule) => router.replace(dealPath(rule))} onReload={() => setRound((n) => n + 1)} />

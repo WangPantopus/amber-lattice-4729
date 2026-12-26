@@ -1,8 +1,9 @@
 import { activityHref, isActivityTab } from '@/lib/activityHub';
 import { isLaunchCutPath } from '@/lib/featureFlags';
 import { bidPath, bidsPath, dealPath, FIND_ITEM_PATH, FIND_WORK_PATH, homeSearchPath, talkPath } from '@/components/deals/paths';
+import { LEARNING_PATH, PLAN_PATH, REPEAT_TASKS_PATH, preferencePath } from '@/components/deals/learn/paths';
 import { askPath, itemTalkPath, listingPath, offersPath } from '@/components/deals/items/paths';
-import { AWAY_PATH, MEMORY_PATH, TABLES_PATH, TAKEN_CARE_OF_PATH, WEEK_PATH, cafeTablesPath, dealAgentOn, dealItemsOn, gigScopeOn, homeSearchesOn, itemDealsOn, takenCareOfOn } from '@/lib/takenCareOf';
+import { AWAY_PATH, cafeTablesPath, dealAgentOn, dealItemsOn, gigScopeOn, homeSearchesOn, itemDealsOn, learningOn, MEMORY_PATH, TABLES_PATH, TAKEN_CARE_OF_PATH, takenCareOfOn, WEEK_PATH } from '@/lib/takenCareOf';
 
 // The assistant's link buttons carry the apps' own addresses (pantopus://…), written by the server from one fixed
 // catalog (backend/services/ai/appGuide.js, SCREENS). The phones open them with their deep-link routers; this is the
@@ -112,7 +113,15 @@ function pageFor(path: string, query: URLSearchParams): string | null {
   if (m) return talkPath(m[1], m[2]);
   m = path.match(one(`gigs/(${UUID})`));
   if (m) return `/app/gigs/${m[1]}`;
-  if (path === 'deals/new') return query.get('role') === 'buyer' ? (itemDealsOn() ? FIND_ITEM_PATH : null) : dealAgentOn() ? FIND_WORK_PATH : null;
+  if (path === 'deals/new') {
+    const again = learningOn() && query.get('repeat') === '1' ? '?repeat=1' : '';
+    if (query.get('role') === 'buyer') return itemDealsOn() ? `${FIND_ITEM_PATH}${again}` : null;
+    if (!dealAgentOn()) return null;
+    if (query.get('role') === 'poster') return again ? REPEAT_TASKS_PATH : null;
+    return learningOn() && query.get('plan') === 'weekend' ? PLAN_PATH : `${FIND_WORK_PATH}${again}`;
+  }
+  // What it may learn from, and one remembered preference.
+  if (path === 'settings/memory/learning') return learningOn() ? LEARNING_PATH : takenCareOfOn() ? MEMORY_PATH : null;
   // Something bought or sold (07-items-contract.md, section 11): its page, its seller's offers and questions, a discussion. The
   // newer pages only while their switch is on; a discussion opens whatever it says, so that one under way can be read and ended.
   m = path.match(one(`listings/(${UUID})(?:/(offers|ask)(?:/([a-z_]{1,40}))?)?`));
@@ -122,6 +131,8 @@ function pageFor(path: string, query: URLSearchParams): string | null {
   // A search of the home that this person joined (11-household-search-contract.md, section 5).
   m = path.match(one(`home-searches/(${UUID})`));
   if (m) return homeSearchesOn() ? homeSearchPath(m[1]) : null;
+  m = path.match(one(`settings/memory/(${UUID})`));
+  if (m) return learningOn() ? preferencePath(m[1]) : takenCareOfOn() ? MEMORY_PATH : null;
   m = path.match(one(`deals/(${UUID})`));
   if (m) return dealAgentOn() || itemDealsOn() ? dealPath(m[1]) : null;
   // One order in a business's own queue.

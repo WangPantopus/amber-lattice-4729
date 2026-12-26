@@ -7,6 +7,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { deals } from '@pantopus/api';
 import { FOCUS, QUIET_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
+import Link from '@/components/takenCareOf/OnlineLink';
+import { preferencePath } from './learn/paths';
+import SuggestionCard from './learn/SuggestionCard';
 import { Choice, InfoCard, Note, numberWord } from './parts';
 import { NOT_LOADED, statusOf } from './words';
 
@@ -116,7 +119,9 @@ export default function JobIncludes({ job, own = false, bids = 0 }: { job: JobIn
             const it = pronoun(item);
             return (
               <Choice key={item.key} on={on} title={on && mine ? item.poster_label ?? item.label : item.label} disabled={!on && job.full} onChange={(next) => job.tap(item.key, next)} testId={`jobIncludes.${item.key}`}
-                under={on && item.kind === 'supply' && item.poster_label ? (
+                under={on && item.from_memory ? (
+                  <>{item.from_memory.line} <Link href={preferencePath(item.from_memory.memory_id)} className={`min-h-[28px] rounded font-semibold text-primary-600 hover:underline ${FOCUS}`}>See this preference</Link></>
+                ) : on && item.kind === 'supply' && item.poster_label ? (
                   <>
                     {mine ? 'Helpers see that. ' : `The helper brings ${it}. `}
                     <button type="button" onClick={() => job.setMine(item.key, !mine)} className={`min-h-[28px] rounded font-semibold text-primary-600 hover:underline ${FOCUS}`}>{mine ? `The helper brings ${it}` : `I have ${it}`} <span aria-hidden>›</span></button>
@@ -124,6 +129,7 @@ export default function JobIncludes({ job, own = false, bids = 0 }: { job: JobIn
                 ) : null} />
             );
           })}
+          {!own && job.list?.suggestion ? <SuggestionCard key={job.list.suggestion.seen} suggestion={job.list.suggestion} onAnswered={(answer) => { const row = job.list?.suggestion?.id.split(':').pop(); if (answer !== 'no' && row) job.tap(row, true); }} /> : null}
           {job.full ? <Note>That’s {numberWord(job.list?.max ?? 6).toLowerCase()}, the most a job can list.</Note> : null}
           <InfoCard title="Helpers answer each one" line="They say included, not included or unsure. Notes don’t count as a yes." />
           {bids > 0 ? <Note>When you change this, everyone who sent a bid is asked to check it.</Note> : null}
