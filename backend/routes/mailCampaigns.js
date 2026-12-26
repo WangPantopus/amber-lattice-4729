@@ -11,6 +11,8 @@
  *                                                                  answers) and its order target as it stands now
  *   POST  /:businessId/mail-campaigns                  ads.manage  a draft (and, for a coupon, its offer)
  *   PATCH /:businessId/mail-campaigns/:campaignId      ads.manage  change a draft; 409 CAMPAIGN_LOCKED once funded
+ *   POST  /:businessId/mail-campaigns/:campaignId/draft-again
+ *                                                      ads.manage  { change }: a new draft from one that went out
  *   POST  /:businessId/mail-campaigns/:campaignId/send-note
  *                                                      ads.manage  send a free customer note (2 per 30 days)
  *
@@ -195,6 +197,22 @@ router.patch('/:businessId/mail-campaigns/:campaignId', verifyToken, flagged, va
     return res.json({ campaign });
   } catch (err) {
     return sendError(res, err, 'mailCampaigns.update_failed');
+  }
+});
+
+const againSchema = Joi.object({ change: Joi.string().valid(...campaigns.AGAIN).required() });
+
+router.post('/:businessId/mail-campaigns/:campaignId/draft-again', verifyToken, flagged, validate(againSchema), async (req, res) => {
+  try {
+    if (!UUID.test(req.params.campaignId)) return res.status(404).json({ error: "That campaign isn't one of this business's.", code: 'CAMPAIGN_NOT_FOUND' });
+    const acting = await actingFor(req, res, 'ads.manage');
+    if (!acting) return undefined;
+    const made = await campaigns.draftAgain(acting.business, req.user.id, req.params.campaignId, req.body.change);
+    audit({ businessUserId: acting.business.id, actorUserId: req.user.id, action: 'mail_campaign.create',
+      targetType: 'AdCampaign', targetId: made.campaign.id, metadata: { from: req.params.campaignId, change: req.body.change } });
+    return res.status(201).json(made);
+  } catch (err) {
+    return sendError(res, err, 'mailCampaigns.draft_again_failed');
   }
 });
 

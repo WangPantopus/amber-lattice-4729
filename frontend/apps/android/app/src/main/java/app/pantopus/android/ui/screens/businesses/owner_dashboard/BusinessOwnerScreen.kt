@@ -203,7 +203,13 @@ fun BusinessOwnerScreen(
         mailOffers.refresh()
         onPauseOrDispose { viewModel.pause() }
     }
-    if (scanningCoupon) ScanCouponSheet(viewModel = couponScanner, onDismiss = { scanningCoupon = false })
+    if (scanningCoupon) {
+        ScanCouponSheet(
+            viewModel = couponScanner,
+            businessName = lastLoaded?.publicProfile?.header?.displayName.orEmpty(),
+            onDismiss = { scanningCoupon = false },
+        )
+    }
 
     Box(
         modifier =

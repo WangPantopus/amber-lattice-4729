@@ -215,7 +215,7 @@ struct ClaimSourceBadge: View {
     }
 
     private var foreground: Color {
-        candidate.isPublicRecord ? Theme.Color.businessDark : Theme.Color.appTextStrong
+        candidate.isPublicRecord ? Theme.Color.businessInk : Theme.Color.appTextStrong
     }
 }
 

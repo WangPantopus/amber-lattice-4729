@@ -15,9 +15,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -54,6 +56,7 @@ import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.QrCameraPreview
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -62,13 +65,15 @@ import app.pantopus.android.ui.theme.Spacing
 
 /**
  * Wave E: "Scan coupon" from the business home's header. The camera reads the customer's QR, or staff type the code
- * under it. A valid coupon shows what it is and asks before it is used up, with room for the receipt subtotal; then
- * the result fills the sheet: redeemed, already redeemed, or expired.
+ * under it. A valid coupon shows what it is and asks before it is used up: what was spent is one tap, typed, or left out.
+ * Why a coupon can't be used is said in the server's words, the same on every app.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScanCouponSheet(
     viewModel: ScanCouponViewModel,
+    /** Whose counter this is; left out of the words when it isn't known. */
+    businessName: String,
     onDismiss: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -92,7 +97,7 @@ fun ScanCouponSheet(
         ) {
             when (val shown = state) {
                 is ScanCouponUiState.Entry -> ScanEntry(shown, viewModel)
-                is ScanCouponUiState.Confirm -> ScanConfirm(shown, viewModel)
+                is ScanCouponUiState.Confirm -> ScanConfirm(shown, businessName, viewModel)
                 is ScanCouponUiState.Redeemed ->
                     ScanResult(
                         icon = PantopusIcon.CheckCircle,
@@ -104,17 +109,7 @@ fun ScanCouponSheet(
                         onAgain = viewModel::reset,
                         onDone = onDismiss,
                     )
-                is ScanCouponUiState.Refused ->
-                    ScanResult(
-                        icon = if (shown.amber) PantopusIcon.AlertTriangle else PantopusIcon.XCircle,
-                        tone = if (shown.amber) PantopusColors.warmAmber else PantopusColors.error,
-                        fill = if (shown.amber) PantopusColors.warmAmberBg else PantopusColors.errorBg,
-                        headline = shown.headline,
-                        body = shown.body,
-                        testTag = if (shown.amber) "scanCoupon.alreadyRedeemed" else "scanCoupon.refused",
-                        onAgain = viewModel::reset,
-                        onDone = onDismiss,
-                    )
+                is ScanCouponUiState.Refused -> ScanRefused(shown) { viewModel.goOn(shown.refusal) }
             }
         }
     }
@@ -132,13 +127,7 @@ private fun ScanEntry(
     val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> hasCamera = granted }
     LaunchedEffect(Unit) { if (!hasCamera) askCamera.launch(Manifest.permission.CAMERA) }
 
-    Text(
-        "Scan coupon",
-        color = PantopusColors.appText,
-        fontSize = 18.sp,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.semantics { heading() },
-    )
+    SheetTitle()
     Box(
         modifier =
             Modifier.fillMaxWidth().height(
@@ -201,116 +190,194 @@ private fun ScanEntry(
     )
 }
 
-/** Before the coupon is used up: what it is, whether it is valid, the receipt subtotal if staff enter one, Redeem. */
+/** Before the coupon is used up: what it is, what was spent in one tap or typed (or not at all), and "Use this coupon". */
 @Composable
 private fun ScanConfirm(
     state: ScanCouponUiState.Confirm,
+    businessName: String,
     viewModel: ScanCouponViewModel,
 ) {
-    val coupon = state.coupon
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
-        PantopusIconImage(PantopusIcon.ShieldCheck, contentDescription = null, size = 30.dp, tint = PantopusColors.success)
-        Column {
-            Text(
-                coupon.offer.discountLabel?.takeIf { it.isNotBlank() } ?: "Coupon",
-                color = PantopusColors.appText,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.ExtraBold,
-                modifier = Modifier.semantics { heading() }.testTag("scanCoupon.offer"),
-            )
-            // The server's name leads with the same label ("25% OFF · Your next bakery order"); it is said once.
-            val name = coupon.offer.name.removePrefix("${coupon.offer.discountLabel.orEmpty()} · ")
-            Text(name, color = PantopusColors.appTextSecondary, fontSize = 14.sp)
+    val offer = state.coupon.offer
+    SheetTitle()
+    ResultsCard(Modifier.testTag("scanCoupon.offer")) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PantopusIconImage(PantopusIcon.Check, contentDescription = null, size = 20.dp, tint = PantopusColors.success)
+            Text("This coupon is good", color = PantopusColors.success, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         }
-    }
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(Radii.xl))
-                .background(PantopusColors.appSurface)
-                .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.xl))
-                .padding(Spacing.s4),
-        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
-    ) {
-        ConfirmLine("Status", coupon.stateText.ifBlank { "Valid · Single-use" }, PantopusColors.success)
-        coupon.offer.minPurchaseText?.takeIf { it.isNotBlank() }?.let { ConfirmLine("Minimum purchase", it) }
-    }
-    PantopusTextField(
-        label = "Receipt subtotal (optional)",
-        value = state.subtotal,
-        onValueChange = viewModel::setSubtotal,
-        placeholder = "24.50",
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
-        fieldTestTag = "scanCoupon.subtotal",
-    )
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        val discount = coupon.discount
         Text(
-            text =
-                when {
-                    discount == null -> "Enter it to see the discount and count this sale for the campaign."
-                    discount.ok ->
-                        listOfNotNull(
-                            discount.discountText?.let { "$it off" },
-                            discount.netText?.let { "customer pays $it" },
-                        ).joinToString(" · ")
-                    else -> discount.text ?: "This coupon doesn't apply to that subtotal."
-                },
-            color =
-                if (discount?.ok == true) {
-                    PantopusColors.success
-                } else if (discount != null) {
-                    PantopusColors.warningStrong
-                } else {
-                    PantopusColors.appTextSecondary
-                },
-            fontSize = 13.sp,
-            fontWeight = if (discount?.ok == true) FontWeight.SemiBold else FontWeight.Normal,
-            modifier = Modifier.weight(1f).testTag("scanCoupon.discount"),
+            offer.name,
+            color = PantopusColors.appText,
+            fontSize = 19.sp,
+            lineHeight = 24.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.semantics { heading() },
         )
-        if (state.subtotal.isNotBlank()) {
-            Text(
-                if (state.pricing) "Working…" else "Work it out",
-                color = PantopusColors.primary600,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier =
-                    Modifier
-                        .clip(RoundedCornerShape(Radii.pill))
-                        .clickable(enabled = !state.pricing, role = Role.Button, onClick = viewModel::priceSubtotal)
-                        .padding(horizontal = Spacing.s2, vertical = Spacing.s1)
-                        .testTag("scanCoupon.price"),
-            )
-        }
+        Text(
+            listOfNotNull(
+                "One use",
+                MoneyText.dayLabel(offer.expiresAt)?.let { "through $it" },
+                offer.minPurchaseText?.takeIf { it.isNotBlank() }?.let { "$it minimum" },
+                businessName.takeIf { it.isNotBlank() && it != "Your business" }?.let { "for $it" },
+            ).joinToString(" · "),
+            color = PantopusColors.appTextSecondary,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+        )
+    }
+    val amounts = state.coupon.usualAmountsCents
+    ResultsCard(Modifier.testTag("scanCoupon.spent")) {
+        Text(
+            "What did they spend, before the discount?",
+            color = PantopusColors.appText,
+            fontSize = 16.sp,
+            lineHeight = 22.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.semantics { heading() },
+        )
+        if (amounts.isNotEmpty()) Amounts(amounts, MoneyText.centsFromDollars(state.subtotal), viewModel::pickAmount)
+        PantopusTextField(
+            label = if (amounts.isEmpty()) "The amount" else "Exact amount",
+            value = state.subtotal,
+            onValueChange = viewModel::setSubtotal,
+            placeholder = "0.00",
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+            fieldTestTag = "scanCoupon.subtotal",
+        )
+        DiscountLine(state)
     }
     state.error?.let { Text(it, color = PantopusColors.error, fontSize = 13.sp, modifier = Modifier.testTag("scanCoupon.confirmError")) }
     PrimaryButton(
-        title = "Redeem coupon",
+        title = "Use this coupon",
         onClick = viewModel::redeem,
         isLoading = state.redeeming,
         isEnabled = !state.redeeming,
         modifier = Modifier.fillMaxWidth().testTag("scanCoupon.redeem"),
     )
     GhostButton(
-        title = "Not now",
+        title = "Cancel, don’t use it",
         onClick = viewModel::reset,
         isEnabled = !state.redeeming,
         modifier = Modifier.fillMaxWidth().testTag("scanCoupon.cancel"),
     )
-    Text("Redeeming uses this coupon up. It can't be undone.", color = PantopusColors.appTextMuted, fontSize = 12.sp)
+    NoteLine("info", "It works without an amount too. With one, your results are closer to the truth.${usualWords(amounts.size)}")
+}
+
+private fun usualWords(count: Int): String =
+    when (count) {
+        1 -> " The amount comes from your usual sales."
+        2 -> " The two amounts come from your usual sales."
+        3 -> " The three amounts come from your usual sales."
+        else -> ""
+    }
+
+/** What this business usually sells for, one tap each; a second tap on one clears it. */
+@Composable
+private fun Amounts(
+    amounts: List<Int>,
+    picked: Int?,
+    onPick: (Int) -> Unit,
+) {
+    val button: @Composable (Int, Modifier) -> Unit = { cents, modifier ->
+        val on = picked == cents
+        val shape = RoundedCornerShape(Radii.md)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                modifier
+                    .clip(shape)
+                    .background(if (on) PantopusColors.primary50 else PantopusColors.appSurface)
+                    .border(if (on) 1.5.dp else 1.dp, if (on) PantopusColors.primary600 else PantopusColors.appBorderStrong, shape)
+                    .selectable(selected = on, role = Role.RadioButton) { onPick(cents) }
+                    .heightIn(min = 48.dp)
+                    .testTag("scanCoupon.amount.${cents / 100}"),
+        ) {
+            Text(
+                MoneyText.money(cents).removeSuffix(".00"),
+                color = if (on) PantopusColors.primary600 else PantopusColors.appText,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+    if (hugeText()) {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) { amounts.forEach { button(it, Modifier.fillMaxWidth()) } }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) { amounts.forEach { button(it, Modifier.weight(1f)) } }
+    }
+}
+
+/** What comes off the amount shown, why nothing does, or where it will show. */
+@Composable
+private fun DiscountLine(state: ScanCouponUiState.Confirm) {
+    val discount = state.coupon.discount
+    // A free item or a two-for-one names no price: the amount only counts the sale.
+    val priced = state.coupon.offer.discountType.let { it == null || it == "percentage" || it == "fixed" }
+    val (text, color) =
+        when {
+            state.pricing -> "Working out the discount…" to PantopusColors.appTextSecondary
+            discount?.ok == true ->
+                listOfNotNull(discount.discountText?.let { "$it off." }, discount.netText?.let { "They pay $it." }).joinToString(" ") to
+                    PantopusColors.success
+            discount != null ->
+                (discount.refusal?.body ?: discount.text ?: "This coupon doesn’t apply to that amount.") to PantopusColors.warningStrong
+            !priced -> "It counts the sale in your results." to PantopusColors.appTextSecondary
+            state.coupon.usualAmountsCents.isEmpty() -> "Type it and the discount shows here." to PantopusColors.appTextSecondary
+            else -> "Pick one and the discount shows here." to PantopusColors.appTextSecondary
+        }
+    Text(
+        text,
+        color = color,
+        fontSize = if (discount?.ok == true) 15.sp else 13.sp,
+        fontWeight = if (discount?.ok == true) FontWeight.SemiBold else FontWeight.Normal,
+        modifier = Modifier.testTag("scanCoupon.discount"),
+    )
+}
+
+/** Why the counter can't take it, in the server's words, and the one thing to do about it. */
+@Composable
+private fun ScanRefused(
+    state: ScanCouponUiState.Refused,
+    onGoOn: () -> Unit,
+) {
+    SheetTitle()
+    ResultsCard(Modifier.testTag("scanCoupon.refused.${state.refusal.kind}")) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PantopusIconImage(
+                PantopusIcon.X,
+                contentDescription = null,
+                size = 20.dp,
+                tint = PantopusColors.error,
+                modifier = Modifier.padding(top = 1.dp),
+            )
+            Text(
+                state.refusal.title,
+                color = PantopusColors.error,
+                fontSize = 17.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.semantics { heading() }.testTag("scanCoupon.result.headline"),
+            )
+        }
+        Text(state.refusal.body, color = PantopusColors.appText, fontSize = 14.sp, lineHeight = 21.sp)
+        GhostButton(
+            title = state.refusal.button.ifBlank { "Scan another" },
+            onClick = onGoOn,
+            isLoading = state.checking,
+            isEnabled = !state.checking,
+            modifier = Modifier.fillMaxWidth().testTag("scanCoupon.goOn"),
+        )
+    }
 }
 
 @Composable
-private fun ConfirmLine(
-    label: String,
-    value: String,
-    valueColor: Color = PantopusColors.appText,
-) {
-    Row {
-        Text(label, color = PantopusColors.appTextSecondary, fontSize = 14.sp, modifier = Modifier.weight(1f))
-        Text(value, color = valueColor, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-    }
+private fun SheetTitle() {
+    Text(
+        "Scan coupon",
+        color = PantopusColors.appText,
+        fontSize = 18.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.semantics { heading() },
+    )
 }
 
 @Composable

@@ -769,7 +769,7 @@ extension RootTabView {
              .editBusinessPage, .findItem, .listingPart, .homeSearch, .dealRecap,
              .wallet, .paymentsSettings, .securityDevices, .notificationSettings, .assistantMemory, .memoryPage, .assistantRules,
              .businessOwner, .businessOwnerSection, .businessConversation, .viewAs, .waitingRoom, .homeOwnerNotice, .neighborMessage,
-             .bookingDetail, .myBookings, .order, .myOrders, .activityHub, .businessOrders,
+             .bookingDetail, .myBookings, .myPackages, .order, .myOrders, .activityHub, .businessOrders,
              .invoiceDetail, .dispatch, .businessDispatch, .table, .businessTables, .cards, .gigBids, .deal, .findWork, .dealStart:
             model.selected = .place
         // Morning/Evening Briefing push — the Today tab consumes it.

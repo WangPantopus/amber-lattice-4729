@@ -59,6 +59,7 @@ import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.ToastMessage
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.rememberAddressSuggestions
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.screens.shared.form.FORM_COMMIT_BUTTON_TAG
 import app.pantopus.android.ui.screens.shared.form.FormFieldGroup
 import app.pantopus.android.ui.screens.shared.form.FormFieldState
@@ -724,7 +725,7 @@ private fun ContactVisibilityToggle(
         Switch(
             checked = isOn,
             onCheckedChange = { onUpdate(field, if (it) "true" else "false") },
-            modifier = Modifier.testTag("field_${field.key}"),
+            modifier = Modifier.switchName(label).testTag("field_${field.key}"),
         )
     }
 }
