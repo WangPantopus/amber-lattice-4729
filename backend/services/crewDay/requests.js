@@ -147,14 +147,12 @@ async function answer(requestId, operatorId, body = {}) {
     throw invalid('Pick offer_ready or no_crew.', 'action');
   }
   const { data: updated, error } = await supabaseAdmin.from('CrewDay')
-    .update({ ...fields, reviewed_by: operatorId, reviewed_at: now, updated_at: now }).eq('id', request.id).select('*').single();
+    .update({ ...fields, reviewed_by: operatorId, reviewed_at: now, updated_at: now }).eq('id', request.id).eq('status', 'requested').select('*').maybeSingle();
   if (error) throw store.unavailable('request_answer', error);
+  if (!updated) throw new CrewDayError(409, 'CHANGED', 'This request was already answered.');
   await store.addEvent({ day: updated, actorUserId: operatorId, actorRole: 'operator', kind: 'request_answered',
     data: { action: body.action, crew_day_id: offer?.id || null }, visibleTo: 'operator' });
   await notices.requestAnswered(updated, offer).catch(() => {});
-  const admin = require('./admin');
-  const people = await admin.households([updated.created_by]);
-  return admin.requestCard(updated, people.get(String(updated.created_by)));
 }
 
 module.exports = { create, answer, card, streetOf, waitingFor, forCrew, link, answerFrom, decline, withdraw };

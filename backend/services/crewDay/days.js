@@ -262,6 +262,17 @@ async function requireCrew(day, userId, permission = null) {
   return access;
 }
 
+/**
+ * Who may work a day's homes and read what they wrote: the people on its route, and the business's owners and editors.
+ * Anyone else on the team sees the day, never a home's messages, and can't report its work or move it.
+ */
+async function requireRoute(day, userId) {
+  await requireCrew(day, userId);
+  if ((day.assigned_user_ids || []).map(String).includes(String(userId))) return;
+  if ((await crewAccess(day.business_user_id, userId, 'profile.edit')).hasAccess) return;
+  throw new CrewDayError(403, 'NOT_ON_ROUTE_TEAM', 'Only the people working this route can open its homes. Ask an owner to add you.');
+}
+
 /** The crew's own catalog price for the same work, read now: the only thing a saving is ever shown against. */
 async function withUsualPrices(businessUserId, options) {
   const ids = [...new Set(options.map((o) => o.usual_item_id).filter(Boolean))];
@@ -535,6 +546,6 @@ async function usualPrices(businessUserId) {
 }
 
 module.exports = {
-  parseForm, crewAccess, requireCrew, FORM_FIELDS, editableFields, freeMinutes, create, edit, openDay, announceConfirmed, confirmEarly, closeShort, review, jobsOn,
+  parseForm, crewAccess, requireCrew, requireRoute, FORM_FIELDS, editableFields, freeMinutes, create, edit, openDay, announceConfirmed, confirmEarly, closeShort, review, jobsOn,
   usualPrices, update,
 };

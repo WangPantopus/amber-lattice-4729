@@ -32,7 +32,7 @@ async function startDay(day) {
 /** POST /:id/route/order { booking_ids }: the crew's order for the homes on one date. */
 async function order(dayId, userId, body = {}) {
   const day = await store.getDay(dayId, { kind: 'offer' });
-  await days.requireCrew(day, userId);
+  await days.requireRoute(day, userId);
   const ids = Array.isArray(body.booking_ids) ? [...new Set(body.booking_ids.map(String))] : [];
   if (!ids.length || ids.length > rules.CAPACITY.max) throw invalid('Send the homes in their new order.', 'booking_ids');
   const homes = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => ids.includes(b.id));
@@ -45,13 +45,17 @@ async function order(dayId, userId, body = {}) {
   return homes[0].service_date;
 }
 
-/** The home, on its own day, with its card holding: what every step of a visit needs first. */
-async function onItsDay(bookingId, userId) {
+/**
+ * The home, on its own day, with its card holding: what every step of a visit needs first. `late`: work that was started can
+ * be reported after midnight too.
+ */
+async function onItsDay(bookingId, userId, { late = false } = {}) {
   const { booking, day } = await bookings.crewBooking(bookingId, userId);
   if (!ON_ROUTE.includes(booking.status)) {
     throw new CrewDayError(409, 'NOT_ON_ROUTE', booking.status === 'new_dates' ? 'This home is picking a new date.' : "This home isn't waiting for the crew.");
   }
-  if (booking.service_date !== rules.todayIn(day.timezone)) throw new CrewDayError(409, 'NOT_TODAY', `This home is on ${rules.formatDay(booking.service_date)}.`);
+  const today = rules.todayIn(day.timezone);
+  if (booking.service_date !== today && !(late && booking.started_at && booking.service_date < today)) throw new CrewDayError(409, 'NOT_TODAY', `This home is on ${rules.formatDay(booking.service_date)}.`);
   if (!day.confirmed_at) throw new CrewDayError(409, 'NOT_CONFIRMED', 'Confirm the day first.');
   const held = money.covers(booking, day) ? booking : await money.placeHold(booking, day);
   if (held.hold_state !== 'placed') throw new CrewDayError(409, 'CARD_NEEDS_ATTENTION', "This home's card needs attention, so it's off the route. We've asked the household to fix it.");
@@ -92,7 +96,7 @@ async function startWork(bookingId, userId) {
 /** POST /:id/running-late { minutes, date }: every home still waiting that date moves back and is told. */
 async function runningLate(dayId, userId, body = {}) {
   const day = await store.getDay(dayId, { kind: 'offer' });
-  await days.requireCrew(day, userId);
+  await days.requireRoute(day, userId);
   const minutes = Number(body.minutes);
   if (![15, 30, 60, 90].includes(minutes)) throw invalid('Pick 15, 30, 60 or 90 minutes.', 'minutes');
   const date = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || '')) ? String(body.date) : rules.todayIn(day.timezone);
@@ -159,7 +163,7 @@ async function cantGetIn(bookingId, userId, body = {}) {
 async function markDone(bookingId, userId, body = {}) {
   const now = await bookings.crewBooking(bookingId, userId);
   if (['done', 'paid', 'payment_failed'].includes(now.booking.status)) return now.booking;
-  const { booking, day } = await onItsDay(bookingId, userId);
+  const { booking, day } = await onItsDay(bookingId, userId, { late: true });
   if (booking.extra?.status === 'open') throw new CrewDayError(409, 'EXTRA_OPEN', 'The household is still deciding on the extra work. Wait for its answer, or take the proposal back.');
   const paths = photos.validPaths(booking, 'done', body.photo_paths, { min: 1, max: 8 });
   if (!paths) throw invalid('Add one to eight photos of the finished work.', 'photo_paths');

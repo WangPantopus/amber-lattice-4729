@@ -39,13 +39,17 @@ There is no switch: once merged and released it is available, and it does nothin
    deadline releases that spot, free.
 8. **A problem pauses that home alone**, the charge or (after it) the crew's payout. Pantopus support owns it and answers by
    5 PM the next business day.
-9. **Privacy.** The invitation shows the offer, and a count only on a group-minimum day whose crew chose to show it. A crew
-   reads a home's address while it prices that home, then only from 5 PM the evening before to the end of the day, and only the
+9. **Privacy.** The invitation shows the offer, and a count only on a group-minimum day whose crew chose to show it. A home's
+   messages, notes and steps are for the people on its route and the business's owners and editors. A crew reads a home's address while it prices that home, then only from 5 PM the evening before to the end of the day, and only the
    people on the route. Access instructions are asked for after booking, go when the work is done, and can be taken back any
    time. A crew's calendar is used as hours, never whose job it was.
 10. **Who can open a day.** A published business with payouts on. One whose documents Pantopus has checked opens at once; any
     other waits for Pantopus. A day Pantopus sets up waits for the crew's yes.
-11. **A saving is shown only** against the crew's own published catalog price for the same work.
+11. **The waitlist goes first.** A spot that opens is offered to the home that waited longest, for 24 hours, then to the next;
+   a newcomer gets a price only when a spot is free beyond the line.
+12. **One charge, for the total agreed.** A hold is only ever taken for exactly the current total, by the card the page names.
+   A charge that keeps failing for something other than the card is tried less often, and Pantopus is told.
+13. **A saving is shown only** against the crew's own published catalog price for the same work.
 
 ## What every app must do
 

@@ -1778,6 +1778,10 @@ async function handleDisputeClosed(dispute) {
     // The bank took the money back, so an invoice that was paid is not (or is paid less what was taken).
     await require('../services/paymentRefundService')
       .settleInvoiceAfterRefund({ ...payment, dispute_status: 'lost', payment_status: refundedStatus, refunded_amount: refundedAmount });
+    // A street day's home says so too, as after any refund.
+    if (payment.metadata?.crew_day_booking_id) {
+      await require('../services/crewDay/money').onRefundRecorded({ ...payment, refunded_amount: refundedAmount });
+    }
     // A gift card whose whole purchase the bank took back is voided now, not at the next hourly run (Phase C1; never
     // throws, and the hourly run asks again for one an order still holds part of).
     if (payment.metadata?.type === 'gift_card') {

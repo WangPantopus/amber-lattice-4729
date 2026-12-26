@@ -6,7 +6,8 @@
  *
  *  - The link's token is made from the booking, its link number and the server's key, so every email can carry the same
  *    one and nothing secret is stored. Raising `link_version` closes every link sent before.
- *  - The code is six digits, lasts ten minutes and takes six tries. Only a keyed hash of it is kept.
+ *  - The code is six digits and lasts ten minutes. A request takes six tries in all, however many codes it was sent, and
+ *    an email address is sent a dozen codes a day at most. Only a keyed hash of a code is kept.
  *  - No answer says whether an address or an email already has something on the day until the code has been typed.
  */
 
@@ -24,6 +25,9 @@ const CODE_TRIES = 6;
 const RESEND_SECONDS = 30;
 // New requests one email address can start in a day, on every street day together.
 const STARTS_PER_EMAIL = 10;
+// Codes one request can be sent, and one email address in a day.
+const CODES_PER_REQUEST = 5;
+const CODES_PER_EMAIL = 12;
 
 function keys() {
   const all = [String(process.env.BOOKING_MANAGE_TOKEN_SECRET || '').trim(), process.env.SUPABASE_SERVICE_ROLE_KEY].filter(Boolean);
@@ -90,12 +94,17 @@ async function sendCode(booking, day) {
     throw new CrewDayError(429, 'CODE_JUST_SENT', 'We just sent a code. Check your email, or try again in half a minute.',
       { retry_after_seconds: Math.ceil(wait) });
   }
+  if (booking.code_attempts >= CODE_TRIES || booking.code_sends >= CODES_PER_REQUEST) throw new CrewDayError(429, 'CODE_LOCKED', 'That was too many tries. Go back and send your request again.');
+  const { data: today, error: unread } = await supabaseAdmin.from('CrewDayBooking').select('code_sends').eq('contact_email', booking.contact_email)
+    .gt('created_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString());
+  if (unread) throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't send your code. Please try again in a moment.");
+  if (today.reduce((sum, b) => sum + (b.code_sends || 0), 0) >= CODES_PER_EMAIL) throw new CrewDayError(429, 'TOO_MANY_REQUESTS', 'We sent this address a lot of codes today. Please try again tomorrow.');
   const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   const now = Date.now();
   const { data, error } = await supabaseAdmin.from('CrewDayBooking').update({
     code_hash: hashCode(booking, code), code_sent_at: new Date(now).toISOString(),
-    code_expires_at: new Date(now + CODE_MINUTES * 60 * 1000).toISOString(), code_attempts: 0, updated_at: new Date(now).toISOString(),
-  }).eq('id', booking.id).eq('status', 'unverified').select('*').maybeSingle();
+    code_expires_at: new Date(now + CODE_MINUTES * 60 * 1000).toISOString(), code_sends: (booking.code_sends || 0) + 1, updated_at: new Date(now).toISOString(),
+  }).eq('id', booking.id).eq('status', 'unverified').eq('code_sends', booking.code_sends || 0).select('*').maybeSingle();
   if (error || !data) throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't send your code. Please try again in a moment.");
   const sent = await require('../emailService').sendCrewDayCodeEmail({ toEmail: booking.contact_email, code, title: day.title, minutes: CODE_MINUTES });
   if (!sent?.success) {
@@ -110,7 +119,7 @@ async function checkCode(booking, typed) {
   const code = String(typed || '').replace(/\D/g, '');
   const gone = () => new CrewDayError(410, 'CODE_EXPIRED', 'That code has expired. Send a new one.');
   if (!booking.code_hash || !booking.code_expires_at || Date.parse(booking.code_expires_at) <= Date.now()) throw gone();
-  if (booking.code_attempts >= CODE_TRIES) throw new CrewDayError(429, 'CODE_LOCKED', 'Too many tries. Send a new code.');
+  if (booking.code_attempts >= CODE_TRIES) throw new CrewDayError(429, 'CODE_LOCKED', 'Too many tries. Go back and send your request again.');
   const { data, error } = await supabaseAdmin.from('CrewDayBooking').update({ code_attempts: booking.code_attempts + 1 })
     .eq('id', booking.id).eq('status', 'unverified').eq('code_attempts', booking.code_attempts).select('id').maybeSingle();
   if (error || !data) throw new CrewDayError(409, 'CHANGED', 'Please try that again.');
