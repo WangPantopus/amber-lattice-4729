@@ -214,7 +214,7 @@ final class GigStopRecoveryTests: GigStopTestCase {
         }
     }
 
-    func testStorageFailurePreventsSendingAndChangedTermsKeepOriginalIdentity() async throws {
+    func testStorageFailurePreventsSendingAndAnUnknownRequestWithOldTermsIsForgotten() async throws {
         let store = StopMemoryStore()
         let model = make(store)
         SequencedURLProtocol.sequence = try [.status(200, body: preview())]
@@ -231,12 +231,16 @@ final class GigStopRecoveryTests: GigStopTestCase {
         changed["terms"] = changedTerms
         SequencedURLProtocol.routeResponses = try [
             submitPath + "/" + requestId: [.status(404, body: "{}")],
-            previewPath: [.status(200, body: json(changed))]
+            previewPath: [.status(200, body: json(changed)), .status(200, body: json(changed))]
         ]
         await model.checkStatus()
+        // The server never had it and wouldn't take it now: the new terms are shown, and nothing is sent by itself.
         XCTAssertFalse(model.mayRetry)
-        XCTAssertFalse(model.maySubmit)
-        XCTAssertEqual(store.request, original)
+        XCTAssertTrue(model.maySubmit)
+        XCTAssertEqual(model.terms?.amountCents, 2000)
+        XCTAssertNotNil(model.error)
+        XCTAssertNil(store.request)
+        XCTAssertTrue(posts.isEmpty)
     }
 
     func testOnlyProtectedActiveConflictCanAdoptAnotherRequest() async throws {
