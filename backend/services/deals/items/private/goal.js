@@ -58,7 +58,7 @@ function ranked(row, list, terms, now) {
   const waiting = list.filter((one) => one.view.status === 'pending');
   const measured = waiting.map(({ invite, view }) => {
     const net = view.money?.net_cents ?? view.total_cents;
-    return { ...ranking.measure({ id: invite.id, created_at: invite.sent_at, amount: view.total_cents / 100, terms: view.terms }, terms, 0), net, reaches: !terms.min_net_cents || net >= terms.min_net_cents, current: true };
+    return { ...ranking.measure({ id: invite.id, created_at: invite.sent_at, amount: view.total_cents / 100, terms: view.terms }, terms, { pct: 0, fixed_cents: 0 }), net, reaches: !terms.min_net_cents || net >= terms.min_net_cents, current: true };
   });
   const found = ranking.pick(measured, terms, { noun: facts.nounOf(asItem(row)), zone: zoneOf(row), now });
   const place = new Map(ranking.rank(measured, terms.strategy).map((one, i) => [one.offer.id, i]));
