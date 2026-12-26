@@ -14,11 +14,13 @@ import app.pantopus.android.data.api.models.dispatch.PaymentSheetDto
 import app.pantopus.android.data.api.models.dispatch.WatchOfferDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.deals.isUnheard
 import app.pantopus.android.data.dispatch.GoodsRepository
 import app.pantopus.android.data.dispatch.dispatchMessage
 import app.pantopus.android.data.dispatch.isOff
 import app.pantopus.android.data.files.FilesRepository
 import app.pantopus.android.data.moments.serverCode
+import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.bid.typedDollars
 import app.pantopus.android.ui.screens.dispatch.DispatchPhotoUploads
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
@@ -221,6 +223,17 @@ class ItemViewModel
             return true
         }
 
+        /** Only the answer to an offer was lost: whether the owner has it is looked up. [before]: the one there was until then. */
+        private suspend fun isThereAfterAll(
+            error: NetworkError,
+            before: String?,
+        ): Boolean {
+            if (!saysRefusalsInPlace || !error.isUnheard) return false
+            read()
+            val mine = _ui.value.item?.myOffer?.id
+            return mine != null && mine != before
+        }
+
         /** The owner's hours as they are now; one that was chosen and is gone has to be chosen again. */
         private suspend fun freshSlots() {
             val slots = (goods.slots(itemId) as? NetworkResult.Success)?.data ?: return
@@ -281,7 +294,13 @@ class ItemViewModel
                         read()
                     }
                     is NetworkResult.Failure ->
-                        if (!saidInPlace(result.error)) refused(result.error, "Couldn't send your offer. Try again.")
+                        when {
+                            isThereAfterAll(result.error, item.myOffer?.id) -> {
+                                offerRequest = UUID.randomUUID().toString()
+                                notice("Offer sent. You'll hear if it's approved.")
+                            }
+                            !saidInPlace(result.error) -> refused(result.error, "Couldn't send your offer. Try again.")
+                        }
                 }
             }
         }
@@ -490,6 +509,11 @@ class ItemViewModel
             error: NetworkError,
             failure: String,
         ) {
+            if (saysRefusalsInPlace && error.isUnheard) {
+                // It may have happened, and only the answer was lost: the page shows how it stands now.
+                read()
+                return notice(DealWords.UNHEARD)
+            }
             goods.refusedItem(error)?.let { shown -> _ui.update { it.copy(item = shown) } }
             notice(error.dispatchMessage(failure))
             if (error.isOff) _ui.update { it.copy(gone = true) }
