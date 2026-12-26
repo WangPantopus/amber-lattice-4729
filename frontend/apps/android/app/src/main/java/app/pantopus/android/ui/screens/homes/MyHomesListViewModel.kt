@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.homes.MyHome
 import app.pantopus.android.data.api.models.homes.MyHomesResponse
 import app.pantopus.android.data.api.models.homes.PersonalHomeResidencyRequest
+import app.pantopus.android.data.api.models.homes.RefusedClaimDto
 import app.pantopus.android.data.api.models.homes.showsInListBeforeRecheck
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
@@ -439,9 +440,7 @@ class MyHomesListViewModel
                         )
                     }
                     historySection(revision)?.let { add(it) }
-                    refusedSection(refusedClaims(claims.refused, entries)) { claim ->
-                        if (current(revision)) (if (claim.isResident) onVerifyResidency else onUploadOwnershipEvidence)?.invoke(claim.homeId)
-                    }?.let { add(it) }
+                    refusedSection(refusedClaims(claims.refused, entries)) { sendAnother(it, revision) }?.let(::add)
                 }
             _state.value =
                 if (sections.isEmpty()) {
@@ -462,6 +461,16 @@ class MyHomesListViewModel
                         subtitle = "Open your household, private tasks or verification progress", tint = BannerCtaTint.Home,
                     )
                 }
+        }
+
+        /** "Send another document" for a claim Pantopus turned down. */
+        private fun sendAnother(
+            claim: RefusedClaimDto,
+            revision: Long,
+        ) {
+            if (!current(revision)) return
+            val open = if (claim.isResident) onVerifyResidency else onUploadOwnershipEvidence
+            open?.invoke(claim.homeId)
         }
 
         private fun historySection(revision: Long): RowSection? {

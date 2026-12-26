@@ -574,6 +574,10 @@ class HomeDashboardViewModel
             throw stored.failure ?: NetworkError.NotFound
         }
 
+        /** Nothing waits here: a claim Pantopus turned down says so, with its reason and the way on. */
+        private suspend fun refusedClaim(): RefusedClaimDto? =
+            repo.myClaimsStored(force = true).data?.refused?.firstOrNull { it.homeId == homeId }
+
         private suspend fun fetchAll(
             revision: Long,
             force: Boolean,
@@ -598,8 +602,7 @@ class HomeDashboardViewModel
                     requireCurrent(revision)
                     canCreateTask = collection?.collectionCapabilities?.canCreate == true
                     val kind = opening.currentVerificationKind()
-                    // Nothing waits here: a claim Pantopus turned down says so, with its reason and the way on.
-                    val refused = if (kind == null) repo.myClaimsStored(force = true).data?.refused?.firstOrNull { it.homeId == homeId } else null
+                    val refused = if (kind == null) refusedClaim() else null
                     requireCurrent(revision)
                     _state.value = HomeDashboardUiState.Limited(kind, collection != null, refused)
                     return
