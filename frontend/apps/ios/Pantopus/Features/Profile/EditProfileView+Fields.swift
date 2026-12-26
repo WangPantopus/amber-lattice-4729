@@ -68,7 +68,7 @@ extension EditProfileView {
             textField(
                 .phoneNumber,
                 label: "Phone (optional)",
-                placeholder: "+15555550123",
+                placeholder: "360 555 0123",
                 keyboardType: .phonePad,
                 contentType: .telephoneNumber
             )
@@ -359,6 +359,10 @@ extension EditProfileView {
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .accessibilityIdentifier("field_email")
             .accessibilityLabel("Email \(viewModel.email), read only")
+            Text("To change it, write to support@pantopus.com from this address.")
+                .pantopusTextStyle(.caption)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

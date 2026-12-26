@@ -2,6 +2,7 @@ package app.pantopus.android.ui.screens.homes
 
 import app.pantopus.android.data.api.models.homes.MyHome
 import app.pantopus.android.data.api.models.homes.OwnershipClaimDto
+import app.pantopus.android.data.api.models.homes.RefusedClaimDto
 import app.pantopus.android.data.homes.HomesRepository
 import app.pantopus.android.ui.components.StatusChipVariant
 import app.pantopus.android.ui.screens.shared.list_of_rows.CompactButtonVariant
@@ -70,8 +71,13 @@ internal class MyHomesClaims {
     var error: String? = null
         private set
 
+    /** The claims Pantopus turned down ("Not approved"). */
+    var refused: List<RefusedClaimDto> = emptyList()
+        private set
+
     fun showStored(repo: HomesRepository) {
         if (claims.isEmpty()) claims = repo.myClaimsCopy()?.claims.orEmpty()
+        if (refused.isEmpty()) refused = repo.myClaimsCopy()?.refused.orEmpty()
     }
 
     suspend fun read(
@@ -79,7 +85,10 @@ internal class MyHomesClaims {
         force: Boolean,
     ) {
         val stored = repo.myClaimsStored(force).data
-        if (stored != null) claims = stored.claims
+        if (stored != null) {
+            claims = stored.claims
+            refused = stored.refused.orEmpty()
+        }
         error = if (stored == null) "Your claims could not be checked. Retry." else null
     }
 
@@ -89,6 +98,7 @@ internal class MyHomesClaims {
 
     fun clear() {
         claims = emptyList()
+        refused = emptyList()
         error = null
     }
 }

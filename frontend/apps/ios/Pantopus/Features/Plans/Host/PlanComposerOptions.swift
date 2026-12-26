@@ -19,12 +19,37 @@ enum PlanApproval: Hashable {
 }
 
 /// The host's home, for "My place".
-struct PlanHomeChoice: Hashable {
+struct PlanHomeChoice: Hashable, Identifiable {
     let id: String
+    var name: String?
     let street: String?
     let city: String?
     let latitude: Double
     let longitude: Double
+
+    /// "Maya's home, 118 Audit Test Way", for someone with more than one.
+    var saysWhich: String {
+        let parts = [name, street].compactMap(\.self).filter { !$0.isEmpty }
+        return parts.first == parts.last ? parts.first ?? city ?? "Your home" : parts.joined(separator: ", ")
+    }
+
+    /// The homes the person can host at, as their list has them: the ones they live in or own, else any on the map.
+    static func choices(_ list: MyHomesResponse) -> [PlanHomeChoice] {
+        let located = list.homes.filter { $0.location != nil }
+        let theirs = located.filter(\.showsCopyBeforeRecheck)
+        return (theirs.isEmpty ? located : theirs).compactMap { mine in
+            mine.location.map { point in
+                PlanHomeChoice(
+                    id: mine.home.id,
+                    name: mine.home.name,
+                    street: mine.home.address,
+                    city: mine.home.city,
+                    latitude: point.latitude,
+                    longitude: point.longitude
+                )
+            }
+        }
+    }
 }
 
 enum PlanComposerOptions {

@@ -460,6 +460,8 @@ struct PkgTextField: View {
     var keyboard: UIKeyboardType = .default
     var error = false
     var helper: String?
+    /// The field's name for VoiceOver where no label stands over it.
+    var spoken: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -467,6 +469,7 @@ struct PkgTextField: View {
                 Text(label).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.Color.appTextStrong)
             }
             TextField(placeholder, text: $text)
+                .accessibilityLabel(label ?? spoken ?? placeholder)
                 .font(.system(size: 13))
                 .keyboardType(keyboard)
                 .foregroundStyle(Theme.Color.appText)

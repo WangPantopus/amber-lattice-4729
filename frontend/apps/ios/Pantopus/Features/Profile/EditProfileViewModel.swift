@@ -448,7 +448,7 @@ final class EditProfileViewModel {
             case .lastName: update.lastName = trimmed
             case .bio: update.bio = trimmed
             case .tagline: update.tagline = trimmed
-            case .phoneNumber: update.phoneNumber = trimmed
+            case .phoneNumber: update.phoneNumber = PhoneAsTyped.stored(trimmed) ?? trimmed
             case .dateOfBirth: update.dateOfBirth = trimmed
             case .address: update.address = trimmed
             case .city: update.city = trimmed

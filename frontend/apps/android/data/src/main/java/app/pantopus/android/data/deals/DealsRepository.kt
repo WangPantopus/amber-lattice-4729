@@ -7,6 +7,7 @@ import app.pantopus.android.data.api.models.deals.BidPreviewBody
 import app.pantopus.android.data.api.models.deals.BidPreviewResponse
 import app.pantopus.android.data.api.models.deals.CompareBidsResponse
 import app.pantopus.android.data.api.models.deals.CounterDraftResponse
+import app.pantopus.android.data.api.models.deals.DealFields
 import app.pantopus.android.data.api.models.deals.DealPageResponse
 import app.pantopus.android.data.api.models.deals.DealPreviewBody
 import app.pantopus.android.data.api.models.deals.DealPreviewResponse
@@ -53,7 +54,7 @@ val NetworkError.dealId: String?
 /** The server's own reason, where asking again changes nothing by itself: "Pantopus can handle 5 at a time. Stop one first." */
 val NetworkError.standing: String? get() = message.takeIf { code in STANDS } ?: unread
 
-private val STANDS = setOf(400, 403, 409)
+private val STANDS = setOf(400, 403, 409, 410)
 
 /** What the server couldn't read just then, said by name: "Your home couldn’t be checked right now. Please try again." */
 private val NetworkError.unread: String?
@@ -131,6 +132,8 @@ class DealsRepository
             asksAge: Boolean = true,
             /** In place of a task that is posted: the one that is being written. */
             draft: DealSubjectDto? = null,
+            /** "Repeat this": its clock and its caps, or null for one search. */
+            repeat: DealFields? = null,
             /** What a card of the assistant's filled in from their words, by name. */
             said: List<String>? = null,
         ): NetworkResult<DealPreviewResponse> {
@@ -142,6 +145,7 @@ class DealsRepository
                     deviceTimeZone = zone,
                     ruleId = ruleId,
                     revision = revision,
+                    repeat = repeat?.toRaw(),
                     said = said?.ifEmpty { null },
                 )
             val first = safeApiCall { api.preview(body) }

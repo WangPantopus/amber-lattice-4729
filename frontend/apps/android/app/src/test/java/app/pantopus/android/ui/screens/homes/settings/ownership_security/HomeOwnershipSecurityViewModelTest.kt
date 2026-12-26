@@ -132,7 +132,7 @@ class HomeOwnershipSecurityViewModelTest {
                 )
             val vm = makeVm()
             vm.load()
-            assertEquals("Claim Window Active", vm.banner.value?.title)
+            assertEquals("A co-owner can still confirm this home", vm.banner.value?.title)
             assertTrue(vm.claimWindowActive)
 
             vm.onSelectRadio("ownerClaim.review_required")

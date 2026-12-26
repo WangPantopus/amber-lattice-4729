@@ -250,7 +250,7 @@ class PaymentsViewModelTest {
             assertEquals("+$120.00", rows[0].amount)
             assertFalse(rows[0].isOutgoing)
             assertTrue(rows[0].meta.contains("from Ana Ruiz"))
-            assertTrue(rows[0].meta.contains("Succeeded"))
+            assertTrue(rows[0].meta.contains("Paid"))
             assertEquals(PaymentsTransaction.Kind.Tip, rows[1].kind)
             assertEquals("-$25.00", rows[1].amount)
             assertTrue(rows[1].meta.contains("to Sam Cole"))

@@ -17,6 +17,8 @@ data class RequirementsResponse(
     val max: Int = 6,
     val items: List<RequirementOfferDto> = emptyList(),
     val extras: List<ExtraOfferDto> = emptyList(),
+    /** "Tick haul-away when you post the next one?" (`deal_learning`). */
+    val suggestion: SuggestionDto? = null,
 )
 
 /** One thing a job of this kind can include. */
@@ -35,7 +37,18 @@ data class RequirementOfferDto(
     val core: Boolean = false,
     /** "The poster sees “No haul-away”.", under Excluded. */
     @Json(name = "excluded_line") val excludedLine: String? = null,
+    /** A remembered preference ticked it (10-learning-contract.md, section 6). */
+    @Json(name = "from_memory") val fromMemory: RowFromMemoryDto? = null,
 )
+
+/** "Ticked from what you let me remember.", and which preference that is. */
+@JsonClass(generateAdapter = true)
+data class RowFromMemoryDto(
+    @Json(name = "memory_id") val memoryId: String,
+    val line: String = "",
+) {
+    override fun toString(): String = "RowFromMemory"
+}
 
 /** `POST /api/gigs/requirements`: the task's words stay out of the address, and so out of its logs. */
 @JsonClass(generateAdapter = true)

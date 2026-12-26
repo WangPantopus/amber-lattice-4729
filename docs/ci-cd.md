@@ -146,7 +146,10 @@ this scrape endpoint.
    before cutover, and keeps every other gate: green CI on that exact commit, the
    unchanged-backend skip, the shared concurrency group, migrations before rollout.
    Nothing starts a run on a timer: the next CI run to go green after the 2 hours
-   is the one that releases. What follows from the rule:
+   is the one that releases. So on a busy day merges go out in batches, about one
+   release every 2 hours, each with everything merged up to its commit. A green
+   commit that is still the head goes out at once: on a quiet evening no later run
+   might come along to carry it. What follows from the rule:
 
    - Production can run a green commit that is older than the head, so it can carry
      a bug a newer merge already fixes or reverts until the next release. To keep a
@@ -154,11 +157,16 @@ this scrape endpoint.
      green.
    - A release never goes backwards. A rerun of an old run, or of old CI, whose
      commit is no longer the head skips when that commit is the one released or older.
+   - **After a failed rollout staging keeps the rule**, since December 26, 2026: the
+     host puts the old release back, so what is running is known. The 2 hours then
+     count from the failed attempt, and only a commit newer than the one that failed
+     releases, whether or not it changes the backend. Production doesn't: there a
+     person looks first.
    - The rule stays off while the last release is unknown: after a rollback to
-     another digest or a failed or cancelled rollout, or when about the last 10
-     release jobs have no rollout. A superseded commit then skips as it did before
-     the rule, and only a green head releases. On a busy night that takes a merge
-     gap longer than a CI run. So rerunning a failed rollout releases only if its
+     another digest, a cancelled rollout or, in production, a failed one, or when
+     about the last 10 release jobs have no successful rollout. A superseded commit
+     then skips as it did before the rule, and only a green head releases. On a busy
+     night that takes a merge gap longer than a CI run. So rerunning a failed rollout releases only if its
      commit is still the head; otherwise the run goes green with "Skipped: … last
      rollout: unknown" and nothing ships.
    - A rollback that puts back the digest already running is only a restart: the

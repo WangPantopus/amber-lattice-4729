@@ -182,7 +182,7 @@ function businessRow(c, zone) {
     title: clip(c.business.name, 80) || 'A local business',
     lines: [
       Number.isFinite(rating) && rating > 0 ? line('Rating', `${rating.toFixed(1)}${c.review_count ? ` (${c.review_count})` : ''}`) : null,
-      c.license_verified ? line('Licence', 'Active licence on file') : null,
+      c.license_verified ? line('License', 'Active license on file') : null,
       line('Distance', clip(c.distance_text, 30)),
       paid ? line('Before', [paid.last_paid_text ? `You paid ${paid.last_paid_text}` : "You've paid them before", monthYear(paid.last_paid_at, zone)].filter(Boolean).join(', ')) : null,
     ].filter(Boolean),

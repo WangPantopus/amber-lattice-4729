@@ -327,6 +327,14 @@ struct HomeDashboardView: View {
                     .shortPageButton(content.canOpenTasks ? .secondary : .primary)
                     .accessibilityIdentifier("homeDashboard_residencyStatus")
             }
+            if content.verificationKind == nil, let refused = content.refused, refused.waits() == nil {
+                Button("Send another document") {
+                    guard viewModel.isCurrent else { return }
+                    if refused.isResident { onOpenResidencyStatus?(homeId) } else { onClaimOwnership?() }
+                }
+                .shortPageButton(.primary)
+                .accessibilityIdentifier("homeDashboard_sendAnotherDocument")
+            }
             if content.verificationKind == "ownership" {
                 Button("Continue ownership verification") { if viewModel.isCurrent { onClaimOwnership?() } }
                     .shortPageButton(content.canOpenTasks ? .secondary : .primary)

@@ -213,16 +213,16 @@ public final class HomeOwnershipSecurityViewModel: GroupedListDataSource {
             let date = formattedDate(policy.claimWindowEndsAt)
             return GroupedListBanner(
                 icon: .clock,
-                title: "Claim Window Active",
-                subtitle: date.map { "Co-owners can verify ownership until \($0)." }
-                    ?? "Co-owners can verify ownership while the window is open.",
+                title: "A co-owner can still confirm this home",
+                subtitle: date.map { "Somebody who owns it too can show that here until \($0)." }
+                    ?? "Somebody who owns it too can show that here.",
                 style: .stealth
             )
         case .reviewRequired:
             return GroupedListBanner(
                 icon: .shield,
-                title: "Review Required",
-                subtitle: "New owner claims require manual review.",
+                title: "A person checks who owns this home",
+                subtitle: "If somebody says that they own it, a reviewer looks at it first.",
                 style: .stealth
             )
         case .disputed:
@@ -236,7 +236,7 @@ public final class HomeOwnershipSecurityViewModel: GroupedListDataSource {
             return GroupedListBanner(
                 icon: .lock,
                 title: "Home protections enabled",
-                subtitle: "Some actions require support.",
+                subtitle: "For some changes, write to support.",
                 style: .stealth
             )
         }

@@ -569,7 +569,7 @@ const deBiz = {
         individual_credential: false,
         identifiers: { licence: id },
         facts: regFacts({
-          type: titleCase(row.businessactivity) || 'Business licence',
+          type: titleCase(row.businessactivity) || 'Business license',
           formed: from,
           standing: 'ACTIVE',
           jurisdiction: 'DE',
@@ -618,7 +618,7 @@ const deProf = {
         is_home_like: true,
         individual_credential: individual,
         identifiers: { licence: id },
-        facts: { licence: { type: titleCase(row.licensetype) || 'Professional licence', since: issued, expires } },
+        facts: { licence: { type: titleCase(row.licensetype) || 'Professional license', since: issued, expires } },
         private_people: [],
       });
       if (!more) break;
@@ -742,7 +742,7 @@ const coDora = {
       const individual = !entity;
       const issued = n.isoDate(row.licensefirstissuedate);
       const expires = n.isoDate(row.licenseexpirationdate);
-      const type = titleCase(row.subcategory || row.specialty || row.title || row.licenseprefix) || 'Professional licence';
+      const type = titleCase(row.subcategory || row.specialty || row.title || row.licenseprefix) || 'Professional license';
       const more = await ctx.put({
         source_id: id,
         kind: 'contractor_licence',
@@ -850,7 +850,7 @@ const denverBiz = {
         individual_credential: false,
         identifiers: { licence: id },
         facts: regFacts({
-          type: titleCase(row.licensesubtype || row.licensetype) || 'Business licence',
+          type: titleCase(row.licensesubtype || row.licensetype) || 'Business license',
           formed: started,
           standing: 'ACTIVE',
           jurisdiction: 'CO',
@@ -905,7 +905,7 @@ const ctDcp = {
         is_home_like: isInd || undefined,
         individual_credential: isInd,
         identifiers: { licence: id },
-        facts: { licence: { type: titleCase(row.credential || row.credentialtype) || 'State licence', since: issued, expires } },
+        facts: { licence: { type: titleCase(row.credential || row.credentialtype) || 'State license', since: issued, expires } },
         private_people: [],
       });
       if (!more) break;
@@ -950,7 +950,7 @@ const orBcd = {
         is_home_like: individual || undefined,
         individual_credential: individual,
         identifiers: { licence: id },
-        facts: { licence: { type: titleCase(row.lictype || row.profession) || 'Trade licence', expires } },
+        facts: { licence: { type: titleCase(row.lictype || row.profession) || 'Trade license', expires } },
         private_people: [],
       });
       if (!more) break;
@@ -1032,7 +1032,7 @@ const kcmoBiz = {
         is_home_like: individual || undefined,
         individual_credential: false,
         identifiers: { licence: id },
-        facts: regFacts({ type: titleCase(row.businesstype) || 'Business licence', standing: 'ACTIVE', jurisdiction: 'MO' }),
+        facts: regFacts({ type: titleCase(row.businesstype) || 'Business license', standing: 'ACTIVE', jurisdiction: 'MO' }),
         private_people: [],
       });
       if (!more) break;
@@ -1183,7 +1183,7 @@ const dcBbl = {
         individual_credential: false,
         identifiers: { licence: id },
         facts: regFacts({
-          type: titleCase(row.BUSINESSACTIVITY) || entityKind(row.ENTITYTYPE) || 'Business licence',
+          type: titleCase(row.BUSINESSACTIVITY) || entityKind(row.ENTITYTYPE) || 'Business license',
           formed: started,
           standing: 'ACTIVE',
           jurisdiction: 'DC',

@@ -125,8 +125,8 @@ class AgainViewModel
 fun AgainCard(
     asked: AgainDto,
     onOpenLink: (String) -> Unit,
-    /** Opens the sheet with these terms, and starts nothing; null: this build has no such sheet for it. */
-    onRepeat: ((AgainRepeatDto) -> Unit)?,
+    /** What opens the sheet with these terms, and starts nothing; null: it can't be repeated here now. */
+    onRepeat: (AgainRepeatDto) -> (() -> Unit)?,
     viewModel: AgainViewModel = hiltViewModel(key = "again:${asked.type}:${asked.id}"),
 ) {
     LaunchedEffect(asked) { viewModel.show(asked) }
@@ -212,11 +212,11 @@ private fun AgainWays(
     again: AgainDto,
     waits: Boolean,
     onOpenLink: (String) -> Unit,
-    onRepeat: ((AgainRepeatDto) -> Unit)?,
+    onRepeat: (AgainRepeatDto) -> (() -> Unit)?,
     onTakeBack: () -> Unit,
 ) = FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
     val repeat = again.repeat
-    if (repeat != null && onRepeat != null) CareTextAction(repeat.label, { onRepeat(repeat) }, Modifier.testTag("again.repeat"))
+    if (repeat != null) onRepeat(repeat)?.let { open -> CareTextAction(repeat.label, open, Modifier.testTag("again.repeat")) }
     if (again.answer != null) {
         CareTextAction("Take my answer back", onTakeBack, Modifier.testTag("again.takeBack"), enabled = !waits)
     }
