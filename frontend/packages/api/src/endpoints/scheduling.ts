@@ -97,17 +97,12 @@ function ownerParams(owner?: SchedulingOwnerRef): Record<string, string> {
   return {};
 }
 
-/** This device's time zone: where a person's first schedule and booking page start when the server doesn't know theirs. */
-function deviceZone(): Record<string, string> {
-  try { return { tz: Intl.DateTimeFormat().resolvedOptions().timeZone }; } catch { return {}; }
-}
-
 // ─── Booking page ───────────────────────────────────────────
 
 export function getBookingPage(owner?: SchedulingOwnerRef) {
   return get<{ page: BookingPage }>(
     `${ownerBase(owner)}/booking-page`,
-    { ...ownerParams(owner), ...deviceZone() },
+    ownerParams(owner),
   );
 }
 
@@ -244,7 +239,7 @@ export function updateQuestions(
 // route base so the home alias (F8) works. No owner params are sent.
 
 export function getAvailability(owner?: SchedulingOwnerRef) {
-  return get<AvailabilityBundle>(`${ownerBase(owner)}/availability`, deviceZone());
+  return get<AvailabilityBundle>(`${ownerBase(owner)}/availability`);
 }
 
 export function createSchedule(

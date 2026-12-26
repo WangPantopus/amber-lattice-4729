@@ -450,11 +450,11 @@ async function businessHosts(businessId, eventType) {
   return (await readBusinessHosts(businessId, eventType, null))(true);
 }
 
-// Opening the availability screen makes everyone a schedule: weekdays 9 to 5, where they are. One nobody has touched is not a
+// Opening the availability screen makes everyone a schedule: weekdays 9 to 5, Eastern. One nobody has touched is not a
 // schedule they chose, so a business is never booked by it.
 function isUntouchedSchedule(schedule) {
   const made = Date.parse(schedule.created_at);
-  return schedule.updated_at === schedule.created_at
+  return schedule.timezone === 'America/New_York' && schedule.updated_at === schedule.created_at
     && schedule.overrides.length === 0 && schedule.rules.length === 5
     && schedule.rules.every((r) => r.weekday >= 1 && r.weekday <= 5 && r.start_time === '09:00:00' && r.end_time === '17:00:00'
       && Math.abs(Date.parse(r.created_at) - made) < 60 * 1000);
