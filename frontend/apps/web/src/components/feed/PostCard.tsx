@@ -257,7 +257,8 @@ function PostCard({
   const openFullPost = () => { if (!seeded) onOpenDetail(post.id); };
   const repostedBy = repostedByText(post.reposted_by);
   // A moderator's removal leaves the post to its author alone: nothing offers to spread it (as on its page).
-  const canRepost = Boolean(onRepost) && !seeded && post.archive_reason !== 'moderation';
+  // Their own post under a made-up name: a repost would put their real name on it. One made before can be undone.
+  const canRepost = Boolean(onRepost) && !seeded && post.archive_reason !== 'moderation' && (!madeUpByMe || Boolean(post.userHasReposted));
   const reposted = Boolean(post.userHasReposted);
   const repostCount = post.share_count > 0 ? post.share_count : 0;
   const quoted = readQuotedPost(post.quoted_post);
