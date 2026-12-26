@@ -6,13 +6,16 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.ai.AICareControlDto
+import app.pantopus.android.data.api.models.deals.ComparedBidDto
 import app.pantopus.android.data.api.models.deals.DealPageResponse
 import app.pantopus.android.data.api.models.deals.DealPreviewResponse
+import app.pantopus.android.data.api.models.deals.WouldOfferDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.DealRole
 import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.deals.DealsRepository
+import app.pantopus.android.data.deals.TalksRepository
 import app.pantopus.android.data.deals.dealCode
 import app.pantopus.android.data.deals.isUnheard
 import app.pantopus.android.data.network.NetworkMonitor
@@ -21,6 +24,7 @@ import app.pantopus.android.ui.screens.deals.DealSaver
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.found
 import app.pantopus.android.ui.screens.deals.handle.TermsProblem
+import app.pantopus.android.ui.screens.deals.talk.TalkBeginner
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -39,6 +43,9 @@ object DealControls {
     const val PAUSE = "deal_pause"
     const val RESUME = "deal_resume"
     const val END = "deal_end"
+
+    /** "See the discussions": opens its link. */
+    const val TALK = "deal_talk"
     const val DELETE = "delete_rule"
 }
 
@@ -68,6 +75,10 @@ data class DealUi(
     val working: String? = null,
     val said: String? = null,
     val review: ReviewAgainUi? = null,
+    /** The bid whose question is being looked up. */
+    val opening: String? = null,
+    /** The discussion that was just begun: its page opens. */
+    val openTalk: String? = null,
 )
 
 /**
@@ -79,6 +90,7 @@ class DealViewModel
     @Inject
     constructor(
         private val deals: DealsRepository,
+        talks: TalksRepository,
         private val switches: DealSwitches,
         private val saved: SavedStateHandle,
         network: NetworkMonitor,
@@ -90,6 +102,62 @@ class DealViewModel
         val ui: StateFlow<DealUi> = _ui.asStateFlow()
         private var reading: Job? = null
         private val saver = DealSaver(deals)
+
+        /** "Look at it": what Pantopus would have sent, for its owner to change and send. */
+        internal val beginner =
+            TalkBeginner(
+                { _ui.value.page?.terms?.gigId.orEmpty() },
+                talks,
+                saved,
+                viewModelScope,
+                find = { bidId ->
+                    when (val bids = bids()) {
+                        is NetworkResult.Success -> NetworkResult.Success(bids.data.firstOrNull { it.id == bidId }?.talk?.id)
+                        is NetworkResult.Failure -> bids
+                    }
+                },
+                onOpen = { id -> _ui.update { it.copy(openTalk = id) } },
+                onStale = { words ->
+                    _ui.update { it.copy(said = words) }
+                    load()
+                },
+            )
+
+        private suspend fun bids(): NetworkResult<List<ComparedBidDto>> =
+            when (val result = deals.compare(_ui.value.page?.terms?.gigId.orEmpty())) {
+                is NetworkResult.Success -> NetworkResult.Success(result.data.bids)
+                is NetworkResult.Failure -> result
+            }
+
+        fun look(item: WouldOfferDto) {
+            val form = item.form
+            if (form != null) {
+                beginner.offer(item.bidId, item.name, form, table = null)
+                return
+            }
+            if (item.about.isEmpty() || _ui.value.opening != null) return
+            // The names of what is asked are the task's own.
+            _ui.update { it.copy(opening = item.bidId, said = null) }
+            viewModelScope.launch {
+                val bid = (bids() as? NetworkResult.Success)?.data?.firstOrNull { it.id == item.bidId }
+                _ui.update { it.copy(opening = null) }
+                val asks = bid?.propose?.canAsk.orEmpty().filter { it.id in item.about }
+                if (bid == null || asks.isEmpty()) {
+                    _ui.update { it.copy(said = DealWords.NOT_CHECKED) }
+                } else {
+                    beginner.ask(bid.id, item.name, bid.totalLine.substringBefore(" total"), asks)
+                }
+            }
+        }
+
+        /** The app was put away with one of these sheets open. */
+        private fun writeOn(page: DealPageResponse) {
+            val waiting = beginner.writer.waiting ?: return
+            if (beginner.writer.ui.value.writing != null) return
+            page.wouldOffer.firstOrNull { waiting.endsWith(it.bidId) }?.let(::look) ?: beginner.writer.close()
+        }
+
+        fun talkOpened() = _ui.update { it.copy(openTalk = null) }
 
         fun load() {
             reading?.cancel()
@@ -107,7 +175,10 @@ class DealViewModel
 
         private suspend fun read() {
             when (val result = deals.page(dealId)) {
-                is NetworkResult.Success -> _ui.update { it.copy(page = result.data, loading = false, failed = false, gone = false) }
+                is NetworkResult.Success -> {
+                    _ui.update { it.copy(page = result.data, loading = false, failed = false, gone = false) }
+                    writeOn(result.data)
+                }
                 is NetworkResult.Failure -> {
                     val gone = result.error == NetworkError.NotFound
                     if (gone) switches.refresh()

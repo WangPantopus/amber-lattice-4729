@@ -22,9 +22,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.ai.AICareControlDto
+import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.DealMatchDto
 import app.pantopus.android.data.api.models.deals.DealPageResponse
 import app.pantopus.android.data.api.models.deals.LabeledValueDto
+import app.pantopus.android.data.api.models.deals.WouldOfferDto
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareRowsPlaceholder
@@ -49,6 +51,7 @@ import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.bid.otherClockName
+import app.pantopus.android.ui.screens.deals.talk.TalkWriterSheets
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
@@ -63,6 +66,9 @@ class DealRoutes(
     /** The one sheet, for a poster's task. */
     val onEditInstructions: (gigId: String) -> Unit,
     val onAddHome: () -> Unit,
+    /** A discussion about a task, by the task and its own id. */
+    val onTalk: (gigId: String, talkId: String) -> Unit,
+    val onPayouts: () -> Unit,
 )
 
 /** A deal's own page: the jobs that fit a search (15), a search with none yet (16), or a comparison of bids. */
@@ -89,7 +95,7 @@ fun DealScreen(
     }
     val press: (AICareControlDto) -> Unit = { control ->
         when {
-            control.kind == DealControls.OPEN -> control.link?.let(routes.onOpenLink)
+            control.kind == DealControls.OPEN || control.kind == DealControls.TALK -> control.link?.let(routes.onOpenLink)
             control.kind == DealControls.EDIT -> edit()
             control.kind == DealControls.RESUME -> viewModel.reviewAgain()
             control.confirm != null -> asksKind = control.kind
@@ -105,7 +111,7 @@ fun DealScreen(
     ) {
         ui.said?.let { DealSaid(it, Modifier.testTag("deal.said")) }
         when {
-            page != null -> DealBody(page, ui, online, routes, press)
+            page != null -> DealBody(page, ui, online, routes, press, onLook = viewModel::look)
             ui.gone ->
                 DealGroup {
                     DealCard("This is no longer here", "It was deleted, or it has finished.", Modifier.testTag("deal.gone"))
@@ -127,6 +133,13 @@ fun DealScreen(
             destructive = asked.style == "destructive",
         )
     }
+    LaunchedEffect(ui.openTalk) {
+        ui.openTalk?.let {
+            viewModel.talkOpened()
+            page?.terms?.gigId?.let { gigId -> routes.onTalk(gigId, it) }
+        }
+    }
+    TalkWriterSheets(viewModel.beginner.writer, online, onPayouts = routes.onPayouts)
     ui.review?.let { ReviewAgainSheet(it, online, onStart = viewModel::startAgain, onEdit = edit, onClose = viewModel::closeReview) }
 }
 
@@ -162,22 +175,27 @@ private fun DealPageResponse.barControls(): Pair<AICareControlDto?, AICareContro
         by[DealControls.RESUME] != null -> by[DealControls.RESUME] to by[DealControls.EDIT]
         nothingYet -> by[DealControls.EDIT] to by[DealControls.END]
         isHelper -> (by[DealControls.PAUSE] ?: by[DealControls.EDIT]) to by[DealControls.EDIT].takeIf { DealControls.PAUSE in by }
-        else -> by[DealControls.OPEN] to by[DealControls.EDIT]
+        // What speaks for them can be stopped at once; what only compares leads to the bids first (25).
+        level == DealLevelDto.NEGOTIATE && DealControls.PAUSE in by -> by[DealControls.PAUSE] to by[DealControls.EDIT]
+        else -> by[DealControls.OPEN] to (by[DealControls.PAUSE] ?: by[DealControls.EDIT])
     }
 }
 
 @Composable
+@Suppress("CyclomaticComplexMethod")
 private fun DealBody(
     page: DealPageResponse,
     ui: DealUi,
     online: Boolean,
     routes: DealRoutes,
     press: (AICareControlDto) -> Unit,
+    onLook: (WouldOfferDto) -> Unit,
 ) {
     val (fits, ask) = page.matches.partition { it.fit != "ask" }
     val none = page.none
+    if (page.isHelper && page.state == DealPageResponse.ON) DealTalks(page, routes.onOpenLink)
     when {
-        page.state != DealPageResponse.ON || !page.isHelper -> Standing(page)
+        page.state != DealPageResponse.ON || !page.isHelper -> Standing(page, ui, routes, onLook)
         page.nothingYet && none != null -> {
             DealGroup {
                 DealHeading(none.title, Modifier.testTag("deal.none"))
@@ -229,7 +247,12 @@ private fun WhoseClock(page: DealPageResponse) {
 
 /** Paused or over, and every comparison: where it stands, in the server's words. */
 @Composable
-private fun Standing(page: DealPageResponse) {
+private fun Standing(
+    page: DealPageResponse,
+    ui: DealUi,
+    routes: DealRoutes,
+    onLook: (WouldOfferDto) -> Unit,
+) {
     DealGroup {
         page.statusLine?.let { DealLabel(it.lowercase().replaceFirstChar { c -> c.uppercase() }, Modifier.testTag("deal.status")) }
         page.sentence?.let { DealHeading(it) }
@@ -242,6 +265,8 @@ private fun Standing(page: DealPageResponse) {
             )
         }
     }
+    WouldOffer(page.wouldOffer, ui.opening, onLook)
+    DealTalks(page, routes.onOpenLink)
     val rows = page.summary.ifEmpty { page.rows }
     if (page.state != DealPageResponse.OVER) DealRows(rows, Modifier.testTag("deal.summary"))
     // Its line can end with the same words.
@@ -303,7 +328,7 @@ private fun MoreControls(
                 { press(control) },
                 Modifier.fillMaxWidth().testTag("deal.${control.kind}"),
                 kind = if (control.style == "destructive") CareButtonKind.Destructive else CareButtonKind.Outlined,
-                enabled = ui.working == null && (online || control.kind == DealControls.OPEN),
+                enabled = ui.working == null && (online || control.kind in setOf(DealControls.OPEN, DealControls.TALK)),
                 busy = ui.working == control.kind,
             )
         }
