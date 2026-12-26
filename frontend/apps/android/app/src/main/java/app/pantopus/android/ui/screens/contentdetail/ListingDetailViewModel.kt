@@ -343,7 +343,7 @@ class ListingDetailViewModel
         ) {
             val offer = myOffer?.takeIf { it.status == "countered" } ?: return onResult(false)
             viewModelScope.launch {
-                when (val result = offersRepo.accept(listingId, offer.id)) {
+                when (val result = offersRepo.accept(listingId, offer)) {
                     is NetworkResult.Success -> {
                         onResult(true)
                         refreshContent()

@@ -19,6 +19,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.deals.DealSwitches
+import app.pantopus.android.data.deals.DealSwitches.Need
 import app.pantopus.android.ui.screens.contentdetail.GigDealRoutes
 import app.pantopus.android.ui.screens.deals.bid.BidFormScreen
 import app.pantopus.android.ui.screens.deals.bid.BidFormViewModel
@@ -106,7 +107,9 @@ class DealGateViewModel
         val scopeOn: StateFlow<Boolean> = switches.scopeOn
         val dealsOn: StateFlow<Boolean> = switches.dealsOn
 
-        suspend fun checkAgain(deals: Boolean): Boolean = switches.checkAgain(deals)
+        fun on(need: Need): StateFlow<Boolean> = switches.on(need)
+
+        suspend fun checkAgain(need: Need): Boolean = switches.checkAgain(need)
     }
 
 /**
@@ -115,18 +118,18 @@ class DealGateViewModel
  */
 @Composable
 private fun WhileDealing(
-    needsDeals: Boolean,
+    need: Need,
     /** Leaves this page by its own name: a sheet over it can be leaving at the same moment. */
     onOff: () -> Unit,
     gate: DealGateViewModel = hiltViewModel(),
     content: @Composable () -> Unit,
 ) {
-    val on by (if (needsDeals) gate.dealsOn else gate.scopeOn).collectAsStateWithLifecycle()
+    val on by gate.on(need).collectAsStateWithLifecycle()
     var asked by remember { mutableStateOf(false) }
     LaunchedEffect(on) {
         if (on) {
             asked = true
-        } else if (asked || !gate.checkAgain(needsDeals)) {
+        } else if (asked || !gate.checkAgain(need)) {
             onOff()
         }
     }
@@ -231,7 +234,7 @@ fun NavGraphBuilder.dealPages(nav: NavHostController) {
                 },
     ) {
         val back: () -> Unit = { nav.popBackStack() }
-        WhileDealing(needsDeals = false, onOff = { nav.popBackStack(DealPages.BID_FORM, inclusive = true) }) {
+        WhileDealing(Need.Scope, onOff = { nav.popBackStack(DealPages.BID_FORM, inclusive = true) }) {
             BidFormScreen(
                 onBack = back,
                 onSent = { said ->
@@ -244,7 +247,7 @@ fun NavGraphBuilder.dealPages(nav: NavHostController) {
     }
     sheetOver(DealPages.HANDLE_IT, textArguments(HandleItViewModel.GIG_KEY)) {
         val close: () -> Unit = { nav.popBackStack(DealPages.HANDLE_IT, inclusive = true) }
-        WhileDealing(needsDeals = true, onOff = close) { HandleItTaskSheet(close) }
+        WhileDealing(Need.Deals, onOff = close) { HandleItTaskSheet(close) }
     }
     composable(
         route = DealPages.DEAL_PAGE,
@@ -268,7 +271,7 @@ fun NavGraphBuilder.dealPages(nav: NavHostController) {
                     onPayouts = { nav.openOnce(settingsPaymentsRoute()) },
                 )
             }
-        WhileDealing(needsDeals = true, onOff = { nav.popBackStack(DealPages.DEAL_PAGE, inclusive = true) }) { DealScreen(routes) }
+        WhileDealing(Need.Deals, onOff = { nav.popBackStack(DealPages.DEAL_PAGE, inclusive = true) }) { DealScreen(routes) }
     }
     composable(
         route = DealPages.FIND_WORK,
@@ -283,7 +286,7 @@ fun NavGraphBuilder.dealPages(nav: NavHostController) {
     ) {
         val back: () -> Unit = { nav.popBackStack() }
         val routes = remember(nav) { FindWorkRoutes(back, onDeal = nav::toSearch, onAddHome = { nav.openOnce(addHomeRoute()) }) }
-        WhileDealing(needsDeals = true, onOff = { nav.popBackStack(DealPages.FIND_WORK, inclusive = true) }) { FindWorkScreen(routes) }
+        WhileDealing(Need.Deals, onOff = { nav.popBackStack(DealPages.FIND_WORK, inclusive = true) }) { FindWorkScreen(routes) }
     }
 }
 
@@ -303,7 +306,7 @@ private fun NavGraphBuilder.comparePages(nav: NavHostController) {
     }
     composable(DealPages.ASK, textArguments(CompareBidsViewModel.GIG_KEY, CompareBidsViewModel.BID_KEY)) { entry ->
         val gigId = entry.text(CompareBidsViewModel.GIG_KEY)
-        WhileDealing(needsDeals = false, onOff = { nav.toTask(gigId) }) { AskForChangeScreen(onBack = { nav.popBackStack() }) }
+        WhileDealing(Need.Scope, onOff = { nav.toTask(gigId) }) { AskForChangeScreen(onBack = { nav.popBackStack() }) }
     }
 }
 
@@ -323,7 +326,7 @@ private fun NavGraphBuilder.talkPage(nav: NavHostController) =
                     onPayouts = { nav.openOnce(settingsPaymentsRoute()) },
                 )
             }
-        WhileDealing(needsDeals = false, onOff = routes.onTask) { TalkScreen(routes) }
+        WhileDealing(Need.Scope, onOff = routes.onTask) { TalkScreen(routes) }
     }
 
 /** Compare bids in place of a discussion: the one underneath, or a new one. */
@@ -354,5 +357,5 @@ private fun ComparePage(
                 onHandleIt = if (deals) ({ nav.openOnce(DealPages.handleIt(gigId)) }) else null,
             )
         }
-    WhileDealing(needsDeals = false, onOff = routes.onTask) { page(routes) }
+    WhileDealing(Need.Scope, onOff = routes.onTask) { page(routes) }
 }
