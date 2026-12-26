@@ -57,8 +57,9 @@ PRs, screenshots and chat. Preserve unrelated local work.
     My places or More, never above Active now. To pay, My orders, Rewards,
     Orders & receipts and My bookings stay segments of Orders, bookings &
     rewards and of Pay & Wallet, not rows. A home's menu starts with `← Back to
-    Personal`, as a business's does, and on the phones it is Personal again once
-    its pages are left; on the web the person's own tabs stay above a home's rows.
+    Personal`, as a business's does. On the phones it opens from the home's own
+    page, which has the button while that home is chosen, and is Personal again
+    once its pages are left; on the web the person's own tabs stay above a home's rows.
   - **Saved:** everything a person saved is one list, by category and newest first, opened from the Record tab of their
     own profile; only they see it. Anything new that can be saved joins it (`backend/services/saved/savedList.js`).
   - **Business Mode** has Home · Orders · Catalog · Money · Customers, and a tab

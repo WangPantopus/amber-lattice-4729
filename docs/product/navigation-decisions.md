@@ -123,8 +123,8 @@ On December 25 and 26 the founder approved the first 25 points of the review of 
 Back, and four of them from drawings. Today on iOS and Android has the bell, with its count, between `+` and the chat
 button; it opens the notices Place's bell opens, and Back returns to Today. A home's menu starts with `← Back to
 Personal`, in place of "Back to Place" ("Back to Pantopus" on the web) at its end; on the phones Settings and Help stay
-at the bottom, and the menu is Personal again as soon as the home's pages are left, a relaunch included; on the web the
-person's own tabs stay above the home's rows. Wi-Fi and codes, Guest passes and Owners are tiles under All tools on
+at the bottom, the home's own page has the menu button while that home is chosen, and the menu is Personal again as soon
+as the home's pages are left, a relaunch included; on the web the person's own tabs stay above the home's rows. Wi-Fi and codes, Guest passes and Owners are tiles under All tools on
 the phones, each only for who may open it, and "Home tools" on the web's Place opens the home's page. Pulse's "Close
 circle" is called Connections, as its Post form already did: only the name changed, not who sees what, and "Your
 circles" keeps its name.
