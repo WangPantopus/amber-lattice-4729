@@ -517,7 +517,7 @@ struct CancelRefundSheet: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
             Spacer(minLength: Spacing.s0)
-            Toggle("", isOn: isOn)
+            Toggle("Restore session credit", isOn: isOn)
                 .labelsHidden()
                 .tint(viewModel.accent)
         }

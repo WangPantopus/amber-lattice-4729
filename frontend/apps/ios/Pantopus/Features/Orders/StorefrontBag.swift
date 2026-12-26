@@ -105,6 +105,8 @@ enum StorefrontWayIn {
     static func from(_ source: BusinessPageSource?) -> String {
         switch source {
         case .directLink, nil: "direct"
+        // A visit from mail never makes a buyer one Pantopus brought.
+        case .mailOffer, .mailNote: BusinessPageSource.businessPage.rawValue
         case let source?: source.rawValue
         }
     }

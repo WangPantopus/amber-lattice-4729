@@ -134,7 +134,7 @@ struct DoubleBookWarningDialog: View {
             Circle().fill(Theme.Color.homeSolid).frame(width: 8, height: 8)
             Text("Conflicts with \(member)'s availability")
                 .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(Theme.Color.homeDark)
+                .foregroundStyle(Theme.Color.home)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Spacing.s3)

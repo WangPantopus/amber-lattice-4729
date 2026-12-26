@@ -60,7 +60,7 @@ extension MomentsComposerModel {
         // The Live mark, decided once for every part: a tap that carries on follows what the server kept on the first.
         let marks = made.first.map(MomentLiveFields.init(following:))
             ?? (pinAt.map { liveFields(sending: $0) } ?? MomentLiveFields())
-        for (index, part) in ready.enumerated() where index >= made.count {
+        let requests = ready.enumerated().map { index, part in
             var body = createBody(
                 kind: kind,
                 location: pinAt,
@@ -75,9 +75,14 @@ extension MomentsComposerModel {
             body.deck = seriesId == nil ? takeDeckStep() : nil
             body.loop = seriesId == nil ? takeLoop() : nil
             // The Studio's items, dots and stamps go with the first part only (`forPart`).
-            body = body.forPart(index)
+            return createEndpoint(body.forPart(index), part: index)
+        }
+        // Written down before it goes: with no connection, a Moment is still there after the app was closed.
+        let parts = zip(requests, ready).map { MomentUnsent.Sending(endpoint: $0, folderId: $1.0, media: $1.1) }
+        MomentsUnsent.shared.keep(id: ready[0].0, parts: parts, losesSound: hasStudioSound)
+        for (index, request) in requests.enumerated() where index >= made.count {
             do {
-                let sent = try await MomentsAPI.send(createEndpoint(body, part: index), as: MomentEnvelope.self)
+                let sent = try await MomentsAPI.send(request, as: MomentEnvelope.self)
                 made.append(sent.moment)
                 // A long video's last part goes up last: the list goes to its top once, for that one.
                 if offersPost, index == ready.count - 1 { ReinventedOwnPost.shared.made(moment: sent.moment.id) }
@@ -90,6 +95,7 @@ extension MomentsComposerModel {
                 return false
             }
         }
+        MomentsUnsent.shared.forget(ready[0].0)
         saveChoices()
         preparation = nil
         MomentsUploader.shared.upload(parts: zip(made, ready).map { moment, part in
@@ -134,9 +140,12 @@ extension MomentsComposerModel {
 
     private func postText(location: MomentLocationBody?) async -> Bool {
         let body = createBody(kind: .text, location: location, requestId: textRequestId.lowercased(), caption: "")
+        let request = createEndpoint(body, part: 0)
+        MomentsUnsent.shared.keep(id: textRequestId, parts: [MomentUnsent.Sending(endpoint: request)], losesSound: hasStudioSound)
         do {
-            let sent = try await MomentsAPI.send(createEndpoint(body, part: 0), as: MomentEnvelope.self)
+            let sent = try await MomentsAPI.send(request, as: MomentEnvelope.self)
             let created = sent.moment
+            MomentsUnsent.shared.forget(textRequestId)
             ReinventedHomePrompt.shared.offer(if: sent.homePrompt)
             saveChoices()
             if offersPost { ReinventedOwnPost.shared.made(moment: created.id) }
@@ -161,6 +170,12 @@ extension MomentsComposerModel {
                 try? await MomentsAPI.send(MomentsEndpoints.delete(id: id))
             }
         }
+    }
+
+    /// What goes when a picture is discarded.
+    var retakeLoses: String {
+        if MomentsUnsent.shared.out != nil { return MomentsUnsent.discardLoses }
+        return marking.marks.isEmpty ? "How you resized it won't be saved." : "What you drew or wrote on it won't be saved."
     }
 
     /// What the server said no to, where the person can act on it.
@@ -291,6 +306,7 @@ extension MomentsComposerModel {
         camera.stop(discarding: true)
         preparation?.cancel()
         discardPrepared()
+        MomentsUnsent.shared.forget(textRequestId)
         MomentsDraftFiles.drop(draft?.video)
         dropStudioFiles()
     }

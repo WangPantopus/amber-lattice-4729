@@ -134,7 +134,7 @@ private fun firstToLapse(offers: List<GigBidDto>): String? =
         .minByOrNull { checkNotNull(gigInstant(it.expiresAt)) }
         ?.expiresAt
 
-private fun offerName(offer: GigBidDto): String = offer.bidderIdentity()?.resolvedDisplayName() ?: "A neighbor"
+private fun offerName(offer: GigBidDto): String = offer.bidderIdentity()?.resolvedDisplayName() ?: "Someone nearby"
 
 /** "New here · 0.4 mi away", or "★ 4.8 (3) · 12 finished tasks · 0.4 mi away". */
 private fun offerFacts(

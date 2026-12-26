@@ -764,6 +764,8 @@ async function afterAccepted(quote, { depositCents = 0 } = {}) {
 const WAY_IN_OF_SOURCE = {
   business_map: 'business_map', business_moment: 'business_moment', pulse_reply: 'pulse_reply', mail_coupon: 'mail_coupon',
   search: 'search', global_search: 'global_search', mcp_agent: 'mcp_agent', business_page: 'business_page',
+  // A visit from mail is the business's own page, as it was before these had names of their own.
+  mail_offer: 'business_page', mail_note: 'business_page',
 };
 const WAY_IN_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
 
