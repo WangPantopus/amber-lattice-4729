@@ -18,6 +18,7 @@ const homeRecordService = require('../services/homeRecordService');
 const homeListService = require('../services/homeListService');
 const { unreadMailQuery } = require('../services/homeDashboardService');
 const { staleAffectsTrust } = require('../utils/verificationAge');
+const { MAIL_PROVEN_SOURCES } = require('../utils/homeMailAccess');
 const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const logger = require('../utils/logger');
@@ -25,7 +26,7 @@ const { inWords } = require('../utils/inWords');
 const { getHubToday, clearHubTodayCache } = require('../services/context/providerOrchestrator');
 const { dayBriefWithin, publicBrief, briefStoryIds, BRIEF_KIDS } = require('../services/context/dayBrief');
 const { excludeHiddenLaunchNotifications, isLaunchFeatureEnabled } = require('../utils/featureFlags');
-const { UNPROVEN_SOURCES } = require('../utils/homeAccessPolicy');
+const { UNPROVEN_SOURCES, notEndedYet } = require('../utils/homeAccessPolicy');
 const { fastVerified, fastCheckStands, fastVerifyOn, FAST_CHECK_COLUMNS } = require('../utils/homePermissions');
 const homeFastCheckService = require('../services/homeFastCheckService');
 const { stableEtag } = require('../utils/stableEtag');
@@ -96,7 +97,7 @@ router.get('/', verifyToken, async (req, res) => {
           .from('HomeOccupancy')
           .select(`home_id, user_id, role, is_active, verification_status, verification_source, verified_at, ${FAST_CHECK_COLUMNS}, home:home_id(id, name, address, city, state, zipcode, map_center_lat, map_center_lng)`)
           .eq('user_id', userId)
-          .eq('is_active', true),
+          .eq('is_active', true).or(notEndedYet()),
         // Seat-based business memberships (with fallback to BusinessTeam format)
         (async () => {
           const { getAllSeatsForUser } = require('../utils/seatPermissions');
@@ -387,10 +388,11 @@ router.get('/', verifyToken, async (req, res) => {
       // finance.view, mail needs mailbox.view, the roster needs members.view.
       const homeCan = (permission) => primaryPermissions.has(permission);
       // Home mail uses the dashboard's unread badge and gate (mailbox.view on a
-      // current, verified occupancy), which also hides other members' private
+      // current, verified occupancy whose address is proven, never a claim), which also hides other members' private
       // and attention-only mail. Mail has no home_id or status column.
       const primaryOccupancy = homeStates[primaryIndex].access.occupancy;
       if (isLaunchFeatureEnabled('mailbox') && homeCan('mailbox.view') && primaryOccupancy?.verification_status === 'verified'
+        && MAIL_PROVEN_SOURCES.includes(primaryOccupancy.verification_source)
         && !staleAffectsTrust(primaryOccupancy.verified_at)) {
         batch2.homeMail = Promise.resolve(unreadMailQuery(primaryHome.id, userId, now.toISOString()))
           .catch(() => ({ count: 0 }));

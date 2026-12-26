@@ -17,7 +17,7 @@ const { createNotification, createBulkNotifications } = require('./notificationS
 const { sendGuestReservationReminderEmail, sendGuestSignupReleasedEmail } = require('./emailService');
 const { trainToday } = require('./supportTrainZone');
 const logger = require('../utils/logger');
-const { loadChatPeople } = require('./chatPeople');
+const { nameFor } = require('./chatPeople');
 const { isLaunchFeatureEnabled } = require('../utils/featureFlags');
 const pantopusLetters = require('./pantopusLetters');
 
@@ -98,6 +98,8 @@ function buildReminderBody(trainTitle, payload, timeLabel) {
   return `You signed up to bring ${slotLabel} on ${dateLabel} for ${trainRef}.${restrictionsSuffix}`;
 }
 
+const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
 /**
  * Emit a Support Train event, fanning out notifications to the right recipients.
  *
@@ -142,8 +144,8 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
             recipients.map((userId) => ({
               userId,
               type: 'support_train_updates',
-              title: 'Support Train Shared',
-              body: `A new Support Train "${title}" has been shared with you.`,
+              title: 'You are invited to help',
+              body: `Support Train "${title}". See which dates are open.`,
               icon: '🚂',
               link,
               metadata: { support_train_id: supportTrainId },
@@ -158,7 +160,7 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
       case 'support_train.slot_filled': {
         const recipients = await _getOrganizersAndRecipient(supportTrainId, st, actorUserId);
         const helperName =
-          payload.helper_name || (await _getDisplayName(actorUserId)) || 'A helper';
+          payload.helper_name || (await _getDisplayName(actorUserId, recipients)) || 'A helper';
         const slotLabel = payload.slot_label || 'a slot';
         const slotDate = formatSlotDate(payload.slot_date);
 
@@ -167,8 +169,8 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
             recipients.map((userId) => ({
               userId,
               type: 'support_train_slot_changes',
-              title: 'Support Train Slot Filled',
-              body: `${helperName} signed up for ${slotLabel}${slotDate ? ` on ${slotDate}` : ''} for ${supportTrainReference(title)}.`,
+              title: `${helperName} signed up to help`,
+              body: `${capital(slotLabel)}${slotDate ? ` on ${slotDate}` : ''}, for ${supportTrainReference(title)}.`,
               icon: '✅',
               link,
               metadata: { support_train_id: supportTrainId, slot_id: payload.slot_id },
@@ -181,7 +183,7 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
       case 'support_train.slot_canceled_by_helper': {
         const recipients = await _getOrganizers(supportTrainId, actorUserId);
         const helperName =
-          payload.helper_name || (await _getDisplayName(actorUserId)) || 'A helper';
+          payload.helper_name || (await _getDisplayName(actorUserId, recipients)) || 'A helper';
         const slotLabel = payload.slot_label || 'a slot';
         const reason =
           typeof payload.helper_reason === 'string' && payload.helper_reason.trim()
@@ -193,8 +195,8 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
             recipients.map((userId) => ({
               userId,
               type: 'support_train_slot_changes',
-              title: 'Support Train Slot Canceled',
-              body: `${helperName} canceled their ${slotLabel} signup for ${supportTrainReference(title)}.${reason}`,
+              title: `${helperName} can't help after all`,
+              body: `They canceled their signup for ${slotLabel}, for ${supportTrainReference(title)}.${reason}`,
               icon: '⚠️',
               link,
               metadata: { support_train_id: supportTrainId, slot_id: payload.slot_id },
@@ -228,7 +230,7 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
           await createNotification({
             userId: payload.helper_user_id,
             type: 'support_train_slot_changes',
-            title: 'Support Train Slot Removed',
+            title: 'You are no longer signed up',
             body: `An organizer removed you from the ${slotLabel} slot${slotDate ? ` on ${slotDate}` : ''} for ${supportTrainReference(title)}.${reason}`,
             icon: '⚠️',
             link,
@@ -250,7 +252,7 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
           await createNotification({
             userId: payload.helper_user_id,
             type: 'support_train_slot_changes',
-            title: 'Support Train Address Shared',
+            title: 'You have the address now',
             body: `An organizer shared the exact delivery address for the ${slotLabel} slot${slotDate ? ` on ${slotDate}` : ''} on ${supportTrainReference(title)}.`,
             icon: '📍',
             link,
@@ -269,13 +271,13 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
         const deliverRecipients = await _getOrganizersAndRecipient(supportTrainId, st, actorUserId);
         if (deliverRecipients.length > 0) {
           const dHelperName =
-            payload.helper_name || (await _getDisplayName(actorUserId)) || 'A helper';
+            payload.helper_name || (await _getDisplayName(actorUserId, deliverRecipients)) || 'A helper';
           await createBulkNotifications(
             deliverRecipients.map((userId) => ({
               userId,
               type: 'support_train_slot_changes',
-              title: 'Support Train Delivery Made',
-              body: `${dHelperName} marked a contribution as delivered for ${supportTrainReference(title)}.`,
+              title: `${dHelperName} made a delivery`,
+              body: `Marked as delivered, for ${supportTrainReference(title)}.`,
               icon: '📦',
               link,
               metadata: {
@@ -294,8 +296,8 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
           await createNotification({
             userId: payload.helper_user_id,
             type: 'support_train_slot_changes',
-            title: 'Support Train Delivery Confirmed',
-            body: `Your contribution for ${supportTrainReference(title)} has been confirmed. Thank you!`,
+            title: 'Thank you for helping',
+            body: `What you brought for ${supportTrainReference(title)} has arrived.`,
             icon: '🎉',
             link,
             metadata: { support_train_id: supportTrainId, reservation_id: payload.reservation_id },
@@ -401,8 +403,8 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
             allParticipants.map((userId) => ({
               userId,
               type: 'support_train_updates',
-              title: 'Support Train Update',
-              body: `New update on ${supportTrainReference(title)}: ${(payload.body || '').slice(0, 100)}${(payload.body || '').length > 100 ? '...' : ''}`,
+              title: `News about "${title}"`,
+              body: `${(payload.body || '').slice(0, 100)}${(payload.body || '').length > 100 ? '...' : ''}` || 'Open the Support Train to see it.',
               icon: '📝',
               // The web train page opens its Updates tab; the apps' routers ignore the query.
               link: `${link}?tab=updates`,
@@ -420,13 +422,13 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
         if (recipients.length > 0) {
           const amount = payload.amount ? `$${(payload.amount / 100).toFixed(2)}` : 'a donation';
           const donorName =
-            payload.donor_name || (await _getDisplayName(actorUserId)) || 'Someone';
+            payload.donor_name || (await _getDisplayName(actorUserId, recipients)) || 'Someone';
           await createBulkNotifications(
             recipients.map((userId) => ({
               userId,
               type: 'support_train_donations',
-              title: 'Support Train Donation Received',
-              body: `${donorName} contributed ${amount} to ${supportTrainReference(title)}.`,
+              title: `${donorName} gave ${amount}`,
+              body: `For ${supportTrainReference(title)}.`,
               icon: '💝',
               link,
               metadata: { support_train_id: supportTrainId },
@@ -473,7 +475,7 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
             members.map((h) => ({
               userId: h.userId,
               type: 'support_train_slot_changes',
-              title: 'Support Train Closed',
+              title: 'A Support Train was closed',
               body: `The organizer closed ${supportTrainReference(title)}. ${released(h.slots)} Thank you for offering to help.`,
               icon: '🚂',
               link,
@@ -503,7 +505,7 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
               people.map((userId) => ({
                 userId,
                 type: 'support_train_updates',
-                title: 'Support Train Ended',
+                title: 'A Support Train has ended',
                 body: `${supportTrainReference(title).replace(/^t/, 'T')} ended because its last date has passed.`,
                 icon: '🚂',
                 link,
@@ -523,7 +525,7 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
             helperIds.map((userId) => ({
               userId,
               type: 'support_train_slot_changes',
-              title: 'Support Train Address Changed',
+              title: 'The delivery address changed',
               body: `The delivery address for ${supportTrainReference(title)} changed. Open the train for the new one.`,
               icon: '📍',
               link,
@@ -538,7 +540,7 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
         await createNotification({
           userId: st.organizer_user_id,
           type: 'support_train_open_slots',
-          title: 'Support Train Open Slots',
+          title: 'Some dates are still open',
           body:
             payload.nudge_text ||
             `Some slots on ${supportTrainReference(title)} are still open. Want to send a reminder?`,
@@ -561,9 +563,9 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
 
 // A signed-in request carries no display name (req.user is the id, email and role), so name whoever acted
 // as the train's lists do (services/chatPeople.js): a person by their Local Profile, a business by the business.
-async function _getDisplayName(userId) {
-  if (!userId) return null;
-  return (await loadChatPeople([userId])).get(String(userId))?.displayName || null;
+// `readers` get the notice, all in the same words.
+async function _getDisplayName(userId, readers) {
+  return userId ? nameFor(readers, userId, null) : null;
 }
 
 async function _getOrganizers(supportTrainId, excludeUserId) {
@@ -640,8 +642,9 @@ function dateRange(dates) {
   return sorted.length === 1 ? first : `${first} – ${formatSlotDate(sorted[sorted.length - 1])}`;
 }
 
-// What a Train's letters say about it: its title, who it's for, who organizes it, what it needs and its days.
-async function trainForLetters(supportTrainId) {
+// What a Train's letters say about it: its title, who it's for, who organizes it, what it needs and its days. `readers` get
+// the letter; `signed`: the organizer's own letter, which carries the name they sign with (utils/shownNames.js).
+async function trainForLetters(supportTrainId, readers, { signed = false } = {}) {
   const [{ data: train, error }, { data: slots }] = await Promise.all([
     supabaseAdmin.from('SupportTrain')
       .select('id, organizer_user_id, recipient_user_id, status, enable_home_cooked_meals, enable_takeout, enable_groceries, enable_gift_funds, Activity!inner ( title )')
@@ -650,14 +653,16 @@ async function trainForLetters(supportTrainId) {
     supabaseAdmin.from('SupportTrainSlot').select('id, slot_date').eq('support_train_id', supportTrainId),
   ]);
   if (error || !train) throw new Error(error?.message || 'Support Train not found');
-  const people = await loadChatPeople([train.organizer_user_id, train.recipient_user_id].filter(Boolean));
   const title = (train.Activity?.title || '').trim() || 'Support Train';
-  const recipientName = train.recipient_user_id ? people.get(String(train.recipient_user_id))?.displayName || null : null;
+  const [organizerName, recipientName] = await Promise.all([
+    nameFor(readers, train.organizer_user_id, 'The organizer', { because: signed ? 'signedMail' : null }),
+    train.recipient_user_id ? nameFor(readers, train.recipient_user_id, null) : null,
+  ]);
   return {
     train,
     title,
     reference: supportTrainReference(title),
-    organizerName: people.get(String(train.organizer_user_id))?.displayName || 'The organizer',
+    organizerName,
     recipientName,
     forWhom: recipientName || title,
     needs: NEEDS.filter(([key]) => train[key]).map(([, label]) => label),
@@ -674,7 +679,7 @@ async function inviteLetters(supportTrainId, inviteeIds) {
   const ids = [...new Set((inviteeIds || []).filter(Boolean))];
   if (!ids.length || !isLaunchFeatureEnabled('mailbox')) return;
   try {
-    const t = await trainForLetters(supportTrainId);
+    const t = await trainForLetters(supportTrainId, ids, { signed: true });
     const needs = t.needs.length ? listText(t.needs) : null;
     for (const userId of ids) {
       await pantopusLetters.sendSafe(`st-invite:${supportTrainId}:${userId}`, {
@@ -710,7 +715,7 @@ async function thanksLetter({ supportTrainId, reservationId, helperUserId, confi
   if (!helperUserId || !reservationId || !isLaunchFeatureEnabled('mailbox')) return;
   try {
     const [t, { data: r }] = await Promise.all([
-      trainForLetters(supportTrainId),
+      trainForLetters(supportTrainId, helperUserId),
       supabaseAdmin.from('SupportTrainReservation')
         .select('id, user_id, dish_title, restaurant_name, SupportTrainSlot:slot_id ( slot_date, slot_label )')
         .eq('id', reservationId)
@@ -719,7 +724,7 @@ async function thanksLetter({ supportTrainId, reservationId, helperUserId, confi
     if (!r || r.user_id !== helperUserId) return;
     const what = r.SupportTrainSlot?.slot_label || 'contribution';
     const day = formatSlotDate(r.SupportTrainSlot?.slot_date);
-    const by = (await _getDisplayName(confirmedBy)) || t.organizerName;
+    const by = (await _getDisplayName(confirmedBy, helperUserId)) || t.organizerName;
     const brought = r.dish_title || r.restaurant_name || null;
     await pantopusLetters.sendSafe(`st-thanks:${reservationId}`, {
       recipient_user_id: helperUserId,
@@ -750,7 +755,8 @@ async function thanksLetter({ supportTrainId, reservationId, helperUserId, confi
 async function doneLetters(supportTrainId, { endedBySchedule = false } = {}) {
   if (!isLaunchFeatureEnabled('mailbox')) return;
   try {
-    const t = await trainForLetters(supportTrainId);
+    // One set of words for every helper and organizer.
+    const t = await trainForLetters(supportTrainId, null);
     const [{ data: reservations, error }, organizers, { data: fund }] = await Promise.all([
       supabaseAdmin.from('SupportTrainReservation')
         .select('user_id, guest_email, SupportTrainSlot:slot_id ( slot_date, slot_label )')
@@ -844,7 +850,7 @@ async function giftReceiptLetter(contributionId) {
     if (error) throw new Error(error.message);
     if (!c?.contributor_user_id || c.payment_status !== 'succeeded' || !c.SupportTrainFund?.support_train_id) return;
     const donor = c.contributor_user_id;
-    const t = await trainForLetters(c.SupportTrainFund.support_train_id);
+    const t = await trainForLetters(c.SupportTrainFund.support_train_id, donor);
     /* eslint-disable global-require */
     const { ensureSystemFolders } = require('./mailVault');
     const { getAccessibleHomeIds } = require('../utils/homeMailAccess');

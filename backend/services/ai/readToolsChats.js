@@ -92,7 +92,7 @@ const chatReadToolDefinitions = [
  * reads isn't needed here. Unlike the list, a failed profile read fails the tool instead of
  * falling back to the account's name.
  */
-async function inboxIdentities(userIds) {
+async function inboxIdentities(userIds, { asGiven = false } = {}) {
   const ids = [...new Set((userIds || []).filter(isUuid).map(String))];
   const identities = new Map();
   for (let offset = 0; offset < ids.length; offset += 100) {
@@ -110,8 +110,8 @@ async function inboxIdentities(userIds) {
     for (const user of users.data) {
       const profile = profileOf.get(String(user.id));
       const identity = profile
-        ? serializeLocalProfileForViewer({ ...profile, user })
-        : serializeUserAsLocalIdentity(user);
+        ? serializeLocalProfileForViewer({ ...profile, user }, { asGiven })
+        : serializeUserAsLocalIdentity(user, { asGiven });
       identities.set(String(user.id), {
         displayName: identity?.displayName || null,
         handle: identity?.handle || null,
@@ -136,7 +136,7 @@ async function matchingInboxPeople(userId, query) {
     });
     if (error || !Array.isArray(candidates)) throw error || new Error('Inbox search unavailable');
     if (!candidates.length) break;
-    const identities = await inboxIdentities(candidates.map((candidate) => candidate.user_id));
+    const identities = await inboxIdentities(candidates.map((candidate) => candidate.user_id), { asGiven: true });
     for (const [id, identity] of identities) {
       if (namesHold([identity.displayName, identity.handle && `@${identity.handle}`], query)) matching.push(id);
     }
@@ -369,6 +369,8 @@ async function findChats(args, ctx) {
   // the person's own inbox page and their mutes. get_chat_inbox_page and the search candidates are
   // read-only (STABLE) functions over the person's active memberships, and leave out assigned task
   // chats closed to them (supabase/migrations/20261023220000_chat_unmuted_badges.sql).
+  // A chat this person hid ("Hide this chat") is found when they ask for it by name and left out of the list and the
+  // unread numbers otherwise, as in their own Messages.
   const matchingPeople = query ? await matchingInboxPeople(userId, query) : [];
   const [result, preferences] = await Promise.all([
     supabaseAdmin.rpc('get_chat_inbox_page', {

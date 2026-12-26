@@ -17,7 +17,7 @@ struct ClaimFindStep: View {
         ClaimIdentityChip(mode: model.mode)
         HeadlineBlock(
             "Find your business",
-            subtitle: "Type its name, phone or licence number. If it's in public records, we fill in the rest for you."
+            subtitle: "Type its name, phone or license number. If it's in public records, we fill in the rest for you."
         )
         if let postcard = model.pendingPostcard {
             ClaimNotice(
@@ -45,7 +45,7 @@ struct ClaimFindStep: View {
 
     private var searchField: some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
-            Text("Business name, phone or licence")
+            Text("Business name, phone or license")
                 .scaledFont(12)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .accessibilityHidden(true)
@@ -59,7 +59,7 @@ struct ClaimFindStep: View {
                     .autocorrectionDisabled()
                     .submitLabel(.search)
                     .focused($focused)
-                    .accessibilityLabel("Business name, phone or licence")
+                    .accessibilityLabel("Business name, phone or license")
                     .accessibilityIdentifier("businessClaim.find.field")
                 if !model.query.isEmpty {
                     Button {
@@ -109,7 +109,7 @@ struct ClaimFindStep: View {
         } else if let searched = model.searchedQuery, model.results.isEmpty {
             ClaimNotice(
                 tone: .info,
-                text: "Nothing found for \u{201C}\(searched)\u{201D}. Try its name another way, its phone or its licence "
+                text: "Nothing found for \u{201C}\(searched)\u{201D}. Try its name another way, its phone or its license "
                     + "number, or enter it yourself below."
             )
         } else if !model.results.isEmpty {

@@ -88,7 +88,7 @@ final class HomeOwnershipSecurityViewModelTests: XCTestCase {
         ]
         let vm = HomeOwnershipSecurityViewModel(homeId: "home-1", api: makeAPI())
         await vm.load()
-        XCTAssertEqual(vm.banner?.title, "Claim Window Active")
+        XCTAssertEqual(vm.banner?.title, "A co-owner can still confirm this home")
         XCTAssertTrue(vm.claimWindowActive)
 
         // No PATCH is stubbed — if the VM sent one the request would fail
@@ -156,7 +156,7 @@ final class HomeOwnershipSecurityViewModelTests: XCTestCase {
             HomeOwnershipSecurityViewModel.statusBanner(
                 for: HomeOwnershipSecurityDTO(securityState: .reviewRequired)
             )?.subtitle,
-            "New owner claims require manual review."
+            "If somebody says that they own it, a reviewer looks at it first."
         )
         XCTAssertEqual(
             HomeOwnershipSecurityViewModel.statusBanner(

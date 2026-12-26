@@ -453,7 +453,7 @@ extension HomeSettingsViewModel {
             rows.append(GroupedListRow(
                 id: "ownershipSecurity",
                 label: "Ownership & Security",
-                subtext: "Discoverability and owner claims",
+                subtext: allows("ownership.manage") ? "Discoverability and owner claims" : "Discoverability",
                 control: .chevron
             ))
         }

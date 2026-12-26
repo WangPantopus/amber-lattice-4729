@@ -175,7 +175,7 @@ class SchedulingHubViewModel
                 SchedulingPillar.Personal -> SchedulingOwner.Personal
                 SchedulingPillar.Home ->
                     when (val r = homes.myHomes()) {
-                        is NetworkResult.Success -> r.data.sharedHomes.firstOrNull()?.id?.let { SchedulingOwner.Home(it) }
+                        is NetworkResult.Success -> r.data.livingIn?.takeIf { it.hasSharedAccess }?.id?.let { SchedulingOwner.Home(it) }
                         is NetworkResult.Failure -> null
                     }
                 // A business the user can manage, never the signed-in user's own id.

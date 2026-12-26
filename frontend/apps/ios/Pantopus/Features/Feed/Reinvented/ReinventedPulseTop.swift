@@ -121,16 +121,21 @@ struct ReinventedPulseTopLine: View {
             .minimumScaleFactor(0.85)
     }
 
+    /// No Home and no location: nothing is around somebody whose place isn't known.
+    private var noPlaceTitle: String {
+        model.placeUnknown ? "No place yet" : "Around me"
+    }
+
     /// The pill's words without the reach's miles.
     private var shortScopeTitle: String {
-        model.reach == "around" ? model.placeLabel ?? "Around me" : scopeTitle
+        model.reach == "around" ? model.placeLabel ?? noPlaceTitle : scopeTitle
     }
 
     private var scopeTitle: String {
         switch model.reach {
         case "close": model.circle?.name ?? "Close circle"
         case "explore": "Explore"
-        default: model.placeLabel.map { "\($0) · \(model.miles) mi" } ?? "Around me"
+        default: model.placeLabel.map { "\($0) · \(model.miles) mi" } ?? noPlaceTitle
         }
     }
 

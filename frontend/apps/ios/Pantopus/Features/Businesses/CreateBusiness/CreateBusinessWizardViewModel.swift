@@ -92,6 +92,8 @@ final class CreateBusinessWizardViewModel: WizardModel {
     private let uploader: MultipartUploader
     private let logger = Logger(label: "app.pantopus.ios.CreateBusinessWizard")
     private var usernameCheckTask: Task<Void, Never>?
+    /// The page name made from the business's; the field follows it while it still holds this.
+    private var suggestedUsername = ""
 
     /// Address suggestions favor the owner's own home's area (founder 2026-11-17: suggestions everywhere).
     func loadAddressSearchArea() async {
@@ -239,6 +241,24 @@ final class CreateBusinessWizardViewModel: WizardModel {
     func setBusinessName(_ value: String) {
         businessName = String(value.prefix(CreateBusinessFieldLimits.maxName))
         submitError = nil
+        // The page's name follows the business's until the owner types one, as on the website.
+        guard username.isEmpty || username == suggestedUsername else { return }
+        suggestedUsername = Self.pageName(from: businessName)
+        username = suggestedUsername
+        scheduleUsernameCheck(suggestedUsername)
+    }
+
+    /// "Joe's Pizza" → "joes_pizza" (the website's `pageNameFrom`); empty when too little of it is letters and digits.
+    static func pageName(from name: String) -> String {
+        let plain = name
+            .folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US_POSIX"))
+            .lowercased()
+            .replacingOccurrences(of: "['’]", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "[^a-z0-9]+", with: "_", options: .regularExpression)
+        let ends = CharacterSet(charactersIn: "_")
+        let page = String(plain.trimmingCharacters(in: ends).prefix(CreateBusinessFieldLimits.maxUsername))
+            .trimmingCharacters(in: ends)
+        return page.count >= 3 ? page : ""
     }
 
     func setUsername(_ value: String) {

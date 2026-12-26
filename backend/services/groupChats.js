@@ -12,6 +12,7 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { isFeatureEnabled } = require('./featureFlagService');
 const { loadChatPeople } = require('./chatPeople');
+const { lookAs } = require('../utils/shownNames');
 const { readChatParticipants } = require('./chatSync');
 
 const SWITCH = 'group_chats';
@@ -45,6 +46,9 @@ async function namesOf(userIds) {
   const people = await loadChatPeople(userIds);
   return userIds.map((id) => people.get(String(id))?.displayName || 'someone');
 }
+
+/** The names a line kept in the chat gives them: everyone in the group reads it, later members too, so as strangers do. */
+const namesForAll = (userIds) => lookAs(null, () => namesOf(userIds));
 
 async function change(name, args) {
   const { data, error } = await supabaseAdmin.rpc(name, args);
@@ -95,7 +99,7 @@ async function add({ user, roomId, memberIds }) {
   if (error) throw error;
   const newcomers = wanted.filter((id) => !(present || []).some((row) => same(row.user_id, id)));
   const done = await change('add_group_chat_members', {
-    p_room: roomId, p_actor: user.id, p_members: wanted, p_limit: GROUP_LIMIT, p_line: `added ${listed(await namesOf(newcomers))}`,
+    p_room: roomId, p_actor: user.id, p_members: wanted, p_limit: GROUP_LIMIT, p_line: `added ${listed(await namesForAll(newcomers))}`,
   });
   return { added: done.added, memberCount: done.member_count };
 }
@@ -105,7 +109,7 @@ async function remove({ userId, roomId, memberId }) {
   const leaving = same(userId, memberId);
   return change('remove_group_chat_member', {
     p_room: roomId, p_actor: userId, p_member: memberId,
-    p_line: leaving ? 'left the group' : `removed ${(await namesOf([memberId]))[0]}`,
+    p_line: leaving ? 'left the group' : `removed ${(await namesForAll([memberId]))[0]}`,
   });
 }
 

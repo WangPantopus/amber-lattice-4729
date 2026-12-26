@@ -72,6 +72,11 @@ class CeremonialMailViewModel
         private val _pendingEvent = MutableStateFlow<CeremonialMailEvent?>(null)
         val pendingEvent: StateFlow<CeremonialMailEvent?> = _pendingEvent.asStateFlow()
 
+        private val _needsHome = MutableStateFlow(false)
+
+        /** The send refuses somebody without a verified home: said on the first page, before a letter is written. */
+        val needsHome: StateFlow<Boolean> = _needsHome.asStateFlow()
+
         private var searchJob: Job? = null
 
         /**
@@ -91,6 +96,10 @@ class CeremonialMailViewModel
                 }
 
         init {
+            viewModelScope.launch {
+                // Not known (no connection, an older server): the send says it, as before.
+                _needsHome.value = (repository.sender() as? NetworkResult.Success)?.data?.canSend == false
+            }
             replyTo?.let { to ->
                 selectRecipient(to)
                 // A draft's recipient is already the search's own row.
@@ -346,7 +355,7 @@ class CeremonialMailViewModel
 
         private fun primaryEnabledFor(form: CeremonialMailFormState): Boolean =
             when (form.step) {
-                CeremonialMailStep.Decide -> _selectedRecipient.value != null
+                CeremonialMailStep.Decide -> _selectedRecipient.value != null && !_needsHome.value
                 CeremonialMailStep.Compose -> form.bodyText.trim().isNotEmpty()
                 CeremonialMailStep.Commit -> !_isSubmitting.value
                 CeremonialMailStep.Success -> true

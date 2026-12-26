@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.inbox.chat
 
+import app.pantopus.android.data.api.models.chats.ChatHiddenBody
 import app.pantopus.android.data.api.models.chats.ChatNotificationPreferencesResponse
 import app.pantopus.android.data.api.models.chats.ChatOtherIdentity
 import app.pantopus.android.data.api.models.chats.ChatTopic
@@ -200,8 +201,15 @@ class ChatListViewModelTest {
                     fetchedAt = System.currentTimeMillis(),
                 )
             val vm = ChatListViewModel(repo, socket, preferences, badgeCoordinator)
+            // The server keeps it out from here on (PUT /api/chat/conversations/:otherUserId/hidden).
+            coEvery { repo.setConversationHidden("u1", true) } answers {
+                coEvery { repo.conversationsStored(any()) } returns
+                    Stored(UnifiedConversationsResponse(listOf(business(), group()), 2, 2), fetchedAt = System.currentTimeMillis())
+                NetworkResult.Success(ChatHiddenBody(hidden = true))
+            }
             vm.load()
             vm.hideConversation("person:u1")
+            coVerify { repo.setConversationHidden("u1", true) }
             val loaded = vm.state.value as ChatListUiState.Loaded
             assertTrue(loaded.rows.none { it.id == "u1" })
         }
@@ -228,7 +236,7 @@ class ChatListViewModelTest {
             )
         }
 
-    @Test fun hidden_conversation_auto_unhides_when_unread_arrives() =
+    @Test fun a_chat_the_server_could_not_hide_stays_in_the_list_and_says_so() =
         runTest {
             coEvery { repo.conversationsStored(any()) } returns
                 Stored(
@@ -236,15 +244,12 @@ class ChatListViewModelTest {
                     fetchedAt = System.currentTimeMillis(),
                 )
             val vm = ChatListViewModel(repo, socket, preferences, badgeCoordinator)
+            coEvery { repo.setConversationHidden("u1", true) } returns NetworkResult.Failure(NetworkError.Server(500, null))
             vm.load()
             vm.hideConversation("person:u1")
-            coEvery { repo.conversationsStored(any()) } returns
-                Stored(
-                    UnifiedConversationsResponse(listOf(direct(unread = 4), business(), group()), 3, 7),
-                    fetchedAt = System.currentTimeMillis(),
-                )
-            vm.refresh()
             val loaded = vm.state.value as ChatListUiState.Loaded
             assertTrue(loaded.rows.any { it.id == "u1" })
+            assertEquals("Couldn't hide this chat", vm.actionError.value?.title)
+            verify(exactly = 0) { preferences.hide(any(), any()) }
         }
 }

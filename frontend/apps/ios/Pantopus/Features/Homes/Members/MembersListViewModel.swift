@@ -805,9 +805,13 @@ public final class MembersListViewModel: ListOfRowsDataSource {
     /// (same copy as the web Members page).
     static func claimNote(for review: MemberClaimReviewDTO?) -> String? {
         guard let review else { return nil }
+        if review.reason == "unanswered" {
+            return "Proved the address by mail, and nobody at home answered. They see only the overview and tasks "
+                + "until you confirm they live here."
+        }
         return review.setAside
-            ? "Claimed this home before you verified your address. They can’t see the home’s codes, documents, "
-            + "bills or emergency info until you confirm they live here."
+            ? "Claimed this home before you verified your address. They see only the overview and tasks "
+            + "until you confirm they live here."
             : "Claimed this home. A verified resident confirmed they live here."
     }
 

@@ -177,10 +177,11 @@ private fun askScopeLine(
         plan.isBusiness && joinsAtOnce -> "$host sees your first name and how many are coming. Never your address."
         plan.isBusiness -> "$host sees your first name, how many are coming and your note. Never your address."
         plan.isPlaydate ->
-            "$host sees your first name, your verified badge, about how far away you live and your kids' ages. Never their names."
+            "$host sees your first name and last initial, your verified badge, about how far away you live and " +
+                "your kids' ages. Never their names."
         // No distance is kept for an online plan (Plans step 3); iPhone's words.
-        plan.isOnline -> "$host sees your first name and your verified badge. Never your address."
-        else -> "$host sees your first name, your verified badge and about how far away you live. Never your address."
+        plan.isOnline -> "$host sees your first name and last initial, and your verified badge. Never your address."
+        else -> "$host sees your first name and last initial, your verified badge and about how far away you live. Never your address."
     }
 
 /**

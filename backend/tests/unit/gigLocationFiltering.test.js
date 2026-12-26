@@ -171,7 +171,7 @@ describe('Gig Location Filtering', () => {
       expect(res.body.gigs).toHaveLength(1);
       expect(res.body.gigs[0].id).toBe(GIG_1);
       expect(res.body.gigs[0].distance_meters).toBe(800);
-      expect(res.body.gigs[0].poster_display_name).toBe('Test User');
+      expect(res.body.gigs[0].poster_display_name).toBe('Test U.');
     });
 
     it('normalizes bracket-array status values before calling the nearby RPC', async () => {
@@ -614,7 +614,7 @@ describe('Gig Location Filtering', () => {
 
       expect(res.body.gigs).toHaveLength(2);
       // Verify enrichment
-      expect(res.body.gigs[0].poster_display_name).toBe('Test User');
+      expect(res.body.gigs[0].poster_display_name).toBe('Test U.');
     });
 
     it('normalizes bracket notation status values for in-bounds map fetches', async () => {

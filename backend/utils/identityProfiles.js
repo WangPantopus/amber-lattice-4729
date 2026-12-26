@@ -4,6 +4,8 @@ const logger = require('./logger');
 const verificationAge = require('./verificationAge');
 const { chosenUsernameOrNull, isKnownMadeUpUsername } = require('./personalUsername');
 const { serializeLocalProfileForViewer } = require('../serializers/identitySerializers');
+const { shownName, isWritten, seeingWhole } = require('./shownNames');
+const { notEndedYet } = require('./homeAccessPolicy');
 
 /**
  * Which of these users are verified residents, for the public "verified_resident" badge: an ACTIVE HomeOccupancy
@@ -22,7 +24,7 @@ async function verifiedResidentUserIds(userIds) {
     .from('HomeOccupancy')
     .select('user_id, verified_at, verification_source')
     .in('user_id', ids)
-    .eq('is_active', true)
+    .eq('is_active', true).or(notEndedYet())
     .eq('verification_status', 'verified')
     // A claim (home claims PR 3) is not a verified residence.
     .neq('verification_source', 'claim');
@@ -43,7 +45,7 @@ async function verifiedResidentUserIds(userIds) {
       .from('HomeOccupancy')
       .select(`home_id, user_id, is_active, verification_status, verification_source, ${FAST_CHECK_COLUMNS}`)
       .in('user_id', rest)
-      .eq('is_active', true)
+      .eq('is_active', true).or(notEndedYet())
       .eq('verification_status', 'verified')
       .eq('verification_source', 'claim')
       .not('fast_check_at', 'is', null);
@@ -166,21 +168,21 @@ function displayNameFromUser(user) {
  * @param {string[]} userIds
  * @returns {Promise<Map<string, string>>} user id → name
  */
-async function localDisplayNames(userIds) {
+async function localDisplayNames(userIds, { because = null } = {}) {
   const ids = [...new Set((userIds || []).filter(Boolean).map(String))];
   if (ids.length === 0) return new Map();
   const [users, profiles] = await Promise.all([
-    supabaseAdmin.from('User').select('id, username, name, first_name, middle_name, last_name').in('id', ids),
+    supabaseAdmin.from('User').select('id, username, name, first_name, middle_name, last_name, account_type').in('id', ids),
     supabaseAdmin.from('LocalProfile').select('user_id, display_name').in('user_id', ids),
   ]);
   if (users.error) throw users.error;
   if (profiles.error) throw profiles.error;
-  return localDisplayNamesFrom(users.data, profiles.data);
+  return localDisplayNamesFrom(users.data, profiles.data, { because });
 }
 
-/** localDisplayNames from rows already read: the accounts (id, username, name, first/middle/last name) and their
- * Local Profiles (user_id, display_name). */
-function localDisplayNamesFrom(users, profiles) {
+/** localDisplayNames from rows already read: the accounts (id, username, name, first/middle/last name, account_type) and
+ * their Local Profiles (user_id, display_name). `because`: shownNames.WHOLE_ANYWAY. */
+function localDisplayNamesFrom(users, profiles, { because = null } = {}) {
   const names = new Map();
   const profileNames = new Map((profiles || []).map((row) => [String(row.user_id), nameText(row.display_name)]));
   for (const user of users || []) {
@@ -189,7 +191,10 @@ function localDisplayNamesFrom(users, profiles) {
       || fullNameFromUserParts(user)
       || cleanIdentityText(user.first_name)
       || chosenUsernameOrNull(user.username);
-    if (name) names.set(String(user.id), name);
+    // Whole for their connections and household; "Lena H." for anybody else, unless they wrote the name themself.
+    const written = profileNames.get(String(user.id));
+    const chosen = user.account_type === 'business' || (Boolean(written) && isWritten(written, user));
+    if (name) names.set(String(user.id), shownName(user.id, name, { chosen, because }));
   }
   return names;
 }
@@ -233,6 +238,15 @@ async function syncLocalProfileLocality(userId) {
   if (error) throw error;
 }
 
+// The profile with its account's names beside it (`user`), by which the serializers tell a name the person wrote from the
+// copy of the account's (utils/shownNames.js). Where they can't be read the name counts as the copy.
+async function withAccountNames(profile) {
+  if (!profile?.user_id || profile.user) return profile;
+  const { data: user } = await supabaseAdmin.from('User')
+    .select('id, username, name, first_name, middle_name, last_name, account_type').eq('id', profile.user_id).maybeSingle();
+  return user ? { ...profile, user } : profile;
+}
+
 async function getLocalProfileByUserId(userId) {
   const { data } = await supabaseAdmin
     .from('LocalProfile')
@@ -264,7 +278,7 @@ async function getLocalProfileByHandle(handle) {
 
   const { data: user, error: userError } = await supabaseAdmin
     .from('User')
-    .select('id, username, name, first_name, middle_name, last_name, profile_picture_url, bio, city, state, verified')
+    .select('id, username, name, first_name, middle_name, last_name, account_type, profile_picture_url, bio, city, state, verified')
     .eq('username', handle)
     .maybeSingle();
   if (userError) throw localProfileUnavailable(userError);
@@ -370,8 +384,13 @@ async function ownLocalProfileView(profile, userId) {
   if (error) throw error;
   const copy = localProfileCopyOfAccount(account);
   const follows = localProfileFollowsAccount(profile, account);
+  const named = { ...profile, user: account };
+  const shown = serializeLocalProfileForViewer(named, { includeLegacyUserId: true });
+  // "Lena H." for whoever they don't know, where that differs from the name on their profile (utils/shownNames.js).
+  const toStrangers = seeingWhole([], () => serializeLocalProfileForViewer(named).displayName);
   return {
-    profile: serializeLocalProfileForViewer(profile, { includeLegacyUserId: true }),
+    profile: shown,
+    shownToOthers: toStrangers === shown.displayName ? null : toStrangers,
     account: { displayName: copy.display_name, avatarUrl: copy.avatar_url },
     followsAccount: { displayName: follows.display_name, avatarUrl: follows.avatar_url },
   };
@@ -802,6 +821,7 @@ module.exports = {
   syncLocalProfileFromAccount,
   localProfileVisibilityFor,
   getLocalProfileByUserId,
+  withAccountNames,
   getLocalProfileByHandle,
   getActivePersonaForUser,
   getPersonaByHandle,

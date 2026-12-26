@@ -54,10 +54,11 @@ struct CardTableReplySheet: View {
     /// The card being answered (the reply goes to the person who sent it).
     let cardId: String
     let content: CardTableContent
+    /// The words so far; the card's page keeps them, so putting the sheet away loses nothing.
+    @Binding var text: String
     /// Back to the card; `sent` true once the reply has gone (the card's page reads the exchange again).
     let onClose: (_ sent: Bool) -> Void
 
-    @State private var text = ""
     /// One per draft, the same on every retry.
     @State private var requestId = UUID().uuidString.lowercased()
     @State private var signature: CardSignature?
@@ -110,7 +111,7 @@ struct CardTableReplySheet: View {
             }
         }
         .environment(\.colorScheme, .dark)
-        .mailClosesOnEscape(sent == nil ? "Back to the card" : "Done", dropsWords: sent == nil && !text.isEmpty) {
+        .mailClosesOnEscape(sent == nil ? "Back to the card" : "Done") {
             onClose(sent != nil)
         }
         .task { await readSignature() }

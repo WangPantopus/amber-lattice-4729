@@ -283,7 +283,7 @@ public final class HomeRecordsViewModel {
         guard homeId == nil else { return }
         do {
             let response: MyHomesResponse = try await api.request(HomesEndpoints.myHomes())
-            homeId = response.homes.first?.home.id
+            homeId = response.defaultHomeId ?? response.homes.first?.home.id
         } catch {
             // Non-fatal: `GET /records/assets` falls back to every
             // accessible home when `homeId` is omitted. Only the

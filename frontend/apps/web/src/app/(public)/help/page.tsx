@@ -65,7 +65,7 @@ const QUESTIONS = [
   { q: 'How do I contact Pantopus support?', a: `Write to ${SUPPORT_EMAIL}.` },
   { q: 'Where do I get the Pantopus app?', a: 'Pantopus is free on the App Store for iPhone and on Google Play for Android.' },
   { q: 'How does Pantopus verify a home?', a: 'By a code on a postcard, a bill or lease, a landlord’s yes, or a phone number and being at home.' },
-  { q: 'Who can see my address?', a: 'Others see a first name and a street, at most. Addresses are never sold and never used for ads.' },
+  { q: 'Who can see my address?', a: 'Others see a first name, a last initial and a street, at most. Addresses are never sold and never used for ads.' },
 ];
 
 export default function HelpPage() {

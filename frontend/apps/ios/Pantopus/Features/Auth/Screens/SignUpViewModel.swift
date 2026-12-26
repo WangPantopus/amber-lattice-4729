@@ -26,7 +26,6 @@ public enum SignUpField: String, Hashable, Sendable, CaseIterable {
     case middleName
     case lastName
     case dateOfBirth
-    case phoneNumber
     case address
     case city
     case state
@@ -46,7 +45,6 @@ public final class SignUpViewModel {
     public var middleName: String = ""
     public var lastName: String = ""
     public var dateOfBirth: Date?
-    public var phoneNumber: String = ""
     public var address: String = ""
     public var city: String = ""
     public var state: String = ""
@@ -104,8 +102,6 @@ public final class SignUpViewModel {
             return AuthValidation.usernameOptional(username)
         case .dateOfBirth:
             return AuthValidation.dateOfBirthOptional(dateOfBirth)
-        case .phoneNumber:
-            return AuthValidation.phoneOptional(phoneNumber)
         case .address:
             let trimmed = address.trimmingCharacters(in: .whitespaces)
             if trimmed.isEmpty { return nil }
@@ -140,7 +136,7 @@ public final class SignUpViewModel {
     public var hasInput: Bool {
         let typedEmail = email == suggestedEmail ? "" : email
         let typedInviteCode = inviteCode == suggestedInviteCode ? "" : inviteCode
-        return ![typedEmail, password, confirmPassword, username, firstName, middleName, lastName, phoneNumber, typedInviteCode]
+        return ![typedEmail, password, confirmPassword, username, firstName, middleName, lastName, typedInviteCode]
             .allSatisfy(\.isEmpty) || dateOfBirth != nil || agreedToTerms
     }
 
@@ -193,7 +189,8 @@ public final class SignUpViewModel {
             _ = try await auth.signUp(
                 email: email.trimmingCharacters(in: .whitespaces).lowercased(),
                 password: password,
-                phoneNumber: PhoneAsTyped.stored(phoneNumber),
+                // Not asked for here; Edit Profile takes one.
+                phoneNumber: nil,
                 username: Self.nilIfEmpty(username.trimmingCharacters(in: .whitespaces).lowercased()),
                 firstName: Self.nilIfEmpty(firstName.trimmingCharacters(in: .whitespaces)),
                 middleName: middleName.isEmpty ? nil : middleName.trimmingCharacters(in: .whitespaces),

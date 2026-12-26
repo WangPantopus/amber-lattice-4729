@@ -41,6 +41,8 @@ public final class ChatListViewModel {
     private var pendingMuteKeys: Set<String> = []
     private var preferencesTask: Task<Void, Never>?
     private var hiddenKeys: Set<String> = []
+    /// Chats with a person whose hiding the server hasn't answered yet.
+    private var hidingKeys: Set<String> = []
     private var mutedKeys: Set<String> = []
     private var badgeTask: Task<Void, Never>?
     private var messageTask: Task<Void, Never>?
@@ -215,14 +217,36 @@ public final class ChatListViewModel {
         refreshTask = nil
     }
 
-    /// Swipe action — remove the conversation from the list until new unread arrives.
+    /// Swipe action — remove the conversation from the list until new unread arrives. A chat with a person is hidden by
+    /// the server, so on every device, and never kept hidden on this phone too: it would hold back the next messages by
+    /// what was unread before. A group's is hidden on this phone alone.
     public func hideConversation(storageKey: String) {
         guard storageKey != aiRow.storageKey else { return }
-        let unreadBaseline = allRows.first { $0.storageKey == storageKey }?.unread ?? 0
-        preferences.hide(storageKey, unreadBaseline: unreadBaseline)
-        hiddenKeys.insert(storageKey)
+        guard let row = allRows.first(where: { $0.storageKey == storageKey }), storageKey == "person:\(row.id)" else {
+            preferences.hide(storageKey, unreadBaseline: allRows.first { $0.storageKey == storageKey }?.unread ?? 0)
+            hiddenKeys.insert(storageKey)
+            applyFilter()
+            publishBadgeCount()
+            return
+        }
+        hidingKeys.insert(storageKey)
         applyFilter()
-        publishBadgeCount()
+        let session = AuthManager.shared.requestSessionGeneration
+        Task { [self] in
+            let hidden = await HiddenChats.shared.hide(otherUserId: row.id, api: api)
+            hidingKeys.remove(storageKey)
+            guard session == AuthManager.shared.requestSessionGeneration else { return }
+            guard hidden else {
+                refreshFailureMessage = "Couldn't hide this chat. Please try again."
+                applyFilter()
+                return
+            }
+            // The server leaves it out from here on, and brings it back with the next message.
+            allRows.removeAll { $0.storageKey == storageKey }
+            applyFilter()
+            await fetch(force: true)
+            await ChatBadgeStore.shared.refresh()
+        }
     }
 
     /// Mute is confirmed by the server so other devices and push agree.
@@ -409,7 +433,7 @@ public final class ChatListViewModel {
 
     private func applyFilter() {
         autoUnhideConversationsWithUnread()
-        let visibleRows = allRows.filter { !hiddenKeys.contains($0.storageKey) }
+        let visibleRows = allRows.filter { !hiddenKeys.contains($0.storageKey) && !hidingKeys.contains($0.storageKey) }
         let filtered: [ConversationRowContent] =
             switch activeFilter {
             case .all: visibleRows

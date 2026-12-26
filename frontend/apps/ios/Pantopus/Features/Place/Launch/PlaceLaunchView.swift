@@ -312,7 +312,7 @@ struct PlaceLaunchView: View {
         HStack(alignment: .top, spacing: 8) {
             Icon(.shieldCheck, size: 15, strokeWidth: 2.1, color: Theme.Color.home)
                 .padding(.top, 2)
-            (Text("Others see a first name and a street. ")
+            (Text("Others see a first name, a last initial and a street. ")
                 + Text("Never your house number.").fontWeight(.semibold).foregroundColor(Theme.Color.appText))
                 .font(.system(size: 13))
                 .lineSpacing(3)

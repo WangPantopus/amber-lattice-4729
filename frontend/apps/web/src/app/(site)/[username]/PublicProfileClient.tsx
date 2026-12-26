@@ -989,7 +989,7 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
     } catch (err: unknown) {
       if (!current()) return;
       console.error('Failed to create chat:', err);
-      // The server's reason (e.g. "Unable to message this user", rate limits)
+      // The server's reason (e.g. "You can't message this person", rate limits)
       // instead of a button that silently does nothing.
       const reason = err instanceof Error ? err.message.trim() : '';
       toast.error(reason || 'Couldn\'t start a conversation. Try again.');

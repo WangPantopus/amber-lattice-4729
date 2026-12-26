@@ -289,7 +289,7 @@ private val homePermissions: Map<NavigationDrawerDestination, List<String>> =
         NavigationDrawerDestination.HomeMailbox to listOf("mailbox.view"),
         NavigationDrawerDestination.HomePackages to listOf("packages.view"),
         NavigationDrawerDestination.HomeDocuments to listOf("docs.view"),
-        NavigationDrawerDestination.HomeEmergency to listOf("sensitive.view"),
+        NavigationDrawerDestination.HomeEmergency to listOf("emergency.view"),
         NavigationDrawerDestination.HomeAccessCodes to listOf("access.view_wifi", "access.view_codes"),
         NavigationDrawerDestination.HomeGuestPasses to listOf("members.manage"),
         NavigationDrawerDestination.HomePets to listOf("home.view"),

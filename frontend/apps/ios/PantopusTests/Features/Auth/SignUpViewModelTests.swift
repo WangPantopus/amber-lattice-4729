@@ -115,18 +115,6 @@ final class SignUpViewModelTests: XCTestCase {
         XCTAssertNil(vm.validate(.dateOfBirth))
     }
 
-    func test_phone_optional_but_must_be_e164_when_present() {
-        let vm = SignUpViewModel()
-        XCTAssertNil(vm.validate(.phoneNumber)) // optional
-        vm.phoneNumber = "555-1234"
-        XCTAssertEqual(
-            vm.validate(.phoneNumber),
-            "Enter the number with its area code, like 360 555 0123."
-        )
-        vm.phoneNumber = "+15555550123"
-        XCTAssertNil(vm.validate(.phoneNumber))
-    }
-
     func test_address_city_state_zip_optional_but_min_length_when_given() {
         let vm = SignUpViewModel()
         XCTAssertNil(vm.validate(.address))

@@ -15,7 +15,7 @@ import SwiftUI
 /// The four lines of the promise, verbatim from the web `PrivacyPromise`.
 /// Every line is a statement about what the product does today.
 public let privacyPromiseLines: [String] = [
-    "Others see a first name and a street at most. Never a house number or unit.",
+    "Others see a first name, a last initial and a street at most. Never a house number or unit.",
     "We never sell your address or use it for ads.",
     "Verifying never asks for your GPS. It works by mail, a landlord, or a document you choose.",
     "Verification documents are seen only by Pantopus, never by others, and deleted once your claim is decided."
@@ -87,8 +87,7 @@ struct PlacePrivacyMirrorView: View {
                         .kerning(-0.4)
                         .foregroundStyle(Theme.Color.appText)
                     // On a page as wide as two columns the words keep a line that reads well, off the half Duo's fold.
-                    Text("This is your address as someone outside your household sees it, rendered by the same code that serves them. "
-                        + "If it looks wrong here, it is wrong for them too.")
+                    Text("This is your address as somebody outside your household sees it, exactly as Pantopus shows it to them.")
                         .font(.system(size: 14))
                         .lineSpacing(3)
                         .foregroundStyle(Theme.Color.appTextSecondary)

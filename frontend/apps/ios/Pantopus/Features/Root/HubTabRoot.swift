@@ -1140,9 +1140,9 @@ public struct HubTabRoot: View {
             // Back on the root (a save, a join or a removal may have changed it).
             if atRoot, navigationReady { Task { await resolvePlaceRoot() } }
         }
-        .onChange(of: rootTabs.selected) { _, _ in
+        .onChange(of: rootTabs.restingTab) { _, _ in
             // Cross-tab dispatch may select this tab *after* the pending
-            // destination landed — re-attempt once ownership arrives.
+            // destination landed — re-attempt once ownership arrives, and the stack is at rest.
             consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs.sceneID))
             consumeMenuActionIfNeeded()
             consumeMailRequestIfNeeded()
@@ -1661,7 +1661,7 @@ public struct HubTabRoot: View {
 
     /// A sub-tab or screens asked for in this Business Mode tab (a link, a side-menu row, Home's buttons).
     private func consumeBusinessRequestIfNeeded() {
-        guard case let .business(tab) = mode, navigationReady, rootTabs.selected == tab,
+        guard case let .business(tab) = mode, navigationReady, rootTabs.restingTab == tab,
               let request = rootTabs.businessRequest, request.tab == tab, request.businessId == businessId else { return }
         rootTabs.businessRequest = nil
         // A setup row names no sub-tab: the one on screen stays under it.
@@ -1678,7 +1678,7 @@ public struct HubTabRoot: View {
     /// `route(forDrawer:)` on top of this stack, "Back to Place" returns to
     /// its root, and the Switch chip opens the Identity Center.
     private func consumeMenuActionIfNeeded() {
-        guard mode == .hub, navigationReady, rootTabs.selected == .place,
+        guard mode == .hub, navigationReady, rootTabs.restingTab == .place,
               let action = rootTabs.pendingMenuAction else { return }
         rootTabs.pendingMenuAction = nil
         switch action {
@@ -1694,6 +1694,8 @@ public struct HubTabRoot: View {
             path.removeAll { _ in true }
         case .identityCenter:
             navDrawerIdentityCenter = LaunchFeatures.personas
+        case let .christmasCard(toUserId, toName, draft):
+            openMenuRow(.christmasCards(toUserId: toUserId, toName: toName, draft: draft))
         }
     }
 
@@ -1733,7 +1735,7 @@ public struct HubTabRoot: View {
     /// Another tab asked the Mail tab for its top (the side menu's Mailbox
     /// row, the You screen's mail tile) or a screen on it (a Place card).
     private func consumeMailRequestIfNeeded() {
-        guard mode == .mailbox, navigationReady, rootTabs.selected == .mail,
+        guard mode == .mailbox, navigationReady, rootTabs.restingTab == .mail,
               let request = rootTabs.pendingMailRequest else { return }
         rootTabs.pendingMailRequest = nil
         switch request {
@@ -2003,7 +2005,7 @@ public struct HubTabRoot: View {
     }
 
     private func consumeAddHomeRequestIfNeeded() {
-        guard mode == .hub, navigationReady, rootTabs.selected == .place, addHomeRequest != nil else { return }
+        guard mode == .hub, navigationReady, rootTabs.restingTab == .place, addHomeRequest != nil else { return }
         addHomeRequest = nil
         // The sidebar's row stays in view over the screen it opened.
         if rootTabs.showsSidebar, path.last == .addHome { return }
@@ -2016,7 +2018,7 @@ public struct HubTabRoot: View {
     /// Place- and Mail-tab instances consume only while their own tab is
     /// selected, so two mounted instances never race for one destination.
     private func consumeDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
-        guard navigationReady, rootTabs.selected == owningTab else { return }
+        guard navigationReady, rootTabs.restingTab == owningTab else { return }
         // An onChange callback can still carry a value consumed by the
         // mount task in the same frame. Never push that stale value twice.
         let fromChat = router.pendingFromChat
@@ -2296,8 +2298,8 @@ public struct HubTabRoot: View {
             openSentCard(id)
             _ = router.consume()
         case let .mailCards(design):
-            // A public card page's link: the card flow with its picture chosen, over the Mailbox.
-            openMailboxScreen(.christmasCards(design: design))
+            // A public card page's link, or a photo shared into a card: the card flow, with its picture chosen.
+            path.append(.christmasCards(design: design))
             _ = router.consume()
         case let .cards(slug):
             // The sheet, and that card over it: Back is all the cards.
@@ -2405,9 +2407,11 @@ public struct HubTabRoot: View {
         case .pulse:
             return tab == .place && !LaunchFeatures.pulseRedesign
         case .vacationHold, .mailDay, .stamps, .mailTask,
-             .mailTranslation, .unboxing, .packageGig, .earn, .mailbox, .mailItem, .mailSentCard, .mailCards:
+             .mailTranslation, .unboxing, .packageGig, .earn, .mailbox, .mailItem, .mailSentCard:
             // With Mailbox off for launch, the Place stack shows the placeholder.
             return tab == (LaunchFeatures.mailbox ? .mail : .place)
+        case .mailCards:
+            return tab == .place
         default:
             return tab == .place
         }
@@ -4626,6 +4630,7 @@ public struct HubTabRoot: View {
                         draft: draft
                     )
                 },
+                asksForSent: mode != .mailbox,
                 onSeeInSent: { cardId in Task { @MainActor in seeInSent(cardId) } },
                 onDone: {
                     Task { @MainActor in
@@ -5481,14 +5486,15 @@ extension HubRoute {
     }
 }
 
-/// Personal mail asks who's holding the phone first (founder, 2026-11-06).
+/// Personal mail asks who's holding the phone first (founder, 2026-11-06). Writing a card shows none: `.christmasCards`
+/// doesn't ask (founder, 2026-12-26), and what was sent does.
 extension HubRoute {
     static let mailGuardReason = "Verify to open Mail"
 
     var isMailScreen: Bool {
         switch self {
         case .mailItemDetail, .mailboxVault, .mailboxSearch, .mailboxRoot, .mailboxMap, .vacationHold, .ceremonialMail,
-             .ceremonialMailOpen, .mailWelcome, .mailRoutingQueue, .christmasCards, .mailSentCard, .mailParty, .mailDay,
+             .ceremonialMailOpen, .mailWelcome, .mailRoutingQueue, .mailSentCard, .mailParty, .mailDay,
              .stamps, .mailTask, .mailTaskList, .mailTranslation, .unboxing, .packageGig, .communityMail, .homeRecords, .earn:
             true
         default:

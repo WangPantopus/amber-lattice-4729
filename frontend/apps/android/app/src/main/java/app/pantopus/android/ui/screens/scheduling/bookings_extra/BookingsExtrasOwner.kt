@@ -45,7 +45,7 @@ internal object BookingsExtrasOwner {
             SchedulingPillar.Personal -> SchedulingOwner.Personal
             SchedulingPillar.Home ->
                 when (val r = homes.myHomes()) {
-                    is NetworkResult.Success -> r.data.homes.firstOrNull()?.id?.let { SchedulingOwner.Home(it) }
+                    is NetworkResult.Success -> r.data.livingIn?.id?.let { SchedulingOwner.Home(it) }
                     is NetworkResult.Failure -> null
                 }
             SchedulingPillar.Business ->

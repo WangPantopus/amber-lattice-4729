@@ -1441,7 +1441,7 @@ private fun ContentColumn(
         }
         if (row.body != null) {
             Spacer(Modifier.height(Spacing.s1))
-            BodyLine(text = row.body, icon = row.bodyIcon, emphasis = row.bodyEmphasis)
+            BodyLine(text = row.body, icon = row.bodyIcon, emphasis = row.bodyEmphasis, maxLines = row.bodyMaxLines)
         }
         if (!row.chips.isNullOrEmpty() || row.bidderStack != null || row.splitWith != null) {
             Spacer(Modifier.height(Spacing.s1))
@@ -1482,9 +1482,10 @@ private fun BodyLine(
     text: String,
     icon: PantopusIcon?,
     emphasis: RowBodyEmphasis,
+    maxLines: Int,
 ) {
     when (emphasis) {
-        RowBodyEmphasis.Secondary -> MetaLine(text = text, icon = icon)
+        RowBodyEmphasis.Secondary -> MetaLine(text = text, icon = icon, maxLines = maxLines)
         RowBodyEmphasis.Primary ->
             Row(
                 verticalAlignment = Alignment.Top,
@@ -1502,7 +1503,7 @@ private fun BodyLine(
                     text = text,
                     style = PantopusTextStyle.small,
                     color = PantopusColors.appText,
-                    maxLines = 2,
+                    maxLines = maxLines,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -1513,6 +1514,7 @@ private fun BodyLine(
 private fun MetaLine(
     text: String,
     icon: PantopusIcon?,
+    maxLines: Int = 2,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1530,7 +1532,7 @@ private fun MetaLine(
             text = text,
             style = PantopusTextStyle.caption,
             color = PantopusColors.appTextSecondary,
-            maxLines = 2,
+            maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
         )
     }

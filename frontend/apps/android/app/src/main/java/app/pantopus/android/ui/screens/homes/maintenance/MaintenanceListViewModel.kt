@@ -244,7 +244,7 @@ class MaintenanceListViewModel
             generation: Long,
         ): Stored<GetHomeMaintenanceResponse> {
             val refusal = gate.checkForRead(force) { if (generation == readGeneration) clearCopy() }
-            if (generation == readGeneration) _canEdit.value = refusal == null && gate.can("home.edit")
+            if (generation == readGeneration) _canEdit.value = refusal == null && gate.canManageMaintenance()
             if (refusal != null) return Stored(failure = refusal)
             if (generation != readGeneration) return Stored()
             val stored = repo.getHomeMaintenanceStored(homeId, force || !gate.showsCopy)

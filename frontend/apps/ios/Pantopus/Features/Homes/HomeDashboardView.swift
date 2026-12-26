@@ -327,6 +327,14 @@ struct HomeDashboardView: View {
                     .shortPageButton(content.canOpenTasks ? .secondary : .primary)
                     .accessibilityIdentifier("homeDashboard_residencyStatus")
             }
+            if content.verificationKind == nil, let refused = content.refused, refused.waits() == nil {
+                Button("Send another document") {
+                    guard viewModel.isCurrent else { return }
+                    if refused.isResident { onOpenResidencyStatus?(homeId) } else { onClaimOwnership?() }
+                }
+                .shortPageButton(.primary)
+                .accessibilityIdentifier("homeDashboard_sendAnotherDocument")
+            }
             if content.verificationKind == "ownership" {
                 Button("Continue ownership verification") { if viewModel.isCurrent { onClaimOwnership?() } }
                     .shortPageButton(content.canOpenTasks ? .secondary : .primary)
@@ -451,11 +459,11 @@ struct HomeDashboardView: View {
     private func overviewSection(_ content: HomeDashboardContent) -> some View {
         HomeOverviewSection(
             content: content,
-            onOpenEmergency: { if viewModel.can("sensitive.view") { onOpenEmergency?(homeId) } },
+            onOpenEmergency: { if viewModel.can("emergency.view") { onOpenEmergency?(homeId) } },
             onOpenIssues: viewModel.can("maintenance.view")
                 ? onOpenIssues.map { openIssues in { openIssues(homeId) } } : nil,
             canViewActivity: viewModel.shows("security.manage"),
-            canViewEmergency: viewModel.shows("sensitive.view")
+            canViewEmergency: viewModel.shows("emergency.view")
         )
     }
 

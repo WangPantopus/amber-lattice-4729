@@ -76,14 +76,15 @@ describe('GET /api/homes/:id/public-profile', () => {
     expect(res.body.owner).toBeNull();
   });
 
-  it('shows a member the exact address and the full name', async () => {
+  // The owner here isn't in the member's household: "Yingpeng W." (utils/shownNames.js).
+  it('shows a member the exact address and who owns it', async () => {
     checkHomePermission.mockResolvedValue({ hasAccess: true });
     const res = await request(makeApp())
       .get(`/api/homes/${HOME_ID}/public-profile`)
       .set('x-test-user-id', OUTSIDER);
     expect(res.status).toBe(200);
     expect(res.body.home).toMatchObject({ address: '1214 NE Birch St Apt 3', zipcode: '98607', address_redacted: false });
-    expect(res.body.owner.name).toBe('Yingpeng Wang');
+    expect(res.body.owner.name).toBe('Yingpeng W.');
   });
 
   it('keeps a pending claimant outside the household identity boundary', async () => {

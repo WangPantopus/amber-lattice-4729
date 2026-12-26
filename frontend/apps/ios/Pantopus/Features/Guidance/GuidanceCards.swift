@@ -242,7 +242,7 @@ enum GuidanceCatalog {
         if !variants.joinedByInvite {
             rows.append(GuidanceRow(
                 icon: .lock,
-                text: "Only you see the address you type, others see your first name, never your address."
+                text: "Only you see the address you type, others see your first name and last initial, never your address."
             ))
         }
         rows.append(GuidanceRow(

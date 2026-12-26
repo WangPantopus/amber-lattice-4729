@@ -142,7 +142,7 @@ async function proposeTrade({ targetListingId, proposerId, offeredListingIds, me
   }
 
   // 5. Notify target user (non-blocking), naming the proposer by their Local Profile as listing offers do
-  const proposerName = await loadTaskPersonName(proposerId, 'Someone');
+  const proposerName = await loadTaskPersonName(proposerId, 'Someone', targetUserId);
   notificationService.createNotification({
     userId: targetUserId,
     type: 'listing_trade_proposed',

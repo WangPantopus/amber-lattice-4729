@@ -295,7 +295,7 @@ final class HomeDashboardViewModel {
             "add_member": "members.view", "view_bills": "finance.view", "view_polls": "home.view",
             "view_maintenance": "maintenance.view", "view_issues": "maintenance.view", "pets": "home.view",
             "calendar": "calendar.view",
-            "view_docs": "docs.view", "view_emergency": "sensitive.view", "view_packages": "packages.view",
+            "view_docs": "docs.view", "view_emergency": "emergency.view", "view_packages": "packages.view",
             "view_tasks": "tasks.view", "view_claims": "ownership.view", "view_property_details": "home.view"
         ]
         if action == "access_codes" { return can("access.view_wifi") || can("access.view_codes") }
@@ -522,10 +522,18 @@ final class HomeDashboardViewModel {
         try requireCurrent(revision)
         guard final.fingerprint == opening.fingerprint else { throw APIError.invalidResponse }
         canCreateTask = collection?.collectionCapabilities?.canCreate == true
+        // Nothing waits here: a claim Pantopus turned down says so, with its reason and the way on.
+        var refused: RefusedClaimDTO?
+        if opening.verificationKind == nil {
+            let claims = try? await HomesStoreReads.myClaims(store: ScreenStore.store(for: api), force: true).value
+            try requireCurrent(revision)
+            refused = claims?.refused?.first { $0.homeId == homeId }
+        }
         state = .limited(HomeDashboardLimitedContent(
             verificationKind: opening.verificationKind,
             verificationStatus: opening.verificationStatus,
-            canOpenTasks: collection != nil
+            canOpenTasks: collection != nil,
+            refused: refused
         ))
     }
 
@@ -988,8 +996,8 @@ final class HomeDashboardViewModel {
     // MARK: - Security-state banner (parity contract — mirrored in Android)
 
     /// Pure projection of `Home.security_state` onto the dashboard
-    /// banner. Copy is lifted verbatim from RN's `ownershipCopy.ts`
-    /// (`CLAIM_WINDOW` / `REVIEW_REQUIRED` / `DISPUTE` / `FROZEN`) and the
+    /// banner. The copy says in plain words what RN's `ownershipCopy.ts`
+    /// (`CLAIM_WINDOW` / `REVIEW_REQUIRED` / `DISPUTE` / `FROZEN`) did, and the
     /// render gate matches `HomeStatusBanner.tsx:33` — `normal` and
     /// `frozen_silent` render nothing.
     /// `canInviteCoOwner` drops the claim window's CTA for viewers who can't
@@ -1007,19 +1015,19 @@ final class HomeDashboardViewModel {
             return HomeSecurityBannerContent(
                 state: state,
                 icon: .clock,
-                title: "Claim Window Active",
-                body: date.map { "Co-owners can verify ownership until \($0)." }
-                    ?? "Co-owners can verify ownership while the window is open.",
-                ctaLabel: canInviteCoOwner ? "Invite Co-Owner" : nil,
+                title: "A co-owner can still confirm this home",
+                body: date.map { "Somebody who owns it too can show that here until \($0)." }
+                    ?? "Somebody who owns it too can show that here.",
+                ctaLabel: canInviteCoOwner ? "Invite a co-owner" : nil,
                 action: canInviteCoOwner ? .inviteCoOwner : .noAction
             )
         case .reviewRequired:
             return HomeSecurityBannerContent(
                 state: state,
                 icon: .shield,
-                title: "Review Required",
-                body: "New owner claims require manual review.",
-                ctaLabel: "Learn Why",
+                title: "A person checks who owns this home",
+                body: "If somebody says that they own it, a reviewer looks at it first.",
+                ctaLabel: "Learn why",
                 action: .openSecuritySettings
             )
         case .disputed:
@@ -1028,7 +1036,7 @@ final class HomeDashboardViewModel {
                 icon: .alertTriangle,
                 title: "Verification dispute active",
                 body: "Some sensitive actions are temporarily restricted.",
-                ctaLabel: "View Details",
+                ctaLabel: "View details",
                 action: .openSecuritySettings
             )
         case .frozen:
@@ -1039,7 +1047,7 @@ final class HomeDashboardViewModel {
                 state: state,
                 icon: .lock,
                 title: "Home protections enabled",
-                body: "Some actions require support.",
+                body: "For some changes, write to support.",
                 ctaLabel: nil,
                 action: .noAction
             )

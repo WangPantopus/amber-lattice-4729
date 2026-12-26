@@ -26,6 +26,7 @@
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
+const { namingFor } = require('../utils/shownNames');
 const shared = require('./businessMoney/shared');
 const invoicePayments = require('./businessMoney/invoicePayments');
 const moneyCards = require('./moneyCards');
@@ -132,7 +133,9 @@ async function checkPair(meId, otherId, { verb = 'ask', needAdultConfirm = true 
   return { me, other };
 }
 
-async function nameOf(userId) {
+// For words that go to somebody else than the person asking, `reader` is who reads them (utils/shownNames.js).
+async function nameOf(userId, reader = null) {
+  if (reader) return namingFor(reader, userId, () => nameOf(userId));
   const { people, accounts } = await moneyCards.partiesFor([{ business_user_id: userId }]);
   return moneyCards.partyOf(userId, people, accounts).name;
 }
@@ -365,7 +368,7 @@ async function createRequest({ askerId, payerId, amountCents: rawAmount, whatFor
   if (!made && !sameRequest(row, wanted)) throw fail(409, 'REQUEST_REUSED', 'This request was already sent with other details.');
   const written = await moneyCards.writeCard(row);
   if (made) {
-    const askerName = await nameOf(askerId);
+    const askerName = await nameOf(askerId, row.recipient_user_id);
     void notify(row.recipient_user_id, {
       type: 'money_request_received',
       title: `${askerName} asked you for ${shared.money(row.total_cents)}`,
@@ -467,7 +470,7 @@ async function closeRequest({ invoiceId, userId, as }) {
       .catch((err) => logger.warn('moneyRequests.hold_not_released', { invoiceId: row.id, error: err.message }));
   }
   if (reason === 'declined') {
-    const payerName = await nameOf(row.recipient_user_id);
+    const payerName = await nameOf(row.recipient_user_id, row.business_user_id);
     void notify(row.business_user_id, {
       type: 'money_request_declined',
       title: `${payerName} declined your request for ${shared.money(row.total_cents)}`,
@@ -527,7 +530,7 @@ async function tellRefunded(invoiceId) {
   try {
     const row = await readRow(invoiceId);
     if (!row?.paid_at) return false;
-    const payeeName = await nameOf(row.business_user_id);
+    const payeeName = await nameOf(row.business_user_id, row.recipient_user_id);
     return await notify(row.recipient_user_id, {
       type: 'money_request_refunded',
       title: `${payeeName} refunded ${shared.money(row.total_cents)}`,
@@ -587,7 +590,7 @@ async function notify(userId, { type, title, body, link = null, key, row, roomId
 async function afterPersonPaid(row, payment) {
   try {
     const written = await moneyCards.writeCard(row);
-    const payerName = await nameOf(row.recipient_user_id);
+    const payerName = await nameOf(row.recipient_user_id, row.business_user_id);
     await notify(row.business_user_id, {
       type: 'money_request_paid',
       title: `${payerName} paid ${shared.money(payment.amount_total)}`,

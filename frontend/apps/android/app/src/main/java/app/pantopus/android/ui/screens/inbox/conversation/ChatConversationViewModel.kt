@@ -228,6 +228,9 @@ class ChatConversationViewModel
         private val _isBlocking = MutableStateFlow(false)
         val isBlocking: StateFlow<Boolean> = _isBlocking.asStateFlow()
 
+        private val _isHidingChat = MutableStateFlow(false)
+        val isHidingChat: StateFlow<Boolean> = _isHidingChat.asStateFlow()
+
         private val _isReporting = MutableStateFlow(false)
         val isReporting: StateFlow<Boolean> = _isReporting.asStateFlow()
 
@@ -1897,14 +1900,14 @@ class ChatConversationViewModel
          * pre-bid message allowance (`backend/routes/chats.js:1574`).
          */
 
-        /** A 403 refusal of the send itself (`chats.js` "Unable to message this user" / "Not a participant"). */
+        /** A 403 refusal of the send itself (`chats.js` "You can't message this person" / "Not a participant"). */
         private fun isSendRefused(error: NetworkError): Boolean =
             error is NetworkError.Forbidden || (error is NetworkError.ClientError && error.code == 403)
 
         /**
          * 403: the server refuses this pairing (blocked, not a participant,
          * or the account can't message). Retrying cannot succeed: show the
-         * server's reason ("Unable to message this user") and mark the row
+         * server's reason ("You can't message this person") and mark the row
          * "Not sent" without a Retry.
          */
         private fun markRefused(
@@ -2479,6 +2482,23 @@ class ChatConversationViewModel
             }
         }
 
+        /** "Hide this chat": out of the list until a new message arrives. The list says so, with Undo. */
+        fun hideChat(
+            onFailed: () -> Unit = {},
+            onHidden: () -> Unit = {},
+        ) {
+            val target = mode as? ChatThreadMode.Person ?: return
+            if (_isHidingChat.value) return
+            viewModelScope.launch {
+                _isHidingChat.value = true
+                try {
+                    if (repo.setConversationHidden(target.otherUserId, hidden = true) is NetworkResult.Success) onHidden() else onFailed()
+                } finally {
+                    _isHidingChat.value = false
+                }
+            }
+        }
+
         /**
          * Report the person counterparty via `POST /api/users/:userId/report`
          * (route `backend/routes/users.js:4153`, Joi validator `:4137` —
@@ -2966,6 +2986,37 @@ class ChatConversationViewModel
             return ChatInvoiceCustomer(userId = person.userId.orEmpty(), name = name)
         }
 
+        /**
+         * Kept messages name their people as they were read then. A room's people are read anew each time it opens or catches up:
+         * their names, as this reader may read them now, go before the kept ones (the website's `namedAsNow`).
+         */
+        private fun nameRoomPeople(room: ChatRoomDetail) {
+            if (nameSenders(room.participants.orEmpty().associate { it.userId to it.user?.displayName })) rebuild()
+        }
+
+        /** Puts these names (by user id) on the messages of those people. Whether any changed. */
+        private fun nameSenders(names: Map<String?, String?>): Boolean {
+            var renamed = false
+            messages.forEachIndexed { index, message ->
+                val sender = message.sender ?: return@forEachIndexed
+                val name = names[sender.id]?.trim()?.takeIf { it.isNotEmpty() && it != sender.displayLabel } ?: return@forEachIndexed
+                messages[index] = message.copy(sender = sender.copy(displayName = name))
+                renamed = true
+            }
+            return renamed
+        }
+
+        /**
+         * The same for a chat with one person, by the name the header has. Only between a person's longer and shorter name
+         * ("Lena Hart", "Lena H."): a header can also hold a placeholder.
+         */
+        private fun nameThePersonAsInTheHeader() {
+            val otherUserId = (mode as? ChatThreadMode.Person)?.otherUserId ?: return
+            val name = (_counterparty.value as? ChatCounterparty.Person)?.displayName ?: return
+            val kept = messages.lastOrNull { it.sender?.id == otherUserId }?.sender?.displayLabel ?: return
+            if (kept.substringBefore(' ') == name.substringBefore(' ')) nameSenders(mapOf(otherUserId to name))
+        }
+
         /** False when there's no room to read or it couldn't be read; the page's own refusal then stands. */
         private suspend fun refreshRoomAvailability(context: HistoryReadContext): Boolean {
             val target = context.mode as? ChatThreadMode.Room ?: return false
@@ -2974,6 +3025,7 @@ class ChatConversationViewModel
             if (result !is NetworkResult.Success) return false
             val room = result.data.room
             _invoiceCustomer.value = invoiceCustomerOf(target, room)
+            nameRoomPeople(room)
             _group.value = room.takeIf { it.group != null && target.asBusinessUserId == null }
             val membership = room.participants?.firstOrNull { it.userId == messageIdentityId }
             val refusal =
@@ -3107,6 +3159,7 @@ class ChatConversationViewModel
             hasMore = copy.hasMore ?: false
             oldestCursor = copy.nextCursor ?: paginationCursor(messages.firstOrNull())
             updateActiveRooms(copy)
+            nameThePersonAsInTheHeader()
             rebuild()
             return true
         }
