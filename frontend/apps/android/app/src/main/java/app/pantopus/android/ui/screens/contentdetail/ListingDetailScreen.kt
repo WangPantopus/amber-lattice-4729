@@ -45,6 +45,7 @@ import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.inbox.items.SendInChat
+import app.pantopus.android.ui.screens.insights.OwnInsights
 import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.theme.PantopusColors
@@ -133,6 +134,9 @@ fun ListingDetailScreen(
     val overflowItems =
         viewModel.listingSnapshot()?.let { listing ->
             listOfNotNull(
+                ContentDetailOverflowItem(label = "View insights", testTag = "listingDetailInsights") {
+                    OwnInsights.open("listing/${listing.id}")
+                }.takeIf { LaunchFeatures.marketplace && viewModel.isOwnedByMe() },
                 ContentDetailOverflowItem(label = "Send in a chat", testTag = "listingDetail.sendInChat") {
                     SendInChat.open("listing", listing.id)
                 }.takeIf { LaunchFeatures.marketplace },

@@ -644,6 +644,14 @@ class GigDetailViewModel
          */
         fun viewerIsPartOfTask(): Boolean = viewerIsOwner || viewerIsWorker || viewerActsForBusiness
 
+        /** Your own insights for this task: one you posted has its page; one you did is among the tasks you did. */
+        fun insightsPath(): String? =
+            when {
+                viewerIsOwner -> "task/${currentGigId()}"
+                viewerIsWorker -> "tasks?view=did"
+                else -> null
+            }
+
         fun canAskQuestion(): Boolean =
             currentUserId() != null && !viewerIsOwner && rawGig?.status in setOf("open", "assigned", "in_progress")
 

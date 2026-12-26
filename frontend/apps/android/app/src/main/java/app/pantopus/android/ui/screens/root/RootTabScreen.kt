@@ -66,11 +66,13 @@ import app.pantopus.android.core.LaunchFeature
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.core.perf.ScreenTiming
 import app.pantopus.android.core.routing.DeepLinkRouter
+import app.pantopus.android.core.security.SecureScreenEffect
 import app.pantopus.android.core.security.SensitiveScreenGuard
 import app.pantopus.android.data.ai.AIComposerDraft
 import app.pantopus.android.data.ai.AIComposerDrafts
 import app.pantopus.android.data.ai.AIScreenContext
 import app.pantopus.android.data.api.models.businesses.BusinessPermission
+import app.pantopus.android.data.api.models.insights.InsightActionDto
 import app.pantopus.android.data.api.models.mailbox.CardSheetKind
 import app.pantopus.android.data.api.models.mailbox.CardSheetList
 import app.pantopus.android.data.api.models.saved.SavedItemDto
@@ -435,6 +437,10 @@ import app.pantopus.android.ui.screens.inbox.newmessage.NewMessageScreen
 import app.pantopus.android.ui.screens.inbox.search.ChatSearchResult
 import app.pantopus.android.ui.screens.inbox.search.ChatSearchResultKind
 import app.pantopus.android.ui.screens.inbox.search.ChatSearchScreen
+import app.pantopus.android.ui.screens.insights.InsightsScreen
+import app.pantopus.android.ui.screens.insights.InsightsViewModel
+import app.pantopus.android.ui.screens.insights.OwnInsights
+import app.pantopus.android.ui.screens.insights.WalletMoneySummary
 import app.pantopus.android.ui.screens.listing_offers.ListingOffersScreen
 import app.pantopus.android.ui.screens.listing_offers.ListingOffersViewModel
 import app.pantopus.android.ui.screens.listings.MyListingsScreen
@@ -2439,6 +2445,11 @@ private object ChildRoutes {
 
     fun walletAsk(ask: String): String = "wallet/open/$ask"
 
+    /** A person's own insights (`GET /api/insights/<path>`), by that path: "post/<id>", "money?period=month". */
+    const val INSIGHTS = "insights?${InsightsViewModel.PATH_KEY}={${InsightsViewModel.PATH_KEY}}"
+
+    fun insights(path: String): String = "insights?${InsightsViewModel.PATH_KEY}=${Uri.encode(path)}"
+
     /** WS5.1 — full wallet transaction history. */
     const val WALLET_ACTIVITY = "wallet/activity"
 
@@ -2918,6 +2929,40 @@ private fun NavHostController.leaveFor(
     route: String,
     leaving: Int,
 ) = navigate(route) { popUpTo(leaving) { inclusive = true } }
+
+/** Where a button of a person's own insights opens; null for one this app has no screen for, which isn't drawn. */
+private fun insightRoute(action: InsightActionDto): String? {
+    val id = action.id.orEmpty()
+    return when (action.kind) {
+        "insights" -> action.path?.let(ChildRoutes::insights)
+        "home_money" -> ChildRoutes.placeDetail(id, "money")
+        "find_order" -> ChildRoutes.ORDER_BOOK_SHOP
+        "payouts" -> ChildRoutes.SETTINGS_PAYMENTS
+        "edit_post" -> ChildRoutes.editPost(id)
+        "open_plan", "plan_again" -> PlansRoutes.plan(id)
+        "edit_listing" -> ChildRoutes.editListing(id)
+        "new_listing" -> ChildRoutes.COMPOSE_LISTING
+        "see_offers" -> if (action.about == "task") ChildRoutes.gigDetail(id) else ChildRoutes.listingOffers(id)
+        "edit_task" -> ChildRoutes.editGig(id)
+        "new_task" -> ChildRoutes.quickPostGig(GigsCategory.All.key)
+        "find_tasks" -> ChildRoutes.GIGS_FEED
+        else -> null
+    }
+}
+
+/** Opens it. A plan or a task its insights were opened from is right under them: they close, instead of a second copy opening. */
+private fun NavHostController.openInsightAction(action: InsightActionDto) {
+    val route = insightRoute(action) ?: return
+    val under = previousBackStackEntry
+    val isUnder =
+        action.id != null &&
+            when (action.kind) {
+                "open_plan", "plan_again" -> under?.arguments?.getString(PlansRoutes.PLAN_ID_KEY) == action.id
+                "see_offers" -> action.about == "task" && under?.destination?.route?.startsWith("gigs/{") == true
+                else -> false
+            }
+    if (isUnder) popBackStack() else navigate(route)
+}
 
 /** Opens a business's page on its bag ("Order again"). */
 private fun NavHostController.openBag(businessId: String) =
@@ -3652,6 +3697,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val firstPlanDeciding by firstPlan.deciding.collectAsStateWithLifecycle()
     val firstPlanId by firstPlan.planId.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { firstPlan.evaluate() }
+    // "View insights" from any menu opens over the screen that asked.
+    LaunchedEffect(Unit) { OwnInsights.requests.collect { navController.navigate(ChildRoutes.insights(it)) } }
     LaunchedEffect(firstPlanId) {
         val id = firstPlanId ?: return@LaunchedEffect
         // Over the first tab, so Back lands on the app's usual first screen. A link that is opening wins.
@@ -9777,12 +9824,40 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 )
                             },
                             underBalance = {
+                                WalletMoneySummary(
+                                    onOpen = { navController.openInsightAction(it) },
+                                    opens = { insightRoute(it) != null },
+                                    modifier = Modifier.padding(top = Spacing.s3),
+                                )
                                 PayWalletLinks(
                                     onPaymentMethods = { navController.navigate(ChildRoutes.SETTINGS_PAYMENTS) },
                                     onReceipts = { navController.navigate(ChildRoutes.myOrders(ActivitySegment.Receipts)) },
                                 )
                             },
                         )
+                    }
+                }
+                composable(
+                    route = ChildRoutes.INSIGHTS,
+                    arguments = listOf(navArgument(InsightsViewModel.PATH_KEY) { type = NavType.StringType }),
+                ) { entry ->
+                    val isMoney = entry.arguments?.getString(InsightsViewModel.PATH_KEY).orEmpty().startsWith("money")
+                    val screen: @Composable () -> Unit = {
+                        InsightsScreen(
+                            onBack = { navController.popBackStack() },
+                            onOpen = { navController.openInsightAction(it) },
+                            opens = { insightRoute(it) != null },
+                        )
+                    }
+                    if (isMoney) {
+                        SecureScreenEffect()
+                        SensitiveScreenGuard(
+                            reason = "Verify to access your Wallet",
+                            onRejected = { navController.popBackStack() },
+                            content = screen,
+                        )
+                    } else {
+                        screen()
                     }
                 }
                 composable(ChildRoutes.WALLET_ACTIVITY) {

@@ -162,6 +162,7 @@ import app.pantopus.android.ui.screens.feed.reinvented.after.MomentRepliesState
 import app.pantopus.android.ui.screens.feed.reinvented.after.keepWaits
 import app.pantopus.android.ui.screens.feed.reinvented.window.nextByItself
 import app.pantopus.android.ui.screens.inbox.items.SendInChat
+import app.pantopus.android.ui.screens.insights.OwnInsights
 import app.pantopus.android.ui.screens.moments.components.MomentBeforeAfterLayer
 import app.pantopus.android.ui.screens.moments.components.MomentCardBackground
 import app.pantopus.android.ui.screens.moments.components.MomentCurtainGrab
@@ -829,6 +830,13 @@ fun MomentsViewerScreen(
                         deleteFromMenu = true
                         confirmingDelete = true
                     },
+                    onInsights =
+                        moment?.takeIf { mine && it.author.kind != "business" }?.let { own ->
+                            {
+                                menuOpen = false
+                                OwnInsights.open("moment/${own.id}")
+                            }
+                        },
                     onEdit =
                         moment?.takeIf { studio && mine && it.editableNow() }?.let { own ->
                             {
@@ -1440,6 +1448,8 @@ private fun ViewerHeader(
     onBlock: () -> Unit,
     /** "Pulse, reinvented": Edit on your own Moment, while the switch is on and its 15 minutes hold; null hides it. */
     onEdit: (() -> Unit)? = null,
+    /** "View insights" on your own Moment; null hides it (a business's has its own Insights). */
+    onInsights: (() -> Unit)? = null,
     /** The place is a button that shows it on the map; none for a Moment with no location or a page coming in. */
     onPlace: (() -> Unit)? = null,
     /** The face and the name open the author's profile; none on your own Moment, the Pantopus account's or a page coming in. */
@@ -1607,7 +1617,7 @@ private fun ViewerHeader(
                     if (onSendInChat != null) SendInChatMenuItem(onSendInChat)
                     if (onCopyLink != null) CopyLinkMenuItem(onCopyLink)
                     if (mine) {
-                        OwnMenuItems(onSave = onSave, onDelete = onDelete, onEdit = onEdit)
+                        OwnMenuItems(onSave = onSave, onDelete = onDelete, onEdit = onEdit, onInsights = onInsights)
                         return@DropdownMenu
                     }
                     DropdownMenuItem(
@@ -1683,6 +1693,7 @@ private fun OwnMenuItems(
     onSave: () -> Unit,
     onDelete: () -> Unit,
     onEdit: (() -> Unit)? = null,
+    onInsights: (() -> Unit)? = null,
 ) {
     if (onEdit != null) {
         DropdownMenuItem(
@@ -1693,6 +1704,14 @@ private fun OwnMenuItems(
         )
     }
     MomentPlanMenuItem()
+    if (onInsights != null) {
+        DropdownMenuItem(
+            text = { Text("View insights", color = Color.White) },
+            leadingIcon = { PantopusIconImage(icon = PantopusIcon.BarChart3, contentDescription = null, size = 18.dp, tint = Color.White) },
+            onClick = onInsights,
+            modifier = Modifier.testTag("moments.menu.insights"),
+        )
+    }
     DropdownMenuItem(
         text = { Text("Save to Photos", color = Color.White) },
         leadingIcon = {

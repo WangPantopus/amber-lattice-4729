@@ -59,6 +59,7 @@ struct InsightsView: View {
         .alert(model.message ?? "", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
             Button("OK", role: .cancel) {}
         }
+        .modifier(InsightsMoneyCover(isMoney: model.path.hasPrefix("money")))
         .accessibilityIdentifier("insights")
     }
 
@@ -156,6 +157,15 @@ struct InsightsView: View {
             if let act = own[action.kind] { return act(action) }
             if let link = InsightLinks.link(for: action) { DeepLinkRouter.shared.handle(path: link) }
         }
+    }
+}
+
+/// Money is covered while the app is out of sight, as Pay & Wallet is.
+private struct InsightsMoneyCover: ViewModifier {
+    let isMoney: Bool
+
+    func body(content: Content) -> some View {
+        if isMoney { content.sensitiveScreen() } else { content }
     }
 }
 

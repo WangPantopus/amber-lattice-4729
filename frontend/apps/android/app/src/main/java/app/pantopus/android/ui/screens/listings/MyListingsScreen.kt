@@ -7,6 +7,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
+import app.pantopus.android.ui.screens.insights.InsightsRow
 import app.pantopus.android.ui.screens.shared.list_of_rows.FabAction
 import app.pantopus.android.ui.screens.shared.list_of_rows.FabVariant
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsScreen
@@ -49,5 +50,6 @@ fun MyListingsScreen(
                 onClick = onCompose,
             ),
         onBack = onBack,
+        customHeader = { InsightsRow(line = "What sold, who looked, and how long things take", path = "listings") },
     )
 }
