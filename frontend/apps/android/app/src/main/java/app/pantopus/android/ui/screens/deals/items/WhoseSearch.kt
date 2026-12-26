@@ -8,6 +8,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
 import app.pantopus.android.data.api.models.deals.HomeSearchThereDto
 import app.pantopus.android.data.api.models.deals.HouseholdDto
+import app.pantopus.android.ui.screens.compose.listing.ComesIntoView
 import app.pantopus.android.ui.screens.deals.DealAction
 import app.pantopus.android.ui.screens.deals.DealButtons
 import app.pantopus.android.ui.screens.deals.DealCard
@@ -28,6 +29,8 @@ import app.pantopus.android.ui.screens.deals.DealTone
 @Composable
 internal fun WhoseSearch(
     household: HouseholdDto,
+    /** What became of a tap here. */
+    said: String? = null,
     /** `null` while nobody can tap: it is being sent, or the phone is offline. */
     onShare: ((shared: Boolean) -> Unit)?,
 ) {
@@ -46,9 +49,18 @@ internal fun WhoseSearch(
             )
             if (!one.offered) one.why?.let { DealNote(it, Modifier.testTag("home.whose.why")) }
         }
+        said?.let { HomeSaid(it) }
         household.joinedLine?.let { DealNote(it, Modifier.testTag("home.joined")) }
     }
 }
+
+/** What became of the choice, where it can be seen: it is theirs alone again, or why it stands as it does. */
+@Composable
+internal fun HomeSaid(words: String) =
+    ComesIntoView(there = true) {
+        val place = Modifier.testTag("home.said")
+        if (words == JUST_YOURS) DealCard(words, null, place, tone = DealTone.Good, live = true) else DealSaid(words, place)
+    }
 
 /** They follow a shared one already (47B): it is said over the terms, and nothing is asked. */
 @Composable

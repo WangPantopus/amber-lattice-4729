@@ -293,11 +293,12 @@ private fun PrivateReading(
     }
     DealChoice(
         "Someone nearby may collect it for the buyer",
-        read.runnerNote ?: "As a favor, without pay, when the buyer asks for it.",
+        read.runnerNote ?: "Off: only the buyer collects it.",
         chosen = state.privately.runner,
         onChoose = { vm.privately.setRunner(!state.privately.runner) },
         modifier = Modifier.testTag("listing.private.runner"),
         kind = ChoiceKind.Toggle,
+        radio = true,
     )
     read.othersSee?.let { DealCard("What others see", it, Modifier.testTag("listing.private.othersSee")) }
     // A problem is said in the server's words, and leads to its field.

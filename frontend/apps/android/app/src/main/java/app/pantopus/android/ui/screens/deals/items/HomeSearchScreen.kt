@@ -49,6 +49,7 @@ import app.pantopus.android.data.deals.ItemsRepository
 import app.pantopus.android.data.deals.isUnheard
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.ui.components.CareRowsPlaceholder
+import app.pantopus.android.ui.screens.compose.listing.ComesIntoView
 import app.pantopus.android.ui.screens.deals.AudienceLabel
 import app.pantopus.android.ui.screens.deals.DealAction
 import app.pantopus.android.ui.screens.deals.DealCard
@@ -181,7 +182,7 @@ fun HomeSearchScreen(
         pull = rememberCarePull(ui.loading, viewModel::load),
         footer = leave?.let { { LeaveButton(it, ui, online) { if (it.confirm != null) asks = true else viewModel.leave() } } },
     ) {
-        ui.problem?.let { DealSaid(it, Modifier.testTag("homeSearch.problem")) }
+        ui.problem?.let { ComesIntoView(there = true) { DealSaid(it, Modifier.testTag("homeSearch.problem")) } }
         when {
             page != null -> HomeSearchBody(page, routes)
             ui.gone -> DealCard(NOT_HERE_ANY_MORE, null, Modifier.testTag("homeSearch.gone"), onClick = routes.onBack, live = true)

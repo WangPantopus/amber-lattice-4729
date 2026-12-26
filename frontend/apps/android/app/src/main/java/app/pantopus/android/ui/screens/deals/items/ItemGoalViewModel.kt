@@ -39,6 +39,8 @@ data class ItemGoalUi(
     /** What is being saved: a control's kind, or [ItemGoalViewModel.ASK]. */
     val working: String? = null,
     val said: String? = null,
+    /** What became of the choice whose search it is: said under it, where it was pressed. */
+    val homeSaid: String? = null,
     /** What was asked from this page, as the thing and the key: its button is gone, and the answer comes with a notice. */
     val asked: Set<String> = emptySet(),
 ) {
@@ -90,7 +92,7 @@ class ItemGoalViewModel
             if (_ui.value.working != null) return
             // A read from before this step would show it as it was.
             reading?.cancel()
-            _ui.update { it.copy(working = control.kind, said = null, loading = false) }
+            _ui.update { it.copy(working = control.kind, said = null, homeSaid = null, loading = false) }
             viewModelScope.launch {
                 withContext(NonCancellable) {
                     val answer: NetworkResult<Any>? =
@@ -112,7 +114,7 @@ class ItemGoalViewModel
         fun shareHome(shared: Boolean) {
             if (_ui.value.working != null) return
             reading?.cancel()
-            _ui.update { it.copy(working = HOME, said = null, loading = false) }
+            _ui.update { it.copy(working = HOME, said = null, homeSaid = null, loading = false) }
             viewModelScope.launch {
                 withContext(NonCancellable) {
                     val answer = items.shareHome(dealId, shared)
@@ -126,7 +128,7 @@ class ItemGoalViewModel
                     // Only the answer may have been lost: the page as it was just read says whether it happened.
                     val happened = error == null || (error.isUnheard && now !== before && stands == shared)
                     val refused = error?.takeUnless { happened }?.let(::wordsFor)
-                    _ui.update { it.copy(working = null, said = refused ?: JUST_YOURS.takeIf { !shared && !stands }) }
+                    _ui.update { it.copy(working = null, homeSaid = refused ?: JUST_YOURS.takeIf { !shared && !stands }) }
                 }
             }
         }

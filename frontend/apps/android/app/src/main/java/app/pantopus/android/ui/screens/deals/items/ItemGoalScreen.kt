@@ -32,6 +32,7 @@ import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.components.CareTextAction
+import app.pantopus.android.ui.screens.compose.listing.ComesIntoView
 import app.pantopus.android.ui.screens.deals.AudienceLabel
 import app.pantopus.android.ui.screens.deals.DealAction
 import app.pantopus.android.ui.screens.deals.DealBadge
@@ -104,10 +105,10 @@ fun ItemGoalScreen(
         pull = rememberCarePull(ui.loading, viewModel::load),
         footer = goal?.let { { GoalFooter(it, ui, online, routes, press) } },
     ) {
-        ui.said?.let {
-            val place = Modifier.testTag("goal.said")
-            if (it == JUST_YOURS) DealCard(it, null, place, tone = DealTone.Good, live = true) else DealSaid(it, place)
-        }
+        // Pressed far down the page it would be out of sight up here.
+        ui.said?.let { ComesIntoView(there = true) { DealSaid(it, Modifier.testTag("goal.said")) } }
+        // The choice itself is gone: nobody else lives there any more.
+        ui.homeSaid?.takeIf { goal?.household?.options.isNullOrEmpty() }?.let { HomeSaid(it) }
         when {
             goal != null -> GoalBody(goal, ui, online, routes, viewModel, press)
             ui.gone ->
@@ -292,7 +293,7 @@ private fun BuyerPart(
     }
     goal.matchesNote?.let { DealNote(it, Modifier.testTag("goal.matchesNote")) }
     goal.privateLine?.let { DealNote(it, Modifier.testTag("goal.privateLine")) }
-    goal.household?.let { WhoseSearch(it, viewModel::shareHome.takeIf { online && ui.working == null }) }
+    goal.household?.let { WhoseSearch(it, ui.homeSaid, viewModel::shareHome.takeIf { online && ui.working == null }) }
 }
 
 @Composable

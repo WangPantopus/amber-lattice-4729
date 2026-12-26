@@ -28,6 +28,7 @@ import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealChoice
 import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealLabel
+import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealWords
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -137,6 +138,7 @@ internal fun ItemAskPart(
         ui.problem?.let { DealSaid(it, Modifier.testTag("item.ask.problem")) }
         if (item.canAsk && item.missing.any { (ui.told[it.key]?.state ?: it.asked) == null }) {
             AskButton(ticked.size, online, ui.working, whose, viewModel::ask)
+            if (viewModel.thing.isPrivate) DealNote("They read the question, never who asked.")
         }
     }
 }
