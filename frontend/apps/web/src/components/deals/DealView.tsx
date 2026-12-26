@@ -52,7 +52,7 @@ function Match({ match }: { match: deals.DealMatch }) {
 }
 
 /** `titled`: its name is on the page already. */
-export default function DealView({ id, titled = false, busy = false, onGone }: { id: string; titled?: boolean; busy?: boolean; /** It was deleted, here or elsewhere. */ onGone: () => void }) {
+export default function DealView({ id, titled = false, busy = false, job = null, onJob, onGone }: { id: string; titled?: boolean; busy?: boolean; /** A weekend's job that is open beside the page. */ job?: string | null; onJob?: (gigId: string) => void; /** It was deleted, here or elsewhere. */ onGone: () => void }) {
   const client = useQueryClient();
   const changed = useDealsChanged();
   // With room for both, what it may do and its buttons stand first, and the jobs under them; on a phone the jobs lead.
@@ -111,7 +111,7 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
   const talking = (
     <>
       {yeses}
-      {deal.schedule ? <Schedule schedule={deal.schedule} /> : null}
+      {deal.schedule ? <Schedule schedule={deal.schedule} picked={job} onPick={onJob} /> : null}
       {deal.talks?.length ? <DealTalks talks={deal.talks} helper={helper} /> : null}
       {deal.would_offer?.length && gigId ? <WouldOffer gigId={gigId} items={deal.would_offer} /> : null}
     </>
@@ -124,7 +124,8 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
           <ul className="space-y-2.5">{fits.map((match) => <Match key={match.gig_id} match={match} />)}</ul>
         </section>
       ) : null}
-      {deal.none ? (
+      {/* A plan says it in its own line, beside what is booked. */}
+      {deal.none && !deal.schedule ? (
         <section aria-labelledby="deal-none" className="space-y-2.5" data-testid="deal.none">
           <h3 id="deal-none" className="px-1 text-[19px] font-bold leading-7 text-app-text">{deal.yeses?.length && deal.none.title === 'Nothing fits yet.' ? 'Nothing else fits yet.' : deal.none.title}</h3>
           <InfoCard title={deal.none.line} line="You hear of new jobs at most once a day, and only when something new fits." />

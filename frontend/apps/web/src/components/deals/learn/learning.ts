@@ -15,12 +15,13 @@ export const REMEMBERED = 'Remembered. You can change or forget it any time.';
 export const NOT_AGAIN = 'Okay. I won’t ask again.';
 
 /** Something about what is remembered changed: what is remembered, the rows on Taken care of, and every search that may use it. */
-export function useLearningChanged(): () => Promise<void> {
+/** `gone`: a preference that was forgotten a moment ago, which nobody asks for again. */
+export function useLearningChanged(): (gone?: string) => Promise<void> {
   const client = useQueryClient();
-  return useCallback(async () => {
+  return useCallback(async (gone?: string) => {
     void client.invalidateQueries({ queryKey: DEAL_KEY });
     needsYouChanged(client);
     // Taken care of, the list and the learning page all stand under this.
-    await client.invalidateQueries({ queryKey: ['assistant'] });
+    await client.invalidateQueries({ queryKey: ['assistant'], predicate: (query) => !gone || !query.queryKey.includes(gone) });
   }, [client]);
 }

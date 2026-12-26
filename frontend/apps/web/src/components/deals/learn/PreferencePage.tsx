@@ -49,10 +49,10 @@ export default function PreferencePage({ memoryId }: { memoryId: string }) {
     setBusy('forget'); setProblem(null);
     try {
       setForgotten((await dealLearning.forgetWithTouched(memoryId)).touched);
-      await changed();
+      await changed(memoryId);
     } catch (error) {
       // Gone already, on another device.
-      if (statusOf(error) === 404) { setForgotten([]); await changed(); } else setProblem(isRefusal(error) ? reasonOf(error) : CHECK_MEMORY);
+      if (statusOf(error) === 404) { setForgotten([]); await changed(memoryId); } else setProblem(isRefusal(error) ? reasonOf(error) : CHECK_MEMORY);
     } finally { setBusy(null); }
   };
   const label = (kind: string) => page?.actions.find((one) => one.kind === kind)?.label;
@@ -74,7 +74,7 @@ export default function PreferencePage({ memoryId }: { memoryId: string }) {
             {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
             {touched.length ? <TouchedList touched={touched} /> : null}
             <section aria-label={page.used_in.title} className="space-y-2.5" data-testid="preference.used">
-              <Caption>{page.used_in.title}</Caption>
+              {page.used_in.rows.length ? <Caption>{page.used_in.title}</Caption> : <Note>{page.used_in.title}.</Note>}
               {page.used_in.rows.length ? <RowList>{page.used_in.rows.map((one) => <Row key={one.deal_id} title={one.title} line={one.line ?? undefined} href={webPathForAppLink(one.link)} />)}</RowList> : null}
             </section>
             {editing !== null && page.edit ? (

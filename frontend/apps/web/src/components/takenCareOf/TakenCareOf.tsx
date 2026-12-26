@@ -249,7 +249,7 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
   const findWork = (
     <>
       {gigDeals ? <Row look={LOOKS.help} title="Find work for me" line="Say which jobs fit. You choose which bids to send." href={FIND_WORK_PATH} testId="takenCareOf.findWork" /> : null}
-      {gigDeals && planOn ? <Row look={LOOKS.help} title="Plan my weekend" line="Say how much you want to earn. I suggest jobs that don’t overlap." href={PLAN_PATH} testId="takenCareOf.planWeekend" /> : null}
+      {gigDeals && planOn ? <Row look={LOOKS.calendar} title="Plan my weekend" line="Say how much you want to earn. I suggest jobs that don’t overlap." href={PLAN_PATH} testId="takenCareOf.planWeekend" /> : null}
       {itemDeals ? <Row look={kindLook('deal_buy')} title="Find it for me" line="Say what you’re looking for. You approve before anything is bought." href={FIND_ITEM_PATH} testId="takenCareOf.findItem" /> : null}
     </>
   );
