@@ -3,8 +3,9 @@
 //  Pantopus
 //
 //  Stream I9 — E8 Group Event Roster & Seats. There is no dedicated roster
-//  endpoint, so the roster is composed client-side: attendees + status from
-//  `GET /bookings/:id`, capacity from the event type's `seat_cap`
+//  endpoint, so the roster is composed client-side: each person is a booking
+//  of their own at the same start (`GET /bookings?event_type_id&from&to`), as
+//  Android counts them; capacity from the event type's `seat_cap`
 //  (`GET /event-types/:id`, adjustable via `PUT`), and the waitlist from
 //  `GET /event-types/:id/waitlist`. Promote via `POST /waitlist/:id/promote`.
 //
@@ -48,6 +49,9 @@ final class GroupRosterViewModel {
     private(set) var confirmedCount = 0
     private(set) var pendingCount = 0
     var actionError: String?
+    /// Everybody's own booking of this class, cancelled ones included.
+    private var classBookings: [BookingDTO] = []
+    private var startUTC: String?
     /// Those being given a seat now.
     private var promoting: Set<String> = []
 
@@ -82,13 +86,38 @@ final class GroupRosterViewModel {
     }
 
     var nudgeCounts: NudgeAudienceCounts {
-        NudgeAudienceCounts(all: filled, confirmed: confirmedCount, noShows: 0)
+        NudgeAudienceCounts(
+            all: nudgeRecipients[.all]?.count ?? 0,
+            confirmed: nudgeRecipients[.confirmed]?.count ?? 0,
+            noShows: nudgeRecipients[.noShows]?.count ?? 0
+        )
     }
 
-    /// The whole-booking target for a no-show (group events are one booking row
-    /// in this model, so per-attendee no-show isn't separately addressable).
+    /// A message to everybody in the class, or to some of them.
+    func nudge() -> SendNudgeViewModel {
+        SendNudgeViewModel(
+            owner: owner,
+            bookingId: bookingId,
+            eventTitle: "Attendees",
+            eventSubtitle: "\(filled) attendee\(filled == 1 ? "" : "s")",
+            counts: nudgeCounts,
+            recipients: nudgeRecipients,
+            client: client
+        )
+    }
+
+    /// Whose bookings a message goes to, by audience: one each.
+    var nudgeRecipients: [NudgeAudience: [String]] {
+        func ids(_ statuses: Set<String>) -> [String] {
+            classBookings.filter { statuses.contains($0.status) }.map(\.id)
+        }
+        return [.all: ids(["confirmed", "pending"]), .confirmed: ids(["confirmed"]), .noShows: ids(["no_show"])]
+    }
+
+    /// Those who had a seat, once the class has started.
     var noShowTargets: [NoShowTarget] {
-        [NoShowTarget(bookingId: bookingId, name: "this booking")]
+        guard let start = startUTC.flatMap(SchedulingTime.parseUTC), start <= Date() else { return [] }
+        return classBookings.filter { $0.status == "confirmed" }.map { NoShowTarget(bookingId: $0.id, name: Self.name(of: $0)) }
     }
 
     func load() async {
@@ -106,10 +135,11 @@ final class GroupRosterViewModel {
             let detail: BookingDetailResponse = try await client.request(
                 SchedulingEndpoints.getBooking(owner: owner, id: bookingId)
             )
-            let attendees = detail.attendees ?? []
             eventTypeId = detail.booking.eventTypeId
+            startUTC = detail.booking.startAt
 
-            var total = attendees.count
+            var total = 1
+            var bookings = [detail.booking]
             var entries: [WaitlistEntryDTO] = []
             if let id = detail.booking.eventTypeId {
                 let eventType: EventTypeDetailResponse = try await client.request(
@@ -118,11 +148,18 @@ final class GroupRosterViewModel {
                 let waitlistResult: WaitlistResponse = try await client.request(
                     SchedulingEndpoints.getWaitlist(owner: owner, eventTypeId: id)
                 )
-                total = eventType.eventType.seatCap ?? max(total, 1)
+                total = eventType.eventType.seatCap ?? 1
                 entries = waitlistResult.waitlist.filter { ($0.status ?? "waiting") == "waiting" }
+                if let start = detail.booking.startAt {
+                    let sameClass: BookingsResponse = try await client.request(
+                        SchedulingEndpoints.getBookings(owner: owner, eventTypeId: id, from: start, to: start)
+                    )
+                    bookings = sameClass.bookings
+                }
             }
 
-            seated = Self.buildSeated(attendees)
+            classBookings = bookings
+            seated = Self.buildSeated(bookings)
             confirmedCount = seated.filter { $0.statusRaw == "confirmed" }.count
             pendingCount = seated.filter { $0.statusRaw == "pending" }.count
             waitlist = Self.buildWaitlist(entries)
@@ -136,19 +173,25 @@ final class GroupRosterViewModel {
         }
     }
 
-    private static func buildSeated(_ attendees: [BookingAttendeeDTO]) -> [RosterPerson] {
-        attendees.compactMap { attendee in
-            let rsvp = attendee.rsvpStatus ?? "going"
-            guard rsvp != "declined" else { return nil }
-            let status = rsvp == "going" ? "confirmed" : "pending"
-            return RosterPerson(
-                id: attendee.id ?? attendee.email ?? UUID().uuidString,
-                name: attendee.name ?? attendee.email ?? "Guest",
-                meta: nil,
-                statusRaw: status,
-                promoteEntryId: nil
-            )
-        }
+    private static func name(of booking: BookingDTO) -> String {
+        booking.inviteeName ?? booking.inviteeEmail ?? "Guest"
+    }
+
+    /// Who holds a seat, in the order they booked.
+    private static func buildSeated(_ bookings: [BookingDTO]) -> [RosterPerson] {
+        let tz = SchedulingTime.deviceTimeZoneIdentifier
+        return bookings
+            .filter { $0.status == "confirmed" || $0.status == "pending" }
+            .sorted { ($0.createdAt ?? "") < ($1.createdAt ?? "") }
+            .map { booking in
+                RosterPerson(
+                    id: booking.id,
+                    name: name(of: booking),
+                    meta: BookingsExtrasFormatting.shortDay(utcISO: booking.createdAt, tz: tz).map { "joined \($0)" },
+                    statusRaw: booking.status,
+                    promoteEntryId: nil
+                )
+            }
     }
 
     private static func buildWaitlist(_ entries: [WaitlistEntryDTO]) -> [RosterPerson] {

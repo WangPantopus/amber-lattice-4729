@@ -60,14 +60,15 @@ struct WaitlistManagementView: View {
             // it; elsewhere one column in this order.
             WideColumns {
                 CapacityHeaderCard(
-                    filled: viewModel.displayedFilled,
+                    // They wait for the service, not for one date, so no date's seats are counted here.
+                    filled: nil,
                     total: viewModel.seatTotal,
                     waiting: viewModel.waitingCount,
                     accent: theme.accent
                 )
                 .schedulingSection(.trailing, order: 0)
 
-                ExtrasOverline(text: viewModel.sectionOverline)
+                ExtrasOverline(text: "Waiting")
                     .padding(.horizontal, 2)
                     .padding(.bottom, Spacing.s2 + 1)
                     .schedulingSection(.leading, order: 1)
@@ -80,7 +81,7 @@ struct WaitlistManagementView: View {
                             meta: person.meta,
                             accent: theme.accent,
                             accentBackground: theme.accentBg,
-                            promote: .init(isEnabled: !viewModel.isFull) {
+                            promote: .init(isEnabled: true) {
                                 if let entryId = person.promoteEntryId {
                                     Task { await viewModel.promote(entryId: entryId) }
                                 }

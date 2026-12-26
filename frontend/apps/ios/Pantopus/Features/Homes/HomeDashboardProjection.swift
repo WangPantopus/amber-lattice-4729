@@ -127,6 +127,16 @@ extension HomeDashboardProjection {
         if allowed("home.view") {
             out.append(QuickActionTile(id: "view_property_details", label: "Property details", icon: .home, tone: .home))
         }
+        // Each only for who may open it (founder, 2026-12-26), as the menu's rows: a guest without the codes sees no codes.
+        if allowed("access.view_wifi") || allowed("access.view_codes") {
+            out.append(QuickActionTile(id: "access_codes", label: "Wi-Fi and codes", icon: .keyRound, tone: .home))
+        }
+        if allowed("members.manage") {
+            out.append(QuickActionTile(id: "guest_passes", label: "Guest passes", icon: .ticket, tone: .home))
+        }
+        if allowed("ownership.view") {
+            out.append(QuickActionTile(id: "view_owners", label: "Owners", icon: .userCheck, tone: .home))
+        }
         return out
     }
 

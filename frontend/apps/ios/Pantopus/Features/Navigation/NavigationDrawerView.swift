@@ -118,6 +118,10 @@ struct NavigationDrawerView: View {
             .ignoresSafeArea(edges: .bottom)
     }
 
+    private var isOnHome: Bool {
+        if case .home = viewModel.context { true } else { false }
+    }
+
     /// The pill over its rows.
     func menu(bottomInset: CGFloat) -> some View {
         VStack(spacing: Spacing.s0) {
@@ -132,11 +136,12 @@ struct NavigationDrawerView: View {
                             if let onSendChristmasCard { christmasCardRow(onSendChristmasCard) }
                             activeNowPill
                         }
-                        // Business Mode's way out, first under the pill (spec 3.3).
+                        // The way out of a business (spec 3.3) or a Home (founder, 2026-12-26), first under the pill.
                         if case .business = viewModel.context {
-                            backToPersonal
+                            backToPersonal(from: .business)
                             if let businessSubTabs { businessSubTabRows(businessSubTabs) }
                         }
+                        if isOnHome { backToPersonal(from: .place) }
                         ForEach(viewModel.sections) { section in
                             sectionView(section)
                         }
@@ -144,17 +149,22 @@ struct NavigationDrawerView: View {
                             moreGroup
                             settingsHelpFoot
                         }
-                        if case .home = viewModel.context {
-                            backToHub
-                        }
                     }
                     // Bottom inset so the last row clears the home indicator —
                     // otherwise it renders flush against the screen edge where
                     // XCUITest's scroll-to-visible can't settle.
-                    Spacer(minLength: Spacing.s10 + bottomInset)
+                    Spacer(minLength: isOnHome ? Spacing.s4 : Spacing.s10 + bottomInset)
                 }
             }
             .accessibilityIdentifier("navDrawer.scroll")
+            // A Home's rows are more than a screen: Settings and Help stay in view under them.
+            if isOnHome, !viewModel.isSwitcherOpen {
+                Rectangle()
+                    .fill(Theme.Color.appBorderSubtle)
+                    .frame(height: 1)
+                settingsHelpFoot
+                    .padding(.bottom, max(bottomInset, Spacing.s4))
+            }
         }
     }
 
@@ -336,54 +346,6 @@ struct NavigationDrawerView: View {
 }
 
 extension NavigationDrawerView {
-    // MARK: Back to Hub
-
-    private var backToHub: some View {
-        VStack(spacing: Spacing.s0) {
-            Rectangle()
-                .fill(Theme.Color.appBorderSubtle)
-                .frame(height: 1)
-                .padding(.top, Spacing.s2)
-            Button {
-                clearing(.place) {
-                    dismiss()
-                    onBackToHub()
-                }
-            } label: {
-                HStack(spacing: Spacing.s3) {
-                    Circle()
-                        .fill(Theme.Color.appSurface)
-                        .frame(width: 32, height: 32)
-                        .overlay {
-                            Icon(.arrowLeft, size: 17, strokeWidth: 2.4, color: Theme.Color.primaryInk)
-                        }
-                        .overlay {
-                            Circle().stroke(Theme.Color.primary100, lineWidth: 1)
-                        }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Back to Place")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(Theme.Color.primaryInkStrong)
-                        Text("Return to Your Place")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                    }
-                    Spacer(minLength: Spacing.s2)
-                    Icon(.undo2, size: 16, strokeWidth: 2.2, color: Theme.Color.primaryInk)
-                }
-                .padding(Spacing.s3)
-                .background(Theme.Color.primary50)
-                .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
-                .contentShape(Rectangle())
-                .pointerRowHover(cornerRadius: Radii.lg)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("navDrawer.backToHub")
-        }
-        .padding(.horizontal, Spacing.s3)
-        .padding(.top, Spacing.s2)
-    }
-
     // MARK: Actions
 
     func dismiss() {

@@ -209,6 +209,7 @@ public final class RootTabModel {
     /// Currently selected tab. Starts at `openingTab`.
     public var selected: RootTab = .place {
         didSet {
+            if selected != oldValue { comeToRest() }
             // Messages opens over the tab it was opened from (the chat
             // button, a link, a "Message" button): Back returns there.
             if selected == .messages, oldValue != .messages { messagesReturnTab = oldValue }
@@ -218,6 +219,16 @@ public final class RootTabModel {
             if selected != .messages, oldValue == .messages { linkedChat = nil }
         }
     }
+
+    /// The tab on screen, but nil for the moment its stack needs to come to rest (`comeToRest()`): a page asked for from
+    /// another tab opens then.
+    var restingTab: RootTab? {
+        isComingToRest ? nil : selected
+    }
+
+    /// Set by `comeToRest()` alone.
+    var isComingToRest = false
+    @ObservationIgnored var comingToRest: Task<Void, Never>?
 
     /// The chat a tap on another tab opened, while it shows: Back from it returns there (`PlaceReturn.swift`).
     var linkedChat: LinkedChat?
@@ -280,6 +291,9 @@ public final class RootTabModel {
         }
     }
 
+    /// The home the side menu is on, whose own page has ☰ too; nil for Personal and a business.
+    var menuHomeId: String?
+
     /// The window has the room for the side menu as a sidebar beside the tabs (kept current by `RootSideMenuHost`).
     var sidebarFits = false {
         didSet {
@@ -314,6 +328,8 @@ public final class RootTabModel {
 
     /// A sub-tab or screens asked for in a Business Mode tab, taken by that tab's stack.
     var businessRequest: BusinessTabRequest?
+    /// A business Business Mode is asked to open, until `RootTabView` has.
+    var businessModeAsked: String?
     /// The person's businesses are read. Until then a business's link (a push or a link that opened the app) stays pending,
     /// so it can open in Business Mode once they are known (spec 3.1), for about 4 s; then it opens there all the same.
     var businessesKnown = false
@@ -394,6 +410,18 @@ public final class RootTabModel {
         selected = .place
     }
 
+    /// A business of the person's, from My businesses or just made: Business Mode, as the side menu's switcher opens it.
+    func openBusinessMode(_ businessId: String) {
+        businessModeAsked = businessId
+    }
+
+    /// The bell on Today: the notices, in the Place stack.
+    func openNotifications() {
+        comesBackHere()
+        pendingMenuAction = .notifications
+        selected = .place
+    }
+
     /// The person has a Home on their list, verified or not.
     var hasHome: Bool {
         HomesStoreReads.peekMyHomes()?.value.homes.isEmpty == false
@@ -406,14 +434,15 @@ public final class RootTabModel {
         selected = .place
     }
 
-    /// The send flow of a Christmas card, in the Mail tab, as Mail's own row
-    /// opens it; with `toUserId`, that person already chosen (as "Send one
-    /// back" does). Today's countdown, a person's page, a chat's details and
-    /// the side menu open it (TABCARD).
+    /// The send flow of a Christmas card, as Mail's own row opens it; with
+    /// `toUserId`, that person already chosen (as "Send one back" does).
+    /// Today's countdown, a person's page, a chat's details and the side menu
+    /// open it (TABCARD), over the screen it was asked for on: Back returns there.
     func openChristmasCard(toUserId: String? = nil, toName: String? = nil) {
         guard LaunchFeatures.mailbox, LaunchFeatures.holidayCards else { return }
-        pendingMailRequest = .route(.christmasCards(toUserId: toUserId, toName: toName))
-        selected = .mail
+        comesBackHere()
+        pendingMenuAction = .christmasCard(toUserId: toUserId, toName: toName)
+        selected = .place
     }
 
     /// Messages shows again after a screen it opened: its Back is still the tab it was opened from.
@@ -661,6 +690,7 @@ public struct RootTabView: View {
                 GuidanceCenter.shared.noteLinkOpening()
                 consumeInviteDeepLinkIfNeeded(pending: pending)
             }
+            .modifier(MenuFollowsPages(model: model, drawer: drawerModel, openBusiness: openBusinessMode))
             .onChange(of: model.profileCoverDestination) { _, destination in
                 guard let destination else { return }
                 model.profileCoverDestination = nil
@@ -872,7 +902,7 @@ extension RootTabView {
         model.selected = destination == .pulse ? .place : .nearby
     }
 
-    /// The side menu's "Send a Christmas card": the send flow, in the Mail tab.
+    /// The side menu's "Send a Christmas card": the send flow, over the tab on screen.
     private func sendChristmasCardFromMenu() {
         model.showsNavigationMenu = false
         model.openChristmasCard()
@@ -1014,7 +1044,7 @@ extension RootTabView {
             onSelect: selectFromMenu,
             onSwitch: switchFromMenu,
             onBackToHub: {
-                // "← Back to Personal" in Business Mode (spec 3.3); "Back to Place" in a Home.
+                // "← Back to Personal", in Business Mode (spec 3.3) and in a Home, which lands on Your Place.
                 if model.businessMode != nil {
                     leaveBusiness()
                 } else {
@@ -1152,6 +1182,14 @@ extension RootTabView {
             model.openBusinessTab(tab, subTab: subTab, routes: routes, orderId: orderId)
         }
         Task { await refreshBusinessAccess(target.id) }
+    }
+
+    /// Business Mode for one of the person's businesses by its id. One made a moment ago is in the list only after it is read
+    /// again; while the list can't be read, Business Mode asks the server itself what the person may open.
+    private func openBusinessMode(_ id: String) async {
+        if !drawerModel.businesses.contains(where: { $0.id == id }) { await drawerModel.loadSwitchTargets() }
+        showsTheTabs()
+        enterBusiness(drawerModel.businesses.first { $0.id == id } ?? .unread(businessId: id))
     }
 
     /// "Try again" on a Business Mode tab, or back in the app before anything was read.
@@ -1852,6 +1890,37 @@ private struct InviteSheetToken: Identifiable, Equatable {
     var leaseInvitation = false
     var id: String {
         "\(leaseInvitation):\(token)"
+    }
+}
+
+/// A Home's menu lasts while its pages are open: Back past them, or another tab, and it is Personal again. And a business
+/// asked for from a page opens in Business Mode. (A part of its own: `RootTabView`'s body is as long as the compiler takes.)
+private struct MenuFollowsPages: ViewModifier {
+    let model: RootTabModel
+    let drawer: NavigationDrawerViewModel
+    let openBusiness: @MainActor (String) async -> Void
+
+    /// Not `placeAtRoot`: that also turns true as Place comes up for the first time, with the Home about to open on it.
+    private var noPageOpen: Bool {
+        model.openRoutes[.place]?.isEmpty ?? true
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: drawer.context, initial: true) { _, context in
+                if case let .home(id, _, _) = context { model.menuHomeId = id } else { model.menuHomeId = nil }
+            }
+            .onChange(of: noPageOpen) { _, atRoot in
+                if atRoot { drawer.leaveHome() }
+            }
+            .onChange(of: model.selected) { _, tab in
+                if tab != .place, tab != .messages { drawer.leaveHome() }
+            }
+            .onChange(of: model.businessModeAsked) { _, id in
+                guard let id else { return }
+                model.businessModeAsked = nil
+                Task { await openBusiness(id) }
+            }
     }
 }
 

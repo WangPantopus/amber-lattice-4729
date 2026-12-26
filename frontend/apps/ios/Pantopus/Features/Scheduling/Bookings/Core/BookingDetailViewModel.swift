@@ -171,7 +171,7 @@ final class BookingDetailViewModel {
     /// Overflow-menu actions, contextual to status.
     var overflowActions: [BookingRowAction] {
         guard participant == nil, let booking else { return [] }
-        var items: [BookingRowAction] = []
+        var items = BookingRowAction.seats(detail) { [push, owner, bookingId] in push(.groupRoster(owner: owner, bookingId: bookingId)) }
         let status = SchedulingPillStatus(backend: booking.status)
         let isOn = status == .confirmed || status == .active
         // The server says for a business's booking, a request included; a home's while it is on.

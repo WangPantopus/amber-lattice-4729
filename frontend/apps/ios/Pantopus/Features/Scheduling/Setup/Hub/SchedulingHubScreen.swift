@@ -266,6 +266,9 @@ struct SchedulingHubScreen: View {
         }
         items += businessItems
         if model.canEdit {
+            items.append(HubManageItem(id: "oneOffLink", icon: .link, label: "One-off link", value: "For one person") {
+                model.openOneOffLink()
+            })
             items.append(HubManageItem(id: "settings", icon: .settings, label: "Settings") { model.openSettings() })
         }
         return items

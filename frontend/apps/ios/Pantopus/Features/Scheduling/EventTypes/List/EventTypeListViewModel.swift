@@ -413,6 +413,11 @@ final class EventTypeListViewModel: ListOfRowsDataSource {
         }
     }
 
+    /// Who waits for a seat in this one (its menu shows it for more than one seat).
+    func openWaitlist(_ eventType: EventTypeDTO) {
+        push(.waitlistManagement(owner: owner, eventTypeId: eventType.id))
+    }
+
     func duplicate(_ eventType: EventTypeDTO) async {
         await mutate {
             let request = Self.copyRequest(from: eventType)

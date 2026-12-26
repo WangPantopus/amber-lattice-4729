@@ -157,7 +157,7 @@ struct ReinventedCirclesView: View {
         .accessibilityElement(children: .combine)
     }
 
-    static let about = "Circles of 2 to 8 close people. Pick one in Close circle to see only them, and read its magazine "
+    static let about = "Circles of 2 to 8 close people. Pick one under Connections to see only them, and read its magazine "
         + "each week. Nobody outside a circle knows it exists."
 
     /// "3 in · 1 invited · new magazine".

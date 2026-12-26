@@ -147,6 +147,7 @@ public struct PulseTabRoot: View {
                 consumeDeepLinkIfNeeded(pending: pendingLink)
                 presentPendingSurfaceIfNeeded(pendingSurface)
             }
+            .onChange(of: rootTabs.restingTab) { _, _ in consumeDeepLinkIfNeeded(pending: pendingLink) }
             .task {
                 await Task.yield()
                 guard !Task.isCancelled else { return }
@@ -292,7 +293,7 @@ public struct PulseTabRoot: View {
 
     private func consumeDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
         // The bar's Pulse tab, whichever root hosts it (launch cut #11 on or off).
-        guard navigationReady, rootTabs.selected == RootTab.pulseHome, let pending, pending == pendingLink else { return }
+        guard navigationReady, rootTabs.restingTab == RootTab.pulseHome, let pending, pending == pendingLink else { return }
         // With the redesign off, /nearby opens "Verified homes nearby" in the
         // Place stack: leave it to the root dispatcher, which can run after us.
         if pending == .pulse, !LaunchFeatures.pulseRedesign { return }
