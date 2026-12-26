@@ -228,6 +228,21 @@ internal fun GoingAwayRow(
     }
 }
 
+/** Jobs for a weekend that don't overlap, towards a target after costs (`deal_learning`). */
+@Composable
+internal fun PlanWeekendEntry(onOpen: () -> Unit) =
+    CareCard {
+        CareRow(
+            PantopusIcon.CalendarDays,
+            CareTone.Muted,
+            "Plan my weekend",
+            "Say how much you want to earn. I suggest jobs that don’t overlap.",
+            onOpen,
+            Modifier.testTag("takenCare.planWeekend"),
+            plainIcon = true,
+        )
+    }
+
 /** A search of their own that Pantopus could do for them, while `deal_agent` is on for items. */
 @Composable
 internal fun FindItemEntry(onOpen: () -> Unit) =

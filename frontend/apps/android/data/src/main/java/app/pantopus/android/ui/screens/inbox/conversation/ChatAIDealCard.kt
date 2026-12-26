@@ -6,6 +6,7 @@ import androidx.compose.runtime.Immutable
 import app.pantopus.android.data.api.models.deals.AskedTaskDto
 import app.pantopus.android.data.api.models.deals.DealProblemDto
 import app.pantopus.android.data.api.models.deals.DealTermsDto
+import app.pantopus.android.data.api.models.deals.LabeledValueDto
 import app.pantopus.android.data.api.models.deals.ReadPermission
 
 /**
@@ -28,6 +29,8 @@ data class ChatAIDealCard(
     val adjustLabel: String,
     /** Help for something that isn't posted yet: the card has no button of its own then, but leads to the composer. */
     val task: Task? = null,
+    /** The card's own lines: what was understood, with what goes first at the same price. */
+    override val summary: List<LabeledValueDto> = emptyList(),
 ) : ReadPermission {
     /** The composer's start, and what was said for the instructions that go with it. */
     @Immutable

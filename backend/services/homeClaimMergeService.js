@@ -78,7 +78,7 @@ async function acceptClaimMerge({ homeId, claimId, userId, invitationId = null }
   if (!result.replayed) {
     try {
       await require('./notificationService').notifyHomeInviteAccepted({ inviterUserId: result.inviter_id,
-        accepterName: await personName(userId, 'Someone'), homeName: result.home_label, homeId });
+        accepterId: userId, accepterName: await personName(userId, 'Someone'), homeName: result.home_label, homeId });
     } catch (err) { logger.warn('Claim acceptance notification failed after commit', { errorCode: err.code, claimId }); }
   }
   return result;

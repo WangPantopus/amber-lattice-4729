@@ -8,7 +8,6 @@ import * as api from '@pantopus/api';
 import { bindPlaceArrival } from '@/components/place/pendingPlace';
 import PantopusBadge from '@/components/PantopusBadge';
 import AuthForm from '@/components/auth/AuthForm';
-import { toast } from '@/components/ui/toast-store';
 import { markLeavingAuthPage, useLeavingAuthPage } from '@/lib/auth-leaving';
 import { takeSignInHandoff } from '@/lib/email-verified-handoff';
 import { landingAfterSignIn } from '@/lib/invitation-after-sign-in';
@@ -69,8 +68,10 @@ function LoginContent({ searchParams }: SearchParamsProps) {
     } catch { /* storage disabled */ }
     const [kind, writtenAt] = notice.split(':');
     if (!(Date.now() - Number(writtenAt) < ACCOUNT_DELETED_NOTICE_MAX_AGE_MS)) return;
+    // The deletion ended the session too: "Sign in again to continue" would be wrong now.
+    try { sessionStorage.removeItem(SESSION_ENDED_NOTICE_KEY); } catch { /* storage disabled */ }
     if (kind === 'deleted') {
-      toast.success('Account deleted successfully');
+      setInfo('Your account was deleted.');
     } else if (kind === 'unconfirmed') {
       setInfo("We couldn't confirm your account was deleted. If you can still sign in, try again from Settings.");
     }

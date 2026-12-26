@@ -182,7 +182,9 @@ test('closing and reopening an interrupted create replays the encrypted original
  expect(screen.getByPlaceholderText('e.g., Fix leaky faucet')).toHaveValue('Exact task');
  expect(screen.getByPlaceholderText('e.g., Fix leaky faucet')).toBeDisabled();
  fireEvent.click(retry); await waitFor(() => expect(props.onClose).toHaveBeenCalledTimes(1));
- expect((api.post as jest.Mock).mock.calls[1][1]).toEqual(original); expect(mockDraftStore.value?.draft.confirmed?.task_id).toBe(taskId);
+ expect((api.post as jest.Mock).mock.calls[1][1]).toEqual(original);
+ // Everything is saved: the finished request is forgotten, so the next new task starts empty.
+ expect(mockDraftStore.value).toBeNull();
 });
 
 test('unverified creation receipt retains the original request without success or acknowledgment', async () => {

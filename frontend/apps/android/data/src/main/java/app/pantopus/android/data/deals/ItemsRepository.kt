@@ -5,7 +5,9 @@ import app.pantopus.android.data.api.models.deals.AskSellerBody
 import app.pantopus.android.data.api.models.deals.AskedDto
 import app.pantopus.android.data.api.models.deals.AudiencesDto
 import app.pantopus.android.data.api.models.deals.ControlSendDto
+import app.pantopus.android.data.api.models.deals.DealFields
 import app.pantopus.android.data.api.models.deals.FactListDto
+import app.pantopus.android.data.api.models.deals.GoalRoleDto
 import app.pantopus.android.data.api.models.deals.HomeSearchDto
 import app.pantopus.android.data.api.models.deals.HouseholdDto
 import app.pantopus.android.data.api.models.deals.ItemBlockDto
@@ -249,11 +251,13 @@ class ItemsRepository
         suspend fun previewFind(
             terms: RawJson,
             rule: ItemRule?,
+            /** "Repeat this": its clock and its caps, or null for one search. */
+            repeat: DealFields? = null,
             /** Whose search it is, only once they chose. */
             shareHome: Boolean? = null,
             /** What a card of the assistant's filled in from their words, by name. */
             said: List<String>? = null,
-        ): NetworkResult<ItemPreviewResponse> = preview(ItemGoalDto.BUYER, null, terms, rule, shareHome, said)
+        ): NetworkResult<ItemPreviewResponse> = preview(ItemGoalDto.BUYER, null, terms, rule, repeat, shareHome, said)
 
         /** A seller's instructions for an item that is up, for everybody or as a private match. */
         suspend fun previewSell(
@@ -274,6 +278,7 @@ class ItemsRepository
             subject: JSONObject?,
             terms: RawJson,
             rule: ItemRule?,
+            repeat: DealFields? = null,
             shareHome: Boolean? = null,
             said: List<String>? = null,
         ): NetworkResult<ItemPreviewResponse> =
@@ -286,6 +291,7 @@ class ItemsRepository
                         ruleId = rule?.id,
                         revision = rule?.revision,
                         deviceTimeZone = ZoneId.systemDefault().id,
+                        repeat = repeat?.toRaw(),
                         shareHome = shareHome,
                         said = said?.ifEmpty { null },
                     ),
@@ -310,8 +316,8 @@ class ItemsRepository
                 if (!answer.isSuccessful) throw HttpException(answer)
             }
 
-        /** Which kind of goal it is: a task's and an item's share an address. */
-        suspend fun isAboutItem(id: String): NetworkResult<Boolean> = safeApiCall { api.goalRole(id).isAboutItem }
+        /** Which kind of goal it is: a task's, an item's and one that repeats share an address. */
+        suspend fun goalRole(id: String): NetworkResult<GoalRoleDto> = safeApiCall { api.goalRole(id) }
 
         /** What changed about the listing, where the refusal says so. */
         fun changesIn(error: NetworkError): List<ItemChangeDto> =

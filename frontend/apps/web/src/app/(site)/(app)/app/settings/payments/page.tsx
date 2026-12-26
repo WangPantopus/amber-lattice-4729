@@ -620,7 +620,12 @@ function TransactionHistory() {
                 const icon = !moved ? "–" : isTip ? "★" : isPayout ? "⤴" : isSent ? "↑" : "↓";
                 const amountCents =
                   tx.amount_cents ?? tx.amount_total ?? tx.amount ?? 0;
-                const words = isPayout ? PAYOUT_WORDS[status] : PAYMENT_WORDS[status];
+                // A part that came back is named, as on the orders' own rows.
+                const words = isPayout
+                  ? PAYOUT_WORDS[status]
+                  : status === "refunded_partial" && tx._isSender && Number(tx.refunded_amount) > 0
+                    ? `$${(Number(tx.refunded_amount) / 100).toFixed(2)} refunded`
+                    : PAYMENT_WORDS[status];
                 const title = isPayout
                   ? tx.description ||
                     `Payout${tx.destination_last4 ? ` to bank ••••${tx.destination_last4}` : ""}`
