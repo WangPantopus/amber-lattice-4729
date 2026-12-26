@@ -17,22 +17,24 @@ struct MailCampaignsView: View {
     @State private var opened: MailCampaignDTO?
     /// The campaign whose numbers are beside the list, on a big screen.
     @State private var openedBeside: String?
+    @State private var scansCoupon = false
+    @State private var setsOrdering = false
 
     private let businessName: String
-    private let canManage: Bool
+    private let access: MailOffersAccess
     private let isVerified: Bool
     private let onBack: @MainActor () -> Void
 
     init(
         businessId: String,
         businessName: String,
-        canManage: Bool,
+        access: MailOffersAccess,
         isVerified: Bool,
         onBack: @escaping @MainActor () -> Void
     ) {
         _viewModel = State(initialValue: MailCampaignsViewModel(businessId: businessId))
         self.businessName = businessName
-        self.canManage = canManage
+        self.access = access
         self.isVerified = isVerified
         self.onBack = onBack
     }
@@ -44,7 +46,8 @@ struct MailCampaignsView: View {
                     businessId: viewModel.businessId,
                     campaignId: opened.id,
                     campaignName: opened.name,
-                    canManage: canManage
+                    access: access,
+                    onOpen: open
                 ) {
                     self.opened = nil
                     Task { await viewModel.refresh() }
@@ -68,8 +71,22 @@ struct MailCampaignsView: View {
                     .presentationSizingPageOnIPad()
             }
         }
+        .sheet(isPresented: $scansCoupon) { CouponScanSheet(businessId: viewModel.businessId, businessName: businessName) }
+        .sheet(isPresented: $setsOrdering) {
+            OrderingSettingsSheet(businessId: viewModel.businessId)
+                .presentationSizingPageOnIPad()
+        }
         .onChange(of: viewModel.isUnavailable) { _, gone in
             if gone { onBack() }
+        }
+    }
+
+    /// Where a results page's suggestion leads.
+    private func open(_ destination: MailResultsDestination) {
+        switch destination {
+        case let .draft(draft, step): openComposer(draft: draft, on: step)
+        case .scanner: scansCoupon = true
+        case .orderingSettings: setsOrdering = true
         }
     }
 
@@ -110,7 +127,7 @@ struct MailCampaignsView: View {
         // Its own task: the iOS 18 SDK cancels a refresh task on redraw (PR 4536).
         .refreshable { await Task { await viewModel.refresh() }.value }
         .listKeys(campaigns, opened: openedBeside) { open($0, beside: beside) }
-        .offersKeys(create: canManage && isVerified ? AppCommandAction(title: "Send Local Mail") { openComposer(draft: nil) } : nil)
+        .offersKeys(create: access.manages && isVerified ? AppCommandAction(title: "Send Local Mail") { openComposer(draft: nil) } : nil)
     }
 
     private func numbers(of id: String) -> some View {
@@ -118,7 +135,8 @@ struct MailCampaignsView: View {
             businessId: viewModel.businessId,
             campaignId: id,
             campaignName: campaigns.first { $0.id == id }?.name ?? "this campaign",
-            canManage: canManage
+            access: access,
+            onOpen: open
         ) {
             openedBeside = nil
             Task { await viewModel.refresh() }
@@ -160,7 +178,7 @@ struct MailCampaignsView: View {
     // MARK: - Send
 
     @ViewBuilder private var sendCard: some View {
-        if canManage {
+        if access.manages {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 HStack(alignment: .top, spacing: Spacing.s3) {
                     Icon(.mailbox, size: 20, color: Theme.Color.business)
@@ -203,12 +221,13 @@ struct MailCampaignsView: View {
         if closing.isUnavailable { onBack() }
     }
 
-    private func openComposer(draft: MailCampaignDTO?) {
+    private func openComposer(draft: MailCampaignDTO?, on step: MailComposerStep? = nil) {
         composer = MailCampaignComposerViewModel(
             businessId: viewModel.businessId,
             businessName: businessName,
             isVerified: isVerified,
-            draft: draft
+            draft: draft,
+            opensOn: step
         )
     }
 
@@ -230,7 +249,7 @@ struct MailCampaignsView: View {
             EmptyState(
                 icon: .mail,
                 headline: "No mail sent yet",
-                subcopy: canManage
+                subcopy: access.manages
                     ? "Your coupons, postcards and customer notes show here with their numbers."
                     : "Coupons, postcards and customer notes this business sends show here.",
                 cta: emptyCTA,
@@ -257,14 +276,14 @@ struct MailCampaignsView: View {
 
     /// On a big screen the card right over the note has the button.
     private var emptyCTA: EmptyState.CTA? {
-        guard canManage, isVerified, !WideLayout.isBigScreen else { return nil }
+        guard access.manages, isVerified, !WideLayout.isBigScreen else { return nil }
         return EmptyState.CTA(title: "Send local mail") { openComposer(draft: nil) }
     }
 
     /// A draft opens in the composer again; so does one whose payment was started and never finished. The composer
     /// reads the campaign itself and fills every field from it.
     private func opensInComposer(_ campaign: MailCampaignDTO) -> Bool {
-        canManage && (campaign.status == "draft" || campaign.status == "funding_pending")
+        access.manages && (campaign.status == "draft" || campaign.status == "funding_pending")
     }
 
     private func open(_ campaign: MailCampaignDTO, beside: Bool) {

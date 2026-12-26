@@ -175,6 +175,7 @@ import app.pantopus.android.ui.screens.businesses.locations.NEW_LOCATION_ID
 import app.pantopus.android.ui.screens.businesses.loyalty.BUSINESS_LOYALTY_ID_KEY
 import app.pantopus.android.ui.screens.businesses.loyalty.BusinessLoyaltyScreen
 import app.pantopus.android.ui.screens.businesses.mail_offers.CampaignDashboardScreen
+import app.pantopus.android.ui.screens.businesses.mail_offers.MailOffersAccess
 import app.pantopus.android.ui.screens.businesses.mail_offers.MailOffersScreen
 import app.pantopus.android.ui.screens.businesses.mail_offers.ScanCouponSheet
 import app.pantopus.android.ui.screens.businesses.mode.BusinessHeaderAction
@@ -5351,7 +5352,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 onOpenInvoice = { invoiceId, redemptionId, deliveryId ->
                                     navController.navigate(ChildRoutes.invoiceDetailWithCoupon(invoiceId, redemptionId, deliveryId))
                                 },
-                                onOpenBusiness = { businessId -> navController.navigate(ChildRoutes.businessProfile(businessId)) },
+                                onOpenBusiness = { businessId, fromNote ->
+                                    val from = if (fromNote) BusinessBeaconSource.MailNote else BusinessBeaconSource.MailOffer
+                                    navController.navigate(ChildRoutes.businessProfile(businessId, source = from.key))
+                                },
                                 onOpenVaultMail = { mailId -> navController.navigate(ChildRoutes.mailboxItemDetail(mailId)) },
                                 onOpenBooking = { page, service -> navController.navigate(SchedulingRoutes.publicBooking(page, service)) },
                                 onOpenPayment = { url -> navController.openPayment(url) },
@@ -10428,7 +10432,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             onBack = { navController.popBackStack() },
                             onOpenCampaign = {
                                     campaignId ->
-                                navController.navigate(MailOffersRoutes.businessCampaign(businessId, campaignId))
+                                navController.navigate(MailOffersRoutes.businessCampaign(businessId, campaignId, businessName))
                             },
                         )
                     }
@@ -10440,7 +10444,20 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         allows = { access -> access.allows("ads.view") },
                         onBack = { navController.popBackStack() },
                     ) { access ->
-                        CampaignDashboardScreen(canManage = access.allows("ads.manage"), onBack = { navController.popBackStack() })
+                        val businessId = it.arguments?.getString(MailOffersRoutes.BUSINESS_ID_KEY).orEmpty()
+                        val name = it.arguments?.getString(MailOffersRoutes.BUSINESS_NAME_KEY).orEmpty().ifBlank { "Your business" }
+                        CampaignDashboardScreen(
+                            businessName = name,
+                            access =
+                                MailOffersAccess(
+                                    manages = access.allows("ads.manage"),
+                                    // `ads.view` is one of the three that may scan, and it opened this page.
+                                    scans = true,
+                                    setsOrdering = access.allows("orders.manage"),
+                                ),
+                            onBack = { navController.popBackStack() },
+                            onOpenCampaign = { made -> navController.navigate(MailOffersRoutes.businessCampaign(businessId, made, name)) },
+                        )
                     }
                 }
                 composable(
@@ -11500,7 +11517,7 @@ private fun businessSectionRoute(
         "insights" -> ChildRoutes.businessOwnerSection(businessId, OwnerSection.Insights)
         "reviews" -> ChildRoutes.businessOwnerSection(businessId, OwnerSection.Reviews)
         "customers" -> ChildRoutes.businessCustomers(businessId)
-        "mail-offers" -> MailOffersRoutes.businessMailOffers(businessId, "")
+        "mail-offers", "mail", "mail_offers" -> MailOffersRoutes.businessMailOffers(businessId, "")
         "money" -> ChildRoutes.businessMoney(businessId)
         "statement" -> ChildRoutes.businessStatement(businessId)
         "quotes" -> ChildRoutes.businessQuotes(businessId)
@@ -11967,7 +11984,9 @@ private fun bizLanding(section: String?): BizLanding =
         "statement" -> BizLanding(BusinessTab.Money, BusinessSub.Money, over = "statement")
         "customers" -> BizLanding(BusinessTab.Customers, BusinessSub.Customers)
         "reviews" -> BizLanding(BusinessTab.Customers, BusinessSub.Reviews)
-        "loyalty", "mail-offers", "mail", "mail_offers" -> BizLanding(BusinessTab.Customers, BusinessSub.Loyalty)
+        // Mail & Offers is a screen over Loyalty & Offers.
+        "loyalty", "mail-offers", "mail", "mail_offers" ->
+            BizLanding(BusinessTab.Customers, BusinessSub.Loyalty, over = "mail".takeIf { section != "loyalty" })
         "insights" -> BizLanding(BusinessTab.Customers, BusinessSub.Insights)
         "legal", "file", "team", "pages", "activity", "settings", "profile" -> BizLanding(BusinessTab.Home, over = section)
         else -> BizLanding(BusinessTab.Home)
@@ -11980,6 +11999,7 @@ private fun overRouteFor(
 ): String? =
     when (over) {
         "statement" -> ChildRoutes.businessStatement(businessId)
+        "mail" -> MailOffersRoutes.businessMailOffers(businessId, "")
         "legal" -> ChildRoutes.businessLegal(businessId)
         "file" -> ChildRoutes.businessFile(businessId)
         "team" -> ChildRoutes.businessTeam(businessId)
@@ -12222,7 +12242,13 @@ private fun BusinessModeTab(
             BusinessSub.Insights -> BusinessOwnerRoute(navController, businessId, OwnerSection.Insights, onBack = home, tabs = onOpenTab)
             BusinessSub.Loyalty -> {
                 var scanningCoupon by rememberSaveable { mutableStateOf(false) }
-                if (scanningCoupon) ScanCouponSheet(viewModel = hiltViewModel(), onDismiss = { scanningCoupon = false })
+                if (scanningCoupon) {
+                    ScanCouponSheet(
+                        viewModel = hiltViewModel(),
+                        businessName = business?.title.orEmpty(),
+                        onDismiss = { scanningCoupon = false },
+                    )
+                }
                 Column(modifier = Modifier.fillMaxSize()) {
                     if (NavigationDrawerDestination.BusinessMailOffers.showsIn(access)) {
                         BusinessLinkRow("Mail & Offers", "Campaigns and the offers people saved", "businessTab.mailOffers") {

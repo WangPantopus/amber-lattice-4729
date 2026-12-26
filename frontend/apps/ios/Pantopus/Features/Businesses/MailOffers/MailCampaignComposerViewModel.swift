@@ -54,7 +54,7 @@ final class MailCampaignComposerViewModel {
     static let sublineLimit = 72
     static let bodyLimit = 600
     static let finePrintLimit = 400
-    static let ctaLabelLimit = 30
+    static let ctaLabelLimit = 32
     /// The server's presets for a coupon's last day, in days after delivery.
     static let expiryPresets = [7, 14, 30]
     /// A custom last day is at most this many days after the delivery morning.
@@ -171,6 +171,7 @@ final class MailCampaignComposerViewModel {
         businessName: String,
         isVerified: Bool,
         draft: MailCampaignDTO? = nil,
+        opensOn: MailComposerStep? = nil,
         api: APIClient = .shared,
         checkout: CheckoutCoordinator = CheckoutCoordinator()
     ) {
@@ -182,6 +183,7 @@ final class MailCampaignComposerViewModel {
         deliverDate = Self.tomorrow()
         expiresOnDate = Calendar.current.date(byAdding: .day, value: 15, to: Calendar.current.startOfDay(for: Date())) ?? Date()
         if let draft { startReopening(draft) }
+        if let opensOn, !fundingStarted { step = opensOn }
         keepAnswers()
     }
 

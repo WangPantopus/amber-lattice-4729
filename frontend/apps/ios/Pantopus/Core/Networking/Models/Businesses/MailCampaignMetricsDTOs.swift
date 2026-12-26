@@ -23,6 +23,9 @@ public struct MailCampaignMetricsDTO: Decodable, Sendable, Hashable {
     public let paperComparison: Paper?
     /// The line under the numbers; nil from an older server.
     public let privacyNote: String?
+    /// The whole results page, written by the server; nil for a draft, a campaign that isn't paid for yet, or an older
+    /// server.
+    public let page: CampaignResultsPageDTO?
 
     public struct Campaign: Decodable, Sendable, Hashable {
         public let id: String
@@ -151,7 +154,7 @@ public struct MailCampaignMetricsDTO: Decodable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case campaign, funnel, redeemed, sales, budget
+        case campaign, funnel, redeemed, sales, budget, page
         case kAnonymityMin = "k_anonymity_min"
         case paperComparison = "paper_comparison"
         case privacyNote = "privacy_note"
@@ -167,6 +170,8 @@ public struct MailCampaignMetricsDTO: Decodable, Sendable, Hashable {
         budget = try c.decodeIfPresent(Budget.self, forKey: .budget)
         paperComparison = try c.decodeIfPresent(Paper.self, forKey: .paperComparison)
         privacyNote = try c.decodeIfPresent(String.self, forKey: .privacyNote)
+        // One this app can't read leaves the numbers above, as before it had a page.
+        page = try? c.decodeIfPresent(CampaignResultsPageDTO.self, forKey: .page)
     }
 }
 
@@ -206,10 +211,16 @@ public struct ScannedCouponDTO: Decodable, Sendable, Hashable {
     public let redeemedAt: String?
     /// Present when a receipt subtotal was sent and the coupon is a percentage or an amount off.
     public let discount: Discount?
+    /// Why it can't be used, for any state but `valid`; nil from an older server.
+    public let refusal: CouponRefusalDTO?
+    /// Up to three amounts to tap in place of typing: what this business usually sells for.
+    public let usualAmountsCents: [Int]?
 
     public struct Offer: Decodable, Sendable, Hashable {
         public let name: String
         public let discountLabel: String?
+        /// `percentage`, `fixed`, `free_item` or `bogo`.
+        public let discountType: String?
         public let minPurchaseCents: Int?
         public let minPurchaseText: String?
         public let expiresAt: String?
@@ -217,6 +228,7 @@ public struct ScannedCouponDTO: Decodable, Sendable, Hashable {
         private enum CodingKeys: String, CodingKey {
             case name
             case discountLabel = "discount_label"
+            case discountType = "discount_type"
             case minPurchaseCents = "min_purchase_cents"
             case minPurchaseText = "min_purchase_text"
             case expiresAt = "expires_at"
@@ -229,19 +241,37 @@ public struct ScannedCouponDTO: Decodable, Sendable, Hashable {
         public let netText: String?
         /// Why it can't be taken off this subtotal, when `ok` is false.
         public let text: String?
+        public let refusal: CouponRefusalDTO?
 
         private enum CodingKeys: String, CodingKey {
-            case ok, text
+            case ok, text, refusal
             case discountText = "discount_text"
             case netText = "net_text"
         }
     }
 
     private enum CodingKeys: String, CodingKey {
-        case state, offer, discount
+        case state, offer, discount, refusal
+        case usualAmountsCents = "usual_amounts_cents"
         case redemptionId = "redemption_id"
         case stateText = "state_text"
         case redeemedAt = "redeemed_at"
+    }
+}
+
+/// Why the counter can't take a coupon, in the server's words, the same on every app.
+public struct CouponRefusalDTO: Decodable, Sendable, Hashable {
+    /// `min_purchase` goes back to the amount, `in_checkout` looks the same code up again, any other to a new scan.
+    public let kind: String
+    public let title: String
+    public let body: String
+    public let button: String
+
+    public init(kind: String, title: String, body: String, button: String) {
+        self.kind = kind
+        self.title = title
+        self.body = body
+        self.button = button
     }
 }
 
@@ -265,9 +295,10 @@ public struct CouponErrorBody: Decodable, Sendable {
     public let error: String?
     public let code: String?
     public let redeemedAt: String?
+    public let refusal: CouponRefusalDTO?
 
     private enum CodingKeys: String, CodingKey {
-        case error, code
+        case error, code, refusal
         case redeemedAt = "redeemed_at"
     }
 

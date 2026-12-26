@@ -2,10 +2,10 @@
 //  MailCampaignDashboardView.swift
 //  Pantopus
 //
-//  A campaign's numbers (Wave E, Surface 3): its status with Pause, Resume and "End & refund unused", the budget
-//  meter, the funnel from delivered to redeemed, the sales it brought and what it saved against paper postcards.
-//  Read again on pull and every 30 seconds while the screen is open. Totals only: nobody who opened or redeemed is
-//  ever shown. The cards live in `MailCampaignDashboardSections.swift`.
+//  A campaign's results: the page the server writes for every app (`MailResultsView`), with its Pause, Resume and End.
+//  A campaign that isn't paid for yet has no such page and shows its status and what it was told instead (the cards of
+//  `MailCampaignDashboardSections.swift`). Read again on pull and every 30 seconds while the screen is open. Totals
+//  only: nobody who opened or redeemed is ever shown.
 //
 
 import SwiftUI
@@ -14,29 +14,35 @@ import SwiftUI
 struct MailCampaignDashboardView: View {
     @State private var viewModel: MailCampaignDashboardViewModel
     @State private var confirmsEnd = false
+    @State private var choosesCampaigns = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// The list it is open beside, on a big screen.
     @Environment(\.besideList) private var besideList
 
     private let campaignName: String
-    private let canManage: Bool
+    private let access: MailOffersAccess
+    /// Opens what a suggestion's button leads to.
+    private let onOpen: @MainActor (MailResultsDestination) -> Void
     private let onBack: @MainActor () -> Void
 
     init(
         businessId: String,
         campaignId: String,
         campaignName: String,
-        canManage: Bool,
+        access: MailOffersAccess,
+        onOpen: @escaping @MainActor (MailResultsDestination) -> Void,
         onBack: @escaping @MainActor () -> Void
     ) {
         _viewModel = State(initialValue: MailCampaignDashboardViewModel(businessId: businessId, campaignId: campaignId))
         self.campaignName = campaignName
-        self.canManage = canManage
+        self.access = access
+        self.onOpen = onOpen
         self.onBack = onBack
     }
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            ContentDetailTopBar(title: "Campaign", onBack: onBack, action: nil)
+            ContentDetailTopBar(title: barTitle, onBack: onBack, action: nil)
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     stateBody
@@ -83,28 +89,31 @@ struct MailCampaignDashboardView: View {
         besideList?.itemChanged()
     }
 
+    /// The campaign's own name beside the list, where the bar is a pane's; "Campaign" or "Note" on a page of its own.
+    private var barTitle: String {
+        guard besideList == nil else { return campaignName }
+        if case let .loaded(metrics) = viewModel.state, metrics.campaign.isNote { return "Note" }
+        return "Campaign"
+    }
+
     // MARK: - States
 
     @ViewBuilder private var stateBody: some View {
         switch viewModel.state {
         case .loading:
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                // The columns the loaded page comes in.
-                WideColumns {
-                    Shimmer(height: 108, cornerRadius: Radii.lg)
-                        .placeColumn(.leading, order: 0)
-                    Shimmer(height: 120, cornerRadius: Radii.lg)
-                        .padding(.top, Spacing.s3)
-                        .placeColumn(.leading, order: 1)
-                    Shimmer(height: 230, cornerRadius: Radii.lg)
-                        .padding(.top, Spacing.s3)
-                        .placeColumn(.trailing, order: 2, trimsTop: Spacing.s3)
+            // The columns the loaded page comes in: the answers, and the rows of the detail.
+            WideColumns {
+                VStack(spacing: Spacing.s3) {
+                    Shimmer(height: 220, cornerRadius: Radii.lg)
+                    Shimmer(height: 130, cornerRadius: Radii.lg)
+                    Shimmer(height: 150, cornerRadius: Radii.lg)
                 }
-                HStack(spacing: Spacing.s2) {
-                    Shimmer(height: 84, cornerRadius: Radii.lg)
-                    Shimmer(height: 84, cornerRadius: Radii.lg)
-                    Shimmer(height: 84, cornerRadius: Radii.lg)
+                .placeColumn(.leading, order: 0)
+                VStack(spacing: Spacing.s3) {
+                    ForEach(0..<4, id: \.self) { _ in Shimmer(height: 66, cornerRadius: Radii.lg) }
                 }
+                .padding(.top, Spacing.s3)
+                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Loading \(campaignName)")
@@ -116,9 +125,85 @@ struct MailCampaignDashboardView: View {
             .padding(.top, Spacing.s6)
             .accessibilityIdentifier("mailOffers.dashboard.error")
         case let .loaded(metrics):
-            loaded(metrics)
+            if let since = viewModel.staleSince { staleLine(since) }
+            if let page = metrics.page {
+                results(page, of: metrics.campaign)
+            } else {
+                loaded(metrics)
+            }
         }
     }
+
+    /// The last answer stays while a newer one can't be read, and says when it came.
+    private func staleLine(_ since: Date) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+            MailOffersNoteLine(
+                icon: .clock,
+                text: "Couldn\u{2019}t refresh this. What you see is from \(since.formatted(date: .omitted, time: .shortened))."
+            )
+            Button { Task { await viewModel.refresh() } } label: {
+                Text("Try again").frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .scaledFont(13, weight: .semibold)
+            .foregroundStyle(Theme.Color.primaryInk)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("mailResults.stale")
+    }
+
+    // MARK: - The results page
+
+    private func results(_ page: CampaignResultsPageDTO, of campaign: MailCampaignMetricsDTO.Campaign) -> some View {
+        MailResultsView(
+            page: page,
+            canAct: canAct,
+            isActing: viewModel.isDrafting,
+            onAction: { action in Task { await act(action) } },
+            onChooseCampaigns: { choosesCampaigns = true },
+            controls: {
+                if let refund = viewModel.refundLine, page.head.state == nil {
+                    MailOffersNoteLine(icon: .checkCircle, text: refund, color: Theme.Color.success)
+                        .accessibilityIdentifier("mailOffers.dashboard.refund")
+                }
+                if access.manages, campaign.canPause || campaign.canResume || campaign.canEnd { actions(campaign) }
+                if let error = viewModel.actionError {
+                    MailOffersNoteLine(icon: .alertCircle, text: error, color: Theme.Color.error)
+                        .accessibilityIdentifier("mailOffers.dashboard.actionError")
+                }
+            }
+        )
+        .sheet(isPresented: $choosesCampaigns) {
+            if let compare = page.sections.first(where: { !$0.choices.isEmpty }) {
+                MailResultsComparePicker(title: page.head.title, choices: compare.choices, most: compare.most) {
+                    await viewModel.compare(with: $0)
+                }
+                .presentationSizingPageOnIPad()
+            }
+        }
+    }
+
+    private func canAct(_ action: CampaignResultsPageDTO.Action) -> Bool {
+        switch action.kind {
+        case "draft": access.manages && action.change != nil
+        case "scan_coupon": access.scans
+        case "ordering_settings": access.setsOrdering
+        default: false
+        }
+    }
+
+    /// A suggestion's button opens a draft, a setting or the scanner. It never sends anything.
+    private func act(_ action: CampaignResultsPageDTO.Action) async {
+        switch action.kind {
+        case "draft":
+            guard let change = action.change, let made = await viewModel.draftAgain(change) else { return }
+            onOpen(.draft(made.campaign, step: made.step == "audience" ? .audience : .offer))
+        case "scan_coupon": onOpen(.scanner)
+        case "ordering_settings": onOpen(.orderingSettings)
+        default: break
+        }
+    }
+
+    // MARK: - Not paid for yet
 
     @ViewBuilder
     private func loaded(_ metrics: MailCampaignMetricsDTO) -> some View {
@@ -183,7 +268,7 @@ struct MailCampaignDashboardView: View {
                 MailOffersNoteLine(icon: .checkCircle, text: refund, color: Theme.Color.success)
                     .accessibilityIdentifier("mailOffers.dashboard.refund")
             }
-            if canManage, campaign.canPause || campaign.canResume || campaign.canEnd {
+            if access.manages, campaign.canPause || campaign.canResume || campaign.canEnd {
                 actions(campaign)
             }
             if let error = viewModel.actionError {
@@ -202,7 +287,9 @@ struct MailCampaignDashboardView: View {
     }
 
     private func actions(_ campaign: MailCampaignMetricsDTO.Campaign) -> some View {
-        VStack(spacing: Spacing.s2) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: Spacing.s2)) : AnyLayout(HStackLayout(spacing: Spacing.s2))
+        return layout {
             if campaign.canPause {
                 GhostButton(title: "Pause", isLoading: viewModel.acting == "pause", isEnabled: viewModel.acting == nil) {
                     await perform("pause")
@@ -217,7 +304,7 @@ struct MailCampaignDashboardView: View {
             }
             if campaign.canEnd {
                 Button { confirmsEnd = true } label: {
-                    Text(viewModel.acting == "end" ? "Ending\u{2026}" : campaign.isNote ? "End note" : "End & refund unused")
+                    Text(viewModel.acting == "end" ? "Ending\u{2026}" : campaign.isNote ? "End note" : "End and refund")
                         .scaledFont(15, weight: .semibold)
                         .foregroundStyle(Theme.Color.error)
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -247,7 +334,7 @@ private struct MailCampaignEndQuestion: ViewModifier {
             isPresented: place.isPresented(isAsked ? "end" : nil) { isAsked = false },
             titleVisibility: .visible
         ) {
-            Button(isNote ? "End note" : "End & refund unused", role: .destructive) { onEnd() }
+            Button(isNote ? "End note" : "End and refund", role: .destructive) { onEnd() }
             Button("Keep it running", role: .cancel) {}
         } message: {
             Text(
@@ -256,5 +343,29 @@ private struct MailCampaignEndQuestion: ViewModifier {
                     : "Delivery stops now and can\u{2019}t be started again. Every unspent dollar goes back to your card."
             )
         }
+    }
+}
+
+/// What a results page's suggestion opens.
+enum MailResultsDestination {
+    /// A new draft, in the composer on the step it is about.
+    case draft(MailCampaignDTO, step: MailComposerStep)
+    case scanner
+    case orderingSettings
+}
+
+/// What this member may do from Mail & Offers.
+struct MailOffersAccess: Equatable {
+    /// Write, pay for, pause and end campaigns.
+    let manages: Bool
+    /// Take coupons at the counter.
+    let scans: Bool
+    /// Change how the business takes orders.
+    let setsOrdering: Bool
+
+    init(allows: (String) -> Bool) {
+        manages = allows("ads.manage")
+        scans = allows("ads.view") || allows("finance.view") || allows("inbox.reply")
+        setsOrdering = allows("orders.manage")
     }
 }

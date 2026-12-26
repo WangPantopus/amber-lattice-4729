@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.mailoffers.CampaignFundingSheetDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignMetricsDto
 import app.pantopus.android.data.api.models.mailoffers.CouponRedeemedDto
+import app.pantopus.android.data.api.models.mailoffers.CouponRefusalDto
 import app.pantopus.android.data.api.models.mailoffers.CouponScanRequest
 import app.pantopus.android.data.api.models.mailoffers.MailCampaignDto
 import app.pantopus.android.data.api.models.mailoffers.ScannedCouponDto
@@ -19,6 +20,8 @@ import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -28,9 +31,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import java.time.Duration
 import java.time.Instant
+import java.time.LocalTime
 import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 
@@ -104,8 +109,10 @@ sealed interface CampaignDashboardUiState {
 
     data class Loaded(
         val metrics: CampaignMetricsDto,
-        /** `pause`, `resume` or `end` while it is being asked. */
+        /** `pause`, `resume`, `end`, a suggestion's draft or a comparison while it is being asked. */
         val working: String? = null,
+        /** The last answer is on screen and a newer one couldn't be read: when it came, in words. */
+        val staleSince: String? = null,
     ) : CampaignDashboardUiState
 
     data class Error(
@@ -113,7 +120,10 @@ sealed interface CampaignDashboardUiState {
     ) : CampaignDashboardUiState
 }
 
-/** A campaign's page: the budget, its status and controls, the funnel and the paper comparison (`GET …/metrics`). */
+/**
+ * A campaign's page: the results the server writes for every app, its status and controls, what it is compared with and
+ * the draft a suggestion's button makes (`GET …/metrics`, `POST …/draft-again`).
+ */
 @HiltViewModel
 class CampaignDashboardViewModel
     @Inject
@@ -137,14 +147,78 @@ class CampaignDashboardViewModel
             viewModelScope.launch { read() }
         }
 
-        private suspend fun read() {
-            when (val result = offers.metrics(businessId, campaignId)) {
-                is NetworkResult.Success -> _state.value = CampaignDashboardUiState.Loaded(result.data)
+        /** The earlier campaigns the owner chose to compare with; until then, the server's own pick. */
+        private var compared: List<String>? = null
+        private var readAt: LocalTime? = null
+
+        /** Only the newest read counts: one that left before a choice was made never puts the old comparison back. */
+        private var turn = 0
+
+        private suspend fun read(): Boolean {
+            val mine = ++turn
+            val result = offers.metrics(businessId, campaignId, compared)
+            if (mine != turn) return true
+            when (result) {
+                is NetworkResult.Success -> {
+                    readAt = LocalTime.now()
+                    _state.update { CampaignDashboardUiState.Loaded(result.data, (it as? CampaignDashboardUiState.Loaded)?.working) }
+                }
                 is NetworkResult.Failure ->
-                    if (_state.value !is CampaignDashboardUiState.Loaded) {
-                        _state.value = CampaignDashboardUiState.Error(mailOffersMessage(result.error, "Couldn't load this campaign."))
+                    _state.update {
+                        // The last answer stays, and says when it came.
+                        (it as? CampaignDashboardUiState.Loaded)?.copy(staleSince = readAt?.format(CLOCK))
+                            ?: CampaignDashboardUiState.Error(mailOffersMessage(result.error, "Couldn't load this campaign."))
                     }
             }
+            return result is NetworkResult.Success
+        }
+
+        /** Read again while the page is open and in front. */
+        fun poll() {
+            if ((_state.value as? CampaignDashboardUiState.Loaded)?.working == null) viewModelScope.launch { read() }
+        }
+
+        /** Puts these earlier campaigns beside this one (none: an empty list); [done] once they are on the page. */
+        fun compareWith(
+            ids: List<String>,
+            done: () -> Unit,
+        ) {
+            val shown = _state.value as? CampaignDashboardUiState.Loaded ?: return
+            if (shown.working != null) return
+            _state.value = shown.copy(working = COMPARE)
+            viewModelScope.launch {
+                val before = compared
+                compared = ids
+                if (read()) {
+                    done()
+                } else {
+                    compared = before
+                    _notice.emit("Couldn't compare those just now. Try again." to true)
+                }
+                atRest()
+            }
+        }
+
+        /** The draft a suggestion's button makes: a new one, with one thing changed. Nothing is sent. */
+        fun draftAgain(
+            change: String,
+            open: (campaignId: String, step: String) -> Unit,
+        ) {
+            val shown = _state.value as? CampaignDashboardUiState.Loaded ?: return
+            if (shown.working != null) return
+            _state.value = shown.copy(working = DRAFT)
+            viewModelScope.launch {
+                when (val made = offers.draftAgain(businessId, campaignId, change)) {
+                    is NetworkResult.Success -> open(made.data.campaign.id, made.data.step)
+                    is NetworkResult.Failure ->
+                        _notice.emit(mailOffersMessage(made.error, "Couldn't make that draft just now. Please try again.") to true)
+                }
+                atRest()
+            }
+        }
+
+        private fun atRest() {
+            _state.update { if (it is CampaignDashboardUiState.Loaded) it.copy(working = null) else it }
         }
 
         private val _checkout = MutableSharedFlow<CampaignFundingSheetDto>(extraBufferCapacity = 1)
@@ -211,7 +285,7 @@ class CampaignDashboardViewModel
         ) {
             _notice.emit(message to failed)
             read()
-            _state.update { if (it is CampaignDashboardUiState.Loaded) it.copy(working = null) else it }
+            atRest()
         }
 
         /** [action]: `pause`, `resume` or `end`. */
@@ -237,13 +311,16 @@ class CampaignDashboardViewModel
                     is NetworkResult.Failure -> _notice.emit(mailOffersMessage(result.error, "Couldn't do that. Please try again.") to true)
                 }
                 read()
-                _state.update { if (it is CampaignDashboardUiState.Loaded) it.copy(working = null) else it }
+                atRest()
             }
         }
 
         companion object {
             const val CAMPAIGN_ID_KEY = "campaignId"
             const val FUND = "fund"
+            const val COMPARE = "compare"
+            const val DRAFT = "draft"
+            private val CLOCK = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 
             /** Saved but never paid: the page offers to pay now. */
             val UNPAID = setOf("draft", "funding_pending")
@@ -261,7 +338,7 @@ sealed interface ScanCouponUiState {
         val error: String? = null,
     ) : ScanCouponUiState
 
-    /** A valid coupon, before it is used up: the offer, the optional receipt subtotal, Redeem. */
+    /** A valid coupon, before it is used up: the offer, what was spent (tapped, typed or left out), "Use this coupon". */
     data class Confirm(
         val coupon: ScannedCouponDto,
         val subtotal: String = "",
@@ -274,17 +351,16 @@ sealed interface ScanCouponUiState {
         val result: CouponRedeemedDto,
     ) : ScanCouponUiState
 
-    /** Already used ([amber]) or expired, cancelled, held by a checkout, online only. */
+    /** Why it can't be used, in the server's words. [checking]: the same code is being looked up again. */
     data class Refused(
-        val headline: String,
-        val body: String,
-        val amber: Boolean,
+        val refusal: CouponRefusalDto,
+        val checking: Boolean = false,
     ) : ScanCouponUiState
 }
 
 /**
  * Wave E: "Scan coupon" for a business's staff (`POST …/coupons/verify-qr`, then `…/redeem`). A scan or a typed code is
- * only looked up first; the coupon is used up when the person at the counter presses Redeem, once.
+ * only looked up first; the coupon is used up when the person at the counter presses "Use this coupon", once.
  */
 @HiltViewModel
 class ScanCouponViewModel
@@ -304,11 +380,17 @@ class ScanCouponViewModel
         /** When each Redeem of this coupon that got no answer was being tried: one may have gone through all the same. */
         private val unheard = mutableListOf<ClosedRange<Instant>>()
 
+        /** The good coupon being used: "Change the amount" goes back to it. */
+        private var lookedUp: ScannedCouponDto? = null
+        private var pricing: Job? = null
+
         private var lastScan: String? = null
         private var lastScanAt = 0L
 
         fun reset() {
+            pricing?.cancel()
             scanned = null
+            lookedUp = null
             _state.value = ScanCouponUiState.Entry()
         }
 
@@ -340,51 +422,56 @@ class ScanCouponViewModel
         }
 
         private fun verify(request: CouponScanRequest) {
-            _state.update { if (it is ScanCouponUiState.Entry) it.copy(checking = true, error = null) else it }
+            _state.update {
+                when (it) {
+                    is ScanCouponUiState.Entry -> it.copy(checking = true, error = null)
+                    is ScanCouponUiState.Refused -> it.copy(checking = true)
+                    else -> it
+                }
+            }
+            scanned = request
             viewModelScope.launch {
                 when (val result = offers.verifyCoupon(businessId, request)) {
                     is NetworkResult.Success -> {
-                        scanned = request
                         unheard.clear()
                         _state.value = shown(result.data)
                     }
-                    is NetworkResult.Failure ->
-                        _state.update {
-                            (it as? ScanCouponUiState.Entry ?: ScanCouponUiState.Entry()).copy(
-                                checking = false,
-                                error = scanMessage(result.error),
-                            )
-                        }
+                    is NetworkResult.Failure -> _state.value = ScanCouponUiState.Refused(refusalOf(result.error))
                 }
             }
         }
 
-        private fun shown(coupon: ScannedCouponDto): ScanCouponUiState =
-            when (coupon.state) {
-                "valid" -> ScanCouponUiState.Confirm(coupon)
-                "redeemed" ->
-                    ScanCouponUiState.Refused(
-                        headline = "Already redeemed",
-                        body =
-                            usedWhen(coupon.redeemedAt)?.let { "This coupon was used $it. It can't be used again." }
-                                ?: "This coupon has been used. It can't be used again.",
-                        amber = true,
-                    )
-                "expired" -> ScanCouponUiState.Refused("Expired", "This offer has ended.", amber = false)
-                "in_checkout" ->
-                    ScanCouponUiState.Refused(
-                        "In a checkout",
-                        "The customer is using this coupon on a Pantopus order right now.",
-                        amber = true,
-                    )
-                "online_only" ->
-                    ScanCouponUiState.Refused(
-                        "Online only",
-                        "This coupon is for orders on Pantopus, not in store.",
-                        amber = true,
-                    )
-                else -> ScanCouponUiState.Refused(coupon.stateText.ifBlank { "Not valid" }, "This coupon can't be used.", amber = false)
+        /**
+         * A refusal's button. Too small a purchase goes back to the amount, a coupon in a checkout is looked up again, and any
+         * other goes back to a new scan.
+         */
+        fun goOn(refusal: CouponRefusalDto) {
+            val coupon = lookedUp
+            val request = scanned
+            when {
+                refusal.kind == "min_purchase" && coupon != null -> _state.value = ScanCouponUiState.Confirm(coupon)
+                refusal.kind == "in_checkout" && request != null -> verify(request)
+                else -> reset()
             }
+        }
+
+        private fun shown(coupon: ScannedCouponDto): ScanCouponUiState =
+            if (coupon.state == "valid") {
+                lookedUp = coupon
+                ScanCouponUiState.Confirm(coupon)
+            } else {
+                // An older server names no refusal: its own word for the state.
+                ScanCouponUiState.Refused(
+                    coupon.refusal ?: CouponRefusalDto(coupon.state, coupon.stateText.ifBlank { "Not valid" }, "It can’t be used here."),
+                )
+            }
+
+        /** One of the business's usual amounts tapped in place of typing; a second tap on it clears it. */
+        fun pickAmount(cents: Int) {
+            val confirm = _state.value as? ScanCouponUiState.Confirm ?: return
+            val picked = MoneyText.centsFromDollars(confirm.subtotal) == cents
+            setSubtotal(if (picked) "" else String.format(Locale.US, "%d.%02d", cents / CENTS, cents % CENTS))
+        }
 
         fun setSubtotal(text: String) {
             _state.update { now ->
@@ -392,15 +479,22 @@ class ScanCouponViewModel
                 val typed = text.take(SUBTOTAL_MAX)
                 // The discount on screen was worked out for the subtotal before this one.
                 val priced = now.coupon.takeIf { typed == now.subtotal } ?: now.coupon.copy(discount = null)
-                now.copy(coupon = priced, subtotal = typed, error = null)
+                now.copy(coupon = priced, subtotal = typed, pricing = false, error = null)
             }
+            pricing?.cancel()
+            pricing =
+                viewModelScope.launch {
+                    delay(PRICE_AFTER_MS)
+                    priceSubtotal()
+                }
         }
 
-        /** Works the discount out on the server for the subtotal typed; nothing is written. */
-        fun priceSubtotal() {
+        /** Works the discount out on the server for the amount shown, shortly after it was typed or tapped; nothing is written. */
+        private fun priceSubtotal() {
             val confirm = _state.value as? ScanCouponUiState.Confirm ?: return
             val request = scanned ?: return
             val cents = MoneyText.centsFromDollars(confirm.subtotal) ?: return
+            if (confirm.redeeming) return
             _state.value = confirm.copy(pricing = true)
             viewModelScope.launch {
                 val priced = offers.verifyCoupon(businessId, request.copy(receiptSubtotalCents = cents))
@@ -410,10 +504,8 @@ class ScanCouponViewModel
                     when (priced) {
                         is NetworkResult.Success ->
                             if (priced.data.state == "valid") {
-                                still.copy(
-                                    coupon = priced.data,
-                                    pricing = false,
-                                )
+                                // The amounts to tap stay as they were first offered.
+                                still.copy(coupon = still.coupon.copy(discount = priced.data.discount), pricing = false)
                             } else {
                                 shown(priced.data)
                             }
@@ -430,7 +522,7 @@ class ScanCouponViewModel
             val typed = confirm.subtotal.trim()
             val cents = MoneyText.centsFromDollars(typed)
             if (typed.isNotEmpty() && cents == null) {
-                _state.value = confirm.copy(error = "Enter the receipt subtotal in dollars, like 24.50, or leave it empty.")
+                _state.value = confirm.copy(error = "Enter an amount in dollars, like 24.50, or leave it empty.")
                 return
             }
             _state.value = confirm.copy(redeeming = true, error = null)
@@ -467,40 +559,33 @@ class ScanCouponViewModel
         private fun redeemedEarlier(confirm: ScanCouponUiState.Confirm) =
             ScanCouponUiState.Redeemed(CouponRedeemedDto(redeemed = true, headline = "Redeemed", offer = confirm.coupon.offer))
 
+        /** Too small an amount, or a coupon that turns out not to be good: said in the server's words; anything else can be tried again. */
         private fun afterRefusal(
             confirm: ScanCouponUiState.Confirm,
             error: NetworkError,
         ): ScanCouponUiState =
-            when (error.serverCode) {
-                ALREADY_REDEEMED ->
-                    ScanCouponUiState.Refused(
-                        "Already redeemed",
-                        usedWhen(redeemedAt(error))?.let { "This coupon was used $it. It can't be used again." }
-                            ?: "This coupon was just used. It can't be used again.",
-                        amber = true,
-                    )
-                "COUPON_EXPIRED", "QR_EXPIRED" ->
-                    if (error.serverCode == "QR_EXPIRED") {
-                        ScanCouponUiState.Entry(error = "That code timed out. Ask the customer to show it again.")
-                    } else {
-                        ScanCouponUiState.Refused("Expired", "This offer has ended.", amber = false)
-                    }
-                "COUPON_IN_USE" ->
-                    ScanCouponUiState.Refused(
-                        "In a checkout",
-                        "The customer is using this coupon on a Pantopus order right now.",
-                        amber = true,
-                    )
-                else -> confirm.copy(redeeming = false, error = scanMessage(error))
-            }
+            refusalIn(error)?.let { ScanCouponUiState.Refused(it) }
+                ?: confirm.copy(redeeming = false, error = error.moneyMessage("Couldn't use this coupon. Please try again."))
 
-        private fun scanMessage(error: NetworkError): String =
-            when {
-                error is NetworkError.NotFound -> "That isn't a coupon for this business."
-                error.serverCode == "QR_EXPIRED" -> "That code timed out. Ask the customer to show it again."
-                error.serverCode == "COUPON_CODE_INVALID" -> "That isn't a Pantopus coupon code."
-                else -> error.moneyMessage("Couldn't check that coupon. Please try again.")
+        private fun refusalOf(error: NetworkError): CouponRefusalDto =
+            refusalIn(error)
+                // No answer (no connection, say): the same code is tried again, as one held by a checkout is.
+                ?: CouponRefusalDto(
+                    kind = "in_checkout",
+                    title = "Couldn’t check this coupon",
+                    body = error.moneyMessage("Please try again."),
+                    button = "Try again",
+                )
+
+        /** The refusal in an error's body. A 404's body doesn't reach the app: these are the server's words for it. */
+        private fun refusalIn(error: NetworkError): CouponRefusalDto? {
+            if (error is NetworkError.NotFound) {
+                return CouponRefusalDto("not_found", "This isn’t one of your coupons", "Check the code, or ask to see the coupon again.")
             }
+            val body = (error as? NetworkError.ClientError)?.body ?: return null
+            val said = runCatching { JSONObject(body).optJSONObject("refusal") }.getOrNull() ?: return null
+            return CouponRefusalDto(said.optString("kind"), said.optString("title"), said.optString("body"), said.optString("button"))
+        }
 
         private companion object {
             const val ALREADY_REDEEMED = "ALREADY_REDEEMED"
@@ -511,6 +596,8 @@ class ScanCouponViewModel
             const val CODE_MAX = 24
             const val SUBTOTAL_MAX = 9
             const val RESCAN_AFTER_MS = 5000L
+            const val PRICE_AFTER_MS = 300L
+            const val CENTS = 100
         }
     }
 
@@ -522,21 +609,3 @@ internal fun mailOffersMessage(
 
 private fun instantOf(iso: String?): Instant? =
     iso?.let { runCatching { Instant.parse(it) }.getOrNull() ?: runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
-
-/** "just now", "12 min ago", "3 hr ago", or "on Dec 13" for an older use. */
-internal fun usedWhen(
-    iso: String?,
-    now: Instant = Instant.now(),
-): String? {
-    val at = instantOf(iso) ?: return null
-    val minutes = Duration.between(at, now).toMinutes()
-    return when {
-        minutes < 1 -> "just now"
-        minutes < MINUTES_PER_HOUR -> "$minutes min ago"
-        minutes < MINUTES_PER_DAY -> "${minutes / MINUTES_PER_HOUR} hr ago"
-        else -> MoneyText.dayLabel(iso)?.let { "on $it" }
-    }
-}
-
-private const val MINUTES_PER_HOUR = 60L
-private const val MINUTES_PER_DAY = 24 * 60L

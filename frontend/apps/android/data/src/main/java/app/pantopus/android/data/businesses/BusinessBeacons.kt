@@ -32,6 +32,10 @@ enum class BusinessBeaconSource(val key: String) {
     Search("search"),
     MailCoupon("mail_coupon"),
 
+    /** An opened Local Offer, and a customer note. For counting only: an order from either is the business's own page's. */
+    MailOffer("mail_offer"),
+    MailNote("mail_note"),
+
     /** A thing it sells, found by name in the main Search. */
     GlobalSearch("global_search"),
 

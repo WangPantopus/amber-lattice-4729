@@ -21,13 +21,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -37,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.pantopus.android.data.api.models.mailoffers.LocalOfferItemDto
 import app.pantopus.android.data.api.models.mailoffers.LocalOffersShelfDto
 import app.pantopus.android.ui.components.VerifiedBadge
@@ -46,6 +53,7 @@ import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import coil.compose.SubcomposeAsyncImage
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 /**
@@ -58,6 +66,10 @@ fun LocalOffersShelf(
     shelf: LocalOffersShelfDto,
     onOpen: (LocalOfferItemDto) -> Unit,
     onManage: (() -> Unit)?,
+    /** Takes a piece off the shelf. */
+    onRemove: (LocalOfferItemDto) -> Unit,
+    /** At least half of a piece has been on screen for a second. */
+    onShown: (deliveryId: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var open by rememberSaveable { mutableStateOf(true) }
@@ -148,24 +160,76 @@ fun LocalOffersShelf(
             Column {
                 shelf.items.forEach { item ->
                     Box(Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorderSubtle))
-                    LocalOfferRow(item, onOpen = { onOpen(item) })
+                    LocalOfferRow(
+                        item,
+                        onOpen = { onOpen(item) },
+                        onRemove = { onRemove(item) },
+                        modifier = Modifier.onScreenForASecond(item.deliveryId, onShown),
+                    )
                 }
             }
         }
     }
 }
 
+/** Says [id] once at least half of this has been on screen for a second, with the page in front of an open app. */
+@Composable
+private fun Modifier.onScreenForASecond(
+    id: String,
+    onShown: (String) -> Unit,
+): Modifier {
+    var half by remember(id) { mutableStateOf(false) }
+    val state by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val inFront = state.isAtLeast(Lifecycle.State.RESUMED)
+    LaunchedEffect(id, half, inFront) {
+        if (!half || !inFront) return@LaunchedEffect
+        delay(ON_SCREEN_MS)
+        onShown(id)
+    }
+    // The part of it inside the list and the window: a row under the bottom bar or scrolled away has none.
+    return onGloballyPositioned { row -> half = row.size.height > 0 && row.boundsInWindow().height >= row.size.height / 2f }
+}
+
+private const val ON_SCREEN_MS = 1_000L
+
 @Composable
 private fun LocalOfferRow(
     item: LocalOfferItemDto,
     onOpen: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier.fillMaxWidth()) {
+        LocalOfferPiece(item, onOpen, Modifier.weight(1f))
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier
+                    .size(48.dp)
+                    .clickable(role = Role.Button, onClick = onRemove)
+                    .testTag("localOffersShelf.remove.${item.deliveryId}"),
+        ) {
+            PantopusIconImage(
+                PantopusIcon.X,
+                contentDescription = "Remove the offer from ${item.business.name}",
+                size = 16.dp,
+                tint = PantopusColors.appTextMuted,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LocalOfferPiece(
+    item: LocalOfferItemDto,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val detail = listOfNotNull(item.headline?.takeIf { it.isNotBlank() }, item.subline?.takeIf { it.isNotBlank() }).firstOrNull()
     val meta = offerMeta(item)
     Row(
         modifier =
-            Modifier
-                .fillMaxWidth()
+            modifier
                 .height(IntrinsicSize.Min)
                 .clickable(role = Role.Button, onClick = onOpen)
                 .semantics {
@@ -189,7 +253,7 @@ private fun LocalOfferRow(
                 .background(if (item.unread) PantopusColors.warmAmber else PantopusColors.warmAmberBorder),
         )
         Row(
-            modifier = Modifier.weight(1f).padding(horizontal = Spacing.s3, vertical = 10.dp),
+            modifier = Modifier.weight(1f).padding(start = Spacing.s3, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
