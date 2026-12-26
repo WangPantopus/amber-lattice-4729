@@ -164,7 +164,13 @@ private fun RepeatTasksForm(
     )
     ReadBackWords(ui.reading, "What helpers see", draft.wrong().isNotEmpty(), viewModel::readAgain, routes.onDeal, viewModel::load)
     FormButton(
-        DealAction(if (ui.saved) "Save" else "Start repeating", viewModel::start, enabled = ui.canStart, busy = ui.busy, tag = "repeatTasks.start"),
+        DealAction(
+            if (ui.saved) "Save" else "Start repeating",
+            viewModel::start,
+            enabled = ui.canStart,
+            busy = ui.busy,
+            tag = "repeatTasks.start",
+        ),
         ui.trouble,
         online,
         routes.onDeal,
@@ -190,7 +196,10 @@ private fun HoursSheet(
     var windows by remember { mutableStateOf(chosen.ifEmpty { listOf(DealWindowDto(listOf(6), "09:00", "17:00")) }) }
     var picking by remember { mutableStateOf<Pair<Int, Char>?>(null) }
     val wrong = windows.any { it.from >= it.to || it.days.isEmpty() }
-    val set: (Int, DealWindowDto) -> Unit = { at, changed -> windows = windows.mapIndexed { index, one -> if (index == at) changed else one } }
+    val set: (
+        Int,
+        DealWindowDto,
+    ) -> Unit = { at, changed -> windows = windows.mapIndexed { index, one -> if (index == at) changed else one } }
     DecisionSheet(
         ui =
             DecisionUi(

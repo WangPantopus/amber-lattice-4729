@@ -35,8 +35,10 @@ data class RepeatTasksDraft(
     val priority: String = "best_value",
     val repeat: RepeatDraft = RepeatDraft(on = true),
 ) {
-    fun wrong(): Map<String, String> =
-        repeat.wrong() + listOfNotNull(("limit_cents" to "Check this amount.").takeIf { limit.isNotBlank() && (dollarsToCents(limit) ?: 0) < 100 })
+    fun wrong(): Map<String, String> {
+        val unread = limit.isNotBlank() && (dollarsToCents(limit) ?: 0) < 100
+        return repeat.wrong() + if (unread) mapOf("limit_cents" to "Check this amount.") else emptyMap()
+    }
 
     override fun toString(): String = "RepeatTasksDraft"
 }

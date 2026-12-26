@@ -72,7 +72,13 @@ data class RepeatDraft(
     ): DealFields {
         val zone = zoneOf(was)
         val day: (LocalDate?, String?) -> String? = { typed, saved ->
-            if (saved != null && dayOf(saved, zone) == typed) saved else typed?.atTime(LocalTime.NOON)?.atZone(zone)?.toInstant()?.toString()
+            if (saved != null && dayOf(saved, zone) == typed) {
+                saved
+            } else {
+                typed?.atTime(
+                    LocalTime.NOON,
+                )?.atZone(zone)?.toInstant()?.toString()
+            }
         }
         return DealFields(
             was?.toMap().orEmpty() + more +

@@ -93,7 +93,8 @@ fun TakenCareList(
     }
     extras.afterComingUp?.invoke()
     val earlierBeside = ui.hasEarlier && !ui.deals
-    if (ui.doneToday.isNotEmpty() || earlierBeside || ui.doneProblem != null || extras.afterDone != null) {
+    val anythingDone = ui.doneToday.isNotEmpty() || ui.doneProblem != null
+    if (anythingDone || earlierBeside || extras.afterDone != null) {
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             CareSectionTitle(
                 "Done today",

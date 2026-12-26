@@ -102,7 +102,11 @@ fun WeekBehind(
                 DealLabel("What ran", Modifier.padding(start = 14.dp, top = 12.dp, end = 14.dp))
                 week.rows.forEach { row ->
                     // What was missed stands inside its search's row, without blame and without a button: it is over.
-                    WordsRow(row.title, (listOf(row.line) + row.missed.map { "Missed: ${it.title}. ${it.line}" }).joinToString("\n"), opens(row.link))
+                    WordsRow(
+                        row.title,
+                        (listOf(row.line) + row.missed.map { "Missed: ${it.title}. ${it.line}" }).joinToString("\n"),
+                        opens(row.link),
+                    )
                 }
             }
         }

@@ -90,10 +90,20 @@ private fun RepeatRows(
     rows =
         listOfNotNull(
             {
-                DealRow("Starts", draft.starts?.format(DAY) ?: "Today", Modifier.testTag("repeat.starts"), onClick = { onPick(Picking.Starts) })
+                DealRow(
+                    "Starts",
+                    draft.starts?.format(DAY) ?: "Today",
+                    Modifier.testTag("repeat.starts"),
+                    onClick = { onPick(Picking.Starts) },
+                )
             },
             {
-                DealRow("Ends", draft.until?.format(DAY) ?: "In twelve weeks", Modifier.testTag("repeat.until"), onClick = { onPick(Picking.Until) })
+                DealRow(
+                    "Ends",
+                    draft.until?.format(DAY) ?: "In twelve weeks",
+                    Modifier.testTag("repeat.until"),
+                    onClick = { onPick(Picking.Until) },
+                )
             },
             {
                 DealNumberRow(
@@ -152,9 +162,21 @@ private fun QuietHours(
             rows =
                 listOf(
                     {
-                        DealRow("From", draft.from.time().format(HOUR), Modifier.testTag("repeat.quietFrom"), onClick = { onPick(Picking.QuietFrom) })
+                        DealRow(
+                            "From",
+                            draft.from.time().format(HOUR),
+                            Modifier.testTag("repeat.quietFrom"),
+                            onClick = { onPick(Picking.QuietFrom) },
+                        )
                     },
-                    { DealRow("To", draft.to.time().format(HOUR), Modifier.testTag("repeat.quietTo"), onClick = { onPick(Picking.QuietTo) }) },
+                    {
+                        DealRow(
+                            "To",
+                            draft.to.time().format(HOUR),
+                            Modifier.testTag("repeat.quietTo"),
+                            onClick = { onPick(Picking.QuietTo) },
+                        )
+                    },
                 ),
         )
     }

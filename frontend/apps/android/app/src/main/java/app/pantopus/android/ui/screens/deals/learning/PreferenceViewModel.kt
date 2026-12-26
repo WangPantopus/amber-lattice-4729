@@ -82,7 +82,16 @@ class PreferenceViewModel
             }
         }
 
-        fun openEditor() = _ui.update { ui -> ui.copy(editing = ui.page?.edit?.choices?.firstOrNull { it.chosen }?.value.orEmpty(), problem = null) }
+        fun openEditor() =
+            _ui.update { ui ->
+                ui.copy(
+                    editing =
+                        ui.page?.edit?.choices?.firstOrNull {
+                            it.chosen
+                        }?.value.orEmpty(),
+                    problem = null,
+                )
+            }
 
         fun choose(value: String) = _ui.update { it.copy(editing = value) }
 

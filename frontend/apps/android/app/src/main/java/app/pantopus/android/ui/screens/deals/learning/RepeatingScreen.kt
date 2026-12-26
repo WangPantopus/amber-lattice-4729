@@ -103,7 +103,14 @@ class RepeatingViewModel
                 is NetworkResult.Failure -> {
                     val gone = result.error == NetworkError.NotFound
                     if (gone) switch.refresh()
-                    _ui.update { it.copy(loading = false, gone = gone, failed = !gone && it.page == null, page = if (gone) null else it.page) }
+                    _ui.update {
+                        it.copy(
+                            loading = false,
+                            gone = gone,
+                            failed = !gone && it.page == null,
+                            page = if (gone) null else it.page,
+                        )
+                    }
                 }
             }
         }

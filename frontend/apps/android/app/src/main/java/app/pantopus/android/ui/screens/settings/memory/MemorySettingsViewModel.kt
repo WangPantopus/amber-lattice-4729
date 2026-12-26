@@ -44,6 +44,7 @@ import javax.inject.Inject
  * everything says which searches rested on something (docs/product/deal-agent/10-learning-contract.md, sections 2, 5 and 7).
  */
 @HiltViewModel
+@Suppress("TooManyFunctions") // one function per tap
 class MemorySettingsViewModel
     @Inject
     constructor(
@@ -305,27 +306,27 @@ class MemorySettingsViewModel
             }
             val groups =
                 more +
-                listOf(
-                    GroupedListGroup(
-                        id = "items",
-                        overline = if (items.size == 1) "1 thing saved" else "${items.size} things saved",
-                        helper = if (items.size >= NEAR_LIMIT) "Pantopus can remember $LIMIT things. Delete some to make room." else null,
-                        rows = items.map(::row),
-                    ),
-                    GroupedListGroup(
-                        id = "forget",
-                        rows =
-                            listOf(
-                                GroupedListRow(
-                                    id = ROW_FORGET_ALL,
-                                    label = "Forget everything",
-                                    control = RowControl.Chevron,
-                                    destructive = true,
-                                    testTag = TAG_FORGET_ALL,
+                    listOf(
+                        GroupedListGroup(
+                            id = "items",
+                            overline = if (items.size == 1) "1 thing saved" else "${items.size} things saved",
+                            helper = "Pantopus can remember $LIMIT things. Delete some to make room.".takeIf { items.size >= NEAR_LIMIT },
+                            rows = items.map(::row),
+                        ),
+                        GroupedListGroup(
+                            id = "forget",
+                            rows =
+                                listOf(
+                                    GroupedListRow(
+                                        id = ROW_FORGET_ALL,
+                                        label = "Forget everything",
+                                        control = RowControl.Chevron,
+                                        destructive = true,
+                                        testTag = TAG_FORGET_ALL,
+                                    ),
                                 ),
-                            ),
-                    ),
-                )
+                        ),
+                    )
             _state.value = GroupedListUiState.Loaded(groups = groups)
         }
 
@@ -361,8 +362,7 @@ class MemorySettingsViewModel
                     },
             )
 
-        private fun row(item: AIMemoryItemDto): GroupedListRow =
-            item.preference?.let { preferenceRow(item.id, it) } ?: factRow(item)
+        private fun row(item: AIMemoryItemDto): GroupedListRow = item.preference?.let { preferenceRow(item.id, it) } ?: factRow(item)
 
         /** It has a page of its own, where it is changed and forgotten. */
         private fun preferenceRow(

@@ -30,6 +30,7 @@ import retrofit2.http.Query
  * route under `api/ai/learning` answers `404 LEARNING_OFF` while `deal_learning` is off; what was remembered can still be
  * forgotten.
  */
+@Suppress("TooManyFunctions") // one function per route
 interface LearningApi {
     /** `GET /api/ai/learning`: the sources, a suggestion, what is remembered and what was declined. */
     @GET("api/ai/learning")
