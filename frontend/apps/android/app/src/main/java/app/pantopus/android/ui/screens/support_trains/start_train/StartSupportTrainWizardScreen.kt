@@ -1012,7 +1012,7 @@ internal fun ReviewStep(
 
         SummaryCard(form = form, selected = selectedBeneficiary, slotCount = slots.size)
 
-        Overline("SLOT GRID")
+        Overline("DATES TO FILL")
         SlotGrid(slots = slots)
 
         HelperNotesInfo()
