@@ -100,7 +100,15 @@ export default function PlanForm({
     return <p role="status">{seed.isPending ? 'Loading your Moment…' : 'This Moment can’t start a plan.'}</p>;
   }
   if (agreedId && !agreed.data) {
-    return <p role="status">{agreed.isPending ? 'Loading the time you agreed on…' : 'This time can’t be made into a plan any more.'}</p>;
+    if (agreed.isPending || agreed.isFetching) return <p role="status">Loading the time you agreed on…</p>;
+    // Only the server's own no ends it; without a connection it can be tried again.
+    if ((agreed.error as { statusCode?: number } | null)?.statusCode === 404) return <p role="status">This time can’t be made into a plan any more.</p>;
+    return (
+      <p role="status">
+        Couldn’t load the time you agreed on.{' '}
+        <button type="button" onClick={() => void agreed.refetch()} className="font-semibold text-primary-700">Try again</button>
+      </p>
+    );
   }
   if (agreed.data?.plan_id) {
     return (
@@ -335,13 +343,21 @@ function PlanEditor({
           : gps;
       if ('create' in input && fromMoment && !('host_as' in input.create))
         return startPlanFromMoment(fromMoment.id, { ...input.create, gps: fix ?? undefined });
-      if ('create' in input) return plans.create({ ...input.create, gps: fix ?? undefined });
+      if ('create' in input) {
+        const plan = await plans.create({ ...input.create, gps: fix ?? undefined });
+        if (!agreed) return plan;
+        // The card in the chat leads to the plan from now on, for both. If that isn't kept, the plan stands all the same.
+        const kept = await chatItems.setAgreedPlan(agreed.id, plan.id).catch(() => null);
+        if (!kept?.plan_id || kept.plan_id === plan.id) return plan;
+        // Both posted at the same moment: one time, one plan. The other's came first, so this one is taken back.
+        if (!(await plans.cancel(plan.id, '').then(() => true, () => false))) return plan;
+        client.setQueryData(['plans', 'agreed', agreed.id], kept);
+        throw new Error('This time already has a plan.');
+      }
       return changeOf(initial!, input.changes, () => plans.edit(initial!.id, { ...input.changes, gps: fix ?? undefined }));
     },
     onSuccess: async (plan) => {
       if (webDraft?.id) clearPendingPlan(webDraft.id);
-      // The card in the chat leads to the plan from now on, for both. If that isn't kept, the plan stands all the same.
-      if (agreed) await chatItems.setAgreedPlan(agreed.id, plan.id).catch(() => null);
       await client.invalidateQueries({ queryKey: ['plans'] });
       if (initial) void askAboutTable(client, plan.table_question);
       router.replace(

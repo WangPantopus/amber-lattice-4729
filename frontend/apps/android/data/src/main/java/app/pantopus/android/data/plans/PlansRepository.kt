@@ -368,13 +368,14 @@ class PlansRepository
         /** "Make it a plan": the time two people agreed on in their chat, by the message it stands in. */
         suspend fun agreedTime(messageId: String): NetworkResult<AgreedTimeDto> = safeApiCall { api.agreedTime(messageId).agreed }
 
-        /** The card in the chat leads to the plan from now on. If that isn't kept, the plan stands all the same. */
+        /**
+         * The card in the chat leads to the plan from now on. The answer names the plan that stays: another one when both
+         * posted at the same moment and the other's came first.
+         */
         suspend fun agreedPlanMade(
             messageId: String,
             planId: String,
-        ) {
-            safeApiCall { api.agreedPlanMade(messageId, AgreedPlanBody(planId)) }
-        }
+        ): NetworkResult<AgreedTimeDto> = safeApiCall { api.agreedPlanMade(messageId, AgreedPlanBody(planId)).agreed }
 
         /**
          * A business's upcoming plans for its page (B6). Empty while Plans or the switch is off, for a business with
