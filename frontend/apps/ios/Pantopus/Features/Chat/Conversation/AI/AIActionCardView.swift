@@ -147,7 +147,7 @@ struct AIActionCardView: View {
                 .foregroundStyle(Theme.Color.appText)
                 .fixedSize(horizontal: false, vertical: true)
             if !card.envelope.lines.isEmpty {
-                AIActionLines(lines: card.envelope.lines, onChange: mayAdjust ? adjust : nil)
+                AIActionLines(lines: card.envelope.lines, onChange: mayAdjust ? { adjust() } : nil)
             }
             ForEach(Array(card.envelope.warnings.enumerated()), id: \.offset) { _, warning in
                 AIActionWarning(text: warning)
