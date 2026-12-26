@@ -6,6 +6,10 @@
 
 ## Changes
 
+- **December 25, 2026, a reservation says more, and says it at once** (section 4, drawings 81A and 81B). Three things are new, and nothing was renamed:
+  - `GET /api/gigs/{g}/compare` has `reservation.why`, "Alex confirmed every requirement. It’s the lowest total of the two bids that fit. …", or `null`. Draw it closed, as "Why I chose this one", under what the reservation says. It is the reason Pantopus had when it chose, kept with the choice: it doesn't change when bids come or go later. Only the person whose instruction it was reads it. The same words are in `card.why` of that bid, as they are for a bid that is recommended.
+  - `GET /api/gigs/{g}/my-bid` has `reservation.rows`, `[{ label: "When", value: "Sat, Jan 2 · 10–11 AM" }, { label: "You’d receive", value: "$72.25" }]`, and `reservation.you_receive_cents`. Draw `rows` as they come. It is what is left of the bid after the helper's fee, as in the preview of the bid.
+  - **The task's room hears of a reservation:** `gig:bid-update` comes when one begins, ends, is released, and when the poster begins to pay or gives the payment up. A page that reads itself again on that event needs nothing more.
 - **December 25, 2026, too small for a card.** A sale whose fee would leave its seller nothing ($2.63 or less when a person sells) isn't paid by card. `checkout.state` is `not_payable`, `reservation.pay` is `null`, and `reservation.line` says it to each side: "It’s too small to pay by card. Agree with the seller on cash or another way." `POST /api/payments/intent` answers `409 TOO_SMALL_FOR_CARD`. The buyer isn't told why. Nothing new to draw.
 - **December 25, 2026, after a hold has ended** (`now.state` is `hold_ended`) the buyer has `reservation.pay`, to hold it on their card again, and `reservation.cancel`, "Release reservation". Draw both, as before the first hold. The seller has what they have without a card held: "Mark it done" and "Withdraw acceptance".
 - **December 25, 2026, with the Marketplace off** no accepted offer is given an end, asked about or ended. A card that was held before it went off is still let go in time.
@@ -106,12 +110,12 @@ The sheet of "Find work for me" (contract 02, section 9, and with "Negotiate for
 
 **The poster reads:** "I reserved Alex until 2:30 PM" · "Rake leaves. Pay $85 to book. Releasing it is free." as a notice, in the row of Taken care of, and on Compare bids (`GET /api/gigs/{id}/compare`):
 
-- `reservation`: `title` "I reserved Alex until 2:30 PM", `lead` "Pay $85 to book.", `line` "Nothing is held on your card.", `rows`, `what_happens` (`title` "What happens at 2:30 PM", `line` "Alex is free again, and nothing is charged. …"), `pay` ("Pay $85 and book"), `cancel` ("Release reservation") and `others_see` ("What Alex sees"). It stands above the list; there is no recommendation while it is there. Each other bid's `review.why` says "I reserved Alex for you until 2:30 PM. Release that reservation first."
+- `reservation`: `title` "I reserved Alex until 2:30 PM", `lead` "Pay $85 to book.", `line` "Nothing is held on your card.", `rows`, `what_happens` (`title` "What happens at 2:30 PM", `line` "Alex is free again, and nothing is charged. …"), `pay` ("Pay $85 and book"), `cancel` ("Release reservation") and `others_see` ("What Alex sees") and `why` (why Pantopus chose this one, or `null`). It stands above the list; there is no recommendation while it is there. Each other bid's `review.why` says "I reserved Alex for you until 2:30 PM. Release that reservation first."
 - **"Pay $85 and book" is today's checkout** (`accept`, the payment sheet, `finalize-accept`). While it is open, `state` is `paying` and `cancel` is `null`. Left without paying, it is reserved as before until the same end.
 - "Release reservation": `POST …/reserve/cancel`.
 - **Its receipt,** also once it is over: `GET …/bids/{b}/reservation` answers `receipt: { state: "reserved" | "paying" | "booked" | "ended", rows: [{ label, value }] }`. For the poster alone.
 
-**The helper reads:** `GET /api/gigs/{g}/my-bid` has `reservation: { state, until, title: "Pantopus reserved you for Maya until 2:30 PM", line: "Maya hasn’t paid yet. You can take other work: withdrawing is free." }`, or `null`. The notice says the same. **Nothing on their screen may say or look like "booked",** and never "Maya reserved you": Maya may not have seen it.
+**The helper reads:** `GET /api/gigs/{g}/my-bid` has `reservation: { state, until, title: "Pantopus reserved you for Maya until 2:30 PM", line: "Maya hasn’t paid yet. You can take other work: withdrawing is free.", rows, you_receive_cents }`, or `null`. The notice says the same. **Nothing on their screen may say or look like "booked",** and never "Maya reserved you": Maya may not have seen it.
 
 It also ends when the offer or the task changes: whoever counted on it is told, and looks again.
 

@@ -4273,7 +4273,7 @@ async function comparedGig(req) {
 /** GET /api/gigs/:gigId/compare: the bids side by side and, for a poster who asked Pantopus, which one fits best. */
 router.get('/:gigId/compare', verifyToken, scopeRoute(async (req, res) => {
   const gig = await comparedGig(req);
-  res.json(await compareBids.page(gig, { ...await dealInstructions.forTask(req.user, gig.id), reserving: await dealReserve.reserveOn(req.user) }));
+  res.json(await compareBids.page(gig, { ...await dealInstructions.forTask(req.user, gig.id), reserving: await dealReserve.reserveOn(req.user), viewer: req.user.id }));
 }));
 
 // ─── Reserving one before paying (docs/product/deal-agent/09-commitment-contract.md, section 4) ───
@@ -4491,6 +4491,7 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
         await paidGigAcceptance.abort(gig, bid, actorUserId).catch((err) => logger.warn('Changed bid not let go', { gigId, bidId, error: err.message }));
         return sendDealError(res, bidChanged());
       }
+      void dealReserve.payingChanged(req.user, gigId);
 
       const paymentPayload = paymentResult
         ? {
@@ -4788,6 +4789,7 @@ router.post('/:gigId/bids/:bidId/abort-accept', verifyToken, async (req, res) =>
     if (bidErr || !bid) return res.status(404).json({ error: 'Bid not found' });
     try {
       const result = await paidGigAcceptance.abort(gig, bid, actorUserId);
+      void dealReserve.payingChanged(req.user, gigId);
       return res.json({ bid: result.bid, reused: result.reused, message: 'Payment aborted. Bid restored to pending.' });
     } catch (error) {
       return res.status(error.statusCode || 503).json({ error: error.statusCode ? error.message : 'Cancellation is awaiting confirmation. Please retry.', code: error.code || 'payment_cancellation_retry' });
