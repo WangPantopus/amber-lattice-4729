@@ -2277,8 +2277,8 @@ public struct HubTabRoot: View {
             openSentCard(id)
             _ = router.consume()
         case let .mailCards(design):
-            // A public card page's link: the card flow with its picture chosen, over the Mailbox.
-            openMailboxScreen(.christmasCards(design: design))
+            // A public card page's link, or a photo shared into a card: the card flow, with its picture chosen.
+            path.append(.christmasCards(design: design))
             _ = router.consume()
         case let .cards(slug):
             // The sheet, and that card over it: Back is all the cards.
@@ -2386,9 +2386,11 @@ public struct HubTabRoot: View {
         case .pulse:
             return tab == .place && !LaunchFeatures.pulseRedesign
         case .vacationHold, .mailDay, .stamps, .mailTask,
-             .mailTranslation, .unboxing, .packageGig, .earn, .mailbox, .mailItem, .mailSentCard, .mailCards:
+             .mailTranslation, .unboxing, .packageGig, .earn, .mailbox, .mailItem, .mailSentCard:
             // With Mailbox off for launch, the Place stack shows the placeholder.
             return tab == (LaunchFeatures.mailbox ? .mail : .place)
+        case .mailCards:
+            return tab == .place
         default:
             return tab == .place
         }
