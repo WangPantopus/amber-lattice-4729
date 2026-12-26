@@ -19,7 +19,7 @@ function ForgotPasswordContent({ searchParams: params }: SearchParamsProps) {
   const [success, setSuccess] = useState('');
   const [cooldown, setCooldown] = useState(0);
 
-  // From "This email already has an account" on sign-up.
+  // Typed at sign-in, on sign-up ("This email already has an account"), or from a link that no longer works.
   useEffect(() => { const carried = takeAuthEmail(); if (carried) setEmail(carried); }, []);
 
   useEffect(() => {
@@ -42,8 +42,10 @@ function ForgotPasswordContent({ searchParams: params }: SearchParamsProps) {
     setError('');
     setSuccess('');
     try {
-      const response = await api.auth.requestPasswordReset(normalizeEmail(email), redirectTo);
-      setSuccess(response?.message || 'If that email is eligible, we will attempt to send a password reset link.');
+      const sentTo = normalizeEmail(email);
+      await api.auth.requestPasswordReset(sentTo, redirectTo);
+      // The same words whether or not the address has an account.
+      setSuccess(`Check your email. If ${sentTo} has a Pantopus account, a link to set a new password is on its way. It works for 1 hour.`);
       setCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (err: unknown) {
       setError(extractApiError(err, 'Failed to send reset link.'));

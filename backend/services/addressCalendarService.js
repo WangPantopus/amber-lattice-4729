@@ -233,7 +233,7 @@ function weekendTaxShift(rule, day) {
   return day.getUTCDay() === 6 ? 2 : day.getUTCDay() === 0 ? 1 : 0;
 }
 
-function expandRule(rule, fromDay, toDay, { holidays = [], moved = new Map() } = {}) {
+function expandRule(rule, fromDay, toDay, { holidays = [], moved = new Map(), used = new Set() } = {}) {
   let options;
   try {
     options = RRule.parseString(rule.rrule);
@@ -276,6 +276,7 @@ function expandRule(rule, fromDay, toDay, { holidays = [], moved = new Map() } =
     if (actual < from || actual > to) continue;
     const day = isoDate(actual);
     days.add(day);
+    if (holiday) used.add(holiday.id);
     if (holiday) moved.set(day, { moved_from: isoDate(original), holiday: holiday.params.holiday, shift_days: holiday.params.shift_days });
     if (taxShift) moved.set(day, {
       moved_from: isoDate(original),
@@ -326,9 +327,10 @@ async function composeForHome(home, { now = new Date(), windowDays = WINDOW_DAYS
   const holidays = rules.filter((r) => r.kind === 'pickup_holiday');
 
   const upcoming = [];
+  const used = new Set(); // the holidays that move a pickup shown here
   for (const rule of rules) {
     const moved = new Map();
-    for (const day of expandRule(rule, today, end, { holidays, moved })) {
+    for (const day of expandRule(rule, today, end, { holidays, moved, used })) {
       upcoming.push({
         rule_id: rule.id,
         kind: rule.kind,
@@ -348,6 +350,11 @@ async function composeForHome(home, { now = new Date(), windowDays = WINDOW_DAYS
       });
     }
   }
+  // A home that set its own days hears of a holiday only when it moves one of them: "Friday garbage moves to Monday" says
+  // nothing to a home collected on Monday.
+  const said = hasHouseholdPickup ? upcoming.filter((e) => e.kind !== 'pickup_holiday' || e.confidence !== 'official' || used.has(String(e.rule_id))) : upcoming.slice();
+  upcoming.length = 0;
+  upcoming.push(...said);
   upcoming.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : SCOPE_RANK[a.scope] - SCOPE_RANK[b.scope]));
   // Belt and braces under migration 198's unique index: two rules that say
   // the same thing on the same day are one line on the card, never two.

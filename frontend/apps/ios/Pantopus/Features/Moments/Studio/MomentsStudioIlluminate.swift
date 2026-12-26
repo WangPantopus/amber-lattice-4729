@@ -90,6 +90,12 @@ struct MomentsStudioIlluminate: View {
         }
     }
 
+    /// A thing to name sends the photo to Pantopus AI when somebody taps it: who runs it is told first.
+    private func add(_ kind: MomentDotDTO.Kind) {
+        guard kind == .thing else { return model.addStudioDot(kind) }
+        Task { if await AINotice.shared.allows() { model.addStudioDot(kind) } }
+    }
+
     private var addRow: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             Text("Add a dot")
@@ -97,7 +103,7 @@ struct MomentsStudioIlluminate: View {
                 .foregroundStyle(Theme.Color.appTextSecondary)
             MomentsStudioTrayFlow(spacing: Spacing.s2) {
                 ForEach(kinds, id: \.self) { kind in
-                    Button { model.addStudioDot(kind) } label: {
+                    Button { add(kind) } label: {
                         chip(Self.addWords(kind), icon: kind.icon, on: false)
                     }
                     .buttonStyle(.plain)

@@ -131,7 +131,7 @@ function SeatInviteAcceptContent() {
         <div className="bg-surface rounded-2xl border border-app shadow-lg p-8 max-w-md w-full text-center space-y-4">
           <h1 className="text-lg font-semibold text-app">Business Seat Invitation</h1>
           <p className="text-sm text-app-secondary">Sign in with the invited email to review this invitation before accepting.</p>
-          <button onClick={() => router.push(`/login?redirectTo=${returnTo}`)} className="w-full px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700">Log in to review invitation</button>
+          <button onClick={() => router.push(`/login?redirectTo=${returnTo}`)} className="w-full px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700">Sign in to review the invitation</button>
           <button onClick={() => router.push(`/register?redirectTo=${returnTo}`)} className="text-sm text-violet-600 hover:underline">Create an account</button>
         </div>
       </div>
@@ -258,7 +258,7 @@ function SeatInviteAcceptContent() {
               disabled={accepting || declining}
               className="flex-1 px-4 py-2.5 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 disabled:opacity-50 transition"
             >
-              {accepting ? 'Accepting…' : (isLoggedIn ? 'Accept & join' : 'Log in to accept')}
+              {accepting ? 'Accepting…' : (isLoggedIn ? 'Accept & join' : 'Sign in to accept')}
             </button>
           </div>
 

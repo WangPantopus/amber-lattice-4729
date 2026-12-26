@@ -710,6 +710,8 @@ async function streamChat({
     },
     ...(systemMessages && newContext ? [{ role: 'system', content: newContext, at: sentAt }] : []),
   ];
+  // What they wrote themself, so that a card can mark what the assistant added (dealTools.js).
+  toolContext.said = [...history.filter((m) => m.role === 'user').flatMap((m) => (typeof m.content === 'string' ? [m.content] : (m.content || []).filter((block) => block.type === 'text').map((block) => block.text))), message].filter(Boolean).join('\n');
 
   // The tools this deployment offers, and the cards this app can show; a call to any
   // other name is answered as unknown.

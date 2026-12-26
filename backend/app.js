@@ -606,6 +606,7 @@ app.use('/api/b', businessPublicPageRoutes);  // Public business page (SEO-frien
 app.use('/api/pos', require('./routes/businessPosSync').oauthRouter); // Wave D: where Square and Shopify send the browser back (/oauth/:provider/callback)
 app.use('/api/go-to', require('./routes/goTo')); // The screens a search asks for (services/goTo)
 app.use('/api/wallet', walletRoutes);          // Wallet/balance
+app.use('/api/insights', require('./routes/insights')); // A person's own insights: their money, and what happened to what they shared
 app.use('/api/money', require('./routes/money')); // Money loop: To pay count, money cards in chats, request emails
 app.use('/api/relationships', relationshipRoutes); // Trust graph (connections)
 app.use('/api/privacy', privacyRoutes);            // Privacy settings & blocks (Identity Firewall)

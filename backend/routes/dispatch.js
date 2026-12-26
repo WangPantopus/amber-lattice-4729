@@ -44,6 +44,7 @@ const logger = require('../utils/logger');
 const { isStripeFault } = require('../services/businessMoney/shared');
 const dispatch = require('../services/dispatch');
 const { member, privateAnswer, NOT_FOUND } = require('../services/dispatch/gate');
+const { withoutAi, mayStartByItself } = require('../services/pulse/aiSetting');
 
 const router = express.Router();
 const { v1 } = dispatch;
@@ -143,6 +144,7 @@ router.post('/draft', member, contentCreationLimiter, async (req, res) => {
       rebookBusinessId: uuid(body.rebook_business_id, 'rebook_business_id'),
       preferredWindow: objectOrNull(body.preferred_window, 'preferred_window') ?? null,
       clientRequestId: uuid(body.client_request_id, 'client_request_id', { required: true }),
+      withoutAi: withoutAi(req) || !(await mayStartByItself(req)),
     });
     res.status(made ? 201 : 200).json(answer);
   } catch (err) {

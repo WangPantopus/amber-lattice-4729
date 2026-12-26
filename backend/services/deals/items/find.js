@@ -303,7 +303,7 @@ function proposalView(best, found, terms, now, { evidenceLine, prefer = null, wo
     card: { ...view.card, why: [needs.join(' '), why].filter(Boolean).join(' ') || null },
     // Theirs to send: nobody spoke about it yet, and their decision is what is missing.
     kind: 'match', badge: badges.badge('approval'), photos, asking: view.asking, below_asking: null, listing_id: best.listing.id, title: view.headline, name: best.listing.title, needs_title: 'Matches your requirements', needs_line: needs.join(' '), rows: view.rows.filter((row) => !['Pickup', 'Delivered'].includes(row.label)),
-    why_title: 'Why this one', why, note: 'This is the seller’s own price. Nothing is sent until you send it.', button: 'Review offer', terms: view.terms, talk: null, link: view.link,
+    why_title: 'Why this one', why, note: 'This is the seller’s own price. Nothing is sent until you send it.', button: best.total > 0 ? `Review ${words.dollars(best.total)} offer` : 'Review offer', terms: view.terms, talk: null, link: view.link,
   };
 }
 /**

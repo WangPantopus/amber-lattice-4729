@@ -21,7 +21,7 @@
 | `ended` | Ended | gray | The time ran out, it went to somebody else, or it was withdrawn or passed on before anybody said yes |
 | `completed` | Completed | green | It is over and nothing is open: work that was confirmed, a sale two days after "Paid", something free or paid in person once it is marked done |
 | `paid` | Paid | green | The bank has confirmed the payment of an item, for the two days in which "Something is wrong" is still there |
-| `ready` | Ready for pickup, Ready for delivery | blue | **For whoever receives it only**, from half an hour before an agreed hour, until it is paid, or until the seller is asked whether they still have it: then "Card held" again. The time is the server's. Without an agreed hour it never comes |
+| `ready` | Ready for pickup, Ready for delivery | blue | **For whoever receives it only**, from half an hour before an agreed hour, until it is paid, or until the seller is asked whether they still have it, or says that the buyer has it: then "Card held" again. The time is the server's. Without an agreed hour it never comes |
 | `booked` | Booked | green | The work is confirmed; a private match's pickup is |
 | `held` | Card held · $230 | blue | The bank has confirmed the hold and nothing is charged. A seller stays on it until "Paid" |
 | `reserved` | Reserved · Payment needed | amber | A yes was given and no money is held, also while the payment page is open, and again when the bank has ended a hold. Paid in person it stays so until it is marked done |

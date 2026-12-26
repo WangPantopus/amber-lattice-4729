@@ -115,6 +115,8 @@ async function linesFor(gigs) {
 }
 
 const HELPER_LINE = 'Wait for confirmation before preparing or leaving.';
+/** What the helper reads while they are kept: on their own page, and for the poster who wants to know what they see. */
+const helperReads = ({ poster, until, paying }) => ({ title: `Pantopus reserved you for ${poster} until ${until}`, line: paying ? `${poster} is paying now. ${HELPER_LINE}` : `${poster} hasn’t paid yet. You can take other work: withdrawing is free.` });
 
 /** "Sat, Jan 2 · 10–11 AM": the bid's own time, or the task's. */
 function whenOf(gig, bid, now) {
@@ -131,11 +133,12 @@ async function whyOf(viewerId, bidId) {
   return data?.[0]?.why || null;
 }
 
-/** The poster's page of it (06B, without a hold). `why`: whyOf. */
-function viewForPoster(gig, bid, claim, now = Date.now(), why = null) {
+/** The poster's page of it (06B, without a hold). `why`: whyOf. `poster`: their own first name, as the helper reads it. */
+function viewForPoster(gig, bid, claim, { now = Date.now(), why = null, poster = 'The poster' } = {}) {
   const name = compare.firstName(bid);
   const [price, until] = [words.dollars(claim.reserved_cents), clock(gig, claim.reserved_until, now)];
   const paying = bid.status === 'pending_payment';
+  const theirs = helperReads({ poster, until, paying });
   const stays = bid.expires_at && Date.parse(bid.expires_at) > Date.parse(claim.reserved_until) + MINUTE;
   return {
     bid_id: bid.id, badge: badges.forReservation(paying ? 'paying' : 'reserved'), state: paying ? 'paying' : 'reserved', until: claim.reserved_until, title: `I reserved ${name} until ${until}`,
@@ -147,7 +150,7 @@ function viewForPoster(gig, bid, claim, now = Date.now(), why = null) {
     ],
     what_happens: { title: `What happens ${/^\d|^noon|^midnight/.test(until) ? `at ${until}` : until}`, line: paying ? `If you haven’t paid by then, ${name} is free again and nothing is charged.` : `${name} is free again, and nothing is charged.${stays ? ` Their ${scope.offerWord(gig)} stays open until ${clock(gig, bid.expires_at, now)}, and you can still book it.` : ''}` },
     why, pay: { label: `Pay ${price} and book` }, cancel: paying ? null : { label: 'Release reservation' },
-    others_see: { title: `What ${name} sees`, line: paying ? 'You’re paying now. They wait for confirmation before preparing or leaving.' : `Pantopus reserved you until ${until}. You haven’t paid yet, and they can take other work.` },
+    others_see: { title: `What ${name} sees`, line: paying ? theirs.line : `${theirs.title}. ${theirs.line}` },
   };
 }
 
@@ -162,27 +165,45 @@ function viewForHelper(gig, bid, claim, posterName, { receives, now = Date.now()
   const until = clock(gig, claim.reserved_until, now);
   const paying = claim.expires_at == null;
   return {
-    badge: badges.forReservation(paying ? 'paying' : 'reserved'), state: paying ? 'paying' : 'reserved', until: claim.reserved_until, title: `Pantopus reserved you for ${posterName} until ${until}`, line: paying ? `${posterName} is paying now. ${HELPER_LINE}` : `${posterName} hasn’t paid yet. You can take other work: withdrawing is free.`,
+    badge: badges.forReservation(paying ? 'paying' : 'reserved'), state: paying ? 'paying' : 'reserved', until: claim.reserved_until, ...helperReads({ poster: posterName, until, paying }),
     rows: [{ label: 'When', value: whenOf(gig, bid, now) }, { label: 'You’d receive', value: words.dollars(receives, { always: true }) }], you_receive_cents: receives,
   };
 }
-/** For a helper's own bid, or null. */
-async function forHelper(gig, bid) {
-  if (!bid || !['pending', 'pending_payment'].includes(bid.status)) return null;
-  const live = await liveOf(gig.id);
-  if (live?.bid_id !== bid.id) return null;
-  const [poster, receives] = await Promise.all([loadTaskPersonName(gig.user_id, 'The poster'), receivesOf(live)]);
-  return viewForHelper(gig, bid, live, first(poster, 'The poster'), { receives });
+/**
+ * What became of a reservation, for a day after it ended: { title, line }, in the words of its notice, which can be missed (contract 09, section 7). Null for whoever
+ * ended it themself, and once somebody is booked or reserved again.
+ */
+async function endedView(gig, bid, claim, side, now) {
+  if (!claim || isLive(claim, now) || gig.status !== 'open') return null;
+  // Past its end, and the job that lets it go hasn't come by yet.
+  const over = claim.state === 'held';
+  const [reason, at] = over ? ['expired', claim.expires_at] : [claim.released_reason, claim.updated_at];
+  if (!ENDED[reason]?.[side] || !(now - Date.parse(at) < ENDED_SHOWN_MS)) return null;
+  const [name, poster] = [bid ? compare.firstName(bid) : first(await loadTaskPersonName(claim.claimant_id, 'Your helper'), 'Your helper'), first(await loadTaskPersonName(gig.user_id, 'The poster'), 'The poster')];
+  const open = bid?.status === 'pending' && Date.parse(bid.expires_at) > now + MINUTE;
+  return endedWords(reason, side, { name, poster, title: gig.title, open, stays: open && side === 'poster' ? clock(gig, bid.expires_at, now) : null });
 }
 
-/** For Compare bids: the reservation there is, and whether each bid can be reserved. */
+/** For a helper's own bid: that they are kept, or what became of it. Each null when there is nothing to say. */
+async function forHelper(gig, bid, now = Date.now()) {
+  if (!bid || !['pending', 'pending_payment'].includes(bid.status)) return { reservation: null, ended_reservation: null };
+  const mine = (await ofGig(gig.id)).filter((claim) => claim.bid_id === bid.id);
+  const live = mine.find((claim) => isLive(claim, now));
+  if (!live) return { reservation: null, ended_reservation: await endedView(gig, bid, mine[0], 'helper', now) };
+  const [poster, receives] = await Promise.all([loadTaskPersonName(gig.user_id, 'The poster'), receivesOf(live)]);
+  return { reservation: viewForHelper(gig, bid, live, first(poster, 'The poster'), { receives, now }), ended_reservation: null };
+}
+
+/** For Compare bids: the reservation there is or what became of the last one, and whether each bid can be reserved. */
 async function forCompare(gig, bids, now = Date.now(), viewerId = null) {
   const all = await ofGig(gig.id);
   const live = all.find((claim) => isLive(claim, now)) || null;
   const kept = live && bids.find((bid) => bid.id === live.bid_id);
-  const before = new Set(all.map((claim) => claim.bid_id));
+  // Once they pay for somebody, that is what the page is about.
+  const last = live || bids.some((bid) => bid.status === 'pending_payment') ? null : all[0];
   return {
-    reservation: kept ? viewForPoster(gig, kept, live, now, await whyOf(viewerId, kept.id)) : null,
+    reservation: kept ? viewForPoster(gig, kept, live, { now, why: await whyOf(viewerId, kept.id), poster: first(await loadTaskPersonName(gig.user_id, 'The poster'), 'The poster') }) : null,
+    ended: last ? await endedView(gig, bids.find((bid) => bid.id === last.bid_id), last, 'poster', now) : null,
     /** Why this bid can't be booked while another is reserved, or null. */
     blocks: (bid) => (kept && bid.id !== kept.id ? `I reserved ${compare.firstName(kept)} for you until ${clock(gig, live.reserved_until, now)}. Release that reservation first.` : null),
     // A person has no reservation to make: `bids[].reserve` stays null (17-founder-review.md, 1.4).
@@ -241,6 +262,13 @@ const ENDED = {
   changed: { poster: ({ name, title }) => [`${name} isn’t reserved any more`, `Something about it changed: ${title}. Look at it again.`], helper: ({ title }) => ['You aren’t reserved any more', `Something about it changed: ${title}. Look at it again.`] },
   taken: { helper: ({ title }) => ['You’re free again', `Someone else was booked: ${title}.`] },
 };
+// On the page it stands this long: a notice can be missed.
+const ENDED_SHOWN_MS = 24 * 60 * MINUTE;
+/** `open`: whether that offer still stands, and `stays` until when. */
+function endedWords(reason, side, { name, poster, title, open, stays }) {
+  const [head, line] = ENDED[reason][side]({ name, poster, title, stays });
+  return { title: head, line: open ? line : line.replace(' Your offer still stands.', '') };
+}
 
 /** Reservations that ended and nobody was told of yet. Marked first, so that a stop in between costs a notice and never repeats one. */
 async function sweepEnded({ gigId = null } = {}) {
@@ -260,7 +288,7 @@ async function sweepEnded({ gigId = null } = {}) {
       if (gig.status !== 'open') continue;
       const [name, poster] = [first(await loadTaskPersonName(claim.claimant_id, 'Your helper'), 'Your helper'), first(await loadTaskPersonName(gig.user_id, 'The poster'), 'The poster')];
       const open = bid?.status === 'pending' && Date.parse(bid.expires_at) > Date.now() + MINUTE;
-      const send = async (userId, side) => { const [title, body] = lines[side]({ name, poster, title: gig.title, stays: open && side === 'poster' ? await byTheirClock(userId, bid.expires_at) : null }); await say(userId, side, { gigId: gig.id, key: `reserved:${claim.id}:ended:${side}`, title, body: open ? body : body.replace(' Your offer still stands.', '') }); };
+      const send = async (userId, side) => { const said = endedWords(claim.released_reason, side, { name, poster, title: gig.title, open, stays: open && side === 'poster' ? await byTheirClock(userId, bid.expires_at) : null }); await say(userId, side, { gigId: gig.id, key: `reserved:${claim.id}:ended:${side}`, title: said.title, body: said.line }); };
       if (lines.helper) await send(claim.claimant_id, 'helper');
       if (lines.poster) await send(gig.user_id, 'poster');
     } catch (err) {

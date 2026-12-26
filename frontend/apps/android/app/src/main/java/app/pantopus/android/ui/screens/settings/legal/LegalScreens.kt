@@ -601,7 +601,7 @@ internal object LegalDocs {
     // Privacy (10 sections)
     val privacy =
         LegalDocModel(
-            lastUpdated = "October 1, 2025",
+            lastUpdated = "December 25, 2026",
             version = "3.2",
             sections =
                 listOf(
@@ -715,6 +715,46 @@ internal object LegalDocs {
                                         "service providers under contract (hosting, payments, identity " +
                                         "verification), with parties you direct us to share with, and when " +
                                         "required by law.",
+                                ),
+                            ),
+                    ),
+                    // As the website's privacy page says it (section 5).
+                    LegalDocSection(
+                        title = "AI features",
+                        blocks =
+                            listOf(
+                                para(
+                                    "Pantopus AI runs on Claude, an AI model made by Anthropic. When you use it, we send " +
+                                        "Anthropic what it needs to answer you: what you write or attach, and what it looks " +
+                                        "up for you in Pantopus. Anthropic doesn't use it to train its models.",
+                                ),
+                                para("Some things start by themselves. Turning Pantopus AI off in Settings stops them:"),
+                                bullets(
+                                    "The note above your mail: the first time you open a letter, bill or notice, its text is sent so " +
+                                        "that AI can write the short note above it. Mail to your whole household counts from the " +
+                                        "first time any of you opens it. Christmas cards are not sent.",
+                                    "Your morning brief, if you turned Suggestions on: what's on your day, such as your plans and what's " +
+                                        "due at home, is sent so that AI can write it.",
+                                    "Lost and found: the words of lost, found and missing-pet posts near each other are compared, so " +
+                                        "that we can tell you about a likely match. We don't add names, photos or places.",
+                                    "Questions about your record: when someone asks Pantopus AI about your record, the lines they can " +
+                                        "already see are sent to answer them.",
+                                    "Things you mark in a photo: the first time someone taps a thing you marked, that part of your " +
+                                        "photo and the name you typed for it are sent to say what it likely is.",
+                                    "Showing where you live: When you send a bill, bank statement or lease to confirm your home, AI " +
+                                        "reads it for the name, address and date. With Pantopus AI off, a person reads it instead.",
+                                ),
+                                para("Some checks run for everyone's safety, also when Pantopus AI is off in Settings:"),
+                                bullets(
+                                    "Pictures you share: when you share a Moment, its photo, or for a video its cover and two " +
+                                        "frames from it, is checked by AI for nudity, violence, hate symbols and self-harm. " +
+                                        "One that looks unsafe is held until a person on our team has looked at it. Photos " +
+                                        "added to a plan get the same check, and one that looks unsafe isn't added.",
+                                    "The words of your post: when you tap Post, the words of your post and what kind of post " +
+                                        "it is are checked by AI for a heated tone, and a Heads-up for whether it is about a " +
+                                        "crime. You see what the check found and can change your post or post it anyway.",
+                                    "Posts under a made-up name: the words you write under one, and a name you type yourself, are " +
+                                        "checked by AI before they show.",
                                 ),
                             ),
                     ),
@@ -1091,7 +1131,7 @@ internal object LegalContent {
             ),
             Block.Heading("How you use Pantopus"),
             Block.Paragraph(
-                "Linking how you use Pantopus to your account is off unless you turn it on in Settings → Privacy. " +
+                "Linking how you use Pantopus to your account is off unless you turn it on in Settings → Visibility preferences. " +
                     "Turning it off again unlinks what was linked.",
             ),
         )

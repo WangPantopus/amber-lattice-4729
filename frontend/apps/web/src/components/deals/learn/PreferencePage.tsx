@@ -25,6 +25,8 @@ export default function PreferencePage({ memoryId }: { memoryId: string }) {
   const allowed = useDealPage(useLearning(), preferencePath(memoryId), MEMORY_PATH);
   const key = [...LEARNING_KEY, memoryId];
   const [forgotten, setForgotten] = useState<dealLearning.Touched[] | null>(null);
+  /** What it was called: it isn't there to be asked any more. */
+  const [name, setName] = useState('');
   const read = useQuery({ queryKey: key, queryFn: () => dealLearning.getPreference(memoryId), enabled: allowed && !forgotten, staleTime: 0, refetchOnWindowFocus: true, retry: (count, error) => count < 1 && (statusOf(error) ?? 500) >= 500 });
   const changed = useLearningChanged();
   const [editing, setEditing] = useState<string | null>(null);
@@ -45,8 +47,8 @@ export default function PreferencePage({ memoryId }: { memoryId: string }) {
     } catch (error) { setProblem(isRefusal(error) ? reasonOf(error) : NOTHING_CHANGED); } finally { setBusy(null); }
   };
   const forget = async () => {
-    if (!page || busy || !(await askFirst({ title: 'Forget this preference?', description: `${page.forget.line} ${page.forget.note}`, confirmLabel: 'Forget preference', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
-    setBusy('forget'); setProblem(null);
+    if (!page || busy || !(await askFirst({ title: `Forget “${page.title}”?`, description: `${page.forget.line} ${page.forget.note}`, confirmLabel: 'Forget preference', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
+    setBusy('forget'); setProblem(null); setName(page.title);
     try {
       setForgotten((await dealLearning.forgetWithTouched(memoryId)).touched);
       await changed(memoryId);
@@ -61,7 +63,7 @@ export default function PreferencePage({ memoryId }: { memoryId: string }) {
     <PageFrame title="What Pantopus remembers" back={MEMORY_PATH} testId="preference.screen">
       {forgotten ? (
         <div className="space-y-4" data-testid="preference.forgotten">
-          <h2 ref={top} tabIndex={-1} className="px-1 text-[21px] font-bold leading-7 text-app-text outline-none">Forgotten</h2>
+          <div className="px-1"><h2 ref={top} tabIndex={-1} className="text-[21px] font-bold leading-7 text-app-text outline-none">Forgotten</h2><p className="break-words text-[15px] leading-6 text-app-text-secondary" data-testid="preference.what">{name}</p></div>
           {forgotten.length ? <TouchedList touched={forgotten} /> : <Note>Nothing else changed.</Note>}
           <Link href={MEMORY_PATH} className={`w-full ${FILLED_BUTTON}`}>Done</Link>
         </div>
