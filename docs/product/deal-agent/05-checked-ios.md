@@ -227,17 +227,26 @@ seller is asked, a helper withdraws while the poster looks. **After a restart** 
 | The choices of the listing's form grow with the text size | What buyers get to know of the place stands there |
 | A listing goes up from the home they chose as their own, and says which one where they have several | The oldest one could be another |
 | A picked meet point's place isn't kept with an unfinished form | It could be a home, and a sign-out wouldn't have cleared it |
+| "Go to Wallet" opens the Wallet over the sheet it stands in | A link can't open under a sheet: the button did nothing, and what was filled in would have been lost |
+| The handover asks the stack whether it is on top before it reads again | When a third page is pushed, SwiftUI tells the first one that it appears, and never that it is gone: it read on under the others |
 
 ## What two fresh looks found
 
 One reader who didn't know the work read the handover: fifteen points, all repaired. Another read "Handle everything" and where a listing is: fourteen
 points in the app, all repaired. The ones that mattered most: a seller read green before the bank had answered; a
 failed tap at a door without a connection threw the code away; a yes that was refused read like a payment nobody could confirm; a listing that
-moved kept its older place. What the running app showed besides: a reserved helper lost their own bid from the page while the poster paid.
+moved kept its older place. What the running app showed besides: a reserved helper lost their own bid from the page while the poster paid, a
+withdrawn bid lost its buttons on the poster's list without a word, and the two in the table above about the Wallet and the stack.
+
+**On which device:** every state of a sale (twelve) and of a reserved helper (eight) as both people on an iPhone; the sales also on an iPad and
+the half folded Duo from both sides; the reservations as both people on the iPad too, and on the Duo as the poster (reserved, paying, booked) and
+as the reserved helper, folded and half folded. The iPad was looked at sideways as well, the sheets on the iPad, the open and the folded Duo, and the largest text on the iPhone.
+**The switch off while a card is held:** the page says that the card is held and leads to the listing, where today's "I have it. Pay $50" pays.
 
 ## Not checked
 
 - A real card and Stripe's own form; a bank's page in between.
+- The Wallet behind the device's passcode, opened over a sheet: seen up to the question for the passcode, and back.
 - A real iPhone, iPad or Duo; VoiceOver by ear; a real push that tells of a reservation.
 - The address search and the draft from a photo with their real services: both were stand-ins.
 
