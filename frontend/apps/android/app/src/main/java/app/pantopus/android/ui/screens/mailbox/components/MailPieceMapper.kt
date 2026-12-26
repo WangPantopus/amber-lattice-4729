@@ -106,7 +106,7 @@ object MailPieceMapper {
             to =
                 row.recipientName?.takeIf { it.isNotBlank() }
                     // Mail to the Home is everybody's there: it says the Home, not whoever is looking.
-                    ?: row.recipientHomeId?.let { book.homeName(it) }
+                    ?: row.recipientHomeId?.takeIf { row.recipientUserId == null }?.let { book.homeName(it) }
                     ?: book.personName?.takeIf { it.isNotBlank() },
             toLine = if (row.recipientHomeId != null) book.homeAddress(row.recipientHomeId) else book.ownAddress,
             sender = sender,
