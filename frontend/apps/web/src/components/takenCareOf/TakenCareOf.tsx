@@ -12,7 +12,11 @@ import { toast } from '@/components/ui/toast-store';
 import { ASSISTANT_PATH, webPathForAppLink } from '@/lib/appLinks';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { isOnline } from '@/lib/connectivity';
-import { MEMORY_PATH, TABLES_PATH, TAKEN_CARE_OF_PATH, useAnyDeal, useDealAgent, useItemDeals, usePlanMessages } from '@/lib/takenCareOf';
+import AgainCard from '@/components/deals/learn/AgainCard';
+import { PLAN_PATH } from '@/components/deals/learn/paths';
+import SuggestionCard from '@/components/deals/learn/SuggestionCard';
+import WeekBehind from '@/components/deals/learn/WeekBehind';
+import { MEMORY_PATH, TABLES_PATH, TAKEN_CARE_OF_PATH, useAnyDeal, useDealAgent, useItemDeals, useLearning, usePlanMessages } from '@/lib/takenCareOf';
 import DealControls, { isDealControl, roleOf } from '@/components/deals/DealControls';
 import DealView from '@/components/deals/DealView';
 import PauseQuestion, { NOT_PAUSED } from '@/components/deals/PauseQuestion';
@@ -239,11 +243,13 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
   repeats?: Record<string, string>; hrefOf?: (id: string) => string; alsoLast?: ReactNode; onReceipt?: (id: string) => void;
 }) {
   const awayHref = webPathForAppLink(page.away_row?.link);
-  const [gigDeals, itemDeals] = [useDealAgent().on, useItemDeals().on];
+  const learning = useLearning().on ? page.learning ?? null : null;
+  const [gigDeals, itemDeals, planOn] = [useDealAgent().on, useItemDeals().on, useLearning().on];
   // What can be started from here: work, an item, or both.
   const findWork = (
     <>
       {gigDeals ? <Row look={LOOKS.help} title="Find work for me" line="Say which jobs fit. You choose which bids to send." href={FIND_WORK_PATH} testId="takenCareOf.findWork" /> : null}
+      {gigDeals && planOn ? <Row look={LOOKS.calendar} title="Plan my weekend" line="Say how much you want to earn. I suggest jobs that don’t overlap." href={PLAN_PATH} testId="takenCareOf.planWeekend" /> : null}
       {itemDeals ? <Row look={kindLook('deal_buy')} title="Find it for me" line="Say what you’re looking for. You approve before anything is bought." href={FIND_ITEM_PATH} testId="takenCareOf.findItem" /> : null}
     </>
   );
@@ -275,15 +281,18 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
             {page.coming_up.map((row) => <Row key={row.id} look={row.state === 'paused' ? restingLook(row) : rowLook(row)} title={row.title} line={row.home_line ? <>{row.line}<br /><span className="font-semibold text-primary-700">{row.home_line}</span></> : row.line} href={tablePage(row) ?? hrefOf(row.id)} current={row.id === openId} testId={`takenCareOf.row.${row.kind}`}
               // The one thing to do about it now, such as reading the terms that are settled.
               under={row.deal_id && row.controls.some((control) => control.on_row && isDealControl(control.kind)) ? <DealControls controls={row.controls} dealId={row.deal_id} revision={row.revision ?? 1} about={row.title} role={roleOf(row.kind)} onRow busy={controls.busy !== null} /> : undefined}
-              tag={repeats[row.id] ? <><Repeat aria-hidden className="h-3.5 w-3.5" />{repeats[row.id]}</> : null} />)}
+              tag={repeats[row.id] ?? row.often ? <><Repeat aria-hidden className="h-3.5 w-3.5" />{repeats[row.id] ?? row.often}</> : null} />)}
           </RowList>
         </Section>
       ) : null}
-      {page.done_today.length || page.has_earlier || page.done_problem ? (
+      {learning?.suggestion ? <div className="mb-6"><SuggestionCard key={learning.suggestion.seen} suggestion={learning.suggestion} /></div> : null}
+      {page.done_today.length || page.has_earlier || page.done_problem || learning?.again || learning?.week ? (
         <Section title="Done today" testId="takenCareOf.done"
           action={page.has_earlier && !page.deals ? <Link href={`${TAKEN_CARE_OF_PATH}/${EARLIER}`} className={TEXT_BUTTON} data-testid="takenCareOf.earlier">Earlier</Link> : null}>
           {page.done_problem ? <p role="status" className="px-1 text-[15px] text-app-text-secondary">{page.done_problem}</p>
             : page.done_today.length ? <Receipts items={page.done_today} onOpen={onReceipt} /> : <p className="px-1 text-[15px] text-app-text-secondary">Nothing yet today</p>}
+          {learning?.again ? <AgainCard key={`${learning.again.type}:${learning.again.id}`} again={learning.again} /> : null}
+          {learning?.week ? <WeekBehind week={learning.week} /> : null}
         </Section>
       ) : null}
       {page.off.length ? (
