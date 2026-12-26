@@ -211,6 +211,8 @@ export interface Preview {
 }
 export type Location =
   | { source: 'none' }
+  /** Words only: a town from `towns`, shown as its area. */
+  | { source: 'town'; town_id: string }
   | (Point & { source: 'gps'; fix_at: string })
   | (Point & { source: 'capture'; taken_at: string });
 export interface NewMoment {
@@ -285,6 +287,9 @@ export const remove = (id: string) => del(item(id));
 export const mute = (id: string) => put(root + '/authors/' + encodeURIComponent(id) + '/mute', {});
 export const unmute = (id: string) => del(root + '/authors/' + encodeURIComponent(id) + '/mute');
 export const limits = () => get<{ video: VideoLimits; daily_limit: number }>(root + '/limits');
+/** Up to 8 towns for a few letters or a ZIP code: where a Moment of words may go ({ source: 'town' }). */
+export const towns = (q: string, signal?: AbortSignal) =>
+  get<{ towns: { id: string; label: string }[] }>(root + '/towns', { q }, { signal });
 export const preview = (point: Point | null, weather = false, signal?: AbortSignal) =>
   post<Preview>(root + '/place-preview', { ...point, weather }, { signal });
 export const confirmAdult = () => post(root + '/adult-confirm', {});

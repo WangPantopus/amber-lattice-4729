@@ -103,7 +103,7 @@ struct FindATimeCard<Content: View>: View {
 /// Uppercase section overline (home green by default, matching the design).
 struct FindATimeOverline: View {
     let text: String
-    var color: Color = Theme.Color.homeDark
+    var color: Color = Theme.Color.home
 
     var body: some View {
         Text(text.uppercased())

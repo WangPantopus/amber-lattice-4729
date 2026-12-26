@@ -487,8 +487,8 @@ extension MomentsComposerModel {
         if retakeAsks { marking.asksRetake = true } else { retake() }
     }
 
-    /// There is work of the person's on the picture.
+    /// There is work of the person's on the picture, or it was meant to be posted and couldn't be sent.
     var retakeAsks: Bool {
-        !marking.marks.isEmpty || (marking.placement != nil && !isAsFramed) || studioHoldsWork
+        !marking.marks.isEmpty || (marking.placement != nil && !isAsFramed) || studioHoldsWork || MomentsUnsent.shared.out != nil
     }
 }
