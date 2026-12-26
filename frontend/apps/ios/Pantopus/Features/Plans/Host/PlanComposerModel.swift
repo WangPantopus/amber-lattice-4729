@@ -82,6 +82,8 @@ final class PlanComposerModel {
     var fromMoment: String?
     private(set) var verifiedAddress: Bool
     @ObservationIgnored var autoTitle: String?
+    /// What was in the draft when it was started, so that closing asks only about what the host added (`hasOwnInput`).
+    @ObservationIgnored var startingInput = PlanComposerInput()
     @ObservationIgnored private var kindChosen: Bool
 
     private let api: APIClient
@@ -100,6 +102,7 @@ final class PlanComposerModel {
         if let game = start?.game { pick(game) }
         if let again = start?.again { repeatPlan(again) }
         if let seed = start?.fromMoment { startFromMoment(seed) }
+        startingInput = ownInput
     }
 
     func load() async {

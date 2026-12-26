@@ -7,12 +7,12 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const moneyCards = require('../moneyCards');
-const { NOT_AN_UNPAID_COUNTER_ROW, NOT_AN_UNPAID_DEPOSIT } = require('./invoices');
+const { NOT_AN_UNPAID_COUNTER_ROW, NOT_AN_UNPAID_DEPOSIT, NOT_AN_UNCHARGED_VISIT } = require('./invoices');
 
 // What the payer may see of an invoice: never the staff's note, the address a link was emailed to, the link's
 // secret, or who holds its checkout.
 const PAYER_HIDDEN = ['pay_link_token', 'recipient_email', 'customer_label', 'checkout_payer_id', 'checkout_hold_until',
-  'offer_redemption_id', 'fee_cents', 'fee_basis', 'after_paid_at', 'repeat_ids', 'guest_token_hash', 'claimed_by_user_id', 'crew_day_link_id'];
+  'offer_redemption_id', 'fee_cents', 'fee_basis', 'after_paid_at', 'repeat_ids', 'guest_token_hash', 'claimed_by_user_id', 'crew_day_link_id', 'crew_day_booking_id'];
 function payerView(invoice) {
   const out = { ...invoice };
   for (const key of PAYER_HIDDEN) delete out[key];
@@ -62,6 +62,7 @@ async function listReceived(userId, { page = 1, pageSize = 20, state = null } = 
     .is('plan_post_id', null)
     .or(NOT_AN_UNPAID_COUNTER_ROW)
     .or(NOT_AN_UNPAID_DEPOSIT)
+    .or(NOT_AN_UNCHARGED_VISIT)
     // A person's Pay (money loop) is never owed and never listed here: its card in the chat is its record.
     .or('way_in.is.null,way_in.neq.person_pay');
   if (state === 'paid') query = query.not('paid_at', 'is', null);

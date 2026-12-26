@@ -1,5 +1,7 @@
 package app.pantopus.android.data.api.models.gigs
 
+import app.pantopus.android.data.api.models.deals.PrivateReasonsDto
+import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
 @JsonClass(generateAdapter = true)
@@ -53,7 +55,14 @@ data class GigStopPreview(
     val unavailableReason: String?,
     val financialAction: String,
     val activeRequestId: String?,
+    /** What the other person of the task is told, as the server lists it for this action. */
+    val reasons: List<GigStopReason>? = null,
+    /** What only Pantopus reads. */
+    @Json(name = "private_reasons") val privateReasons: PrivateReasonsDto? = null,
 )
+
+@JsonClass(generateAdapter = true)
+data class GigStopReason(val key: String, val label: String)
 
 @JsonClass(generateAdapter = true)
 data class GigStopReceipt(

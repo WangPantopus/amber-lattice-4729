@@ -692,6 +692,8 @@ public struct HubTabRoot: View {
     /// Full-screen modal routes. A13.1 Add Guest uses this so the tab
     /// bar is not visible while the access-grant form is open.
     @State private var modalRoute: HubModalRoute?
+    /// P6.6 — "Find people" → contacts picker → invite share.
+    @State private var showFindPeople = false
     @State private var savedPlaceMapFocus: ExploreMapFocus?
     /// Identity Center presented when the drawer's context pill is tapped
     /// (LAUNCHER / Option A switching path).
@@ -1187,6 +1189,7 @@ public struct HubTabRoot: View {
                 }
             )
         }
+        .findPeopleSheet(isPresented: $showFindPeople)
         // The side menu is `RootTabView`'s, over every tab: its choices
         // arrive here, where its screens live.
         .onChange(of: rootTabs.pendingMenuAction) { _, _ in consumeMenuActionIfNeeded() }
@@ -3969,7 +3972,9 @@ public struct HubTabRoot: View {
                             )))
                         }
                     },
+                    // The search of people, as on Android and the website; the contacts are for inviting somebody.
                     onFindPeople: { Task { @MainActor in push(.universalSearch) } },
+                    onInvite: { showFindPeople = true },
                     onOpenProfile: { userId in
                         Task { @MainActor in push(.publicProfile(userId: userId)) }
                     },

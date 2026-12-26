@@ -13,7 +13,7 @@ import {
 } from 'react';
 import type { Socket, io as connectSocketIo } from 'socket.io-client';
 import { clearAuthSession, getAuthToken, onTokenChange, refreshAuthSession } from '@pantopus/api';
-import { SESSION_ENDED_NOTICE_KEY, hardNavigate } from '@/lib/session-refresh';
+import { SESSION_ENDED_NOTICE_KEY, accountDeletion, hardNavigate } from '@/lib/session-refresh';
 import { ROOM_EVENTS, noteRoomEvent } from '@/lib/chatEcho';
 import { directAddress, firstRoute, noteDirectFailed, requestLivePass, type LiveRoute } from '@/lib/liveConnection';
 
@@ -44,6 +44,7 @@ const DIRECT_CUTS = 3;
  * the page leaves for sign-in now instead of on its next failed request.
  */
 async function confirmRevokedSession(reason: unknown, reconnect: () => void): Promise<void> {
+  if (accountDeletion.pending) return;
   const result = await refreshAuthSession({ trigger: 'session_revoked' });
   if (result.status === 'success') {
     reconnect();

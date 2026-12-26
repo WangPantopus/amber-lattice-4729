@@ -339,7 +339,7 @@ function canRefund(order, payment, perms, gift = null) {
 /**
  * @param {{ order: object, items: object[], payment: object|null, customer: object, perms: object, payoutReady?: boolean }} parts
  *   `pickupPlace`: which location it is picked up at, for a business with several;
- *   `customer`: customerCard()'s answer; `perms`: { manage, refund, finance (finance.view) }; `timeZone`: the pickup location's
+ *   `customer`: customerCard()'s answer; `perms`: { manage, refund, finance (finance.view), payouts (sets up the payout account) }; `timeZone`: the pickup location's
  */
 function businessView({ order, items, payment, customer, perms = {}, payoutReady = true, nowMs = Date.now(), timeZone = null, gift = null, giftCards = false, pickupPlace = null }) {
   const prepStart = pickupSlots().prepStartMs(order);
@@ -364,7 +364,8 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
       ? new Date(noShowFromMs(order)).toISOString() : null,
     external_sync: order.external_provider
       ? { provider: order.external_provider, external_order_id: order.external_order_id || null, error: order.external_sync_error || null } : null,
-    show_stripe_unlock_prompt: order.payment_mode === 'pay_at_pickup' && order.status === 'completed' && !payoutReady,
+    // Setting up payouts is suggested only to whoever can do it.
+    show_stripe_unlock_prompt: perms.payouts === true && order.payment_mode === 'pay_at_pickup' && order.status === 'completed' && !payoutReady,
   };
   const seesRefunds = perms.finance || perms.refund;
   if (seesRefunds && payment?.returned) out.returned_note = returnedRefunds.shopNote(payment.returned, out.customer.first_name);

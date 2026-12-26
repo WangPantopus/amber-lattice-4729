@@ -145,11 +145,56 @@ offers page and "Taken care of".
 - A fact or an hour of a listing that is up is corrected in the listing's own form: Continue through its steps, then save.
 - When something can't be sent from the listing's page, the reason is only a short message at the bottom.
 
+# Phase 4B on Android: private matches and the home's search
+
+From [the private matches contract](./08-private-matches-contract.md), [the home's search](./11-household-search-contract.md), [the
+drawings](./14-private-and-home-screens.html) and [the founder's review](./17-founder-review.md), seen in an emulator in the night to December 26,
+2026, as a seller, a buyer and somebody who lives with the buyer, against a local backend. Behind `deal_private` and `deal_household`, off.
+
+| Drawing | What was seen |
+|---|---|
+| 38, 39, 79 | A private match put up by hand and from the camera: the least they take, a free thing, a category that can't be private, and back to public: nothing is taken along, nothing is posted by itself. A draft stays private |
+| 40, 41 | Both kinds in one inbox: accept, withdraw, a free thing, booked, another pickup time asked for |
+| 43, 44 | A question answered with and without adding it, and a correction that ends an offer, from both sides |
+| 37, 45B, 80 | A private match among the others, "Review offer" into the filled-in form, the owner's hours changed meanwhile, booked |
+| 46 to 50 | A search shared at the start and later, asked, joined, joined already, reserved with one notice, taken back, moved out, "Stop following?". Whoever follows has no badge, no count and no progress |
+
+An answer that got lost: put up, each of its two steps, the app ended in between; the yes; a withdrawal and a joining that never arrived; an
+offer. Never two things, never a wrong "done". Both switches off: no trace of either. 200% text on nearly all pages; the smallest phone and a
+tablet for the inbox, the home's search and Taken care of.
+
+Not checked: a real card, a push over Google's service, suggestions from photos, a physical phone, TalkBack.
+
+# Phase 5 on Android: the handover and "Handle everything"
+
+From [the contract](./09-commitment-contract.md), [the drawings](./15-promise-screens.html) and [the founder's review](./17-founder-review.md), seen
+in an emulator in the night to December 26, 2026, from both sides against a local backend, with a stand-in for Stripe. Behind
+`deal_reserve`, `deal_auto_work` and `deal_auto_reserve`, all off.
+
+| Drawing | What was seen | Seen as |
+|---|---|---|
+| 83A | Before a card is held: the photo, the price, "Hold $210 on my card", other ways to pay, "Release reservation" | buyer; the seller's page beside it with what they receive |
+| 59, 60 | A card held, before the hour and in the handover time: the two checks, "Confirm receipt and pay" | buyer |
+| 60, 61 | The code: shown, not photographed, reached without a connection and after the app was ended; none before a corrected offer is looked at. Typed wrong, then right | buyer and seller |
+| 82A | "Something is wrong" at the door, with "Yes, I took it" and "No, I didn't take it", and after paying | buyer; the seller's page beside it |
+| 82B | Canceling: one tap, reasons that are told and private ones, the safety concern with "Report" and "Block", asking the seller first | buyer and seller |
+| 62 | "Do you still have it?"; what became of it: paid, canceled, looked at, checking, a hold that has ended; a corrected offer kept, or withdrawn | both |
+| 55, 56, 81A | A helper reserved on Compare bids, why Pantopus chose, its receipt, the time running out and a release from elsewhere on the open page | poster |
+| 53, 57, 81B | "I said yes. The poster picks."; a reserved helper's own bid, with the time and what they'd receive; a bid that is being paid for | helper |
+| 77A, 77B | "Handle everything" chosen, for a poster and for a helper, filled in by hand, refused once for what was missing | poster and helper |
+| 83B | "Pause automatic work?" with what stays | poster and seller |
+
+A lost answer while confirming, typing the code, canceling, "I still have it" and releasing a helper: it happened once each time. The other one
+being first, both ways; after a restart; without a connection. At 200% text: the buyer's page, the cancel question, the problem sheet, the
+seller's page, the code with the keyboard, the reasons. A tablet, upright and turned, and a turned phone.
+
+Not checked: Stripe's own card form, a real card, a physical phone, a real push, a screen reader by ear.
+
 # The founder's review on Android
 
 From [the review's rules](./17-founder-review.md) and its [drawings](./17-review-screens.html), seen in the emulator on the evening of
 December 25, 2026, with four people against a local backend. The tasks' and the items' pages; the handover, private matches, a search
-of the home and learning are other sessions' and have their own lists.
+of the home and learning have their own sections.
 
 | Line | Where on Android | Seen as |
 |---|---|---|
@@ -159,11 +204,13 @@ of the home and learning are other sessions' and have their own lists.
 | R1.5 | "You receive $140 after the card fee" under the price of a listing, an offer, a suggestion and the minimum; it stands when a sheet is opened again | seller |
 | R1.6 | The smallest phone (360 by 640 dp) at 200% text: both searches, the offers, a discussion; the chat's card on an ordinary phone; a tablet for buying and offers. The button can always be reached. The hiring sheets also on an open fold and a turned phone, earlier that day | all four |
 | R2.1, 77, 78 | The short sheets, with the task's title and time, "Adjust negotiation preferences", what you get and the whole permission; also in both composers | all four |
-| R2.2, 80 | The photo of the thing over the card, the price as the largest thing on it, the badge, one line, and the reason closed under "Why I chose this one" | poster, buyer, seller |
+| R1.4a | The server's badge on every page and row, also on the poster's own list of bids on the task's page. A helper Pantopus reserved has no "Counter" and no "Reject" there | all four |
+| R2.2, 80 | The photo of the thing over the card, the price as the largest thing on it, the badge, one line, and the reason closed under "Why I chose this one". "$230 delivered" with "$45 below asking", as drawn | poster, buyer, seller |
 | R2.3 | "What happened", "Withdraw offer", "Release reservation", "Max total"; words that follow the badge: a sale that is looked at doesn't say that it is done | all four |
+| R2.4 | Why a task is stopped, in two lists: what the other one reads, and what only Pantopus does; "Safety concern" with 911, "Block" and "Report". Nothing was confirmed | poster |
 | R3.1, 84 | A row that waits for a decision stands first, with what is on record and its badge; a goal's page has the trail, the hour for today and the day before that | poster, helper |
-| R3.2, 85 | One card in the chat: the whole permission, "Start looking" and "Looking", "Review task" to the posted task with its instructions on, "Adjust preferences" with everything kept, "Look at it again" once it ran out. With the answer lost it doesn't say that it is on, and the second press finds the one search the first one made | buyer and poster; helper and seller up to their sheet |
-| R3.3, 86 | "Your November" in Taken care of, one sale with what was received, and "Nothing completed this week." | seller |
+| R3.2, 85 | One card in the chat: the whole permission, "Start looking" and "Looking", "Review task" to the posted task with its instructions on, "Adjust preferences" with everything kept, "Look at it again" once it ran out. With the answer lost it doesn't say that it is on, and the second press finds the one search the first one made. The seller's card was turned on in the chat, too. Back from everything the deal agent opens from a chat returns to the chat, also from "Find work for me" and "Find it for me" under a reply | buyer, poster, seller; helper up to the sheet |
+| R3.3, 86 | "Your November" in Taken care of: one sale is one line, "1 thing sold · $310.25 received from your sale". A week with nothing has no card and no "nothing yet" | seller |
 
 Also seen: instructions chosen on a listing's form that stay with another price and after the system ended the app; a listing and a
 task that were posted, with exactly the instructions that had been read; a card that had run out, refused once and then read anew.
@@ -174,6 +221,28 @@ task that were posted, with exactly the instructions that had been read; a card 
 - In the task composer the button did nothing, and didn't say why, when the server had refused. Repaired.
 - A chat request could name at most 20 kinds of cards; a phone with everything switched on names 21, and was refused every message to
   the assistant. The server takes 40 now. It has to be on the server before the switches go on.
+
+## What the last reading found
+
+A fresh reader compared all of Android with the rules and the drawings 77 to 86 in the night to December 26, first in the code, then with pictures.
+What it found is repaired:
+
+- On a task with a set price "Handle everything" looked chosen and "Assist me" was turned on. The composer didn't offer it there.
+- Instructions of a task without a day couldn't be saved after posting, however often one tried: the end of comparing moves with every minute. The
+  time that was read is kept now, and instructions that really changed are read once more on the posted task.
+- "Review and start again" had a shortened permission. It has the whole one, before its button.
+- "You said so" stands beside what the chat filled in, until it is changed. A mistake in the closed row is led to on every press of the button.
+- A seller's list has one large offer with the button on it, and the others as rows. What they receive stands right under every price they read,
+  with "after the card fee"; a sum for a price they asked for instead stands by that price.
+- A listing from the camera can go up without a description, when the photos gave none.
+- On the page of something that is kept for its buyer, "Pickup pending" stood beside the server's "Card held · $205". Only the server's badge stands
+  there now, for the seller and the buyer. A stranger, who has no badge, still reads "Pickup pending".
+
+**A task that couldn't be canceled from a phone any more** (live code, not the deal agent's). A request that never reached the server was kept, and
+once the task's terms changed there was no way on. Seen with an app from before put into that state and the new one installed over it: the request is
+forgotten, the new terms and the reasons are there, and nothing is sent before another tap. Also seen: terms that change between reading and
+confirming (the free hour ends, and $5 is due), a request that is retried after a restart, one whose answer got lost, and one the server knows, which
+stays with its state although a retry is refused.
 
 ## Where a listing changes hands
 
@@ -198,6 +267,61 @@ The place search was a stand-in with two made-up places: there is no key for the
 ## Not checked, and still weak
 
 - The assistant writing a card itself: there is no AI key here, so the server's own card was put into the conversation.
-- "$45 below asking" on a buyer's result: the app draws the server's line, but no terms under the asking price were settled here since it exists.
 - Stripe's own form, a push over Google's service, a physical phone, TalkBack on the new pages.
-- The assistant's older cards and links still open over their own tab, not over the chat. Only the new card returns to it.
+- The assistant's older cards and links, which aren't the deal agent's, still open over their own tab, not over the chat.
+- "Offers I've accepted for you", a row in Taken care of in drawing 84, isn't there: the server sends nothing for it, to no app.
+
+# Phase 6 on Android: learning, "Repeat this" and the weekend
+
+From [the contract](./10-learning-contract.md) and [the drawings](./16-learning-screens.html) 65 to 76, seen in the emulator on December 25 and
+26, 2026, signed in as one of three people against a local backend. Everything is behind `deal_learning`, off.
+
+| Line | Where on Android | Seen as |
+|---|---|---|
+| 02.5, 69 | "Repeat this" on "Buy with Pantopus" and "Find work with Pantopus", and for a poster's next tasks from "Let Pantopus handle it": how often, until when, how many, how much in all, and quiet hours that can be none | buyer, helper, poster |
+| 22.4, 70 | The page of something that repeats: what runs now, what it started, change, pause, "Review and start again", and the question before it stops; its row in Taken care of | buyer, helper, poster |
+| 15.2, 65 | "What I can learn from": three sources, off at first; turning one off asks first when something rests on it | buyer |
+| 15.3, 15.6, 26.2, 72, 73 | One preference: why it was used, where it is used, edited, forgotten, and what that touched; "Forget everything" | buyer, helper, poster, seller |
+| 22.2, 67 | The suggestion with "Remember", "Just this time" and "No thanks": in Taken care of, on the page of the sources, in each of the four sheets and among the rows of a new task | all four |
+| 22.3, 68 | What a preference filled in stands beside its field, with "See this preference": delivery or pickup, the time of day, kinds of work, who loads, a ticked row. It counts only where nothing was said | all four, and in the composers of a task and of a listing |
+| 22.1, 66 | "Would you choose this again?" with its reasons, "Take my answer back", and "Repeat this" filled in with what was bought | buyer |
+| 22.4, 71 | The seven days behind, in one card | buyer |
+| 22.5, 28.1, 74 to 76 | "Plan my weekend", with what is missing said beside its field, and the schedule: $315 of work, $205 of it booked, $110 that could still come, $95 to go, each with its breakdown and the way to the task; paid, done, a problem, waiting, and a job without an hour; another weekend beside this one's plan | helper |
+
+Also seen: "Remember" with its answer lost on the way, a limit typed while an answer was on its way, instructions that changed on another
+device under an open form ("Show what’s saved"), the phone offline, the system ending the app in the middle of a new task and of a
+repeating form, the largest text on the smallest phone (360 by 640 dp), and the switch going off under an open form: it turns into the
+ordinary one, links lead to the ordinary form or away, and what is remembered are ordinary lines that can be deleted.
+
+Seen again with private matches and the search of the whole home beside it: "Repeat this" under "Adjust negotiation preferences", whose closed
+row then says "Repeats every week"; "Whose search is it?" leaves a search that repeats, and nothing is shared; a kind of work forgotten from
+an open form for work and for the weekend; the listing's form with "Who can see it" and a remembered loading, forgotten from there.
+
+Held beside drawings 65 to 76 once more, as the iPhone was: what waits for a decision (71B) and a search that forgetting paused (73B) are amber
+cards, a reached goal (74B) is a green one, the page of something that repeats has its headline (70A), "Missed" stands on lines of its own, the
+question before forgetting names the preference (73), and an end in another year says its year (69A).
+
+## Decided on Android
+
+| Decision | Why |
+|---|---|
+| "Repeat this" opens the same form with its clock on, and what was filled in goes along in memory for fifteen seconds | A limit may be in it: never an address, never storage |
+| A poster's "Repeat this" is a page of its own, not a part of the short sheet | It is for tasks that aren't there yet; the sheet is for this one |
+| What goes first at the same price is a part of what is agreed to, like the permission | A remembered time of day decided between two bids without having been shown |
+| What became of a suggestion stands in its place until the page is left | A card that disappears leaves the question whether the tap counted. After a visit to the preference it could be wrong |
+| Forgotten from an open form, what a preference had filled in goes from that form; what somebody chose or typed stays | It was never their own word |
+| An end that has passed isn't kept when something is started again: twelve weeks on, until they say another day. One still ahead is | The old day would be refused |
+| Quiet hours that were turned off, and "Nothing first", are sent as "none", not left out | Left out, the usual hours or the preference would come back |
+| A search that repeats isn't shared with the home, also where "Our home’s" was chosen before "Repeat this" | The server refuses it: each time is a search of its own |
+
+## What a fresh look found
+
+One reviewer who hadn't built it read the code beside the contract and the drawings: nineteen points, all repaired. The worst: a form stayed stuck
+after a preference was forgotten from it; "Remembered." could stand there although nothing had been saved; a remembered time of day counted
+without being shown; who loads was never filled in on a new listing. Three of them were the website's too.
+
+## Not checked, and still weak
+
+- Not checked: a physical phone, a tablet and a folding phone, TalkBack by ear, the weekly card arriving by itself (the server's jobs were run
+  by hand), two devices changing one plan at the same moment.
+- With several kinds of work a search's title says "Weekend work"; which kinds they are stands one tap further, in the row under it.

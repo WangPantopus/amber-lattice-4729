@@ -150,7 +150,7 @@ class SignUpViewModelTest {
         assertNull(vm.uiState.value.validate(SignUpField.PhoneNumber))
         vm.onPhoneChange("555-1234")
         assertEquals(
-            "Phone must be in E.164 format, e.g. +15555550123.",
+            "Enter the number with its area code, like 360 555 0123.",
             vm.uiState.value.validate(SignUpField.PhoneNumber),
         )
         vm.onPhoneChange("+15555550123")

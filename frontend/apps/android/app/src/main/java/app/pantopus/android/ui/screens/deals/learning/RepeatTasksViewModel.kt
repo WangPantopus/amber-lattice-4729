@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import javax.inject.Inject
 
 /** A poster's instructions for each new task, as they are typed. The limits are theirs alone. */
@@ -34,6 +36,9 @@ data class RepeatTasksDraft(
     val limit: String = "",
     val priority: String = "best_value",
     val repeat: RepeatDraft = RepeatDraft(on = true),
+    /** "At the same price": which part of the day goes first, or none. While it isn't [preferSaid] a preference may stand in. */
+    val preferTime: String? = null,
+    val preferSaid: Boolean = false,
 ) {
     fun wrong(): Map<String, String> {
         val unread = limit.isNotBlank() && (dollarsToCents(limit) ?: 0) < 100
@@ -41,6 +46,43 @@ data class RepeatTasksDraft(
     }
 
     override fun toString(): String = "RepeatTasksDraft"
+
+    /** For the form's own saved state: what is typed survives the app being put away. */
+    fun toJson(): String =
+        JSONObject()
+            .put("categories", JSONArray(categories))
+            .put("windows", JSONArray(windows.map { JSONObject(windowFields(it)) }))
+            .put("limit", limit)
+            .put("priority", priority)
+            .put("repeat", repeat.toJson())
+            .put("preferTime", preferTime ?: JSONObject.NULL)
+            .put("preferSaid", preferSaid)
+            .toString()
+
+    companion object {
+        fun fromJson(text: String?): RepeatTasksDraft? =
+            text?.let {
+                runCatching {
+                    val json = JSONObject(it)
+                    val kinds = json.getJSONArray("categories")
+                    val hours = json.getJSONArray("windows")
+                    RepeatTasksDraft(
+                        categories = (0 until kinds.length()).map(kinds::getString),
+                        windows = (0 until hours.length()).map { at -> hours.getJSONObject(at).toWindow() },
+                        limit = json.getString("limit"),
+                        priority = json.getString("priority"),
+                        repeat = RepeatDraft.fromJson(json.getJSONObject("repeat")),
+                        preferTime = if (json.isNull("preferTime")) null else json.getString("preferTime"),
+                        preferSaid = json.getBoolean("preferSaid"),
+                    )
+                }.getOrNull()
+            }
+
+        private fun JSONObject.toWindow(): DealWindowDto {
+            val days = getJSONArray("days")
+            return DealWindowDto((0 until days.length()).map(days::getInt), getString("from"), getString("to"))
+        }
+    }
 }
 
 data class RepeatTasksUi(
@@ -60,6 +102,13 @@ data class RepeatTasksUi(
     fun problem(vararg fields: String): String? =
         fields.firstNotNullOfOrNull { draft.wrong()[it.removePrefix("repeat.")] } ?: if (tried) reading.read.problem(*fields) else null
 
+    /** What goes first at the same price: their own word, or what the server reads where a preference decides. */
+    val preferShown: String?
+        get() {
+            val read = reading.read
+            return if (draft.preferSaid || read == null) draft.preferTime else read.terms.text(PREFER_TIME)
+        }
+
     val canStart: Boolean get() = !busy && reading.settled && reading.read != null
 
     override fun toString(): String = "RepeatTasks"
@@ -77,7 +126,7 @@ class RepeatTasksViewModel
         private val repeats: RepeatsRepository,
         private val switch: LearningSwitch,
         deals: DealsRepository,
-        saved: SavedStateHandle,
+        private val saved: SavedStateHandle,
         network: NetworkMonitor,
     ) : ViewModel() {
         private val dealId: String? = saved[DEAL_KEY]
@@ -104,7 +153,9 @@ class RepeatTasksViewModel
                 if (dealId == null) {
                     // From a task that went well, or from "Let Pantopus handle it" on one: filled in, and nothing is started.
                     val handed = RepeatHandOver.take(RepeatRole.Poster)
-                    terms = handed?.terms ?: DealFields()
+                    val kept = saved.get<String>(TERMS)?.let { DealFields.from(it) }
+                    terms = kept ?: handed?.terms?.without(PREFER_TIME, LEARNED) ?: DealFields()
+                    saved[TERMS] = terms.toRaw().json
                     show(terms, handed?.repeat)
                     return@launch
                 }
@@ -127,27 +178,49 @@ class RepeatTasksViewModel
             terms: DealFields,
             repeat: DealFields?,
         ) {
+            // One that is there has said what goes first, also when that is nothing; what a preference had filled in stays its.
+            val fromMemory = (terms["learned"] as? List<*>).orEmpty().any { (it as? Map<*, *>)?.get("field") == PREFER_TIME }
             val draft =
-                RepeatTasksDraft(
+                RepeatTasksDraft.fromJson(saved[DRAFT]) ?: RepeatTasksDraft(
                     categories = repeat?.texts("categories").orEmpty(),
                     windows = repeat.windows(),
                     limit = terms.number("limit_cents")?.let { typedDollars(it / 100.0) }.orEmpty(),
                     priority = terms.text("priority") ?: "best_value",
-                    repeat = RepeatDraft.from(repeat).copy(on = true),
+                    repeat = RepeatDraft.from(repeat, saved = dealId != null).copy(on = true).renewed(),
+                    preferTime = terms.text(PREFER_TIME),
+                    preferSaid = dealId != null && !fromMemory,
                 )
+            // Nobody hands these over a second time.
+            if (dealId == null) saved[DRAFT] = draft.toJson()
             _ui.update { it.copy(draft = draft, loading = false) }
             follow()
         }
 
         fun change(draft: RepeatTasksDraft) {
             _ui.update { it.copy(draft = draft, trouble = null) }
+            saved[DRAFT] = draft.toJson()
             follow()
+        }
+
+        /** What is saved now, in place of what was typed over an older one. */
+        fun reload() {
+            saved.remove<String>(DRAFT)
+            load()
+        }
+
+        /** A page that was opened from here may have changed what this rests on. What was typed stays, and says when it can't. */
+        fun returned() = if (dealId != null && saved.get<String>(DRAFT) == null) load() else readAgain()
+
+        /** As they stand here: what goes first is left out until they choose it, or goes back as a preference had filled it in. */
+        private fun termsOf(draft: RepeatTasksDraft): DealFields {
+            val typed = terms.with("limit_cents" to dollarsToCents(draft.limit)?.takeIf { it > 0 }, "priority" to draft.priority)
+            return if (draft.preferSaid) typed.with(PREFER_TIME to draft.preferTime).without(LEARNED) else typed
         }
 
         private fun ask(draft: RepeatTasksDraft) =
             FieldsAsk(
                 role = RepeatRole.Poster.wire,
-                terms = terms.with("limit_cents" to dollarsToCents(draft.limit)?.takeIf { it > 0 }, "priority" to draft.priority),
+                terms = termsOf(draft),
                 repeat =
                     draft.repeat.toFields(
                         clock,
@@ -169,6 +242,7 @@ class RepeatTasksViewModel
             viewModelScope.launch {
                 withContext(NonCancellable) {
                     val result = saver.start(ask(now.draft), shown)
+                    if (result is DealSaved.Done) saved.remove<String>(DRAFT)
                     _ui.update { it.copy(busy = false, trouble = result.trouble(), openDeal = (result as? DealSaved.Done)?.dealId) }
                     if ((result as? DealSaved.Refused)?.changed == true) readBack.again()
                 }
@@ -177,8 +251,13 @@ class RepeatTasksViewModel
 
         companion object {
             const val DEAL_KEY = "dealId"
+            private const val DRAFT = "repeatTasks.draft"
+            private const val TERMS = "repeatTasks.terms"
         }
     }
+
+private const val PREFER_TIME = "prefer_time"
+private const val LEARNED = "learned"
 
 /** What to say after a tap that turned nothing on; missing fields are said beside themselves, and once over the button. */
 internal fun DealSaved.trouble(): FormTrouble? =

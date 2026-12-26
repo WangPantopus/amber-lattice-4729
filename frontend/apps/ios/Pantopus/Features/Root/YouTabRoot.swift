@@ -196,6 +196,8 @@ public enum YouRoute: Hashable {
     /// Universal search on its Beacons tab: "Discover beacons" from Beacon
     /// Updates and Following, as in the Hub stack.
     case beaconSearch
+    /// The search of people, businesses and homes ("Find people" in Connections).
+    case peopleSearch
     /// BLOCK 2E — "Saved places": the places the user has bookmarked from
     /// Explore. Reached from the Me profile "Saved places" Activity row.
     case savedPlaces
@@ -494,6 +496,8 @@ public struct YouTabRoot: View {
     @State private var showsEditProfile = false
     /// P6.6 — share system sheet driven by "Share train".
     @State private var systemSheet: SystemSheetRequest?
+    /// P6.6 — "Find people" → contacts picker → invite share.
+    @State private var showFindPeople = false
     #if DEBUG
     @State private var debugToolsMenu = false
     @State private var debugProfileSheet = false
@@ -578,6 +582,7 @@ public struct YouTabRoot: View {
                     }
                 }
                 .systemSheet($systemSheet)
+                .findPeopleSheet(isPresented: $showFindPeople)
                 .overlay(alignment: .topLeading) { debugTapTarget }
             #if DEBUG
                 // Debug builds: the developer rows the Me screen used to list,
@@ -1810,10 +1815,9 @@ public struct YouTabRoot: View {
                             )))
                         }
                     },
-                    onFindPeople: {
-                        rootTabs?.openPeopleSearch()
-                        onClose?()
-                    },
+                    // The search of people, as on Android and the website; the contacts are for inviting somebody.
+                    onFindPeople: { Task { @MainActor in path.append(.peopleSearch) } },
+                    onInvite: { showFindPeople = true },
                     onOpenProfile: { userId in
                         Task { @MainActor in path.append(.publicProfile(userId: userId)) }
                     },
@@ -2054,9 +2058,9 @@ public struct YouTabRoot: View {
                     }
                 )
             )
-        case .beaconSearch:
+        case .beaconSearch, .peopleSearch:
             UniversalSearchView(
-                viewModel: UniversalSearchViewModel(initialTab: .beacons),
+                viewModel: UniversalSearchViewModel(initialTab: route == .beaconSearch ? .beacons : .all),
                 onOpen: { destination in
                     Task { @MainActor in path.append(Self.route(forUniversalSearch: destination)) }
                 },

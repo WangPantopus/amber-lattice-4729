@@ -33,7 +33,9 @@ import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.ReadBack
 import app.pantopus.android.ui.screens.deals.ReadingOf
+import app.pantopus.android.ui.screens.deals.learning.rememberPreferenceTrip
 import app.pantopus.android.ui.screens.deals.permission
+import app.pantopus.android.ui.screens.deals.without
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.NonCancellable
@@ -47,16 +49,20 @@ import javax.inject.Inject
 
 /** Instructions that couldn't be turned on with the listing: its page opens with them. Handed over here, never in an address. */
 object SellHandOver {
-    private var waiting: Pair<String, SellDraft>? = null
+    internal class Handed(val draft: SellDraft, val said: List<String>)
+
+    private var waiting: Pair<String, Handed>? = null
 
     fun give(
         listingId: String,
         draft: SellDraft,
+        /** The fields that their words in the chat filled in. */
+        said: List<String> = emptyList(),
     ) {
-        waiting = listingId to draft
+        waiting = listingId to Handed(draft, said)
     }
 
-    internal fun take(listingId: String): SellDraft? = waiting?.takeIf { it.first == listingId }?.also { waiting = null }?.second
+    internal fun take(listingId: String): Handed? = waiting?.takeIf { it.first == listingId }?.also { waiting = null }?.second
 }
 
 data class SellUi(
@@ -146,17 +152,26 @@ class SellViewModel
                 }
                 rule = own?.let { ItemRule(it.id, it.revision) }
                 offered = opening.offeredLevels
+                val typed = SellDraft.fromJson(saved[DRAFT])
+                val handed = if (typed == null) SellHandOver.take(thing.id) else null
+                handed?.let { saved[SAID] = ArrayList(it.said) }
                 val draft =
-                    SellDraft.fromJson(saved[DRAFT])
-                        ?: SellHandOver.take(thing.id)
-                        ?: there?.let { SellDraft.from(it.terms, saved = !it.isOver) }
+                    typed
+                        ?: handed?.draft
+                        ?: there?.let { SellDraft.from(it.terms, saved = !it.isOver).copy(loadingSaid = true) }
                         ?: opening?.let { SellDraft.from(it.terms, saved = false) }
                         ?: SellDraft()
                 _ui.update {
                     it.copy(
                         loading = false,
                         changes = own != null,
-                        form = it.form.copy(title = opening.title, draft = draft, isPrivate = thing.isPrivate),
+                        form =
+                            it.form.copy(
+                                title = opening.title,
+                                draft = draft,
+                                isPrivate = thing.isPrivate,
+                                said = saved.get<ArrayList<String>>(SAID).orEmpty(),
+                            ),
                     )
                 }
                 readBack.anew(draft.takeIf { it.isReadable })
@@ -167,11 +182,23 @@ class SellViewModel
 
         fun change(draft: SellDraft) {
             saved[DRAFT] = draft.toJson()
-            _ui.update { it.copy(form = it.form.copy(draft = draft), warning = null) }
+            val before = _ui.value.form
+            val said = before.said.without(SellForm.MIN to (draft.min != before.draft.min), SellForm.BY to (draft.by != before.draft.by))
+            saved[SAID] = ArrayList(said)
+            _ui.update { it.copy(form = it.form.copy(draft = draft, said = said), warning = null) }
             follow(draft)
         }
 
         fun readAgain() = readBack.again()
+
+        /** A page that was opened from here may have changed what this rests on. What was typed stays, and says when it can't. */
+        fun returned() = if (rule != null && saved.get<String>(DRAFT) == null) load() else readAgain()
+
+        /** What is saved now, in place of what was typed over an older one. */
+        fun reload() {
+            saved.remove<String>(DRAFT)
+            load()
+        }
 
         /** What was read is what is turned on, and nothing else. */
         fun turnOn() {
@@ -179,7 +206,7 @@ class SellViewModel
             val read = now.form.read
             if (now.working) return
             if (!now.form.isReady || read == null) {
-                _ui.update { it.copy(form = it.form.copy(tried = true)) }
+                _ui.update { it.copy(form = it.form.copy(tries = it.form.tries + 1)) }
                 return
             }
             _ui.update { it.copy(working = true, warning = null) }
@@ -218,6 +245,7 @@ class SellViewModel
 
         companion object {
             private const val DRAFT = "sell.draft"
+            private const val SAID = "sell.said"
             private const val ELSEWHERE = "DEAL_CHANGED"
             private const val CHANGED = "What I may do has changed. Read it once more."
         }
@@ -229,6 +257,8 @@ fun SellScreen(
     onBack: () -> Unit,
     onDone: (said: String) -> Unit,
     onTakenCareOf: () -> Unit,
+    /** One remembered preference. */
+    onPreference: (memoryId: String) -> Unit,
     viewModel: SellViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -250,11 +280,14 @@ fun SellScreen(
             ui.failed -> DealCouldntLoad(viewModel::load, busy = ui.loading)
             ui.loading -> CareRowsPlaceholder(rows = 5)
             else -> {
+                val toPreference = rememberPreferenceTrip(onPreference, viewModel::returned)
                 SellFields(
                     ui.form,
                     starts = if (ui.changes) "I’ll use the new instructions from now on." else "I’ll start now.",
                     onChange = viewModel::change,
                     onReadAgain = viewModel::readAgain,
+                    learning = { SellLearning(ui.form, toPreference, viewModel::change, viewModel::readAgain) },
+                    onReload = viewModel::reload,
                 )
                 ui.warning?.let { DealSaid(it, Modifier.testTag("sell.warning")) }
                 DealButtons(

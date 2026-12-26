@@ -422,13 +422,6 @@ public final class RootTabModel {
         selected = .place
     }
 
-    /// "Find people" in Connections: the search, where everybody on Pantopus is found by name.
-    func openPeopleSearch() {
-        comesBackHere()
-        pendingMenuAction = .open(.search)
-        selected = .place
-    }
-
     /// The person has a Home on their list, verified or not.
     var hasHome: Bool {
         HomesStoreReads.peekMyHomes()?.value.homes.isEmpty == false

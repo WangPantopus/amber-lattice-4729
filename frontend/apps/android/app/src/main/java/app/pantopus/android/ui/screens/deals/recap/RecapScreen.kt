@@ -62,7 +62,7 @@ fun RecapScreen(
             ui.failed && ui.refused != null -> DealCard(ui.refused.orEmpty(), null, Modifier.testTag("recap.refused"))
             ui.failed -> DealCouldntLoad(viewModel::load, busy = ui.loading)
             ui.loading -> CareRowsPlaceholder(rows = 3)
-            else -> DealCard(ui.nothing, null, Modifier.testTag("recap.none"), live = true)
+            // Nothing was completed: no card, no zero and no "nothing yet" (19-short-sheet-contract.md, section 4).
         }
         DealSegments(
             listOf<Pair<String?, String>>(RecapViewModel.WEEK to "This week", RecapViewModel.MONTH to "This month"),
@@ -74,27 +74,16 @@ fun RecapScreen(
     }
 }
 
-private val RecapUi.nothing: String
-    get() =
-        when {
-            of != null -> "Nothing was completed then."
-            period == RecapViewModel.WEEK -> "Nothing completed this week."
-            else -> "Nothing completed this month."
-        }
-
 @Composable
 private fun RecapBody(
     recap: DealRecapDto,
     onOpenLink: (String) -> Unit,
 ) {
-    // One thing is one line; more stand two by two, and one under the other at the largest text.
-    val beside = if (largestText) 1 else 2
-    Column(modifier = Modifier.testTag("recap.facts"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        recap.facts.chunked(beside).forEach { line ->
-            Row(modifier = Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                line.forEach { fact -> FactTile(fact, Modifier.weight(1f).fillMaxHeight()) }
-            }
-        }
+    if (recap.happened.size == 1) {
+        // One thing is one line, and no grid.
+        DealCard(recap.facts.joinToString(" · ") { it.text }, null, Modifier.testTag("recap.facts"))
+    } else {
+        FactGrid(recap)
     }
     if (recap.happened.isNotEmpty()) {
         DealGroup {
@@ -103,6 +92,19 @@ private fun RecapBody(
         }
     }
     recap.note?.let { DealNote(it, Modifier.testTag("recap.note")) }
+}
+
+/** Two by two, and one under the other at the largest text. */
+@Composable
+private fun FactGrid(recap: DealRecapDto) {
+    val beside = if (largestText) 1 else 2
+    Column(modifier = Modifier.testTag("recap.facts"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        recap.facts.chunked(beside).forEach { line ->
+            Row(modifier = Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                line.forEach { fact -> FactTile(fact, Modifier.weight(1f).fillMaxHeight()) }
+            }
+        }
+    }
 }
 
 /** The number at the start, as the server wrote it: "2", "$344.25". */

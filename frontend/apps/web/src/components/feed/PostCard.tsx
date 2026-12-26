@@ -477,7 +477,7 @@ function PostCard({
               )}
               {isOwn && isPlanPost && (
                 <Link
-                  href={`/plans/${post.id}`}
+                  href={`/app/plans/${post.id}`}
                   onClick={() => setMenuOpen(false)}
                   className="block w-full text-left px-3 py-2 text-xs text-app-muted hover-bg-app"
                 >

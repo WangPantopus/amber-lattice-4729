@@ -11,6 +11,9 @@ const publicReceipt = r => ({ id: r.id, paymentId: r.payment_id, status: r.statu
   currency: r.currency, refundBasisCents: r.refund_basis_cents, createdAt: r.created_at });
 async function readProjection(payment) {
   const unknown = { payee_release_status: 'unknown', wallet_settlement: null };
+  // The late fee of a canceled task is looked at first (gigLateFee.js): its payer isn't offered to let the hold go meanwhile, and an app that knows the note says it.
+  // (Whoever manages the task for them reads it too, so it doesn't say that somebody looks, or why.)
+  if (payment?.metadata?.gig_fee?.state === 'open') return { ...unknown, release_note: 'The late fee isn’t settled yet. Once it is, the hold goes, or only the fee is charged.' };
   if (!payment) return unknown;
   const results = await Promise.all([
     db.from('PaymentWalletSettlement').select('*').eq('payment_id', payment.id).maybeSingle(),
