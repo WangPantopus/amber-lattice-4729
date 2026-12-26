@@ -297,12 +297,15 @@ struct OwnerHeaderBanner: View {
             Text(handle)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.Color.primaryInkStrong)
-            Circle().fill(Theme.Color.appTextMuted).frame(width: 3, height: 3)
-            HStack(spacing: 3) {
-                Icon(.mapPin, size: 11, strokeWidth: 2, color: Theme.Color.appTextSecondary)
-                Text(locality)
-                    .pantopusTextStyle(.caption)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
+            // A business without a location yet shows no pin with nothing beside it.
+            if !locality.isEmpty {
+                Circle().fill(Theme.Color.appTextMuted).frame(width: 3, height: 3)
+                HStack(spacing: 3) {
+                    Icon(.mapPin, size: 11, strokeWidth: 2, color: Theme.Color.appTextSecondary)
+                    Text(locality)
+                        .pantopusTextStyle(.caption)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
             }
         }
     }
