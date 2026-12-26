@@ -35,6 +35,19 @@ interface PublicSlotPickerProps {
   eventType: PublicEventType;
   hostName: string;
   pillar: Pillar;
+  /** The clock at the business or home it is booked with. */
+  placeTimezone?: string | null;
+}
+
+/** Two zones whose clocks read the same now (Los Angeles and Vancouver). */
+function sameClock(a: string, b: string): boolean {
+  const now = new Date();
+  const read = (timeZone: string) => new Intl.DateTimeFormat("en-US", { timeZone, dateStyle: "short", timeStyle: "short" }).format(now);
+  try {
+    return read(a) === read(b);
+  } catch {
+    return true;
+  }
 }
 
 export default function PublicSlotPicker({
@@ -43,10 +56,17 @@ export default function PublicSlotPicker({
   eventType,
   hostName,
   pillar,
+  placeTimezone,
 }: PublicSlotPickerProps) {
   const router = useRouter();
   const tk = pillarTokens(pillar);
-  const [tz, setTz] = useState<string>(() => detectTimezone());
+  // What happens at a place goes by the clock there: somebody booking from far away arrives by that one. A call goes by
+  // the visitor's own. Either can be changed in the picker.
+  const placeTz = eventType.location_mode === "in_person" && placeTimezone ? placeTimezone : null;
+  const [tz, setTz] = useState<string>(() => placeTz ?? detectTimezone());
+  // Known in the browser only: the server that draws the page first has a clock of its own.
+  const [elsewhere, setElsewhere] = useState(false);
+  useEffect(() => { setElsewhere(placeTz !== null && tz === placeTz && !sameClock(placeTz, detectTimezone())); }, [placeTz, tz]);
   const [picked, setPicked] = useState<string | null>(null);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [viewer, setViewer] = useState<{ email?: string; name?: string } | null>(
@@ -234,6 +254,12 @@ export default function PublicSlotPicker({
       </div>
 
       <HostChoice hosts={hosts} value={hostId} onChange={(id) => { setHostId(id); setPicked(null); }} pillar={pillar} />
+
+      {elsewhere && (
+        <p className="px-4 pt-3 text-xs text-app-text-secondary">
+          These are the times where it takes place, not where you are now.
+        </p>
+      )}
 
       <SlotPicker
         fetchSlots={fetchSlots}
