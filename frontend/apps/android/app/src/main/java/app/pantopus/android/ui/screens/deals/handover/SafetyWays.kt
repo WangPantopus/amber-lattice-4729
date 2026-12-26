@@ -90,8 +90,8 @@ internal fun SafetyWays(
         Ask(
             AICareConfirmDto(
                 "${safety.block}?",
-                "They can’t write to you or see your things. What is agreed between you ends" +
-                    "${if (releases) ", we release your card hold," else ""} and they read only “This was canceled.”",
+                "They can’t write to you or see your things." +
+                    if (releases) " We release your card hold, and they read only “This was canceled.”" else "",
                 safety.block.orEmpty(),
                 "Not now",
             ),

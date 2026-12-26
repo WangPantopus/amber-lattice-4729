@@ -267,8 +267,10 @@ fun DealChoice(
     modifier: Modifier = Modifier,
     kind: ChoiceKind = ChoiceKind.OneOf,
     enabled: Boolean = true,
-    /** A circle, filled when it is the chosen one, in place of the tick. */
+    /** A circle, filled when it is the chosen one, in place of the tick; for a toggle an empty box until it is on. */
     radio: Boolean = false,
+    /** A box, ticked or empty, where nothing goes on before each one is. */
+    box: Boolean = false,
     /** Under the words, with taps of its own: "I have them". */
     below: (@Composable () -> Unit)? = null,
 ) {
@@ -290,7 +292,13 @@ fun DealChoice(
                 .border(if (chosen) 2.dp else 1.dp, if (chosen) PantopusColors.primary600 else PantopusColors.appBorder, CARD),
     ) {
         Row(
-            modifier = choose.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 11.dp),
+            modifier =
+                choose
+                    .fillMaxWidth()
+                    // A box that can't be ticked yet is quiet.
+                    .alpha(if (box && !enabled) NOT_YET else 1f)
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -304,15 +312,31 @@ fun DealChoice(
                 )
                 line?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary) }
             }
-            if (radio) {
-                RadioMark(chosen)
-            } else if (chosen) {
-                PantopusIconImage(PantopusIcon.Check, null, size = 20.dp, strokeWidth = 2.6f, tint = PantopusColors.primary600)
+            when {
+                radio && kind == ChoiceKind.OneOf -> RadioMark(chosen)
+                box -> BoxMark(chosen)
+                chosen -> PantopusIconImage(PantopusIcon.Check, null, size = 20.dp, strokeWidth = 2.6f, tint = PantopusColors.primary600)
+                radio -> Box(Modifier.size(20.dp).border(1.5.dp, PantopusColors.appBorderStrong, RoundedCornerShape(4.dp)))
             }
         }
         below?.invoke()
     }
 }
+
+private const val NOT_YET = 0.5f
+
+/** Whether it is ticked; the row itself says so to a screen reader. */
+@Composable
+private fun BoxMark(chosen: Boolean) =
+    Box(
+        modifier =
+            Modifier
+                .size(22.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (chosen) PantopusColors.primary600 else Color.Transparent)
+                .border(1.5.dp, if (chosen) PantopusColors.primary600 else PantopusColors.appTextMuted, RoundedCornerShape(6.dp)),
+        contentAlignment = Alignment.Center,
+    ) { if (chosen) PantopusIconImage(PantopusIcon.Check, null, size = 14.dp, strokeWidth = 3f, tint = PantopusColors.appTextInverse) }
 
 /** Which of a few is chosen; the row itself says so to a screen reader. */
 @Composable
@@ -375,7 +399,7 @@ fun DealRow(
         Row(modifier = shape, verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 name(Modifier)
-                said(Modifier, TextAlign.Start)
+                if (value.isNotBlank()) said(Modifier, TextAlign.Start)
             }
             arrow()
         }

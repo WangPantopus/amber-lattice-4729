@@ -106,6 +106,14 @@ data class BusinessCatalogManagedItemDto(
     val modifiers: List<CatalogModifierGroupDto>? = null,
     /** Where it is sold; empty is every location. */
     @Json(name = "available_at_location_ids") val soldAt: List<String>? = null,
+    val details: BusinessCatalogItemDetailsDto? = null,
+)
+
+/** What an import kept beside the item. */
+@JsonClass(generateAdapter = true)
+data class BusinessCatalogItemDetailsDto(
+    /** Its sizes or colors couldn't be imported. */
+    @Json(name = "choices_left_out") val choicesLeftOut: Boolean? = null,
 )
 
 /** `POST …/catalog/items/bulk` body for showing, hiding, archiving or putting back: all of them or none. */

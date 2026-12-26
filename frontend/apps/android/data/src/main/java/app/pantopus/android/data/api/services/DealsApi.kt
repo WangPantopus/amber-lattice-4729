@@ -18,6 +18,7 @@ import app.pantopus.android.data.api.models.deals.DealSaveResponse
 import app.pantopus.android.data.api.models.deals.PausePreviewResponse
 import app.pantopus.android.data.api.models.deals.RequirementsBody
 import app.pantopus.android.data.api.models.deals.RequirementsResponse
+import app.pantopus.android.data.api.models.deals.ReservationReceiptResponse
 import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.GET
@@ -57,6 +58,13 @@ interface DealsApi {
         @Path("gigId") gigId: String,
         @Path("bidId") bidId: String,
     ): ResponseBody
+
+    /** `GET /api/gigs/:gigId/bids/:bidId/reservation`: its receipt, also once it is over; 404 when there never was one. */
+    @GET("api/gigs/{gigId}/bids/{bidId}/reservation")
+    suspend fun reservationReceipt(
+        @Path("gigId") gigId: String,
+        @Path("bidId") bidId: String,
+    ): ReservationReceiptResponse
 
     /** `GET /api/gigs/:gigId/bids/:bidId/counter-draft`. Nothing is sent. */
     @GET("api/gigs/{gigId}/bids/{bidId}/counter-draft")

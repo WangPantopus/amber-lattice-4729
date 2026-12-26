@@ -79,7 +79,15 @@ internal fun BuyerPart(
         BeforeTheHold(ui, kept, free, viewModel, routes.onMessage)
     } else {
         offer.checkout?.confirm?.let { confirm ->
-            Confirm(confirm, waitsUntil = now.problem?.why ?: now.code?.why, free = free, busy = ui.busy == YES) {
+            Confirm(
+                confirm,
+                ui.ticked,
+                viewModel::tick,
+                waitsUntil = now.problem?.why ?: now.code?.why,
+                online = online,
+                free = free,
+                busy = ui.busy == YES,
+            ) {
                 viewModel.send(YES, HandoverStep.Confirm(confirm))
             }
         }
@@ -92,14 +100,17 @@ internal fun BuyerPart(
  * terms alone and are never sent.
  */
 @Composable
+@Suppress("LongParameterList")
 private fun Confirm(
     confirm: KeptConfirmDto,
+    ticked: Set<String>,
+    onTick: (String) -> Unit,
     waitsUntil: String?,
+    online: Boolean,
     free: Boolean,
     busy: Boolean,
     onYes: () -> Unit,
 ) = DealGroup(Modifier.testTag("handover.confirm")) {
-    var ticked by rememberSaveable(confirm.termsKey) { mutableStateOf(emptyList<String>()) }
     val all = confirm.checks.all { it.key in ticked }
     DealLabel(confirm.title)
     confirm.checks.forEach { check ->
@@ -107,10 +118,11 @@ private fun Confirm(
             check.label,
             null,
             chosen = check.key in ticked,
-            onChoose = { ticked = if (check.key in ticked) ticked - check.key else ticked + check.key },
+            onChoose = { onTick(check.key) },
             modifier = Modifier.testTag("handover.check.${check.key}"),
             kind = ChoiceKind.Toggle,
             enabled = confirm.enabled,
+            box = true,
         )
     }
     DealNote("${confirm.body} Nobody else can confirm it for you.")
@@ -122,7 +134,13 @@ private fun Confirm(
         enabled = free && confirm.enabled && all,
         busy = busy,
     )
-    val why = if (!confirm.enabled) waitsUntil else "Look at each of these first.".takeIf { !all }
+    val why =
+        when {
+            !confirm.enabled -> waitsUntil
+            !online -> "This needs a connection. Without one, use the code below."
+            !all -> "Look at each of these first."
+            else -> null
+        }
     why?.let { DealNote(it, Modifier.fillMaxWidth().testTag("handover.yes.why"), align = TextAlign.Center) }
 }
 
@@ -148,7 +166,7 @@ private fun AtTheDoor(
                 onCode,
                 "handover.code",
                 enabled = (code.enabled || inHand) && ui.busy == null,
-                why = code.why.takeIf { it != said },
+                why = code.why.takeIf { it != said && it != now.problem?.why },
             )
         }
         now.problem?.let {
@@ -157,7 +175,7 @@ private fun AtTheDoor(
                 { opened = PROBLEM },
                 "handover.problem",
                 enabled = free && it.enabled,
-                why = it.why.takeIf { why -> why != said },
+                why = it.why,
             )
         }
         now.dontHave?.let {
@@ -277,7 +295,9 @@ private fun BeforeTheHold(
 ) {
     var asks by rememberSaveable { mutableStateOf<String?>(null) }
     // Nobody pays over a correction they haven't looked at: that comes first.
-    kept.pay?.takeIf { ui.offer?.view?.outdated == null }?.let { HoldStep(ui, it, kept.beforeHold, free, viewModel::holdCard) }
+    kept.pay?.takeIf {
+        ui.offer?.view?.outdated == null && !(ui.isToPay && ui.canHold)
+    }?.let { HoldStep(ui, it, kept.beforeHold, free, viewModel::holdCard) }
     kept.whatHappens?.takeIf { kept.pay == null }?.let { DealCard(it.title, it.line) }
     OtherWays(ui, kept, free, onMessage) { asks = it }
     when (asks) {
@@ -320,8 +340,6 @@ private fun HoldStep(
                 Modifier.testTag("handover.cant"),
                 live = true,
             )
-        // On the card at the top already (83A).
-        ui.isToPay -> Unit
         else ->
             CareButton(
                 pay.button,
@@ -346,7 +364,7 @@ private fun OtherWays(
     var open by rememberSaveable { mutableStateOf(false) }
     val other = kept.pay?.other
     // Nobody knows, or a card is held and its page couldn't be read: nothing here may end the sale beside it.
-    val asksBank = kept.state != "reserved"
+    val asksBank = kept.state != KeptReservationDto.RESERVED
     // Once a card was tried only the seller can say that it was paid another way: the server refuses the buyer's word.
     val byHand = !asksBank && ui.now == null && ui.offer?.checkout?.paymentStatus == null
     val rows =

@@ -656,7 +656,7 @@ export default function PostDetailPanel({
                   <span>{post.userHasSaved ? 'Saved' : 'Save'}</span>
                 </button>
                 {/* Repost opens the chooser: Repost or Undo repost, Repost with your words */}
-                <div className="relative">
+                <div className="relative" hidden={madeUpByMe && !post.userHasReposted}>
                   <button
                     ref={repostButtonRef}
                     type="button"

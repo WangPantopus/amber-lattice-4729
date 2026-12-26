@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { chatFromHere } from '@/lib/chatReturn';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import PendingPlaceSaver from './PendingPlaceSaver';
@@ -129,7 +130,7 @@ export default function SavedPlaceContext({ previewId, savedPlaceId, claimInRevi
         <div className="mt-2">
           <AskPlaceRow
             label="Ask Pantopus about this place"
-            onOpen={() => router.push(`/app/chat/ai-assistant?surface=place&saved_place_id=${encodeURIComponent(active.id)}`)}
+            onOpen={() => router.push(chatFromHere(`/app/chat/ai-assistant?surface=place&saved_place_id=${encodeURIComponent(active.id)}`))}
           />
         </div>
       ) : null}

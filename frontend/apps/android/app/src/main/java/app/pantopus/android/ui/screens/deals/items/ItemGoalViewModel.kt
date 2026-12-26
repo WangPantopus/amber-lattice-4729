@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.ai.AICareControlDto
+import app.pantopus.android.data.api.models.deals.HouseholdDto
 import app.pantopus.android.data.api.models.deals.ItemGoalDto
 import app.pantopus.android.data.api.models.deals.ItemMatchDto
 import app.pantopus.android.data.api.net.NetworkError
@@ -38,7 +39,9 @@ data class ItemGoalUi(
     /** What is being saved: a control's kind, or [ItemGoalViewModel.ASK]. */
     val working: String? = null,
     val said: String? = null,
-    /** What was asked from this page, as `listing:thing`: its button is gone, and the answer comes with a notice. */
+    /** What became of the choice whose search it is: said under it, where it was pressed. */
+    val homeSaid: String? = null,
+    /** What was asked from this page, as the thing and the key: its button is gone, and the answer comes with a notice. */
     val asked: Set<String> = emptySet(),
 ) {
     override fun toString(): String = "ItemGoalUi"
@@ -60,7 +63,7 @@ class ItemGoalViewModel
     ) : ViewModel() {
         private val dealId: String = checkNotNull(saved[DEAL_KEY])
         val online: StateFlow<Boolean> = network.isOnline
-        private val _ui = MutableStateFlow(ItemGoalUi())
+        private val _ui = MutableStateFlow(ItemGoalUi(said = GoalSaid.take(dealId)))
         val ui: StateFlow<ItemGoalUi> = _ui.asStateFlow()
 
         private var reading: Job? = null
@@ -89,7 +92,7 @@ class ItemGoalViewModel
             if (_ui.value.working != null) return
             // A read from before this step would show it as it was.
             reading?.cancel()
-            _ui.update { it.copy(working = control.kind, said = null, loading = false) }
+            _ui.update { it.copy(working = control.kind, said = null, homeSaid = null, loading = false) }
             viewModelScope.launch {
                 withContext(NonCancellable) {
                     val answer: NetworkResult<Any>? =
@@ -107,22 +110,46 @@ class ItemGoalViewModel
             }
         }
 
+        /** Shared with the people at home, or theirs alone again: at once, and the choice that stands is shown if it didn't work. */
+        fun shareHome(shared: Boolean) {
+            if (_ui.value.working != null) return
+            reading?.cancel()
+            _ui.update { it.copy(working = HOME, said = null, homeSaid = null, loading = false) }
+            viewModelScope.launch {
+                withContext(NonCancellable) {
+                    val answer = items.shareHome(dealId, shared)
+                    val error = (answer as? NetworkResult.Failure)?.error
+                    // How it stands now, also when the page can't be read again.
+                    if (answer is NetworkResult.Success) _ui.update { it.copy(goal = it.goal?.copy(household = answer.data)) }
+                    val before = _ui.value.goal
+                    read()
+                    val now = _ui.value.goal
+                    val stands = now?.household?.choice == HouseholdDto.HOME
+                    // Only the answer may have been lost: the page as it was just read says whether it happened.
+                    val happened = error == null || (error.isUnheard && now !== before && stands == shared)
+                    val refused = error?.takeUnless { happened }?.let(::wordsFor)
+                    _ui.update { it.copy(working = null, homeSaid = refused ?: JUST_YOURS.takeIf { !shared && !stands }) }
+                }
+            }
+        }
+
         /** One thing the listing doesn't say, asked of its seller for them. */
         fun ask(
             match: ItemMatchDto,
             key: String,
         ) {
+            val thing = match.thing ?: return
             if (_ui.value.working != null) return
             _ui.update { it.copy(working = ASK, said = null) }
             viewModelScope.launch {
-                val answer = items.ask(match.listingId, listOf(key))
+                val answer = items.ask(thing, listOf(key))
                 read()
                 val refused = (answer as? NetworkResult.Failure)?.error?.let(::wordsFor)
                 _ui.update {
                     it.copy(
                         working = null,
                         said = refused,
-                        asked = if (refused == null) it.asked + "${match.listingId}:$key" else it.asked,
+                        asked = if (refused == null) it.asked + "${thing.key}:$key" else it.asked,
                     )
                 }
             }
@@ -133,5 +160,6 @@ class ItemGoalViewModel
         companion object {
             const val DEAL_KEY = "dealId"
             const val ASK = "ask"
+            private const val HOME = "home"
         }
     }

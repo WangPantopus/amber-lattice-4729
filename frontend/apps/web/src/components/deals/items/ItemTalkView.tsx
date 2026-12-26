@@ -127,7 +127,7 @@ function ItemTalkView({ talk, back }: { talk: dealItems.ItemTalk; back: { href: 
       <ClockNote zone={talk.time_zone} where="where it is" />
       {notice ? <InfoCard tone="warn" title={notice} status testId="talk.notice" /> : null}
       <Earlier count={earlier.length}>{earlier.map((one) => <Step key={one.revision} step={one} line={lineOf(one)} why={whyOf(one.revision)} />)}</Earlier>
-      {table?.offer ? <ItemOfferCard by={table.by} automatic={table.automatic} when={table.when_line} offer={table.offer} why={whyOf(table.revision)} testId="talk.table" /> : null}
+      {table?.offer ? <ItemOfferCard by={table.by} automatic={table.automatic} when={table.when_line} offer={table.offer} why={whyOf(table.revision)} money={seller ? talk.money : null} testId="talk.table" /> : null}
       {later.length ? <ol className="space-y-2">{later.map((one) => <Step key={one.revision} step={one} line={lineOf(one)} why={whyOf(one.revision)} />)}</ol> : null}
       <TalkMoney money={talk.money} />
       {talk.agent?.line || loose.length ? (

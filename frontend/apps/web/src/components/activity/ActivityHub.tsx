@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, ArrowLeft, CalendarCheck, ChevronRight, FileText, Gift, Ticket } from 'lucide-react';
+import { AlertCircle, ArrowLeft, CalendarCheck, ChevronRight, FileText, Gift, Ticket, Users } from 'lucide-react';
 import { getAuthToken, storefrontOrders } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
 import { TRANSACTIONS_KEY } from '@/components/money/useToPay';
@@ -207,6 +207,16 @@ function ReceiptsSegment({ signedIn, view, onView, onReview }: { signedIn: boole
       {(view === 'all' || view === 'quotes') && <MyDispatches enabled={signedIn} onRows={setRequestRows} />}
       {view === 'all' && <MyThings enabled={signedIn} onRows={setThingRows} />}
       {body}
+      {/* These lists are what a person has with businesses. What they paid straight to somebody stands in the payment history. */}
+      {(view === 'receipts' || view === 'all') && (
+        <Link href="/app/settings/payments?tab=history" className="mt-6 flex items-center gap-3 rounded-xl border border-app-border px-4 py-3 text-left transition hover:bg-app-hover" data-testid="activity-paid-people">
+          <Users className="h-5 w-5 shrink-0 text-app-text-muted" aria-hidden />
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold text-app-text">Paid a person?</span>
+            <span className="block text-xs text-app-text-secondary">Money you sent to somebody, and tips, are in your payment history.</span>
+          </span>
+        </Link>
+      )}
       {/* "Claim a guest receipt" (spec 2.4; lead's answer to Q2): a quiet row at the end of Receipts. A receipt is saved from
           its email's link; /claim-receipt without one says just that. */}
       {view === 'receipts' && (

@@ -238,6 +238,7 @@ export {
   acceptOwnershipClaimMerge,
   challengeOwnershipClaim,
 } from './endpoints/homeOwnership';
+export type { RefusedClaim } from './endpoints/homeOwnership';
 export { getLinkPreview } from './endpoints/linkPreview';
 export type { LinkPreviewData } from './endpoints/linkPreview';
 
@@ -245,7 +246,7 @@ export type { LinkPreviewData } from './endpoints/linkPreview';
 export type { Post, PostType, PostVisibility, PostFormat, FeedSurface, PostComment, PostCreator, PostingIdentity, MapMarker, MatchedBusiness, FeedResponseV2, CursorPagination, SafetyAlertKind, LocationPrecision, VisibilityScope, PostAs, PersonalPostAs, PersonaPostAudience, Audience, DistributionTarget, FeedScope, PrecheckResult, FeedPreferences, ActiveSportsEvent, ActiveSportsEventsResponse } from './endpoints/posts';
 export type { ProfessionalCategory, ProfessionalProfile } from './endpoints/professional';
 export type { GigBid, GigCluster, GigStack, BrowseSections, BrowseResponse } from '@pantopus/types';
-export type { PriceBenchmark, RebookableGig } from './endpoints/gigs';
+export type { PriceBenchmark, RebookableGig, SavedTaskSearch } from './endpoints/gigs';
 
 // Types from listings (marketplace redesign)
 export type { Listing, ListingLayer, ListingType, ListingCategory, ListingCondition, ListingStatus, ListingCreator, MarketplaceBrowseParams, MarketplaceBrowseResponse, MarketplaceDiscoverResponse, MarketplaceAutocompleteResponse, ListingCategoryCluster, ListingOffer, ListingOfferStatus, CardConfirm, ReputationScore, PriceSuggestion, TransactionReview, SavedSearch, ItemSearchFilters } from './endpoints/listings';

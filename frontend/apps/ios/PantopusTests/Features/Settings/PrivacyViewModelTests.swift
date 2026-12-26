@@ -126,7 +126,7 @@ final class PrivacyViewModelTests: XCTestCase {
         )
         XCTAssertEqual(selectedRadioId(card), "searchVisibility.mutuals")
         XCTAssertEqual(toggleValue(card, "findableByName"), true)
-        XCTAssertEqual(card?.helper, "Only connected people can find your profile in search.")
+        XCTAssertEqual(card?.helper, "Only connected people can find your profile in search or open its page.")
         XCTAssertEqual(
             card?.row(id: "searchVisibility.everyone")?.accessibilityIdentifier,
             "search-visibility-everyone"

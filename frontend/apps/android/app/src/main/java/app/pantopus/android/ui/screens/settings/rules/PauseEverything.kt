@@ -2,12 +2,15 @@
 
 package app.pantopus.android.ui.screens.settings.rules
 
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -29,6 +32,7 @@ import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -177,4 +181,15 @@ private fun PauseCard(
     card: PauseCardDto,
     modifier: Modifier = Modifier,
     onOpen: (() -> Unit)? = null,
-) = DealCard(card.title, card.line, modifier, tone = if (card.tone == "warn") DealTone.Warn else DealTone.Plain, onClick = onOpen)
+) = DealCard(
+    card.title,
+    card.line,
+    modifier,
+    tone = if (card.tone == "warn") DealTone.Warn else DealTone.Plain,
+    onClick = onOpen,
+) {
+    // What a tap leads to, as the server calls it: "See the sale", "Pay or release".
+    card.button?.takeIf { onOpen != null }?.let {
+        Text(it, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.primary700)
+    }
+}

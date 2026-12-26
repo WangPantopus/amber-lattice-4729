@@ -8,54 +8,21 @@
 
 import SwiftUI
 
-/// What a business's row leads with, and which intents it fits, read only from what the search answers for it: the
-/// items the words matched, its featured items' kinds, its categories and whether it takes tasks. The same rule as web's
-/// `doorwayIntents.ts` and Android's, word for word.
+/// What a business's row leads with, and which intents it fits, read only from what the server says of it: whether people
+/// can order from it, book it online or ask it for a quote, and the same for the items the words matched. What a business
+/// is called says none of that: a bakery that takes no orders is still a bakery. No answer is a no. The same rule as web's
+/// `doorwayIntents.ts` and Android's.
 extension BusinessDiscoverySearchResponse.Item {
-    private static let orderKinds: Set<String> = ["menu_item", "product"]
-    private static let bookKinds: Set<String> = ["service", "class", "membership"]
-    private static let orderWords = [
-        "food", "bakery", "baker", "cafe", "caf\u{00E9}", "coffee", "restaurant", "grocery", "catering", "pizza",
-        "goods", "retail", "shop", "store"
-    ]
-    /// Whole words only: "Delivery", "Remodeling" and "Marketing" hold them too.
-    private static let orderShops: Set<String> = ["deli", "delis", "market", "markets", "supermarket", "supermarkets"]
-    private static let bookWords = [
-        "beauty", "salon", "barber", "hair", "nail", "fitness", "gym", "yoga", "massage", "spa", "tutor", "lesson",
-        "photograph", "pet", "groom", "child", "clean", "personal"
-    ]
-    private static let quoteWords = [
-        "plumb", "electric", "handyman", "lawn", "landscap", "moving", "mover", "home_services", "home services", "roof",
-        "paint", "repair", "contractor", "hvac", "construction", "remodel", "tech"
-    ]
-
-    private var kinds: [String] {
-        (matchedItems ?? []).compactMap(\.kind) + (catalogPreview ?? []).compactMap(\.kind)
-    }
-
-    private func saysOne(of words: [String]) -> Bool {
-        let text = (categories + [businessType ?? ""]).joined(separator: " ").lowercased()
-        return words.contains { text.contains($0) }
-    }
-
     private var canOrder: Bool {
-        (matchedItems ?? []).contains(where: \.isOrderable)
-            || !Self.orderKinds.isDisjoint(with: kinds) || saysOne(of: Self.orderWords) || isShop
-    }
-
-    private var isShop: Bool {
-        (categories + [businessType ?? ""]).contains { kind in
-            !Self.orderShops.isDisjoint(with: kind.lowercased().split { !$0.isLetter }.map(String.init))
-        }
+        takesOrders == true || (matchedItems ?? []).contains(where: \.isOrderable)
     }
 
     private var canBook: Bool {
-        (matchedItems ?? []).contains(where: \.bookable)
-            || !Self.bookKinds.isDisjoint(with: kinds) || saysOne(of: Self.bookWords)
+        bookingSlug?.isEmpty == false || (matchedItems ?? []).contains(where: \.bookable)
     }
 
     private var canQuote: Bool {
-        acceptsGigs == true || saysOne(of: Self.quoteWords) || kinds.contains("service")
+        canAskQuote == true
     }
 
     /// Whether the business fits the intent picked ("Open now" by its hours).
@@ -69,8 +36,8 @@ extension BusinessDiscoverySearchResponse.Item {
         }
     }
 
-    /// The action its row leads with: the intent's where it fits, else ordering, booking, a quote; nil when nothing is
-    /// known. "Sold out" when every matched item to order is out.
+    /// The action its row leads with: the intent's where it fits, else ordering, booking, a quote; nil when it can do none
+    /// of them here. "Sold out" when every matched item to order is out.
     func leadAction(_ intent: OrderBookShopIntent?) -> OrderBookShopView.LeadAction? {
         if intent == .book, canBook { return .book }
         if intent == .quote, canQuote { return .askQuote }
@@ -90,7 +57,7 @@ extension OrderBookShopView {
         let foreground: Color
     }
 
-    /// What a row leads with (spec 2.1b): "View" only when nothing is known.
+    /// What a row leads with (spec 2.1b): "View" when people can do none of these there.
     enum LeadAction {
         case order, soldOut, book, askQuote
     }

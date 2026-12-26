@@ -12,7 +12,8 @@ import Foundation
 enum SignOutWords {
     @MainActor static var message: String {
         unsent + "You'll need to sign in again to use your account. "
-            + "Signing out removes what Pantopus saved on this \(DeviceWords.plainName)." + cards
+            + "Signing out removes what Pantopus saved on this \(DeviceWords.plainName), except your name and email for signing in again."
+            + cards
     }
 
     /// Messages still waiting to go out are deleted with everything else.

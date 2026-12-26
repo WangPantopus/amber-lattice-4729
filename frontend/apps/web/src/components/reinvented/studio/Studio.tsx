@@ -3470,7 +3470,7 @@ export default function Studio({
                       <span aria-current="true">
                         Moment <small>· 24h</small>
                       </span>
-                      <button type="button" onClick={() => void toPost([])}>
+                      <button type="button" onClick={() => void toPost(manyPicked ?? [], !!manyPicked)}>
                         Post <small>· stays</small>
                       </button>
                     </div>

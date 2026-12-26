@@ -3,6 +3,7 @@ package app.pantopus.android.ui.screens.dispatch.goods
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.deals.PrivateStartDto
 import app.pantopus.android.data.api.models.dispatch.AskPeopleDto
 import app.pantopus.android.data.api.models.dispatch.DepositRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchWindowDto
@@ -13,10 +14,14 @@ import app.pantopus.android.data.api.models.dispatch.PaymentSheetDto
 import app.pantopus.android.data.api.models.dispatch.WatchOfferDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.deals.isUnheard
 import app.pantopus.android.data.dispatch.GoodsRepository
 import app.pantopus.android.data.dispatch.dispatchMessage
 import app.pantopus.android.data.dispatch.isOff
 import app.pantopus.android.data.files.FilesRepository
+import app.pantopus.android.data.moments.serverCode
+import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.bid.typedDollars
 import app.pantopus.android.ui.screens.dispatch.DispatchPhotoUploads
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -29,6 +34,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 
@@ -44,6 +55,32 @@ enum class ItemSheet {
     val needsPhoto: Boolean get() = this == PickedUp || this == Returned
 }
 
+/**
+ * What an offer on a private match starts with, from the search it was found in (docs/product/deal-agent/08-private-matches-contract.md,
+ * section 3). It is handed over once, never through an address.
+ */
+object ItemOfferPrefill {
+    private var start: Triple<String, PrivateStartDto, Long>? = null
+
+    fun handOver(
+        itemId: String,
+        from: PrivateStartDto,
+    ) {
+        start = Triple(itemId, from, System.currentTimeMillis())
+    }
+
+    internal fun take(itemId: String): PrivateStartDto? =
+        start?.also { start = null }?.takeIf { it.first == itemId && System.currentTimeMillis() - it.third < SOON }?.second
+
+    private const val SOON = 15_000L
+}
+
+/** "It changed while you wrote", with the server's sentence. What was typed stays. */
+data class OfferProblem(
+    val title: String,
+    val line: String,
+)
+
 data class ItemUi(
     val loading: Boolean = true,
     val item: ItemDispatchDto? = null,
@@ -55,6 +92,10 @@ data class ItemUi(
     val slot: DispatchWindowDto? = null,
     val amount: String = "",
     val days: Int = 1,
+    /** The offer was started from a search: the page opens at its form. */
+    val startsAtOffer: Boolean = false,
+    /** Why an offer didn't go out, said over its button. */
+    val offerProblem: OfferProblem? = null,
     val question: String = "",
     val answer: String? = null,
     // The owner approving an offer: how it's handed over and the note.
@@ -111,6 +152,10 @@ class ItemViewModel
 
         val photos = DispatchPhotoUploads(files, viewModelScope)
 
+        /** Set by a page that draws [ItemUi.offerProblem]; else a refusal is said as it always was. */
+        internal var saysRefusalsInPlace = false
+        private var start: PrivateStartDto? = ItemOfferPrefill.take(itemId)
+
         private var loadJob: Job? = null
         private var offerRequest = UUID.randomUUID().toString()
 
@@ -140,6 +185,63 @@ class ItemViewModel
 
         private suspend fun readSlots() {
             (goods.slots(itemId) as? NetworkResult.Success)?.data?.let { slots -> _ui.update { it.copy(slots = slots) } }
+            begin()
+        }
+
+        /** The owner's price and one of the owner's times, from the search it was found in. Nothing is sent by it. */
+        private fun begin() {
+            val from = start ?: return
+            start = null
+            _ui.update { now ->
+                now.copy(
+                    startsAtOffer = true,
+                    amount = now.amount.ifBlank { from.amountCents.takeIf { it > 0 }?.let { typedDollars(it / CENTS) }.orEmpty() },
+                    slot = now.slot ?: now.slots.firstOrNull { it.startAt == from.window?.startAt },
+                )
+            }
+        }
+
+        fun atOffer() = _ui.update { it.copy(startsAtOffer = false) }
+
+        /** Two answers of an offer that aren't the end of it: true when [error] is one of them, and it stands on the page now. */
+        private suspend fun saidInPlace(error: NetworkError): Boolean {
+            if (!saysRefusalsInPlace) return false
+            val line = error.dispatchMessage("")
+            val problem =
+                when (error.serverCode) {
+                    TERMS_CHANGED -> OfferProblem("It changed while you wrote", line)
+                    TOO_SOON ->
+                        OfferProblem(
+                            "Too soon after another one",
+                            listOfNotNull(line, error.retryAt?.let { "From $it." }).joinToString(" "),
+                        )
+                    NOT_AN_HOUR -> OfferProblem("That time isn’t offered any more", line)
+                    else -> return false
+                }
+            read()
+            if (error.serverCode != TOO_SOON) freshSlots()
+            _ui.update { it.copy(offerProblem = problem) }
+            return true
+        }
+
+        /**
+         * Only the answer to an offer was lost: whether the owner has it is looked up. [before]: the one there was until then; one
+         * that is made again keeps its id.
+         */
+        private suspend fun isThereAfterAll(
+            error: NetworkError,
+            before: OfferDto?,
+        ): Boolean {
+            if (!saysRefusalsInPlace || !error.isUnheard) return false
+            read()
+            val mine = _ui.value.item?.myOffer?.takeIf { it.state in STANDING } ?: return false
+            return mine.id != before?.id || mine.state != before?.state || mine.madeAt != before?.madeAt
+        }
+
+        /** The owner's hours as they are now; one that was chosen and is gone has to be chosen again. */
+        private suspend fun freshSlots() {
+            val slots = (goods.slots(itemId) as? NetworkResult.Success)?.data ?: return
+            _ui.update { it.copy(slots = slots, slot = it.slot?.takeIf(slots::contains)) }
         }
 
         private suspend fun readMatches() {
@@ -178,6 +280,7 @@ class ItemViewModel
             val sale = item.routeMode == GoodsRepository.MODE_SALE
             val amount = if (sale) cents(ui.amount) ?: return later("Enter your offer.") else null
             val days = ui.days.takeIf { item.routeMode == GoodsRepository.MODE_RENT || item.routeMode == GoodsRepository.MODE_BORROW }
+            _ui.update { it.copy(offerProblem = null) }
             act {
                 when (val result = goods.offer(itemId, amount, slot, days, offerRequest)) {
                     is NetworkResult.Success -> {
@@ -194,12 +297,24 @@ class ItemViewModel
                         )
                         read()
                     }
-                    is NetworkResult.Failure -> refused(result.error, "Couldn't send your offer. Try again.")
+                    is NetworkResult.Failure ->
+                        when {
+                            isThereAfterAll(result.error, item.myOffer) -> {
+                                offerRequest = UUID.randomUUID().toString()
+                                notice("Offer sent. You'll hear if it's approved.")
+                            }
+                            !saidInPlace(result.error) -> refused(result.error, "Couldn't send your offer. Try again.")
+                        }
                 }
             }
         }
 
-        fun withdraw() = itemCall("Your offer is withdrawn.", "Couldn't take it back. Try again.") { goods.withdraw(itemId) }
+        fun withdraw() =
+            itemCall(
+                "Your offer is withdrawn.",
+                "Couldn't take it back. Try again.",
+                isDone = { it.myOffer?.state == "withdrawn" },
+            ) { goods.withdraw(itemId) }
 
         /** The approved buyer: each hold in turn with the card sheet, until every hold is up and the pickup is booked. */
         fun pay() {
@@ -271,7 +386,9 @@ class ItemViewModel
                     }
                     is NetworkResult.Failure -> {
                         _ui.update { it.copy(approving = null) }
-                        refused(result.error, "Couldn't approve this offer. Try again.")
+                        refused(result.error, "Couldn't approve this offer. Try again.", "Approved.") { shown ->
+                            shown.offers.orEmpty().any { it.id == offerId && it.state in SAID_YES }
+                        }
                     }
                 }
             }
@@ -387,6 +504,8 @@ class ItemViewModel
         private fun itemCall(
             success: String,
             failure: String,
+            /** Whether the thing, read again, shows that it happened: only then an unanswered step counts as done. */
+            isDone: (ItemDispatchDto) -> Boolean = { false },
             call: suspend () -> NetworkResult<ItemDispatchDto?>,
         ) = act {
             when (val result = call()) {
@@ -395,14 +514,22 @@ class ItemViewModel
                     notice(success)
                     read()
                 }
-                is NetworkResult.Failure -> refused(result.error, failure)
+                is NetworkResult.Failure -> refused(result.error, failure, success, isDone)
             }
         }
 
         private suspend fun refused(
             error: NetworkError,
             failure: String,
+            success: String? = null,
+            isDone: (ItemDispatchDto) -> Boolean = { false },
         ) {
+            if (saysRefusalsInPlace && error.isUnheard) {
+                // It may have happened, and only the answer was lost: the page shows how it stands now.
+                read()
+                val done = _ui.value.item?.let(isDone) == true
+                return notice(success?.takeIf { done } ?: DealWords.UNHEARD)
+            }
             goods.refusedItem(error)?.let { shown -> _ui.update { it.copy(item = shown) } }
             notice(error.dispatchMessage(failure))
             if (error.isOff) _ui.update { it.copy(gone = true) }
@@ -434,12 +561,27 @@ class ItemViewModel
             const val SIDE_WANT = "want"
             const val OUTCOME_SORTED = "sorted"
             const val OUTCOME_GIVE_BACK = "give_back"
+            private val STANDING = setOf("waiting", "approved_pay_now", "yours")
             private const val PAYING = "item.paying"
             private const val PAY_DIGEST = "item.payDigest"
             private const val PHOTO_NEEDED = "Add at least one photo of how it looks."
+            private const val TERMS_CHANGED = "TERMS_CHANGED"
+            private const val TOO_SOON = "OFFER_TOO_SOON"
+            private const val NOT_AN_HOUR = "WINDOW_NOT_OFFERED"
+            private val SAID_YES = setOf("approved_waiting_payment", "accepted")
             private const val MAX_QUESTION = 300
             private const val MAX_NOTE = 500
             private const val MAX_MONEY = 8
             private const val CENTS = 100.0
         }
     }
+
+/** "4:15 PM", or "Saturday at 11:15 AM" on another day, on the phone's clock, where a refusal says when it can be tried again. */
+private val NetworkError.retryAt: String?
+    get() =
+        runCatching {
+            val at = JSONObject((this as NetworkError.ClientError).body.orEmpty()).getJSONObject("details").getString("retry_at")
+            val then = OffsetDateTime.parse(at).atZoneSameInstant(ZoneId.systemDefault())
+            val isToday = then.toLocalDate() == LocalDate.now()
+            then.format(DateTimeFormatter.ofPattern(if (isToday) "h:mm a" else "EEEE 'at' h:mm a", Locale.US))
+        }.getOrNull()

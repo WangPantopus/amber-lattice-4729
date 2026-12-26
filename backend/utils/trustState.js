@@ -16,7 +16,7 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('./logger');
 const { getActiveOccupancy, mapLegacyRole } = require('./homePermissions');
-const { householdHomeIds } = require('./homeMailAccess');
+const { householdHomeIds, onlyHousehold } = require('./homeMailAccess');
 const { isPersonaEnabled } = require('./featureFlags');
 
 // Radius in meters for "nearby" determination
@@ -370,12 +370,11 @@ async function getPostingIdentities(userId) {
       }
     }
 
-    // 3) Home identities (only homes where user has active occupancy)
-    const { data: occupancies } = await supabaseAdmin
+    // 3) Home identities (only homes whose household they belong to)
+    const { data: occupancies } = await onlyHousehold(supabaseAdmin
       .from('HomeOccupancy')
       .select('home_id, role, role_base')
-      .eq('user_id', userId)
-      .eq('is_active', true);
+      .eq('user_id', userId));
 
     if (occupancies) {
       const homeIds = occupancies.map(o => o.home_id);

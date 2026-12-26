@@ -63,9 +63,11 @@ async function prepare({actorId,intent}) {
     || !(typeof t.role_base==='string' && ROLES.includes(t.role_base) || t.is_self && t.role_base===null)
     || !(t.verification_status===null || typeof t.verification_status==='string' && t.verification_status.length<=50)
     || ['start_at','end_at','access_start_at','access_end_at'].some(key=>t[key]!==null && !date(t[key]))) throw failure();
+  // Somebody ending their own request to join, waiting or turned down, isn't told the home's own name.
+  const named=!t.is_self || ['verified','provisional_bootstrap'].includes(t.verification_status);
   // Match HomeUserRef's identity boundary. Never expose raw User.name or email.
   return {home_id:r.home_id,target_user_id:r.target_user_id,occupancy_id:r.occupancy_id,action:'remove',decision_token:r.decision_token,
-    home:{id:r.home.id,name:r.home.name},target:Object.fromEntries(['id','name','username','role_base','is_self','is_active',
+    home:{id:r.home.id,name:named ? r.home.name : null},target:Object.fromEntries(['id','name','username','role_base','is_self','is_active',
       'verification_status','start_at','end_at','access_start_at','access_end_at'].map(key=>[key,t[key]]))};
 }
 function project(r) {
@@ -104,13 +106,17 @@ async function resolve({actorId,requestId,intent,cancel=false}) {
     && Array.isArray(raw._notify_user_ids) && raw._notify_user_ids.every(uuid)) {
     // Notification transport is intentionally best effort. A saved command is
     // never replaced by a notice error, and recovery never repeats notices.
+    const { personName } = require('./homeInvitationService');
+    const [name, { data: home }] = await Promise.all([personName(args.p_actor_id, 'A household member').catch(() => 'A household member'),
+      Promise.resolve(db.from('Home').select('name, address').eq('id', result.home_id).maybeSingle()).catch(() => ({ data: null }))]);
+    const place = home?.name || home?.address;
     for (const userId of new Set(raw._notify_user_ids)) {
       if (userId===args.p_actor_id) continue;
       try {
         const {getActiveOccupancy}=require('../utils/homePermissions');
         if (!await getActiveOccupancy(result.home_id,userId)) continue;
         await require('./notificationService').createBulkNotifications([{
-          userId,type:'member_moved_out',title:'Household member left',body:'A household member left.',
+          userId,type:'member_moved_out',title:`${name} left ${place || 'your home'}`,body:'Open tasks they had are back with the household.',
           link:`/homes/${result.home_id}/members`,metadata:{home_id:result.home_id,moved_out_user_id:args.p_actor_id},
         }]);
       } catch { /* Retain committed proof; no outbox or delivery guarantee. */ }

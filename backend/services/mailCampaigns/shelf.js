@@ -222,6 +222,11 @@ async function dismiss(deliveryId, userId, { stopBusiness = false } = {}) {
   if (stopBusiness) {
     const businessId = delivery.business_user_id;
     let removed = 0;
+    // Counted apart from a piece simply taken off the shelf (never shown for a customer note).
+    const { error: stopError } = await supabaseAdmin.from('CampaignDelivery').update({ stopped_business_at: now })
+      .eq('id', delivery.id).is('stopped_business_at', null);
+    if (stopError) logger.warn('mailCampaigns.stop_not_noted', { deliveryId: delivery.id, error: stopError.message });
+    else await homePreferences.markDirty([delivery.campaign_id]);
     if (delivery.home_id) {
       removed = await homePreferences.blockBusiness(delivery.home_id, userId, businessId);
     } else {

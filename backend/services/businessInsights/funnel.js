@@ -74,6 +74,9 @@ async function funnelSection(businessId, w) {
 
 // ── Recording public events ────────────────────────────────────
 
+// Opening the same page from the same place again within this time is one visit: a refresh, a back and forward, a page
+// that was put away for a minute. Longer than a tap's window, because a visit is.
+const ONE_VISIT_MS = 30 * 60_000;
 // The same person tapping the same thing again within this window is one tap. Held in memory only, never stored, and
 // keyed by a hash so not even this process keeps who tapped.
 const DUPLICATE_WINDOW_MS = 10_000;
@@ -124,12 +127,20 @@ async function recordPublicEvent({ businessId, event, source, viewerId = null, v
   return 'counted';
 }
 
-/** True when the same thing (any string; hashed, kept in memory only) was seen within the duplicate window; notes it. */
-function seenRecently(what) {
+/** True when the same thing (any string; hashed, kept in memory only) was seen within `withinMs`; notes it. */
+function seenRecently(what, withinMs = DUPLICATE_WINDOW_MS) {
   const key = createHash('sha256').update(String(what)).digest('base64url');
   if (recentTaps.get(key)) return true;
-  recentTaps.set(key, true);
+  recentTaps.set(key, true, withinMs);
   return false;
+}
+
+/**
+ * True when this reader already opened this business's page from this place within half an hour: one visit, counted
+ * once whichever route the page was read by. `readerKey` says who, for this process's memory only.
+ */
+function sameVisit(readerKey, businessId, source) {
+  return seenRecently(`view|${readerKey}|${String(businessId).toLowerCase()}|${source}`, ONE_VISIT_MS);
 }
 
 function _resetForTests() {
@@ -137,4 +148,4 @@ function _resetForTests() {
   countable.clear();
 }
 
-module.exports = { viewsSection, funnelSection, recordPublicEvent, isCountableBusiness, seenRecently, trendPct, FUNNEL_EVENTS, DUPLICATE_WINDOW_MS, _resetForTests };
+module.exports = { viewsSection, funnelSection, recordPublicEvent, isCountableBusiness, seenRecently, sameVisit, trendPct, FUNNEL_EVENTS, DUPLICATE_WINDOW_MS, _resetForTests };

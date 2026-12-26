@@ -2,16 +2,22 @@
 
 package app.pantopus.android.ui.screens.deals.handover
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,7 +25,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -33,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.ai.AICareConfirmDto
 import app.pantopus.android.data.api.models.deals.HandoverCodeWayDto
 import app.pantopus.android.data.api.models.deals.HandoverNowDto
+import app.pantopus.android.data.api.models.deals.KeptReservationDto
 import app.pantopus.android.data.deals.HandoverStep
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
@@ -63,38 +73,60 @@ internal fun SellerPart(
     val now = kept.now
     ui.offer?.view?.outdated?.let { DealCard(it.line, null, Modifier.testTag("handover.outdated"), tone = DealTone.Warn) }
     if (now == null || ui.isBeforeTheHold) {
-        if (kept.state == "reserved") NotPaidYet(ui, free, viewModel)
+        if (kept.state == KeptReservationDto.RESERVED) NotPaidYet(ui, free, viewModel)
         return
     }
     var opened by rememberSaveable(now.mark) { mutableStateOf<String?>(null) }
+    var typing by rememberSaveable(now.mark) { mutableStateOf(false) }
     val close = { opened = null }
+    val code = now.code
+    if (typing && code?.enabled == true) {
+        // Alone while it is typed: nothing beside it ends the sale or says that they have it.
+        CodeForm(ui, code, free, onClose = { typing = false }) { digits -> viewModel.send(CODE, HandoverStep.Code(digits)) }
+        return
+    }
+    SellerSteps(ui, now, free, viewModel, onCode = { typing = true }) { opened = it }
+    Opened(opened, now, ui, free, close, viewModel)
+}
+
+/** What the seller can say, the buyer's code first (59B): it is the way at a door without a connection. */
+@Composable
+@Suppress("LongParameterList")
+private fun SellerSteps(
+    ui: HandoverUi,
+    now: HandoverNowDto,
+    free: Boolean,
+    viewModel: HandoverViewModel,
+    onCode: () -> Unit,
+    onOpen: (String) -> Unit,
+) {
     DealGroup {
         now.stillHave?.let {
             now.wayOut?.let { out -> DealNote(out, Modifier.testTag("handover.wayOut")) }
             CareButton(
                 it.label,
-                { if (it.title != null) opened = STILL else viewModel.send(STILL, HandoverStep.StillHave) },
+                { if (it.title != null) onOpen(STILL) else viewModel.send(STILL, HandoverStep.StillHave) },
                 Modifier.fillMaxWidth().testTag("handover.still"),
                 kind = CareButtonKind.Filled,
                 enabled = free,
                 busy = ui.busy == STILL,
             )
         }
+        now.code?.let { WaitingButton(it.label, onCode, "handover.enterCode", enabled = free && it.enabled, why = it.why) }
         now.handedOver?.let {
             WaitingButton(
                 it.label,
-                { opened = HANDED },
+                { onOpen(HANDED) },
                 "handover.handed",
                 enabled = free && it.enabled,
                 busy = ui.busy == HANDED,
                 why = it.why,
             )
         }
-        now.code?.let { CodeField(ui, it, free) { digits -> viewModel.send(CODE, HandoverStep.Code(digits)) } }
         now.cancel?.let {
             WaitingButton(
                 it.label,
-                { opened = CANCEL },
+                { onOpen(CANCEL) },
                 "handover.cancel",
                 enabled = free,
                 busy = ui.busy == CANCEL,
@@ -102,7 +134,6 @@ internal fun SellerPart(
             )
         }
     }
-    Opened(opened, now, ui, free, close, viewModel)
 }
 
 @Composable
@@ -131,20 +162,17 @@ private fun Opened(
 }
 
 /** The small way beside the buyer's own yes: their six digits, typed here. The bold line stands over it all the time. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CodeField(
+private fun CodeForm(
     ui: HandoverUi,
     way: HandoverCodeWayDto,
     free: Boolean,
+    onClose: () -> Unit,
     onCode: (String) -> Unit,
 ) {
-    var typing by rememberSaveable { mutableStateOf(false) }
     // Not kept when the app is put away.
     var digits by remember { mutableStateOf("") }
-    if (!typing || !way.enabled) {
-        WaitingButton(way.label, { typing = true }, "handover.enterCode", enabled = free && way.enabled, why = way.why)
-        return
-    }
     val ready = free && digits.length == DIGITS
     val send = {
         if (ready) {
@@ -152,7 +180,14 @@ private fun CodeField(
             digits = ""
         }
     }
-    DealGroup(Modifier.testTag("handover.codeForm")) {
+    val focus = remember { FocusRequester() }
+    val sight = remember { BringIntoViewRequester() }
+    // Also after a wrong one: while it is looked at the field can't be typed in, and that takes the cursor away.
+    LaunchedEffect(ui.busy) { if (ui.busy == null) focus.requestFocus() }
+    // The keyboard would cover the button that sends it.
+    val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
+    LaunchedEffect(keyboard) { if (keyboard > 0) sight.bringIntoView() }
+    DealGroup(Modifier.bringIntoViewRequester(sight).testTag("handover.codeForm")) {
         DealLabel("The buyer’s six digits")
         BasicTextField(
             value = digits,
@@ -173,6 +208,7 @@ private fun CodeField(
             modifier =
                 Modifier
                     .fillMaxWidth()
+                    .focusRequester(focus)
                     .clip(FIELD)
                     .background(PantopusColors.appSurface)
                     .border(1.dp, PantopusColors.appBorderStrong, FIELD)
@@ -196,7 +232,7 @@ private fun CodeField(
             enabled = ready,
             busy = ui.busy == CODE,
         )
-        CareTextAction("Not now", { typing = false }, Modifier.fillMaxWidth().testTag("handover.codeClose"), enabled = ui.busy == null)
+        CareTextAction("Not now", onClose, Modifier.fillMaxWidth().testTag("handover.codeClose"), enabled = ui.busy == null)
     }
 }
 

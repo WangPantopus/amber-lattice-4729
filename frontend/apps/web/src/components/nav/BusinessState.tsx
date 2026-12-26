@@ -7,7 +7,7 @@ import type { CommerceSettings } from '@pantopus/api/endpoints/storefrontOrders'
 
 /** What a business's menu says under its name (navigation simplification, spec 3.3). */
 export interface BusinessState {
-  /** Null while nobody can order from it: ordering is off, there is no way to pay yet, or its page isn't published. */
+  /** Null while nobody can order from it: ordering is off, nothing on its page can be ordered, there is no way to pay yet, or its page isn't published. */
   orders: 'open' | 'paused' | null;
   /** Its public page's address, or null while it isn't published. */
   page: string | null;
@@ -26,7 +26,8 @@ function useOrdersNow(settings: CommerceSettings | null): BusinessState['orders'
     return () => window.clearTimeout(timer);
   }, [until]);
   const canPay = settings?.pay_at_pickup_enabled || (settings?.prepaid_enabled && settings.payout_ready);
-  if (!settings?.ordering_enabled || !canPay) return null;
+  // Nor while nothing on its page can be ordered (0; unsaid by an older server).
+  if (!settings?.ordering_enabled || !canPay || settings.orderable_items === 0) return null;
   return settings.paused && over !== until ? 'paused' : 'open';
 }
 

@@ -154,6 +154,12 @@ final class ReinventedViewerPresenter {
     /// Counts a person muted, blocked or shown again from a viewer: the list, the map and the strip read again, so
     /// what that person made leaves (or comes back) at once.
     private(set) var authorChanges = 0
+    /// Counts a post hidden from its card, or shown again: the map reads its pins again, and the list stays put.
+    private(set) var hides = 0
+
+    func postHidden() {
+        hides += 1
+    }
 
     /// A viewer muted or blocked someone, or took a mute back.
     func authorChanged() {
@@ -234,18 +240,32 @@ struct ReinventedStudioCover: ViewModifier {
 struct ReinventedCardSurfaces: ViewModifier {
     let cards: ProfilePostCardsModel
     @State private var toast: String?
+    /// The post just hidden, while the line says so: Undo is for it.
+    @State private var hiddenId: String?
 
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .bottom) {
                 if let toast {
-                    ToastView(message: ToastMessage(text: toast, kind: .neutral))
+                    ToastView(message: ToastMessage(text: toast, kind: .neutral), action: undo)
                         .padding(.bottom, Spacing.s10)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                         .dismissToast(after: toast, minimum: 2) { self.toast = nil }
                 }
             }
-            .onAppear { cards.onToast = { message in toast = message } }
+            .onAppear {
+                cards.onToast = { message in (toast, hiddenId) = (message, nil) }
+                cards.takeOut?.said = { postId in (toast, hiddenId) = ("Post hidden.", postId) }
+            }
+    }
+
+    private var undo: ToastAction? {
+        hiddenId.map { postId in
+            ToastAction(title: "Undo") {
+                (toast, hiddenId) = (nil, nil)
+                Task { await cards.undoHide(postId: postId) }
+            }
+        }
     }
 }
 

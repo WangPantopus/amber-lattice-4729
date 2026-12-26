@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.deals.HandoverCodeDto
 import app.pantopus.android.data.api.models.deals.HandoverNowDto
 import app.pantopus.android.data.api.models.deals.KeptCheckoutDto
 import app.pantopus.android.data.api.models.deals.KeptOfferDto
+import app.pantopus.android.data.api.models.deals.KeptReservationDto
 import app.pantopus.android.data.api.models.listing_offers.ListingCheckoutSummaryDto
 import app.pantopus.android.data.api.models.listing_offers.ListingOfferDto
 import app.pantopus.android.data.api.models.payments.CreatePaymentIntentRequest
@@ -74,6 +75,8 @@ data class HandoverUi(
     val looksForCode: Boolean = false,
     /** The card was given to the bank, and its answer isn't here yet. */
     val waitsForBank: Boolean = false,
+    /** What the buyer has looked at, for the terms their yes would be about. It is never sent. */
+    val ticked: Set<String> = emptySet(),
     /** Counts the moments a button's time came without a connection: the page is drawn again. */
     val ticks: Int = 0,
 ) {
@@ -214,6 +217,11 @@ class HandoverViewModel
                     clock = offer?.view?.terms?.window?.zone.otherClockName(),
                     waitsForBank = waiting,
                     code = it.code.takeIf { offer.codeKey == codeFor },
+                    ticked =
+                        it.ticked.takeIf {
+                                _ ->
+                            offer?.checkout?.confirm?.termsKey == before.offer?.checkout?.confirm?.termsKey
+                        }.orEmpty(),
                 )
             }
             if (before.isRead && before.offer.mark != offer.mark) turned()
@@ -255,7 +263,9 @@ class HandoverViewModel
             following =
                 viewModelScope.launch {
                     while (isActive) {
-                        delay(_ui.value.nextLook())
+                        // Asked again each second: how soon is known only once the page is read, and a step can change it.
+                        val since = Instant.now()
+                        while (Instant.now() < since.plusMillis(_ui.value.nextLook(since))) delay(SECOND)
                         if (_ui.value.busy != null) continue
                         if (online.value) read() else _ui.update { it.copy(ticks = it.ticks + 1) }
                     }
@@ -303,6 +313,8 @@ class HandoverViewModel
                 }
             }
         }
+
+        fun tick(key: String) = _ui.update { it.copy(ticked = if (key in it.ticked) it.ticked - key else it.ticked + key) }
 
         fun saidRead() = _ui.update { it.copy(said = null) }
 
@@ -391,12 +403,13 @@ class HandoverViewModel
                             null
                         }
                         CheckoutOutcome.Canceled -> null
-                        is CheckoutOutcome.Declined -> outcome.message ?: "The card didn’t go through."
+                        is CheckoutOutcome.Declined -> outcome.message?.trim()?.trimEnd('.')?.plus(".") ?: "The card didn’t go through."
                     }
                 val now = if (outcome != CheckoutOutcome.Paid) read() else null
                 // That nothing is held is the server's to say, not the form's.
                 val isHeld = now?.reservation?.now?.state.let { it != null && it != HandoverNowDto.HOLD_ENDED }
-                val words = said?.let { if (now == null) it else "$it $NOTHING_HELD" }?.takeUnless { isHeld }
+                val isOpen = now?.reservation?.state == KeptReservationDto.RESERVED
+                val words = said?.let { if (isOpen) "$it $NOTHING_HELD" else it }?.takeUnless { isHeld }
                 _ui.update { it.copy(busy = null, said = words?.let { line -> HandoverSaid(HOLD, line) }) }
             }
         }
@@ -442,6 +455,7 @@ internal val KeptOfferDto?.mark: String?
 private val KeptCheckoutDto?.waitsStill: Boolean
     get() = this != null && canContinue && state != "retry"
 
+private const val SECOND = 1_000L
 private const val SECONDS_CHECKING = 4_000L
 private const val SECONDS_AT_DOOR = 6_000L
 private const val MINUTE = 60_000L

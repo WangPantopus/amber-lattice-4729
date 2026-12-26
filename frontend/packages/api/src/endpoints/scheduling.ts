@@ -97,12 +97,17 @@ function ownerParams(owner?: SchedulingOwnerRef): Record<string, string> {
   return {};
 }
 
+/** This device's time zone: where a person's first schedule and booking page start when the server doesn't know theirs. */
+function deviceZone(): Record<string, string> {
+  try { return { tz: Intl.DateTimeFormat().resolvedOptions().timeZone }; } catch { return {}; }
+}
+
 // ─── Booking page ───────────────────────────────────────────
 
 export function getBookingPage(owner?: SchedulingOwnerRef) {
   return get<{ page: BookingPage }>(
     `${ownerBase(owner)}/booking-page`,
-    ownerParams(owner),
+    { ...ownerParams(owner), ...deviceZone() },
   );
 }
 
@@ -239,7 +244,12 @@ export function updateQuestions(
 // route base so the home alias (F8) works. No owner params are sent.
 
 export function getAvailability(owner?: SchedulingOwnerRef) {
-  return get<AvailabilityBundle>(`${ownerBase(owner)}/availability`);
+  return get<AvailabilityBundle>(`${ownerBase(owner)}/availability`, deviceZone());
+}
+
+/** They have read that their hours moved to their home's time zone. */
+export function markScheduleZoneSeen(scheduleId: string, owner?: SchedulingOwnerRef) {
+  return post<{ ok: boolean }>(`${ownerBase(owner)}/availability/${scheduleId}/zone-seen`, {});
 }
 
 export function createSchedule(
@@ -291,6 +301,11 @@ export function updateOverrides(
     `${ownerBase(owner)}/availability/${encodeURIComponent(id)}/overrides`,
     { overrides },
   );
+}
+
+/** The person's own blocked time that hasn't ended, or that repeats. */
+export function listBlocks(owner?: SchedulingOwnerRef) {
+  return get<{ blocks: AvailabilityBlock[] }>(`${ownerBase(owner)}/availability/blocks`);
 }
 
 export function createBlock(
@@ -456,6 +471,8 @@ export interface BookingListParams {
   from?: string;
   to?: string;
   q?: string;
+  /** For a report: every booking of the window (never the newest 200), with only when, what and how it ended. */
+  report?: "1";
 }
 
 export function listBookings(

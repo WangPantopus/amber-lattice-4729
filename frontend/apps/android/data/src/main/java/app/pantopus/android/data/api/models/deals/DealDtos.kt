@@ -238,6 +238,8 @@ data class DealRuleDto(
     val role: String? = null,
     val revision: Int? = null,
     val state: String? = null,
+    /** How it stands with their home now; null without a home's searches. */
+    @Json(name = "home_shared") val homeShared: Boolean? = null,
 )
 
 /** `GET /api/ai/deals/{id}`: a deal's own page. */
@@ -368,4 +370,6 @@ data class PauseCardDto(
     val title: String = "",
     val line: String? = null,
     val link: String? = null,
+    /** What the way to it is called: "See the sale", "Pay or release". */
+    val button: String? = null,
 )

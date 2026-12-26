@@ -9,6 +9,7 @@ const HOME_ACTIVITY_LABELS = {
   member_override: 'Member permission changed',
   member_remove: 'Member removed',
   member_attached: 'Household member added',
+  HOME_GRANTS_CLEARED: 'Pantopus removed old permissions left over from an earlier role',
   apply_role_preset: 'Member role changed',
   OCCUPANCY_ATTACHED: 'Household member added',
   OCCUPANCY_DETACHED: 'Household member removed',

@@ -94,7 +94,7 @@ function CardRow({ data }: { data: HolidayCards }) {
 
   let line = data.postage_enabled ? stampsLine(data.stamps, data.link_free) : 'Pick a picture and write a note. One card a day.';
   if (today) {
-    if (today.by_email) line = today.status === 'claimed' ? 'They joined Pantopus and have it.' : 'Waiting for them to open the email.';
+    if (today.by_email) line = today.status === 'claimed' ? 'They joined Pantopus and have it.' : 'Waiting for them to save it to a mailbox.';
     else if (today.status === 'delivered') line = 'In their mailbox now.';
     else if (today.arrival === 'christmas_morning') line = 'Arrives on Christmas morning.';
     else line = `Arrives with their 7 a.m. mail on ${shortDay(today.arrives_on ?? today.arrives_at)}${today.opens_at ? ', sealed until Christmas' : ''}.`;
