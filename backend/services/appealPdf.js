@@ -25,6 +25,8 @@ const ROW_HEIGHT = 22;
  */
 function paper({ title, subject, footer }) {
   const doc = new PDFDocument({ ...PAGE, bufferPages: true, info: { Title: title, Author: 'Pantopus', Subject: subject } });
+  // A page that is handed on to a board has words of its own at its foot: page index to words.
+  const footers = new Map();
   const file = new Promise((resolve, reject) => {
     const chunks = [];
     doc.on('data', (chunk) => chunks.push(chunk));
@@ -133,13 +135,15 @@ function paper({ title, subject, footer }) {
       const bottom = doc.page.height - 44;
       doc.page.margins.bottom = 0;
       doc.font('Helvetica').fontSize(8).fillColor(FAINT)
-        .text(footer, left, bottom, { width: width - 60, lineBreak: false })
+        .text(footers.get(index) || footer, left, bottom, { width: width - 60, lineBreak: false })
         .text(`Page ${index + 1} of ${pages.count}`, left, bottom, { width, align: 'right', lineBreak: false });
     }
     doc.end();
     return file;
   };
-  return { doc, left, width, newPage, heading, para, table, together, grid, lines, box, numbered, official, cover, finish };
+  /** The words at the foot of the page being written, in place of the usual ones. */
+  const footHere = (words) => { const { start, count } = doc.bufferedPageRange(); footers.set(start + count - 1, words); };
+  return { doc, left, width, footHere, newPage, heading, para, table, together, grid, lines, box, numbered, official, cover, finish };
 }
 
 module.exports = { paper, INK, MUTED, FAINT, BRAND, RULE, SHADE };

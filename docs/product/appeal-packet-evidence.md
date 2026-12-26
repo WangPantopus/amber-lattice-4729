@@ -9,7 +9,7 @@ Counts only here: no real home is named.
 
 A sale counts only when the sold house is like the home on every line the county's file has: same assessment area and kind, within 15% of
 its living area, 50% of its lot, 10 years of its age, one grade of its construction quality and one bathroom, in the same condition, with
-as many stories, and with a basement only if the home has one. It sold alone, within a year of January 1, and the county doesn't mark
+as many stories, and with a basement only if the home has one (a finished one only if the home's is). It sold alone, within a year of January 1, and the county doesn't mark
 the sale as other than market value. The closest come first, by all of that and the date. The price has no part in the order.
 
 The packet is offered only when all of these are true:
@@ -45,9 +45,9 @@ Of 156,113 houses, with the county's 2026 values:
 
 | | With sales until June 20 | With the whole year's sales |
 |---|---|---|
-| Have three close sales | 67,585 | 74,795 |
-| The sales are strong evidence (1 to 6) | 373 | 572 |
-| Also above their street (7): offered today | 86 | 135 |
+| Have three close sales | 67,075 | 74,114 |
+| The sales are strong evidence (1 to 6) | 366 | 545 |
+| Also above their street (7): offered today | 83 | 127 |
 
 ## Do it again
 

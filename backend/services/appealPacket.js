@@ -569,7 +569,7 @@ async function card(home, url, userId) {
     title: PRODUCT,
     chip: null,
     lead: restsOnSales(packet)
-      ? `A document to file yourself: the three closest recent sales beside your home on the lines of ${packet.appeal.filing.worksheet}, a statement you can copy, and how ${stateName} reviews a value.`
+      ? `A document to file yourself: the three recent sales most like your home on the lines of ${packet.appeal.filing.worksheet}, a statement you can copy, and how ${stateName} reviews a value.`
       : `A document to file yourself: your home in the county's records, how its value compares with similar homes on your street, and how ${stateName} reviews a value.`,
     rows: [],
     notes: [...(url ? [`It costs ${PRICE_LABEL}, paid on the web.`] : []), 'Pantopus does not file for you or represent you. This is information, not tax or legal advice.'],

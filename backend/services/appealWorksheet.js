@@ -34,6 +34,8 @@ const several = (n) => NUMBERS[n] || String(n);
 const lower = (words) => words.charAt(0).toLowerCase() + words.slice(1);
 const listed = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
 const many = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+// A number and its unit stay on one line.
+const SQFT = '\u00a0sq\u00a0ft';
 
 // ─── The county's words, read plainly ──────────────────────────────────────
 
@@ -59,8 +61,8 @@ const bathsOf = ({ full_baths: full, three_quarter_baths: three, half_baths: hal
   positive(full) && `${full} full`, positive(three) && `${three} three-quarter`, positive(half) && `${half} half`,
 ].filter(Boolean).join(', ');
 const garageOf = (home) => [
-  home.garage && `${sentence(home.garage)}${positive(home.garage_sqft) ? `, ${count(home.garage_sqft)} sq ft` : ''}`,
-  positive(home.carport_sqft) && `Carport, ${count(home.carport_sqft)} sq ft`,
+  home.garage && `${sentence(home.garage)}${positive(home.garage_sqft) ? `, ${count(home.garage_sqft)}${SQFT}` : ''}`,
+  positive(home.carport_sqft) && `Carport, ${count(home.carport_sqft)}${SQFT}`,
 ].filter(Boolean).join('; ');
 const storiesOf = ({ stories, style }) => {
   const words = sentence(style).replace(/ \(([^)]*)\)/, ', $1');
@@ -102,8 +104,8 @@ function basements(sale, own) {
 }
 
 function garages(sale, own) {
-  if (!garageOf(own)) return garageOf(sale) ? 'None on this home' : SAME;
-  if (!garageOf(sale)) return 'This home has one';
+  if (!garageOf(own)) return garageOf(sale) ? 'Subject has none' : SAME;
+  if (!garageOf(sale)) return 'Subject has one';
   const size = more(Math.round(sale.garage_sqft || 0) - Math.round(own.garage_sqft || 0), ' sq ft', ['larger', 'smaller']);
   return size === SAME && sale.garage !== own.garage ? 'Another kind' : size;
 }
@@ -113,17 +115,17 @@ function whenSold(date, valueDate) {
   const days = Math.round((Date.parse(date) - Date.parse(valueDate)) / 86400000);
   const months = Math.round(Math.abs(days) / 30.4);
   const long = months ? many(months, 'month') : many(Math.abs(days), 'day');
-  return days ? `${long} ${days < 0 ? 'before' : 'after'} ${dateLabel(valueDate).replace(/, \d{4}$/, '')}` : 'On the day itself';
+  return days ? `${long} ${days < 0 ? 'before' : 'after'} ${dateLabel(valueDate).replace(/, \d{4}$/, '').replace(' ', '\u00a0')}` : 'On the day itself';
 }
 
 /**
- * The lines, in the county's order and by its names: [name, what a home has there, how a sale differs from this home, rule].
+ * The lines, in the county's order and by its names: [name, what a home has there, how a sale differs from this home, options].
  * `none` is what an empty box says where the county lists a part only when a home has it; any other empty box is the owner's to fill in.
  */
 const LINES = [
   ['Account # (property ID)', (home) => home.parcel_number],
   ['Address', (home) => addressLines(home.address_on_record).join('\n')],
-  ['Sale price', (home) => (positive(home.price) ? money(home.price) : null), null, { own: 'If bought in the last 5 years' }],
+  ['Sale price', (home) => (positive(home.price) ? money(home.price) : null)],
   'VALUE ADJUSTMENTS',
   ['Sales date', (home) => (home.sale_date ? dateLabel(home.sale_date) : null), (sale, own, { valueDate }) => whenSold(sale.sale_date, valueDate)],
   ['Land: lot size (sq ft)', (home) => (positive(home.lot_sqft) ? count(home.lot_sqft) : null), (sale, own) => sized(sale.lot_sqft, own.lot_sqft, '')],
@@ -132,7 +134,7 @@ const LINES = [
   ['View', () => null],
   ['Waterfront frontage (feet)', () => null],
   ['Year house built / remodeled', (home) => (home.year_built ? `${home.year_built} / ______` : null),
-    (sale, own) => (sale.year_built === own.year_built ? SAME : `${many(Math.abs(sale.year_built - own.year_built), 'year')} ${sale.year_built > own.year_built ? 'newer' : 'older'}`), { part: true }],
+    (sale, own) => (sale.year_built === own.year_built ? SAME : `${many(Math.abs(sale.year_built - own.year_built), 'year')} ${sale.year_built > own.year_built ? 'newer' : 'older'}`)],
   ['Construction quality grade', (home) => sentence(home.quality), grades],
   ['Condition', (home) => sentence(home.condition), (sale, own) => (sale.condition === own.condition ? SAME : 'Another condition')],
   ['Number of stories', storiesOf, (sale, own) => (sale.stories === own.stories ? (sale.style === own.style ? SAME : 'Another style') : null)],
@@ -141,11 +143,13 @@ const LINES = [
   ['Bedrooms (how many)', (home) => (positive(home.bedrooms) ? String(home.bedrooms) : null), (sale, own) => (positive(sale.bedrooms) && positive(own.bedrooms) ? rooms(sale, own, 'bedrooms', 'bedroom') || SAME : null)],
   ['Bathrooms (how many)', bathsOf, baths],
   ['Garage (type, size)', garageOf, garages, { none: 'None listed' }],
-  ['Other buildings', othersOf, (sale, own) => (othersOf(sale) === othersOf(own) ? SAME : othersOf(sale) && othersOf(own) ? 'Not the same' : othersOf(sale) ? 'None on this home' : 'This home has some'), { none: 'None listed' }],
+  ['Other buildings', othersOf, (sale, own) => (othersOf(sale) === othersOf(own) ? SAME : othersOf(sale) && othersOf(own) ? 'Not the same' : othersOf(sale) ? 'Subject has none' : 'Subject has some'), { none: 'None listed' }],
 ];
 const BAND = LINES.findIndex((line) => typeof line === 'string');
 const FINAL = 'FINAL ADJUSTED VALUE';
-const LEGEND = 'The small words in a box say how that home differs from the subject property. "None listed" means the county\'s records list none. The owner fills in the shaded boxes, which the county\'s records don\'t have, the second year (a remodel), the ADJUST boxes and the last line. No dollar amount has been put on a difference.';
+const LEGEND = 'Small words: how that home differs from the subject property. "None listed": the county\'s records list none. Shaded: the county\'s file doesn\'t show it.';
+// This page goes to the board, so its foot speaks to them.
+const WORKSHEET_FOOTER = 'From public county records, not an appraisal. Prepared with Pantopus, which does not represent the owner.';
 
 /** The worksheet, on a page of its own. */
 function drawWorksheet(pen, { sales, filing, source }) {
@@ -155,12 +159,13 @@ function drawWorksheet(pen, { sales, filing, source }) {
   doc.addPage({ size: 'LETTER', margin: 36 });
   const left = 36;
   const width = doc.page.width - 72;
-  doc.font('Helvetica-Bold').fontSize(13).fillColor(INK).text('Part 1. Comparable property sales', left, 34, { width });
-  doc.font('Helvetica').fontSize(8.5).fillColor(MUTED).text(`On the lines of ${filing.worksheet}, in its order. ${source}.`, left, doc.y + 2, { width });
+  doc.font('Helvetica-Bold').fontSize(13).fillColor(INK).text('Comparable property sales worksheet', left, 34, { width });
+  doc.font('Helvetica').fontSize(8.5).fillColor(MUTED).text(`Part 1, on the lines of ${filing.worksheet}. ${source}.`, left, doc.y + 2, { width });
+  pen.footHere(WORKSHEET_FOOTER);
 
   let y = doc.y + 6;
   let x = left;
-  for (const [name, value, wide] of [['CASE #:', '', 150], ['NAME:', '', 260], ['APPEAL YEAR:', sales.value_date.slice(0, 4), width - 410]]) {
+  for (const [name, value, wide] of [['CASE #:', '', 150], ['NAME:', '', 260], ['APPEAL YEAR:', sales.value_date.slice(0, 4), width - 404]]) {
     doc.rect(x, y, wide - 6, 20).lineWidth(0.8).strokeColor(MUTED).stroke();
     doc.font('Helvetica-Bold').fontSize(8).fillColor(INK).text(name, x + 6, y + 6.5, { lineBreak: false });
     if (value) doc.font('Helvetica').fontSize(9).text(value, x + 76, y + 6, { lineBreak: false });
@@ -195,12 +200,12 @@ function drawWorksheet(pen, { sales, filing, source }) {
   // Every box of a line first, so its height is known. Long words (a farm's buildings, a long street) get smaller type until all of
   // it fits on the page; the room left over is shared out.
   const boxesOf = (line, place) => {
-    const [name, has, differs, { none = null, own: hint = null } = {}] = line;
+    const [name, has, differs, { none = null } = {}] = line;
     return { name, boxes: [own, ...three].map((home, index) => {
       const value = has(home) || none;
       const difference = index && value && differs ? differs(home, own, { valueDate: sales.value_date }) : null;
       // Above the band a sale has one box, as on the county's form; below it, one for the feature and one for the owner's amount.
-      return { value, note: difference || (!value && !index ? hint : null), same: difference === SAME, column: index ? index * 2 : 1, span: index && place < BAND ? 2 : 1 };
+      return { value, note: difference, same: difference === SAME, column: index ? index * 2 : 1, span: index && place < BAND ? 2 : 1 };
     }) };
   };
   const rows = LINES.map((line, place) => (typeof line === 'string' ? { band: line } : boxesOf(line, place)));
@@ -210,7 +215,7 @@ function drawWorksheet(pen, { sales, filing, source }) {
   let size = 8.5;
   for (;; size -= 0.25) {
     for (const row of rows) {
-      row.high = row.band ? 17 : 7 + Math.max(tall(row.name, { column: 0 }, Math.min(size, 8), 'Helvetica-Bold'), ...row.boxes.map((box) => tall(box.value, box, size) + tall(box.note, box, size - 1.5)));
+      row.high = row.band ? 17 : 7 + Math.max(tall(row.name, { column: 0 }, Math.min(size, 8), 'Helvetica-Bold'), ...row.boxes.map((box) => tall(box.value, box, size) + tall(box.note, box, size - 1)));
     }
     if (size <= 5.5 || rows.reduce((sum, row) => sum + row.high, 0) <= room) break;
   }
@@ -229,7 +234,7 @@ function drawWorksheet(pen, { sales, filing, source }) {
       for (const box of row.boxes) {
         if (!box.value) shade(box.column, y, high);
         const after = box.value ? write(box.value, box.column, y + 4, { span: box.span, size }) : y + 4;
-        if (box.note) write(box.note, box.column, after, { size: size - 1.5, color: box.same ? FAINT : MUTED });
+        if (box.note) write(box.note, box.column, after, { size: size - 1, color: box.same ? FAINT : MUTED });
       }
     }
     y += high;
@@ -263,6 +268,19 @@ function shortStatement({ sales, found }) {
   return `${homesLikeMine(three)} sold for less than the Assessor's value of ${money(found.yours)}: for ${listed(three.map(({ price }) => money(price)))}, within a year of ${dateLabel(sales.value_date)}. By the Assessor's records ${one ? 'it is' : 'they are'} in my assessment area and close to mine in ${alike(found)}. The attached worksheet sets ${one ? 'it beside mine' : 'them side by side'}.`;
 }
 
+const furthest = (three, own, name) => Math.max(...three.map((sale) => Math.abs(Math.round(sale[name] || 0) - Math.round(own[name] || 0))));
+
+/** How alike the sales are, from their own figures: "within 80 sq ft of its living area, ...". */
+function howAlike(three, own, found) {
+  const near = [
+    `${count(furthest(three, own, 'size_sqft'))}${SQFT} of its living area`,
+    found.lots && `${count(furthest(three, own, 'lot_sqft'))}${SQFT} of its lot size`,
+    `${many(furthest(three, own, 'year_built'), 'year')} of its age`,
+  ].filter(Boolean);
+  const grade = three.every((sale) => sale.quality === own.quality) ? 'of the same construction quality grade' : 'within one construction quality grade';
+  return `within ${listed(near)}, ${grade}, and in the same condition`;
+}
+
 /** The same in full, for a separate sheet. */
 function longStatement({ sales, found, address }) {
   const three = closestOf(sales);
@@ -273,12 +291,35 @@ function longStatement({ sales, found, address }) {
     `I ask the Board to review the value of account ${own.parcel_number || '________'}, ${address}, as of ${dateLabel(sales.value_date)}. The Assessor's value is ${money(found.yours)}. That is ${money(found.yours_per_sqft)} per square foot of its ${size} square feet of living area.`,
     `${homesLikeMine(three)} sold within a year of that day for less than the Assessor's value of mine:`,
     three.map((sale, index) => `${index + 1}. ${streetOf(sale)}, account ${sale.parcel_number || '________'}: sold ${dateLabel(sale.sale_date)} for ${money(sale.price)}, which is ${money(sale.per_sqft)} per square foot.`).join('\n'),
-    `By the Assessor's records, each is in the same assessment area as my home (${sentenceName(sales.neighborhood)}), within 15% of its living area${found.lots ? ', 50% of its lot size' : ''} and 10 years of its age, within one grade of its construction quality, and in the same condition. The county's file doesn't mark any of them as other than a market sale. At their prices per square foot, a home of ${size} square feet comes to ${three.length === 1 ? money(scaled[0]) : `between ${money(scaled[0])} and ${money(scaled[scaled.length - 1])}`}.`,
-    'The attached worksheet shows how each home differs from mine.',
+    `By the Assessor's records, ${three.length === 1 ? 'it is' : 'they are'} in the same assessment area as my home (${sentenceName(sales.neighborhood)}), ${howAlike(three, own, found)}. The county's file doesn't mark any of them as other than a market sale. At their prices per square foot, a home of ${size} square feet comes to ${three.length === 1 ? money(scaled[0]) : `between ${money(scaled[0])} and ${money(scaled[scaled.length - 1])}`}. The attached worksheet shows how each home differs from mine.`,
+    `I believe its market value on ${dateLabel(sales.value_date)} was $____________, as in item 3(b).`,
   ].join('\n\n');
 }
 
 const sentenceName = (name) => String(name || '').trim();
+
+// ─── From the sales to a number ────────────────────────────────────────────
+
+/** Where a sold home is better than this one and where it is worse, from the lines the county's file has for both. Never what it is worth. */
+function betterAndWorse(sale, own) {
+  const [better, worse] = [[], []];
+  const say = (apart, words) => { if (apart) (apart > 0 ? better : worse).push(words(Math.abs(apart), apart > 0)); };
+  const apart = (name) => (positive(sale[name]) && positive(own[name]) ? Math.round(sale[name]) - Math.round(own[name]) : 0);
+  say(apart('size_sqft'), (n, up) => `${count(n)}${SQFT} ${up ? 'more' : 'less'} living area`);
+  say(apart('lot_sqft'), (n, up) => `lot ${count(n)}${SQFT} ${up ? 'larger' : 'smaller'}`);
+  say(apart('year_built'), (n, up) => `${many(n, 'year')} ${up ? 'newer' : 'older'}`);
+  say(gradesApart(sale.quality, own.quality), (n, up) => `quality ${many(n, 'grade')} ${up ? 'higher' : 'lower'}`);
+  say(finishedOf(sale) - finishedOf(own), (n, up) => `${count(n)}${SQFT} ${up ? 'more' : 'less'} finished basement`);
+  say(unfinishedOf(sale) - unfinishedOf(own), (n, up) => `${count(n)}${SQFT} ${up ? 'more' : 'less'} unfinished basement`);
+  say(apart('bedrooms'), (n, up) => `${many(n, 'bedroom')} ${up ? 'more' : 'fewer'}`);
+  for (const [name, word] of [['full_baths', 'full bath'], ['three_quarter_baths', 'three-quarter bath'], ['half_baths', 'half bath']]) {
+    if (bathsOf(sale) && bathsOf(own)) say((sale[name] || 0) - (own[name] || 0), (n, up) => `${many(n, word)} ${up ? 'more' : 'fewer'}`);
+  }
+  if (Boolean(garageOf(sale)) !== Boolean(garageOf(own))) say(garageOf(sale) ? 1 : -1, (n, up) => (up ? 'has a garage or carport' : 'has no garage or carport'));
+  else say(apart('garage_sqft'), (n, up) => `garage ${count(n)}${SQFT} ${up ? 'larger' : 'smaller'}`);
+  if (Boolean(othersOf(sale)) !== Boolean(othersOf(own))) say(othersOf(sale) ? 1 : -1, (n, up) => (up ? `has other buildings (${lower(othersOf(sale))})` : 'has no other buildings'));
+  return [better, worse].map((words) => { const all = words.join('; '); return all ? all.charAt(0).toUpperCase() + all.slice(1) : 'Nothing on record'; });
+}
 
 // ─── The petition, item by item ────────────────────────────────────────────
 
@@ -287,79 +328,88 @@ const KINDS = { mobile_home: 'Mobile home', townhouse: 'Townhouse', house: 'Hous
 function describe(own) {
   const stories = storiesOf(own).replace(/^(\d+)(?= \(|$)/, (_, n) => many(Number(n), 'floor'));
   return [
-    `${KINDS[own.kind] || 'House'}${own.year_built ? ` built in ${own.year_built}` : ''}`, stories, `${count(own.size_sqft)} sq ft of living area`,
-    basementOf(own) && `basement of ${basementOf(own)} sq ft`, positive(own.bedrooms) && many(own.bedrooms, 'bedroom'), bathsOf(own) && `baths: ${bathsOf(own)}`,
-    garageOf(own) && `garage: ${lower(garageOf(own))}`, othersOf(own) && `also: ${lower(othersOf(own))}`,
+    `${KINDS[own.kind] || 'House'}${own.year_built ? ` built in ${own.year_built}` : ''}`, stories, `${count(own.size_sqft)}${SQFT} of living area`,
+    basementOf(own) && `basement of ${basementOf(own)}${SQFT}`, positive(own.bedrooms) ? many(own.bedrooms, 'bedroom') : 'bedrooms: ____', bathsOf(own) ? `baths: ${bathsOf(own)}` : 'baths: ____',
+    garageOf(own) ? `garage: ${lower(garageOf(own))}` : 'garage: none listed', othersOf(own) && `also: ${lower(othersOf(own))}`,
   ].filter(Boolean).join('; ');
 }
 
 function petitionRows({ sales, found }) {
   const { own } = sales;
   const year = Number(sales.value_date.slice(0, 4));
-  const yours = 'Yours to answer: it isn\'t in the county\'s records.';
+  const yours = 'The county\'s file doesn\'t show it: yours to answer.';
   return [
-    ['The petition\'s item', 'From the county\'s records, or what to think about'],
+    ['The petition\'s item', 'From the county\'s file, or what to think about'],
     ['Top: the years', `Assessment roll for ${year}, for taxes payable in ${year + 1}.`],
     ['1. Account number', own.parcel_number || yours],
-    ['3(a). The assessor\'s value', [positive(own.land_value) && `Land ${money(own.land_value)}`, positive(own.building_value) && `improvements and buildings ${money(own.building_value)}`, `total ${money(found.yours)}`].filter(Boolean).join(', ') + '. Check it against your notice.'],
-    ['3(b). Your estimate', 'Yours to decide. Part 2 has what the sales come to for a home your size. An appraisal, or bids for repairs it needs, can say more.'],
+    ['2. Owner', 'Your name, address, phone and email.'],
+    ['3(a). The assessor\'s value', `${[positive(own.land_value) && `Land ${money(own.land_value)}`, positive(own.building_value) && `improvements ${money(own.building_value)}`, `total ${money(found.yours)}`].filter(Boolean).join(', ')}. Check it against your notice.`],
+    ['3(b). Your estimate', 'Yours to decide: part 2 helps. The form wants three figures: land, improvements and total. If you don\'t question the land, it can stay as the county has it.'],
+    ['3. The notice, and a box', 'The day your Notice of Value was mailed. Check Yes to be sent what the assessor used to value your home.'],
     ['4. Specific reasons', 'The statement in part 3, as far as you agree with it.'],
+    ['5. Power of attorney', 'Leave it blank, unless somebody acts for you.'],
+    ['6. The property', own.kind === 'mobile_home' ? 'Mobile Home, and Residential Land if the land is yours.' : 'Residential Building and Residential Land.'],
     ['7(a). Address', addressLines(own.address_on_record).join(', ') || yours],
     ['7(b). Lot size (acres)', positive(own.lot_acres) ? String(own.lot_acres) : yours],
     ['7(c). Zoning', own.zoning || yours],
     ['7(d). Description', `${describe(own)}.`],
     ['7(e), 7(f). View, waterfront', yours],
-    ['8. Purchase price', own.price ? `${money(own.price)} on ${dateLabel(own.sale_date)}, the last market sale on record. Fill it in only if you bought the home then.` : 'Fill it in if you bought the home in the last five years.'],
-    ['9, 10. Remodeled? Appraised?', 'Yours to answer.'],
-    ['11. More evidence', `Check the first box if you may add photos, bids or sales later. They count until ${LATE_EVIDENCE}, and the assessor needs a copy too.`],
-    ['Sign and date', `You certify that it is true, so check every line first. If you file after July 1, attach a copy of your Notice of Value.`],
+    ['8. Purchase price, date', own.price ? `${money(own.price)}, ${dateLabel(own.sale_date)}: the last market sale on record. Fill it in if that was you, and it was in the last five years.` : 'Fill them in if you bought the home in the last five years.'],
+    ['9, 10. Remodeled? Appraised?', 'Yours to answer, with what the work cost and what the appraisal said.'],
+    ['11. More evidence, hearing', `Check the first box if you may add photos, bids or sales later. They count until ${LATE_EVIDENCE}. Then say whether you wish to appear.`],
+    ['Sign and date', 'You certify that it is true, so check every line first. Boxes 1 to 5 have to be complete, or the petition isn\'t. If you file after July 1, attach a copy of your Notice of Value.'],
   ];
 }
 
 // ─── The steps ─────────────────────────────────────────────────────────────
 
+// From the petition's own instructions (REV 64 0075, page 4) and the state's law it names, RCW 84.40.0301.
+const BURDEN = 'The board starts from the assessor\'s value being right. You have to show that it isn\'t, with "clear, cogent, and convincing evidence": that is a high bar.';
+const BOARD_CAN = 'A board can lower a value, keep it or raise it.';
+
 const steps = ({ sales, filing }) => [
   'Find the Notice of Value the county sent you. The deadline on your own notice is the one that counts.',
   `Read your home's column in part 1. If the county has its size, age, rooms or lot wrong, say so on the petition: a wrong record is a reason of its own.`,
   `Look up the three sales by account number at ${filing.look_up.url}. Check the price, the date and the features, and leave out a home that isn't really like yours.`,
-  'Fill in the shaded boxes of part 1: view, waterfront, and any remodel you know of. If you know what a difference is worth, put it in the ADJUST box, with how you know.',
+  'Fill in the shaded boxes of part 1, and the second year for a home you know was remodeled. Where you can\'t find out, write "not known". Leave the case number blank: the board gives it.',
+  'The ADJUST boxes are for what a difference is worth in dollars, if you can show it. Adjust the sale, never your own home: where the sale is better than yours, subtract; where it is worse, add. The last line is the sale price with those added up. Without adjustments, leave both blank.',
   `Fill in the petition with parts 3 and 4, sign it, and add part 1, or the same lines on the county's own worksheet. File it ${filing.hand_in}. Paper copies go without staples.`,
   `Send anything you add later to the board and to the assessor, no later than ${LATE_EVIDENCE}. Photos, and bids for repairs your home needs, are evidence too. Keep a copy of everything.`,
-  `The hearing is about what your home would have sold for on ${dateLabel(sales.value_date)}. The board starts from the assessor's value being right, so it is for you to show otherwise. Pay your tax bill on time meanwhile.`,
+  `The hearing is about what your home would have sold for on ${dateLabel(sales.value_date)}. ${BURDEN} Pay your tax bill on time meanwhile.`,
 ];
 
 // ─── The whole packet ──────────────────────────────────────────────────────
 
 const CONTENTS = [
   ['Part', 'What it is', 'What to do with it'],
-  ['1', 'The sales worksheet, filled in', 'Fill in the shaded boxes, then file it'],
-  ['2', 'What the three sales come to', 'For you, to decide your own estimate'],
+  ['1', 'The sales worksheet, filled in', 'Fill in what is left, then file it'],
+  ['2', 'From the three sales to your number', 'For you, to decide your estimate'],
   ['3', 'A statement for your petition', 'Copy what you agree with'],
   ['4', 'The petition, item by item', 'Copy it onto the form, once checked'],
   ['5, 6', 'How a value is reviewed, and the steps', 'For you'],
-  ['7', 'The other close sales, and how these were chosen', 'For you, if you are asked'],
+  ['7', 'The next sales, and how they were chosen', 'Look at them before you file'],
 ];
 
 /** What it is, in a sentence, for its first page and for a screen. */
-const lead = ({ filing }, decision) => `This packet sets the three closest recent sales beside your home on the lines of ${filing.worksheet}, with a statement you can copy and what the petition asks about your home. ${decision}`;
+const lead = ({ filing }, decision) => `This packet sets the three recent sales most like your home beside it, on the lines of ${filing.worksheet}, with a statement you can copy and what the petition asks about your home. ${decision}`;
 
 /** The same parts, for a screen before anybody pays: what is in it, in their order. */
 function inside({ sales, appeal, stateName }) {
   const rest = sales.homes - MIN_SALES;
   return [
-    `The three closest sales beside your home, on the lines of ${appeal.filing.worksheet}: address, account number, date, price and the features the county has on record, with how each differs from yours`,
-    'What the three come to for a home your size: figures to weigh when the petition asks what you think yours is worth',
+    `The three recent sales most like your home, beside it on the lines of ${appeal.filing.worksheet}: address, account number, date, price and the features the county has on record, with how each differs from yours`,
+    'What the three come to for a home your size, and where each is better or worse than yours, to weigh when the petition asks for your own estimate',
     'A statement you can copy into the petition, from the same facts',
     'The petition, item by item, with what the county has on record for your home',
     `How ${stateName} reviews a value, the steps, and links to the official forms`,
-    `${rest > 0 ? `The next ${rest === 1 ? 'closest sale' : `${rest} closest sales`}, and how` : 'How'} the sales were chosen`,
+    `${rest > 0 ? `The next ${rest === 1 ? 'sale' : `${rest} sales`}, and how` : 'How'} they were chosen`,
   ];
 }
 
 function chosen({ sales, found }) {
   return [
     `We looked at the sales in your assessment area (${sentenceName(sales.neighborhood)}) within a year of ${dateLabel(sales.value_date)}: of one home alone, not marked by the county as other than a market sale, and at a price between half and four times the county's value of the home sold.`,
-    `We kept homes of the same kind within 15% of your living area${found.lots ? ', 50% of your lot size' : ''}, 10 years of your home's age, one grade of its quality and one bathroom, in the same condition, with the same number of stories, and with a basement only if yours has one.`,
+    `We kept homes of the same kind within 15% of your living area${found.lots ? ', 50% of your lot size' : ''}, 10 years of your home's age, one grade of its quality and one bathroom, in the same condition, with the same number of stories, and with a basement only if yours has one, a finished one only if yours is.`,
     'They are in order of how alike they are on those lines, on bedrooms, garage, other buildings and subdivision, and of how near the sale is to that day. The price had no part in the order. The features are the ones on record now, which can differ from those on the day of the sale.',
   ];
 }
@@ -367,6 +417,7 @@ function chosen({ sales, found }) {
 /** @returns {Promise<Buffer>} */
 function print({ sales, found, appeal, stateName, address, prepared, source, fileBy, title, footer, decision }) {
   const { filing } = appeal;
+  const { own } = sales;
   const three = closestOf(sales);
   const others = sales.list.filter((sale) => !sale.closest);
   const pen = paper({ title, subject: 'Recent sales beside one home, on the lines of the county\'s worksheet', footer });
@@ -374,7 +425,8 @@ function print({ sales, found, appeal, stateName, address, prepared, source, fil
 
   pen.cover({ prepared, address });
   para(lead(appeal, decision), { color: MUTED, size: 10 });
-  if (fileBy) { heading('File by'); para(fileBy); }
+  para(`${BURDEN} ${BOARD_CAN}`, { color: MUTED, size: 10 });
+  if (fileBy) { heading('File by'); para(`${fileBy} The notice's own limit is ${appeal.notice_days} calendar days from the day it was mailed, not two months.`); }
   heading('What is in it');
   lines([0.1, 0.5, 0.4], CONTENTS);
   heading('The official forms');
@@ -384,14 +436,25 @@ function print({ sales, found, appeal, stateName, address, prepared, source, fil
   drawWorksheet(pen, { sales, filing, source });
 
   newPage();
-  heading('Part 2. What the three sales come to');
+  heading('Part 2. From the three sales to your number');
   lines([0.3, 0.19, 0.15, 0.15, 0.21], [
-    ['Home', 'Date', 'Price', 'Per sq ft', `For ${count(sales.own.size_sqft)} sq ft`],
+    ['Home', 'Date', 'Price', 'Per sq ft', `For ${count(own.size_sqft)} sq ft`],
     ...three.map((sale) => [streetOf(sale), dateLabel(sale.sale_date), money(sale.price), money(sale.per_sqft), money(sale.scaled)]),
     ['The county\'s value of your home', dateLabel(sales.value_date), money(found.yours), money(found.yours_per_sqft), money(found.yours)],
   ]);
   para('The last column is each home\'s price per square foot, for a home the size of yours. It is arithmetic, not an appraisal: it doesn\'t count what makes one home better or worse than another. Bigger homes usually sell for less per square foot. The prices are as recorded, not adjusted for the day of the sale.', { color: MUTED, size: 9.5 });
 
+  if (own.price) para(`The county's records have your home itself sold for ${money(own.price)} on ${dateLabel(own.sale_date)}. The board can look at that price too.`, { size: 10 });
+  if (three.length) {
+    lines([0.26, 0.37, 0.37], [
+      ['Home', 'Better than yours: subtract from its price', 'Worse than yours: add to its price'],
+      ...three.map((sale) => [streetOf(sale), ...betterAndWorse(sale, own)]),
+    ], { size: 9 });
+    para('What these differences are worth is for you to say, and to show. An appraisal, or bids for repairs your home needs, can say more. For item 3(b):', { color: MUTED, size: 9.5 });
+  }
+  box('Land $____________     Improvements $____________     Total $____________');
+
+  newPage();
   heading('Part 3. A statement for your petition');
   para('Change anything that isn\'t right: you certify what you file. This one is short enough for item 4:', { color: MUTED, size: 10 });
   if (three.length) {
@@ -404,13 +467,13 @@ function print({ sales, found, appeal, stateName, address, prepared, source, fil
 
   newPage();
   heading('Part 4. The petition, item by item');
-  para(`${PETITION}. The items not named here are about you.`, { color: MUTED, size: 10 });
+  para(`${PETITION}. Its first lines say 30 days; ${filing.county} gives 60.`, { color: MUTED, size: 10 });
   lines([0.27, 0.73], petitionRows({ sales, found }));
 
   newPage();
   heading(`Part 5. How ${stateName} reviews a value`);
   para(appeal.note);
-  para(`${appeal.evidence.note} A board can lower a value, keep it or raise it.`);
+  para(`${appeal.evidence.note} ${BOARD_CAN}`);
   official('Official page', appeal.source);
   official('What boards go by', appeal.evidence.source);
   para(`Read from those pages on ${dateLabel(appeal.read)}. Rules and dates change: the deadline on your own notice from the county is the one that counts.`, { color: FAINT, size: 9 });
@@ -418,15 +481,15 @@ function print({ sales, found, appeal, stateName, address, prepared, source, fil
   numbered(steps({ sales, filing }));
 
   newPage();
-  heading('Part 7. The other close sales, and how these were chosen');
+  heading('Part 7. The next sales, and how they were chosen');
   if (others.length) {
-    para('These came next. The county can bring them up, so look at them before you file. Any of them can be evidence too.', { size: 10 });
-    lines([0.27, 0.15, 0.17, 0.13, 0.09, 0.08, 0.11], [
-      ['Home', 'Account', 'Date', 'Price', 'Sq ft', 'Built', 'Per sq ft'],
-      ...others.map((sale) => [streetOf(sale), sale.parcel_number || '', dateLabel(sale.sale_date), money(sale.price), count(sale.size_sqft), String(sale.year_built), money(sale.per_sqft)]),
+    para(`These came next, of the ${sales.matched} sales that were alike enough. The county can bring them up, so look at them before you file. Any of them can be evidence too.`, { size: 10 });
+    lines([0.24, 0.13, 0.15, 0.12, 0.08, 0.07, 0.12, 0.09], [
+      ['Home', 'Account', 'Date', 'Price', 'Sq ft', 'Built', 'Grade', 'Per sq ft'],
+      ...others.map((sale) => [streetOf(sale), sale.parcel_number || '', dateLabel(sale.sale_date), money(sale.price), count(sale.size_sqft), String(sale.year_built), sentence(sale.quality), money(sale.per_sqft)]),
     ], { size: 9 });
   } else {
-    para('No other sale was as close to your home as these three.', { size: 10 });
+    para('No other sale was alike enough.', { size: 10 });
   }
   for (const words of chosen({ sales, found })) para(words, { size: 10 });
   return pen.finish();

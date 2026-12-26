@@ -28,7 +28,7 @@
  *             sale the county's file doesn't mark as other than market value, of that house alone (facts.js `sale_market`), within
  *             a year of the day this home's value is for. Like this one means more here than on the street: within 15% of its
  *             living area, half its lot size, 10 years of its age and one grade of its quality, in the same condition, with as
- *             many stories, a basement if it has one, and within one bathroom (`closeTo`). The ten closest by all of that and by
+ *             many stories, a basement if it has one, finished if its own is, and within one bathroom (`closeTo`). The ten closest by all of that and by
  *             the date (`howFar`), never by price. Fewer than three don't point anywhere.
  *             A release from before December 2026 keeps only a sale's size, lot and age: then it is the ten nearest in time by
  *             those (`close: false`), for a screen only. No packet is made from them.
@@ -213,6 +213,7 @@ function closeTo(own, basis) {
       && Boolean(mine.condition) && theirs.condition === mine.condition
       && (theirs.stories || null) === (mine.stories || null)
       && Boolean(positive(theirs.basement_sqft)) === Boolean(positive(mine.basement_sqft))
+      && Boolean(finishedOf(theirs)) === Boolean(finishedOf(mine))
       && Math.abs(bathsOf(theirs) - bathsOf(mine)) <= SALE_BATHS_WITHIN;
   };
 }
@@ -289,9 +290,9 @@ function sold(own, sales, basis, valueDate, { list = false } = {}) {
   // Whether this release has a worksheet's lines for its sales (scripts/property-index/lib/release.cjs SALE_FACTS).
   const close = sales.some(({ facts }) => Boolean(facts.address_on_record));
   const far = close ? (record) => howFar(own, record, basis, daysOff(record)) : daysOff;
-  const homes = sales.filter(close ? closeTo(own, basis) : likeThis(own, basis))
-    .filter((record) => positive(record.facts.sale_price) && daysOff(record) <= SALE_WITHIN_DAYS)
-    .sort((a, b) => far(a) - far(b)).slice(0, MAX_HOMES);
+  const matched = sales.filter(close ? closeTo(own, basis) : likeThis(own, basis))
+    .filter((record) => positive(record.facts.sale_price) && daysOff(record) <= SALE_WITHIN_DAYS);
+  const homes = matched.sort((a, b) => far(a) - far(b)).slice(0, MAX_HOMES);
   if (!homes.length) return null;
   const size = own.facts[basis.size];
   const prices = homes.map(({ facts }) => ({
@@ -318,6 +319,7 @@ function sold(own, sales, basis, valueDate, { list = false } = {}) {
     own_sale_at_value: ownPrice >= value,
     ...(list ? {
       neighborhood: own.facts.neighborhood,
+      matched: matched.length,
       own: {
         ...worksheetOf(own, basis),
         kind: own.home_type || null,

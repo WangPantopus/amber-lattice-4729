@@ -123,7 +123,7 @@ const saleCloseness = (found) => (found.sales.close
   : closeness(found));
 // Why a home whose county value is above what similar homes sold for gets no packet: what is missing, never that they have no case.
 const NO_PACKET = {
-  sales_not_lower: 'The three closest sales aren\'t strong enough evidence by themselves, so we don\'t sell a packet for this home. The steps below are free.',
+  sales_not_lower: 'The three sales most like your home aren\'t strong enough evidence by themselves, so we don\'t sell a packet for this home. The steps below are free.',
   not_above: 'We don\'t sell a packet for this home. The steps below are free.',
 };
 
@@ -254,9 +254,9 @@ function packetCard(packet, { surface }) {
       'The steps, the date and the official pages, to follow as you file',
     ],
     notes: [
-      sales ? 'A view, waterfront and a remodel aren\'t in the county\'s records: those boxes are left for you to fill in. No dollar amount is put on a difference.' : null,
+      sales ? 'A view, waterfront and a remodel aren\'t in the county\'s file: those boxes are left for you to fill in. No dollar amount is put on a difference.' : null,
       sales ? 'The official forms aren\'t in it, only links to them. You file it yourself.' : 'The official form isn\'t in it. You file it yourself.',
-      sales ? 'A board can lower a value, keep it or raise it. Whether to ask is your decision.'
+      sales ? 'The board starts from the county\'s value being right, so it is for you to show that it isn\'t. It can lower a value, keep it or raise it. Whether to ask is your decision.'
         : `Do you have a homestead exemption? Look at the appraised value on your notice. If it is already under ${money(found.at_typical)}, a lower market value might not change this year's bill. Whether to ask is your decision.`,
       sells ? `One payment, for this home and the county's ${year || 'current'} value. ${appealPacket.NO_REFUNDS}` : 'The packet can\'t be bought in this app.',
       sells && !appealPacket.canSell() ? `It isn't on sale yet. It will cost ${words.price.label}.` : null,
