@@ -177,6 +177,7 @@ const posSyncSweep = require('./posSyncSweep');
 const dispatchGoodsSweeper = require('./dispatchGoodsSweeper');
 // Real-World Dispatch (Stage 2): what the clock does for a dispatch
 const { runDispatchSweep } = require('./dispatchSweep');
+const crewDayJobs = require('./crewDayJobs');
 // Assistant nudges and briefs: pushes held for quiet hours
 const { releaseHeldNudges } = require('../services/ai/nudges/engine');
 const { runBookingReminders } = require('./bookingReminders');
@@ -349,6 +350,15 @@ function startJobs(options = {}) {
     scheduled: true,
     timezone: 'UTC',
   });
+
+  // ─── Crew Day ───
+  // Card holds 24 to 48 hours before a visit, and charges once the work is reviewed. Each home is claimed first, so runs
+  // that overlap never ask a card twice.
+  scheduleCron('2,12,22,32,42,52 * * * *', wrapJob('crewDayHolds', crewDayJobs.crewDayHolds), { scheduled: true, timezone: 'UTC' });
+  scheduleCron('7,17,27,37,47,57 * * * *', wrapJob('crewDayCharges', crewDayJobs.crewDayCharges), { scheduled: true, timezone: 'UTC' });
+  // The evening-before reminder, and everything with a time to answer by (group minimums, quotes, new dates, cards).
+  scheduleCron('4,19,34,49 * * * *', wrapJob('crewDayReminders', crewDayJobs.crewDayReminders), { scheduled: true, timezone: 'UTC' });
+  scheduleCron('8,23,38,53 * * * *', wrapJob('crewDayDeadlines', crewDayJobs.crewDayDeadlines), { scheduled: true, timezone: 'UTC' });
 
   scheduleCron('*/5 * * * *', wrapJob('reconcilePaymentRefunds', reconcilePaymentRefunds), { scheduled: true, timezone: 'UTC' });
   scheduleCron('*/5 * * * *', wrapJob('reconcileMailPieces', reconcileMailPieces), { scheduled: true, timezone: 'UTC' });
