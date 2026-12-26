@@ -387,7 +387,16 @@ December 26, 2026, contract 11.1 (`09-commitment-contract.md`). Switched off wit
 reads "Maya said yes first. Sun · 2–3 PM counts now."; whoever says yes to one that is gone reads that the time they had stands. A lost answer is
 recognised by the suggestion itself being gone, so nothing is sent twice and nobody reads an error about something that worked.
 
+**When the other one suggests while the form is open,** theirs stands on the page and one's own isn't sent; the page says so: "Maya suggested another
+time first. Yours wasn't sent." The page is read from its top whenever a suggestion comes, goes or is answered.
+
 **The buyer's code** for the old time is dropped before the new one is fetched, so an old one is never shown. Without a connection at that moment
 there is none for the new time until the phone was online once.
 
 **"Don't hand it over until this page says Paid."** is bold on the seller's card, too, not only on the page.
+
+**Seen** against the server of `claude/deal-time-and-fee`: on the iPhone as the buyer, a yes, a no, one's own, taken back, taken back too late, a yes
+whose answer was lost, the other one first, the note after two changes, and the listing; on the iPad as the seller, the listing, the offers, the page
+and the form, sideways and upright; the listing, the page and the form at the largest text on the iPhone. All existing tests pass.
+
+**Not seen:** the open Duo (the page is the same two columns as on the iPad), a refusal said in the form, and a sale by delivery.
