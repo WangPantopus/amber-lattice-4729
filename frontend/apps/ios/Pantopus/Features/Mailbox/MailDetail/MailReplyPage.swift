@@ -107,6 +107,7 @@ struct MailReplyPage: View {
         defer { blockInFlight = false }
         do {
             _ = try await APIClient.shared.request(BlocksEndpoints.block(userId: senderPersonId))
+            ReinventedViewerPresenter.shared.authorChanged()
             note = "\(first) is blocked."
         } catch {
             note = "Couldn't block \(first). Check your connection and try again."
