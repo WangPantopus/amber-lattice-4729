@@ -1,6 +1,7 @@
 'use client';
 
 import Image from 'next/image';
+import { useWarnOnUnload } from '@/lib/unsaved';
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { FeedComposerDraft } from '@/lib/feedComposerEvents';
 import PostLayersBar from '@/components/reinvented/pulse/PostLayersBar';
@@ -298,6 +299,8 @@ interface PostComposerProps {
   handoff?: FeedComposerDraft | null;
   /** Kept current with what the composer holds, for "Moment · 24h" to take to the Studio (AppShell). */
   draftRef?: MutableRefObject<FeedComposerDraft | null>;
+  /** Whether something is written or added here that would be lost, for the window around it to ask before it closes. */
+  unsentRef?: MutableRefObject<boolean>;
   /**
    * The new Pulse's "+" opened this composer: while the switch is on, the quiet Stamp, Play and Illuminate bar shows
    * once the post's first attachment is a photo. Never set anywhere else, so every other composer is today's.
@@ -358,6 +361,7 @@ export default function PostComposer({
   takesAssistantDraft = true,
   handoff = null,
   draftRef,
+  unsentRef,
   studioBar = false,
   making = null,
 }: PostComposerProps) {
@@ -513,6 +517,14 @@ export default function PostComposer({
     }
     removeMedia(index);
   };
+  // Words, pictures or a title not sent yet: a reload asks first, and so does closing the window (unsentRef).
+  const unsent = !isEdit && !isPosting && (!!f.content.trim() || !!f.title?.trim() || f.mediaFiles.length > 0);
+  useWarnOnUnload(unsent);
+  useEffect(() => {
+    if (!unsentRef) return;
+    unsentRef.current = unsent;
+    return () => { unsentRef.current = false; };
+  }, [unsent, unsentRef]);
   // What the composer holds now, for the new Pulse's "Moment · 24h" (AppShell reads it as the person switches).
   useEffect(() => {
     if (!draftRef) return;
