@@ -87,6 +87,7 @@ fun AdjustRow(
     line: String?,
     wrong: Boolean,
     tag: String,
+    title: String = "Adjust negotiation preferences",
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
@@ -109,7 +110,7 @@ fun AdjustRow(
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    "Adjust negotiation preferences",
+                    title,
                     fontSize = 16.sp,
                     lineHeight = 21.sp,
                     fontWeight = FontWeight.SemiBold,

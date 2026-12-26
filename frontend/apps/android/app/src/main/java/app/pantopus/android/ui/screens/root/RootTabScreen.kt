@@ -225,6 +225,7 @@ import app.pantopus.android.ui.screens.compose.gig.GigComposeViewModel
 import app.pantopus.android.ui.screens.compose.gig.GigComposeWizardScreen
 import app.pantopus.android.ui.screens.compose.listing.ListingComposeStep
 import app.pantopus.android.ui.screens.compose.listing.ListingComposeWizardScreen
+import app.pantopus.android.ui.screens.compose.listing.PrivateHelp
 import app.pantopus.android.ui.screens.compose.pulse.PulseComposeDraftFields
 import app.pantopus.android.ui.screens.compose.pulse.PulseComposeFlowScreen
 import app.pantopus.android.ui.screens.compose.pulse.PulseComposePurpose
@@ -765,6 +766,12 @@ internal fun addHomeRoute(): String = ChildRoutes.ADD_HOME
 internal fun listingDetailPattern(): String = ChildRoutes.LISTING_DETAIL
 
 internal fun listingDetailRoute(listingId: String): String = ChildRoutes.listingDetail(listingId)
+
+/** A private match, or anything else on the dispatch engine that is an item. */
+internal fun privateItemRoute(itemId: String): String = ChildRoutes.item(itemId)
+
+/** The form for a new listing. */
+internal fun composeListingRoute(): String = ChildRoutes.COMPOSE_LISTING
 
 /** A seller's offers on an item. */
 internal fun listingOffersRoute(listingId: String): String = ChildRoutes.listingOffers(listingId)
@@ -4059,7 +4066,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             }
             // About an item: each page leaves by itself when its switch is off.
             is DeepLinkRouter.Destination.ListingOffers, is DeepLinkRouter.Destination.ListingQuestions,
-            is DeepLinkRouter.Destination.ListingTalk, DeepLinkRouter.Destination.FindItem, is DeepLinkRouter.Destination.SellWith,
+            is DeepLinkRouter.Destination.ListingTalk, DeepLinkRouter.Destination.FindItem, is DeepLinkRouter.Destination.HomeSearch,
+            is DeepLinkRouter.Destination.SellWith,
             -> {
                 tabFirst(PantopusRoute.Marketplace)
                 pending.itemRoute()?.let(navController::openOnce)
@@ -5491,6 +5499,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenListing = { listingId -> navController.navigate(ChildRoutes.listingDetail(listingId)) },
                         onCompose = { navController.navigate(ChildRoutes.COMPOSE_LISTING) },
                         onFindItem = rememberFindItemOpener(navController),
+                        onSelling = rememberSellingOpener(navController),
                     )
                 }
                 composable(PantopusRoute.Messages.path) {
@@ -5557,6 +5566,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenListing = { listingId -> navController.navigate(ChildRoutes.listingDetail(listingId)) },
                         onCompose = { navController.navigate(ChildRoutes.COMPOSE_LISTING) },
                         onBack = { navController.popBackStack() },
+                        onSelling = rememberSellingOpener(navController),
                     )
                 }
                 composable(ChildRoutes.MY_BUSINESSES) {
@@ -8420,6 +8430,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onCompose = { navController.navigate(ChildRoutes.COMPOSE_LISTING) },
                         onBack = { navController.popBackStack() },
                         onFindItem = rememberFindItemOpener(navController),
+                        onSelling = rememberSellingOpener(navController),
                         opensOn = ItemSearchRoute.search(entry.arguments),
                     )
                 }
@@ -8431,6 +8442,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onCompose = { navController.navigate(ChildRoutes.COMPOSE_LISTING) },
                         onBack = { navController.popBackStack() },
                         onFindItem = rememberFindItemOpener(navController),
+                        onSelling = rememberSellingOpener(navController),
                     )
                 }
                 composable(
@@ -8563,6 +8575,15 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             navController.popBackStack()
                             navController.navigate(ChildRoutes.listingDetail(listingId))
                         },
+                        onOpenPrivate = { id ->
+                            navController.popBackStack()
+                            navController.navigate(ChildRoutes.item(id))
+                        },
+                        privateHelp =
+                            PrivateHelp(
+                                onVerifyHome = { navController.navigate(ChildRoutes.SETTINGS_VERIFICATION) },
+                                onPayouts = { navController.navigate(ChildRoutes.SETTINGS_PAYMENTS) },
+                            ),
                     )
                 }
                 composable(
@@ -9215,11 +9236,14 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 composable(
                     route = ChildRoutes.ITEM,
                     arguments = listOf(navArgument(ItemViewModel.ITEM_ID_KEY) { type = NavType.StringType }),
-                ) {
+                ) { entry ->
+                    val itemId = entry.arguments?.getString(ItemViewModel.ITEM_ID_KEY).orEmpty()
                     ItemScreen(
                         onBack = { navController.popBackStack() },
                         onOpenItem = { id -> navController.navigate(ChildRoutes.item(id)) },
                         onAskPeople = { words -> navController.navigate(ChildRoutes.dispatchAsk(null, words)) },
+                        privates = rememberPrivateThingRoutes(navController, itemId),
+                        onHandle = rememberHeadsUpHandler(navController, itemId),
                     )
                 }
                 composable(

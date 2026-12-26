@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.deals.InboxOfferDto
 import app.pantopus.android.data.api.models.deals.OfferInboxDto
+import app.pantopus.android.data.api.models.deals.ThingRefDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.DealSwitches
@@ -112,7 +113,7 @@ class OfferInboxViewModel
                 saved,
                 viewModelScope,
                 find = { id ->
-                    when (val now = items.inbox(listingId)) {
+                    when (val now = items.inbox(ThingRefDto.listing(listingId))) {
                         is NetworkResult.Success -> NetworkResult.Success(now.data.offers.firstOrNull { it.id == id }?.talk?.id)
                         is NetworkResult.Failure -> now
                     }
@@ -152,7 +153,7 @@ class OfferInboxViewModel
         }
 
         private suspend fun read(): OfferInboxDto? =
-            when (val answer = items.inbox(listingId)) {
+            when (val answer = items.inbox(ThingRefDto.listing(listingId))) {
                 is NetworkResult.Success -> {
                     _ui.update { it.copy(loading = false, failed = false, hidden = false, inbox = answer.data) }
                     dropStaleQuestion()

@@ -2,6 +2,7 @@
 
 package app.pantopus.android.data.api.models.deals
 
+import app.pantopus.android.data.api.models.common.RawJson
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -165,11 +166,23 @@ data class OfferControlDto(
     val label: String = "",
     val enabled: Boolean = true,
     val why: String? = null,
+    /** Where this answer goes: a private offer's isn't a listing's. */
+    val send: ControlSendDto? = null,
 ) {
     companion object {
         const val ACCEPT = "offer_accept"
         const val DECLINE = "offer_decline"
     }
+}
+
+/** Sent as it is: the two kinds of offers are answered by different services (contract 08, section 5). */
+@JsonClass(generateAdapter = true)
+data class ControlSendDto(
+    val method: String = "",
+    val path: String = "",
+    val body: RawJson? = null,
+) {
+    override fun toString(): String = "ControlSend"
 }
 
 /** What an offer says about itself, for whichever of its two people reads it. */
@@ -225,6 +238,10 @@ data class InboxOfferDto(
     val badge: DealBadgeDto? = null,
     val card: DealCardDto? = null,
     val buyer: OfferBuyerDto? = null,
+    /** `public` or `private`. */
+    val audience: String? = null,
+    /** "A verified neighbor · about 2 mi": who it is, as far as it is said. Set in an inbox that holds both kinds. */
+    @Json(name = "who_line") val whoLine: String? = null,
     val message: String? = null,
     @Json(name = "counter_cents") val counterCents: Int? = null,
     @Json(name = "updated_at") val updatedAt: String? = null,
@@ -256,6 +273,7 @@ data class InboxOfferDto(
     val isWaiting: Boolean get() = status == PENDING || status == COUNTERED
     val isTaken: Boolean get() = status == ACCEPTED || status == COMPLETED
     val byPantopus: Boolean get() = acceptedBy == "pantopus"
+    val isPrivate: Boolean get() = audience == ThingRefDto.PRIVATE
 
     override fun toString(): String = "InboxOffer"
 
@@ -270,7 +288,10 @@ data class InboxOfferDto(
 /** `GET /api/listings/{id}/inbox`: one listing's offers in its seller's own order. Theirs alone, and never sorted here. */
 @JsonClass(generateAdapter = true)
 data class OfferInboxDto(
-    @Json(name = "listing_id") val listingId: String,
+    /** Null for a private match: [ref] says what it is. */
+    @Json(name = "listing_id") val listingId: String? = null,
+    val ref: ThingRefDto? = null,
+    @Json(name = "status_line") val statusLine: String? = null,
     val title: String = "",
     val status: String = "",
     /** "Three offers" */
