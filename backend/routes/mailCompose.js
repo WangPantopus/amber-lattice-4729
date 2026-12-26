@@ -353,7 +353,8 @@ async function searchRecipients(senderId, { query, homeId = null, peopleOnly = f
     const person = people.get(String(rest.userId));
     if (!person) return rest;
     const { displayName, handle } = person;
-    return { ...rest, name: displayName, username: handle || null };
+    // A handle the sign-up made up ("user_7fafadfdd4c5") tells nobody who this is.
+    return { ...rest, name: displayName, username: handle && !/^user_[a-z0-9_-]+$/i.test(handle) ? handle : null };
   });
 
   return recipients;
