@@ -154,7 +154,7 @@ public struct ContentDetailLocationMap: Sendable, Hashable {
 
     public let latitude: Double
     public let longitude: Double
-    /// When true, render a ~500m privacy circle instead of an exact pin.
+    /// When true, render a privacy circle (`areaRadius`) instead of an exact pin.
     public let isApproximate: Bool
     public let footnote: String
     public let category: GigsCategory
@@ -176,7 +176,12 @@ public struct ContentDetailLocationMap: Sendable, Hashable {
         self.subject = subject
     }
 
-    /// Under "Approximate area". The server can move a point by more than the circle, so a listing's only says "near".
+    /// In meters. The server moves a listing's point by at most about 1,250 m, so its circle always has the place in it.
+    var areaRadius: Double {
+        subject == .task ? 500 : 1250
+    }
+
+    /// Under "Approximate area". A listing's words only say "near", as on Android and the website.
     var areaWords: String {
         subject == .task
             ? "The circle covers about 500 m around the actual location."
