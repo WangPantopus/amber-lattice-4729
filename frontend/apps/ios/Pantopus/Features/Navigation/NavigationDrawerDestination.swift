@@ -48,6 +48,8 @@ enum NavigationDrawerDestination: Hashable {
     case walletAndPayments
     /// "Order, book & shop" (spec 2.1b, 2026-12-20): the doorway to local commerce, as 🔍 and Today's Order & Book open it.
     case orderBookShop
+    /// "Tax appeal" (founder, 2026-12-26): whether the county values their home too high, and what to do.
+    case taxAppeal
     /// "Post or ask" (spec 2.2): the same "Create or ask" sheet as + on Today and Pulse.
     case postOrAsk
     /// "Orders, bookings & rewards" (spec 2.4), on its own first segment.

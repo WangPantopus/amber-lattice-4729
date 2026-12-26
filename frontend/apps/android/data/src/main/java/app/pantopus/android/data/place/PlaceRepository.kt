@@ -46,6 +46,7 @@ import app.pantopus.android.data.api.models.place.SetPickupDayRequest
 import app.pantopus.android.data.api.models.place.SetRecordWatchRequest
 import app.pantopus.android.data.api.models.place.SetRentReportRequest
 import app.pantopus.android.data.api.models.place.SetUnlistedRemovalRequest
+import app.pantopus.android.data.api.models.place.TaxAppealPage
 import app.pantopus.android.data.api.models.place.UnlistedRemovalResponse
 import app.pantopus.android.data.api.models.place.UnlistedRemovalStatus
 import app.pantopus.android.data.api.net.NetworkResult
@@ -285,6 +286,20 @@ class PlaceRepository
             homeId: String,
             letterId: String,
         ): NetworkResult<ResidencyLetterResponse> = safeApiCall { residencyLettersApi.revoke(homeId, letterId) }
+
+        // ── Tax appeal ───────────────────────────────────────────
+
+        /** The page for [homeId] (null: the default home), with the date on the person's own notice when they gave one. */
+        suspend fun taxAppeal(
+            homeId: String?,
+            noticeDate: String?,
+        ): NetworkResult<TaxAppealPage> = safeApiCall { placeApi.taxAppeal(homeId, noticeDate) }
+
+        /** The appeal packet's PDF, for the person who bought it. */
+        suspend fun appealPacketPdf(
+            homeId: String,
+            valueYear: Int?,
+        ): NetworkResult<ResponseBody> = safeApiCall { placeApi.appealPacketPdf(homeId, valueYear) }
 
         // ── Residency Pass — scoped live claims (Wave 1) ─────────
 

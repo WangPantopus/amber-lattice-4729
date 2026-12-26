@@ -36,6 +36,7 @@ import type {
 } from '@pantopus/types';
 import { Zap, BadgePercent, Building2, Landmark, PlusCircle, Lock, BadgeCheck, CircleAlert, CircleHelp, TrendingDown, Loader2, Ban, Users, ChevronRight } from 'lucide-react';
 import Chip, { type ChipVariant } from '@/components/archetypes/primitives/Chip';
+import TaxAppealButton from '@/components/taxAppeal/TaxAppealButton';
 import { SectionCard, LockedCard, DetailHeader, DetailSectionLabel, SourceNote, ComingSoonRow, InfoNote, HIT_AREA, PlaceHomeContext, placeHomeQuery } from '@/components/archetypes/place';
 import { resolveWebNotificationPath } from '@/lib/notificationRoutes';
 import { findPlaceSection, detailAddress, sectionReading } from './sections';
@@ -999,6 +1000,7 @@ function RateWatchSection({ homeId, verified, canVerify }: { homeId: string; ver
 
 export default function MoneyDetail({ intelligence, homeId }: { intelligence: PlaceIntelligence; homeId: string | null }) {
   const router = useRouter();
+  const linkHomeId = useContext(PlaceHomeContext);
   // The private rent the band asks for is also what the block's form below starts from: one copy of it.
   const rentDraft = useLocalDraft(homeId ? `place:rent:${homeId}` : null, '');
   const bill = findPlaceSection(intelligence, 'bill_benchmark');
@@ -1019,7 +1021,8 @@ export default function MoneyDetail({ intelligence, homeId }: { intelligence: Pl
   // The Home Money Check's cards: the property tax check takes its own place below, any other follows it.
   const moneyCards = intelligence.money_cards ?? [];
   const taxCheck = moneyCards.find((card) => card.id === 'property_tax_check');
-  const otherCards = moneyCards.filter((card) => card.id !== 'property_tax_check');
+  // The packet's own card is for app builds from before Tax appeal, whose button is below.
+  const otherCards = moneyCards.filter((card) => card.id !== 'property_tax_check' && card.id !== 'appeal_packet');
   // Set up but not verified (T1): the locks are the verify-by-mail step.
   const verifyByMail = intelligence.tier === 'T1' && homeId
     ? () => router.push(`/app/homes/${homeId}/verify-postcard?return=place`)
@@ -1114,9 +1117,8 @@ export default function MoneyDetail({ intelligence, homeId }: { intelligence: Pl
                 <MoneyCheckCard card={taxCheck} />
                 {taxCheck.source ? <SourceNote name={taxCheck.source} /> : null}
               </>
-            ) : (
-              <ComingSoonRow icon={Landmark} title="Property tax check" sub="Your assessment vs nearby comps + how appeals work" />
-            )}
+            ) : null}
+            <TaxAppealButton homeId={linkHomeId} className={taxCheck ? 'mt-2.5' : ''} />
           </>
         ) : null}
 

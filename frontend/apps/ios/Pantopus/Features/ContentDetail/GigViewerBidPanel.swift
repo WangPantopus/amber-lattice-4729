@@ -253,7 +253,7 @@ struct GigViewerBidPanel: View {
                 )
             }
             panelButton(
-                "Withdraw",
+                viewModel.usesScope ? "Withdraw offer" : "Withdraw",
                 icon: .trash2,
                 style: .destructive,
                 identifier: "gigDetail.yourBid.withdraw"

@@ -109,7 +109,9 @@ struct CompareBidsView: View {
 
     /// Once someone is hired there is nothing left to compare.
     private var bids: [GigCompareBid] {
-        model.hired == nil ? model.page?.bids ?? [] : []
+        guard model.hired == nil else { return [] }
+        guard let best = model.best else { return model.page?.bids ?? [] }
+        return [best] + model.others
     }
 
     /// People who suggested terms and have no bid yet.
@@ -121,6 +123,10 @@ struct CompareBidsView: View {
         bids.isEmpty && talks.isEmpty
     }
 
+    private var reservation: GigReservation? {
+        model.hired == nil && model.page?.booked == nil ? model.page?.reservation : nil
+    }
+
     var body: some View {
         ListBesideDetail(
             opened: Binding(get: { opened.flatMap { isHere($0) ? $0 : nil } }, set: { opened = $0 }),
@@ -129,13 +135,17 @@ struct CompareBidsView: View {
             list: { isBeside in list(isBeside: isBeside) },
             detail: { detail($0) { opened = nil } },
             placeholder: {
-                BesideListNote(
-                    icon: .copy,
-                    title: model.title,
-                    line: model.speaksOfOffers
-                        ? "Choose someone to see everything they include." : "Choose a bid to see everything it includes.",
-                    identifier: "compareBids.placeholder"
-                )
+                if let reservation {
+                    ReservedBeside(model: model, reservation: reservation)
+                } else {
+                    BesideListNote(
+                        icon: .copy,
+                        title: model.title,
+                        line: model.speaksOfOffers
+                            ? "Choose someone to see everything they include." : "Choose a bid to see everything it includes.",
+                        identifier: "compareBids.placeholder"
+                    )
+                }
             }
         )
         .background(Theme.Color.appBg)
@@ -296,31 +306,9 @@ struct CompareBidsView: View {
         } else {
             if isBeside, let subject = page.subjectLine { DealOverline(text: subject) } else { DealHeading(text: page.title) }
             ForEach(bids) { bid in
-                let isPicked = page.recommendation?.bidId == bid.id
-                Group {
-                    if isPicked, !isBeside, model.paying == nil {
-                        CompareBidPicked(bid: bid, why: page.recommendation?.line, review: review(bid)) { open(.bid(bid.id)) }
-                    } else {
-                        CompareBidCard(
-                            bid: bid,
-                            isBeside: isBeside,
-                            isOpen: isBeside && isOpen(bid),
-                            isPicked: isPicked,
-                            tellsWhy: !bids.contains(where: \.isBeingPaid)
-                        ) { open(.bid(bid.id)) }
-                    }
-                }
-                .id(Opened.bid(bid.id))
-                .arrowKeyHighlight(highlighted == .bid(bid.id))
-                if !isBeside, let talk = bid.talk {
-                    GigTalkCard(
-                        isLive: talk.isLive, line: talk.line, badge: talk.badge, identifier: "compareBids.talk.\(bid.id)"
-                    ) { open(.talk(talk.id)) }
-                }
+                row(bid, in: page, isBeside: isBeside)
             }
-            if isBeside, let line = page.recommendation?.line {
-                DealWhy(line: line, identifier: "compareBids.why")
-            } else if page.recommendation == nil, let words = page.noPick {
+            if page.recommendation == nil, let words = page.noPick {
                 DealCard(title: words, tone: .info, identifier: "compareBids.noPick")
             }
             if let line = page.reviewLine { DealNote(text: line).accessibilityIdentifier("compareBids.reviewBy") }
@@ -396,6 +384,36 @@ struct CompareBidsView: View {
 }
 
 private extension CompareBidsView {
+    /// One of them: large where Pantopus would pick it, and what is discussed about it.
+    @ViewBuilder
+    func row(_ bid: GigCompareBid, in page: GigCompareResponse, isBeside: Bool) -> some View {
+        let isPicked = page.recommendation?.bidId == bid.id
+        if let words = model.overOthers, bid.id == model.others.first?.id { DealOverline(text: words) }
+        Group {
+            if isPicked, !isBeside, model.paying == nil {
+                CompareBidPicked(bid: bid, why: page.recommendation?.line, review: review(bid)) { open(.bid(bid.id)) }
+            } else {
+                CompareBidCard(
+                    bid: bid,
+                    isBeside: isBeside,
+                    isOpen: isBeside && isOpen(bid),
+                    isPicked: isPicked,
+                    isUnderBest: model.best != nil,
+                    tellsWhy: !bids.contains(where: \.isBeingPaid),
+                    isWaiting: page.reservation.map { $0.bidId != bid.id } ?? false
+                ) { open(.bid(bid.id)) }
+            }
+        }
+        .id(Opened.bid(bid.id))
+        .arrowKeyHighlight(highlighted == .bid(bid.id))
+        if isBeside, isPicked, let line = page.recommendation?.line { DealWhy(line: line, identifier: "compareBids.why") }
+        if !isBeside, let talk = bid.talk {
+            GigTalkCard(
+                isLive: talk.isLive, line: talk.line, badge: talk.badge, identifier: "compareBids.talk.\(bid.id)"
+            ) { open(.talk(talk.id)) }
+        }
+    }
+
     /// Whoever is booked or reserved, over the bids.
     @ViewBuilder
     func stands(_ page: GigCompareResponse, isBeside: Bool) -> some View {
@@ -409,18 +427,40 @@ private extension CompareBidsView {
                 identifier: "compareBids.booked",
                 action: onOpenTask
             )
-            if let bidId = booked.bidId { ReservationReceiptRow(gigId: model.gigId, bidId: bidId, asksFirst: true) }
+            if let bidId = booked.bidId {
+                let about = model.bid(bidId)?.inTwo ?? booked.title
+                ReservationReceiptRow(gigId: model.gigId, bidId: bidId, about: about, asksFirst: true)
+            }
+        } else if let reservation = page.reservation, isBeside {
+            // Two lines here, the whole of it beside them (drawing 64).
+            DealCard(
+                title: reservation.title,
+                line: reservation.lead,
+                badge: reservation.badge,
+                isChosen: opened == nil,
+                isComplete: false,
+                opens: true,
+                identifier: "compareBids.reserved"
+            ) { opened = nil }
         } else if let reservation = page.reservation {
             ReservedHelperCard(model: model, reservation: reservation, bid: model.bid(reservation.bidId), hasBar: !isBeside)
-        } else if let released = model.released {
-            VStack(alignment: .leading, spacing: Spacing.s1) {
-                let stands = model.bid(released.bidId)?.review.enabled == true
-                DealCard(
-                    title: "This reservation is over.",
-                    line: stands ? "Nothing was charged. Their bid is still open." : "Nothing was charged.",
-                    identifier: "compareBids.released"
-                )
-                ReservationReceiptRow(gigId: model.gigId, bidId: released.bidId)
+        } else if page.endedReservation != nil || model.released != nil {
+            ended(page.endedReservation, released: model.released)
+        }
+    }
+
+    /// Whoever missed the notice reads it here for a day, in the server's words. One the poster ended themself while the page was
+    /// open has none.
+    private func ended(_ words: GigEndedReservation?, released: GigReservation?) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            let stands = released.flatMap { model.bid($0.bidId) }?.review.enabled == true
+            DealCard(
+                title: words?.title ?? "This reservation is over.",
+                line: words?.line ?? (stands ? "Nothing was charged. Their bid is still open." : "Nothing was charged."),
+                identifier: "compareBids.released"
+            )
+            if let released {
+                ReservationReceiptRow(gigId: model.gigId, bidId: released.bidId, about: model.bid(released.bidId)?.inTwo)
             }
         }
     }

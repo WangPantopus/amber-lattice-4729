@@ -247,7 +247,7 @@ const HOME_TYPES = new Set([
   'bill_reminder', 'home_update',
   // Home Record Watch (Wave 2b) — governed by the home-reminders toggle.
   'rate_watch',
-  // The Home Money Check's yearly watch (services/propertyTaxWatch.js): the county values a home above similar homes.
+  // The Home Money Check's yearly watch (services/propertyTaxWatch.js): the county values a home above similar homes, or above what they sold for.
   'property_tax_check',
   // A household letter another member deleted or dismissed (with Restore).
   'home_mail_removed',
