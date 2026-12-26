@@ -36,8 +36,8 @@ export function OrderRow({ order }: { order: BuyerOrder }) {
           {open && order.scheduled_pickup_text && !headline(order).includes(order.scheduled_pickup_text) && <span className="block text-xs font-medium text-app-text" data-testid="my-order-pickup">Pickup {order.scheduled_pickup_text}</span>}
           <span className="block text-[11px] text-app-text-muted">{[order.order_number, placed].filter(Boolean).join(' · ')}</span>
         </span>
-        <span className="shrink-0 text-right">
-          <span className="block text-sm font-bold tabular-nums text-app-text">{order.amount_text || order.total_text}</span>
+        <span className="max-w-[7.5rem] shrink-0 text-right sm:max-w-none">
+          <span className="block text-sm font-bold tabular-nums text-app-text">{(order.amount_text || order.total_text).replace(' refunded', '\u00a0refunded')}</span>
           <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${STATUS_TONE[order.status] || 'bg-app-surface-sunken text-app-text-secondary'}`}>{shortStatus(order.status)}</span>
         </span>
         <ChevronRight className="h-4 w-4 shrink-0 text-app-text-muted" aria-hidden />
