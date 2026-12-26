@@ -157,7 +157,8 @@ fun CrewDayBoardScreen(
                 }
             }
             if (page.groups.all { it.homes.isEmpty() } && page.status == "open") NoHomes(page) { open(CrewDayBoardSheet.Share) }
-            page.money?.let { Money(it, page.confirmed) }
+            // A day called off before any work has nothing to project.
+            page.money?.takeUnless { page.status == "cancelled" && page.committed == 0 }?.let { Money(it, page.confirmed) }
             ThisDay(page)
             BoardMore(page, busy, actions, viewModel, ::open)
         }
@@ -461,17 +462,17 @@ private fun Money(
     }
 }
 
+/** What is over (called off, or done) no longer says whether it goes ahead or when booking closes. */
 @Composable
 private fun ThisDay(day: CrewDayDetailDto) {
+    val ahead = if (day.confirmed) "Yes" else "With ${day.minHomes ?: 0} homes, by ${day.decideByText.orEmpty()}"
+    val over = day.status == "cancelled" || day.status == "done"
     CrewDayCard(title = "This day") {
         CrewDayRows(
-            listOf(
+            listOfNotNull(
                 CrewDayRowText("Spots", "${day.committed} of ${day.capacity} filled"),
-                CrewDayRowText(
-                    "Goes ahead",
-                    if (day.confirmed) "Yes" else "With ${day.minHomes ?: 0} homes, by ${day.decideByText.orEmpty()}",
-                ),
-                CrewDayRowText("Booking closes", day.bookingClosesText.orEmpty()),
+                CrewDayRowText("Goes ahead", ahead).takeUnless { over },
+                CrewDayRowText("Booking closes", day.bookingClosesText.orEmpty()).takeUnless { over },
                 CrewDayRowText("Found by", if (day.discoverable) "Link and people nearby" else "Link only"),
                 CrewDayRowText("Invitation opened", "${day.invitationsOpened} ${if (day.invitationsOpened == 1) "time" else "times"}"),
             ),
