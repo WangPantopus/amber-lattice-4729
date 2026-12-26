@@ -41,7 +41,7 @@ const withdrawSchema = Joi.object({
 
 const transactionFilterSchema = Joi.object({
   type: Joi.string().valid(
-    'withdrawal', 'gig_income', 'tip_income',
+    'withdrawal', 'gig_income', 'tip_income', 'earn_ad_income',
     'refund', 'adjustment', 'cancellation_fee'
   ).when('unsettledWithdrawal', { is: true, then: Joi.valid(Joi.override, 'withdrawal').required() }).optional(),
   unsettledWithdrawal: Joi.boolean().default(false),
