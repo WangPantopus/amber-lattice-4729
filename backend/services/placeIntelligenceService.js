@@ -189,7 +189,7 @@ function appealPacketLink(homeId) {
   return web.startsWith('https://') ? `${web}/app/homes/${homeId}/appeal-packet` : `/homes/${homeId}/appeal-packet`;
 }
 
-async function propertyTaxCheck(recordRow, userId) {
+async function propertyTaxCheck(recordRow, userId, surface) {
   const { data: stored } = await recordRow();
   const copy = stored ? await homeRecords.liveCopy(stored) : null;
   const on = Boolean(copy && propertyRecordsRouter.similarHomesFor(copy.jurisdiction));
@@ -204,7 +204,7 @@ async function propertyTaxCheck(recordRow, userId) {
   }
   // The packet to file it oneself, where the county is switched on for it and this home has what its state's boards go by, or
   // this owner has already bought it. It is on the web, so a phone opens the page there.
-  const packet = await appealPacket.card(stored, appealPacketLink(stored.id), userId).catch((err) => {
+  const packet = await appealPacket.card(stored, appealPacket.SELLS_ON.has(surface) ? appealPacketLink(stored.id) : null, userId).catch((err) => {
     logger.warn('placeIntelligence: appeal packet card failed', { error: err.message });
     return null;
   });
@@ -216,8 +216,8 @@ async function propertyTaxCheck(recordRow, userId) {
  * insurance check (homeInsuranceCheck.js), which is the household's own policy page as the assistant read it. Each
  * check stands alone: one that fails or has nothing to say is no card, and the other still shows.
  */
-async function ownerMoneyCards(recordRow, { home, userId }) {
-  const taxRead = propertyTaxCheck(recordRow, userId).catch((err) => {
+async function ownerMoneyCards(recordRow, { home, userId, surface }) {
+  const taxRead = propertyTaxCheck(recordRow, userId, surface).catch((err) => {
     logger.warn('placeIntelligence: property tax check failed', { error: err.message });
     return { on: false, cards: [] };
   });
@@ -1645,6 +1645,7 @@ function buildPlaceRef(home, privacy) {
  * @param {boolean} [params.claimant]  The viewer only has an open claim on this Home
  *                                     (`readAccess`): the public view, about the address
  *                                     and not the household's own entries.
+ * @param {string} [params.surface]  web, ios or android (utils/clientSurface.js): what a money card may link to there
  * @param {Promise<boolean>} [params.ownershipPendingRead]  hasPendingOwnership, started beside the access check.
  * @returns {Promise<object|null>} The PlaceIntelligence response, or null if the home is missing.
  * @throws When the Home couldn't be read: the apps drop their copy of a Home that is missing.
@@ -1664,7 +1665,7 @@ function readHome(homeId, { sectionIds } = {}) {
     .catch((error) => ({ data: null, error }));
 }
 
-async function composeHomeIntelligence({ homeId, userId, access, sectionIds, ballot = false, wantsRecordVocabulary = false, homeRead = null, claimant = false, ownershipPendingRead = null }) {
+async function composeHomeIntelligence({ homeId, userId, access, sectionIds, ballot = false, wantsRecordVocabulary = false, homeRead = null, claimant = false, ownershipPendingRead = null, surface = 'web' }) {
   // Owner-only sections depend on whether the viewer's ownership is still
   // pending; read it alongside the Home. A confirmed owner's isn't, and a guest's changes nothing.
   const ownershipPending = access && (access.isOwner || nonResidentViewer(access))
@@ -1772,7 +1773,7 @@ async function composeHomeIntelligence({ homeId, userId, access, sectionIds, bal
   // The money page's cards ride with its sections, and only to the owner whose ownership is confirmed.
   // On the sections' budget too: the page never waits longer for a card than for the sections themselves.
   const moneyCardsRead = viewer.ownership === 'confirmed' && requested.has('exemption_check')
-    ? withinBudget(ownerMoneyCards(recordRow, { home, userId }), budgetMs).catch((err) => {
+    ? withinBudget(ownerMoneyCards(recordRow, { home, userId, surface }), budgetMs).catch((err) => {
       logger.warn('placeIntelligence: money cards left out', { homeId, error: err.message });
       return [];
     }) : Promise.resolve([]);
@@ -1909,6 +1910,9 @@ module.exports = {
   failedSections,
   // The nine weather kinds, shared with a Moment's weather stamp (moments/momentWeather.js).
   mapConditionCode,
+  // Tax appeal asks the same questions of a Home (services/taxAppeal.js).
+  resolveViewer,
+  similarHomesTeaser,
   // Exported for unit testing.
   resolveTier,
   bandAccess,

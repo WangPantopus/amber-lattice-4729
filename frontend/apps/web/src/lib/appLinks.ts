@@ -57,6 +57,8 @@ function pageFor(path: string, query: URLSearchParams): string | null {
     const design = (query.get('design') || '').toLowerCase();
     return DESIGN.test(design) ? `/app/mailbox/cards?design=${design}` : FIXED[path];
   }
+  // Tax appeal, of one home when it names it.
+  if (path === 'tax-appeal') return `/app/tax-appeal${new RegExp(`^${UUID}$`, 'i').test(query.get('home') ?? '') ? `?home=${query.get('home')}` : ''}`;
   // One suggestion's own thread: only the phones open it.
   if (path === 'assistant' && query.has('nudge')) return null;
   if (FIXED[path]) return FIXED[path];

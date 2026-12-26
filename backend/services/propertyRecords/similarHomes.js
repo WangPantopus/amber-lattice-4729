@@ -149,6 +149,9 @@ function compare(own, street, query, state, { list = false } = {}) {
     high_per_sqft: Math.round(perSqft[perSqft.length - 1]),
     pct,
     stance,
+    // The county's value of this home, and what the typical figure comes to for a home its size: this home's own numbers, no neighbor's.
+    yours: Math.round(own.facts[basis.value]),
+    at_typical: Math.round(typical * own.facts[basis.size]),
     ...(list ? {
       list: homes.map(({ facts }) => ({
         parcel_number: parcelOf(facts),
@@ -191,6 +194,8 @@ function sold(own, sales, basis, valueDate, { list = false } = {}) {
     low_per_sqft: Math.round(perSqft[0]),
     high_per_sqft: Math.round(perSqft[perSqft.length - 1]),
     pct,
+    // What the typical price comes to for a home its size. For the PDF: a screen gets no figure made from prices.
+    at_typical: Math.round(typical * own.facts[basis.size]),
     points_lower: homes.length >= MIN_SALES && pct > NEAR_PCT && !(ownPrice >= value),
     ...(list ? {
       neighborhood: own.facts.neighborhood,
@@ -229,14 +234,15 @@ async function read(home, copy, options) {
   const mine = shown.find((record) => record.id === own.id);
   const found = mine ? compare(mine, shown, query, state, options) : null;
   if (!found) return null;
+  // The day the county's value is for, which says when it could be questioned (data/appealPrograms.js filingDate).
+  const valueDate = found.value_year ? valueDateOf(mine.facts, fips, county.as_of) : null;
   let sales = null;
   // Only from a release that says which sales were at market value (scripts/property-index/lib/release.cjs writeSales).
-  if (options?.sales && county.market_sales && mine.facts.neighborhood && found.value_year) {
-    const valueDate = valueDateOf(mine.facts, fips, county.as_of);
+  if (options?.sales && county.market_sales && mine.facts.neighborhood && valueDate) {
     const near = await reader.recordsNear(fips, `${county.release}/sales`, `${mine.facts.neighborhood}\u0000${valueDate}`);
     sales = sold(mine, showable(near), basisOf(mine.facts, state), valueDate, options);
   }
-  return { ...found, ...(options?.sales ? { sales } : {}), publisher: county.publisher, as_of: county.as_of };
+  return { ...found, value_date: valueDate, ...(options?.sales ? { sales } : {}), publisher: county.publisher, as_of: county.as_of };
 }
 
 /**

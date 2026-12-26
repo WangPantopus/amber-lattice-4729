@@ -43,6 +43,7 @@ import { TAKEN_CARE_OF_PATH, useTakenCareOf } from '@/lib/takenCareOf';
 import { useTakingCare } from '@/components/takenCareOf/useTakingCare';
 import CreateSheetHost, { openCreateSheet } from '@/components/nav/CreateSheet';
 import { ActiveNowPill, OwnerChip, SeasonalPromo } from '@/components/nav/MenuExtras';
+import { TAX_APPEAL_PATH, TAX_APPEAL_TAGLINE, TAX_APPEAL_TITLE } from '@/components/taxAppeal/words';
 import { rememberBusiness, useBusinessPendingOrders, useMyBusinessList } from '@/components/nav/ownerBusinesses';
 import type { PostComposerSubmitData } from '@/components/feed/PostComposer';
 import { countLeft, countRefused, countSent, switchMaking, type Making } from '@/lib/pulseCounts';
@@ -90,7 +91,7 @@ import { hubTodayQuery } from '@/lib/hubToday';
 import { doorwayHref } from '@/lib/doorway';
 import { useChristmasMail, useMenuCardRow, useWaitingCardLanding } from '@/components/mailbox/cards/cardDoors';
 import type { CSSProperties } from 'react';
-import { Search, Menu, X, ChevronsLeft, ChevronsRight, WifiOff, Sparkles, UserRound, Store, PlusCircle, Plus, Wallet, Building2, House, HelpCircle, MoreHorizontal, ChevronDown, HandHeart, type LucideIcon } from 'lucide-react';
+import { Search, Menu, X, ChevronsLeft, ChevronsRight, WifiOff, Sparkles, UserRound, Store, PlusCircle, Plus, Wallet, Building2, House, Landmark, HelpCircle, MoreHorizontal, ChevronDown, HandHeart, type LucideIcon } from 'lucide-react';
 import MessagesGlyph from '@/components/MessagesGlyph';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { useOfflineSaid } from '@/components/takenCareOf/offlineSaid';
@@ -1237,6 +1238,8 @@ function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: P
       <SidebarItem icon={PlusCircle} label="Post or ask" onClick={() => { onNavigate(); openCreateSheet(); }} showLabel={showLabels} testId="menu-post-or-ask" />
       <SidebarItem icon={Wallet} label="Pay & Wallet" active={onWallet} onClick={() => go('/app/wallet')} onPrefetch={() => router.prefetch('/app/wallet', { kind: 'full' })} showLabel={showLabels} count={rows.toPayCount} countLabel="to pay" testId="menu-pay-wallet" />
 
+      <SidebarItem icon={Landmark} label={TAX_APPEAL_TITLE} hint={TAX_APPEAL_TAGLINE} active={currentPath === TAX_APPEAL_PATH} onClick={() => go(TAX_APPEAL_PATH)} onPrefetch={() => router.prefetch(TAX_APPEAL_PATH, { kind: 'full' })} showLabel={showLabels} testId="menu-tax-appeal" />
+
       <SidebarSectionLabel label="Activity" showLabel={showLabels} />
       {rows.takenCareOf && <SidebarItem icon={Sparkles} label="Taken care of" active={currentPath === TAKEN_CARE_OF_PATH || currentPath.startsWith(`${TAKEN_CARE_OF_PATH}/`)} onClick={() => go(TAKEN_CARE_OF_PATH)} onPrefetch={() => router.prefetch(TAKEN_CARE_OF_PATH, { kind: 'full' })} showLabel={showLabels} count={rows.takingCareCount} countLabel="things" quietCount testId="menu-taken-care-of" />}
       <SidebarItem icon={NavIcons.myOrders} label="Orders, bookings & rewards" wrap active={rows.isActivityRoute} onClick={() => go(activityHref())} onPrefetch={() => router.prefetch(activityHref(), { kind: 'full' })} showLabel={showLabels} count={rows.activityCount} countLabel="active" testId="menu-activity" />
@@ -1556,6 +1559,7 @@ function SidebarItem({
   wrap = false,
   expanded,
   quietCount = false,
+  hint,
 }: {
   icon: LucideIcon;
   label: string;
@@ -1573,6 +1577,8 @@ function SidebarItem({
   testId?: string;
   /** A long label wraps to a second line instead of being cut ("Orders, bookings & rewards" in the 240 px sidebar). */
   wrap?: boolean;
+  /** What the row is for, on a line under its name. */
+  hint?: string;
   /** For a row that opens a group (More): whether it is open. */
   expanded?: boolean;
   /** A count of what is going well, not of what waits: a plain number instead of the red badge. */
@@ -1614,7 +1620,12 @@ function SidebarItem({
   return (
     <button data-leaves={expanded === undefined || undefined} onClick={onClick} onMouseEnter={onPrefetch} onFocus={onPrefetch} className={`w-full flex items-center gap-3 px-4 ${railOpen ? 'h-10' : place === 'docked' ? 'py-2' : 'py-2.5'} rounded-lg text-sm font-medium transition ${wrap ? '' : 'whitespace-nowrap '}${active ? activeClasses : inactiveClasses}`} aria-label={ariaLabel} aria-expanded={expanded} aria-current={active ? 'page' : undefined} data-testid={testId} data-accent={accent} data-active={active ? 'true' : 'false'}>
       <Icon className="w-5 h-5 flex-shrink-0" />
-      <span className={`flex-1 text-left ${wrap ? `break-words ${railOpen ? 'text-[13px] leading-[15px]' : 'leading-snug'}` : 'truncate'}`}>{label}</span>
+      {hint ? (
+        <span className="min-w-0 flex-1 text-left">
+          <span className={`block truncate ${railOpen ? 'text-[13px] leading-[16px]' : ''}`}>{label}</span>
+          <span className={`block font-medium text-green-700 dark:text-green-300 ${railOpen ? 'truncate text-[11px] leading-[14px]' : 'whitespace-normal text-[12px] leading-[15px]'}`}>{hint}</span>
+        </span>
+      ) : <span className={`flex-1 text-left ${wrap ? `break-words ${railOpen ? 'text-[13px] leading-[15px]' : 'leading-snug'}` : 'truncate'}`}>{label}</span>}
       {accessory}
       {count != null && count > 0 && <span className={`min-w-[20px] h-5 px-1.5 font-bold rounded-full flex items-center justify-center ${quietCount ? 'text-[13px] text-violet-700 dark:text-violet-300' : 'text-[10px] bg-red-600 text-white'}`}>{count > 99 ? '99+' : count}</span>}
     </button>
