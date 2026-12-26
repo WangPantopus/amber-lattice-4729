@@ -11,6 +11,7 @@ const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const Joi = require('joi');
 const logger = require('../utils/logger');
+const homeListService = require('../services/homeListService');
 const { homeNameFor } = require('../utils/homeMailAccess');
 const { ensureRegionCoverage } = require('../services/seederProvisioningService');
 const { clearHubTodayCache } = require('../services/context/providerOrchestrator');
@@ -100,11 +101,14 @@ router.get('/', verifyToken, async (req, res) => {
     const [{ data: vlRow }, { data: recentRows }, { data: homeRows }, { data: bizLocRows }, { data: occupancies }] = results;
     // A home whose household hasn't let them in goes by the address they gave, not by its own name.
     const homeNames = new Map((occupancies || []).map((row) => [String(row.home_id), homeNameFor(userId, row.home, row)]));
+    // Oldest first, but the home they chose as theirs before the others, as in GET /api/homes/my-homes.
+    const chosen = (homeRows || []).length > 1 ? await homeListService.chosenFirst(userId) : null;
+    const homes = [...(homeRows || [])].sort((a, b) => (b.home_id === chosen) - (a.home_id === chosen));
 
     res.json({
       viewingLocation: formatVL(vlRow),
       recentLocations: (recentRows || []).map(formatRecent),
-      homes: (homeRows || []).map((h) => ({
+      homes: homes.map((h) => ({
         id: h.home_id,
         name: homeNames.get(String(h.home_id)) || h.address,
         city: h.city,
