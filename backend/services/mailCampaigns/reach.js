@@ -46,6 +46,12 @@ async function belowFloor(target, sql = null) {
   return (await countAudience(target, sql)) < FLOOR;
 }
 
+/** Both limits a campaign is held to when it is paid for: { below_floor, min_budget_cents } (as the estimate said it). */
+async function limitsFor(target) {
+  const count = await countAudience(target);
+  return { below_floor: count < FLOOR, min_budget_cents: C.minBudgetCents(rounded(count)) };
+}
+
 function rounded(count) {
   return Math.round(count / C.REACH_ROUND) * C.REACH_ROUND;
 }
@@ -90,11 +96,24 @@ async function estimateNeighborhoodReach(target, { budget_total_cents: budget = 
       // What it costs if every home reads it: the most this audience can spend.
       max_budget_cents: maxBudgetCents,
       max_budget_text: dollars(maxBudgetCents),
+      // The least this area can be sent for, and the budgets the composer offers: what covers every home first.
+      min_budget_cents: C.minBudgetCents(reach),
+      min_budget_text: dollars(C.minBudgetCents(reach)),
+      budget_choices_cents: budgetChoices(reach),
       budget_cents: chosen,
       budget_reads: Math.floor(chosen / C.PRICE_PER_READ_CENTS),
       savings_pct: uspsCents > 0 ? Math.max(0, Math.round((1 - chosen / uspsCents) * 100)) : 0,
     },
   };
+}
+
+const PRESETS = [5000, 10000, 20000];
+
+/** A small area's own budgets (its least, and what covers every home); from 250 homes up, the usual three. */
+function budgetChoices(reach) {
+  const most = reach * C.PRICE_PER_READ_CENTS;
+  if (most >= PRESETS[0]) return PRESETS;
+  return [...new Set([C.minBudgetCents(reach), Math.max(most, C.BUDGET_FLOOR_CENTS), PRESETS[0]])].sort((a, b) => a - b);
 }
 
 /** The business's own customers and followers, never one who hid from it. */
@@ -171,4 +190,4 @@ async function estimateOwnCustomerReach(businessUserId) {
   };
 }
 
-module.exports = { belowFloor, estimateNeighborhoodReach, estimateOwnCustomerReach, knownPeople, ownCustomerIds, noteSendsInWindow, FLOOR };
+module.exports = { belowFloor, limitsFor, estimateNeighborhoodReach, estimateOwnCustomerReach, knownPeople, ownCustomerIds, noteSendsInWindow, FLOOR };

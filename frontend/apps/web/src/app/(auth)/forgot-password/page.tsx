@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { takeAuthEmail } from '@/lib/auth-email';
 import Link from 'next/link';
 import PantopusBadge from '@/components/PantopusBadge';
 import AuthForm from '@/components/auth/AuthForm';
@@ -17,6 +18,9 @@ function ForgotPasswordContent({ searchParams: params }: SearchParamsProps) {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [cooldown, setCooldown] = useState(0);
+
+  // From "This email already has an account" on sign-up.
+  useEffect(() => { const carried = takeAuthEmail(); if (carried) setEmail(carried); }, []);
 
   useEffect(() => {
     if (cooldown <= 0) return;

@@ -186,7 +186,7 @@ function WaveFInsights({ data, period, businessId, businessUsername, can, onRetr
     return (
       <div className="space-y-4">
         <section className="rounded-xl border border-violet-200 bg-app-business-bg/60 p-6 dark:border-violet-800" aria-label="Getting started with Insights">
-          <h3 className="text-base font-semibold text-app-text">Your Insights will fill in as neighbors find your page</h3>
+          <h3 className="text-base font-semibold text-app-text">Your Insights will fill in as people find your page</h3>
           <p className="mt-1 text-sm text-app-text-secondary">
             Views, button taps, quotes and customers show up here as they happen. A few ways to get the first ones:
           </p>
@@ -228,7 +228,7 @@ function WaveFInsights({ data, period, businessId, businessUsername, can, onRetr
       <div className={`grid grid-cols-2 gap-3 ${showRevenue ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
         <KpiTile label="Page views" value={count(views?.total)} sub={capital(span)} unavailable={!views}
           trend={shownTrend(data, legacyTrend(views))} period={period} />
-        <KpiTile label="Action taps" value={count(funnel?.action_taps?.total)} unavailable={!funnel}
+        <KpiTile label="Button taps" value={count(funnel?.action_taps?.total)} unavailable={!funnel}
           sub={`Call, route, message, quote… · ${span}`} trend={shownTrend(data, funnel?.action_taps?.trend)} period={period} />
         <KpiTile label="Customers · all time" value={count(customers?.total)} unavailable={!customers} period={period}
           onOpen={can('insights.view') ? () => go(businessTabHref(businessId, 'customers')) : undefined} openLabel="Open Customers"
@@ -244,8 +244,9 @@ function WaveFInsights({ data, period, businessId, businessUsername, can, onRetr
             </>
           ) : null} />
         {showRevenue && (
-          <KpiTile label="Revenue" value={revenue ? formatCents(revenue.gross_cents) : ''} unavailable={!revenue} period={period}
-            sub={revenue ? `Paid by customers · ${span}` : null} trend={shownTrend(data, revenue?.trend)}
+          <KpiTile label="Revenue" value={revenue ? formatCents(revenue.sales_cents ?? revenue.gross_cents) : ''} unavailable={!revenue} period={period}
+            sub={revenue ? `${plural(revenue.sales_count ?? revenue.paid_transactions, 'sale', 'sales')} · ${span}` : null}
+            trend={shownTrend(data, revenue?.sales_count != null ? revenue.sales_trend : revenue?.trend)}
             onOpen={can('finance.view') ? () => go(businessTabHref(businessId, 'money')) : undefined} openLabel="Open Money" />
         )}
       </div>
@@ -353,7 +354,7 @@ function DiscoveryCard({ data, span }: { data: BusinessInsights; span: string })
   const steps = [
     showMap && { label: 'Map card opens', value: f.map_card_opens },
     { label: 'Page views', value: f.profile_views ?? data.views?.total ?? null },
-    { label: 'Action taps', value: f.action_taps.total },
+    { label: 'Button taps', value: f.action_taps.total },
   ].filter(Boolean) as Array<{ label: string; value: number | null }>;
   return (
     <InsightCard title="How people reach you" eyebrow={capital(span)}>
@@ -574,6 +575,13 @@ function CustomersCard({ data, span, showRevenue, customersHref, statementHref, 
               {rev.refunded_cents > 0 && <StatRow label="Refunded" value={formatCents(rev.refunded_cents)} />}
               {(rev.fees_cents ?? 0) > 0 && <StatRow label="Fees" hint="Pantopus and card fees" value={formatCents(rev.fees_cents)} />}
               <StatRow label="Yours after refunds and fees" hint="As your Monthly Statement counts it" value={formatCents(rev.net_cents)} />
+              {(rev.pickup_orders ?? 0) > 0 && (
+                <StatRow label="Paid to you at pickup" hint={`${plural(rev.pickup_orders, 'order', 'orders')}. You took this money yourself, so it isn’t in your payouts or your Monthly Statement`}
+                  value={formatCents(rev.pickup_cents)} />
+              )}
+              {(rev.covered_orders ?? 0) > 0 && (
+                <StatRow label="Orders a gift card or reward paid for" hint="A gift card’s money counts on the day it was sold" value={count(rev.covered_orders)} />
+              )}
               {rev.avg_order_cents != null && <StatRow label="Average payment" value={formatCents(rev.avg_order_cents)} />}
               {rev.by_basis && (
                 <>

@@ -48,6 +48,8 @@ export interface PlaceDashboardViewProps {
   /** Tap-through to a group-detail page (W2.3). Cards only show the
    *  chevron when their group has a detail screen. */
   onOpenSection?: (slug: string) => void;
+  /** "Set your pickup day": Today with the pickup editor open. */
+  onSetPickupDay?: () => void;
   /** What the hero opens: the full Today's Pulse stream (W2.5), or Today where the place has no Pulse. */
   onOpenPulse?: () => void;
   /** "Try again" on a section that failed to load: re-read the place. */
@@ -56,6 +58,9 @@ export interface PlaceDashboardViewProps {
   retrying?: boolean;
   /** The resident's places — when 2+, the header opens the multi-home switcher. */
   switchHomes?: PlaceSwitcherHome[];
+  /** The home Place opens on and Today follows, and the way to make the shown one it. */
+  defaultHomeId?: string | null;
+  onMakeDefaultHome?: (id: string) => Promise<void>;
   /** The home currently shown (highlighted in the switcher). */
   activeHomeId?: string | null;
   /** The active home's move-in date; a recent one shows the first-week checklist. */
@@ -87,10 +92,13 @@ export default function PlaceDashboardView({
   linkHomeId = null,
   userInitials,
   onOpenSection,
+  onSetPickupDay,
   onOpenPulse,
   onRetry,
   retrying = false,
   switchHomes,
+  defaultHomeId,
+  onMakeDefaultHome,
   activeHomeId,
   moveInDate = null,
   onSwitchHome,
@@ -160,6 +168,8 @@ export default function PlaceDashboardView({
         status={status}
         initials={userInitials ?? ''}
         switchHomes={switchHomes}
+        defaultHomeId={defaultHomeId}
+        onMakeDefaultHome={onMakeDefaultHome}
         activeHomeId={activeHomeId}
         onSwitchHome={onSwitchHome}
         onAddPlace={onAddPlace}
@@ -222,6 +232,8 @@ export default function PlaceDashboardView({
         {groups.map((group, gi) => {
           const slug = GROUP_TO_SLUG[group.group];
           const onOpen = slug && onOpenSection ? () => onOpenSection(slug) : undefined;
+          // Only the household sets its pickup day: not a guest, nor someone whose claim is in review.
+          const setsPickupDay = !claim && intelligence.viewer?.role !== 'nonresident';
           return (
             // Staggered entrance — decorative; reduced-motion gets it static.
             <div
@@ -244,9 +256,10 @@ export default function PlaceDashboardView({
                         .filter((section) => !fold || !isUnavailableSection(section))
                         .map((section) => (
                           <Fragment key={section.id}>{renderSection(section, {
-                            // Only the household sets its pickup day: not a guest, nor someone whose claim is in review.
-                            setsPickupDay: !claim && intelligence.viewer?.role !== 'nonresident',
-                            onOpen,
+                            setsPickupDay,
+                            // The row that says "Set your pickup day" opens the place to set it, not the top of Today.
+                            onOpen: section.id === 'address_calendar' && setsPickupDay && onSetPickupDay
+                              && (section.data as { needs_pickup_day?: boolean } | null)?.needs_pickup_day === true ? onSetPickupDay : onOpen,
                             onVerify: canVerify ? (setupStage ? onVerifyByMail : openVerify) : undefined,
                             verifyFirst: setupStage,
                             onRetry,

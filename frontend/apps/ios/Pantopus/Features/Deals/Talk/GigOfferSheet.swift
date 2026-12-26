@@ -203,21 +203,32 @@ private struct GigOfferPreview: View {
 }
 
 /// Why an offer couldn't be looked at or sent, above the buttons.
-private struct GigOfferRefusal: View {
+struct GigOfferRefusal: View {
     let words: String
     let needsPayouts: Bool
+    @State private var showsWallet = false
 
     var body: some View {
         VStack(spacing: Spacing.s3) {
             DealCard(title: words, tone: .warning, identifier: "offer.refusal")
             if needsPayouts {
                 DecisionButton(act: Decision.Act(id: "wallet", title: "Go to Wallet", style: .outlined)) {
-                    DeepLinkRouter.shared.handle(path: "/settings/payments")
+                    Keyboard.close()
+                    showsWallet = true
                 }
                 .accessibilityIdentifier("offer.wallet")
             }
         }
         .id(RefusalInSight.place)
+        // Over the sheet it stands in: a link can't open under a sheet, and what was filled in is still there afterwards.
+        .sheet(isPresented: $showsWallet) {
+            // swiftlint:disable:next trailing_closure
+            WalletView(onBack: { showsWallet = false })
+                .closesOnEscape { showsWallet = false }
+                .presentationDragIndicator(.visible)
+                .presentationSizingPageOnIPad()
+                .sheetLeavesScreenColumn()
+        }
     }
 }
 

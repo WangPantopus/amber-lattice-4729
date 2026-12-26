@@ -63,7 +63,10 @@ export interface MailCampaignLifecycleResult {
   } | null;
 }
 
-/** One aggregate count. `count` is null and `suppressed` true when fewer than `k_anonymity_min` homes are behind it. */
+/**
+ * One aggregate count. `count` is null and `suppressed` true when fewer than `k_anonymity_min` homes are behind it, or when
+ * another number on the page would give such a group away. The paid reads and the coupons used are always exact.
+ */
 export interface MailCampaignCell {
   count: number | null;
   suppressed: boolean;
@@ -125,8 +128,17 @@ export interface MailCampaignMetrics {
     /** Attributed sales divided by spend, one decimal ("18.5"). */
     roas: number | null;
     cost_per_customer_cents: number | null;
+    /** True for mail with no coupon (a postcard, a note): it has no sales to show. */
     suppressed: boolean;
+    /** Uses in store with no amount typed in: the real sales are higher. */
+    uses_without_amount?: number;
+    booked_open_cents?: number;
+    refunded_cents?: number;
+    /** What those three say, ready to show; null when there is nothing to add. */
+    note?: string | null;
   };
+  /** The line under the numbers. */
+  privacy_note?: string;
   /** Null until the campaign is funded. */
   budget: MailCampaignBudget | null;
   /** The same homes reached by paper postcard (print and postage per home). */

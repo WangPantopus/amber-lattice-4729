@@ -335,8 +335,8 @@ object GuidanceCatalog {
             title = "You're connected",
             lines =
                 listOf(
-                    GuidanceLine(GuidanceIcon.MessageCircle, "You two can now message each other."),
                     GuidanceLine(GuidanceIcon.Activity, "Their posts show in Pulse under “Connections”."),
+                    GuidanceLine(GuidanceIcon.Calendar, "They’re on your list when you invite people to a plan."),
                 ),
             button = GOT_IT,
         )

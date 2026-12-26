@@ -7,7 +7,8 @@
  *  - PlanCard carries the area only: the public area point stored on the Post,
  *    the area label, a distance band, never the exact point, venue, address,
  *    host's note or the people going.
- *  - PlanDetail adds those, only for the host and people who are in.
+ *  - PlanDetail adds those, only for the host and people who are in. What a guest wrote with their answer goes to the
+ *    host and to that guest, never to the other guests.
  *  - Playdates don't exist for viewers with plans_playdates off, and hide their
  *    time behind day_part until the viewer is in.
  *  - Blocks hide plans and requests both ways; mutes and hidden posts hide plans.
@@ -1099,6 +1100,9 @@ function buildDetail(plan, viewer, ctx) {
     if (card.kids_welcome !== undefined && plan.kids_welcome) entry.kids_count = request.kids_count ?? 0;
     if (viewerIsHost) {
       entry.request_id = request.id;
+      // What they wrote with their answer ("I'll bring bread"): the host's to read, as while they were asking. The other
+      // guests never get it; the guest reads their own in `my_request`.
+      entry.note = request.note || null;
       entry.distance_band = request.distance_band || null;
       entry.kids_count = plan.kind === 'playdate' ? request.kids_count ?? null : entry.kids_count;
       entry.kids_age_bands = plan.kind === 'playdate' ? request.kids_age_bands || [] : undefined;

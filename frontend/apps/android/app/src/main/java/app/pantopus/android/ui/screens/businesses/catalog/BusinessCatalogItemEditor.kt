@@ -13,6 +13,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,6 +69,8 @@ internal fun BusinessCatalogItemEditor(
     onSave: (BusinessCatalogItemDraft) -> Unit,
     canSave: Boolean = true,
     accessNotice: @Composable () -> Unit = {},
+    /** Whether a new item can be ordered unless its owner says no; null while that isn't known, or it isn't a new one. */
+    orderableAtFirst: Boolean? = null,
     /** A copy of another item can be saved as it is. */
     isCopy: Boolean = false,
     isUploadingPhoto: Boolean = false,
@@ -80,11 +83,20 @@ internal fun BusinessCatalogItemEditor(
     val original = initialDraft
     // A location removed since is a change to save, or to put right when it was the only one.
     var draft by remember(initialDraft) { mutableStateOf(initialDraft.soldAmong(places)) }
+    // The business's settings can come after the form opened: they fill the switch in, and what was typed stays.
+    LaunchedEffect(initialDraft, orderableAtFirst) {
+        if (draft.orderable == null && orderableAtFirst != null) draft = draft.copy(orderable = orderableAtFirst)
+    }
+    // Once a new item's pickup part has shown, it stays while the price is changed: a field never goes while it is typed in.
+    var showedOrdering by remember(initialDraft) { mutableStateOf(false) }
+    LaunchedEffect(draft.canBeOrdered) { if (draft.canBeOrdered) showedOrdering = true }
+    val staysOpen = draft.isNew && draft.isBought && showedOrdering
+    val waitsForPrice = draft.orderable == true && !draft.canBeOrdered && draft.orderingError == null
 
     FormShell(
         title = if (isEditing) "Edit item" else "New item",
         isValid = draft.isValid && canSave && !isUploadingPhoto,
-        isDirty = isCopy || draft != original,
+        isDirty = isCopy || draft != original.copy(orderable = original.orderable ?: orderableAtFirst),
         onClose = onClose,
         onCommit = { onSave(draft) },
         rightActionLabel = null,
@@ -174,15 +186,21 @@ internal fun BusinessCatalogItemEditor(
                 }
             }
 
-            if (draft.orderable != null && draft.canBeOrdered) {
+            if (draft.orderable != null && (draft.canBeOrdered || staysOpen)) {
                 FormFieldGroup(title = "Pickup orders") {
                     ToggleRow(
                         title = "Order for pickup",
-                        subtitle = "Customers can put this in their bag and pick it up.",
+                        subtitle =
+                            if (waitsForPrice) {
+                                "Give it one price of at least $0.50 and people can order it."
+                            } else {
+                                "Customers can put this in their bag and pick it up."
+                            },
                         checked = draft.orderable == true,
-                        onToggle = { draft = draft.copy(orderable = it) },
+                        onToggle = { draft = draft.copy(orderable = it, orderableByHand = it) },
                         testTag = "businessCatalog.editor.orderable",
                     )
+                    draft.orderingError?.let { FieldError(it, "businessCatalog.editor.orderable.error") }
                     if (draft.orderable == true) {
                         PantopusTextField(
                             label = "How many you have (optional)",
@@ -203,14 +221,7 @@ internal fun BusinessCatalogItemEditor(
                             fieldTestTag = "businessCatalog.editor.prep",
                         )
                         CatalogOptionsEditor(draft.options) { draft = draft.copy(options = it) }
-                        draft.optionsError?.let {
-                            Text(
-                                text = it,
-                                style = PantopusTextStyle.caption,
-                                color = PantopusColors.error,
-                                modifier = Modifier.testTag("businessCatalog.editor.options.error"),
-                            )
-                        }
+                        draft.optionsError?.let { FieldError(it, "businessCatalog.editor.options.error") }
                     }
                 }
             }
@@ -285,6 +296,14 @@ private fun OnlineBookingRow(onClick: () -> Unit) {
             tint = PantopusColors.appTextMuted,
         )
     }
+}
+
+@Composable
+private fun FieldError(
+    text: String,
+    testTag: String,
+) {
+    Text(text = text, style = PantopusTextStyle.caption, color = PantopusColors.error, modifier = Modifier.testTag(testTag))
 }
 
 @Composable

@@ -36,6 +36,13 @@ extension BusinessCatalogRights {
         return access.isOwner == true || access.permissions.contains("catalog.edit")
     }
 
+    /// May this person change the items of the business? For a screen that isn't told (Orders). A read that failed is a no:
+    /// the words then say whom to ask.
+    static func mayEditItems(of businessId: String, client: APIClient = .shared) async -> Bool {
+        let access: BusinessTeamAccessDTO? = try? await client.request(BusinessTeamEndpoints.access(businessId: businessId))
+        return access?.isOwner == true || access?.permissions.contains("catalog.edit") == true
+    }
+
     /// What a form of `owner`'s says when the server refused its save for the person's role (L45): "services" or
     /// "packages". Nil for every other answer, which keeps its own words.
     static func refusal(_ error: SchedulingError, of owner: SchedulingOwner, what: String) -> String? {

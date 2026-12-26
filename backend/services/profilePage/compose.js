@@ -580,7 +580,7 @@ function buildRecord(ctx, sources, { now }) {
     const vm = monthOf(home.verified_at);
     const how = {
       mail: 'By mail', owner: 'As its verified owner', fast_phone: 'By a phone check', fast_location: 'By a check at home',
-      fast_document: 'By a document',
+      fast_document: 'By a document', landlord: 'By the landlord', id: 'By an ID check',
     }[home.source] || 'By Pantopus';
     const cityLabel = home.city ? [home.city, home.state].filter(Boolean).join(', ') : null;
     const make = (withCity) => line('seen', withCity && cityLabel ? `Home verified in ${cityLabel}` : 'Home verified',

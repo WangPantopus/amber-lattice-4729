@@ -10,7 +10,8 @@ import Foundation
 
 // MARK: - Metrics
 
-/// `GET …/metrics`: aggregate only; a cell under `k_anonymity_min` homes is withheld.
+/// `GET …/metrics`: aggregate only. The bill and the coupons used are exact; what homes did is withheld under
+/// `k_anonymity_min` homes, or when another number shown would give such a group away.
 public struct MailCampaignMetricsDTO: Decodable, Sendable, Hashable {
     public let campaign: Campaign
     public let kAnonymityMin: Int
@@ -20,6 +21,8 @@ public struct MailCampaignMetricsDTO: Decodable, Sendable, Hashable {
     /// Nil until the campaign is funded.
     public let budget: Budget?
     public let paperComparison: Paper?
+    /// The line under the numbers; nil from an older server.
+    public let privacyNote: String?
 
     public struct Campaign: Decodable, Sendable, Hashable {
         public let id: String
@@ -31,6 +34,11 @@ public struct MailCampaignMetricsDTO: Decodable, Sendable, Hashable {
         public let canPause: Bool
         public let canResume: Bool
         public let canEnd: Bool
+
+        /// A free note to the business's own customers: no budget, no coupon.
+        public var isNote: Bool {
+            format == "customer_note"
+        }
 
         private enum CodingKeys: String, CodingKey {
             case id, name, status, format
@@ -81,10 +89,13 @@ public struct MailCampaignMetricsDTO: Decodable, Sendable, Hashable {
         /// Attributed sales divided by spend, one decimal.
         public let roas: Double?
         public let costPerCustomerCents: Int?
+        /// True for mail with no coupon (a postcard, a note): it has no sales to show.
         public let suppressed: Bool
+        /// Uses with no amount, money booked and not collected, refunds: ready to show; nil when there is nothing to add.
+        public let note: String?
 
         private enum CodingKeys: String, CodingKey {
-            case roas, suppressed
+            case roas, suppressed, note
             case attributedText = "attributed_text"
             case costPerCustomerCents = "cost_per_customer_cents"
         }
@@ -101,6 +112,13 @@ public struct MailCampaignMetricsDTO: Decodable, Sendable, Hashable {
         public let spentText: String
         public let remainingText: String
         public let refundableCents: Int
+        /// What reached the card.
+        public let refundedCents: Int?
+        public let refundPendingCents: Int?
+        /// Kept from a campaign ended unused within the hour.
+        public let cancellationFeeCents: Int?
+        /// Said in place of the line about the refund when the bank sent it back.
+        public let refundNote: String?
 
         private enum CodingKeys: String, CodingKey {
             case fundedCents = "funded_cents"
@@ -113,6 +131,10 @@ public struct MailCampaignMetricsDTO: Decodable, Sendable, Hashable {
             case spentText = "spent_text"
             case remainingText = "remaining_text"
             case refundableCents = "refundable_cents"
+            case refundedCents = "refunded_cents"
+            case refundPendingCents = "refund_pending_cents"
+            case cancellationFeeCents = "cancellation_fee_cents"
+            case refundNote = "refund_note"
         }
     }
 
@@ -132,6 +154,7 @@ public struct MailCampaignMetricsDTO: Decodable, Sendable, Hashable {
         case campaign, funnel, redeemed, sales, budget
         case kAnonymityMin = "k_anonymity_min"
         case paperComparison = "paper_comparison"
+        case privacyNote = "privacy_note"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -143,6 +166,7 @@ public struct MailCampaignMetricsDTO: Decodable, Sendable, Hashable {
         sales = try c.decodeIfPresent(Sales.self, forKey: .sales)
         budget = try c.decodeIfPresent(Budget.self, forKey: .budget)
         paperComparison = try c.decodeIfPresent(Paper.self, forKey: .paperComparison)
+        privacyNote = try c.decodeIfPresent(String.self, forKey: .privacyNote)
     }
 }
 

@@ -44,6 +44,9 @@ final class ListingComposeWizardViewModel: WizardModel {
     /// on any successful step transition.
     var errorMessage: String?
 
+    /// Posting was refused: the words stand at the end of a long page, so each try brings them into sight.
+    private(set) var refused: DealProblemPlace?
+
     /// Set once the user reaches the success step, holds the new
     /// listing's id so the "View listing" CTA can route to its detail.
     /// In edit mode this is set to the existing listing's id once the
@@ -98,6 +101,14 @@ final class ListingComposeWizardViewModel: WizardModel {
     /// Guards re-running the vision draft when the user bounces between
     /// the capture and review steps.
     private var hasRequestedAnalysis = false
+
+    /// Where the seller's home is, for "Use my saved address" (`ListingComposePlace.swift`).
+    var homePlace = ListingHomePlace.unasked
+    /// Which home that is, for somebody with several.
+    var homeName: String?
+    @ObservationIgnored var homeReading: Task<Void, Never>?
+    /// The place was chosen here: editing leaves it alone otherwise.
+    var hasChangedPlace = false
 
     // MARK: - Init
 
@@ -459,11 +470,23 @@ final class ListingComposeWizardViewModel: WizardModel {
     }
 
     func setLocationKind(_ kind: ListingComposeLocationKind) {
+        if kind != form.locationKind { hasChangedPlace = true }
         form.locationKind = kind
     }
 
     func setLocationLabel(_ value: String) {
+        guard value != form.locationLabel else { return }
         form.locationLabel = value
+        // Other words aren't the place that was picked.
+        form.meetPoint = nil
+        hasChangedPlace = true
+    }
+
+    /// One from the list, with its place.
+    func pickMeetPoint(_ name: String, at point: ListingComposePoint?) {
+        form.locationLabel = name
+        form.meetPoint = point
+        hasChangedPlace = true
     }
 
     func setAudience(_ audience: ListingAudience) {
@@ -543,6 +566,12 @@ final class ListingComposeWizardViewModel: WizardModel {
         // Nothing goes up for everybody from a form that says "Private match".
         guard !isPrivate, let category = form.category, let priceKind = form.priceKind else { return }
         Analytics.track(.ctaListingComposeSubmit)
+        errorMessage = nil
+        defer {
+            if let words = errorMessage, currentStep != .success {
+                refused = DealProblemPlace(id: ListingComposeErrorBanner.place, words: words, tries: (refused?.tries ?? 0) + 1)
+            }
+        }
         if !isOnlineProvider() {
             errorMessage = "You're offline. Try again when you're back online."
             return
@@ -550,6 +579,7 @@ final class ListingComposeWizardViewModel: WizardModel {
         isSubmitting = true
         defer { isSubmitting = false }
         guard await isNowherePrivately() else { return }
+        await finishHomePoint()
 
         let isFree = priceKind == .free || category == .free
         let listingType = category.listingType
@@ -562,14 +592,14 @@ final class ListingComposeWizardViewModel: WizardModel {
         let backendCategory = submittedCategory(for: category)
         let ingredients = needsFoodDetails && !ingredientList.isEmpty ? ingredientList : nil
         let bestByDate = needsFoodDetails ? form.bestByDay : nil
-        let locationName: String? = form.locationLabel.isEmpty ? nil : form.locationLabel
         let deliveryAvailable = asksItem ? item.draft.delivers : form.deliveryEnabled || form.fulfillment == .delivery
 
         switch mode {
         case .create:
             let request = CreateListingRequest(
                 title: trimmedTitle,
-                description: trimmedDescription,
+                // After the camera nobody is asked for one, and the server refuses an empty one.
+                description: trimmedDescription.isEmpty ? nil : trimmedDescription,
                 price: price,
                 isFree: isFree,
                 category: backendCategory,
@@ -577,10 +607,11 @@ final class ListingComposeWizardViewModel: WizardModel {
                 mediaUrls: mediaUrls,
                 layer: category.layer,
                 listingType: listingType,
-                latitude: nil,
-                longitude: nil,
-                locationName: locationName,
+                latitude: sentPoint?.latitude,
+                longitude: sentPoint?.longitude,
+                locationName: sentLocationName,
                 locationAddress: nil,
+                locationPrecision: sentPrecision,
                 meetupPreference: form.fulfillment.meetupPreference,
                 deliveryAvailable: deliveryAvailable,
                 isWanted: category.isWanted,
@@ -607,7 +638,7 @@ final class ListingComposeWizardViewModel: WizardModel {
             }
         case let .edit(listingId, _):
             guard await saveItem(listingId: listingId, category: backendCategory) else { return }
-            let request = UpdateListingRequest(
+            var request = UpdateListingRequest(
                 title: trimmedTitle,
                 description: trimmedDescription,
                 price: price,
@@ -617,7 +648,10 @@ final class ListingComposeWizardViewModel: WizardModel {
                 mediaUrls: mediaUrls,
                 layer: category.layer,
                 listingType: listingType,
-                locationName: locationName,
+                latitude: sentPoint?.latitude,
+                longitude: sentPoint?.longitude,
+                locationName: sentLocationName,
+                locationPrecision: sentPrecision,
                 meetupPreference: form.fulfillment.meetupPreference,
                 deliveryAvailable: deliveryAvailable,
                 isWanted: category.isWanted,
@@ -626,6 +660,7 @@ final class ListingComposeWizardViewModel: WizardModel {
                 item: movesItem(to: backendCategory) ? item.itemBody : nil,
                 handoff: movesItem(to: backendCategory) ? item.handoff : nil
             )
+            request.clearsPoint = hasChangedPlace && !isPrivate && sentPoint == nil
             do {
                 let response: UpdateListingResponse = try await api.request(
                     ListingsEndpoints.update(id: listingId, body: request)

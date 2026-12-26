@@ -180,9 +180,9 @@ const SECTION_CONFIG: Record<PlaceSectionId, SectionConfig> = {
       const d = data as PlaceAddressCalendarData;
       const next = d.next;
       if (!next) return { value: 'Nothing in the next two weeks', statusDot: 'success' };
-      const when = next.days_until === 0 ? 'today' : next.days_until === 1 ? 'tomorrow' : `in ${next.days_until} days`;
+      const when = next.days_until === 0 ? 'Today' : next.days_until === 1 ? 'Tomorrow' : `In ${next.days_until} days`;
       return {
-        value: `${next.title} ${when}`,
+        value: `${when} · ${next.title}`,
         statusDot: next.days_until <= 1 ? 'warning' : 'success',
         caption: d.needs_pickup_day ? 'Set your pickup day to make this yours' : undefined,
       };

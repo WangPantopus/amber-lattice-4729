@@ -4,10 +4,9 @@ import app.pantopus.android.data.api.models.businessdiscovery.BusinessDiscoveryI
 import app.pantopus.android.data.api.models.businessdiscovery.ItemSearchHitDto
 
 // What a row of "Order, book & shop" leads with, and which of the page's intents it fits (nav simplification spec 2.1b,
-// founder 2026-12-20: never "View" while something better is known). Read only from what the search already says: the
-// items the words matched, the kinds of its featured items, its categories, and whether it takes jobs. Web's
-// `doorwayIntents.ts` and iOS go by the same words. "deli" and "market" are whole words: "Delivery & errands", "Marketing"
-// and "Remodeling" have no menu.
+// founder 2026-12-20). Read only from what the server says of the business: whether people can order from it, book it online
+// or ask it for a quote, and the same for the items the words matched. What a business is called says none of that: a bakery
+// that takes no orders is still a bakery. No answer is a no. Web's `doorwayIntents.ts` and iOS go by the same rule.
 
 /** What the person came to do. One at a time, and a second tap shows everything again; "Open now" is a filter beside them. */
 enum class ShopIntent(
@@ -29,45 +28,20 @@ enum class ShopAction(val words: String) {
     AskQuote("Ask quote"),
 }
 
-private val ORDER_KINDS = setOf("menu_item", "product")
-private val BOOK_KINDS = setOf("service", "class", "membership")
-private val ORDER_WORDS =
-    Regex("food|baker|cafe|café|coffee|restaurant|grocery|catering|\\bdeli\\b|pizza|\\b(?:super)?markets?\\b|goods|retail|shop|store")
-private val BOOK_WORDS =
-    Regex(
-        "beauty|salon|barber|hair|nail|fitness|gym|yoga|massage|spa|tutor|lesson|photograph|pet|groom|child|clean|personal",
-    )
-private val QUOTE_WORDS =
-    Regex(
-        "plumb|electric|handyman|lawn|landscap|moving|mover|home services|roof|paint|repair|contractor|hvac|construction|" +
-            "remodel|tech",
-    )
+private val BusinessDiscoveryItem.canOrder: Boolean
+    get() = takesOrders == true || matchedItems.orEmpty().any { it.isOrderable == true }
 
-private val BusinessDiscoveryItem.kinds: List<String>
-    get() = matchedItems.orEmpty().mapNotNull { it.kind } + catalogPreview.mapNotNull { it.kind }
+private val BusinessDiscoveryItem.canBook: Boolean
+    get() = !bookingSlug.isNullOrBlank() || matchedItems.orEmpty().any { it.bookable == true }
 
-/** Its categories and type as plain words ("home_services" is "home services"). */
-private val BusinessDiscoveryItem.saysOfItself: String
-    get() = (categories + businessType.orEmpty()).joinToString(" ").lowercase().replace('_', ' ').replace('-', ' ')
-
-private val BusinessDiscoveryItem.takesOrders: Boolean
-    get() =
-        matchedItems.orEmpty().any { it.isOrderable == true } || kinds.any { it in ORDER_KINDS } ||
-            ORDER_WORDS.containsMatchIn(saysOfItself)
-
-private val BusinessDiscoveryItem.takesBookings: Boolean
-    get() =
-        matchedItems.orEmpty().any { it.bookable == true } || kinds.any { it in BOOK_KINDS } ||
-            BOOK_WORDS.containsMatchIn(saysOfItself)
-
-private val BusinessDiscoveryItem.givesQuotes: Boolean
-    get() = acceptsGigs || "service" in kinds || QUOTE_WORDS.containsMatchIn(saysOfItself)
+private val BusinessDiscoveryItem.canQuote: Boolean
+    get() = canAskQuote == true
 
 internal fun BusinessDiscoveryItem.fits(intent: ShopIntent?): Boolean =
     when (intent) {
-        ShopIntent.Order -> takesOrders
-        ShopIntent.Book -> takesBookings
-        ShopIntent.Quote -> givesQuotes
+        ShopIntent.Order -> canOrder
+        ShopIntent.Book -> canBook
+        ShopIntent.Quote -> canQuote
         null -> true
     }
 
@@ -75,12 +49,12 @@ internal fun BusinessDiscoveryItem.fits(intent: ShopIntent?): Boolean =
 internal fun BusinessDiscoveryItem.leadAction(intent: ShopIntent?): ShopAction? {
     val toOrder = matchedItems.orEmpty().filter { it.isOrderable == true }
     return when {
-        intent == ShopIntent.Book && takesBookings -> ShopAction.Book
-        intent == ShopIntent.Quote && givesQuotes -> ShopAction.AskQuote
-        takesOrders && toOrder.isNotEmpty() && toOrder.all { it.inStock == false } -> ShopAction.SoldOut
-        takesOrders -> ShopAction.Order
-        takesBookings -> ShopAction.Book
-        givesQuotes -> ShopAction.AskQuote
+        intent == ShopIntent.Book && canBook -> ShopAction.Book
+        intent == ShopIntent.Quote && canQuote -> ShopAction.AskQuote
+        canOrder && toOrder.isNotEmpty() && toOrder.all { it.inStock == false } -> ShopAction.SoldOut
+        canOrder -> ShopAction.Order
+        canBook -> ShopAction.Book
+        canQuote -> ShopAction.AskQuote
         else -> null
     }
 }

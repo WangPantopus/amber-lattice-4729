@@ -45,6 +45,7 @@ function slip(typed, word) {
 }
 
 function readPhrase(said) {
+  if (said.startsWith('=')) return { whole: split(said).join(' ') };
   const open = said.endsWith('~');
   const words = telling(split(said));
   return { open, words: words.map((word) => ({ word, stem: stem(word) })) };
@@ -54,7 +55,7 @@ function readPhrase(said) {
 function readTyped(text) {
   const raw = String(text == null ? '' : text).slice(0, MAX_TYPED);
   const words = telling(split(raw));
-  return { words: words.map((word) => ({ word, stem: stem(word) })), typing: /[\p{L}\p{N}]$/u.test(raw) };
+  return { words: words.map((word) => ({ word, stem: stem(word) })), typing: /[\p{L}\p{N}]$/u.test(raw), whole: split(raw).join(' ') };
 }
 
 const EXACT = 3;
@@ -71,6 +72,7 @@ function hit(typed, said, mayGoOn) {
  * phrases still being typed ("send mo" is on its way to "send money").
  */
 function scorePhrase(phrase, typed, own) {
+  if (phrase.whole) return phrase.whole === typed.whole ? NAMED : 0;
   const free = typed.words.map((_, index) => index);
   const last = typed.words.length - 1;
   // Alone it takes a few letters to tell a word; after another ("send m") one is enough.
@@ -112,12 +114,14 @@ function scorePhrase(phrase, typed, own) {
 // phrases that are only begun ("pay" is the start of "payments") aren't meant.
 const WITHIN = 30;
 const WHOLE = 97;
+// A name typed just as the apps write it ("=my posts"): over anything its words may also mean.
+const NAMED = 150;
 
 /** @returns {(text: string) => { row: object, score: number }[]} the rows these words ask for, best first. */
 function matcher(rows) {
   const read = rows.map((row) => {
     const phrases = row.say.map(readPhrase);
-    return { row, phrases, own: new Set(phrases.flatMap(({ words }) => words.map((said) => said.stem))) };
+    return { row, phrases, own: new Set(phrases.flatMap(({ words = [] }) => words.map((said) => said.stem))) };
   });
   return (text) => {
     const typed = readTyped(text);
@@ -126,7 +130,7 @@ function matcher(rows) {
       .map(({ row, phrases, own }, order) => ({ row, order, score: Math.max(...phrases.map((phrase) => scorePhrase(phrase, typed, own))) }))
       .filter(({ score }) => score > 0)
       .sort((a, b) => b.score - a.score || a.order - b.order);
-    const least = found.length ? Math.max(found[0].score - WITHIN, found[0].score >= WHOLE ? WHOLE : 0) : 0;
+    const least = found.length ? Math.max(Math.min(found[0].score, WHOLE + WITHIN) - WITHIN, found[0].score >= WHOLE ? WHOLE : 0) : 0;
     return found.filter(({ score }) => score >= least).map(({ row, score }) => ({ row, score }));
   };
 }

@@ -112,6 +112,16 @@ enum DealPrivateFlags {
     private static let mirror = OSAllocatedUnfairLock(initialState: false)
 }
 
+/// What Pantopus may learn from, "Repeat this" and "Plan my weekend" (`docs/product/deal-agent/10-learning-contract.md`, section 1):
+/// together with the deal agent, for work or for things. What was remembered stays in the list without it, and can be forgotten.
+enum DealLearningFlags {
+    @MainActor static let shared = TodaySwitch(name: "deal_learning", key: "dealLearning", mirror: mirror) {
+        DealAgentFlags.shared.isOn || ItemDealsFlags.shared.isOn
+    }
+
+    private static let mirror = OSAllocatedUnfairLock(initialState: false)
+}
+
 @Observable
 @MainActor
 final class TodaySwitch {
@@ -119,11 +129,13 @@ final class TodaySwitch {
     static let all = [
         FindingThingsFlags.shared, YourWeekFlags.shared, TableRequestsFlags.shared, HomeAwayFlags.shared,
         GigScopeFlags.shared, DealAgentFlags.shared, DealItemsFlags.shared, ItemDealsFlags.shared,
-        DealPrivateFlags.shared
+        DealPrivateFlags.shared, DealLearningFlags.shared
     ]
 
     /// The deal agent needs these two, so they are read before it.
     private static let first = [GigScopeFlags.shared, DealItemsFlags.shared]
+    /// This one needs the deal agent, so it is read after it.
+    private static let last = [DealLearningFlags.shared]
 
     /// The server switch's name (`FeatureFlag.name`).
     let name: String
@@ -163,7 +175,8 @@ final class TodaySwitch {
     /// isn't even read.
     static func followAll(account: String?) async {
         await follow(first, account: account)
-        await follow(all.filter { part in !first.contains { $0 === part } }, account: account)
+        await follow(all.filter { part in !(first + last).contains { $0 === part } }, account: account)
+        await follow(last, account: account)
     }
 
     private static func follow(_ parts: [TodaySwitch], account: String?) async {

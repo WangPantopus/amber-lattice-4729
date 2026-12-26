@@ -17,6 +17,17 @@ export function readTimes(data: FormData): plans.TimeOption[] {
     };
   });
 }
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+/** "Every Sunday, 4 dates in all", for the host's preview. */
+export function repeatWords(rule: plans.RepeatRule): string {
+  const days = (rule.weekdays ?? []).map((n) => DAYS[n - 1]);
+  const named = days.length > 1 ? `${days.slice(0, -1).join(', ')} and ${days[days.length - 1]}` : days[0];
+  const first = rule.month_days?.[0];
+  const how = rule.freq === 'monthly'
+    ? `Every month${first && !('week' in first) ? ` on day ${first.day}` : ''}`
+    : `Every ${rule.freq === 'biweekly' ? 'other ' : ''}${named ?? 'week'}`;
+  return rule.count ? `${how}, ${rule.count} dates in all` : how;
+}
 export function readRepeat(data: FormData): plans.RepeatRule | null | undefined {
   const freq = data.get('repeat');
   if (!freq || freq === 'keep') return undefined;
@@ -58,13 +69,26 @@ export default function PlanScheduleFields({
   );
   const next = useRef(rows.length);
   const [repeat, setRepeat] = useState(initial?.repeat ? 'keep' : 'once');
+  // The plan's own day, ticked until the host ticks days themselves.
+  const [first, setFirst] = useState(() => localInput(rows[0].start));
+  const [ticked, setTicked] = useState<number[] | null>(null);
+  const firstDay = first ? new Date(first) : null;
+  const days = ticked ?? (firstDay && !Number.isNaN(firstDay.getTime()) ? [((firstDay.getDay() + 6) % 7) + 1] : []);
   return (
     <fieldset className="space-y-3 border-t border-app pt-4">
       <legend className="font-semibold">{poll ? 'Dates to offer' : 'Schedule'}</legend>
       <p className="text-sm text-app-muted">Times in {Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
       {asked && <p role="status" className="text-sm font-medium">The new time is filled in. Nothing changes until you save.</p>}
       {(poll ? rows : rows.slice(0, 1)).map((row, i) => (
-        <div key={row.key} onChange={onTimesChange} className="grid gap-2 sm:grid-cols-2">
+        <div
+          key={row.key}
+          onChange={(e) => {
+            onTimesChange();
+            const field = e.target as HTMLInputElement;
+            if (i === 0 && field.name === 'start') setFirst(field.value);
+          }}
+          className="grid gap-2 sm:grid-cols-2"
+        >
           <label className="block text-sm font-medium">
             {poll ? 'Option ' + (i + 1) + ' starts' : 'Starts'}
             <input
@@ -141,7 +165,16 @@ export default function PlanScheduleFields({
               {repeat === 'monthly' ? (
                 <label className="block text-sm">
                   Day of the month
-                  <input className={fieldClass} name="monthDay" type="number" min="1" max="31" required />
+                  <input
+                    key={first.slice(8, 10)}
+                    className={fieldClass}
+                    name="monthDay"
+                    type="number"
+                    defaultValue={Number(first.slice(8, 10)) || undefined}
+                    min="1"
+                    max="31"
+                    required
+                  />
                 </label>
               ) : (
                 <fieldset>
@@ -149,7 +182,14 @@ export default function PlanScheduleFields({
                   <div className="flex flex-wrap gap-3">
                     {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, i) => (
                       <label key={day}>
-                        <input type="checkbox" name="weekday" value={i + 1} /> {day}
+                        <input
+                          type="checkbox"
+                          name="weekday"
+                          value={i + 1}
+                          checked={days.includes(i + 1)}
+                          onChange={(e) => setTicked(e.target.checked ? [...days, i + 1].sort() : days.filter((d) => d !== i + 1))}
+                        />{' '}
+                        {day}
                       </label>
                     ))}
                   </div>

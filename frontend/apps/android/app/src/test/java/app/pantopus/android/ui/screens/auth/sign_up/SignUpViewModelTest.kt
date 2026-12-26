@@ -76,23 +76,15 @@ class SignUpViewModelTest {
     }
 
     @Test
-    fun `password required, 12 chars, letter, digit`() {
+    fun `password required, and only its length counts`() {
         val vm = buildVm()
         assertEquals("Password is required.", vm.uiState.value.validate(SignUpField.Password))
         vm.onPasswordChange("short1")
         assertEquals("Password must be at least 12 characters.", vm.uiState.value.validate(SignUpField.Password))
-        vm.onPasswordChange("123456789012")
-        assertEquals(
-            "Password must include at least one letter.",
-            vm.uiState.value.validate(SignUpField.Password),
-        )
-        vm.onPasswordChange("abcdefghijkl")
-        assertEquals(
-            "Password must include at least one number.",
-            vm.uiState.value.validate(SignUpField.Password),
-        )
-        vm.onPasswordChange("strongpass12")
+        vm.onPasswordChange("river otter lamp") // no number: the server doesn't ask for one
         assertNull(vm.uiState.value.validate(SignUpField.Password))
+        vm.onPasswordChange("a".repeat(129))
+        assertEquals("Password must be 128 characters or fewer.", vm.uiState.value.validate(SignUpField.Password))
     }
 
     @Test
@@ -203,7 +195,7 @@ class SignUpViewModelTest {
         assertEquals(1, vm.uiState.value.passwordStrength)
         vm.onPasswordChange("passw0rdpass")
         assertEquals(2, vm.uiState.value.passwordStrength)
-        vm.onPasswordChange("strongerpass1!")
+        vm.onPasswordChange("a much longer one")
         assertEquals(3, vm.uiState.value.passwordStrength)
     }
 

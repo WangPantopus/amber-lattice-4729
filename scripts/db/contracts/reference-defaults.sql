@@ -3,7 +3,7 @@ BEGIN;
 SET LOCAL statement_timeout = '30s';
 SET LOCAL ROLE service_role;
 DO $$ BEGIN
-  IF (SELECT count(*) FROM public."HomeRolePermission") <> 33
+  IF (SELECT count(*) FROM public."HomeRolePermission") <> 35
     OR (SELECT count(*) FROM public."PostCategoryTTL") <> 20
     OR (SELECT count(*) FROM public."AddressCalendarRule") <> 111
     OR (SELECT count(*) FROM public."CountyRadonZone") <> 3143

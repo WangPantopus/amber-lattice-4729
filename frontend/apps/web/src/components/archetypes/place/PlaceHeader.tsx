@@ -33,6 +33,9 @@ export interface PlaceHeaderProps {
   onSwitchHome?: (id: string) => void;
   /** Claim or verify another address. */
   onAddPlace?: () => void;
+  /** The home Place opens on and Today follows, and the way to make the shown one it. */
+  defaultHomeId?: string | null;
+  onMakeDefaultHome?: (id: string) => Promise<void>;
   className?: string;
 }
 
@@ -46,6 +49,8 @@ export default function PlaceHeader({
   activeHomeId = null,
   onSwitchHome,
   onAddPlace,
+  defaultHomeId = null,
+  onMakeDefaultHome,
   className = '',
 }: PlaceHeaderProps) {
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -94,6 +99,8 @@ export default function PlaceHeader({
 
       {canSwitch ? (
         <PlaceSwitcher
+          defaultId={defaultHomeId}
+          onMakeDefault={onMakeDefaultHome}
           open={switcherOpen}
           onClose={() => setSwitcherOpen(false)}
           homes={switchHomes ?? []}

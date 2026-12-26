@@ -48,13 +48,26 @@ public struct AIMemoryItemDTO: Decodable, Sendable, Hashable, Identifiable {
         }
     }
 
+    public struct Preference: Decodable, Sendable, Hashable {
+        /// "Delivery for large items".
+        public let title: String
+        public let stateLine: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case title
+            case stateLine = "state_line"
+        }
+    }
+
     public let id: String
     /// "Our furnace filter is 16x25x1."
     public let fact: String
     /// `you`, `household`, `home`, `plans`, `nearby` or `other`.
     public let topic: String
-    /// `fact`, or `plan_alert` ("Plans you'd like", which can't be edited).
+    /// `fact`, `plan_alert` ("Plans you'd like", which can't be edited) or, where the list was asked for them, `preference`.
     public let kind: String
+    /// What a preference is called, and whether it is used now. It has a page of its own.
+    public let preference: Preference?
     /// Used only when a question is about it.
     public let sensitive: Bool
     public let home: Home?
@@ -70,6 +83,7 @@ public struct AIMemoryItemDTO: Decodable, Sendable, Hashable, Identifiable {
         fact = try container.decode(String.self, forKey: .fact)
         topic = try container.decodeIfPresent(String.self, forKey: .topic) ?? "other"
         kind = try container.decodeIfPresent(String.self, forKey: .kind) ?? "fact"
+        preference = try? container.decodeIfPresent(Preference.self, forKey: .preference)
         sensitive = try container.decodeIfPresent(Bool.self, forKey: .sensitive) ?? false
         home = try container.decodeIfPresent(Home.self, forKey: .home)
         inUse = try container.decodeIfPresent(Bool.self, forKey: .inUse) ?? true
@@ -79,7 +93,7 @@ public struct AIMemoryItemDTO: Decodable, Sendable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, fact, topic, kind, sensitive, home, from
+        case id, fact, topic, kind, preference, sensitive, home, from
         case inUse = "in_use"
         case createdAt = "created_at"
         case updatedAt = "updated_at"

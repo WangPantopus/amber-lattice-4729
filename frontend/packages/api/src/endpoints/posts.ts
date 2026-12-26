@@ -361,6 +361,8 @@ export async function getMutedEntities(): Promise<{
 export async function unmuteEntity(params: {
   entityType: 'user' | 'business' | 'persona' | 'topic';
   entityId: string;
+  /** A Pulse topic muted in one area only: that area. */
+  areaId?: string | null;
 }): Promise<{ message: string }> {
   return del('/api/posts/mute', params);
 }

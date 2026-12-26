@@ -29,7 +29,7 @@ const mailVacation = require('../services/mailVacation');
 const pantopusLetters = require('../services/pantopusLetters');
 // A bill's invoice, read live (SRV-7).
 const { attachInvoices } = require('../services/invoiceBills');
-const { MAIL_HOME_NEEDS_PROOF, MAIL_NOT_FOUND } = require('../utils/homeMailAccess');
+const { MAIL_HOME_NEEDS_PROOF, MAIL_NOT_FOUND, onlyHousehold } = require('../utils/homeMailAccess');
 const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const Joi = require('joi');
@@ -79,11 +79,10 @@ const logEventSchema = Joi.object({
 
 
 async function getHomeResidents(homeId) {
-  const { data } = await supabaseAdmin
+  const { data } = await onlyHousehold(supabaseAdmin
     .from('HomeOccupancy')
     .select('user_id, User!inner(id, name, username)')
-    .eq('home_id', homeId)
-    .eq('is_active', true);
+    .eq('home_id', homeId));
   return data || [];
 }
 

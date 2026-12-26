@@ -14,6 +14,8 @@ public enum ListingPart: Hashable, Sendable {
     /// What people want to know, at one question where it is named.
     case ask(String?)
     case talk(String)
+    /// How it changes hands.
+    case handover(String?)
 
     init?(_ path: [String]) {
         let id = path.dropFirst().first
@@ -23,6 +25,7 @@ public enum ListingPart: Hashable, Sendable {
         case "talks":
             guard let id, UUID(uuidString: id) != nil else { return nil }
             self = .talk(id.lowercased())
+        case "handover": self = .handover(id.flatMap { UUID(uuidString: $0) == nil ? nil : $0.lowercased() })
         default: return nil
         }
     }
@@ -42,6 +45,7 @@ struct ListingPartScreen: View {
         return switch part {
         case let .offers(offer): .offers(listingId: listingId, offer: offer)
         case let .ask(key): .questions(listingId: listingId, key: key)
+        case let .handover(offer): .handover(listingId: listingId, offer: offer)
         case .talk: .listing(listingId)
         }
     }
@@ -76,6 +80,8 @@ enum ItemPlace: Hashable {
     case offers(listingId: String, offer: String?)
     /// A discussion. It opens for its two people whatever the switch says.
     case talk(listingId: String, id: String)
+    /// How it changes hands with a card held; without an offer, whichever is under way.
+    case handover(listingId: String, offer: String?)
     case person(id: String, name: String, topic: ChatInitialTopic?)
     case profile(String)
     case edit(String)
@@ -86,6 +92,8 @@ struct ItemPlaceView: View {
     let place: ItemPlace
     /// What was just sent, over the discussion it began.
     var says: String?
+    /// From the handover to the buyer's own offer, where that lies right under it.
+    var onLookAgain: (@MainActor () -> Void)?
     let onBack: @MainActor () -> Void
     @State private var next: ItemPlace?
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
@@ -135,6 +143,21 @@ struct ItemPlaceView: View {
             )
         case let .offers(listingId, offer):
             offers(listingId, opens: offer)
+        case let .handover(listingId, offer):
+            HandoverView(
+                model: HandoverModel(listingId: listingId, offerId: offer),
+                places: HandoverPlaces(
+                    onBack: onBack,
+                    onMessage: { person in
+                        next = .person(
+                            id: person.id,
+                            name: person.displayName ?? "",
+                            topic: ChatInitialTopic(topicType: "listing", topicRefId: listingId, title: "Listing")
+                        )
+                    },
+                    onLookAgain: { if let onLookAgain { onLookAgain() } else { next = .listing(listingId) } }
+                )
+            )
         case let .person(id, name, topic):
             ChatConversationView(
                 viewModel: ChatConversationViewModel(

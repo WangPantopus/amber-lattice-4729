@@ -88,7 +88,8 @@ final class SchedulingOwnerTests: XCTestCase {
     func testHomeEndpointUsesAliasPath() {
         let endpoint = SchedulingEndpoints.getBookingPage(owner: .home(homeId: "home-9"))
         XCTAssertEqual(endpoint.path, "/api/homes/home-9/scheduling/booking-page")
-        XCTAssertTrue(endpoint.query.isEmpty)
+        // No owner: only the phone's time zone goes along.
+        XCTAssertEqual(endpoint.query, ["tz": TimeZone.current.identifier])
     }
 
     func testBusinessGetEndpointCarriesOwnerQuery() {
@@ -102,7 +103,7 @@ final class SchedulingOwnerTests: XCTestCase {
     func testAvailabilityIsAlwaysPersonal() {
         let endpoint = SchedulingEndpoints.getAvailability()
         XCTAssertEqual(endpoint.path, "/api/scheduling/availability")
-        XCTAssertTrue(endpoint.query.isEmpty)
+        XCTAssertEqual(endpoint.query, ["tz": TimeZone.current.identifier])
     }
 
     func testPublicEndpointsAreUnauthenticated() {
