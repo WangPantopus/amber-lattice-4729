@@ -9,7 +9,7 @@
 
 - Draw `label` in the color of `tone` (`gray`, `blue`, `amber`, `green`), small. Never make one up, never translate `status`, `state` or `payment` into one, and never keep one: read the page again after every action.
 - The sentence beside it goes on saying what to do.
-- `badge: null`, or no `badge`: there is no deal yet, or it is an ordinary task. Draw none.
+- `badge: null`, or no `badge`: there is no deal yet, it is an ordinary task, or it is another offer on a private match after a yes (below). Draw none. So `offers[].badge` can be `null` in an inbox too.
 - A `key` you don't know is drawn like any other, by its `label` and `tone`.
 - **The two sides can have different ones at the same moment:** what waits for one of them is "Ready for approval" there, and "Offer sent" or "Discussing" for the other.
 
@@ -30,7 +30,8 @@
 | `sent` | Offer sent | gray | This person's own bid, offer or automatic yes is out and can be accepted without asking them again. A seller's counter-offer too |
 | `discussing` | Discussing | gray | They talk about terms, and nobody has an open offer or bid |
 
-- **This is the order: the first that is true wins.** The server has decided it already.
+- **This is the order: the first that is true wins.** The server has decided it already. Two exceptions, both because an answer is missing that only one person can give: work the helper reported done is "Ready for approval" for the poster and stays "Booked" for the helper; and a private pickup whose collector asks for another time is "Ready for approval" for its owner and stays "Booked" for the collector, whose agreed time holds until the owner says yes.
+- **After a yes, private matches and tasks differ, for a reason.** Another offer on a private match can't be accepted while one was said yes to, so it has no badge. Another bid on a task keeps "Ready for approval" while a helper is reserved, because the poster can release the reservation and book that one. On a public listing there is no such case: a yes declines the other offers.
 - **`line`** is there only where money went back: "Your $85 was given back." Show it under the badge.
 - Work that the helper says is done is "Ready for approval" for the poster, and stays "Booked" for the helper.
 - A poster who asked for a change on a bid reads "Discussing": they still book by hand afterwards.
@@ -44,8 +45,8 @@
 | `GET /api/gigs/{id}/bids/{b}/reservation` | `receipt.badge` |
 | `GET /api/gigs/{id}/talks` and `…/talks/{t}`, `GET /api/listings/{id}/talks` and `…/talks/{t}` | `talks[].badge`, `badge` |
 | `GET /api/listings/{id}/offers` | `offers[].badge`, while `view` is there. It is the badge of `reservation` and `reservation.now` too: those have none of their own |
-| `GET /api/listings/{id}/inbox`, `…/private/{id}/inbox` | `offers[].badge`, `talks[].badge` |
-| `GET /api/listings/selling` | `items[].badge`: of the offer that waits for an answer, else of the one that was promised; `null` without either. `items[].offers[].badge` |
+| `GET /api/listings/{id}/inbox`, `…/private/{id}/inbox` | `offers[].badge`, `talks[].badge`. On a private match `null` for another offer while one was said yes to, because it can't be accepted then; and "Ready for approval" when who collects it asks for another time |
+| `GET /api/listings/selling` | `items[].badge`: of the offer that waits for an answer, else of the one that was promised; `null` without either. `items[].offers[].badge`: `null` for another offer on a private match while one was said yes to, because it can't be accepted then |
 | `GET /api/ai/deals/{id}` | `offers[].badge`, `talks[].badge`, `yeses[].badge`, and `proposal.badge`, "Ready for approval": what it waits for is a decision, also at the seller's own price. A row of `matches[]` or `ask[]` has none |
 
 - **What a search or an instruction does** ("Looking", "Paused", "Ended") is no status of a deal and keeps its line, on its page and in Taken care of.
