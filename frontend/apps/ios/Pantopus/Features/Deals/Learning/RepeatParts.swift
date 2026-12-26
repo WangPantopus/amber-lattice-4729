@@ -58,18 +58,25 @@ enum RepeatSheet: Identifiable {
     case item(FindItemModel)
     case work(FindWorkModel)
     case tasks(RepeatTasksModel)
+    /// "Change preferences" of a weekend plan.
+    case weekend(PlanWeekendModel)
 
     var id: ObjectIdentifier {
         switch self {
         case let .item(model): model.id
         case let .work(model): model.id
         case let .tasks(model): model.id
+        case let .weekend(model): model.id
         }
     }
 
     /// With what is saved.
     @MainActor
     init?(changing page: DealPageResponse) {
+        if let model = PlanWeekendModel(changing: page) {
+            self = .weekend(model)
+            return
+        }
         guard page.repeats != nil else { return nil }
         switch page.role {
         case "buyer": self = .item(FindItemModel(changing: page))
@@ -116,6 +123,9 @@ private struct RepeatSheets: ViewModifier {
                         .keepsTypedWords(model.isTouched, isBusy: model.isSaving)
                 case let .tasks(model):
                     RepeatTasksView(model: model, onBack: close, onStarted: done)
+                        .keepsTypedWords(model.isTouched, isBusy: model.reader.isSaving)
+                case let .weekend(model):
+                    PlanWeekendView(model: model, isSheet: true, onBack: close, onBuilt: done)
                         .keepsTypedWords(model.isTouched, isBusy: model.reader.isSaving)
                 }
             }

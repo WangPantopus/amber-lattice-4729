@@ -59,9 +59,11 @@ struct DealJobs: View {
     var body: some View {
         let fits = page.matches.filter { !$0.asksFirst }
         let asks = page.matches.filter(\.asksFirst)
-        if let title = page.matchesLine { DealHeading(text: title).accessibilityIdentifier("deal.matches") }
+        // A plan says in its own line what fits, beside what is booked.
+        let isPlan = page.schedule != nil
+        if let title = isPlan ? page.matches.isEmpty ? nil : "Everything that fits" : page.matchesLine { DealHeading(text: title).accessibilityIdentifier("deal.matches") }
         ForEach(fits) { match in card(match) }
-        if let nothing = page.none {
+        if let nothing = page.none, !isPlan {
             DealHeading(text: nothing.title)
             if let line = nothing.line {
                 DealCard(

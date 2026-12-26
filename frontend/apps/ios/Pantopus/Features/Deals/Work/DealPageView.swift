@@ -33,6 +33,10 @@ struct DealPageView: View {
     @State private var offering: ItemOfferModel?
     /// The sheet of something that repeats, or a poster's "Repeat for new tasks".
     @State private var repeating: RepeatSheet?
+    /// The job of a weekend plan that stands beside its days, whether there is room for that, and its sums over the page.
+    @State private var picked: String?
+    @State private var isJobBeside = false
+    @State private var breakdown: WeekendBreakdown?
     /// An offer or a question Pantopus would have sent, for the poster to send.
     @State private var beginning: GigTalkBeginning?
     @State private var begun: GigTalkBegun?
@@ -63,7 +67,7 @@ struct DealPageView: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            if !isBeside { DealTopBar(title: model.page?.title ?? "", onBack: onBack) }
+            if !isBeside { DealTopBar(title: model.page.map(title) ?? "", onBack: onBack) }
             ScrollView {
                 content
                     .wideColumnsMargins()
@@ -101,6 +105,19 @@ struct DealPageView: View {
         .repeats($repeating) { id in
             changed()
             if id != model.id { over = .deal(id) }
+        }
+        .sheet(item: $breakdown) { about in
+            if let schedule = model.page?.schedule {
+                WeekendBreakdownSheet(
+                    schedule: schedule,
+                    about: about,
+                    onOpen: { id in
+                        breakdown = nil
+                        over = .gig(id)
+                    },
+                    onClose: { breakdown = nil }
+                )
+            }
         }
         .modifier(BeginsGigTalk(
             beginning: $beginning,
@@ -213,7 +230,8 @@ struct DealPageView: View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             VStack(alignment: .leading, spacing: Spacing.s1) {
                 if let status = page.statusLine { DealOverline(text: status, isHeader: false).accessibilityIdentifier("deal.status") }
-                if isBeside { DealHeading(text: page.title) }
+                if isBeside { DealHeading(text: title(page)) }
+                if let weekend = page.weekend { DealNote(text: weekend).accessibilityIdentifier("deal.weekend") }
                 if page.state == "on", [.negotiate, .handle].contains(page.level) || !page.yeses.isEmpty, let line = page.line {
                     Text(line)
                         .scaledFont(16, weight: .semibold)
@@ -242,6 +260,9 @@ struct DealPageView: View {
             }
             // Also while it is paused or over: the poster may still pick.
             if !page.yeses.isEmpty { DealYeses(yeses: page.yeses) { over = .gig($0) } }
+            if let schedule = page.schedule {
+                WeekendScheduleView(schedule: schedule, picked: $picked, isBeside: $isJobBeside) { breakdown = $0 }
+            }
             if !page.talks.isEmpty { talks(page) }
             if !page.wouldOffer.isEmpty, let gigId = page.gigId {
                 DealWouldOffer(items: page.wouldOffer, gigId: gigId) { beginning = $0 }
@@ -281,6 +302,7 @@ struct DealPageView: View {
     /// is no next step of its own: pausing and changing it stand quietly at the end.
     private func mainKinds(_ page: DealPageResponse) -> [AITakenCareRowDTO.Control.Kind] {
         if !page.isKnown { return [.dealPause] }
+        if page.schedule != nil { return [] }
         if page.repeats != nil { return model.control(.repeatAgain) != nil ? [.repeatAgain] : model.control(.repeatResume) != nil ? [.repeatResume] : [] }
         if page.none != nil { return [.dealEdit, .dealEnd] }
         if model.control(.dealResume) != nil { return [.dealResume, .dealEdit] }
@@ -290,7 +312,18 @@ struct DealPageView: View {
     @ViewBuilder
     private func buttons(_ page: DealPageResponse) -> some View {
         let main = mainKinds(page).compactMap(model.control)
-        if let first = main.first {
+        if let schedule = page.schedule {
+            // Beside its days the job has them.
+            if !isJobBeside {
+                WeekendButtons(
+                    schedule: schedule,
+                    findsNothing: page.none != nil,
+                    edit: model.control(.dealEdit).map { act($0, label: nil) },
+                    onOpen: { over = .gig($0) },
+                    onBreakdown: { breakdown = $0 }
+                )
+            }
+        } else if let first = main.first {
             DealBottomBar(
                 primary: act(first, label: page.none?.actions?.first),
                 quiet: main.dropFirst().first.map { act($0, label: page.none?.actions?.dropFirst().first) }
@@ -335,6 +368,8 @@ struct DealPageView: View {
         guard let page = model.page else { return }
         if !page.isEditable {
             reviewing = DealReviewModel(page: page, onlyLooks: true)
+        } else if page.weekend != nil {
+            repeating = RepeatSheet(changing: page)
         } else if page.isHelpers {
             changing = FindWorkModel(changing: page)
         } else if page.isBuyers {
@@ -362,6 +397,11 @@ struct DealPageView: View {
 // MARK: - What the person set
 
 private extension DealPageView {
+    /// While it has days with jobs a plan is a schedule.
+    func title(_ page: DealPageResponse) -> String {
+        page.schedule == nil ? page.title : "Weekend schedule"
+    }
+
     /// None of an item's sheets is open.
     var isItemClosed: Bool {
         finding == nil && selling == nil && offering == nil
@@ -379,6 +419,9 @@ private extension DealPageView {
     /// The person's own terms, what it promises, and what it did.
     func terms(_ page: DealPageResponse) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
+            if let schedule = page.schedule {
+                WeekendJobBeside(schedule: schedule, picked: picked, onOpen: { over = .gig($0) }, onBreakdown: { breakdown = $0 })
+            }
             if page.repeats == nil {
                 DealOverline(text: overline(page))
                 DealRowGroup(rows: rows(page), identifier: "deal.terms")
@@ -426,7 +469,7 @@ private extension DealPageView {
 
     func overline(_ page: DealPageResponse) -> String {
         switch page.role {
-        case "helper": "Your search"
+        case "helper": page.weekend == nil ? "Your search" : "Your plan"
         case "buyer": "What I\u{2019}m looking for"
         case "seller": "Your instructions"
         default: page.isKnown ? "Only you see this" : "What you set"

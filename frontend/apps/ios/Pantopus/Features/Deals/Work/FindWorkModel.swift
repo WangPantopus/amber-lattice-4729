@@ -224,7 +224,7 @@ final class FindWorkModel: Identifiable {
                 if let clock = page.repeats?.clock { repeating = RepeatDraft(clock) }
                 if case let .helper(given)? = page.terms { fill(given) }
             } else {
-                let seen = try await preview(asked ?? HelperTerms())
+                let seen = try await preview(asked ?? .blank)
                 fill(seen.terms)
                 choices(in: seen)
                 // No home to search from is worth saying at once; nothing chosen yet isn't.

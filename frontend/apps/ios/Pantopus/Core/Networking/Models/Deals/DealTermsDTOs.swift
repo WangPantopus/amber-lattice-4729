@@ -196,6 +196,8 @@ public struct HelperTerms: Codable, Sendable, Hashable {
     /// here it is the third.
     public var auto: Automatic?
     var rest = DealTermsRest()
+    /// Nothing was said yet: only what `rest` has is sent, and the server fills in the rest, from what is remembered too.
+    var isBlank = false
 
     public struct Automatic: Codable, Sendable, Hashable {
         public var mostJobs: Int
@@ -203,6 +205,13 @@ public struct HelperTerms: Codable, Sendable, Hashable {
         private enum CodingKeys: String, CodingKey {
             case mostJobs = "most_jobs"
         }
+    }
+
+    /// What a sheet begins with.
+    static var blank: HelperTerms {
+        var terms = HelperTerms()
+        terms.isBlank = true
+        return terms
     }
 
     public init() {
@@ -260,6 +269,7 @@ public struct HelperTerms: Codable, Sendable, Hashable {
 
     public func encode(to encoder: any Encoder) throws {
         try rest.encode(to: encoder)
+        if isBlank { return }
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(level, forKey: .level)
         try container.encodeIfPresent(targetCentsPerHour, forKey: .targetCentsPerHour)

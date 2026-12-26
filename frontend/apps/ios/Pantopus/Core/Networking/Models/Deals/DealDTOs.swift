@@ -395,6 +395,8 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
     public let repeats: RepeatPage?
     /// It is one of several that something repeating started.
     public let part: RepeatPart?
+    /// A weekend plan's jobs, booked and suggested.
+    public let schedule: WeekendSchedule?
 
     public var isHelpers: Bool {
         role == "helper"
@@ -435,7 +437,7 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case id, role, state, revision, title, sentence, line, rows, summary, promise, matches, none, terms, controls, history, link, talks
-        case progress, household, yeses, repeats
+        case progress, household, yeses, repeats, schedule
         case part = "repeat"
         case wouldOffer = "would_offer"
         case statusLine = "status_line"
@@ -467,6 +469,7 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
         let isRepeating = (try? container.decodeIfPresent(Bool.self, forKey: .repeats)) == true
         repeats = isRepeating ? try RepeatPage(from: decoder) : nil
         part = try? container.decodeIfPresent(RepeatPart.self, forKey: .part)
+        schedule = role == "helper" ? try container.decodeIfPresent(WeekendSchedule.self, forKey: .schedule) : nil
         item = isKnown && !isWork && !isRepeating ? try ItemGoalPage(from: decoder) : nil
         matches = isWork ? try container.decodeIfPresent([Match].self, forKey: .matches) ?? [] : []
         matchesLine = try container.decodeIfPresent(String.self, forKey: .matchesLine)
