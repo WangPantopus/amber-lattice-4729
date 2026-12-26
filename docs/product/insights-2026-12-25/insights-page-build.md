@@ -26,7 +26,7 @@ page: {
   the app's own: `views` (page views by day, from `views.by_day`) and `homes` (verified homes nearby, from `local_potential`).
   An app passes over a kind or an action it doesn't know.
 - **Actions:** `customers`, `money`, `statement`, `reviews`, `asks`, `share_moment`, `share_page`, `item` (with `item_id`), `offer`
-  (a new offer), `note` (a new customer note). The server leaves out what this reader's role can't do. None of them sends anything.
+  (a new offer), `note` (a new customer note), `booking` (its services and team hours). The server leaves out what this reader's role can't do. None of them sends anything.
 - A card keyed `empty` is a business with nothing yet: one warm card, and the verified homes.
 
 ## Where each number comes from
@@ -37,7 +37,8 @@ page: {
 | What brings customers | Page views and taps by source; new customers and sales by how the person **first** came |
 | Best sellers | Items on the period's sales, and services whose visit was finished |
 | Sales you missed | Order pages opened less orders sent, from the first one counted; orders turned down as sold out |
-| Busy hours | Orders, visits and payment links by weekday and hour, against the hours the business is open |
+| Times people wanted | A booking page with nothing free in the next 30 days, or a day tapped that has no time (below) |
+| Busy hours | Orders, visits and payment links by weekday and hour, against the hours the business is open. As many whole days as the period has, ending yesterday, so this afternoon isn't quiet because it is still morning |
 | Regulars | Bought three times or more, last within a year. Quiet: not back in 45 days |
 | Back in 30 days | Of the people who first bought 30 to 90 days ago, whatever period is chosen |
 
@@ -56,6 +57,21 @@ page: {
 - **A tap keeps where its page was opened from** (AI assistants included). Before, every tap said "the page itself".
 - **An offer is never suggested for hours when orders were turned away.**
 - **The free note goes to every customer and follower,** and the card says so: there is no way yet to send one to quiet regulars only.
+
+## Times people wanted and couldn't have (4b)
+
+The customer's booking page says what it is asking for when it reads the free times (`GET /api/public/book/:slug/:service/slots`):
+`asked=page` as it opens, `asked=2027-01-09` when somebody taps a day that has none. The server answers as always and notes it
+when there was nothing to give (`backend/services/scheduling/noTimes.js`): the service and the day in one `FunnelEvent`,
+`booking_no_times`, with no person, browser or address. The website, iPhone and Android send the same two words.
+
+- **A coming day with no times can be tapped now,** in a month that has some. It used to be dead. It opens the note each app already
+  had ("No open times this day", "See next available"), and it is the only way to know which day somebody wanted.
+- **One person asking for three days in half an hour is one time asked.** The other two days only say which are wanted.
+- **The business's own team never counts,** and its own screens read the times without `asked`.
+- **The row shows only while online booking is on** and once somebody has asked. Apps from before this don't send `asked`, so their
+  customers aren't in it.
+- One button on the card, for whichever turned more people away: the sold-out item or the times. The other is a link under it.
 
 ## The owner's letter
 
