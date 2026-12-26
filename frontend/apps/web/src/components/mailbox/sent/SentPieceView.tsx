@@ -470,7 +470,7 @@ export default function SentPieceView({ id }: { id: string }) {
                     <p className="text-sm font-semibold leading-5">Changed your mind?</p>
                     <p className="text-[13px] leading-[18px] text-[#4e5563]">
                       {piece.by_email
-                        ? (piece.by_link ? 'You can take it back until someone opens it.' : 'You can take it back until they open it.')
+                        ? (piece.by_link ? 'You can take it back until someone saves it to a mailbox.' : 'You can take it back until they save it to a mailbox.')
                         : `It waits for the carrier until ${clock(piece.take_back_until)} ${shortDay(piece.take_back_until)} (your clock).`}
                     </p>
                   </div>
