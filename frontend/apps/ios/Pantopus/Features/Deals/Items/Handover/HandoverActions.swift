@@ -62,6 +62,10 @@ struct HandoverActions: View {
                 ) { model.sheet = .problem }
                 PlaceRowDivider()
             }
+            if offer.receipt != nil {
+                HoldReceiptRow(offer: offer)
+                PlaceRowDivider()
+            }
             last(message: "Message the seller")
         }
     }

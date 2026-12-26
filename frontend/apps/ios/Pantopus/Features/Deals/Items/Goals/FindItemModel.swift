@@ -9,33 +9,6 @@
 import Observation
 import SwiftUI
 
-/// Where a search begins: words from the Marketplace, or a saved search. The words are handed over here, never in an address.
-public struct FindItemStart: Hashable, Sendable {
-    var query: String?
-    var category: String?
-    /// "Let Pantopus handle it" on its row in Saved.
-    var savedSearchId: String?
-    /// The same on a quiet heads-up's own page.
-    var watchId: String?
-
-    /// It stands already, and stays as it is where this isn't turned on.
-    var isKept: Bool {
-        savedSearchId != nil || watchId != nil
-    }
-
-    var from: String {
-        watchId == nil ? "From your saved search." : "From your quiet heads-up."
-    }
-
-    var stays: String {
-        watchId == nil ? "It stays an alert. I do nothing else with it." : "It stays a quiet heads-up. I do nothing else with it."
-    }
-
-    var staysAsIs: String {
-        watchId == nil ? "Then it stays the alert it is." : "Then it stays the quiet heads-up it is."
-    }
-}
-
 @Observable
 @MainActor
 final class FindItemModel: Identifiable {
@@ -90,7 +63,12 @@ final class FindItemModel: Identifiable {
 
     /// "Repeat this", off at first.
     var repeating = RepeatDraft() {
-        didSet { if repeating != oldValue { reader.repeats = repeating.terms() } }
+        didSet {
+            guard repeating != oldValue else { return }
+            reader.repeats = repeating.terms()
+            // A yes given beforehand is for one search, never for one that repeats.
+            if repeating.isOn, level == .handle { level = .negotiate }
+        }
     }
 
     /// Somebody at home looks for the same thing: the step that asks about it, and that it was answered.
@@ -149,7 +127,7 @@ final class FindItemModel: Identifiable {
 
     /// A search that runs already, opened for a change.
     init(changing page: DealPageResponse, api: APIClient = .shared) {
-        start = FindItemStart()
+        start = FindItemStart(isAllowed: page.permission?.takeBack != nil)
         self.api = api
         isGoalOpen = false
         reader = ItemGoalReader(role: "buyer", api: api)
@@ -188,7 +166,7 @@ final class FindItemModel: Identifiable {
     }
 
     var levels: [DealLevelChoice] {
-        DealLevelChoice.from(reader.seen?.levels).filter { $0.isOffered || $0.id == level }
+        DealLevelChoice.from(reader.seen?.levels, handles: canAskForHold).filter { $0.isOffered || $0.id == level }
     }
 
     // MARK: Reading
@@ -215,6 +193,8 @@ final class FindItemModel: Identifiable {
 
     private func fill(_ given: BuyerTerms) {
         var given = given
+        // What they allowed stands: the server calls such a search one that negotiates.
+        if start.isAllowed { given.level = DealLevel.handle.rawValue }
         // Until someone picks one, the server's own end moves with what they choose.
         if !isChange, !isAsked { given.until = nil }
         if !isChange, !start.isKept || given.kind == nil { given.kind = terms.kind }
@@ -263,7 +243,7 @@ final class FindItemModel: Identifiable {
 
     /// Where a first offer could come from. Without one it is asked among the rules.
     var suggestedTarget: DealSuggestion? {
-        level == .negotiate ? reader.seen?.suggestion("target_cents") : nil
+        negotiates ? reader.seen?.suggestion("target_cents") : nil
     }
 
     /// It stands as it was suggested, so where it comes from stands beside it.
@@ -274,7 +254,7 @@ final class FindItemModel: Identifiable {
     /// The terms were read back: where the first offer is asked, and what somebody at home shared.
     func wasRead() {
         guard reader.isRead(terms) else { return }
-        targetPlace = DealTargetPlace.after(targetPlace, isNegotiating: level == .negotiate, isSuggested: suggestedTarget != nil)
+        targetPlace = DealTargetPlace.after(targetPlace, isNegotiating: negotiates, isSuggested: suggestedTarget != nil)
         fillSuggested()
     }
 
@@ -344,6 +324,7 @@ final class FindItemModel: Identifiable {
 
     /// Which row a problem stands at. What is missing is said once they tried; what can't be, at once.
     func problem(_ field: String) -> String? {
+        if field == "target_cents", needsFirstOffer { return hasTried ? "Choose a first offer. I start there." : nil }
         guard let line = reader.problem(field) else { return nil }
         if field == "query" { return hasTried ? line : nil }
         if field == "target_cents" { return hasTried || !target.isEmpty ? line : nil }
@@ -368,19 +349,20 @@ final class FindItemModel: Identifiable {
     func save() async -> String? {
         hasTried = true
         guard reader.isRead(terms) else { return nil }
-        if reader.seen?.cardId == nil {
+        if reader.seen?.cardId == nil || needsFirstOffer {
             stop()
             return nil
         }
         let id = await reader.start(terms)
+        if let id, asksForHold { HoldAsk.after(id) }
         if id != nil { opened = terms } else if reader.isStale { await readChanged(reader.refusal ?? DealWords.unsure) }
         return id
     }
 
     private func stop() {
         let ofRepeating = (reader.seen?.problems ?? []).compactMap(\.field).filter { $0.hasPrefix("repeat.") }
-        guard let row = (Self.rows + ofRepeating).first(where: { reader.problem($0) != nil }),
-              let words = reader.problem(row) else { return }
+        guard let row = (Self.rows + ofRepeating).first(where: { problem($0) != nil }),
+              let words = problem(row) else { return }
         if row == "must" { open = .must }
         if ["query", "by", "radius_miles", "until"].contains(row) { isGoalOpen = true }
         if ["last_cents", "same_day_cents"].contains(row) || row == "target_cents" && targetPlace == .adjust { isAdjusting = true }

@@ -219,7 +219,7 @@ struct FindItemRules: View {
                 }
                 .id("findItem.at.must")
                 // Nothing suggests one, so it is asked here.
-                if model.level == .negotiate, model.targetPlace == .rules {
+                if model.negotiates, model.targetPlace == .rules {
                     PlaceRowDivider()
                     FindItemFirstOffer(model: model)
                 }
@@ -269,7 +269,7 @@ private struct FindItemPreferences: View {
                 ) { $0.label }
             }
             if model.reader.seen?.terms.knowsWorth == true, model.terms.priority == .bestValue { worth }
-            if model.level == .negotiate { FindItemNegotiate(model: model) }
+            if model.negotiates { FindItemNegotiate(model: model) }
         }
     }
 

@@ -20,6 +20,8 @@ struct DealPageView: View {
         case item(ItemPlace)
         /// The one that repeats, or one that it started.
         case deal(String)
+        /// "Reserve one match for me", and one hold on a card.
+        case hold
     }
 
     @State private var model: DealPageModel
@@ -80,14 +82,14 @@ struct DealPageView: View {
         }
         .background(Theme.Color.appBg)
         .wideColumnsScreen()
-        .task { await model.read() }
+        .task { await readAndAsk() }
         .task { await GigRoom.hearReservations { await model.read() } }
         // Started again, or paused, from the list.
         .onChange(of: known) { Task { await model.read() } }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.read() } } }
         // Changed on another device, or an answer that got lost: the page behind a sheet is read again when it closes.
         .onChange(of: changing == nil && instructing == nil && reviewing == nil && repeating == nil && isItemClosed) { _, closed in
-            if closed { Task { await model.read() } }
+            if closed { Task { await readAndAsk() } }
         }
         .modifier(DealPageSheets(
             changing: $changing,
@@ -173,6 +175,8 @@ struct DealPageView: View {
             ItemPlaceView(place: place) { over = nil }
         case let .deal(id):
             DealPageView(id: id, onBack: { over = nil }, onChanged: onChanged)
+        case .hold:
+            HoldPermissionPage(dealId: model.id, onBack: { over = nil }, onAllowed: { said($0.title) }, onTakenBack: { said($0) })
         case let .talk(gigId, id):
             GigTalkScreen(
                 gigId: gigId,
@@ -230,6 +234,7 @@ struct DealPageView: View {
     private func doing(_ page: DealPageResponse) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             DealPageHead(page: page, title: isBeside ? title(page) : nil)
+            if let permission = page.permission, permission.takeBack != nil { holdPermission(permission) }
             if let part = page.part {
                 DealCard(title: part.line, opens: true, identifier: "deal.part") { over = .deal(part.dealId) }
             }
@@ -399,6 +404,23 @@ private extension DealPageView {
         finding == nil && selling == nil && offering == nil
     }
 
+    func readAndAsk() async {
+        await model.read()
+        // "Handle everything" was chosen on the sheet: the permission is asked for here, on a page of its own.
+        if HoldAsk.take(model.id), model.page?.permission != nil { over = .hold }
+    }
+
+    func holdPermission(_ permission: HoldPermission) -> some View {
+        HoldPermissionCard(dealId: model.id, permission: permission, onOpen: { over = .hold }, onSaid: { said($0, $1) })
+    }
+
+    /// Allowed, or taken back, here or on the permission's own page.
+    func said(_ words: String, _ kind: ToastKind = .success) {
+        over = nil
+        model.toast = ToastMessage(text: words, kind: kind)
+        Task { await model.read() }
+    }
+
     /// The discussions this one instruction speaks in.
     @ViewBuilder
     func talks(_ page: DealPageResponse) -> some View {
@@ -434,6 +456,7 @@ private extension DealPageView {
             if page.repeats == nil, let promise = page.promise {
                 DealNote(text: page.isBuyers ? "\(promise) Nobody sees your limit." : promise)
             }
+            if let permission = page.permission, permission.takeBack == nil { holdPermission(permission) }
             if !page.isKnown { DealNote(text: DealWords.newer).accessibilityIdentifier("deal.newer") }
             if page.repeats != nil || page.schedule != nil { DealHistory(page: page) }
             if canRepeat(page) {

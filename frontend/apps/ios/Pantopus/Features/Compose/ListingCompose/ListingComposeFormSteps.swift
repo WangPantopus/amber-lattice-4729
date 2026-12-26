@@ -249,15 +249,13 @@ struct ListingComposeLocationStep: View {
     var body: some View {
         HeadlineBlock("Where will the handoff happen?")
         SubcopyBlock(
-            viewModel.asksItem
-                ? "Your exact address isn\u{2019}t shown. You share it yourself, after you say yes."
-                : "Your exact address is only shared with the buyer after both sides commit."
+            "Buyers never see your exact address here. You share it yourself, after you say yes."
         )
         ListingOptions {
             ForEach(ListingComposeLocationKind.allCases, id: \.self) { kind in
                 ListingOptionRow(
                     label: kind.label,
-                    subtitle: viewModel.placeWords(kind),
+                    subtitle: viewModel.placeWords(kind, saysWhoShares: false),
                     isSelected: viewModel.form.locationKind == kind,
                     identifier: "listingCompose_locationKind_\(kind.rawValue)"
                 ) {
@@ -270,5 +268,6 @@ struct ListingComposeLocationStep: View {
                 ListingMeetPointField(viewModel: viewModel, identifier: "listingCompose_locationLabel")
             }
         }
+        ListingPinChoice(viewModel: viewModel)
     }
 }

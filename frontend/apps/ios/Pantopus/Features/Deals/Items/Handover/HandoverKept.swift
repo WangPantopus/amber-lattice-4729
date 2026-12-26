@@ -110,6 +110,11 @@ struct HandoverKept: View {
                 PlaceRowDivider()
             }
             HandoverRow(title: "See the listing", rests: false, identifier: "handover.listing") { places.onLookAgain() }
+            // What Pantopus did by itself can be read here, too.
+            if !model.isSeller, offer.receipt != nil {
+                PlaceRowDivider()
+                HoldReceiptRow(offer: offer)
+            }
             if !model.isSeller, let release = kept.cancel {
                 PlaceRowDivider()
                 HandoverRow(title: release.label, isDestructive: true, rests: model.rests, identifier: "handover.release") {

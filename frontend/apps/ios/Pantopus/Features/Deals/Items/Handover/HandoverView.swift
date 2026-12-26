@@ -113,6 +113,7 @@ struct HandoverView: View {
     private func top(_ offer: ListingOfferDTO, _ now: HandoverNow) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             HandoverStanding(now: now, badge: offer.badge, isSeller: model.isSeller).id(HandoverStanding.place)
+            if !model.isSeller { HoldFreeUntil(offer: offer) }
             if let warning = now.warning { DealCard(title: warning, tone: .warning, identifier: "handover.warning") }
             // A wrong code is said at its field.
             if let said = model.said, !(said.step == .code && now.code?.enabled == true) { HandoverSaid(words: said.words) }
@@ -124,7 +125,9 @@ struct HandoverView: View {
 
     private func rows(_ offer: ListingOfferDTO) -> [DealRowDTO] {
         guard let rows = offer.view?.rows, !rows.isEmpty else { return [DealRowDTO(label: "Payment total", value: model.price)] }
-        return rows
+        // What Pantopus held by itself says how much of the month it takes.
+        guard let month = offer.receipt?.month, offer.reservation?.now?.state == "held" else { return rows }
+        return rows + [DealRowDTO(label: month.line, value: month.text)]
     }
 }
 
@@ -250,6 +253,10 @@ private struct HandoverIsOver: View {
                 badge: model.offer?.badge,
                 identifier: "handover.none"
             )
+            // What Pantopus did by itself can be read afterwards, too.
+            if !model.isSeller, let offer = model.offer, offer.receipt != nil {
+                PlaceGroupSurface(horizontalPadding: Spacing.s4) { HoldReceiptRow(offer: offer) }
+            }
             DealQuietButton(act: DealAct(title: "See the listing", identifier: "handover.listing", run: onLookAgain))
         }
         .padding(.top, Spacing.s4)

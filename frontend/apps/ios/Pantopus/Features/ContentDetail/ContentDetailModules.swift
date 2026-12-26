@@ -155,31 +155,6 @@ public struct ContentDetailTwoStop: Sendable, Hashable {
     }
 }
 
-/// Interactive mini map for task location — tap to open a full-screen
-/// explorer with pan and zoom (mirrors the RN / web gig detail map).
-public struct ContentDetailLocationMap: Sendable, Hashable {
-    public let latitude: Double
-    public let longitude: Double
-    /// When true, render a ~500m privacy circle instead of an exact pin.
-    public let isApproximate: Bool
-    public let footnote: String
-    public let category: GigsCategory
-
-    public init(
-        latitude: Double,
-        longitude: Double,
-        isApproximate: Bool,
-        footnote: String,
-        category: GigsCategory
-    ) {
-        self.latitude = latitude
-        self.longitude = longitude
-        self.isApproximate = isApproximate
-        self.footnote = footnote
-        self.category = category
-    }
-}
-
 /// Inline wrap of trust/status capsules placed mid-flow (gig V2 trust
 /// row sits between the photo strip and the bid list).
 public struct ContentDetailCapsuleRow: Sendable, Hashable {

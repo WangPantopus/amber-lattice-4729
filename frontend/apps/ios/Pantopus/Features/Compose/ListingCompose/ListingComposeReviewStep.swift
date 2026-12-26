@@ -101,12 +101,13 @@ struct ListingComposeReviewStep: View {
 
     private var locationSummary: String {
         guard let kind = viewModel.form.locationKind else { return "—" }
+        let pin = viewModel.hasPin ? " · on the map" : ""
         switch kind {
-        case .savedAddress: return kind.label
+        case .savedAddress: return kind.label + pin
         case .meetPoint:
             return viewModel.form.locationLabel.isEmpty
                 ? kind.label
-                : "\(kind.label) · \(viewModel.form.locationLabel)"
+                : "\(kind.label) · \(viewModel.form.locationLabel)" + pin
         }
     }
 }
