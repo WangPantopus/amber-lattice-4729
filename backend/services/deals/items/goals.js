@@ -110,7 +110,11 @@ function forBuyer(home, given, now, { negotiation = false, saved = null, live = 
   const { level, target_cents: target, last_cents: last, same_day_cents: sameDay } = given;
   const limit = given.limit_cents === undefined ? saved?.limit_cents ?? null : given.limit_cents;
   if ((level === 'negotiate' && !negotiation) || (given.handle && !holding)) problems.push({ field: 'level', line: OFF_LINE });
-  if (level === 'negotiate' && !target) problems.push({ field: 'target_cents', line: 'Choose a first offer. I start there.' });
+  // "Handle everything" goes on to a page of its own, which needs all three of these: said here, at their fields.
+  const handles = Boolean(given.handle && holding);
+  if ((level === 'negotiate' || handles) && !target) problems.push({ field: 'target_cents', line: 'Choose a first offer. I start there.' });
+  if (handles && !kind) problems.push({ field: 'kind', line: 'Say what kind of thing it is. I only reserve what I can check.' });
+  if (handles && !limit) problems.push({ field: 'limit_cents', line: 'Say the most you’d pay. I never go over it.' });
   if (target && limit && target > limit) problems.push({ field: 'target_cents', line: `That’s over your ${words.dollars(limit)} limit.` });
   else if (last && target && last < target) problems.push({ field: 'last_cents', line: 'Your last offer can’t be less than your first offer.' });
   else if (last && !target) problems.push({ field: 'target_cents', line: 'Choose a first offer as well.' });

@@ -65,7 +65,7 @@ Read before the sheet is shown, and once more right before the hold. `brand` and
 Two separate yeses, in this order: "Reserve one match for me" (07A) and "Allow one automatic hold" (07B). By hand is chosen when the sheet opens, each time.
 
 - **For one search, for one hold.** It holds the search's number and its version. It ends when it is used, when the search ends, is paused or is changed in anything, when the card changes, or when they take it back. No setting, preference or learned habit ever gives it.
-- **Proven to be them, each time:** by face or fingerprint, or by signing in again. The phone's passcode alone isn't enough. Today a phone without Face ID may accept the passcode, and the server isn't told: the app has to say which it was, and where it can't, the person signs in again.
+- **Proven to be them, each time:** by face or fingerprint, or by signing in again. The phone's passcode alone isn't enough. Today a phone without Face ID may accept the passcode, and the server isn't told: the app has to say which it was, and where it can't, the person signs in again. A phone that only says "by one of the two" is believed for its own key (`biometric`).
 - **The seller has said yes** to exactly these terms: they accepted the offer, or their own permission did. No hold for a listing whose seller hasn't answered.
 - **The offer is one that this search sent.** An offer the buyer made by hand never leads to an automatic hold, also when the search would have made the same one and the seller says yes to it: they are asked to reserve it themselves. The offer says which search sent it, and no other search or older version of it counts. (lead)
 - **The agreed hour is at least an hour after the hold,** so that the 30 minutes and the way there fit in between. (lead)
@@ -73,7 +73,9 @@ Two separate yeses, in this order: "Reserve one match for me" (07A) and "Allow o
 - **Consent.** The words cover what Stripe asks of a payment with nobody there ([Stripe](https://docs.stripe.com/payments/save-and-reuse)): that Pantopus may start it for them, how often and until when (once, until Friday at 6 PM), how the amount comes about (the price, delivery and fees, at most $250), and how to cancel. Each version of the words has a number and never changes afterwards.
 - **A lawyer reads these words before the first real card.** Until then only test cards.
 
-**As built (December 26, 2026):** one agreement uses the permission up. Once a seller has said yes to an offer that Pantopus sent, nothing else is offered under it, whatever became of that one. An hour lies between the bank's yes and the agreed time, so the last hold is asked for 62 minutes before. A card that the bank gave another number isn't the card they allowed: the hold is let go, and they are asked.
+**As built (December 26, 2026):** one agreement uses the permission up. Once a seller has said yes to an offer that Pantopus sent, nothing else is offered under it, whatever became of that one. An hour lies between the bank's yes and the agreed time, so the last hold is asked for 62 minutes before. A card that the bank gave another number isn't the card they allowed: it is read at Stripe right before the hold and compared again with what the bank held, and they are asked.
+
+**What it sent goes with the permission (lead, December 26, 2026).** Stopping, pausing or changing the search, "Pause all", taking it back: in the same step in the database an offer that waits is withdrawn, and a yes that no card is held for yet is canceled. When it runs out, an offer that waits is withdrawn. The seller reads that and no reason. As a second net the database refuses a seller's yes to an offer whose permission is over. So nobody keeps a thing for somebody who has stopped, and there is never a reservation without a hold because of it. An offer made by hand stays. When something else kept the card from being held (it was declined, the hours were over), the buyer is asked, and the yes stands.
 
 ## 6. Cancelling
 
@@ -97,7 +99,7 @@ Two separate yeses, in this order: "Reserve one match for me" (07A) and "Allow o
 - **Reasons**, chosen from a list. The buyer: "I changed my mind", "I found another one", "I can't make the time". The seller: "I sold it another way", "I can't make the time", "It's broken or changed". The other one reads which it was.
 - **Not a late cancellation:** the other side changed the price, a fact or the time; it isn't as described; Pantopus made a mistake.
 - **Who sees that it was late:** only the person who canceled, before they tap: "This is a late cancellation. After two in 30 days I stop buying for you by myself for 30 days." The other side reads the reason, never the word "late" or a count. It isn't on a profile, in a rating or in the order of anything.
-- **What late ones do (lead):** after two in 30 days, Pantopus stops buying by itself for that buyer, or from that seller, for 30 days, and tells them. Nothing else. Buying and selling by hand goes on. A cancellation of something reserved by hand is kept with its reason and counts for nothing.
+- **What late ones do (lead):** after two in 30 days, Pantopus stops buying by itself for that buyer, or from that seller, for 30 days, and tells them. Nothing else. Buying and selling by hand goes on. Whoever it is hears it once, when it begins. A cancellation of something reserved by hand is kept with its reason and counts for nothing.
 - **The seller corrects the price or a fact after the hold:** the hold is let go and the buyer is asked. Never a hold for something else than they allowed. As built: at once for anything that has to be looked at again (a new price on the listing alone changes nothing that was agreed), and never once the handover has begun: from then on the two ask each other, and the buyer's page says what changed.
 - **Pause all** stops new holds. One that is there stays until they cancel it, with its button right beside it.
 
@@ -186,7 +188,8 @@ The buyer cancels while the seller types the code. The seller cancels while the 
 - The five minutes count from the moment a hold had to go. Something paid by hand that we heard of less than ten minutes before the hold is no mistake either.
 - The email about a stop is sent again every hour until it has gone out, and a hold that Stripe wouldn't let go of is tried again every two minutes.
 - A mistake of ours that a person looks at stays open when the buyer confirms meanwhile.
-- **What it doesn't see:** a pause that has ended since, a block, a mandate that was taken back since, a trial limit that the founder lowered afterwards, a payment that lost its hold's number, and whether the bank's card really is a credit card (that is asked right after the bank's answer, by what places it).
+- It judges by what was so when the hold was sent: a block, shopping turned off, a pause (which ends the permission, so it is seen after it has ended) and the trial's numbers as they were then (`limits.was`).
+- **What it doesn't see:** a block that was lifted since, a mandate that was changed twice, a payment that lost its hold's number, and whether the bank's card really is a credit card (that is asked right after the bank's answer, by what places it).
 
 ## 11. What is kept about each purchase
 
@@ -198,7 +201,7 @@ Kept with the purchase, added to and never changed. The buyer can read all of th
 - Why this one: the rule that put it first, in the sentence the person reads.
 - What happened, each with its time: hold asked for, confirmed, end of the 30 minutes, the real end of the hold, cancellation and reason, confirmation or code, tries, charge, payout, "Something is wrong", who looked and when.
 
-**As built:** on the attempt itself, which stays when a listing is deleted: why it was this one, each step with its time, who ended it and whether that was late, that something was reported, and how a person settled it. A private reason isn't in it.
+**As built:** on the attempt itself, which stays when a listing is deleted: why it was this one, each step with its time, who ended it and whether that was late, that something was reported, each wrong code, what the seller was paid, and how a person settled it. A private reason isn't in it, and the buyer's receipt leaves out what the seller was paid.
 
 ## 12. A search of the whole home
 
@@ -229,7 +232,7 @@ Read in `20261225191842_autopilot_v2_foundation_restore.sql` on December 25, 202
 2. `AgentWatch.permission` (jsonb): section 11's first point. Never changes once written.
 3. `AgentAttempt.events` (jsonb): only longer, never different. And its terms stay frozen after the money is settled too.
 4. `FeatureFlag.limits` (jsonb): when the trial opened (written once), everybody who was ever let in (only longer), who looks at problems, and lower numbers if wanted. The highest ones are in the function.
-5. `reserve_item_hold(...)`: locks the switch's row, the person's row with the pause (`UserNotificationPreferences`, which Autopilot's own functions lock too, so nothing slips past it from there), the search, the mandate, the watch, the attempt, then the listing and the offer in the order our other steps use. Refuses unless all of sections 2 to 6 hold at that moment, with a code for each, and claims the sending in the same step. **A retry after a stop repeats every check.** The switch is read there, so "off" works at once and not a minute later. `enabled_globally` and `enabled_for_internal_team` are refused.
+5. `reserve_item_hold(...)`: locks the switch's row, the person's row with the pause (`UserNotificationPreferences`, which Autopilot's own functions lock too, so nothing slips past it from there), the search, the mandate, the watch, the attempt, then the listing and the offer in the order our other steps use. Refuses unless all of sections 2 to 6 hold at that moment, with a code for each, and claims the sending in the same step. **A retry after a stop repeats every check.** The switch is read there, so "off" works at once and not a minute later. `enabled_globally` and `enabled_for_internal_team` are refused. The other five switches are read there as well. Somebody without a settings row gets one first, as it reads without one, so that a pause in that moment has something to wait for. An open payment page counts for the month, however old, unless Stripe says at that moment that nobody approved anything there.
 6. `end_item_offer(…)`: section 7's one row. **The row is the accepted offer** (`ListingOffer`), because a card held by hand has no attempt; `AgentAttempt` points to it. It answers who won.
 7. `stop_item_holds(why)`: turns the switch off. It can't turn it on.
 

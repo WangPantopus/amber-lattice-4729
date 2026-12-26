@@ -168,6 +168,7 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
     // What each one says, in words for its reader (07-items-contract.md, section 5).
     const views = offers?.length && await itemsOn(req.user) ? await dealItems.viewsOf(listing, offers, { reader: isSeller ? 'seller' : 'buyer' }) : null;
     const reserving = views && (await itemReserveOn(req.user) || (await require('../services/deals/spend/hold').heldAmong(offers.map((offer) => offer.id))).size > 0);
+    const receipts = views && !isSeller ? await require('../services/deals/spend/permission').receiptsFor(userId, offers.map((offer) => offer.id)) : null;
     const enriched = await Promise.all(
       (offers || []).map(async (offer, i) => {
         const checkout = !isSeller ? await listingOfferService.buyerCheckoutSummary({ offer, listing, buyerId: userId }) : undefined;
@@ -186,6 +187,8 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
         ...shownOffer(offer, userId),
         ...(views ? { view: viewBeside(views.get(offer.id), now), badge: await badges.ofOffer(listing, offer, { reader, payment: isSeller ? views.get(offer.id).payment?.state : checkout?.state, held }) } : {}),
         ...(!isSeller ? { checkout } : {}),
+        // "See permission and receipt", for good: the buyer's alone, and null for a card they held themself.
+        ...(receipts ? { receipt: receipts.get(offer.id) || null } : {}),
         // The item is held for them: until when, and what happens then, for each side in its own words.
         ...(shown ? { reservation: kept && !offer.ending ? { ...keptBeside(kept, now, views.get(offer.id)), now } : now ? { now } : null } : {}),
         buyer: serializeTaskPerson(people[i].buyer.creator),

@@ -19,14 +19,21 @@ const { DealError, autoHoldOn, OFF } = require('../switches');
 const HOUR = 60 * 60 * 1000;
 const MOST = { purchase: 25000, month: 50000 };
 const DAY_HOURS = { from: '08:00', to: '21:00' };
-const TEXT_VERSION = 1;
-// Never changed once somebody may have read it: another text is another number.
+const TEXT_VERSION = 2;
+// Never changed once somebody may have read it: another text is another number. (Nobody but us has read 1.) A line break is a new paragraph.
 const TEXTS = {
-  1: ({ card, thing, until, purchase, month, hours }) => `Pantopus may agree on one ${thing} in my name by itself, and hold my ${card} for it once, without me being there: until ${until}, and for ${purchase} at most. The amount is the price and the delivery that were agreed with the seller, and nothing is added to it. `
-    + `It holds the card only ${hours} by the clock at your home, and never when I would pass ${month} in one month with what else I pay by card in Pantopus. Stamps, appeal packets and memberships don’t count there. A hold is not a charge: I am charged only when I confirm that I have it. I can cancel for free without a reason for 30 minutes, and after that until the handover with one. `
-    + 'Until the card is held I can take this back at any time in “Taken care of”.',
+  2: ({ card, thing, until, purchase, month, hours }) => [
+    `Pantopus may agree on one ${thing} in my name by itself, and hold my ${card} for it once, without me being there. This ends on ${until}.`,
+    `It costs ${purchase} at most: the price and the delivery that were agreed with the seller, and nothing is added to it.`,
+    `Pantopus holds the card only ${hours} by the clock at my home, and never when I would pass ${month} in one month with what else I pay by card in Pantopus. Stamps, appeal packets and memberships don’t count there.`,
+    'A hold is not a charge. I am charged only when I confirm that I have it: by tapping that, or by giving the seller my code. I can cancel for free until the handover: for 30 minutes without a reason, after that with one.',
+    'Until the card is held I can take this back at any time, on the page of this search. Pausing, changing or stopping the search ends it too, and takes back an offer that Pantopus sent for me.',
+  ].join('\n\n'),
 };
-const RESERVE_TEXT = ({ thing, until, purchase }) => `Pantopus may agree on one ${thing} in my name by itself, until ${until}, for ${purchase} at most. It asks me before anything is held on a card.`;
+const RESERVE_TEXT = ({ thing, until, purchase }) => [
+  `Pantopus may agree on one ${thing} in my name by itself, for ${purchase} at most. This ends on ${until}. It asks me before anything is held on a card.`,
+  'I can take this back at any time, on the page of this search. Pausing, changing or stopping the search ends it too, and takes back an offer that Pantopus sent for me.',
+].join('\n\n');
 
 const time = Joi.string().pattern(/^([01]\d|2[0-3]):(00|15|30|45)$/);
 const range = Joi.object({ from: time.required(), to: time.required() });
@@ -34,8 +41,8 @@ const giveSchema = Joi.object({
   revision: Joi.number().integer().min(1).required(), text_key: Joi.string().max(80).allow(null).default(null), reserve: Joi.boolean().valid(true).required(),
   // Null: "Ask me before any hold".
   hold: Joi.object({ card_id: Joi.string().uuid().required(), per_purchase_cents: Joi.number().integer().min(100).max(MOST.purchase).required(), month_cents: Joi.number().integer().min(100).max(MOST.month).required(), hours: Joi.object({ week: range.required(), weekend: range.required() }).required(), text_version: Joi.number().integer().required() }).allow(null).required(),
-  // How the phone knew them. A passcode, or not saying, isn't enough: then they sign in again.
-  verified_by: Joi.string().valid('face', 'fingerprint', 'passcode').allow(null).default(null),
+  // How the phone knew them; `biometric`: by one of the first two, and the phone doesn't say which. A passcode, or not saying, isn't enough: then they sign in again.
+  verified_by: Joi.string().valid('face', 'fingerprint', 'biometric', 'passcode').allow(null).default(null),
 });
 
 // ─── The card ──────────────────────────────────────────────────────────────
@@ -80,11 +87,11 @@ function hoursView(hours, now) {
   const last = now.set({ hour: Number(hours.week.to.slice(0, 2)), minute: Number(hours.week.to.slice(3)) }).minus({ minutes: 30 });
   return {
     week: { ...hours.week, text: rangeText(hours.week, now) }, weekend: { ...hours.weekend, text: rangeText(hours.weekend, now) }, widest: DAY_HOURS,
-    title: 'When Pantopus can purchase for me', any_hour: { title: 'Goes on at any hour', line: 'Looking and negotiating.' }, waits: { title: 'Waits for your hours', line: `Every hold, with all of its 30 minutes. With “until ${hourText(hours.week.to, now)}” the last one is at ${words.hour(last)}.` },
+    title: 'When Pantopus can purchase for me', any_hour: { title: 'Goes on at any hour', line: 'Looking, negotiating and sending an offer in your name.' }, waits: { title: 'Waits for your hours', line: `Every hold, with all of its 30 minutes. With “until ${hourText(hours.week.to, now)}” the last one is at ${words.hour(last)}.` },
     line: 'Never before 8 AM or after 9 PM.',
   };
 }
-const hoursText = (hours, now) => (hours.week.from === hours.weekend.from && hours.week.to === hours.weekend.to ? `from ${rangeText(hours.week, now)}` : `from ${rangeText(hours.week, now)} on weekdays and from ${rangeText(hours.weekend, now)} at the weekend`);
+const hoursText = (hours, now) => (hours.week.from === hours.weekend.from && hours.week.to === hours.weekend.to ? `from ${rangeText(hours.week, now)}` : `from ${rangeText(hours.week, now)} on weekdays and from ${rangeText(hours.weekend, now)} on weekends`);
 
 // ─── The search it is for ──────────────────────────────────────────────────
 
@@ -144,14 +151,14 @@ async function forPage(user, row) {
   }
   if (!live) {
     const why = whyNot(row);
-    return why ? null : { state: 'none', title: 'Reserve one match for me', line: 'I ask before I agree to anything.', open: { method: 'GET', path: `/api/ai/deals/${row.id}/hold-permission` }, take_back: null };
+    return why ? null : { state: 'none', title: 'Reserve one match for me', line: 'Off. I ask before I agree to anything.', open: { method: 'GET', path: `/api/ai/deals/${row.id}/hold-permission` }, take_back: null };
   }
   const { permission } = watch;
   const until = words.near(words.at(watch.expires_at, permission.zone), words.at(Date.now(), permission.zone));
   return {
-    state: permission.card ? 'hold' : 'reserve', title: permission.card ? 'One automatic hold allowed' : 'I may reserve one', line: permission.card ? `Up to ${words.dollars(permission.per_purchase_cents)} on your ${BRANDS[String(permission.card.brand).toLowerCase()] || 'card'} ending in ${permission.card.last4}, until ${until}.` : `Until ${until}. I ask before anything is held on your card.`,
+    state: permission.card ? 'hold' : 'reserve', title: permission.card ? 'One automatic hold allowed' : 'I may reserve one', line: permission.card ? `Up to ${words.dollars(permission.per_purchase_cents)} on your ${BRANDS[String(permission.card.brand).toLowerCase()] || 'card'} ending in ${permission.card.last4}, until ${until}. Pausing or changing this search ends it.` : `Until ${until}. I ask before anything is held on your card. Pausing or changing this search ends it.`,
     open: { method: 'GET', path: `/api/ai/deals/${row.id}/hold-permission` },
-    take_back: { label: 'Take this back', method: 'DELETE', path: `/api/ai/deals/${row.id}/hold-permission`, confirm: { title: 'Take this back?', body: 'I go on looking, and ask you before I agree to anything. An offer I sent that nobody has answered is taken back too.', yes: 'Take it back', no: 'Keep it' } },
+    take_back: { label: 'Take this back', method: 'DELETE', path: `/api/ai/deals/${row.id}/hold-permission`, confirm: { title: 'Take this back?', body: 'I go on looking, and ask you before I agree to anything. An offer I sent for you is taken back too, unless your card is held for it.', yes: 'Take it back', no: 'Keep it' } },
   };
 }
 
@@ -168,13 +175,13 @@ async function sheet(user, id, { now = Date.now() } = {}) {
   const must = config.must.map((one) => facts.mustText(config.kind, one));
   const hours = { week: DAY_HOURS, weekend: DAY_HOURS };
   return {
-    deal_id: row.id, revision: row.revision, blocked: problem ? { code: problem[0], line: problem[1] } : null, given: given?.take_back ? given : null,
+    deal_id: row.id, revision: row.revision, blocked: problem ? { code: problem[0], line: problem[1] } : null, given: given?.take_back ? { ...given, text: (await latest(row)).permission.text } : null,
     // How it opens, each time: nothing is chosen for them.
     chosen: 'ask',
     reserve: {
       title: `Reserve one ${thing}`, rows: [{ label: 'Maximum total', value: words.dollars(most) }, { label: 'Must have', value: must.length ? words.capital(must.map((text, i) => (i ? words.lower(text) : text)).join(' · ')) : 'Nothing in particular' },
         { label: { delivery: 'Delivery', pickup: 'Pickup', either: 'Pickup or delivery' }[config.handoff], value: config.by ? `By ${words.near(words.at(config.by, config.zone), at)}` : 'Any day' }, { label: 'Stop looking', value: words.near(until, at) }],
-      option: { title: 'Reserve one match for me', line: `I offer for one in your name once it fits everything here, and stop all other ${thing} offers when it’s reserved. No substitutions.` }, note: { title: 'Payment is separate', line: 'Choose on the next screen whether to approve the card hold yourself.' },
+      option: { title: 'Reserve one match for me', line: `I offer for one in your name once a seller agrees to terms that fit everything here, or asks no more than your first offer. I stop all other ${thing} offers when it’s reserved. No substitutions.` }, note: { title: 'Payment is separate', line: 'Choose on the next screen whether to approve the card hold yourself.' },
       footer: 'I’ll ask if a required detail is missing or the total changes.', next: 'Review payment choice', ask: 'Ask before reserving',
     },
     hold: {
@@ -225,6 +232,7 @@ async function preview(user, id, body) {
   return { text, text_key: keyOf(text), text_version: body.hold ? body.hold.text_version : TEXT_VERSION, button: body.hold ? 'Verify and allow one hold' : 'Verify and let me reserve one' };
 }
 
+const BODY = ['face', 'fingerprint'];
 const NOT_GIVEN = {
   SWITCH_OFF: () => OFF.items(), TRIAL_OVER: () => new DealError(409, 'TRIAL_OVER', 'This isn’t available any more.'), PAUSED: () => new DealError(409, 'PAUSED', 'Everything is paused. Start it again first.'),
   SEARCH_CHANGED: () => new DealError(409, 'SEARCH_CHANGED', 'Your search has changed. Read it again first.'), MANDATE_OFF: ({ most }) => new DealError(409, 'MANDATE_OFF', most ? `You allow Pantopus ${words.dollars(most)} at most for shopping.` : 'You turned shopping off for Pantopus. Turn it on again first.'),
@@ -234,7 +242,7 @@ const NOT_GIVEN = {
 async function give(user, id, body, proof) {
   const now = Date.now();
   // A phone's own check counts only with a face or a finger; it says which it was. Everything else is signing in again.
-  if (proof.method !== 'password' && !['face', 'fingerprint'].includes(body.verified_by)) {
+  if (proof.method !== 'password' && !BODY.includes(body.verified_by) && !(proof.method === 'device_key' && body.verified_by === 'biometric')) {
     // Somebody who signs in with Apple or Google has no password to say: then it takes a phone that knows them.
     const has = (await require('../../authDeviceService').availableStepUpMethods({ userId: user.id, sessionRow: null, purpose: 'allow_item_hold' })).includes('password');
     throw new DealError(403, 'STEP_UP_REQUIRED', has ? 'Sign in again to allow this.' : 'This takes a phone that knows you by your face or finger, or a password for your account.', { purpose: 'allow_item_hold', methods: has ? ['password'] : [] });
@@ -277,8 +285,18 @@ const DID = {
   given_back: ({ cents }) => `${words.dollars(cents)} came back to you`, stopped: () => 'A second check found that you hadn’t allowed this', nothing: ({ why }) => ({ declined: 'Your card was declined', needs_you: 'Your bank wanted you to approve it' }[why] || 'Nothing was held'),
   // Why the seller ended it is said where it was always said. What was private isn't here at all.
   // A private reason, none at all and a block read the same here as everywhere.
-  ended: ({ by, why }) => (by === 'seller' && why === 'sold_elsewhere' ? 'The seller marked it as sold' : by === 'seller' && why ? 'The seller canceled' : { buyer: 'You canceled', clock: 'The time ran out' }[by] || 'It was canceled'), reported: () => 'Something was wrong, and a person was asked to look', looked_at: () => 'A person at Pantopus settled it',
+  ended: ({ by, why }) => (by === 'seller' && why === 'sold_elsewhere' ? 'The seller marked it as sold' : by === 'seller' && why ? 'The seller canceled' : { buyer: 'You canceled', clock: 'The time ran out' }[by] || 'It was canceled'), reported: () => 'Something was wrong, and a person was asked to look', looked_at: () => 'A person at Pantopus settled it', code_wrong: () => 'A wrong code was typed',
 };
+const monthView = (all, permission) => ({ text: `${words.dollars(all)} of ${words.dollars(permission.month_cents)}`, line: 'This month, with this one' });
+/** The way to the receipt, for each of this buyer's offers that a card was held for, or asked for, by itself: Map(offer id → { label, method, path, month }). For the buyer alone. */
+async function receiptsFor(userId, offerIds) {
+  if (!offerIds.length) return new Map();
+  const { data, error } = await supabaseAdmin.from('AgentAttempt').select('provider_ref, watch:watch_id(permission)').eq('user_id', userId).eq('provider_kind', 'pantopus_native').eq('spend_category', 'shopping').in('provider_ref', offerIds);
+  if (error) throw new Error(`Receipts read failed: ${error.message}`);
+  if (!data.length) return new Map();
+  const all = await monthOf(userId, data[0].watch.permission.zone);
+  return new Map(data.map((one) => [one.provider_ref, { label: 'See permission and receipt', method: 'GET', path: `/api/ai/hold-receipts/${one.provider_ref}`, month: monthView(all, one.watch.permission) }]));
+}
 /** "See permission and receipt": what they allowed in the words they saw, what it had to be, and what happened. Only the buyer's own. */
 async function receipt(user, offerId) {
   const { data, error } = await supabaseAdmin.from('AgentAttempt').select('id, terms_snapshot, events, reserved_cents, provider_hold_expires_at, watch:watch_id(permission)').eq('user_id', user.id).eq('provider_kind', 'pantopus_native').eq('provider_ref', offerId).maybeSingle();
@@ -291,12 +309,13 @@ async function receipt(user, offerId) {
   const held = data.events.find((one) => one.did === 'held');
   return {
     offer_id: offerId, title, price: words.dollars(data.reserved_cents), parts: terms.delivery_cents ? `${words.dollars(terms.item_cents)} + ${words.dollars(terms.delivery_cents)}` : null, free_until: held?.free_until || null, card_until: data.provider_hold_expires_at,
-    month: { text: `${words.dollars(Number(month.all))} of ${words.dollars(permission.month_cents)}`, line: 'This month, with this one' },
-    allowed: { text: permission.text, text_version: permission.text_version, given: when(permission.given_at), verified: { password: 'You signed in again', face: 'By your face', fingerprint: 'By your fingerprint' }[permission.proof.by], card: `${BRANDS[String(card.brand).toLowerCase()] || 'Card'} ending in ${card.last4}` },
+    month: monthView(await monthOf(user.id, permission.zone), permission),
+    allowed: { text: permission.text, text_version: permission.text_version, given: when(permission.given_at), verified: { password: 'You signed in again', face: 'By your face', fingerprint: 'By your fingerprint', biometric: 'By your face or fingerprint' }[permission.proof.by], card: `${BRANDS[String(card.brand).toLowerCase()] || 'Card'} ending in ${card.last4}` },
     why: data.terms_snapshot.why || null,
     confirmed: must.map((one) => ({ key: one.key, label: `As the seller confirmed: ${words.lower(facts.mustText(item.kind, one))}` })),
-    happened: data.events.map((one) => ({ at: one.at, when: when(one.at), text: (DID[one.did] || (() => one.did))(one) })),
+    // (What the seller was paid is on our record, and theirs.)
+    happened: data.events.filter((one) => one.did !== 'paid_out').map((one) => ({ at: one.at, when: when(one.at), text: (DID[one.did] || (() => one.did))(one) })),
   };
 }
 
-module.exports = { receipt, giveSchema, sheet, preview, give, takeBack, forPage, latest, stands, hoursProblem, thingOf, TEXTS, MOST, DAY_HOURS };
+module.exports = { receipt, receiptsFor, giveSchema, sheet, preview, give, takeBack, forPage, latest, stands, hoursProblem, thingOf, TEXTS, MOST, DAY_HOURS };

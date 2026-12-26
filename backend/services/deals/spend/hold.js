@@ -395,7 +395,9 @@ async function tellRest(attempt) {
   const ended = attempt.events.find((one) => one.did === 'ended');
   if (!ended?.late || !['buyer', 'seller'].includes(ended.by)) return;
   const who = ended.by === 'buyer' ? attempt.user_id : attempt.terms_snapshot.seller_id;
-  if (!(await rpc('item_holds_rest', { p_user_id: who, p_side: ended.by, p_at: new Date().toISOString() }))) return;
+  // It began with this one: not yet at the moment before, and not when an earlier one had begun it already.
+  const rests = (at) => rpc('item_holds_rest', { p_user_id: who, p_side: ended.by, p_at: at });
+  if (!(await rests(ended.at)) || await rests(new Date(Date.parse(ended.at) - 1).toISOString())) return;
   if (ended.by === 'seller') {
     await sales().tellAbout(await offerOf(attempt), who, { type: 'listing_offer_confirm', icon: '⏸️', key: `item-hold:${attempt.id}:rest:seller`, title: 'Nothing of yours is reserved automatically for 30 days', body: 'That was your second late cancellation in 30 days. People can still buy from you and reserve it themselves.' });
     return;
@@ -432,9 +434,12 @@ async function sweep(now = Date.now()) {
   // Said yes to, and nobody has asked for the hold yet: the server stopped, or the hours hadn't begun.
   const { data: waiting, error: waitingError } = await supabaseAdmin.from('ListingOffer').select('*').not('sent_by_rule', 'is', null).eq('status', 'accepted').is('ending', null).order('id').limit(PAGE * 5);
   if (waitingError) throw failed('Offers read failed', waitingError);
-  const { data: begun, error: begunError } = waiting.length ? await OURS(supabaseAdmin.from('AgentAttempt').select('provider_ref')).in('provider_ref', waiting.map((offer) => offer.id)) : { data: [] };
-  if (begunError) throw failed('Holds read failed', begunError);
-  const had = new Set(begun.map((one) => one.provider_ref));
+  const had = new Set();
+  for (let i = 0; i < waiting.length; i += PAGE) {
+    const { data: begun, error: begunError } = await OURS(supabaseAdmin.from('AgentAttempt').select('provider_ref')).in('provider_ref', waiting.slice(i, i + PAGE).map((offer) => offer.id));
+    if (begunError) throw failed('Holds read failed', begunError);
+    for (const one of begun) had.add(one.provider_ref);
+  }
   const { data: held, error: heldError } = await heldOnes();
   if (heldError) throw failed('Holds read failed', heldError);
   const done = { recovered: await each(left, 'hold_recovery', (attempt) => recover(attempt, now)),

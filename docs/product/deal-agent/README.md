@@ -194,6 +194,10 @@ Where the design left something open, or the app already does it another way.
 | 159 | After a stop an admin's list doesn't open automatic holds again; it takes a line that only somebody with the database can write | Turning it on again is the founder's alone, and a page can't tell the founder from another admin |
 | 160 | Late cancellations count from the record of the hold, not from the offer | A seller who deleted the listing would have none. A card held by hand has no such record and counts for nothing |
 | 161 | A confirmation and a release at the same moment: whichever took the sale's row first counts, and for two minutes after a release has begun nobody can confirm | Otherwise somebody goes home with a thing whose hold is leaving |
+| 162 | What a search sent is taken back in the step that ends its permission, also a yes that no card is held for yet | A seller would keep a thing for somebody who has stopped. When something else kept the card from being held, the yes stands and the buyer is asked, because they still want it |
+| 163 | The receipt's link stands on the offer itself, not in what `reservation` says | `reservation` ends two days after the sale, and what somebody allowed has to be readable for good |
+| 164 | A payment page that somebody opened and left counts for the month, unless Stripe says at that moment that nothing was approved there | Approved a second ago, our own record doesn't know it yet, and the month would be passed |
+| 165 | No card for something on the Marketplace is charged without the buyer's own yes, asked where the charge is made. One whose charge had begun before that was written down is only finished | Whoever calls the charge, now or later, can't leave it out |
 
 ## Kept for later phases
 

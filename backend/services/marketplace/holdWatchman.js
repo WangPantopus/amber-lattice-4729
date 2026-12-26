@@ -268,13 +268,17 @@ async function unrecorded({ limits, automatic, now }) {
     }
   }
   if (!out.length) return [];
-  const known = new Set((await rows(supabaseAdmin.from('Payment').select('stripe_payment_intent_id').in('stripe_payment_intent_id', out.map((intent) => intent.id)), 'Payments')).map((row) => row.stripe_payment_intent_id));
+  // A hundred at a time: all of them in one address would be too long for it.
+  const known = new Set();
+  for (let i = 0; i < out.length; i += 100) for (const row of await rows(supabaseAdmin.from('Payment').select('stripe_payment_intent_id').in('stripe_payment_intent_id', out.slice(i, i + 100).map((intent) => intent.id)), 'Payments')) known.add(row.stripe_payment_intent_id);
   const strange = out.filter((intent) => !known.has(intent.id));
   if (!strange.length) return [];
-  const writing = new Set((await rows(supabaseAdmin.from('AgentAttempt').select('id').eq('dispatch_state', 'claiming').gte('reserved_at', new Date(now - 24 * HOUR).toISOString()).in('id', strange.map((intent) => intent.metadata.agent_attempt_id)), 'Holds')).map((row) => row.id));
-  const slow = strange.filter((intent) => writing.has(intent.metadata.agent_attempt_id) && intent.created * 1000 < now - 2 * HOUR);
+  const some = strange.slice(0, 100);
+  const writing = new Set((await rows(supabaseAdmin.from('AgentAttempt').select('id').eq('dispatch_state', 'claiming').gte('reserved_at', new Date(now - 24 * HOUR).toISOString()).in('id', some.map((intent) => intent.metadata.agent_attempt_id)), 'Holds')).map((row) => row.id));
+  const slow = some.filter((intent) => writing.has(intent.metadata.agent_attempt_id) && intent.created * 1000 < now - 2 * HOUR);
   if (slow.length) logger.error('marketplace.holds_not_finished', { attempts: slow.map((intent) => intent.metadata.agent_attempt_id) });
-  return strange.filter((intent) => !writing.has(intent.metadata.agent_attempt_id));
+  // (The rest an hour later.)
+  return some.filter((intent) => !writing.has(intent.metadata.agent_attempt_id));
 }
 
 /** Once an hour: every automatic hold of the last weeks, whoever wrote it. */

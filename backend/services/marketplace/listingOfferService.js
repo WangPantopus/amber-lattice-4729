@@ -1527,7 +1527,7 @@ async function afterSale(offer, payment, at, { late = false } = {}) {
     const { problem = null } = (await offerById(offerId).catch(() => null))?.handover || {};
     if (problem && !problem.solved_at) {
       const title = listing?.title || 'the item';
-      await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '⚠️', key: `listing-paid:${payment.id}`, title: `We’re looking at it: ${title}`, body: `${buyerName}’s card was charged, and they say something is wrong. Your money for it waits until somebody at Pantopus has looked at it.` });
+      await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '⚠️', key: `listing-paid:${payment.id}`, title: `We’re looking at it: ${title}`, body: `${buyerName}’s card was charged${require('./handover').buyerSaysSo(problem) ? ', and they say something is wrong' : ''}. Your money for it waits until somebody at Pantopus has looked at it.` });
       await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '⚠️', key: `listing-paid:${payment.id}:buyer`, title: `We’re looking at it: ${title}`, body: `Your card was charged ${dollars(payment.amount_total)} after all. The seller’s money waits until somebody at Pantopus has looked at it.` });
       return;
     }

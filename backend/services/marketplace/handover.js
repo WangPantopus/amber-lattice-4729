@@ -133,7 +133,7 @@ function view(listing, offer, { reader, held = null, ended = false, name = null,
   const why = late ? 'Say why, or keep it between us. ' : changed ? 'The seller changed something, so no reason is needed. ' : asks ? '' : `No reason needed until ${clock(freeUntil)}. `;
   const cancel = !seller && (given || received || problem || asked) ? null : {
     label: late || asks ? 'Cancel' : 'Cancel for free', free_until: freeUntil, asks_seller: asks,
-    line: `There’s no fee. ${why}${asks ? asksLine : goes}`,
+    line: `${seller ? 'There’s no fee.' : 'You aren’t charged, and there’s no fee.'} ${why}${asks ? asksLine : goes}`,
     // `late_line` is for a card that Pantopus held by itself. Something reserved by hand is canceled with a reason, and counts for nothing.
     reasons: late ? listed(REASONS[reader]) : null, private_reasons: late ? privately.choices(name) : null, late_line: late && held.payment.metadata?.agent_attempt_id ? `This is a late cancellation. After two in 30 days I stop buying ${seller ? 'from you' : 'for you'} by myself for 30 days. An emergency or a safety concern doesn’t count.` : null,
   };
@@ -145,7 +145,7 @@ function view(listing, offer, { reader, held = null, ended = false, name = null,
     const net = held.payment.amount_total - (held.payment.amount_platform_fee || 0);
     return {
       state, title: { problem: problem?.what === 'no_answer' ? `${who} hasn’t answered` : buyerSaysSo(problem) ? 'The buyer says something is wrong' : 'We’re looking at it', asked: 'Do you still have it?', held: given ? `Waiting for ${who} to confirm` : `${price} is held on ${name ? `${name}’s` : 'the buyer’s'} card` }[state],
-      line: { problem: 'You haven’t been paid. We’re looking at it. If you still have it, don’t hand it over.', asked: `${reason ? `${reason.did}. “${reason.said}”` : 'This was canceled.'} If you still have it, we release the hold on their card now.`, held: `You receive ${words.dollars(net)} when they confirm that they have it.` }[state],
+      line: { problem: 'You haven’t been paid. We’re looking at it. If you still have it, don’t hand it over.', asked: `${reason ? `${reason.did}. “${reason.said}”` : 'This was canceled.'} If you still have it, we release the hold on their card now.`, held: `You receive ${words.dollars(net)} when they confirm that they have it.${Date.parse(freeUntil) > ms && !open && !given ? ` ${who} can cancel freely until ${clock(freeUntil)}: wait until then before you prepare or leave.` : ''}` }[state],
       you_receive_cents: net, warning: SELLER_WARNING, cancel: asked ? null : cancel, still_have: asked ? { label: 'Yes, I still have it' } : null, handed_over: theyHaveIt,
       code: problem || asked ? null : { label: 'Enter the buyer’s code', enabled: open && Boolean(code?.opened_at) && left > 0 && !outdated, why: outdated ? 'They have to look at what you corrected first.' : left <= 0 ? 'Too many wrong codes. They can still confirm on their own phone.' : !open ? early : code?.opened_at ? null : 'It’s on the buyer’s phone, for a door without a connection.', tries_left: Math.max(left, 0) },
     };

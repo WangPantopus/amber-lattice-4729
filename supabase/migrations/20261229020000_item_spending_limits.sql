@@ -205,7 +205,7 @@ $$;
 CREATE FUNCTION public.item_holds_rest(p_user_id uuid, p_side text, p_at timestamptz) RETURNS boolean LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
  WITH late AS (SELECT t.id, (e->>'at')::timestamptz AS at FROM public."AgentAttempt" t CROSS JOIN LATERAL jsonb_array_elements(t.events) e WHERE t.provider_kind = 'pantopus_native' AND t.spend_category = 'shopping'
   AND e->>'did' = 'ended' AND e->>'late' = 'true' AND e->>'by' = p_side AND CASE p_side WHEN 'buyer' THEN t.user_id::text ELSE t.terms_snapshot->>'seller_id' END = p_user_id::text)
- SELECT EXISTS (SELECT FROM late second JOIN late first ON first.id <> second.id AND first.at <= second.at AND first.at > second.at - interval '30 days' WHERE second.at > p_at - interval '30 days')
+ SELECT EXISTS (SELECT FROM late second JOIN late first ON first.id <> second.id AND first.at <= second.at AND first.at > second.at - interval '30 days' WHERE second.at > p_at - interval '30 days' AND second.at <= p_at)
 $$;
 
 -- What one mandate has set aside since then, and not got back. p_key: the attempt that is asked about again.

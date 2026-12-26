@@ -6,6 +6,15 @@
 
 ## Changes
 
+- **December 26, 2026, section 10 from building it on the three apps.** Nothing was renamed.
+  - **The receipt has a way to it.** The buyer's own offer in `GET /api/listings/{id}/offers` has `receipt: { label, method, path, month: { text, line } }`, or `null` for a card they held themself. It stands on the offer, not in `reservation`, and stays after canceling and paying. The seller's answer doesn't have the field, and neither has anybody's while items are switched off. Draw nothing where it is missing (10.5).
+  - **`verified_by: "biometric"`** is new, for a phone that doesn't say whether it was a face or a finger (10.3).
+  - **An ended permission takes its offer back, in the same step** (10.1). So stopping, pausing or changing the search says that before the tap: draw `confirm.body` of the control, and `permission.line`.
+  - **Problems at their fields.** A buyer's `level: "handle"` without a first offer, a kind or a limit has ordinary problems in the preview, at `target_cents`, `kind` and `limit_cents`.
+  - **The words of the permission are version 2**, in paragraphs with an empty line between them. Send the `text_version` that the sheet gave you. Version 1 is refused (`TEXT_CHANGED`).
+  - `given.text` in `GET …/hold-permission`: what they allowed, to be read again.
+  - **Who did it.** While an offer waits that Pantopus sent, `line` is "I sent an offer of $230, as you allowed. …", `matches_note` "I sent an offer for you. …" and `none` is `null`. After the yes `status_line` is "AGREED FOR YOU". `sentence` no longer says "You approve before anything is bought" while a permission stands.
+  - `now.line` of the seller says until when the buyer can cancel freely, also for a card held by hand. `cancel.line` of the buyer begins "You aren’t charged, and there’s no fee."
 - **December 26, 2026, section 10 after three independent readings.** No field was renamed.
   - The permission is over as soon as a seller has said yes to one, also when that falls through: `permission.state` is `none` again, and they allow it anew.
   - A correction by the seller lets the hold go by itself, before the handover begins. The offer stands, without money. The buyer gets `listing_offer_review`, "I let go of the hold: …", the seller "The card hold has ended: …".
@@ -275,13 +284,14 @@ The rules are in [13](./13-spending-rules.md); this is what the apps read and se
 `GET /api/ai/deals/:id`, a buyer's, has `permission`, or not at all:
 
 ```json
-{ "state": "hold", "title": "One automatic hold allowed", "line": "Up to $250 on your Visa ending in 4242, until Tuesday at 6 PM.",
+{ "state": "hold", "title": "One automatic hold allowed", "line": "Up to $250 on your Visa ending in 4242, until Tuesday at 6 PM. Pausing or changing this search ends it.",
   "open": { "method": "GET", "path": "/api/ai/deals/…/hold-permission" },
   "take_back": { "label": "Take this back", "method": "DELETE", "path": "…", "confirm": { "title": "Take this back?", "body": "…", "yes": "Take it back", "no": "Keep it" } } }
 ```
 
 - `state`: `none` (nothing is allowed: `title` "Reserve one match for me" opens the sheets, `take_back` is null), `reserve` (it may agree on one, and asks before any hold) or `hold`.
 - It is gone once one is agreed on, and when the search is paused, changed or over: each of these ends the permission for good.
+- **What it sent goes with it, in the same step:** an offer that waits is withdrawn, and one that the seller has said yes to is canceled while no card is held for it. That is so for a stop, a pause, "Pause all", a change, "Take this back" and a permission that ran out (then only an offer that waits). An offer that they made by hand stays, and so does one whose card is held. The seller reads "Withdrawn", or "Canceled: …", and never why. A seller's yes that comes a moment too late answers `409 OFFER_OVER`, "This offer isn’t open any more."
 - `promise` then reads "I agree only to what you allowed."
 
 ### 10.2 The two sheets
@@ -298,6 +308,7 @@ The rules are in [13](./13-spending-rules.md); this is what the apps read and se
 | `hold.per_purchase`, `hold.month` | `{ cents, most_cents, text }`: they can choose less, never more |
 | `hold.used` | What they paid or have held by card this month, by hand too |
 | `hold.hours` | `week` and `weekend` of `{ from, to, text }`, `widest`, and the texts of the hours' sheet. In steps of a quarter of an hour, an hour at least |
+| `given` | The permission that stands, as on the page, with `text`: the words they allowed. Else null |
 | `hold.option`, `notes`, `allow`, `ask`, `text_version` | 07B's words |
 
 **The exact words come before the proof:** `POST …/hold-permission/preview` with the body below answers `{ text, text_key, text_version, button }`. Show `text` in full, then ask who they are, and send `text_key` back with the yes: what is kept is what they read.
@@ -308,15 +319,15 @@ The rules are in [13](./13-spending-rules.md); this is what the apps read and se
 
 ```json
 { "revision": 3, "reserve": true, "verified_by": "face", "text_key": "…",
-  "hold": { "card_id": "…", "per_purchase_cents": 25000, "month_cents": 50000, "text_version": 1,
+  "hold": { "card_id": "…", "per_purchase_cents": 25000, "month_cents": 50000, "text_version": 2,
             "hours": { "week": { "from": "09:00", "to": "19:00" }, "weekend": { "from": "10:00", "to": "20:00" } } } }
 ```
 
 - `hold: null` is "Ask me before any hold": it may agree on one, and holds nothing.
-- `verified_by`: `face`, `fingerprint`, `passcode` or null. **Say what it really was.** Anything but a face or a finger answers `403 STEP_UP_REQUIRED` with `methods: ["password"]`: they sign in again. `methods` is empty for somebody without a password: show the line.
+- `verified_by`: `face`, `fingerprint`, `biometric`, `passcode` or null. **Say what it really was.** `biometric` is "by one of the first two, and the phone doesn't say which"; it counts only with the phone's own key (`device_key`), and the receipt says "By your face or fingerprint". Anything less answers `403 STEP_UP_REQUIRED` with `methods: ["password"]`: they sign in again. `methods` is empty for somebody without a password: show the line.
 - A proof that was given for something else (`generic`) doesn't count here.
 - `201 { permission }`. Refused in words: `SEARCH_CHANGED`, `HOLD_OPEN`, `PAUSED`, `TRIAL_OVER`, `CARD_NOT_CREDIT`, `CARD_NOT_FOUND`, `HOURS_INVALID`, `OVER_SEARCH`, `MONTH_INVALID`, `MANDATE_OFF`, `TEXT_CHANGED` (read the words again). A new try needs a new proof.
-- `DELETE` takes it back at once, also while the switch is off, also while the bank is being asked. An offer that waits for the seller is taken back with it.
+- `DELETE` takes it back at once, also while the switch is off, also while the bank is being asked. What it sent goes with it (10.1).
 
 ### 10.4 What happens then
 
@@ -331,6 +342,14 @@ The rules are in [13](./13-spending-rules.md); this is what the apps read and se
 While the bank is being asked, `POST /api/payments/intent` for the same item answers `409`: "Your card is being held for this right now. Look again in a moment."
 
 ### 10.5 "See permission and receipt"
+
+**The way there** is `receipt` on the buyer's own offer in `GET /api/listings/{id}/offers`:
+
+```json
+{ "label": "See permission and receipt", "method": "GET", "path": "/api/ai/hold-receipts/…", "month": { "text": "$410 of $500", "line": "This month, with this one" } }
+```
+
+Draw the button and the month's row where it is there, right under "Cancel for free" (06B), and nothing where it is `null` or missing. Asking the address without it would only get a `404`.
 
 `GET /api/ai/hold-receipts/:offerId`, the buyer's own: `title`, `price`, `parts` ("$215 + $15"), `free_until`, `card_until`, `month` (`text` "$410 of $500"), `allowed` (`text`: the words they saw, `given`, `verified`, `card`), `confirmed`: what the seller had confirmed, and `happened`: `{ at, when, text }` in order. `404` for everybody else.
 

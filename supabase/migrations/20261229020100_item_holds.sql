@@ -396,8 +396,8 @@ BEGIN
   WHEN r.id IS NOT NULL AND public.item_goal_met(r, o.id) THEN 'GOAL_MET'
   WHEN s.id IS NULL OR s.enabled_globally OR NOT a.user_id = ANY(s.beta_user_ids) OR NOT public.item_holds_on(a.user_id) THEN 'SWITCH_OFF'
   WHEN paused IS NOT NULL THEN 'PAUSED'
-  WHEN w.status <> 'active' OR m.id IS NULL OR m.revoked_at IS NOT NULL OR m.paused_at IS NOT NULL THEN 'TAKEN_BACK'
   WHEN r.id IS NULL OR NOT r.enabled OR r.revision IS DISTINCT FROM (w.permission->>'rule_revision')::integer THEN 'SEARCH_CHANGED'
+  WHEN w.status <> 'active' OR m.id IS NULL OR m.revoked_at IS NOT NULL OR m.paused_at IS NOT NULL THEN 'TAKEN_BACK'
   -- (An offer that its buyer touched meanwhile, only to keep it, is theirs from then on: then they hold their card themself.)
   WHEN o.sent_by_rule IS DISTINCT FROM r.id OR public.listing_offer_is_outdated(l, o.facts_version) OR round(o.amount * 100) <> a.reserved_cents OR o.terms IS DISTINCT FROM a.terms_snapshot->'terms' THEN 'CHANGED'
   -- Their half hour to cancel, and the half hour in which people come early: an hour from the bank's yes to the agreed time.
