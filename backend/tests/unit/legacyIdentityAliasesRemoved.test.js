@@ -132,7 +132,7 @@ describe('P0.4 — composed serializers inherit the no-aliases contract', () => 
       profile_picture_url: 'https://cdn.example/avatar.jpg',
     });
     expect(out.handle).toBe('cooluser');
-    expect(out.displayName).toBe('John Q. Public');
+    expect(out.displayName).toBe('John P.');
     expectNoLegacyKeys(out);
   });
 

@@ -66,7 +66,7 @@ describe('POST /api/reviews notifications', () => {
       userId: OWNER_ID,
       type: 'review_received',
       title: 'New Review',
-      body: 'Worker Bee left you a 5-star review',
+      body: 'Worker B. left you a 5-star review',
       link: `/gigs/${GIG_ID}`,
       metadata: {
         gig_id: GIG_ID,

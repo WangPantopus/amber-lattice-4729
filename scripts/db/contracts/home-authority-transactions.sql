@@ -7,7 +7,7 @@ SET LOCAL search_path = public, extensions, pg_catalog;
 CREATE TEMP TABLE authority_reference_before AS
   SELECT jsonb_agg(to_jsonb(r) ORDER BY role_base,permission) rows FROM public."HomeRolePermission" r;
 DO $$ BEGIN
-  IF (SELECT count(*) FROM public."HomeRolePermission")<>35 THEN RAISE EXCEPTION 'Expected shipped role matrix'; END IF;
+  IF (SELECT count(*) FROM public."HomeRolePermission")<>79 THEN RAISE EXCEPTION 'Expected shipped role matrix'; END IF;
   IF has_function_privilege('authenticated','public.mutate_home_member(uuid,uuid,uuid,text,jsonb)','EXECUTE')
     OR has_function_privilege('anon','public.mutate_home_member(uuid,uuid,uuid,text,jsonb)','EXECUTE')
     OR NOT has_function_privilege('service_role','public.mutate_home_member(uuid,uuid,uuid,text,jsonb)','EXECUTE')
@@ -101,8 +101,11 @@ BEGIN
   PERFORM pg_temp.expect_authority(public.mutate_home_member(h,admin_id,target,'override','{"permission":"home.edit","allowed":true}'),'MEMBER_UPDATED');
   -- Actor effective deny also fences preset grants even if target already has a
   -- restrictive override; role-only changes compare future potential rights.
+  INSERT INTO public."HomePermissionOverride"(home_id,user_id,permission,allowed)
+    VALUES(h,admin_id,'finance.manage',false),(h,admin_id,'maintenance.edit',false);
   PERFORM pg_temp.expect_authority(public.mutate_home_member(h,admin_id,target,'role','{"preset_key":"authority-fixture-member"}'),'PERMISSION_DELEGATION_FORBIDDEN');
   PERFORM pg_temp.expect_authority(public.mutate_home_member(h,admin_id,pending_id,'role','{"role_base":"service_provider"}'),'PERMISSION_DELEGATION_FORBIDDEN');
+  DELETE FROM public."HomePermissionOverride" WHERE home_id=h AND user_id=admin_id AND permission IN ('finance.manage','maintenance.edit');
   PERFORM pg_temp.expect_authority(public.mutate_home_member(h,owner_id,owner_id,'override','{"permission":"members.manage","allowed":false}'),'MEMBER_UPDATED');
   PERFORM pg_temp.expect_authority(public.mutate_home_member(h,owner_id,target,'role','{"role_base":"member"}'),'MEMBERS_MANAGE_REQUIRED');
   DELETE FROM public."HomePermissionOverride" WHERE home_id=h AND user_id=owner_id AND permission='members.manage';

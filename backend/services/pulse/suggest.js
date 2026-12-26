@@ -7,7 +7,7 @@
 
 const { DateTime } = require('luxon');
 const logger = require('../../utils/logger');
-const { displayNameFromUser } = require('../../utils/identityProfiles');
+const { serializeLocalProfileForViewer, serializeUserAsLocalIdentity } = require('../../serializers/identitySerializers');
 const { chosenUsernameOrNull } = require('../../utils/personalUsername');
 const businessMapSuggest = require('../businessMap/suggest');
 const { businessMapOn } = require('../businessMap/on');
@@ -379,7 +379,10 @@ async function suggestPeople(user, q, intent, limit = 2) {
     return people
       .map(({ userId, tier, account, profile }) => {
         const handle = profile ? profile.handle : account.username;
-        const name = displayNameFromUser(profile ? { display_name: profile.display_name, username: handle } : account);
+        // Whole for a connection or a housemate, "Lena H." for anybody else (utils/shownNames.js).
+        const name = (profile
+          ? serializeLocalProfileForViewer({ ...profile, user: account })
+          : serializeUserAsLocalIdentity(account)).displayName;
         return { userId, tier, account, profile, handle, name };
       })
       .filter((person) => person.handle && matchesPerson(typed, person))

@@ -3,7 +3,8 @@ const db = require('../config/supabaseAdmin');
 const verificationAge = require('../utils/verificationAge');
 const logger = require('../utils/logger');
 const { nameUnlessMadeUp } = require('../utils/personalUsername');
-const { loadChatPeople, chatPersonRow, reviewerRow } = require('./chatPeople');
+const { shownName } = require('../utils/shownNames');
+const { loadChatPeople, nameFor, chatPersonRow, reviewerRow } = require('./chatPeople');
 const { blockedUserIds, isBlocked } = require('./blockService');
 const MESSAGES = {
   INVITE_SENDER_NOT_FOUND: 'This invitation attempt has not been found. Retry or cancel its original attempt.',
@@ -61,8 +62,10 @@ async function rpc(name,args) {
 // People in invitations, requests to join and their notices (and the invite email) go by the name neighbors see on
 // their posts and in chats (services/chatPeople.js): their Local Profile's name, handle and photo, or the account's for
 // a business or anyone without one. The SQL names them by the account, so they are named here from its account ids.
-async function personName(userId, fallback) {
-  return (await loadChatPeople([userId])).get(String(userId))?.displayName || fallback;
+// `reader` is the one the notice goes to (several who get the same words, or null for an email address): whole for their
+// connections and household, "Lena H." for anybody else (utils/shownNames.js). `because` names one of its exceptions.
+function personName(userId, fallback, reader = null, because = null) {
+  return nameFor(reader, userId, fallback, { because });
 }
 // A person as the SQL returns them (an id and some of username, name, profile_picture_url), named that way in the keys
 // it has, so each response keeps its shape. Anyone loadChatPeople can't read keeps the SQL's values.
@@ -84,7 +87,7 @@ async function namePreview(preview) {
   const person = invitedBy ? (await loadChatPeople([invitedBy])).get(String(invitedBy)) : null;
   const inviter = person
     ? { ...preview.inviter, name: person.displayName, username: person.handle || null, profilePicture: person.avatarUrl || null }
-    : { ...preview.inviter, name: nameUnlessMadeUp(preview.inviter.name, 'Someone') };
+    : { ...preview.inviter, name: shownName(invitedBy, nameUnlessMadeUp(preview.inviter.name, 'Someone')) };
   return { ...preview, inviter };
 }
 async function write({ homeId, actorId, action, payload = {} }) {
@@ -139,7 +142,7 @@ async function deliverEmailInvitations(userId) {
     // A concurrent sign-in that saved this notice first wins (null here); the unused capability opens nothing more
     // than the invitation's own email link does.
     const notice = await require('./notificationService').notifyHomeInvite({ inviteeUserId: userId,
-      inviterName: await personName(invite.invited_by, 'Someone'), homeName: invite.home?.name || 'A home',
+      inviterName: await personName(invite.invited_by, 'Someone', userId), homeName: invite.home?.name || 'A home',
       homeId: invite.home_id, inviteToken: token, idempotencyKey: key(invite), sendPush: false });
     if (notice && !newest) newest = token;
   }
@@ -153,7 +156,7 @@ async function listRequests(homeId,actorId,status='pending') {
   // Someone the reviewer blocked, or who blocked them, isn't listed for that reviewer.
   const blocked = result.requests.length ? await blockedAround(actorId) : new Set();
   const requests = result.requests.filter((request) => !blocked.has(request?.requester_user_id));
-  const people = await loadChatPeople(requests.map((request) => request?.requester?.id));
+  const people = await loadChatPeople(requests.map((request) => request?.requester?.id), { because: 'askingForAHome' });
   return requests.map((request) => (request?.requester ? { ...request, requester: reviewerRow(request.requester, people) } : request));
 }
 // Everyone on either side of a block with this person. Unreadable blocks stop the request rather than look like none.
@@ -170,7 +173,7 @@ async function notifyCreated(result,message) {
   if (result.replayed) return false;
   const invite = result.invitation;
   if (await blockedInvitee(invite.invited_by, invite.invitee_user_id)) return false;
-  const inviterName = await personName(invite.invited_by, 'Someone');
+  const inviterName = await personName(invite.invited_by, 'Someone', invite.invitee_user_id);
   let emailSent = false;
   if (result.delivery_email) {
     try {
@@ -191,7 +194,7 @@ async function notifySenderDelivery(result, message) {
   const invite = result.invitation;
   // A resend goes out in the original inviter's name, who may be another manager than the one resending.
   const invitedBy = await inviterId(invite.id);
-  const inviterName = await personName(invitedBy, 'Someone');
+  const inviterName = await personName(invitedBy, 'Someone', invite.invitee_user_id);
   const proof = { email: result.delivery_email ? 'unconfirmed' : 'not_requested',
     in_app: invite.invitee_user_id ? 'unconfirmed' : 'not_requested' };
   if (await blockedInvitee(invitedBy, invite.invitee_user_id)) return proof;
@@ -216,7 +219,7 @@ async function notifyAccepted(result,actorId) {
   if (result.replayed) return;
   try {
     await require('./notificationService').notifyHomeInviteAccepted({ inviterUserId: result.inviter_id,
-      accepterName: await personName(actorId, 'Someone'), homeName: result.home_label, homeId: result.homeId });
+      accepterName: await personName(actorId, 'Someone', result.inviter_id), homeName: result.home_label, homeId: result.homeId });
   } catch (err) { logger.error('Home invite acceptance notification failed after commit', { errorCode: err.code }); }
 }
 /** The invitation a link belongs to: its own first link, or one made for it later (a resend, an emailed one). */
@@ -243,7 +246,7 @@ async function notifyDeclined(invitationId, actorId) {
     }
     if (await blockedInvitee(invite.invited_by, actorId)) return;
     const { data: home } = await db.from('Home').select('name, address').eq('id', invite.home_id).maybeSingle();
-    const name = await personName(actorId, 'Someone');
+    const name = await personName(actorId, 'Someone', invite.invited_by);
     await require('./notificationService').createNotification({ userId: invite.invited_by, type: 'home_invite_declined',
       title: `${name} said no to your invitation`, body: `They won't join ${home?.name || home?.address || 'your home'}.`, icon: '🏠',
       link: `/app/homes/${invite.home_id}/members`, metadata: { home_id: invite.home_id },

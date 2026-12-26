@@ -169,7 +169,9 @@ struct InviteMemberWizardView: View {
                 Text("Member").tag("member")
                 Text("Guest").tag("guest")
             }.pickerStyle(.segmented).accessibilityIdentifier("homeInvitationSenderRole")
-            Text("Members can see and help with household tasks. Guests get limited, view-only access. "
+            Text("Members help with tasks and see who lives here, documents"
+                + (LaunchFeatures.householdExtras ? ", emergency info and the calendar. " : " and emergency info. ")
+                + "Guests get limited, view-only access. "
                 + "For a short visit, send a guest pass from the Guests tab instead.")
                 .scaledFont(12).foregroundStyle(Theme.Color.appTextSecondary)
             Text("Personal note (optional)").scaledFont(12)

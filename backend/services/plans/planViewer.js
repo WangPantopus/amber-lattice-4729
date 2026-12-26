@@ -14,6 +14,7 @@ const { getMuteAndHideFilters } = require('../feedService');
 const { verifiedRows, FAST_CHECK_COLUMNS } = require('../../utils/homePermissions');
 const { isFreshGps, PRIVATE_FLAG, ONLINE_FLAG, KINDS_FLAG, GUEST_ANSWERS_FLAG } = require('./planRules');
 const { postScopeAccess } = require('../pulse/readAccess');
+const { notEndedYet } = require('../../utils/homeAccessPolicy');
 
 // The Verified gate (homePermissions.isVerified): mail-level proof, or a standing fast check while home_fast_verify is on.
 const VERIFIED_SELECT = `home_id, user_id, verification_status, verification_source, verified_at, is_active, ${FAST_CHECK_COLUMNS}`;
@@ -40,7 +41,7 @@ async function verifiedUserIds(userIds) {
     .from('HomeOccupancy')
     .select(VERIFIED_SELECT)
     .in('user_id', ids)
-    .eq('is_active', true)
+    .eq('is_active', true).or(notEndedYet())
     .eq('verification_status', 'verified');
   if (error) throw new Error(`Failed to read address verification: ${error.message}`);
   const verified = new Set();
@@ -57,7 +58,7 @@ async function loadHomes(userId) {
       .from('HomeOccupancy')
       .select(`${VERIFIED_SELECT}, home:home_id (id, address, address2, city, state, zipcode, location, map_center_lat, map_center_lng)`)
       .eq('user_id', userId)
-      .eq('is_active', true),
+      .eq('is_active', true).or(notEndedYet()),
     supabaseAdmin
       .from('Home')
       .select('id, address, address2, city, state, zipcode, location, map_center_lat, map_center_lng')

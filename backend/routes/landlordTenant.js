@@ -19,6 +19,7 @@ const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const requireAuthority = require('../middleware/requireAuthority');
 const logger = require('../utils/logger');
+const { shownName } = require('../utils/shownNames');
 const { writeAuditLog } = require('../utils/homePermissions');
 const { ownershipClaimLimiter } = require('../middleware/rateLimiter');
 const homeSecurityPolicy = require('../utils/homeSecurityPolicy');
@@ -187,7 +188,10 @@ router.get('/landlord/authority/setup', verifyToken, async (req, res) => {
   try {
     const { data, error } = await supabaseAdmin.rpc('get_rental_authority_setup', { p_actor: req.user.id });
     if (error) throw error;
-    return res.json({ ...data, session: getRequestSessionScope(req) });
+    // Whoever decides about a request to manage their rental reads who asks (utils/shownNames.js).
+    const managers = (data?.managers || []).map((manager) => (manager.subject_type === 'business' || !manager.name ? manager
+      : { ...manager, name: shownName(null, manager.name, { because: 'askingForAHome' }) }));
+    return res.json({ ...data, managers, session: getRequestSessionScope(req) });
   } catch (err) {
     logger.warn('Rental setup unavailable', { errorCode: err.code });
     return res.status(503).json({ error: 'Could not load rental verification. Please retry.' });
@@ -599,9 +603,9 @@ router.get(
 );
 
 // A lease's tenant goes by the name and handle they show neighbors (services/chatPeople.js), in the keys the lease
-// row already has.
+// row already has, whole: the landlord decides about them (utils/shownNames.js).
 async function namedResidents(leases) {
-  const people = await loadChatPeople(leases.map(lease => lease.primary_resident?.id));
+  const people = await loadChatPeople(leases.map(lease => lease.primary_resident?.id), { because: 'askingForAHome' });
   return leases.map((lease) => {
     if (!lease.primary_resident) return lease;
     const { username, name } = chatPersonRow(lease.primary_resident, people);

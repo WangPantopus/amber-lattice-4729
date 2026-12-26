@@ -19,6 +19,7 @@
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
+const { shownName, namingFor } = require('../utils/shownNames');
 const { loadChatPeople } = require('./chatPeople');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
 const { money } = require('./businessMoney/shared');
@@ -86,7 +87,9 @@ function partyOf(userId, people, accounts) {
   const person = people.get(String(userId));
   const account = accounts.get(String(userId));
   const isBusiness = account?.account_type === 'business';
-  const name = person?.displayName || person?.name || account?.name || chosenUsernameOrNull(account?.username) || (isBusiness ? 'A business' : 'Pantopus member');
+  // An account that could be read and its Local Profile not is a stranger's (utils/shownNames.js).
+  const accountName = isBusiness ? account.name : account?.name && shownName(userId, account.name);
+  const name = person?.displayName || person?.name || accountName || chosenUsernameOrNull(account?.username) || (isBusiness ? 'A business' : 'Pantopus member');
   return {
     id: userId,
     name,
@@ -96,16 +99,18 @@ function partyOf(userId, people, accounts) {
   };
 }
 
-/** The people on these invoices, named as the chat names them. */
+/** The people on these invoices, named as the chat names them; a business reads the whole name of whom it bills (utils/shownNames.js). */
 async function partiesFor(invoices) {
   const ids = [...new Set(invoices.flatMap((inv) => [inv.business_user_id, inv.recipient_user_id]).filter(Boolean).map(String))];
   if (ids.length === 0) return { people: new Map(), accounts: new Map() };
-  const [people, { data, error }] = await Promise.all([
+  const billed = invoices.filter((inv) => inv.recipient_user_id && !isPersonRow(inv)).map((inv) => inv.recipient_user_id);
+  const [named, customers, { data, error }] = await Promise.all([
     loadChatPeople(ids),
+    billed.length ? loadChatPeople(billed, { because: 'madeWithABusiness' }) : new Map(),
     supabaseAdmin.from('User').select('id, name, username, profile_picture_url, account_type').in('id', ids),
   ]);
   if (error) logger.warn('moneyCards.accounts_unread', { error: error.message });
-  return { people, accounts: new Map((data || []).map((u) => [String(u.id), u])) };
+  return { people: new Map([...named, ...customers]), accounts: new Map((data || []).map((u) => [String(u.id), u])) };
 }
 
 /** Whether these payments can still be refunded by the person paid (captured, not paid out). Map id → boolean. */
@@ -310,7 +315,7 @@ async function writeCard(invoice) {
       .limit(1).maybeSingle();
     if (existingError) throw existingError;
     if (existing) return { roomId, messageId: existing.id };
-    const { people, accounts } = await partiesFor([invoice]);
+    const { people, accounts } = await namingFor(otherId, senderId, () => partiesFor([invoice]));
     const sender = partyOf(senderId, people, accounts);
     // The card's id comes from the invoice's, so two writes at once (a double tap, a retry that overlaps) make one card:
     // the second finds the id taken. The look-up above still comes first: cards sent before this have ids of their own.

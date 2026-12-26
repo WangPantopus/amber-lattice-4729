@@ -8,6 +8,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.pantopus.android.data.api.models.homedashboard.HomeDashboardAuthorityDto
+import app.pantopus.android.data.api.models.homes.holdsHomePermission
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.homes.HomeDashboardAccessRepository
 import app.pantopus.android.data.store.HomeStoreKeys
@@ -41,7 +42,11 @@ class HomeCopyGate(
     private var hasLeft = false
 
     /** Effective permission from the same authority read that governs the stored Home copy. */
-    fun can(permission: String): Boolean = access.storedAuthority(homeId)?.let { it.hasAccess && permission in it.permissions } == true
+    fun can(permission: String): Boolean =
+        access.storedAuthority(homeId)?.let { it.hasAccess && holdsHomePermission(permission, it.permissions) } == true
+
+    /** Adding and finishing upkeep, as the server takes it: whoever edits the home, and a manager. */
+    fun canManageMaintenance(): Boolean = can("home.edit") || can("maintenance.manage")
 
     var showsCopy: Boolean
         get() = allowsCopy && householdAccess(access.storedAuthority(homeId))

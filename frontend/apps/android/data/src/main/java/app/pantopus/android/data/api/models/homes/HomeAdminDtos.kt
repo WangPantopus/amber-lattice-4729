@@ -54,8 +54,17 @@ data class HomeAccessDto(
      * GET /api/homes/:id/me returns effective permissions. Recorded roles and
      * ownership cannot restore a permission omitted from that response.
      */
-    fun can(permission: String): Boolean = hasAccess && permissions.contains(permission)
+    fun can(permission: String): Boolean = hasAccess && holdsHomePermission(permission, permissions)
 }
+
+/**
+ * Whether [permissions] include one. Emergency information has a right of its own (`emergency.view`); a server from
+ * before it knows only `sensitive.view`, which opens it too. Mirrors iOS `HomeAccessDTO.holds`.
+ */
+fun holdsHomePermission(
+    permission: String,
+    permissions: Collection<String>,
+): Boolean = permission in permissions || (permission == "emergency.view" && "sensitive.view" in permissions)
 
 /**
  * Joined actor `User` on a `HomeAuditLog` row — the handler selects

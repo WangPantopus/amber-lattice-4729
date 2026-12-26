@@ -221,7 +221,7 @@ enum NavigationDrawerDestination: Hashable {
         .homeMailbox: ["mailbox.view"],
         .homePackages: ["packages.view"],
         .homeDocuments: ["docs.view"],
-        .homeEmergency: ["sensitive.view"],
+        .homeEmergency: ["emergency.view"],
         .homeAccessCodes: ["access.view_wifi", "access.view_codes"],
         .homeGuestPasses: ["members.manage"],
         .homePets: ["home.view"],

@@ -46,6 +46,23 @@ public struct CalendarEventDTO: Decodable, Sendable, Hashable, Identifiable {
     public let requestRsvp: Bool?
     /// Per-event reminder offsets (jsonb array; migration 164).
     public let reminders: [JSONValue]?
+    /// What this person may do with the event. Nil from a write's answer.
+    public let capabilities: Capabilities?
+
+    public struct Capabilities: Decodable, Sendable, Hashable {
+        public let canEdit: Bool?
+        public let canDelete: Bool?
+
+        public init(canEdit: Bool? = nil, canDelete: Bool? = nil) {
+            self.canEdit = canEdit
+            self.canDelete = canDelete
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case canEdit = "can_edit"
+            case canDelete = "can_delete"
+        }
+    }
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -68,6 +85,7 @@ public struct CalendarEventDTO: Decodable, Sendable, Hashable, Identifiable {
         case bookingId = "booking_id"
         case requestRsvp = "request_rsvp"
         case reminders
+        case capabilities
     }
 
     public init(
@@ -90,7 +108,8 @@ public struct CalendarEventDTO: Decodable, Sendable, Hashable, Identifiable {
         bookingStatus: String? = nil,
         bookingId: String? = nil,
         requestRsvp: Bool? = nil,
-        reminders: [JSONValue]? = nil
+        reminders: [JSONValue]? = nil,
+        capabilities: Capabilities? = nil
     ) {
         self.id = id
         self.homeId = homeId
@@ -112,6 +131,7 @@ public struct CalendarEventDTO: Decodable, Sendable, Hashable, Identifiable {
         self.bookingId = bookingId
         self.requestRsvp = requestRsvp
         self.reminders = reminders
+        self.capabilities = capabilities
     }
 }
 
@@ -119,9 +139,17 @@ public struct CalendarEventDTO: Decodable, Sendable, Hashable, Identifiable {
 /// `backend/routes/home.js:4793`.
 public struct GetHomeEventsResponse: Decodable, Sendable {
     public let events: [CalendarEventDTO]
+    /// Whether this person may add to the calendar. Nil from a server that doesn't say.
+    public let collectionCapabilities: HomeTaskCollectionCapabilities?
 
-    public init(events: [CalendarEventDTO]) {
+    public init(events: [CalendarEventDTO], collectionCapabilities: HomeTaskCollectionCapabilities? = nil) {
         self.events = events
+        self.collectionCapabilities = collectionCapabilities
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case events
+        case collectionCapabilities = "collection_capabilities"
     }
 }
 

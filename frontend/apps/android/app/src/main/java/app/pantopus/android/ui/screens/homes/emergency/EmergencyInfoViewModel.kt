@@ -367,7 +367,8 @@ class EmergencyInfoViewModel
                 val unit = if (summary.needsReviewCount == 1) "item needs" else "items need"
                 return "${summary.needsReviewCount} $unit review · keep the plan current"
             }
-            return "Plan current"
+            // The server's `emergency.view`: the people who live here, never a guest or a helper.
+            return "Shared with everyone who lives here"
         }
 
         private fun rowFor(

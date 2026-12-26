@@ -53,7 +53,7 @@ const MAX_ROUND_ROWS = 400;
 // How many muted or blocked people a list feed's query leaves out itself (the rest are filtered after the read).
 const MAX_QUERY_EXCLUDED_AUTHORS = 100;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const LOCAL_AUTHOR_USER_SELECT = 'id, username, name, first_name, middle_name, last_name, profile_picture_url, bio, verified, review_count, gigs_completed';
+const LOCAL_AUTHOR_USER_SELECT = 'id, username, name, first_name, middle_name, last_name, profile_picture_url, account_type, bio, verified, review_count, gigs_completed';
 
 // ---------------------------------------------------------------------------
 // Global pins bypass location and social-graph filters, but always use the
