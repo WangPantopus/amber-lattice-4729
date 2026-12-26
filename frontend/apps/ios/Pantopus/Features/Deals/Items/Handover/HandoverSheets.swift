@@ -36,7 +36,8 @@ struct HandoverSheet: View {
         .background(Theme.Color.appBg)
         .keepsTypedWords(false, isBusy: model.busy != nil)
         .closesOnEscape(enabled: model.busy == nil, perform: close)
-        .cardIdealHeight(640)
+        // On an iPad the card is as tall as what it holds, so its button is in sight.
+        .cardIdealHeight(sheet == .code ? 560 : 860)
         .presentationDetentsFittingContentOnIPad([.large])
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("handover.sheet.\(sheet.rawValue)")
@@ -134,7 +135,6 @@ private struct HandoverCancel: View {
     let cancel: HandoverNow.Cancel
     let onClose: () -> Void
     @State private var reason: HandoverNow.Choice?
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var them: String {
         model.isSeller ? "The buyer" : "The seller"
@@ -145,31 +145,28 @@ private struct HandoverCancel: View {
     }
 
     var body: some View {
-        VStack(spacing: Spacing.s0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    DealHeading(text: "Why are you canceling?")
-                    if cancel.privateReasons != nil { DealOverline(text: "\(them) reads this") }
-                    choices(cancel.reasons ?? [])
-                    if let own = cancel.privateReasons {
-                        DealOverline(text: own.line.hasSuffix(".") ? String(own.line.dropLast()) : own.line)
-                        choices(own.choices)
-                    }
-                    if let reason {
-                        DealNote(text: "\(them) reads: \u{201C}\(isPrivate ? "This was canceled." : "\(reason.label).")\u{201D}")
-                            .accessibilityIdentifier("handover.reads")
-                    }
-                    if let safety = reason?.safety { HandoverSafety(safety: safety, person: model.partner) }
-                    HandoverFollows(words: cancel.line, identifier: "handover.cancel.line")
-                    if let late = cancel.lateLine { DealCard(title: late, tone: .warning, identifier: "handover.cancel.late") }
-                    if typeSize.isAccessibilitySize { buttons(isInline: true) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                DealHeading(text: "Why are you canceling?")
+                if cancel.privateReasons != nil { DealOverline(text: "\(them) reads this") }
+                choices(cancel.reasons ?? [])
+                if let own = cancel.privateReasons {
+                    DealOverline(text: own.line.hasSuffix(".") ? String(own.line.dropLast()) : own.line)
+                    choices(own.choices)
                 }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.vertical, Spacing.s2)
+                if let reason {
+                    DealNote(text: "\(them) reads: \u{201C}\(isPrivate ? "This was canceled." : "\(reason.label).")\u{201D}")
+                        .accessibilityIdentifier("handover.reads")
+                }
+                if let safety = reason?.safety { HandoverSafety(safety: safety, person: model.partner) }
+                HandoverFollows(words: cancel.line, identifier: "handover.cancel.line")
+                if let late = cancel.lateLine { DealCard(title: late, tone: .warning, identifier: "handover.cancel.late") }
+                buttons
             }
-            .scrollBounceBehavior(.basedOnSize)
-            if !typeSize.isAccessibilitySize { buttons(isInline: false) }
+            .padding(.horizontal, Spacing.s4)
+            .padding(.vertical, Spacing.s2)
         }
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     private func choices(_ list: [HandoverNow.Choice]) -> some View {
@@ -182,7 +179,7 @@ private struct HandoverCancel: View {
         }
     }
 
-    private func buttons(isInline: Bool) -> some View {
+    private var buttons: some View {
         DealBottomBar(
             primary: DealAct(
                 title: model.cancelWords,
@@ -193,7 +190,8 @@ private struct HandoverCancel: View {
             quiet: DealAct(title: "Keep it", identifier: "handover.cancel.keep", run: onClose),
             why: !NetworkMonitor.shared.isOnline ? DealWords.offline : reason == nil ? "Choose a reason first." : nil,
             isNextStep: NetworkMonitor.shared.isOnline,
-            isInline: isInline
+            // What happens to the hold is read before the tap, on a small window too.
+            isInline: true
         )
     }
 }

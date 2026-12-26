@@ -152,7 +152,8 @@ struct ItemOffersView: View {
                     onMessage: { person in
                         if let offer = model.offer(id) { places.onMessage(offer) } else { places.onOpenPerson(person.id) }
                     },
-                    onLookAgain: onClose
+                    onLookAgain: onClose,
+                    onChanged: { Task { await model.read() } }
                 )
             )
         case let .talk(id):
