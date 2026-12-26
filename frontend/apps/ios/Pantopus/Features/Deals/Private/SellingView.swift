@@ -4,7 +4,7 @@
 //
 //  Everything you sell, in one place (`docs/product/deal-agent/14-private-and-home-screens.html`, 40 and 41): public listings and private
 //  matches in one list, what waits for an answer first. A public offer opens its own page; a private one opens over the list, without
-//  a name. One column at every width.
+//  a name. On a big screen what waits for an answer stands beside everything else.
 //
 
 import SwiftUI
@@ -21,7 +21,7 @@ struct SellingView: View {
             DealTopBar(title: "Selling", onBack: onBack)
             ScrollView {
                 content
-                    .padding(.horizontal, Spacing.s4)
+                    .wideColumnsMargins()
                     .padding(.top, Spacing.s1)
                     .padding(.bottom, Spacing.s8)
             }
@@ -29,6 +29,7 @@ struct SellingView: View {
             .overlay(alignment: .bottom) { toast }
         }
         .background(Theme.Color.appBg)
+        .wideColumnsScreen()
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await model.follow() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.read() } } }
@@ -61,26 +62,38 @@ struct SellingView: View {
         }
     }
 
+    @ViewBuilder
     private func items(_ page: SellingPage) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s5) {
-            if let empty = page.empty {
-                EmptyState(
-                    icon: .tag,
-                    headline: empty.title,
-                    subcopy: empty.line ?? "",
-                    cta: EmptyState.CTA(title: "Sell something") { onSell() }
-                )
-                .padding(.top, Spacing.s10)
-                .frame(maxWidth: .infinity)
-                .accessibilityIdentifier("selling.empty")
-            } else {
+        if let empty = page.empty {
+            EmptyState(
+                icon: .tag,
+                headline: empty.title,
+                subcopy: empty.line ?? "",
+                cta: EmptyState.CTA(title: "Sell something") { onSell() }
+            )
+            .padding(.top, Spacing.s10)
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier("selling.empty")
+        } else {
+            WideColumns {
                 DealHeading(text: page.countLine ?? "What you sell")
-                ForEach(page.items) { item in
+                    .padding(.bottom, Spacing.s5)
+                    .placeColumn(.leading, order: 0)
+                ForEach(Array(page.items.enumerated()), id: \.element.id) { index, item in
                     SellingCard(item: item, onOpen: { open(item) }, onOffer: { open($0, of: item) })
+                        .padding(.bottom, Spacing.s5)
+                        .placeColumn(stands(item, at: index, in: page) ? .leading : .trailing, order: index + 1)
                 }
                 DealQuietButton(act: DealAct(title: "Sell something", identifier: "selling.sell", run: onSell))
+                    .placeColumn(page.items.count > 1 ? .trailing : .leading, order: page.items.count + 1)
             }
         }
+    }
+
+    /// What waits for an answer first, in the first column. Where all of them wait, or none, they take turns.
+    private func stands(_ item: SellingItem, at index: Int, in page: SellingPage) -> Bool {
+        let waiting = page.items.filter { $0.state == "offers" }.count
+        return waiting == 0 || waiting == page.items.count ? index.isMultiple(of: 2) : item.state == "offers"
     }
 
     private func open(_ item: SellingItem) {
