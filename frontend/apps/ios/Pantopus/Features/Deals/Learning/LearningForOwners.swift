@@ -158,8 +158,10 @@ struct SellLearning<Rest: View>: View {
 }
 
 extension SellModel {
-    /// "Just this time" sets the row of this sheet; after "Remember" it stands there from now on as well.
+    /// "Just this time" sets the row of this sheet. After "Remember" the server fills it in, now and from now on, and
+    /// says that it is from memory.
     func took(_ suggestion: LearningSuggestion, _ answer: LearningSuggestion.Answer) {
+        if answer == .remember { return fillIn() }
         if answer != .no, asksLoading, let who = suggestion.id.split(separator: ":").last.map(String.init),
            ["buyer", "seller"].contains(who) {
             terms.loading = who
@@ -170,6 +172,11 @@ extension SellModel {
     /// What stood there from memory was forgotten or changed: the row takes what the server fills in now.
     func readLearned() {
         guard reader.seen?.uses?.contains(where: { $0.field == "loading" }) == true else { return readAnew() }
+        fillIn()
+    }
+
+    /// Reads with the row left out, so that what is remembered may stand in.
+    private func fillIn() {
         var asked = terms
         (asked.loading, asked.saysLoading) = (nil, false)
         asked.rest["learned"] = nil
