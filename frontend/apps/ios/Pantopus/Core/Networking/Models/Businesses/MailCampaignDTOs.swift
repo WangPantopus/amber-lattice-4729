@@ -166,6 +166,8 @@ public struct MailCampaignInput: Encodable, Sendable {
     public var name: String?
     /// What the business wants from it (`MailComposerHelpDTO.Goal.key`).
     public var goal: String?
+    /// Sends the goal even when there is none, so one taken back is forgotten. Only to a server that has goals.
+    public var sendsGoal = false
     /// `coupon`, `postcard` or `customer_note`.
     public var format: String
     /// `radius`, `zipcodes`, or `own_customers` (with `customer_note`, and only with it).
@@ -308,7 +310,7 @@ public struct MailCampaignInput: Encodable, Sendable {
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(name, forKey: .name)
-        try c.encodeIfPresent(goal, forKey: .goal)
+        if sendsGoal || goal != nil { try c.encode(goal, forKey: .goal) }
         try c.encode(format, forKey: .format)
         try c.encode(audienceMode, forKey: .audienceMode)
         try c.encodeIfPresent(businessLocationId, forKey: .businessLocationId)

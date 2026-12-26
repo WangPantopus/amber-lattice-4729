@@ -34,7 +34,7 @@ extension MailCampaignComposerViewModel {
             cta: draftCTA
         )
         let customExpiry = isCoupon && usesCustomExpiry
-        return MailCampaignInput(
+        var input = MailCampaignInput(
             name: trimmedHeadline,
             goal: goal,
             format: format,
@@ -52,6 +52,8 @@ extension MailCampaignComposerViewModel {
             creative: creative,
             offer: isCoupon ? draftOffer : nil
         )
+        input.sendsGoal = help != nil
+        return input
     }
 
     /// A postcard's or a note's button, when both its label and its link are there.
