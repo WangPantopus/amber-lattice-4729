@@ -39,6 +39,12 @@ data class HoldDraft(
         limitProblem(month, sheet.month.mostCents ?: sheet.month.cents)
             ?: "The month can’t be less than one purchase.".takeIf { (dollarsToCents(month) ?: 0) < (dollarsToCents(purchase) ?: 0) }
 
+    /** What the server says about the month is about its own numbers. For others, the page with the words says it. */
+    fun monthLine(sheet: CardHoldSheetDto): String? =
+        sheet.used?.takeIf {
+            dollarsToCents(month) == sheet.month.cents && (dollarsToCents(purchase) ?: 0) > sheet.month.cents - it.cents
+        }?.line
+
     /** Everything is right for a hold; null until then. */
     fun choice(sheet: CardHoldSheetDto): HoldChoice? {
         val card = sheet.cards.firstOrNull { it.id == cardId && it.can }?.takeIf { sheet.blocked == null } ?: return null

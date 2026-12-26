@@ -235,7 +235,7 @@ private fun CardStep(
             },
     )
     hours?.let { DealProblem(it) }
-    hold.used?.line?.let { DealCard(it, null, Modifier.testTag("hold.used.line"), tone = DealTone.Warn) }
+    draft.monthLine(hold)?.let { DealCard(it, null, Modifier.testTag("hold.used.line"), tone = DealTone.Warn) }
     DealChoice(
         hold.option.title.orEmpty(),
         hold.option.line,

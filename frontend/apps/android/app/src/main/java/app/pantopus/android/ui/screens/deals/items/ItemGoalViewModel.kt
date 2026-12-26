@@ -96,7 +96,7 @@ class ItemGoalViewModel
             if (_ui.value.working != null) return
             // A read from before this step would show it as it was.
             reading?.cancel()
-            _ui.update { it.copy(working = control.kind, said = null, homeSaid = null, loading = false) }
+            _ui.update { it.copy(working = control.kind, said = null, permissionSaid = null, homeSaid = null, loading = false) }
             viewModelScope.launch {
                 withContext(NonCancellable) {
                     val answer: NetworkResult<Any>? =
@@ -118,7 +118,7 @@ class ItemGoalViewModel
         fun shareHome(shared: Boolean) {
             if (_ui.value.working != null) return
             reading?.cancel()
-            _ui.update { it.copy(working = HOME, said = null, homeSaid = null, loading = false) }
+            _ui.update { it.copy(working = HOME, said = null, permissionSaid = null, homeSaid = null, loading = false) }
             viewModelScope.launch {
                 withContext(NonCancellable) {
                     val answer = items.shareHome(dealId, shared)
@@ -164,7 +164,7 @@ class ItemGoalViewModel
         ) {
             val thing = match.thing ?: return
             if (_ui.value.working != null) return
-            _ui.update { it.copy(working = ASK, said = null) }
+            _ui.update { it.copy(working = ASK, said = null, permissionSaid = null) }
             viewModelScope.launch {
                 val answer = items.ask(thing, listOf(key))
                 read()
