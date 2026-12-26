@@ -140,6 +140,8 @@ final class MailCampaignComposerViewModel {
     /// What the saved draft is likely to do, and what to know before paying.
     var forecast: MailForecastDTO?
     var forecastFailed = false
+    /// The save a forecast is waiting for; paying waits for it too.
+    @ObservationIgnored var forecastSave: Task<Bool, Never>?
     /// This person may open the ordering settings from a check.
     var setsOrdering = false
 

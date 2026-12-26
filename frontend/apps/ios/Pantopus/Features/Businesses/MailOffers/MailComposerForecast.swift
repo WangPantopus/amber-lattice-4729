@@ -65,7 +65,14 @@ extension MailCampaignComposerViewModel {
     func refreshForecast(saving: Bool) async {
         guard step == .budget, !isNote, !fundingStarted, budgetCents != nil else { return }
         if saving, hasUnsavedAnswers, !isWorking {
-            guard await saveDraft() else { return }
+            // One save at a time: an older one must never land after a newer one.
+            let before = forecastSave
+            let save = Task { () -> Bool in
+                _ = await before?.value
+                return await saveDraft()
+            }
+            forecastSave = save
+            guard await save.value else { return }
         }
         guard let campaignId else { return }
         do {
