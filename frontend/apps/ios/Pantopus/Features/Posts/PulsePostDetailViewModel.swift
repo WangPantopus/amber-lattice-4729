@@ -649,7 +649,7 @@ public final class PulsePostDetailViewModel {
                 PostsEndpoints.report(id: postId, reason: reason),
                 as: PostActionAckResponse.self
             )
-            toastMessage = "Report submitted. Thanks for flagging."
+            showToast("Report submitted. Thanks for flagging.", kind: .success)
         } catch {
             logger.warning("Post report failed: \(error)")
             toastMessage = "Couldn't submit the report"
@@ -663,7 +663,7 @@ public final class PulsePostDetailViewModel {
                 PostsEndpoints.reportComment(postId: postId, commentId: commentId, reason: reason),
                 as: PostActionAckResponse.self
             )
-            toastMessage = "Report submitted. Thanks for flagging."
+            showToast("Report submitted. Thanks for flagging.", kind: .success)
         } catch {
             logger.warning("Reply report failed: \(error)")
             toastMessage = "Couldn't submit the report"

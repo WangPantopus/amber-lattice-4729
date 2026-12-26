@@ -444,6 +444,7 @@ private struct MailCardTablePage: View {
         defer { blockInFlight = false }
         do {
             _ = try await APIClient.shared.request(BlocksEndpoints.block(userId: senderPersonId))
+            ReinventedViewerPresenter.shared.authorChanged()
             // Nothing can go to them now: no Send a card, no Write back (the server refuses a reply after a block), and
             // no second Block. The web does the same.
             senderBlocked = true

@@ -393,6 +393,7 @@ struct ProfileCardsForYouBlock: View {
         defer { working = nil }
         do {
             _ = try await APIClient.shared.request(BlocksEndpoints.block(userId: userId), as: EmptyResponse.self)
+            ReinventedViewerPresenter.shared.authorChanged()
             ProfilePageChange.post()
         } catch {
             problem = (card.id, ProfilePieceEditorModel.sentence(error, otherwise: "Couldn't block. Try again."))
