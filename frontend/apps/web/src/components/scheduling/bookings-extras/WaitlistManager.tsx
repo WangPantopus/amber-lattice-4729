@@ -9,35 +9,8 @@ import clsx from "clsx";
 import type { WaitlistEntry } from "@pantopus/types";
 import type { Pillar } from "@/components/scheduling/pillarTokens";
 import { pillarTokens } from "@/components/scheduling/pillarTokens";
-import { Avatar, CapacityBar, SectionOverline } from "./ui";
+import { Avatar, SectionOverline } from "./ui";
 import { fmtDate } from "./format";
-
-/** Capacity values for the header card — mirrors roster computeCapacity shape. */
-export interface WaitlistCapacity {
-  filled: number;
-  total: number;
-  pct: number;
-  full: boolean;
-  waiting: number;
-}
-
-function CapacityHeaderCard({
-  capacity,
-  pillar,
-}: {
-  capacity: WaitlistCapacity;
-  pillar: Pillar;
-}) {
-  return (
-    <div className="mb-3 rounded-2xl border border-app-border bg-app-surface p-4 shadow-sm">
-      <div className="mb-2 text-sm font-bold text-app-text">
-        {capacity.filled} of {capacity.total} seats filled
-        {capacity.waiting > 0 && ` · ${capacity.waiting} waiting`}
-      </div>
-      <CapacityBar pct={capacity.pct} full={capacity.full} pillar={pillar} />
-    </div>
-  );
-}
 
 export default function WaitlistManager({
   pillar,
@@ -45,15 +18,15 @@ export default function WaitlistManager({
   waitlist,
   promotingId,
   onPromote,
-  capacity,
+  seats,
 }: {
   pillar: Pillar;
   eventTypeName: string;
   waitlist: WaitlistEntry[];
   promotingId: string | null;
   onPromote: (entry: WaitlistEntry) => void;
-  /** Optional capacity data for the header card. If absent, no header shown. */
-  capacity?: WaitlistCapacity | null;
+  /** How many it seats each time. They wait for the service, not for one date, so no date's seats are counted here. */
+  seats: number;
 }) {
   const tk = pillarTokens(pillar);
   const waiting = waitlist.filter((w) => w.status === "waiting");
@@ -61,9 +34,6 @@ export default function WaitlistManager({
   if (waiting.length === 0) {
     return (
       <>
-        {capacity && (
-          <CapacityHeaderCard capacity={capacity} pillar={pillar} />
-        )}
         <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-app-border bg-app-surface px-6 py-14 text-center">
           <span
             className={clsx(
@@ -88,11 +58,8 @@ export default function WaitlistManager({
 
   return (
     <div>
-      {capacity && (
-        <CapacityHeaderCard capacity={capacity} pillar={pillar} />
-      )}
       <SectionOverline className="mb-2">
-        {waiting.length} waiting
+        {waiting.length} waiting · {seats} {seats === 1 ? "seat" : "seats"} each time
       </SectionOverline>
       <ul className="space-y-2">
         {waiting.map((w, i) => {

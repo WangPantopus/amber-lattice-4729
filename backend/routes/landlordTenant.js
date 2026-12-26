@@ -235,7 +235,7 @@ router.get(
       // Direct user authorities
       const { data: userAuths, error: userAuthsError } = await supabaseAdmin
         .from('HomeAuthority')
-        .select('*, home:home_id(id, name, address_id, home_type)')
+        .select('*, home:home_id(id, name, address, address2, city, state, address_id, home_type)')
         .eq('subject_type', 'user')
         .eq('subject_id', userId)
         .neq('status', 'revoked');
@@ -255,7 +255,7 @@ router.get(
         const bizIds = memberships.map((m) => m.business_user_id);
         const { data, error: businessAuthsError } = await supabaseAdmin
           .from('HomeAuthority')
-          .select('*, home:home_id(id, name, address_id, home_type)')
+          .select('*, home:home_id(id, name, address, address2, city, state, address_id, home_type)')
           .eq('subject_type', 'business')
           .in('subject_id', bizIds)
           .neq('status', 'revoked');
@@ -263,7 +263,8 @@ router.get(
         businessAuths = data || [];
       }
 
-      // A home's own name is shown once the authority is verified; a request still waiting lists the home without it.
+      // A home's own name is shown once the authority is verified; a request still waiting
+      // lists the home by the address the person gave.
       const properties = [...(userAuths || []), ...businessAuths]
         .map((row) => (row.status === 'verified' || !row.home ? row : { ...row, home: { ...row.home, name: null } }));
 

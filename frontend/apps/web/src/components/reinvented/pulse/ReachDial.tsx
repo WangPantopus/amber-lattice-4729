@@ -74,7 +74,7 @@ export default function ReachDial({ reach, miles, place, onReach, onMiles, onClo
   }, [onClose]);
 
   const lines: Record<Reach, { name: string; line: string }> = {
-    close: { name: 'Close circle', line: chosen ? `Only ${chosen.name} · newest first` : 'People you’re connected with · newest first' },
+    close: { name: 'Connections', line: chosen ? `Only ${chosen.name} · newest first` : 'People you’re connected with · newest first' },
     around: { name: 'Around me', line: `${place ? `${place}, out` : 'Out'} to ${draft} ${draft === 1 ? 'mile' : 'miles'} · nearest first` },
     explore: { name: 'Explore', line: 'The world · ten picked a day, then newest' },
   };

@@ -707,6 +707,7 @@ async function recalculateTier(claimId) {
 }
 
 module.exports = {
+  REJECTION_COOLDOWN_DAYS,
   canSubmitOwnerClaim,
   canSubmitResidencyClaim,
   getRequiredVerificationTier,

@@ -19,6 +19,7 @@ import { detailPath, planTime } from '@/components/plans/PlansWorkspace';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import AskForTable from '@/components/tableRequests/AskForTable';
 import { usePathname, useRouter } from 'next/navigation';
+import { chatFromHere } from '@/lib/chatReturn';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import type { BusinessUser, BusinessProfile, BusinessLocation, BusinessHours, BusinessPage, CatalogItem, PageBlock } from '@pantopus/types';
@@ -362,7 +363,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     try {
       const resp = await api.businesses.startBusinessInquiry(String(business.id), `Inquiry for @${username}`, inquirySource()) as Record<string, any>;
       if (!resp?.roomId) throw new Error('Chat room was not created');
-      router.push(`/app/chat/${resp.roomId}`);
+      router.push(chatFromHere(`/app/chat/${resp.roomId}`));
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : 'Failed to open chat');
     } finally {
@@ -377,7 +378,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
       const resp = await api.businesses.startBusinessInquiry(String(business.id), `Inquiry for @${username}`, inquirySource()) as Record<string, any>;
       if (!resp?.roomId) throw new Error('Chat room was not created');
       await api.chat.sendMessage({ roomId: resp.roomId, messageText: text, messageType: 'text' });
-      router.push(`/app/chat/${resp.roomId}`);
+      router.push(chatFromHere(`/app/chat/${resp.roomId}`));
       return true;
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : 'Failed to send message');

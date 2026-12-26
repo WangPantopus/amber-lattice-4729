@@ -11,6 +11,7 @@ import { homeLine, useMyHomesForDates, WhichHome } from '@/components/homeAway/A
 import { openedFor } from '@/lib/openedFor';
 import { useHomeWhileAway } from '@/lib/takenCareOf';
 // The user's Home; the page sent a hard-coded 'home_1'.
+import Link from 'next/link';
 import useHomeProfile from '../_components/useMailboxHome';
 
 /** "Fri, Nov 20" for a YYYY-MM-DD day, as that calendar day. */
@@ -191,6 +192,12 @@ export default function HoldMailPage() {
             <HoldInEffect hold={inEffect} />
             <AwayDoor />
           </>
+        ) : ready && !homeId ? (
+          // Said before the dates are chosen, not after: there is no mail to hold without a home.
+          <div className="rounded-2xl border border-app-border bg-app-surface px-4 py-5" data-testid="travel.noHome">
+            <p className="text-[15px] leading-6 text-app-text">Mail is held for a home, and you haven&apos;t added yours yet.</p>
+            <Link href="/app/homes/new" className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-primary-600 px-4 text-sm font-semibold text-white hover:bg-primary-700">Add your home</Link>
+          </div>
         ) : (
           <form onSubmit={(event) => { event.preventDefault(); submit(); }} noValidate className="space-y-4">
             {away && forAway ? <p className="text-[15px] leading-6 text-app-text" data-testid="travel.why">These days are also used for Home while you’re away. Your letters wait until you’re back.</p> : null}

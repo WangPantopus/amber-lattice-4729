@@ -238,7 +238,7 @@ export default function NeighborMessageReceivedView({
 
   return (
     <div>
-      <DetailHeader title="Message" address="Inbox · verified homes" backHref="/app/place" />
+      <DetailHeader title="Note" address="From a verified home near you" backHref="/app/place/neighbor-message/inbox" />
 
       <div className="px-4 sm:px-5 pt-2 pb-10">
         <ReceivedCard message={message} />

@@ -381,7 +381,7 @@ export default function CirclesPage({ circleId, onCircle }: { circleId: string |
     <div className="cc-page">
       <header className="cc-head">
         <h1>Your circles</h1>
-        <p>Circles of 2 to 8 close people. Pick one in Pulse’s Close circle to see only them, and read its magazine each week. Nobody outside a circle knows it exists.</p>
+        <p>Circles of 2 to 8 close people. Pick one under Connections in Pulse to see only them, and read its magazine each week. Nobody outside a circle knows it exists.</p>
       </header>
       {circles.isPending ? (
         <p className="cc-note">Loading…</p>

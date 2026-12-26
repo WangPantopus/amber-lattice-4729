@@ -3,6 +3,7 @@
 
 import { useState, useEffect, useCallback, useId, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { chatFromHere } from '@/lib/chatReturn';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Camera, ChevronDown, ChevronLeft, Ellipsis, Eye, HandHeart, Lock, MessageSquareQuote, Pencil, PenLine, Pin, Share, UserPlus } from 'lucide-react';
 import * as api from '@pantopus/api';
@@ -958,7 +959,7 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
     pendingMessage.current = true;
     try {
       await api.chat.createDirectChat(userId);
-      router.push(`/app/chat/conversation/${encodeURIComponent(userId)}${start ? `?start=${encodeURIComponent(start)}` : ''}`);
+      router.push(chatFromHere(`/app/chat/conversation/${encodeURIComponent(userId)}${start ? `?start=${encodeURIComponent(start)}` : ''}`));
     } catch (err: unknown) {
       const reason = err instanceof Error ? err.message.trim() : '';
       toast.error(reason || 'Couldn\'t start a conversation. Try again.');
@@ -981,7 +982,7 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
       const resRoom = res.room as Record<string, unknown> | undefined;
       const roomId = (res.roomId as string) || (resRoom?.id as string);
       if (roomId) {
-        router.push(`/app/chat/conversation/${recipientId}`);
+        router.push(chatFromHere(`/app/chat/conversation/${recipientId}`));
       } else {
         toast.error('Couldn\'t start a conversation. Try again.');
       }
