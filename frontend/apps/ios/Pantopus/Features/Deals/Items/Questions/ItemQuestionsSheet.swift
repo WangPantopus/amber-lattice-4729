@@ -82,7 +82,7 @@ struct ItemQuestionsSheet: View {
             DecisionButton(
                 act: Decision.Act(id: "listing", title: model.isPrivate ? "Close" : "See your listing", style: .outlined), action: onClose
             )
-                .accessibilityIdentifier("itemQuestions.listing")
+            .accessibilityIdentifier("itemQuestions.listing")
         }
     }
 

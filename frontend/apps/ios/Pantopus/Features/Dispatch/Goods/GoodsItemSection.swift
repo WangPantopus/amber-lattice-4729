@@ -175,7 +175,7 @@ struct GoodsItemSection: View {
                     GhostButton(title: isKept ? "Withdraw offer" : "Take my offer back", isLoading: actions.working == "withdraw") {
                         await actions.withdraw()
                     }
-                        .accessibilityIdentifier("goods.withdraw")
+                    .accessibilityIdentifier("goods.withdraw")
                 }
             } else if can?.offer == true {
                 offerForm

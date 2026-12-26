@@ -32,6 +32,8 @@ public struct SellingItem: Decodable, Sendable, Hashable, Identifiable {
     public let audienceLine: String
     public let title: String
     public let photo: String?
+    /// `offers` (one waits for an answer), `promised` or `open`.
+    public let state: String?
     public let askingLine: String?
     public let statusLine: String?
     /// Of the offer that waits for an answer, else of the one that was promised.
@@ -46,7 +48,7 @@ public struct SellingItem: Decodable, Sendable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case ref, title, photo, badge, offers, recommendation
+        case ref, title, photo, badge, offers, recommendation, state
         case audienceLine = "audience_line"
         case askingLine = "asking_line"
         case statusLine = "status_line"
