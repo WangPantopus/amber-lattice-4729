@@ -272,6 +272,12 @@ function reminder(appeal, next, today) {
   }) : null;
 }
 
+/** Whether we will tell them next year, by the same rule as the yearly notice (services/propertyTaxWatch.js). */
+function againNote(found, appeal) {
+  if (appeal.evidence?.goes_by === 'sales') return found?.sales?.points_lower ? 'When the county\'s new value reaches us and is above recent sales again, we\'ll send you a notification.' : null;
+  return found?.stance === 'above' ? 'When the county\'s new value reaches us and is above similar homes on your street again, we\'ll send you a notification.' : null;
+}
+
 /**
  * When to file, in the state's own words (or the county's, where it gives more time), with a reminder. When the date for the value the
  * county has now is behind them, it says so first, and an owner whose own notice gives a later one says it here.
@@ -305,7 +311,7 @@ function deadlineCard({ state, fips, today, packet, renter = false, surface }) {
     return card({
       id: 'deadline', title: `${longDay(passed)} has passed`, chip: { tone: 'neutral', text: `Next: ${longDay(next.date)}` },
       lead: `That was the date for the ${year} value, unless your own notice gives a later one.${appeal.notice_days ? ` If your notice was mailed less than ${appeal.notice_days} days ago, you can still file.` : ''} Otherwise the next date is ${longDay(next.date)}, for the county's new value.`,
-      notes: [appeal.note, packet.found?.stance === 'above' ? 'When the county\'s new value reaches us and is above similar homes on your street again, we\'ll send you a notification.' : null],
+      notes: [appeal.note, againNote(packet.found, appeal)],
       actions: [
         reminder(appeal, next, today),
         opensPacket ? action('own_date', 'My notice gives a later date', { min: today, max: plusDays(filingDate(appeal, year + 1), -1) }) : null,

@@ -17,6 +17,9 @@
  *   * `deadline` is the date that page prints, the earliest a filing can be due: an owner's own notice can only move it
  *     later. A state whose page prints none, counts from each owner's notice, goes by a weekday or leaves it to each county has none.
  *
+ *   * `last_day`: the day after which hardly any owner there can still file for that year's value, where the county mails notices later
+ *     than the printed date. Nobody is told of a value after it (services/propertyTaxWatch.js).
+ *
  *   * `notice_days`: how many days after the county sends its notice an owner may still file, where that is the later date.
  *
  * Refresh: once a year against each `source`, and whenever a state changes its rule.
@@ -200,6 +203,8 @@ const COUNTY_APPEALS = {
     note: 'In Clark County, an owner files a Taxpayer Petition for Review of Property Valuation Determination with the Board of Equalization by July 1, or within 60 days of the day the county mailed the Notice of Value, whichever is later.',
     source: { name: 'Clark County Board of Equalization', url: 'https://clark.wa.gov/internal-services/board-equalization' },
     notice_days: 60,
+    // 60 days from the end of September, when the last of its two big mailings goes out: https://clark.wa.gov/assessor/property-values
+    last_day: { month: 11, day: 30 },
     read: '2026-12-26',
     filing: {
       county: 'Clark County',
@@ -229,11 +234,16 @@ function appealFor(state, fips) {
 const HAWAII_MS = 10 * 60 * 60 * 1000;
 const todayIn50States = (now = new Date()) => new Date(new Date(now).getTime() - HAWAII_MS).toISOString().slice(0, 10);
 
+const dayOf = (year, { month, day }) => `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
 /** The date a state prints for questioning a value of `year` ("2027-05-15"), or null where its page prints none. */
 function filingDate(appeal, year) {
-  if (!appeal?.deadline || !Number.isInteger(year)) return null;
-  const { month, day } = appeal.deadline;
-  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return appeal?.deadline && Number.isInteger(year) ? dayOf(year, appeal.deadline) : null;
+}
+
+/** The day after which a value of `year` is past questioning for nearly everybody there: `last_day`, or the printed date. Null without either. */
+function lastFilingDay(appeal, year) {
+  return appeal?.last_day && Number.isInteger(year) ? dayOf(year, appeal.last_day) : filingDate(appeal, year);
 }
 
 /**
@@ -250,4 +260,4 @@ function nextAppealDeadline(state, now = new Date()) {
   return { date: date >= today ? date : filingDate(appeal, year + 1), note: appeal.note, source: appeal.source };
 }
 
-module.exports = { CHECKED_AT, STATE_APPEALS, COUNTY_APPEALS, appealForState, appealFor, filingDate, nextAppealDeadline, todayIn50States };
+module.exports = { CHECKED_AT, STATE_APPEALS, COUNTY_APPEALS, appealForState, appealFor, filingDate, lastFilingDay, nextAppealDeadline, todayIn50States };
