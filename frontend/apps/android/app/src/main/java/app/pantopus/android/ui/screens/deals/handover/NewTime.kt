@@ -36,6 +36,7 @@ import app.pantopus.android.data.api.models.deals.KeptWindowDto
 import app.pantopus.android.data.api.models.deals.SuggestTimeDto
 import app.pantopus.android.data.api.models.deals.SuggestedTimeDto
 import app.pantopus.android.data.deals.HandoverStep
+import app.pantopus.android.data.deals.HandoverWent
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareTextAction
@@ -250,15 +251,21 @@ internal fun HandoverStep.NewTime.stands(now: KeptOfferDto?): Boolean {
     }
 }
 
-/** It didn't happen and the page is another one: what came first, where the page doesn't say it. */
+/**
+ * It didn't happen and the page is another one: what came first, in the server's words where it said something. Nobody should
+ * think that their tap set the time, and whoever wanted to take one back has to know that it counts now.
+ */
 internal fun HandoverStep.NewTime.missed(
     now: KeptOfferDto?,
     other: String,
+    went: HandoverWent,
 ): String? {
     val them = other.replaceFirstChar { it.uppercase() }
+    val said = (went as? HandoverWent.Refused)?.words
     return when (this) {
-        is HandoverStep.NewTime.Suggest -> "$them suggested another time first.".takeIf { now?.reservation?.now?.time?.open?.mine == false }
-        is HandoverStep.NewTime.Answer -> "That suggestion isn’t open any more."
-        is HandoverStep.NewTime.TakeBack -> "$them said yes first.".takeIf { now?.isAt(open) == true }
+        is HandoverStep.NewTime.Suggest ->
+            said ?: "$them suggested another time first.".takeIf { now?.reservation?.now?.time?.open?.mine == false }
+        is HandoverStep.NewTime.Answer -> said ?: "That suggestion isn’t open any more."
+        is HandoverStep.NewTime.TakeBack -> if (now?.isAt(open) == true) "$them said yes first. ${open.hours} counts now." else said
     }
 }

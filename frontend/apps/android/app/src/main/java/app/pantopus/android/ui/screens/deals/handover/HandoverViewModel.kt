@@ -306,8 +306,8 @@ class HandoverViewModel
                     val done = went == HandoverWent.Went || if (about != null) about.arrived(went, now) else moved
                     val words =
                         when {
-                            went is HandoverWent.Refused && (!moved || went.code in ABOUT_TIME) -> went.words
-                            about != null && !done && moved -> about.missed(now, _ui.value.other)
+                            about != null && !done && moved -> about.missed(now, _ui.value.other, went)
+                            went is HandoverWent.Refused && !moved -> went.words
                             !done -> DealWords.UNHEARD
                             now == null -> UNREAD
                             else -> null
@@ -454,9 +454,6 @@ class HandoverViewModel
             /** Only these say that there is no code: a sign-in that ran out or too many tries say nothing about it. */
             private val NO_CODE = setOf(403, 404, 409)
             private val WAITING = setOf("pending", "countered")
-
-            /** What is said also when the page has moved on: nobody should think that their tap set the time. */
-            private val ABOUT_TIME = setOf("TIME_OPEN", "TIME_GONE", "TIME_ENOUGH", "TIME_SAME", "TIME_INVALID")
         }
     }
 
