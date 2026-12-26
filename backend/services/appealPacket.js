@@ -22,12 +22,17 @@
  * Who gets it: the Home's confirmed owner, in a county on the switch file's `appeal_packet` list (router.js), for a
  * home the county values above similar homes, in a state whose own pages say what its boards go by. Where they go by sales,
  * only a home with at least three of them, that point to a lower value: the rest would be paying for evidence against
- * themselves. Off everywhere until the founder switches a county on. Every word a person reads is in this file and the
- * appeal table, for one read by a lawyer.
+ * themselves. Off everywhere until the founder switches a county on. Every word a person reads is in this file, Tax appeal's
+ * (services/taxAppeal.js) and the appeal table, for one read by a lawyer.
+ *
+ * When: only while its value can still be questioned. Once the state's printed date for that value has passed, it is sold only
+ * to an owner whose own notice gives a later date, which they type in; otherwise they would be paying for last year's evidence.
  *
  * It costs PRICE_CENTS, once for a Home and a county value year, paid on the web through Stripe Checkout (the founder's
  * decision of November 10, 2026). A purchase is a row in "AppealPacketPurchase", written only after Stripe itself says
- * the session was paid (`confirm`), so the owner can download the packet again. A refund or dispute takes it away.
+ * the session was paid (`confirm`), so the owner can download the packet again. The row keeps the packet's own figures
+ * (`keep`), so what was bought stays the same, and stays there, when the county's next file comes or the county is switched
+ * off. A refund or dispute takes it away. Paying twice for one packet gives the second payment back by itself.
  * It is sold only where this server's Stripe key is a live one, or a test one on a server that says it is a sandbox
  * (APPEAL_PACKET_SANDBOX=true): a production server still on Stripe's test mode sells nothing.
  */
@@ -36,10 +41,13 @@ const PDFDocument = require('pdfkit');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { checkHomePermission } = require('../utils/homePermissions');
 const homeRecords = require('./propertyRecords/homeRecord');
+const reader = require('./propertyRecords/reader');
+const { parcelSuppressed } = require('./propertyRecords/suppressions');
 const similarHomes = require('./propertyRecords/similarHomes');
 const router = require('./propertyRecords/router');
 const { stateCode } = require('./propertyRecords/addressKey');
-const { appealForState, CHECKED_AT } = require('../data/appealPrograms');
+const { appealFor, filingDate, todayIn50States, CHECKED_AT } = require('../data/appealPrograms');
+const logger = require('../utils/logger');
 
 const HOME_COLUMNS = 'id, address, address2, city, state, zipcode, niche_data';
 // How long the packet's own page and PDF wait for the index. The money page's card waits no longer than any card.
@@ -48,6 +56,15 @@ const STATE_NAMES = { FL: 'Florida', TX: 'Texas', WA: 'Washington' };
 const PRICE_CENTS = 2900;
 const CURRENCY = 'usd';
 const PRICE_LABEL = `$${PRICE_CENTS / 100}`;
+// The apps that may open the payment page, by their stores' rules for the United States (read December 26, 2026). Apple's
+// guideline 3.1.1(a) allows a link there without an entitlement. Google asks for enrollment in its external content links
+// program, its own screen before the link and a report of each sale, so Android has no way to buy until that is built.
+const SELLS_ON = new Set(['web', 'ios']);
+// The founder's rule of December 26, 2026, said before anybody pays: on the page and beside Stripe's own Pay button. A second payment for
+// a packet they already hold isn't a sale, and still goes back by itself (`confirm`).
+const NO_REFUNDS = 'Sales are final: no refunds after you pay.';
+// How long an unpaid payment page stays open: Stripe's shortest, so an old tab can't pay a second time days later.
+const CHECKOUT_MINUTES = 31;
 
 const stripe = () => require('../stripe/getStripeClient').getStripeClient();
 const sandbox = () => process.env.APPEAL_PACKET_SANDBOX === 'true';
@@ -60,9 +77,34 @@ const money = (n) => (positive(n) ? `$${Math.round(n).toLocaleString('en-US')}` 
 const count = (n) => (positive(n) ? Math.round(n).toLocaleString('en-US') : null);
 const text = (value) => (typeof value === 'string' && value.trim() ? value.trim() : null);
 const longDay = (iso) => homeRecords.dateLabel(String(iso || '').slice(0, 10));
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Whether the packet rests on what similar homes sold for, rather than on the county's values of them. */
 const restsOnSales = ({ appeal }) => appeal.evidence.goes_by === 'sales';
+
+/**
+ * Until when the county's value in a packet can be questioned: the state's printed date for that value, or the later one on the
+ * owner's own notice (`noticeDate`), which counts only while it is ahead, within a year of the printed one.
+ * @returns {{ by: string|null, own: boolean, passed: boolean }}
+ */
+function filingOf({ appeal, found }, noticeDate, now = new Date()) {
+  const by = filingDate(appeal, Number.parseInt(String(found.value_date || '').slice(0, 4), 10));
+  if (!by) return { by: null, own: false, passed: false };
+  const today = todayIn50States(now);
+  const nextYear = `${Number(by.slice(0, 4)) + 1}${by.slice(4)}`;
+  if (DAY.test(noticeDate || '') && !Number.isNaN(Date.parse(noticeDate)) && noticeDate >= today && noticeDate > by && noticeDate < nextYear) return { by: noticeDate, own: true, passed: false };
+  return { by, own: false, passed: by < today };
+}
+
+/** A comparison with when its value can be questioned, for a home that has no packet (services/taxAppeal.js). */
+function withFiling(packet, state, fips, noticeDate) {
+  const appeal = packet.appeal || appealFor(state, fips);
+  return { ...packet, appeal, filing: filingOf({ appeal, found: packet.found }, noticeDate) };
+}
+
+/** Where a county taxes a home on less than its market value (Texas's homestead cap), a lower market value above that changes nothing. */
+const taxedLower = ({ copy, found, state }) => state === 'TX' && found.basis === 'market_value'
+  && positive(copy.facts?.assessed_value) && copy.facts.assessed_value < found.yours && copy.facts.assessed_value <= found.at_typical;
 
 /**
  * What a packet would hold for this Home, or why there is none. A packet that could be made but isn't offered, because its
@@ -71,26 +113,33 @@ const restsOnSales = ({ appeal }) => appeal.evidence.goes_by === 'sales';
  * @param {object} [options]
  * @param {boolean} [options.list]    also the similar homes and sales themselves, to print the PDF
  * @param {number} [options.waitMs]   how long to wait for the index
- * @returns {Promise<{ ok: true, home, copy, found, appeal, state } | { ok: false, reason: string, found?: object }>}
+ * @param {object} [options.copy]     the Home's county record, when the caller has just read it
+ * @param {string} [options.noticeDate]  the date to file by on the owner's own notice, YYYY-MM-DD
+ * @returns {Promise<{ ok: true, home, copy, found, appeal, state, filing } | { ok: false, reason: string, found?: object }>}
  */
-async function facts(home, { list = false, waitMs } = {}) {
-  const copy = home ? await homeRecords.liveCopy(home) : null;
+async function facts(home, { list = false, waitMs, copy: read, noticeDate } = {}) {
+  const copy = read || (home ? await homeRecords.liveCopy(home) : null);
   if (!copy || !router.appealPacketFor(copy.jurisdiction)) return { ok: false, reason: 'off' };
   const state = stateCode(home.state);
-  const appeal = appealForState(state);
+  const appeal = appealFor(state, copy.jurisdiction);
   if (!appeal?.evidence) return { ok: false, reason: 'no_state' };
   const packet = { ok: true, home, copy, appeal, state };
   packet.found = await similarHomes.forHome(home, copy, { list, sales: restsOnSales(packet), waitMs });
   if (!packet.found) return { ok: false, reason: 'no_comparison' };
-  if (restsOnSales(packet) && !packet.found.sales) return { ok: false, reason: 'no_sales' };
+  packet.filing = filingOf(packet, noticeDate);
+  if (restsOnSales(packet) && !packet.found.sales) return { ...packet, ok: false, reason: 'no_sales' };
   if (packet.found.stance !== 'above') return { ...packet, ok: false, reason: 'not_above' };
   if (restsOnSales(packet) && !packet.found.sales.points_lower) return { ...packet, ok: false, reason: 'sales_not_lower' };
+  if (taxedLower(packet)) return { ...packet, ok: false, reason: 'taxed_lower' };
   return packet;
 }
 
+/** Whether there is enough to print: a state that goes by sales has none without them. */
+const printable = (packet) => Boolean(packet.found && (!restsOnSales(packet) || packet.found.sales));
+
 /** Someone who bought the packet for this county value year keeps it when a later file's figures would no longer offer it. */
 async function keptIfBought(packet, userId) {
-  return !packet.ok && packet.found && await purchased(packet, userId) ? { ...packet, ok: true } : packet;
+  return !packet.ok && packet.found && printable(packet) && await purchased(packet, userId) ? { ...packet, ok: true } : packet;
 }
 
 /**
@@ -98,11 +147,19 @@ async function keptIfBought(packet, userId) {
  * @returns {Promise<{ ok: true, ... } | { ok: false, reason: string }>}  `reason`: not_owner, or one of facts' own
  */
 async function forOwner(homeId, userId, options) {
+  if (!await ownsIt(homeId, userId)) return { ok: false, reason: 'not_owner' };
+  return keptIfBought(await facts(await homeRow(homeId), { waitMs: OWN_WAIT_MS, ...options }), userId);
+}
+
+async function ownsIt(homeId, userId) {
   const access = await checkHomePermission(homeId, userId, 'home.view');
-  if (!access.hasAccess || !access.isOwner) return { ok: false, reason: 'not_owner' };
+  return Boolean(access.hasAccess && access.isOwner);
+}
+
+async function homeRow(homeId) {
   const { data: home, error } = await supabaseAdmin.from('Home').select(HOME_COLUMNS).eq('id', homeId).maybeSingle();
   if (error) throw new Error(`Home read failed: ${error.message}`);
-  return keptIfBought(await facts(home, { waitMs: OWN_WAIT_MS, ...options }), userId);
+  return home;
 }
 
 // ─── Buying it ─────────────────────────────────────────────────────────────
@@ -118,35 +175,62 @@ async function purchased(packet, userId) {
   return Boolean(data && data.length);
 }
 
-/**
- * A Stripe Checkout page for the packet. `requestId` makes a double tap one session.
- * @returns {Promise<{ url: string }>}
- */
-async function checkout(packet, userId, requestId) {
-  if (!canSell()) throw failure('The packet is not on sale yet.', 503, 'APPEAL_PACKET_NOT_ON_SALE');
-  if (await purchased(packet, userId)) throw failure('You already have this packet.', 409, 'APPEAL_PACKET_OWNED');
+/** The packets this person holds for a Home, the newest value year first: one a year. */
+async function purchasesOf(homeId, userId) {
+  const { data, error } = await supabaseAdmin.from('AppealPacketPurchase').select('id, home_id, value_year, packet, created_at')
+    .eq('home_id', homeId).eq('user_id', userId).eq('revoked', false).order('value_year', { ascending: false }).order('created_at', { ascending: true }).limit(50);
+  if (error) throw failure('The purchase could not be checked. Please retry.');
+  return [...new Map((data || []).reverse().map((row) => [row.value_year, row])).values()].reverse();
+}
+
+/** Where Stripe sends the buyer back: the page itself on the web, and from an app a page that opens the app again, with no sign-in. */
+function returnPages(homeId, surface) {
   const origin = String(process.env.FRONTEND_URL || 'https://pantopus.com').trim().replace(/\/+$/, '');
-  const page = `${origin}/app/homes/${packet.home.id}/appeal-packet`;
-  const metadata = { appeal_packet_user: userId, appeal_packet_home: packet.home.id, appeal_packet_year: String(valueYearOf(packet)) };
+  if (surface !== 'web') return { success: `${origin}/tax-appeal/back?home=${homeId}`, cancel: `${origin}/tax-appeal/back?home=${homeId}&cancelled=1` };
+  const page = `${origin}/app/tax-appeal?home=${homeId}`;
+  return { success: `${page}&packet_session={CHECKOUT_SESSION_ID}`, cancel: `${page}&packet_cancelled=1` };
+}
+
+/**
+ * A Stripe Checkout page for the packet. `requestId` makes a double tap one session. `reference` is that session, for an app to
+ * confirm with when the buyer comes back to it.
+ * @param {object} [options]
+ * @param {string} [options.surface]  web, ios or android
+ * @param {string} [options.email]    the buyer's own, so Stripe can send them its receipt
+ * @returns {Promise<{ url: string, reference: string }>}
+ */
+async function checkout(packet, userId, requestId, { surface = 'web', email = null } = {}) {
+  if (!canSell()) throw failure('The packet is not on sale yet.', 503, 'APPEAL_PACKET_NOT_ON_SALE');
+  if (!SELLS_ON.has(surface)) throw failure('The packet can\'t be bought in this app.', 403, 'APPEAL_PACKET_NOT_IN_APP');
+  if (await purchased(packet, userId)) throw failure('You already have this packet.', 409, 'APPEAL_PACKET_OWNED');
+  if (packet.filing.passed) throw failure(`The date to question this value was ${longDay(packet.filing.by)}.`, 409, 'APPEAL_PACKET_DATE_PASSED');
+  const pages = returnPages(packet.home.id, surface);
+  const metadata = {
+    appeal_packet_user: userId, appeal_packet_home: packet.home.id, appeal_packet_year: String(valueYearOf(packet)),
+    ...(packet.filing.by ? { appeal_packet_by: packet.filing.by } : {}),
+  };
   const session = await stripe().checkout.sessions.create({
     mode: 'payment',
     payment_method_types: ['card'],
     client_reference_id: userId,
     metadata,
-    payment_intent_data: { metadata },
+    payment_intent_data: { metadata, ...(email ? { receipt_email: email } : {}) },
+    ...(email ? { customer_email: email } : {}),
+    expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_MINUTES * 60,
     line_items: [{
       quantity: 1,
       price_data: {
         currency: CURRENCY,
         unit_amount: PRICE_CENTS,
-        product_data: { name: TITLE, description: restsOnSales(packet) ? SALES_CHECKOUT_DESCRIPTION : CHECKOUT_DESCRIPTION },
+        product_data: { name: PRODUCT, description: restsOnSales(packet) ? SALES_CHECKOUT_DESCRIPTION : CHECKOUT_DESCRIPTION },
       },
     }],
-    success_url: `${page}?packet_session={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${page}?packet_cancelled=1`,
+    custom_text: { submit: { message: NO_REFUNDS } },
+    success_url: pages.success,
+    cancel_url: pages.cancel,
   }, { idempotencyKey: `appeal-packet:${userId}:${requestId}` });
   if (session.livemode === sandbox()) throw failure('The packet is not on sale yet.', 503, 'APPEAL_PACKET_NOT_ON_SALE');
-  return { url: session.url };
+  return { url: session.url, reference: session.id };
 }
 
 /**
@@ -154,7 +238,8 @@ async function checkout(packet, userId, requestId) {
  * call again: the same session is one row. A refunded or disputed payment marks the row revoked.
  * @param {string} reference  The Checkout Session id
  * @param {string|null} userId  Who is asking; null for Stripe's own events, which name the buyer themselves
- * @returns {Promise<{ home_id: string, user_id: string, revoked: boolean }>}
+ * @returns {Promise<{ home_id: string, user_id: string, revoked: boolean, duplicate: boolean }>}  `duplicate`: they had this
+ *   packet already, so this payment was given back
  */
 async function confirm(reference, userId = null) {
   if (typeof reference !== 'string' || !/^cs_[A-Za-z0-9_]{10,200}$/.test(reference)) throw failure('That is not a purchase.', 400, 'APPEAL_PACKET_BAD_REFERENCE');
@@ -172,18 +257,95 @@ async function confirm(reference, userId = null) {
   if (session.payment_status !== 'paid') throw failure('Payment is still pending.', 409, 'APPEAL_PACKET_PENDING');
   const charge = session.payment_intent && session.payment_intent.latest_charge;
   if (!charge || typeof charge === 'string') throw failure('The purchase could not be checked. Please retry.');
-  const revoked = Boolean(charge.disputed) || charge.amount_refunded > 0;
+  let revoked = Boolean(charge.disputed) || charge.amount_refunded > 0;
   const row = {
     user_id: buyer, home_id: meta.appeal_packet_home, value_year: Number.parseInt(meta.appeal_packet_year, 10) || 0,
     provider: 'stripe', reference, amount_cents: PRICE_CENTS, currency: CURRENCY,
   };
   const { error: insertError } = await supabaseAdmin.from('AppealPacketPurchase').upsert(row, { onConflict: 'provider,reference', ignoreDuplicates: true });
   if (insertError) throw failure('The purchase could not be saved. Please retry.');
+  const saved = await purchaseRow(reference);
+  const duplicate = !charge.disputed && await heldBefore(saved);
+  if (duplicate && !revoked) {
+    // Two payment pages open at once, both paid: the first is the packet, and this one goes back to the card.
+    await stripe().refunds.create({ payment_intent: session.payment_intent.id, reason: 'duplicate' }, { idempotencyKey: `appeal-packet-duplicate:${reference}` });
+    revoked = true;
+  }
   // Only ever towards revoked: a refund is not undone by asking again.
   const change = revoked ? { revoked: true, checked_at: new Date().toISOString() } : { checked_at: new Date().toISOString() };
   const { error: updateError } = await supabaseAdmin.from('AppealPacketPurchase').update(change).eq('provider', 'stripe').eq('reference', reference);
   if (updateError) throw failure('The purchase could not be saved. Please retry.');
-  return { home_id: row.home_id, user_id: buyer, revoked };
+  if (!revoked && !saved.revoked && !saved.packet) {
+    // The payment stands whatever happens here: one not kept now is kept at the download.
+    await keep(saved, { noticeDate: meta.appeal_packet_by }).catch((err) => logger.warn('appealPacket: the packet was not kept yet', { error: err.message }));
+  }
+  return { home_id: row.home_id, user_id: buyer, revoked: revoked || saved.revoked, duplicate };
+}
+
+async function purchaseRow(reference) {
+  const { data, error } = await supabaseAdmin.from('AppealPacketPurchase').select('id, home_id, user_id, value_year, packet, revoked, created_at')
+    .eq('provider', 'stripe').eq('reference', reference).maybeSingle();
+  if (error || !data) throw failure('The purchase could not be checked. Please retry.');
+  return data;
+}
+
+/** Whether the same person already held this packet when a payment for it was saved. The earliest one stays, so two at once never both go back. */
+async function heldBefore(row) {
+  const { data, error } = await supabaseAdmin.from('AppealPacketPurchase').select('id, created_at')
+    .eq('home_id', row.home_id).eq('user_id', row.user_id).eq('value_year', row.value_year).eq('revoked', false).neq('id', row.id);
+  if (error) throw failure('The purchase could not be checked. Please retry.');
+  return (data || []).some((other) => other.created_at < row.created_at || (other.created_at === row.created_at && other.id < row.id));
+}
+
+// What a kept packet needs to be printed again: the figures it was sold with, never more of the record than the PDF prints.
+const KEPT_COPY = ['match', 'reason', 'jurisdiction', 'publisher', 'dataset', 'as_of', 'method', 'title', 'notice', 'past_date'];
+const KEPT_FACTS = ['parcel_number', 'address_on_record', 'county', 'value_year', 'market_value', 'market_land_value', 'market_building_value',
+  'taxable_value', 'assessed_value', 'living_sqft', 'usable_sqft', 'lot_acres', 'lot_sqft', 'year_built'];
+const only = (object, names) => Object.fromEntries(names.filter((name) => object?.[name] !== undefined).map((name) => [name, object[name]]));
+
+/** Keeps a purchase's figures on its row, while the county's file still is the one it was sold from. The packet, or null when it no longer is. */
+async function keep(row, { noticeDate } = {}) {
+  const packet = await facts(await homeRow(row.home_id), { list: true, waitMs: OWN_WAIT_MS });
+  if (!printable(packet) || valueYearOf(packet) !== row.value_year) return null;
+  const { home, copy, found, state } = packet;
+  const kept = {
+    v: 1, state, found, home: only(home, ['address', 'address2', 'city', 'state', 'zipcode']),
+    copy: { ...only(copy, KEPT_COPY), facts: only(copy.facts, KEPT_FACTS) },
+    file_by: DAY.test(noticeDate || '') ? noticeDate : packet.filing.by,
+  };
+  const { error } = await supabaseAdmin.from('AppealPacketPurchase').update({ packet: kept }).eq('id', row.id).is('packet', null);
+  if (error) throw failure('The packet could not be saved. Please retry.');
+  return fromKept(kept);
+}
+
+/** A kept packet, in the shape `pdf` prints. */
+function fromKept(kept) {
+  const appeal = appealFor(kept.state, kept.copy.jurisdiction);
+  return { ok: true, home: kept.home, copy: kept.copy, found: kept.found, state: kept.state, appeal, filing: { by: kept.file_by || null, own: false, passed: false } };
+}
+
+/** A home whose record was taken down by its parcel number since is left out of a packet printed again. (It never held an address.) */
+async function withoutTakenDown(packet) {
+  const fips = packet.copy.jurisdiction;
+  const suppressions = await reader.suppressions(fips).catch(() => { throw failure('The packet could not be made. Please retry.'); });
+  const shown = (homes) => (homes || []).filter((home) => !home.parcel_number || !parcelSuppressed(suppressions, fips, home.parcel_number));
+  const { found } = packet;
+  return { ...packet, found: { ...found, list: shown(found.list), ...(found.sales ? { sales: { ...found.sales, list: shown(found.sales.list) } } : {}) } };
+}
+
+/**
+ * A bought packet's PDF, for the Home's owner who bought it: as it was sold, whatever the county's file says now.
+ * @param {number|null} valueYear  Which one; the newest without it
+ * @returns {Promise<{ file: Buffer, name: string } | null>}  null: they don't hold one
+ */
+async function pdfFor(homeId, userId, valueYear = null) {
+  if (!await ownsIt(homeId, userId)) return null;
+  const rows = await purchasesOf(homeId, userId);
+  const row = valueYear === null ? rows[0] : rows.find((one) => one.value_year === valueYear);
+  if (!row) return null;
+  const packet = row.packet ? await withoutTakenDown(fromKept(row.packet)) : await keep(row);
+  if (!packet) throw failure('The packet could not be made. Please retry.');
+  return { file: await pdf(packet), name: fileName(row.value_year) };
 }
 
 /**
@@ -226,7 +388,10 @@ async function stripeRefundFailed(refund, connectedAccount) {
 
 // ─── The words ─────────────────────────────────────────────────────────────
 
+// On screens and at the payment page. The PDF keeps the plainer name, since a board may read it.
+const PRODUCT = 'Tax appeal packet';
 const TITLE = 'Property value review packet';
+const fileName = (valueYear) => `pantopus-tax-appeal-packet${valueYear ? `-${valueYear}` : ''}.pdf`;
 const CHECKOUT_DESCRIPTION = 'A PDF for one home and one county value year, to file yourself: the home in the county\'s records, similar homes on its street, and how the state reviews a value. Information, not tax or legal advice. Pantopus does not file for you.';
 const SALES_CHECKOUT_DESCRIPTION = 'A PDF for one home and one county value year, to file yourself: the home in the county\'s records, recent sales of similar homes nearby, and how the state reviews a value. Information, not tax or legal advice. Pantopus does not file for you.';
 const NOT_ADVICE = 'Information, not tax or legal advice. You file any petition yourself; Pantopus does not file for you or represent you.';
@@ -238,11 +403,12 @@ const whatThisIs = (packet, stateName) => (restsOnSales(packet)
   ? `This packet puts recent sales of homes like yours in one place, with the county's own figures for your home and how ${stateName} says a value is reviewed. ${YOUR_DECISION}`
   : `This packet puts the county's own figures for your home in one place, beside similar homes on your street, with how ${stateName} says a value is reviewed. ${YOUR_DECISION}`);
 
+// Texas, where the county's values of similar homes are the evidence.
 const STEPS = [
   'Find the notice of value the county sent you. The deadline printed on your own notice is the one that counts.',
-  'Get the form from the official page named in part 3, or from your county assessor.',
+  'Get the form from the official page named in part 3, or from your appraisal district.',
   'Check part 1 against your notice. If the county has your home\'s size, age or features wrong, say so on the form: a wrong record is its own reason for a review.',
-  'Look up the homes in part 5 on your county assessor\'s public site by parcel number, and check each figure before you rely on it. Boards usually ask for specific homes. Add others like yours in the blank rows.',
+  'Look up the homes in part 5 on your appraisal district\'s public site by parcel number (it calls it the account number), and check each figure before you rely on it. Boards usually ask for specific homes. Add others like yours in the blank rows.',
   'File the form with the board named in part 3 before the deadline, with a copy of this packet if it helps. Keep a copy of everything you file.',
 ];
 
@@ -266,6 +432,9 @@ const SALES_COLUMNS = ['Parcel number', 'Sale date', 'Sale price', 'Living area 
 const SALES_NOTE = 'The prices are as recorded. They are not adjusted for the day of the sale, or for what makes a home better or worse than yours. Bigger homes usually sell for less per square foot.';
 const BOARD_CAN = 'A board can lower a value, keep it or raise it.';
 const BACKGROUND = 'This page is for you, not for the board: leave it out of what you file.';
+
+// Texas: the value taxed can be held below the market value, and then a lower market value may change nothing this year.
+const CAP_NOTE = 'If your home has a homestead exemption, your notice may show a lower appraised value beside the market value. Tax goes by the lower one. If it is already under the last figure above, a lower market value might not change this year\'s bill.';
 
 const HOMES_INTRO = (found, listed) => `The ${found.homes} similar homes on your street that part 2 was worked out from, as the county's record has them${listed < found.homes ? ` (${listed} of them have a parcel number on record)` : ''}. The blank rows are for homes you add yourself.`;
 const HOMES_COLUMNS = ['Parcel number', 'Living area (sq ft)', 'Year built', 'County value', 'Value per sq ft'];
@@ -311,6 +480,14 @@ function comparisonRows(found) {
   ];
 }
 
+/** What the typical figure comes to for this home, beside the county's value: the number a form asks an owner for. */
+function atTypicalRows({ yours, at_typical: figure }, words) {
+  return positive(yours) && positive(figure) ? [['The county\'s value of your home', money(yours)], [words, money(figure)]] : [];
+}
+const AT_TYPICAL = 'Your home at the typical value per square foot';
+const AT_TYPICAL_PRICE = 'Your home at their typical price per square foot';
+const AT_TYPICAL_NOTE = 'The form asks what you think your home is worth. The last figure is arithmetic, one number to weigh, not an appraisal: it doesn\'t count what makes your home better or worse than these.';
+
 /** What similar homes sold for, for the PDF. */
 function salesRows({ sales, yours_per_sqft: yours }) {
   return [
@@ -336,7 +513,7 @@ function summary(packet) {
   const sales = restsOnSales(packet);
   return {
     available: true,
-    title: TITLE,
+    title: PRODUCT,
     lead: whatThisIs(packet, stateName),
     contents: sales ? [
       'Your home in the county\'s records',
@@ -354,33 +531,35 @@ function summary(packet) {
     rows: (sales ? salesOnScreen(packet.found) : comparisonRows(packet.found)).map(([label, value], index) => ({ id: `row_${index}`, label, value })),
     source: homeRecords.provenanceOf(packet.copy).label,
     note: NOT_ADVICE,
-    file_name: 'pantopus-property-value-review-packet.pdf',
+    file_name: fileName(valueYearOf(packet)),
     price: { amount_cents: PRICE_CENTS, currency: CURRENCY, label: PRICE_LABEL },
     covers: `One payment covers this home's packet for the county's ${valueYearOf(packet) || 'current'} value. You can download it again from this page.`,
-    // Whether this server takes the payment yet (a live Stripe key); the caller adds `purchased`.
-    on_sale: canSell(),
+    // Whether this server takes the payment yet (a live Stripe key) for a value that can still be questioned; the caller adds `purchased`.
+    on_sale: canSell() && !packet.filing.passed,
   };
 }
 
 /**
- * The money page's card for it (`money_cards`), for the Home's confirmed owner: what it is and the one way in, on the web.
- * Null where there is no packet.
+ * The money page's card for it (`money_cards`), for the Home's confirmed owner: what it is and the one way in, on the web. The
+ * apps that have Tax appeal (services/taxAppeal.js) show their own way in and leave this out; it is for the builds before.
+ * Null where there is no packet, or none that can still be bought.
+ * @param {string|null} url  Null for an app that may not link to a way to buy (SELLS_ON)
  */
 async function card(home, url, userId) {
   const packet = await keptIfBought(await facts(home), userId);
-  if (!packet.ok) return null;
+  if (!packet.ok || ((packet.filing.passed || !url) && !await purchased(packet, userId))) return null;
   const stateName = STATE_NAMES[packet.state] || packet.state;
   return {
     id: 'appeal_packet',
-    title: 'Appeal packet',
+    title: PRODUCT,
     chip: null,
     lead: restsOnSales(packet)
       ? `A document to file yourself: recent sales of ${packet.found.sales.homes} homes like yours nearby, your home in the county's records, and how ${stateName} reviews a value.`
       : `A document to file yourself: your home in the county's records, how its value compares with similar homes on your street, and how ${stateName} reviews a value.`,
     rows: [],
-    notes: [`It costs ${PRICE_LABEL}, paid on the web.`, 'Pantopus does not file for you or represent you. This is information, not tax or legal advice.'],
+    notes: [...(url ? [`It costs ${PRICE_LABEL}, paid on the web.`] : []), 'Pantopus does not file for you or represent you. This is information, not tax or legal advice.'],
     source: null,
-    action: { label: 'Get the packet on the web', url },
+    action: url ? { label: 'Get the packet on the web', url } : null,
   };
 }
 
@@ -401,7 +580,7 @@ const ROW_HEIGHT = 22;
  * @returns {Promise<Buffer>}
  */
 function pdf(packet, { now = new Date() } = {}) {
-  const { home, copy, found, appeal, state } = packet;
+  const { home, copy, found, appeal, state, filing } = packet;
   const stateName = STATE_NAMES[state] || state;
   const sales = restsOnSales(packet);
   const prepared = longDay(now.toISOString());
@@ -486,14 +665,24 @@ function pdf(packet, { now = new Date() } = {}) {
         ...list.map((sale) => [sale.parcel_number || '', longDay(sale.sale_date), money(sale.price), count(sale.size_sqft), String(sale.year_built), money(sale.per_sqft)]),
         ...blankRows(SALES_COLUMNS),
       ]);
-      table(salesRows(found));
+      table([...salesRows(found), ...atTypicalRows({ yours: found.yours, at_typical: found.sales.at_typical }, AT_TYPICAL_PRICE)]);
       para(SALES_NOTE, { color: MUTED, size: 10 });
+      para(AT_TYPICAL_NOTE, { color: MUTED, size: 10 });
       // Parts 1 and 2 are what an owner may file; the rest is for them, on pages of its own.
       newPage();
     } else {
       heading('2. Beside similar homes on your street');
-      table(comparisonRows(found));
+      table([...comparisonRows(found), ...atTypicalRows(found, AT_TYPICAL)]);
       para(similarHomes.note(found), { color: MUTED, size: 10 });
+      para(AT_TYPICAL_NOTE, { color: MUTED, size: 10 });
+      para(CAP_NOTE, { color: MUTED, size: 10 });
+    }
+
+    if (filing?.by) {
+      heading('File by');
+      para(filing.by === filingDate(appeal, Number(filing.by.slice(0, 4)))
+        ? `${longDay(filing.by)}, the date the state gives, unless your own notice from the county gives a later one.`
+        : `${longDay(filing.by)}, the date you gave from your own notice.`);
     }
 
     heading(`3. How ${stateName} reviews a value`);
@@ -501,7 +690,7 @@ function pdf(packet, { now = new Date() } = {}) {
     if (sales) para(`${appeal.evidence.note} ${BOARD_CAN}`);
     official('Official page', appeal.source);
     if (sales) official('What boards go by', appeal.evidence.source);
-    para(`Read from ${sales ? 'those pages' : 'that page'} on ${longDay(CHECKED_AT)}. Rules and dates change: the deadline on your own notice from the county is the one that counts.`, { color: FAINT, size: 9 });
+    para(`Read from ${sales ? 'those pages' : 'that page'} on ${longDay(appeal.read || CHECKED_AT)}. Rules and dates change: the deadline on your own notice from the county is the one that counts.`, { color: FAINT, size: 9 });
 
     heading('4. Filing it yourself');
     (sales ? SALES_STEPS(found) : STEPS).forEach((step, index) => {
@@ -541,4 +730,4 @@ function pdf(packet, { now = new Date() } = {}) {
   });
 }
 
-module.exports = { forOwner, facts, summary, card, pdf, purchased, checkout, confirm, stripeChargeChanged, stripeRefundFailed, canSell, recordRows, comparisonRows, TITLE, PRICE_CENTS };
+module.exports = { forOwner, facts, withFiling, summary, card, pdf, pdfFor, purchased, purchasesOf, checkout, confirm, SELLS_ON, NO_REFUNDS, STEPS, SALES_STEPS, AT_TYPICAL, restsOnSales, valueYearOf, fileName, stripeChargeChanged, stripeRefundFailed, canSell, recordRows, comparisonRows, TITLE, PRICE_CENTS };

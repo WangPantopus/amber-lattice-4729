@@ -69,6 +69,7 @@ export * as geo from './endpoints/geo';
 export type { GeoSuggestion } from './endpoints/geo';
 export * as bids from './endpoints/bids';
 export * as homeProfile from './endpoints/homeProfile';
+export * as taxAppeal from './endpoints/taxAppeal';
 export * as notifications from './endpoints/notifications';
 export * as homeIam from './endpoints/homeIam';
 export * as upload from './endpoints/upload';       // NEW
