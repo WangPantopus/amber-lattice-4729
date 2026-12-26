@@ -43,9 +43,28 @@ async function counts(businessId) {
   }
 }
 
-/** The settings as the team sees them, with those counts while the business takes orders (only then do they matter). */
+/**
+ * Whether a customer never sees the street they pick up at: every open location keeps its address private (a business that
+ * works from a home). Null when it couldn't be read.
+ */
+async function addressPrivate(businessId) {
+  const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../businessAddressService');
+  const { data, error } = await supabaseAdmin.from('BusinessLocation').select(PUBLIC_LOCATION_COLUMNS).eq('business_user_id', businessId).eq('is_active', true);
+  if (error) {
+    logger.warn('businessCommerce.address_private_unread', { businessId, error: error.message });
+    return null;
+  }
+  return data.length > 0 && data.every((row) => toPublicBusinessLocation(row).address === null);
+}
+
+/**
+ * The settings as the team sees them, with those counts while the business takes orders (only then do they matter), and
+ * what its customers meet: `address_private`, and `pay_at_pickup_needs`, what somebody must have confirmed to pay there.
+ */
 async function withCounts(businessId, view) {
-  return view.ordering_enabled ? { ...view, ...(await counts(businessId)) } : view;
+  const [counted, address] = await Promise.all([view.ordering_enabled ? counts(businessId) : null, addressPrivate(businessId)]);
+  return { ...view, ...counted, ...(address === null ? {} : { address_private: address }),
+    pay_at_pickup_needs: require('../accountPhone').ready() ? 'phone_or_home' : 'home' };
 }
 
 /**
