@@ -193,7 +193,7 @@ export default function PulseStreamView({
 
   return (
     <>
-      <DetailHeader title="Today's Pulse" address={address} addressPending />
+      <DetailHeader title="Your address today" address={address} addressPending />
       <div className="px-4 sm:px-5 pt-1 pb-16">
         {ranked.urgent ? null : (
           <AllClearSummary

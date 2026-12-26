@@ -303,6 +303,11 @@ export function updateOverrides(
   );
 }
 
+/** The person's own blocked time that hasn't ended, or that repeats. */
+export function listBlocks(owner?: SchedulingOwnerRef) {
+  return get<{ blocks: AvailabilityBlock[] }>(`${ownerBase(owner)}/availability/blocks`);
+}
+
 export function createBlock(
   data: {
     title?: string;

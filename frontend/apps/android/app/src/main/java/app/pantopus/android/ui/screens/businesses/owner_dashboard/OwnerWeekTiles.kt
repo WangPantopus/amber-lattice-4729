@@ -53,18 +53,19 @@ private fun revenueTile(insights: BusinessInsightsResponse): OwnerInsightTile? {
     // What customers paid, at pickup too; an older server counts the card payments alone.
     val sales = revenue.salesCount
     val money = InsightsReport.money(revenue.salesCents ?: revenue.grossCents)
+    val back = if (revenue.refundedCents > 0) " · ${InsightsReport.money(revenue.refundedCents)} given back" else ""
     val payments =
         if (sales != null) {
-            InsightsReport.spokenCount(sales, "sale", "sales")
+            InsightsReport.spokenCount(sales, "sale", "sales") + back
         } else {
-            InsightsReport.spokenCount(revenue.paidTransactions, "payment", "payments")
+            InsightsReport.spokenCount(revenue.paidTransactions, "payment", "payments") + back
         }
     val trend = InsightsTrend.of(if (sales != null) revenue.salesTrend else revenue.trend)
     return OwnerInsightTile(
         id = "revenue",
         icon = PantopusIcon.Wallet,
         value = money,
-        label = "Revenue",
+        label = "Paid by customers",
         delta = trend?.text,
         deltaDirection = trend?.direction ?: TrendDirection.Flat,
         note = payments,

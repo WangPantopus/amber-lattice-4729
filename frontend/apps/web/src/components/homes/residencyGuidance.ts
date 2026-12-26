@@ -32,6 +32,8 @@ export function residencyNextStep(progress: homes.PersonalResidencyProgress, hom
     title: 'Confirm your address',
     body: 'Check this Home’s address, apartment and how you live here, then send your request. We don’t mail anything until you ask for a postcard.',
   } : guidance[progress.next_step];
+  // Only an answered request is sent as null here: the household said no (a request that waits comes with the status).
+  const refused = progress.next_step === 'resubmit' && !progress.probation && progress.request === null;
   const mailBack = progress.probation === 'active' || progress.probation === 'ended' || progress.probation === 'declined';
   let body = next.body;
   if (!mailAvailable) {
@@ -55,5 +57,5 @@ export function residencyNextStep(progress: homes.PersonalResidencyProgress, hom
     // While ownership waits, a pending owner can still prove the address by mail (founder decision, 2026-10-06).
     if (mailAvailable) actions.push({ label: 'Verify by mail', href: `/app/homes/${homeId}/verify-postcard`, primary: false });
   }
-  return { title: next.title, body, actions };
+  return { title: refused ? 'The household didn’t accept your request' : next.title, body, actions };
 }

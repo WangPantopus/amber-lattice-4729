@@ -754,8 +754,8 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
     /// RN does (`SEARCH_VISIBILITY_HELP`, `settings/privacy.tsx:30-33`).
     static let searchVisibilityHelp: [String: String] = [
         "everyone": "Your profile can appear when people search your handle or display name.",
-        "mutuals": "Only connected people can find your profile in search.",
-        "nobody": "Your profile is hidden from search and public discovery."
+        "mutuals": "Only connected people can find your profile in search or open its page.",
+        "nobody": "Your profile is hidden from search, and nobody else can open its page, not even your connections."
     ]
 }
 

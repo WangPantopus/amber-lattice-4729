@@ -36,9 +36,9 @@ const ROUTES_WITH_PAGE_FAB = ['/app/homes/'];
  * letter, and the button sat on Shred. A story in Around you's Story Reader
  * has its own reply box and Repost with your words, and the button sat on its
  * text. A booking and a bill have their own buttons along the bottom, and the button
- * sat on them. No quick-actions button there at all.
+ * sat on them. A business's page has its bag there. No quick-actions button there at all.
  */
-const ROUTES_WITHOUT_FAB = ['/app/chat', '/app/mailbox', '/app/moments', '/app/plans', '/app/today/around', '/app/today/needs-you', '/app/at-home', '/app/tables', '/app/today/week', '/app/taken-care-of', '/app/settings/memory', '/app/scheduling/bookings', '/app/invoice'];
+const ROUTES_WITHOUT_FAB = ['/app/chat', '/app/mailbox', '/app/moments', '/app/plans', '/app/today/around', '/app/today/needs-you', '/app/at-home', '/app/tables', '/app/today/week', '/app/taken-care-of', '/app/settings/memory', '/app/scheduling/bookings', '/app/invoice', '/app/b'];
 
 /** A business's own chats (its inbox's conversations): chat, under the business's address, the older one too. */
 export const isBusinessChat = (pathname: string) => /^\/app\/business(?:es)?\/[^/]+\/(?:chat|inbox)(?:\/|$)/.test(pathname);
@@ -158,7 +158,7 @@ export default function UnifiedFAB({
     icon: MessageCircle,
     label: 'New Message',
     iconColor: 'text-green-600',
-    onAction: () => router.push('/app/chat'),
+    onAction: () => router.push('/app/chat?new=message'),
   });
 
   if (hasHome && activeHomeId) {

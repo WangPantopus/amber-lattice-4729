@@ -189,7 +189,7 @@ function roundTop(max) {
 function revenueCard(value, w, place) {
   const { revenue: r, story } = value;
   const weekly = w.dates.length > 45;
-  const title = weekly ? 'Revenue by week' : 'Revenue by day';
+  const title = weekly ? 'Sales by week' : 'Sales by day';
   if (!r || !story) return card('revenue', title, place, [], { failed: true });
   if (!r.sales_count) return card('revenue', title, place, [note('No sales in this time yet.'), link('Monthly Statement', 'statement', 'finance.view')]);
   const bars = salesBars(story.by_day, w.dates);
@@ -390,7 +390,7 @@ function tilesOf(value, finance) {
     tile('taps', 'Button taps', funnel, () => count(funnel.action_taps.total), () => null, { trend: funnel ? trendOf(funnel.action_taps.trend) : null }),
     tile('customers', 'Customers', customers, () => count(customers.total), () => `All time${customers.new_in_period > 0 ? ` · ${count(customers.new_in_period)} new` : ''}`, { opens: 'customers', needs: 'insights.view' }),
     finance
-      ? tile('revenue', 'Revenue', revenue, () => one(revenue.sales_cents), () => (revenue.refunded_cents > 0 ? `${one(revenue.refunded_cents)} given back` : null), { trend: revenue ? trendOf(revenue.sales_trend) : null, opens: 'money', needs: 'finance.view' })
+      ? tile('revenue', 'Paid by customers', revenue, () => one(revenue.sales_cents), () => (revenue.refunded_cents > 0 ? `${one(revenue.refunded_cents)} given back` : null), { trend: revenue ? trendOf(revenue.sales_trend) : null, opens: 'money', needs: 'finance.view' })
       : tile('reviews', 'Reviews', reviews, () => (reviews.average_rating_all_time !== null ? Number(reviews.average_rating_all_time).toFixed(1) : '—'),
         () => (reviews.total_count > 0 ? `${count(reviews.total_count)} all time` : 'None yet'), { opens: 'reviews', needs: 'reviews.view' }),
   ];

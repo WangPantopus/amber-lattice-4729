@@ -132,6 +132,7 @@ export default function ChatListPage() {
   const newChatTitleId = useId();
   const [newChatQuery, setNewChatQuery] = useState('');
   const [newChatResults, setNewChatResults] = useState<User[]>([]);
+  const [newChatBusinesses, setNewChatBusinesses] = useState<NewChatPerson[]>([]);
   const [newChatSearching, setNewChatSearching] = useState(false);
   const [newChatError, setNewChatError] = useState<string | null>(null);
   const [newChatSearchFailed, setNewChatSearchFailed] = useState<string | null>(null);
@@ -168,7 +169,7 @@ export default function ChatListPage() {
 
   // "Start new chat" lists your connections, as the iOS and Android pickers do. Search finds only
   // neighbor profiles, so a connection without one couldn't be reached from here.
-  const connections = useQuery({ ...connectionsQuery(), enabled: newChatOpen });
+  const connections = useQuery({ ...connectionsQuery(), enabled: newChatOpen || inboxSearch.length >= 2 });
 
   const newChatConnections = useMemo<NewChatPerson[]>(() => (connections.data || [])
     .map((rel) => rel.other_user)
@@ -180,6 +181,16 @@ export default function ChatListPage() {
     const listed = new Set(newChatConnections.map((person) => person.id));
     return newChatResults.map(searchedPerson).filter((person) => person.id && !listed.has(person.id));
   }, [newChatResults, newChatConnections]);
+
+  // Somebody you're connected to and haven't written to has no chat to find: they stand under the results.
+  const unwritten = useMemo<NewChatPerson[]>(() => {
+    if (inboxSearch.length < 2 || conversationsQuery.isPending) return [];
+    const listed = new Set(pages.conversations.map((conv) => (conv._type === 'conversation' ? conv.other_participant_id : null)));
+    return (connections.data || []).map((rel) => rel.other_user)
+      .filter((user): user is RelationshipUser => Boolean(user?.id) && !listed.has(String(user?.id)))
+      .filter((user) => matchesTyped(inboxSearch, ...connectionNames(user)))
+      .slice(0, 5).map(connectedPerson);
+  }, [inboxSearch, connections.data, pages.conversations, conversationsQuery.isPending]);
 
   // Shim for imperative refetch calls (fallback polling, reload after new message from unknown room)
   const load = useCallback(async () => {
@@ -235,6 +246,7 @@ export default function ChatListPage() {
     setNewChatSearchFailed(null);
     if (q.length < 2) {
       setNewChatResults([]);
+      setNewChatBusinesses([]);
       setNewChatSearching(false);
       return;
     }
@@ -243,10 +255,19 @@ export default function ChatListPage() {
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
-        const resp = await api.users.searchUsers(q, { type: 'people', limit: 8 });
-        if (!cancelled) setNewChatResults(resp?.users || []);
+        // Businesses beside the people; without their answer the people still show.
+        const [resp, places] = await Promise.all([
+          api.users.searchUsers(q, { type: 'people', limit: 8 }),
+          api.businesses.discoverBusinesses({ q, limit: 5 }).catch(() => null),
+        ]);
+        if (!cancelled) {
+          setNewChatResults(resp?.users || []);
+          setNewChatBusinesses((places?.businesses || []).map((b) => ({
+            id: b.id, name: b.name || b.username, handle: [b.city, b.state].filter(Boolean).join(', ') || 'Business', avatar: b.profile_picture_url,
+          })));
+        }
       } catch (e: unknown) {
-        if (!cancelled) { setNewChatResults([]); setNewChatSearchFailed(searchFailedText(e)); }
+        if (!cancelled) { setNewChatResults([]); setNewChatBusinesses([]); setNewChatSearchFailed(searchFailedText(e)); }
       } finally {
         if (!cancelled) setNewChatSearching(false);
       }
@@ -277,6 +298,7 @@ export default function ChatListPage() {
     setNewChatOpen(true);
     setNewChatQuery('');
     setNewChatResults([]);
+    setNewChatBusinesses([]);
     setNewChatSearching(false);
     setNewChatError(null);
     setNewChatSearchFailed(null);
@@ -407,7 +429,7 @@ export default function ChatListPage() {
           </div>
           </>
         ) : filteredConversations.length === 0 && messageMatches !== 0 ? null // The messages found, or still being looked for, stand above.
-        : filteredConversations.length === 0 ? (
+        : filteredConversations.length === 0 ? unwritten.length > 0 ? null : (
           <div className="bg-surface rounded-2xl border border-app shadow-sm p-10 text-center mt-4">
             <div className="mb-3 flex justify-center"><Search className="w-8 h-8 text-app-muted" /></div>
             <div className="text-app font-semibold text-lg">No matches</div>
@@ -535,6 +557,15 @@ export default function ChatListPage() {
             </div>
           </div>
         )}
+        {!loading && !listFailed && unwritten.length > 0 && (
+          <div className="mt-4 overflow-hidden rounded-xl border border-app bg-surface">
+            <NewChatSection title="You're connected to">
+              {unwritten.map((person) => (
+                <NewChatPersonRow key={person.id} person={person} starting={startingChatUserId === person.id} onStart={startDirectChat} />
+              ))}
+            </NewChatSection>
+          </div>
+        )}
         {!loading && pages.moreError && <p role="alert" className="mt-3 text-sm text-red-600">{pages.moreError}</p>}
         {!loading && !waiting && pages.hasMore && <button className="mt-3 w-full rounded-lg border border-app px-3 py-2 text-sm text-app hover-bg-app disabled:opacity-50"
           disabled={pages.loadingMore} onClick={() => void pages.loadMore()}>{pages.loadingMore ? 'Loading conversations…' : 'Load more conversations'}</button>}
@@ -558,7 +589,7 @@ export default function ChatListPage() {
             <div className="flex items-center justify-between px-4 py-3 border-b border-app">
               <div>
                 <h2 id={newChatTitleId} className="text-base font-semibold text-app">Start new chat</h2>
-                <p className="text-xs text-app-muted">Search by name or username</p>
+                <p className="text-xs text-app-muted">Search people and businesses by name</p>
               </div>
               <button
                 onClick={() => setNewChatOpen(false)}
@@ -582,10 +613,10 @@ export default function ChatListPage() {
                   setNewChatSearching(value.trim().replace(/^@+/, '').length >= 2);
                 }}
                 onEnter={() => {
-                  const first = newChatConnections[0] ?? (newChatSearching ? undefined : newChatPeople[0]);
+                  const first = newChatConnections[0] ?? (newChatSearching ? undefined : newChatPeople[0] ?? newChatBusinesses[0]);
                   if (newChatQuery.trim() && first && !startingChatUserId) void startDirectChat(first.id);
                 }}
-                placeholder="Search by name or username…"
+                placeholder="Name or username…"
               />
 
               {newChatError && (
@@ -637,17 +668,21 @@ export default function ChatListPage() {
                   )
                 ) : newChatQuery.trim().replace(/^@+/, '').length < 2 ? (
                   <div className="p-4 text-sm text-app-muted">Enter at least 2 characters to search.</div>
-                ) : newChatPeople.length > 0 ? (
-                  <NewChatSection title="People">
-                    {newChatPeople.map((person) => (
-                      <NewChatPersonRow
-                        key={person.id}
-                        person={person}
-                        starting={startingChatUserId === person.id}
-                        onStart={startDirectChat}
-                      />
+                ) : newChatPeople.length > 0 || (newChatBusinesses.length > 0 && !newChatSearching) ? (
+                  <>
+                    {([['People', newChatPeople], ['Businesses', newChatBusinesses]] as const).map(([title, list]) => list.length > 0 && (
+                      <NewChatSection key={title} title={title}>
+                        {list.map((person) => (
+                          <NewChatPersonRow
+                            key={person.id}
+                            person={person}
+                            starting={startingChatUserId === person.id}
+                            onStart={startDirectChat}
+                          />
+                        ))}
+                      </NewChatSection>
                     ))}
-                  </NewChatSection>
+                  </>
                 ) : newChatSearching ? (
                   <div className="p-4 text-sm text-app-muted">Searching…</div>
                 ) : !newChatError && !newChatSearchFailed && newChatConnections.length === 0 ? (

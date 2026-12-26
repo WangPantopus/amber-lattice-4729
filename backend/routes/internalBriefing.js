@@ -698,7 +698,8 @@ async function sendReminderPush({ userId, title, body, reminderType, data }) {
   // Collects the answer the reminder-push route has always given (its HTTP status and body).
   const res = { status(code) { this.httpStatus = code; return this; }, json(payload) { this.payload = payload; return this; } };
   try {
-    // Check preference + quiet hours in a single query
+    // Check preference + quiet hours in a single query. The Mail Summary switch stops the summary; an urgent piece of
+    // mail isn't one.
     const prefField = mailTypes.has(reminderType) ? 'mail_summary_enabled' : 'home_reminders_enabled';
 
     const { data: prefs } = await supabaseAdmin
@@ -708,7 +709,7 @@ async function sendReminderPush({ userId, title, body, reminderType, data }) {
       .maybeSingle();
 
     // Default to enabled if no prefs row
-    const isEnabled = prefs ? prefs[prefField] !== false : true;
+    const isEnabled = !prefs || reminderType === 'mail_urgent' || prefs[prefField] !== false;
     if (!isEnabled) {
       return res.json({ status: 'skipped', reason: 'preference_disabled' });
     }

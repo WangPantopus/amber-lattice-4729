@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDialogFocusTrap } from '@/lib/useDialogFocusTrap';
-import { SlidersHorizontal, X } from 'lucide-react';
+import { ChevronRight, SlidersHorizontal, X } from 'lucide-react';
 import { CHIP_WORDS, DEFAULT_TIME, MAP_TIMES, MAP_TIME_WORDS, type Chip, type MapTime } from './listApi';
 
 export type Kind = Exclude<Chip, 'all'>;
@@ -252,6 +252,7 @@ export function FilterSheet({
   onFilters,
   onTime,
   onClose,
+  onLeftOut,
   used = {},
   onKindOn,
   floating = false,
@@ -262,6 +263,8 @@ export function FilterSheet({
   onFilters(f: Filters): void;
   onTime(t: MapTime): void;
   onClose(): void;
+  /** "What Pulse leaves out": the choices that hold every day (deals, safety alerts, politics, muted topics). */
+  onLeftOut(): void;
   /** How often each kind was turned on here: What lists the most used first (ties in the brief's order). */
   used?: KindsUsed;
   onKindOn?(k: Kind): void;
@@ -348,6 +351,13 @@ export function FilterSheet({
           </div>
           {!since && <small>This is your first visit on this device, so everything is new.</small>}
         </section>
+        <button type="button" className="rp-filter-left-out" aria-haspopup="dialog" onClick={onLeftOut}>
+          <span>
+            What Pulse leaves out
+            <small>Deals, safety alerts, politics and muted topics</small>
+          </span>
+          <ChevronRight size={18} aria-hidden />
+        </button>
         <footer>
           <button
             type="button"

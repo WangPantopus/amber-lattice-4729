@@ -188,7 +188,7 @@ async function bookingActionState(booking, eventType, payment) {
     free_cancel_until: new Date(freeUntilMs).toISOString(),
   };
   // What cancelling now gives back. A business's, only of what its customer paid, less what already came back.
-  if (ofBusiness && state.can_cancel) return { ...state, ...await ifCancelled(booking, payment) };
+  if (ofBusiness && state.can_cancel) return { ...state, ...await ifCancelled(booking, payment, { priced: eventType?.price_cents > 0 }) };
   if (!ofBusiness && payment) state.refund_estimate_cents = payments.cancelRefundCents(booking, payment.amount_total, now);
   return state;
 }
