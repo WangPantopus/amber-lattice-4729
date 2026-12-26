@@ -186,18 +186,24 @@ class ListingDetailViewModel
         fun hasCheckoutAction(): Boolean =
             !isSold() && !isOwnedByMe() && (acceptedOffer != null || checkoutReadFailed || isAwaitingConfirmation)
 
+        /** It is kept for this buyer: paying and saying that they have it happen on its own page, after what they look at first. */
+        fun isKept(): Boolean = rawListing?.item != null && acceptedOffer?.reservation != null
+
         /**
          * "Do you have it?", while the buyer's card is held and the server asks. It stands also without the deal agent's other
          * screens: only this yes charges the card, and a card sale can't end without it.
          */
         fun confirmSnapshot(): ListingConfirmDto? =
-            acceptedOffer?.checkout?.confirm?.takeIf { !isAwaitingConfirmation && !checkoutReadFailed && it.yes.isNotBlank() }
+            acceptedOffer?.checkout?.confirm?.takeIf {
+                !isAwaitingConfirmation && !checkoutReadFailed && !isKept() && it.yes.isNotBlank()
+            }
 
         private fun checkoutButton(): ContentDetailDockButton? {
             val summary = acceptedOffer?.checkout
             return when {
                 isConfirming -> ContentDetailDockButton("Saving…", PantopusIcon.Clock, enabled = false)
                 mustLookAgain() -> ContentDetailDockButton("Look at it again")
+                isKept() -> ContentDetailDockButton("See what comes next")
                 isCheckingOut -> ContentDetailDockButton("Checking payment…", PantopusIcon.Clock, enabled = false)
                 isAwaitingConfirmation -> ContentDetailDockButton("Check payment status", PantopusIcon.Clock)
                 checkoutReadFailed -> ContentDetailDockButton("Check payment", PantopusIcon.Clock)

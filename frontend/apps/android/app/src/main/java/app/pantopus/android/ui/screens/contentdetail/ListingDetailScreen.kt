@@ -294,7 +294,7 @@ private fun openedItemOffer(
 ): Boolean {
     val listing = viewModel.listingSnapshot()
     if (items == null || listing?.item == null) return false
-    val pays = viewModel.hasCheckoutAction() && !viewModel.mustLookAgain()
+    val pays = viewModel.hasCheckoutAction() && !viewModel.mustLookAgain() && !viewModel.isKept()
     if (viewModel.isOwnedByMe() || viewModel.isSold() || pays) return false
     if (viewModel.newestOfferSnapshot()?.stands == true) items.onMyOffer(listing.id) else items.onOffer(listing.id)
     return true

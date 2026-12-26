@@ -132,12 +132,16 @@ private fun OwnOfferCard(
                 Modifier.testTag("listingDetail.open"),
                 onClick = onOpen,
             ) { DealBadge(offer.badge) }
-        offer.isCanceled -> DealCard(CANCELED, null, Modifier.testTag("listingDetail.canceled")) { DealBadge(offer.badge) }
+        offer.isCanceled ->
+            DealCard(CANCELED, null, Modifier.testTag("listingDetail.canceled"), onClick = onOpen.takeIf { offer.hasMore }) {
+                DealBadge(offer.badge)
+            }
         offer.status == "completed" ->
             DealCard(
                 "It’s yours",
-                price?.let { "You agreed on $it. This sale is done." } ?: "This one is done.",
+                WRONG.takeIf { offer.hasMore } ?: price?.let { "You agreed on $it. This sale is done." } ?: "This one is done.",
                 Modifier.testTag("listingDetail.bought"),
+                onClick = onOpen.takeIf { offer.hasMore },
             ) { DealBadge(offer.badge) }
         !offer.stands && offer.status != "withdrawn" && offer.isRecent -> EndedOfferCard(offer, forSale)
     }
@@ -146,6 +150,10 @@ private fun OwnOfferCard(
 /** It was marked done, and a problem, a dispute or money that goes back is open still. */
 private val ListingOfferDto.isStillOpen: Boolean
     get() = status == "completed" && badge != null && badge?.key !in DONE && !isCanceled
+
+/** For two days after it ended its page still says what became of the money, and takes a problem. */
+private val ListingOfferDto.hasMore: Boolean get() = reservation?.now != null
+private const val WRONG = "If something is wrong with it, say so here within two days."
 
 /** What the badge of a sale says when nothing is open. */
 private val DONE = setOf("completed", "paid")
