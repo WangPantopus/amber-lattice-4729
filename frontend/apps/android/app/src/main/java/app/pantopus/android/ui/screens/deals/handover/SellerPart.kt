@@ -182,7 +182,8 @@ private fun CodeForm(
     }
     val focus = remember { FocusRequester() }
     val sight = remember { BringIntoViewRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    // Also after a wrong one: while it is looked at the field can't be typed in, and that takes the cursor away.
+    LaunchedEffect(ui.busy) { if (ui.busy == null) focus.requestFocus() }
     // The keyboard would cover the button that sends it.
     val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
     LaunchedEffect(keyboard) { if (keyboard > 0) sight.bringIntoView() }

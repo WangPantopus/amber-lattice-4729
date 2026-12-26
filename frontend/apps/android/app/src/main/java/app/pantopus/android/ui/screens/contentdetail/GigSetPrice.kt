@@ -48,6 +48,13 @@ internal fun setPriceDock(
     )
 }
 
+/** While the poster pays for this helper's bid: another one couldn't be sent, and this one can't be changed. */
+internal fun payingDock(): ContentDetailDock =
+    ContentDetailDock(
+        secondary = ContentDetailDockButton(label = "Message", icon = PantopusIcon.Send),
+        primary = ContentDetailDockButton(label = "Waiting for payment", enabled = false),
+    )
+
 /** After accepting a Need now task: whether the money is there yet, so nobody sets off for nothing. */
 internal fun needNowLine(
     price: Double?,

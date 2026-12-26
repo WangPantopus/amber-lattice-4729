@@ -38,6 +38,7 @@ import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.deals.bid.BidPurpose
 import app.pantopus.android.ui.screens.deals.compare.ByPantopus
+import app.pantopus.android.ui.screens.deals.compare.ReservedForMe
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.screens.gigs.pickByLabel
@@ -255,6 +256,9 @@ internal fun GigMyOfferPanel(
                 text =
                     when {
                         passed -> "They passed on ${gigMoney(mine.bidAmount ?: 0.0)}. You can still do it for $price."
+                        // Then it's until when they are reserved that counts, and that is said below.
+                        open && mine.reservation != null ->
+                            if (mine.byLine != null) "I said yes to ${gigMoney(mine.bidAmount ?: 0.0)} for you." else "${offerLine(mine)}."
                         open && mine.byLine != null ->
                             "I said yes to ${gigMoney(mine.bidAmount ?: 0.0)} for you.$until Nothing is booked yet."
                         open -> "${offerLine(mine)}.$until"
@@ -264,6 +268,7 @@ internal fun GigMyOfferPanel(
                 color = PantopusColors.appText,
                 modifier = Modifier.testTag("gigDetail.yourOffer.line"),
             )
+            ReservedForMe(mine.reservation, "gigDetail.yourOffer.reserved")
             if (open && viewModel.viewerCanEditBid()) {
                 if (suggested) {
                     BidActionButton(
