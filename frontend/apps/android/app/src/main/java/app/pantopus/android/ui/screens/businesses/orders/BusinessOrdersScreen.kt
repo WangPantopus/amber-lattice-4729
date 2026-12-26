@@ -208,7 +208,8 @@ private fun Queue(
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
         item(key = "controls") { CounterControls(ui, viewModel) }
-        ui.unlockTotal?.let { total ->
+        // Only for who may set up payouts: staff at the counter can't, and have no button for it.
+        ui.unlockTotal?.takeIf { onOpenPayments != null }?.let { total ->
             item(key = "unlock") { CardsUnlockBanner(total, onOpenPayments, viewModel::dismissUnlock) }
         }
         if (rows.isEmpty()) {
