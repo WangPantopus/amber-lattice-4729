@@ -170,14 +170,17 @@ public struct SensitiveScreenGuard<Content: View>: View {
         }
     }
 
-    /// Closes the screen once the app is in use again: the prompt leaves it inactive for a moment. A screen taken off its
-    /// stack in that moment, with its tab going out of sight, stayed there and took the next one opened down with it, so
-    /// asking again after a cancel went back at once even when the face matched.
+    /// Closes the screen once the prompt is gone: Face ID leaves the app inactive for a moment, and the passcode sheet
+    /// slides away with the app active. A screen taken off its stack in that moment, with its tab going out of sight,
+    /// stayed there and took the next one opened down with it, so asking again after a cancel went back at once even when
+    /// the face matched.
     private func leave() async {
+        try? await Task.sleep(for: .milliseconds(600))
         for _ in 0..<20 where UIApplication.shared.applicationState != .active {
             try? await Task.sleep(for: .milliseconds(50))
         }
-        guard case .rejected = phase else { return }
+        // Tried again, or left meanwhile: there is nothing to close.
+        guard case .rejected = phase, isOnScreen else { return }
         onRejected()
     }
 
