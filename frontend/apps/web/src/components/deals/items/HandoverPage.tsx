@@ -226,7 +226,7 @@ function BuyerPart({ listingId, offer, now, act, busy, off }: { listingId: strin
         {now.dont_have ? <Quiet label={now.dont_have.label} off={off} onPress={() => { void goWithout(); }} testId="handover.dontHave" /> : null}
         {now.cancel ? <Quiet label={busy === 'cancel' ? 'Saving…' : now.cancel.label} why={null} off={off} danger onPress={() => { void cancel(); }} testId="handover.cancel" /> : null}
       </div>
-      <PurchaseReceipt offer={offer} month className="w-full justify-center" />
+      <PurchaseReceipt offer={offer} month={!!now.cancel} className="w-full justify-center" />
       {now.problem ? <ProblemSheet problem={now.problem} open={sheet === 'problem'} busy={busy === 'problem'} onClose={() => setSheet(null)} onSend={(what, hasIt) => { void act('problem', () => dealItems.reportItemProblem(listingId, offer.id, what, hasIt)).then((went) => { if (went !== null) setSheet(null); }); }} /> : null}
       {now.cancel ? <CancelSheet cancel={now.cancel} personId={offer.seller_id ?? null} price={price} seller={false} open={sheet === 'cancel'} busy={busy === 'cancel'} onClose={() => setSheet(null)} onSend={(reason) => { void act('cancel', () => dealItems.letGo(listingId, offer.id, reason)).then((went) => { if (went !== null) setSheet(null); }); }} /> : null}
       {now.code ? <CodeSheet code={now.code} held={mine} looking={looking} none={noCode} open={sheet === 'code'} onClose={() => setSheet(null)} onProblem={now.problem?.enabled ? () => setSheet('problem') : null} /> : null}

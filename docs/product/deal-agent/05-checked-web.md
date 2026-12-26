@@ -232,6 +232,9 @@ it was on its way, somebody else having decided about a fee first, offline, a de
 Later the same morning: that a reservation is over, read by both sides after they missed the notice (`ended_reservation`), and one badge, the server's, on a listing that is on hold. Both also against the server as it goes into
 `dev` before the three parts above are there: then a search has no "Handle everything", the permission's address leads back to the search, and canceling a task works as today.
 
+Played once more, about 7 AM, against the servers' newest parts (42683a34ac, 64fd4461c0): allowing a hold from the first tap to taking it back, what is missing said by the server at its field, the words they allowed
+to be read again, the receipt from the buyer's own offer during and after the handover, the new time, the late cancellation, the late fee with its new sentence, and an admin who can't decide about a task of their own.
+
 ## What a fresh look found
 
 Somebody who hadn't built it read the code against the servers' and found 13 points. All are repaired; the first six were played as they were found, in Chrome.
@@ -248,7 +251,7 @@ Somebody who hadn't built it read the code against the servers' and found 13 poi
 
 | Decision | Why |
 |---|---|
-| "Handle everything" asks for a first offer before it goes on | Without one there is nothing to negotiate with, and the page after it could only say so |
+| What is missing for "Handle everything" (a first offer, a kind, a limit) is marked only once they try to go on | Right after choosing it, nothing is wrong yet |
 | When something changed underneath, the page starts over with nothing chosen, and says why | A yes must never be carried over to other words |
 | By when there is an answer about a fee is said beside the page, not in the dialog | The dialog closes with the canceled task |
 | A handover's page reads again with every notification, and every ten seconds while a time waits | Taking a suggestion back is told to nobody, and the other one could still say yes to it |
@@ -257,5 +260,4 @@ Somebody who hadn't built it read the code against the servers' and found 13 poi
 ## Not checked, and still weak
 
 - Not checked: a real card, a real bank, Safari and Firefox, a real screen reader.
-- "See permission and receipt" comes with the buyer's own offer (`receipt`). It was looked at with that field filled in by the test, before the server sent it; the receipt itself came from the server.
 - Later, on the canceled task's page, nothing says that somebody still looks at the fee. The notice with the answer does.
