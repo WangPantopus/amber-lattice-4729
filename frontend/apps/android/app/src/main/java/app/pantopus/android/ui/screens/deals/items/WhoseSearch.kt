@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.deals.items
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
 import app.pantopus.android.data.api.models.deals.HomeSearchThereDto
 import app.pantopus.android.data.api.models.deals.HouseholdDto
@@ -39,7 +40,7 @@ internal fun WhoseSearch(
                 one.line,
                 chosen = one.id == household.choice,
                 onChoose = { if (one.id != household.choice) onShare?.invoke(one.id == HouseholdDto.HOME) },
-                modifier = Modifier.testTag("home.whose.${one.id}"),
+                modifier = Modifier.testTag("home.whose.${one.id}").grayUnless(one.offered),
                 enabled = one.offered && onShare != null,
                 radio = true,
             )
@@ -96,6 +97,11 @@ internal fun SomebodyIsLooking(
         why = "Choose one first.".takeIf { chosen == null },
     )
 }
+
+/** A choice that can't be made now looks like it; its reason stands under it at full strength. */
+internal fun Modifier.grayUnless(offered: Boolean): Modifier = if (offered) this else alpha(GRAY)
+
+private const val GRAY = 0.5f
 
 /** What a page says when somebody could see this no longer, whatever the reason. */
 internal const val NOT_HERE_ANY_MORE = "This isn’t here any more."

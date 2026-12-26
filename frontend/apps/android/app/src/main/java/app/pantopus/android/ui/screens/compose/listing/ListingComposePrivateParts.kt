@@ -42,6 +42,7 @@ import app.pantopus.android.ui.screens.deals.SumLine
 import app.pantopus.android.ui.screens.deals.ThingPhoto
 import app.pantopus.android.ui.screens.deals.items.PickupFields
 import app.pantopus.android.ui.screens.deals.items.TickRow
+import app.pantopus.android.ui.screens.deals.items.grayUnless
 
 /** What can help somebody to a private match: a verified home, a way to be paid. */
 class PrivateHelp(
@@ -86,7 +87,7 @@ internal fun WhoCanSeeIt(
                 one.line,
                 chosen = privately.chosen == isPrivate,
                 onChoose = { vm.chooseAudience(isPrivate) },
-                modifier = Modifier.testTag("listing.audience.${one.value}"),
+                modifier = Modifier.testTag("listing.audience.${one.value}").grayUnless(one.offered || privately.chosen == isPrivate),
                 enabled = one.offered || privately.chosen == isPrivate,
                 radio = true,
             )
