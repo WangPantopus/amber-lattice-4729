@@ -22,6 +22,8 @@ export type HomeOption = {
   label: string;
   city?: string;
   role?: string;
+  /** Asked to join or claimed, and not in yet: what it waits for, in words. */
+  waiting?: string;
 };
 
 export type BusinessOption = {
@@ -65,8 +67,10 @@ function loadMenu() {
 }
 
 function toHomeOptions(list: Record<string, unknown>[]): HomeOption[] {
-  return list.map((h: Record<string, unknown>) => ({
+  // A home whose household said no isn't one of yours: My Homes has the answer and what you can do.
+  return list.filter((h) => (h.request as { status?: string } | null | undefined)?.status !== 'rejected').map((h: Record<string, unknown>) => ({
     id: h.id as string,
+    ...(h.access_kind === 'verification' ? { waiting: h.pending_claim_id || h.ownership_status === 'pending' ? 'Waiting for verification' : 'Waiting for an answer' } : {}),
     label: (h.name as string) || [h.address, h.address2].filter(Boolean).join(' ') || 'Home',
     city: [h.city, h.state].filter(Boolean).join(', '),
     role: (h.occupancy as Record<string, unknown>)?.role as string || 'member',
