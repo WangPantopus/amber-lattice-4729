@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { crewDays } from '@pantopus/api';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { apiError } from '@/components/money/money';
-import { Choice, Field, Problem, StateCard, TextArea, TextInput, dollars, inputClass } from './parts';
+import { Choice, Field, Problem, StateCard, TextArea, TextInput, dollars, inputClass, secondaryButton } from './parts';
 
 export interface HomeDraft { homeId: string | null; typed: string; unit: string; address: crewDays.CrewDayAddress | null; optionId: string; addOnIds: string[]; note: string;
   /** The home the visit already has, left as it is. */
@@ -31,6 +31,7 @@ export default function HomeDetails({ code, options, addOns, homes = [], draft, 
 }) {
   const [answer, setAnswer] = useState<Awaited<ReturnType<typeof crewDays.quote>> | null>(null);
   const [problem, setProblem] = useState('');
+  const [again, setAgain] = useState(0);
   const [left, setLeft] = useState(false);
   const asked = useRef(0);
   const { optionId } = draft;
@@ -58,7 +59,7 @@ export default function HomeDetails({ code, options, addOns, homes = [], draft, 
       onReady(apiError(error).message, null);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- asked again only when what it depends on changes
-  }, [code, homeId, latitude, longitude, line, optionId, extras, unpicked]);
+  }, [code, homeId, latitude, longitude, line, optionId, extras, unpicked, again]);
 
   const set = (change: Partial<HomeDraft>) => onDraft({ ...draft, ...change });
   const picked = options.find((o) => o.id === optionId);
@@ -82,7 +83,7 @@ export default function HomeDetails({ code, options, addOns, homes = [], draft, 
         </div>
       )}
       {answer && !answer.in_area && <StateCard tone="warn" title="Outside this route" body={answer.message} />}
-      <Problem>{problem}</Problem>
+      {problem && <div className="space-y-2"><Problem>{problem}</Problem><button type="button" className={secondaryButton} onClick={() => setAgain((n) => n + 1)}>Check the price again</button></div>}
       <fieldset className="space-y-2" disabled={disabled}>
         <legend className="mb-1.5 text-sm font-semibold text-app-text">What fits your home?</legend>
         {options.map((o) => <Choice key={o.id} name="crew-day-option" checked={optionId === o.id} onChange={() => set({ optionId: o.id })} title={o.label}

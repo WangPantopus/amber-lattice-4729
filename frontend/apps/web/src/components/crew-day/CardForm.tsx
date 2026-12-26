@@ -19,13 +19,15 @@ export async function approveWithBank(bookingId: string, approve: crewDays.CrewD
   return (await crewDays.checkCard(bookingId, who)).booking;
 }
 
-function Form({ setupId, consent, button, bookingId, who, send, onDone }: {
-  setupId: string; consent: string | null; button: string; bookingId: string; who: crewDays.CrewDayHousehold;
+function Form({ setupId, consent, consentTo, button, bookingId, who, send, onDone }: {
+  setupId: string; consent: string | null; consentTo?: number; button: string; bookingId: string; who: crewDays.CrewDayHousehold;
   send: (setupIntentId: string) => Promise<Result>; onDone: (booking: crewDays.CrewDayVisit) => void;
 }) {
   const stripe = useStripe();
   const elements = useElements();
   const [agreed, setAgreed] = useState(false);
+  // A tick is for the words and the quote it was given to: a new price asks again.
+  useEffect(() => setAgreed(false), [consent, consentTo]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   // The card was saved by an earlier press: another press only sends it again.
@@ -66,8 +68,8 @@ function Form({ setupId, consent, button, bookingId, who, send, onDone }: {
  * Saves a card for one visit, then sends it with `send` (reserving, or putting a failed card right). Each opening asks for
  * a card form of its own; a declined card gets a fresh one, since a card form is used once.
  */
-export default function CardForm({ bookingId, who, consent = null, button, send, onDone }: {
-  bookingId: string; who: crewDays.CrewDayHousehold; consent?: string | null; button: string;
+export default function CardForm({ bookingId, who, consent = null, consentTo, button, send, onDone }: {
+  bookingId: string; who: crewDays.CrewDayHousehold; consent?: string | null; /** The quote's number: another one clears the tick. */ consentTo?: number; button: string;
   send: (setupIntentId: string) => Promise<Result>; onDone: (booking: crewDays.CrewDayVisit) => void;
 }) {
   const [setup, setSetup] = useState<crewDays.CrewDayCardSetup | null>(null);
@@ -86,7 +88,7 @@ export default function CardForm({ bookingId, who, consent = null, button, send,
   if (!setup) return <p className="py-6 text-center text-sm text-app-text-secondary" role="status">Opening the card form…</p>;
   return (
     <StripeProvider key={setup.client_secret} clientSecret={setup.client_secret} publishableKey={setup.publishable_key}>
-      <Form setupId={setup.setup_intent_id} consent={consent} button={button} bookingId={bookingId} who={who} onDone={onDone}
+      <Form setupId={setup.setup_intent_id} consent={consent} consentTo={consentTo} button={button} bookingId={bookingId} who={who} onDone={onDone}
         send={async (setupId) => {
           try {
             return await send(setupId);

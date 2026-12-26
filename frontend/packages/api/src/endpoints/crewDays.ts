@@ -69,7 +69,7 @@ export interface CrewDayVisit {
   request: { option_id: string; add_on_ids: string[]; label: string; note: string | null; photos: CrewDayPhoto[] } | null;
   quote: { no: number; total_cents: number; tax_cents: number; items: CrewDayLine[]; scope: string | null; expires_at: string; expires_text: string; usual_price_cents?: number;
     consent_text: string; pay_text: string; cancel_text: string; if_short_text: string | null } | null;
-  agreement: { total_cents: number; tax_cents: number; items: CrewDayLine[]; scope: string | null; accepted_at: string | null; consent_text: string | null; card_text: string; card_status: string } | null;
+  agreement: { total_cents: number; tax_cents: number; items: CrewDayLine[]; scope: string | null; accepted_at: string | null; consent_text: string | null; card_text: string; card_status: string; card_change_text: string } | null;
   extra: { id: string; description: string; amount_cents: number; total_cents: number; hold_text: string } | null;
   proposal: CrewDayDates | null;
   access: { note: string | null; gate_ready_at: string | null };
