@@ -15,8 +15,10 @@ BEGIN;
 -- dates, visibility and the source-mail rule still apply on top. Invitations keep the terms they were sent with, so open
 -- ones for a member, a manager or an admin end here (last statement) and are sent again.
 --
--- These rows go in only when the server that limits them is out (20261229030000_household_role_rules, a release before):
--- an older server opens the older list of private files and the home's bookings with docs.view and calendar.view.
+-- NOT INTO dev BEFORE THE SERVER OF claude/audit-fixes RUNS IN PRODUCTION, not only on staging, and only on the founder's
+-- word. A release runs the database steps before it starts the new server. One promotion from dev with both would hand
+-- the new rights to the old server for some minutes, and that one opens the older list of private files and the home's
+-- bookings with docs.view and calendar.view. The rules the new server needs are in 20261229030000_household_role_rules.
 SET LOCAL lock_timeout = '5s';
 
 INSERT INTO public."HomeRolePermission" (role_base, permission, allowed) VALUES
