@@ -60,6 +60,9 @@ const PRICE_LABEL = `$${PRICE_CENTS / 100}`;
 // guideline 3.1.1(a) allows a link there without an entitlement. Google asks for enrollment in its external content links
 // program, its own screen before the link and a report of each sale, so Android has no way to buy until that is built.
 const SELLS_ON = new Set(['web', 'ios']);
+// The founder's rule of December 26, 2026, said before anybody pays: on the page and beside Stripe's own Pay button. A second payment for
+// a packet they already hold isn't a sale, and still goes back by itself (`confirm`).
+const NO_REFUNDS = 'Sales are final: no refunds after you pay.';
 // How long an unpaid payment page stays open: Stripe's shortest, so an old tab can't pay a second time days later.
 const CHECKOUT_MINUTES = 31;
 
@@ -222,6 +225,7 @@ async function checkout(packet, userId, requestId, { surface = 'web', email = nu
         product_data: { name: PRODUCT, description: restsOnSales(packet) ? SALES_CHECKOUT_DESCRIPTION : CHECKOUT_DESCRIPTION },
       },
     }],
+    custom_text: { submit: { message: NO_REFUNDS } },
     success_url: pages.success,
     cancel_url: pages.cancel,
   }, { idempotencyKey: `appeal-packet:${userId}:${requestId}` });
@@ -726,4 +730,4 @@ function pdf(packet, { now = new Date() } = {}) {
   });
 }
 
-module.exports = { forOwner, facts, withFiling, summary, card, pdf, pdfFor, purchased, purchasesOf, checkout, confirm, SELLS_ON, STEPS, SALES_STEPS, AT_TYPICAL, restsOnSales, valueYearOf, fileName, stripeChargeChanged, stripeRefundFailed, canSell, recordRows, comparisonRows, TITLE, PRICE_CENTS };
+module.exports = { forOwner, facts, withFiling, summary, card, pdf, pdfFor, purchased, purchasesOf, checkout, confirm, SELLS_ON, NO_REFUNDS, STEPS, SALES_STEPS, AT_TYPICAL, restsOnSales, valueYearOf, fileName, stripeChargeChanged, stripeRefundFailed, canSell, recordRows, comparisonRows, TITLE, PRICE_CENTS };

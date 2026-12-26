@@ -249,7 +249,7 @@ function packetCard(packet, { surface }) {
       'The official form isn\'t in it. You file it yourself.',
       sales ? 'A board can lower a value, keep it or raise it. Whether to ask is your decision.'
         : `Do you have a homestead exemption? Look at the appraised value on your notice. If it is already under ${money(found.at_typical)}, a lower market value might not change this year's bill. Whether to ask is your decision.`,
-      sells ? `One payment, for this home and the county's ${year || 'current'} value.` : 'The packet can\'t be bought in this app.',
+      sells ? `One payment, for this home and the county's ${year || 'current'} value. ${appealPacket.NO_REFUNDS}` : 'The packet can\'t be bought in this app.',
       sells && !appealPacket.canSell() ? `It isn't on sale yet. It will cost ${words.price.label}.` : null,
     ],
     actions: sells && appealPacket.canSell() ? [action('buy', `Get the packet · ${words.price.label}`, { style: 'primary', home_id: packet.home.id, price: words.price })] : [],
