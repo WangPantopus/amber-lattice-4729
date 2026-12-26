@@ -66,7 +66,8 @@ export default function Schedule({ schedule, picked = null, onPick }: { schedule
     <section aria-labelledby="schedule" className="space-y-4" data-testid="schedule">
       <h3 id="schedule" className="break-words px-1 text-[22px] font-bold leading-8 text-app-text">{schedule.title}</h3>
       <Lines rows={schedule.money.map((row) => ({ label: row.label, value: row.value }))} testId="schedule.money" />
-      <p className="px-1 text-[16px] font-semibold leading-6 text-app-text" data-testid="schedule.line">{schedule.line}</p>
+      {/* The goal is reached, or there are as many jobs as they wanted: nothing has to be changed. */}
+      {schedule.line.endsWith('I stopped looking.') ? <InfoCard tone="good" title={schedule.line} testId="schedule.line" /> : <p className="px-1 text-[16px] font-semibold leading-6 text-app-text" data-testid="schedule.line">{schedule.line}</p>}
       {schedule.days.map((day) => (
         <div key={day.day} className="space-y-2" data-testid={`schedule.${day.day}`}>
           <Caption>{day.day}</Caption>
