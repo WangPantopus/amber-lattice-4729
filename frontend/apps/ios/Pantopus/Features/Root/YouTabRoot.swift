@@ -138,6 +138,8 @@ public enum YouRoute: Hashable {
     /// T6.3f / P14 — My listings (Active / Sold / Drafts tabs). The
     /// "me.listings" Personal action tile pushes here.
     case myListings
+    /// Everything they sell, public or private, with its offers (`deal_private`).
+    case selling
     /// T6.3f / P14 — My businesses (avatar-first roster). The
     /// "me.businesses" Activity-section row pushes here.
     case myBusinesses
@@ -2590,10 +2592,16 @@ public struct YouTabRoot: View {
                     },
                     onCompose: {
                         Task { @MainActor in path.append(.composeListing) }
+                    },
+                    onOpenSelling: {
+                        Task { @MainActor in path.append(.selling) }
                     }
                 )
             )
             .pushedPage("myListings")
+        case .selling:
+            SellingView(onSell: { path.append(.composeListing) }, onBack: { pop() })
+                .pushedPage("selling")
         case .myBusinesses:
             MyBusinessesView(
                 viewModel: MyBusinessesViewModel(
@@ -3324,7 +3332,7 @@ extension YouRoute {
         case .professionalProfile:
             LaunchFeatures.personas && LaunchFeatures.openGigs
         // Launch cut #3 (Marketplace).
-        case .myListings, .listingOffers, .marketplace, .searchItems, .findItem, .listingDetail, .composeListing, .editListing:
+        case .myListings, .selling, .listingOffers, .marketplace, .searchItems, .findItem, .listingDetail, .composeListing, .editListing:
             LaunchFeatures.marketplace
         // Launch cut #4 (Open gigs): browse, post, bids and gig offers. A
         // task's own detail (`.gigDetail`) and My tasks stay.
