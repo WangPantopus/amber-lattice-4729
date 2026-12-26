@@ -225,3 +225,24 @@ seller is asked, a helper withdraws while the poster looks. **After a restart** 
 | Blocking from "Safety concern" cancels first, with the reason that only Pantopus sees | A block alone would have left the hold and the question open |
 | "Paid $38" has no "Paid" under it, and a status on a box of its own color stands on white | Nobody saw its edge |
 | The choices of the listing's form grow with the text size | What buyers get to know of the place stands there |
+| A listing goes up from the home they chose as their own, and says which one where they have several | The oldest one could be another |
+| A picked meet point's place isn't kept with an unfinished form | It could be a home, and a sign-out wouldn't have cleared it |
+
+## What two fresh looks found
+
+One reader who didn't know the work read the handover: fifteen points, all repaired. Another read "Handle everything" and where a listing is: fifteen
+points, fourteen repaired here, one given to the server's side. The ones that mattered most: a seller read green before the bank had answered; a
+failed tap at a door without a connection threw the code away; a yes that was refused read like a payment nobody could confirm; a listing that
+moved kept its older place. What the running app showed besides: a reserved helper lost their own bid from the page while the poster paid.
+
+## Not checked
+
+- A real card and Stripe's own form; a bank's page in between.
+- A real iPhone, iPad or Duo; VoiceOver by ear; a real push that tells of a reservation.
+- The address search and the draft from a photo with their real services: both were stand-ins.
+
+## Still weak
+
+- The server sends no reason for its pick while somebody is reserved, so "Why I chose this one" of drawing 81A isn't there, on any platform.
+- What a reserved helper would receive (81B) isn't sent with their bid either.
+- Nothing tells a task's open page that the poster began to pay: the helper reads it on the next look.
