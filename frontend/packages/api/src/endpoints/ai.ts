@@ -3,7 +3,8 @@
 // Chat agent, draft generation, mail summarization, place brief
 // ============================================================
 
-import type { LearningBlock } from './dealLearning';
+import type { LearningBlock, Touched } from './dealLearning';
+import type { Badge, Progress } from './deals';
 import { get, post, patch, del, getApiBaseUrl, fetchAuthHeaders, refreshAuthSession } from '../client';
 import type {
   AIDraftGigRequest,
@@ -378,8 +379,9 @@ export async function forgetMemory(id: string): Promise<void> {
   await del(`/api/ai/memory/${encodeURIComponent(id)}`, undefined, QUIET);
 }
 
-export async function forgetAllMemory(): Promise<{ deleted: number }> {
-  return del<{ deleted: number }>('/api/ai/memory', undefined, QUIET);
+/** `touched`: also say what it did to searches that rested on one of them. */
+export async function forgetAllMemory(touched = false): Promise<{ deleted: number; touched?: Touched[] }> {
+  return del<{ deleted: number; touched?: Touched[] }>(`/api/ai/memory${touched ? '?touched=true' : ''}`, undefined, QUIET);
 }
 
 /** "Looks right": every item counts as confirmed today. */
@@ -611,6 +613,10 @@ export interface TakenCareRow {
   revision?: number;
   /** "assist", or "negotiate" when it also makes offers for discussion. */
   level?: string;
+  /** On a deal's row that is on: what was really done so far. */
+  progress?: Progress | null;
+  /** Where the deal stands, on a row that needs something from them. */
+  badge?: Badge | null;
   link?: string | null;
   /** On a buyer's search that others at home can see: "Shared with your home". */
   home_line?: string;
@@ -629,6 +635,8 @@ export interface TakenCareReceipt {
 }
 
 export interface TakenCareOf {
+  /** In the month after, once something was completed in it. One quiet row, without a dot or a count. */
+  recap?: { title: string; link: string } | null;
   as_of: string;
   time_zone: string;
   paused: { since: string; line: string } | null;

@@ -153,6 +153,59 @@ seen the yes, and some sentences.
 
 - Not checked: the charge of a held card and the checkout itself (no Stripe keys), a listing from photos (no AI key), the assistant's
   answer that offers "Find it for me", a real screen reader, browsers other than Chrome.
-- The website has no card checkout for the Marketplace, as before: a buyer who agreed is told that paying by card is in the app.
+- ~~The website has no card checkout for the Marketplace.~~ It has one since the founder's review: "Hold $230 on my card", below.
 - A discussion about an item is read again once a minute and when the window comes back, not at once as a task's: the server sends no
   live message for listings.
+
+# The website: agreeing by itself and handing over (phase 5), learning and repeating (phase 6), and the founder's review
+
+December 25, 2026. Contracts [09](./09-commitment-contract.md), [10](./10-learning-contract.md), [18](./18-badge-contract.md) and [19](./19-short-sheet-contract.md), drawings 52 to 86, and [17-founder-review.md](./17-founder-review.md), which wins over the others.
+Played in Chrome with four made-up people against a real local server and database, with a stand-in for Stripe, at 390 px; at 1,280 px what has two columns.
+
+| What | Seen |
+|---|---|
+| **Three levels, one chosen**, for a helper, a poster, a seller, and two for a buyer (R1.3) | The text, "What you get" and "What you allow" change with the choice. "Handle everything" on for real: a yes of $70 for a helper, one reservation for a poster. A seller's was turned on, from $365; an offer it accepted was played before the review |
+| **The short sheet** (R2.1) | A first offer of $40 from the typical price; with a limit of $30 the field is empty and stands among the rules, never moved; with $90 it is $40 again |
+| **The seller's sums** (R1.5) | "At least $319, so that you receive $300.", "Buyer offers at least $365 → You receive $344.25 after the card fee", and the line under a listing's price |
+| **Paying** (R1.5, 83A) | "Hold $230 on my card" with Stripe's own form (its script replaced by a stand-in): declined, then held, then the handover; "Other ways to pay" and "Release reservation" |
+| **At the door** (R1.2) | Both answers of "Do you have it?" with what follows; the seller asked first; without an agreed hour from the first minute; a hold that had ended |
+| **Handing over** | Confirming with its checks, the code at a door without a connection, a wrong code, a code used up while the bank was away, "They have it", a silent bank and both ways out |
+| **Private reasons** (R2.4) | The page and the notice on the other side are the same to the letter for each of the three and without a reason; the two lists in a task's own dialog; blocking and reporting are offered, and weren't pressed |
+| **Badges** (R1.4a), **no "Reserve"** (R1.4b) | On bids, discussions, offers, the seller's list, my bids, a reservation, a receipt, the recap |
+| **A result, a bid and an offer** (R2.2) | The picture or a drawing of its kind, the price, one line, one button, "Why I chose this one" closed |
+| **What it may learn from** | Three sources off at first, a suggestion, Remember, the next search with it, forgetting it while a form is open and while a search runs, a source turned off and "Keep using it" |
+| **Repeat this** | A buyer's, a helper's and a poster's, from start to pause, a new look and its end; changed in two tabs |
+| **Plan my weekend** | The design's numbers to the dollar; a bid that waits, a job called off, a second plan for the same days |
+| **Progress, "Ask Pantopus", the recap** (R3.1 to R3.3) | The rows; the server's own cards put into a chat for a buyer, a poster with a task and one without; December with three purchases |
+| **Every size** (R1.6) | Eleven pages at 320 px, with text twice as large, and in a window 390 px high: nothing runs sideways. The main button of six sheets and forms can be reached and pressed at 320×568, with doubled text and at 844×390 |
+| **Each switch off** | `deal_learning`, `deal_reserve` and `deal_auto_work`, one at a time: none of its parts is drawn, and the server isn't asked for them |
+
+## Decided on the web
+
+| Decision | Why |
+|---|---|
+| The goal's line of a sheet opens in place (what, how far, by when) and is open at first only while it says nothing | The founder's essentials stay in sight |
+| "I'll look for the best fit within your rules …" is gone from the sheets | The review gives their order, and it isn't in it. "What you allow" says it exactly |
+| "Repeat this" and what goes first at the same price stand in the closed row, or as one quiet row under it | They aren't essentials |
+| On a phone a job of the weekend opens what it leaves, with the way to the task; on a wide page it opens beside the days | Drawing 76 |
+| The words of "Repeat this", and what a card in the chat had, go to the next page in memory for fifteen seconds | A limit may be in them: never an address, never storage. A reload forgets them |
+| After the hold the form waits up to twelve seconds until the bank said yes. "Processing" isn't a yes | The page says "held" only then |
+| A first offer is filled in once. Whoever changed or emptied it keeps what they did, until the sheet is opened again | It had come back while somebody typed: 55 became 4055 |
+| What was filled in goes when "Handle everything" is chosen, and is there again with "Negotiate for me" | 1.3: with that level a first offer is only ever their own |
+| On a wide page the recommended bid stands large and first in the list, with the one filled button; its details open beside it | 2.2 |
+| On a task's page a bid that is reserved has no "Reject" and "Counter" | Paying and releasing are on Compare bids |
+| A bid that isn't in the list any more asks for its receipt | Once a task is booked the page says nothing about reserving |
+
+## What fresh looks found
+
+One agent that hadn't built it played contract 09, another contract 10. They found 25 and 31 points. What was the website's is repaired and was played again as it was found; the rest went to the server's sessions.
+The worst of these: a hold that had ended before the buyer confirmed read as "It's done"; a cancellation promised a release that waited for the seller; a form stayed stuck after its preference was forgotten on another device; "Repeat this" widened a search from tables to all furniture.
+
+A third agent then played both contracts and the review together, and found 19 points and seven small ones. The website's are repaired and were played again: the first offer that filled itself in again, also for "Handle everything"; "held on your card" while the bank had only said "processing"; an offer that ended while the buyer paid;
+green for something nobody had paid; two words for one status; a second tab that was stuck; the keyboard lost after "Start looking"; a row that opened by itself. The server's went to its two sessions. Played again after their repairs: a sale the seller cancels without a reason is on sale again (it had been archived); a reserved helper reads the same in Taken care of, on the task and in Compare bids; "Not paid yet" on the seller's page; Pause all with a way to each promise.
+
+## Not checked, and still weak
+
+- Not checked: a real card, Stripe's real form and a bank's own page in between; the assistant itself (no model was asked); a real screen reader; browsers other than Chrome; notices on a phone.
+- After a reload a repeating form and an adjusted card start empty, by the decision above.
+- The task's own page is as it was: its header is a little too wide at 390 px when "Save" and "Report" stand beside a short title.

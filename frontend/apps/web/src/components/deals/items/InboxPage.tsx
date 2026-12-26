@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { dealItems, listings } from '@pantopus/api';
+import { dealItems, listings, type deals } from '@pantopus/api';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import AgeLine from '@/components/takenCareOf/AgeLine';
 import { needsYouChanged } from '@/components/takenCareOf/keys';
@@ -20,6 +20,7 @@ import { useDealItems } from '@/lib/takenCareOf';
 import { useDealPage } from '../guard';
 import { DEAL_KEY } from '../keys';
 import { TalkCard } from '../CompareBids';
+import Badge from '../Badge';
 import { Caption, FIELD, FIELDS, FieldRow, InfoCard, Lines, Note, centsOf, dollarsOf } from '../parts';
 import { Face } from '../TalkView';
 import { useHeld } from '../useHeld';
@@ -29,6 +30,7 @@ import ItemTermsSheet, { type TermsStart } from './ItemTermsSheet';
 import { itemTalkPath, listingPath, offerPath, offersPath } from './paths';
 import { SellCard } from './SellSheet';
 import { useHandover } from './useHandover';
+import YouReceive from './YouReceive';
 import { INBOX_KEY, useInbox } from './useItems';
 import { useItemTalkStep } from './useItemTalk';
 
@@ -56,7 +58,8 @@ function OfferRow({ listingId, offer, unclear, open, pick, wide, inPlace }: { un
         {offer.message ? <span className="mt-0.5 line-clamp-1 text-[14px] leading-5 text-app-text">“{offer.message}”</span> : null}
         {offer.note_line ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-app-warning" data-testid="inbox.note">{offer.note_line}</span> : null}
         {offer.outdated ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-app-warning">They have to look at what you corrected first.</span> : null}
-        {said ? <span className={`mt-0.5 block text-[14px] font-semibold leading-5 ${unclear ? 'text-app-text-secondary' : 'text-app-success'}`}>{said}</span> : null}
+        <Badge badge={offer.badge} className="mt-1" />
+        {said && (!offer.badge || offer.status === 'countered') ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-app-text-secondary">{said}</span> : null}
         {offer.talk && wide ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-primary-700">{talkName(offer.talk.state)}: {offer.talk.status_line}</span> : null}
       </span>
     </Link>
@@ -85,6 +88,7 @@ function Counter({ listingId, offer, onDone, onCancel }: { listingId: string; of
         <FieldRow label="Ask for, all in" note={delivery ? `The delivery in it stays ${dollarsOf(delivery)}.` : undefined}>
           {(id) => <span className="flex items-center gap-1.5"><span aria-hidden className="text-[16px] font-semibold text-app-text-secondary">$</span><input id={id} autoFocus inputMode="decimal" autoComplete="off" value={amount} onChange={(event) => setAmount(event.target.value.replace(/[^\d.]/g, '').slice(0, 9))} className={`w-28 min-w-0 text-right ${FIELD}`} data-testid="inbox.counterAmount" /></span>}
         </FieldRow>
+        <div className="px-3.5 pb-2 empty:hidden"><YouReceive cents={cents} /></div>
       </div>
       <div className="flex flex-wrap gap-2.5">
         <button type="submit" disabled={!cents || working} className={`flex-1 basis-40 ${FILLED_BUTTON}`} data-testid="inbox.counterSend">{working ? 'Sending…' : cents ? `Ask for ${dollarsOf(cents)}` : 'Ask for a price'}</button>
@@ -145,9 +149,9 @@ function OfferDetail({ listingId, offer, kept, others, onChanged, onPropose }: {
       if (codeOf(error) === 'BUYER_CONFIRMS') toast.info(reasonOf(error)); else setProblem(isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED);
     } finally { await onChanged(); setBusy(null); }
   };
-  /** With nothing paid here it takes their word that they were paid. The hold on a card is let go, and nobody is charged. */
+  /** With nothing paid here it takes their word that they were paid. The hold on a card is released, and nobody is charged. */
   const finish = async (another: boolean) => {
-    const sure = await askFirst(another ? { title: 'Were you paid another way?', description: `${payment?.state === 'authorized' ? 'The hold on their card is let go, and nobody is charged.' : 'Nothing was paid in Pantopus.'} Mark it done only if ${name} has it and you have your ${price}.`, confirmLabel: 'Yes, mark it done', cancelLabel: 'Not yet' }
+    const sure = await askFirst(another ? { title: 'Were you paid another way?', description: `${payment?.state === 'authorized' ? 'The hold on their card is released, and nobody is charged.' : 'Nothing was paid in Pantopus.'} Mark it done only if ${name} has it and you have your ${price}.`, confirmLabel: 'Yes, mark it done', cancelLabel: 'Not yet' }
       : { title: `Did ${name} get it?`, description: 'This ends the sale.', confirmLabel: 'Mark it done', cancelLabel: 'Not yet' });
     if (sure) await act('finish', () => listings.completeTransaction(listingId, offer.id, { paidAnotherWay: another }), 'Done. It’s sold.', (now) => now?.status === 'completed');
   };
@@ -162,7 +166,7 @@ function OfferDetail({ listingId, offer, kept, others, onChanged, onPropose }: {
   const handover = kept?.reservation?.now ?? null;
   const reserved = taken && !handover ? kept?.reservation ?? null : null;
   const letGo = async () => {
-    if (!(await askFirst({ title: 'Let this go?', description: `It’s on sale again, and ${name} is told.`, confirmLabel: 'Let it go', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
+    if (!(await askFirst({ title: 'Withdraw your acceptance?', description: `It’s on sale again, and ${name} is told.`, confirmLabel: 'Withdraw acceptance', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
     await act('letGo', () => dealItems.letGo(listingId, offer.id), `Done. It’s on sale again, and ${name} is told.`, (now) => now?.status !== 'accepted');
   };
   return (
@@ -175,7 +179,8 @@ function OfferDetail({ listingId, offer, kept, others, onChanged, onPropose }: {
           {offer.buyer?.handle ? <Link href={`/${encodeURIComponent(offer.buyer.handle)}`} className={TEXT_BUTTON}>View profile</Link> : null}
         </div>
       </div>
-      {said ? <InfoCard tone={offer.status === 'countered' || unclear ? 'plain' : 'good'} title={said} testId="inbox.standing" /> : null}
+      <Badge badge={offer.badge} />
+      {said && !(offer.badge && unclear) ? <InfoCard tone="plain" title={said} testId="inbox.standing" /> : null}
       {handover && kept ? <HandoverCard listingId={listingId} offer={kept} seller /> : reserved?.title ? <InfoCard tone="warn" title={reserved.title} line={reserved.line} testId="inbox.reserved" /> : payment ? <InfoCard tone={cardHeld ? 'info' : payment.confirmed ? 'good' : 'warn'} title={payment.line} status testId="inbox.payment" /> : null}
       {offer.lead || offer.line ? <InfoCard tone={offer.lead?.startsWith('Buyer') ? 'good' : 'plain'} title={offer.lead ?? String(offer.line)} line={offer.lead ? offer.line : undefined} testId="inbox.lead" /> : null}
       {offer.outdated ? (
@@ -223,7 +228,8 @@ function OfferDetail({ listingId, offer, kept, others, onChanged, onPropose }: {
               {handover ? null : <button type="button" onClick={() => { void (cardHeld ? ask() : finish(unpaid)); }} disabled={off || !!wait} aria-describedby={wait ? 'inbox-wait' : undefined} className={`w-full ${QUIET_BUTTON}`} data-testid="inbox.done">{busy === 'finish' ? 'Saving…' : cardHeld ? `Ask ${name} to confirm` : 'Mark it done'}</button>}
               {cardHeld && !wait && !handover ? <button type="button" onClick={() => { void finish(true); }} disabled={off} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="inbox.paidAnotherWay">They paid me another way</button> : null}
               {wait ? <p id="inbox-wait" className="px-1 text-[15px] font-semibold leading-6 text-app-warning">{wait}</p> : null}
-              {reserved ? <button type="button" onClick={() => { void letGo(); }} disabled={off} className={`w-full ${QUIET_BUTTON} border-red-300 text-red-600`} data-testid="inbox.letGo">{busy === 'letGo' ? 'Saving…' : 'Let it go'}</button> : offer.held_line ? <Note testId="inbox.held">{offer.held_line}</Note> : null}
+              {/* While the bank hasn’t answered there is nothing to withdraw from yet. */}
+              {reserved?.state === 'checking' ? null : reserved ? <button type="button" onClick={() => { void letGo(); }} disabled={off} className={`w-full ${QUIET_BUTTON} border-red-300 text-red-600`} data-testid="inbox.letGo">{busy === 'letGo' ? 'Saving…' : 'Withdraw acceptance'}</button> : offer.held_line ? <Note testId="inbox.held">{offer.held_line}</Note> : null}
               <Note>You share your exact address in Messages, when you’re ready.</Note>
             </>
           ) : null}
@@ -330,7 +336,7 @@ export default function InboxPage({ listingId, beside = null }: { listingId: str
           {offers.map((offer) => (
             <li key={offer.id} className="space-y-2">
               <OfferRow listingId={listingId} offer={offer} unclear={handing.offer?.id === offer.id && handing.offer.reservation?.now?.state === 'checking'} open={offer.id === shown || (!!shown && shown === `talk:${offer.talk?.id}`)} pick={offer.id === pick?.id} wide={wide} inPlace={wide && !!shown} />
-              {!wide && offer.talk ? <TalkCard href={itemTalkPath(listingId, offer.talk.id)} state={offer.talk.state} line={offer.talk.status_line} testId="inbox.talk" /> : null}
+              {!wide && offer.talk ? <TalkCard href={itemTalkPath(listingId, offer.talk.id)} state={offer.talk.state} badge={(offer.talk as { badge?: deals.Badge | null }).badge} line={offer.talk.status_line} testId="inbox.talk" /> : null}
               {offer.id === pick?.id && page.recommendation?.line ? <InfoCard title={page.recommendation.title} line={page.recommendation.line} testId="inbox.pick" /> : null}
             </li>
           ))}
@@ -349,6 +355,7 @@ export default function InboxPage({ listingId, beside = null }: { listingId: str
                     <span className="block text-[15px] leading-5 text-app-text-secondary [overflow-wrap:anywhere]">{talk.with.name}</span>
                     <span className="block text-[16px] font-bold leading-6 text-app-text">{talk.line}</span>
                     <span className="block break-words text-[14px] leading-5 text-app-text-secondary">{talk.status_line}</span>
+                    <Badge badge={talk.badge} className="mt-1" />
                   </span>
                 </Link>
               </li>

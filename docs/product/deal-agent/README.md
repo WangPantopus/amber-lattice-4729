@@ -180,6 +180,8 @@ Where the design left something open, or the app already does it another way.
 | 138 | A second offer made by hand for the same search isn’t stopped, only said | It is the person’s own hand. What Pantopus does by itself is stopped (12) |
 | 139 | **Against page 11:** a helper who is busy elsewhere at that hour stays in the poster’s comparison | Left out, or marked, the poster would learn when a helper is somewhere else, and could find out hour by hour. The helper’s own screen warns them before they bid. What Pantopus promised for them never overlaps: that is refused at the moment of booking |
 | 140 | The privacy page asks the server at each visit what is in use, for anybody at all, and says no word of the rest. When the server can’t be asked it says all of it | “Never sends a bid” must not stand there for an hour after `deal_auto_work` goes on. Every paragraph says “where this is available”, so too much is still true |
+| 141 | A buyer’s page promises “You confirm every purchase.” in place of drawing 03A’s “You approve before I buy.” | Pantopus never buys anything for them, so the old sentence promised something that isn’t there |
+| 142 | On Taken care of a seller’s row has “Ready for approval” as well once an offer fits, though drawing 84A shows it on the poster’s alone | The rule under the drawing: the row that needs a decision stands first and has the badge |
 
 ## Kept for later phases
 

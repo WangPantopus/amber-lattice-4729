@@ -7,7 +7,7 @@
 // ============================================================
 
 import type { RepeatTerms, Suggestion, Used } from './dealLearning';
-import type { Learned } from './deals';
+import type { Badge, Learned, Level, LevelChoice, Progress, ResultCard, SheetFill, StartedByRepeat } from './deals';
 import { get, post, put } from '../client';
 import type { ListingOffer } from './listings';
 import type { HouseholdShare, HouseholdSheet } from './homeSearches';
@@ -164,17 +164,25 @@ export interface OfferView {
 }
 interface Asks { label: string; title?: string; body?: string; yes?: string; no?: string }
 /** How an item with a held card is handed over, and for two days what became of it (contract 09, section 5.1). Every sentence is the server's; a part that is null isn't drawn. */
+/** Why somebody cancels when that is nobody's business: only Pantopus reads these. `key` null: no reason is sent. */
+export interface PrivateReasons { line: string; choices: { key: string | null; label: string; safety: { line: string; block: string; report: string } | null }[] }
 export interface HandoverNow {
-  /** "held", "asked", "problem", "checking", "paid" or "canceled". */
+  /** "held", "asked", "problem", "checking", "hold_ended", "paid" or "canceled". */
   state: string;
   title: string;
   line: string;
   /** The seller's, in bold, all the time. */
   warning?: string | null;
-  cancel?: { label: string; free_until: string; line: string; reasons: { key: string; label: string }[] | null; late_line: string | null } | null;
+  /** While the bank hasn't answered: what happens by itself, and the way out over its button. */
+  note?: string | null;
+  way_out?: string | null;
+  /** The seller's, while a card is held. */
+  you_receive_cents?: number;
+  /** `asks_seller`: the seller is asked first whether they still have it, and `line` says what follows each answer. A `private` reason is told to nobody but Pantopus. */
+  cancel?: { label: string; free_until: string; asks_seller?: boolean; line: string; reasons: { key: string; label: string }[] | null; private_reasons?: PrivateReasons | null; late_line: string | null } | null;
   /** The buyer's has `fetch`, `show_from` and `warning`; the seller's `tries_left`. */
   code?: { label: string; enabled: boolean; why: string | null; fetch?: boolean; show_from?: string; warning?: string; tries_left?: number } | null;
-  problem?: { label: string; enabled?: boolean; why?: string | null; title: string; choices: { key: string; label: string }[]; has_it: { question: string; yes: string; no: string }; line: string } | null;
+  problem?: { label: string; enabled?: boolean; why?: string | null; title: string; /** In bold over the choices. */ warning?: string | null; choices: { key: string; label: string }[]; has_it: { question: string; yes: string; no: string; /** What follows each answer. */ yes_line?: string; no_line?: string }; line: string } | null;
   dont_have?: Asks | null;
   still_have?: Asks | null;
   handed_over?: (Asks & { done: boolean; enabled: boolean; why: string | null }) | null;
@@ -186,12 +194,17 @@ export interface ItemReservation {
   title?: string;
   lead?: string;
   line?: string;
-  what_happens?: { title: string; line: string };
+  what_happens?: { title: string; line: string } | null;
   cancel?: { label: string } | null;
+  /** For the buyer while no card is held: the one step that is missing, and a quiet row for any other way. */
+  pay?: { title: string; line: string; button: string; note: string; other: { label: string; line: string } } | null;
+  /** Read before the hold, where no hour is agreed. */
+  before_hold?: string | null;
   others_see?: { title: string; line: string };
   now?: HandoverNow | null;
 }
 export interface SeenOffer extends ListingOffer {
+  badge?: Badge | null;
   view?: OfferView;
   /** With `deal_reserve`; absent without it. */
   reservation?: ItemReservation | null;
@@ -246,6 +259,8 @@ export interface Buyer { id?: string; userId?: string; displayName?: string; han
 export interface Evidence { basis: string; count: number; days: number | null; median_cents: number | null; low_cents: number | null; high_cents: number | null; line: string }
 export interface InboxOffer extends OfferView {
   id: string;
+  card?: ResultCard | null;
+  badge?: Badge | null;
   status: string;
   buyer: Buyer | null;
   message: string | null;
@@ -320,6 +335,7 @@ export interface ItemTalkStep { revision: number; kind: string; mine: boolean; b
 /** Settled terms as the buyer's offer. `review` is shown first, `body` is sent exactly as it is. */
 export interface ItemTalkSend { method: string; path: string; body: Record<string, unknown>; review: { title: string; rows: MoneyRow[]; note: string } }
 export interface ItemTalk {
+  badge?: Badge | null;
   id: string;
   listing_id: string;
   title: string;
@@ -342,7 +358,7 @@ export interface ItemTalk {
   link: string;
   time_zone: string;
 }
-export interface ItemTalkItem { id: string; listing_id: string; title: string; with: TalkPerson; state: string; revision: number; waiting_on: string | null; line: string; status_line: string; link: string }
+export interface ItemTalkItem { badge?: Badge | null; id: string; listing_id: string; title: string; with: TalkPerson; state: string; revision: number; waiting_on: string | null; line: string; status_line: string; link: string }
 export interface ItemTalkList { listing_id: string; you: string; talks: ItemTalkItem[]; start: { label: string; line: string; form: ItemTalkForm } | null }
 export interface ItemTalkPreview { title: string; offer: ItemTalkOffer; money: ItemTalk['money']; note: string; turns_line: string; button: string }
 
@@ -381,7 +397,7 @@ export async function sendSettledOffer(send: ItemTalkSend): Promise<{ offer: See
 
 // ─── "Find it for me" and "Sell with Pantopus" ──────────────────────────────
 
-export type ItemLevel = 'assist' | 'negotiate';
+export type ItemLevel = Level;
 /** What a buyer needs: an answer, at least a number, or at most a size. */
 export interface Must { key: string; value?: string; min?: number; max?: Partial<Size> }
 export interface BuyerTerms {
@@ -407,6 +423,9 @@ export interface BuyerTerms {
   ask?: boolean;
   target_cents?: number | null;
   last_cents?: number | null;
+  /** "Worth to you", with "Best value": how much more it may cost and still come first. It never lifts the total. */
+  worth_delivery_cents?: number | null;
+  worth_today_cents?: number | null;
   same_day_cents?: number | null;
   can_load?: boolean;
   per_day?: number;
@@ -424,7 +443,14 @@ export interface SellerTerms {
   /** One automatic yes, from this price for the item. */
   auto?: { from_cents: number } | null;
 }
-interface ItemPreview<T> {
+/** "You receive $344.25 after the card fee": for this seller and this sale (07-items-contract.md, "Changes"). */
+export interface Sum { amount_cents: number; fee_cents: number; you_receive_cents: number; line: string }
+/** While somebody types a price: what each leaves them, in the order they were asked for. */
+export async function whatYouReceive(cents: number[], least?: number | null): Promise<{ sums: (Sum | null)[]; least: { amount_cents: number; line: string } | null }> {
+  // In the body: a least price is private, and an address can be kept in a log.
+  return post('/api/listings/you-receive', { cents, ...(least ? { least } : {}) }, QUIET);
+}
+interface ItemPreview<T> extends SheetFill {
   /** With `deal_learning`: what came from a remembered preference, and one that is suggested. */
   uses?: Used[];
   suggestion?: Suggestion | null;
@@ -443,7 +469,7 @@ interface ItemPreview<T> {
   others_see: string;
   ends_line: string;
   problems: DealProblem[];
-  levels: { id: string; title: string; line: string; offered: boolean; why: string | null }[];
+  levels: LevelChoice[];
 }
 export type BuyerPreview = ItemPreview<BuyerTerms> & {
   /** Whose search it is. Left out: nothing is shown about the home (11-household-search-contract.md, section 3). */
@@ -454,14 +480,16 @@ export type BuyerPreview = ItemPreview<BuyerTerms> & {
 };
 export type SellerPreview = ItemPreview<SellerTerms> & {
   strategies: { id: string; title: string; line: string }[];
+  /** The least a buyer has to pay for the thing, so that the minimum is left. */
   gross_cents: number | null;
-  automatic?: { title: string; line: string; offered: boolean; why: string | null };
+  /** What each price leaves this seller, and the least that leaves the minimum. Never worked out here. */
+  sums?: { ask: Sum | null; target: Sum | null; last: Sum | null; from: Sum | null; least: { amount_cents: number; line: string } | null };
 };
 interface Changing { id: string; revision: number }
 const changing = (rule?: Changing | null) => (rule ? { rule_id: rule.id, revision: rule.revision } : {});
 /** Reads the terms back. It gives no permission. */
-export async function previewFind(terms: BuyerTerms, rule?: Changing | null, /** "Our home's" or "Just mine", once it was chosen. Not chosen, it stays as it is. */ sharedAtHome?: boolean, /** "Repeat this" is on, with its clock and caps. */ repeat?: RepeatTerms | null): Promise<BuyerPreview> {
-  return post<BuyerPreview>('/api/ai/deals/preview', { role: 'buyer', subject: null, terms, ...(repeat ? { repeat } : {}), ...(sharedAtHome === undefined ? {} : { share_home: sharedAtHome }), ...changing(rule), ...deviceZone() }, QUIET);
+export async function previewFind(terms: BuyerTerms, rule?: Changing | null, /** "Our home's" or "Just mine", once it was chosen. Not chosen, it stays as it is. */ sharedAtHome?: boolean, /** "Repeat this" is on, with its clock and caps. */ repeat?: RepeatTerms | null, /** Filled in by a request in words. */ said?: string[]): Promise<BuyerPreview> {
+  return post<BuyerPreview>('/api/ai/deals/preview', { role: 'buyer', subject: null, terms, ...(repeat ? { repeat } : {}), ...(said?.length ? { said } : {}), ...(sharedAtHome === undefined ? {} : { share_home: sharedAtHome }), ...changing(rule), ...deviceZone() }, QUIET);
 }
 export async function previewSell(listingId: string, terms: SellerTerms, rule?: Changing | null): Promise<SellerPreview> {
   return post<SellerPreview>('/api/ai/deals/preview', { role: 'seller', subject: { type: 'listing', id: listingId }, terms, ...changing(rule), ...deviceZone() }, QUIET);
@@ -473,8 +501,14 @@ export async function previewSellDraft(listing: ListingDraft, terms: SellerTerms
 }
 
 /** Something that fits, or would if its listing said more (`fit`: "ask"). */
+/** The thing's own picture, small where there is one. */
+export interface Photo { url: string }
 export interface ItemMatch {
   listing_id: string;
+  card?: ResultCard | null;
+  photos?: Photo[];
+  /** The seller's own price for the thing alone. */
+  asking?: { cents: number; text: string } | null;
   title: string;
   fit: string;
   headline: string | null;
@@ -493,6 +527,11 @@ export interface ItemMatch {
   link: string;
 }
 export interface Proposal {
+  badge?: Badge | null;
+  card?: ResultCard | null;
+  photos?: Photo[];
+  /** "$45 below asking": only against this listing's own price, for the same way of handing over. Never against a limit. */
+  below_asking?: { cents: number; line: string } | null;
   /** "match", "suggested" or "settled". */
   kind: string;
   listing_id: string;
@@ -511,6 +550,9 @@ export interface Proposal {
 }
 interface ItemDealBase {
   id: string;
+  repeat?: StartedByRepeat | null;
+  progress?: Progress | null;
+  chosen_level?: ItemLevel;
   state: string;
   revision: number;
   level: ItemLevel;
@@ -543,7 +585,7 @@ export interface BuyerDeal extends ItemDealBase {
   matches_note: string | null;
   /** Whose search it is, for its owner. */
   household?: HouseholdShare;
-  offers: { id: string; /** null: something private. */ listing_id: string | null; ref?: ItemRef; audience_line?: string | null; note?: string | null; title: string; status: string; line: string; link: string }[];
+  offers: { id: string; /** null: something private. */ listing_id: string | null; ref?: ItemRef; audience_line?: string | null; note?: string | null; title: string; status: string; badge?: Badge | null; line: string; link: string }[];
 }
 export interface SellerDeal extends ItemDealBase {
   role: 'seller';

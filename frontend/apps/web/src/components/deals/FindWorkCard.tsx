@@ -11,7 +11,7 @@ export function FindWorkLink() {
   return (
     <>
       <span className="text-app-text-muted">·</span>
-      <Link href={FIND_WORK_PATH} data-testid="tasks.findWork" className="font-semibold text-primary-600 transition hover:text-primary-700 dark:text-primary-300 dark:hover:text-primary-200">Find work for me</Link>
+      <Link href={FIND_WORK_PATH} data-testid="tasks.findWork" className="font-semibold text-primary-600 transition hover:text-primary-700 dark:text-primary-300 dark:hover:text-primary-200">Find work with Pantopus</Link>
     </>
   );
 }
@@ -19,5 +19,5 @@ export function FindWorkLink() {
 /** On the newer Tasks list, while `deal_agent` is on. */
 export default function FindWorkCard({ className = '' }: { className?: string }) {
   if (!useDealAgent().on) return null;
-  return <div className={className}><InfoCard title="Find work for me" line="Say which jobs fit. You choose which bids to send." href={FIND_WORK_PATH} testId="tasks.findWork" /></div>;
+  return <div className={className}><InfoCard title="Find work with Pantopus" line="Say which jobs fit. You choose which to apply for." href={FIND_WORK_PATH} testId="tasks.findWork" /></div>;
 }

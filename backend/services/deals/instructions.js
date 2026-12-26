@@ -261,9 +261,13 @@ async function previewRepeat(user, { role, raw, repeat, ruleId, revision, live, 
 }
 
 /** Turning that on: as it was read, or not at all. */
+/** What the card turned on is over: a button that said "Looking" for it would say something untrue. */
+const USED_UP = () => new DealError(410, 'CARD_EXPIRED', 'What you started with this has ended. Set it up once more.');
+
 async function confirmRepeat(user, card, now) {
   const { deal, id: cardId } = card.payload;
   const row = await repeats().find(user.id, card.result?.ref || deal.rule_id || cardId);
+  if (row && row.config.card_id === cardId && store.isOver(row)) throw USED_UP();
   if (row && row.config.card_id === cardId) return { status: 200, rule: ruleView(row) };
   if (card.status === 'done') throw deal.rule_id || !row ? changed() : notFound();
   const live = await learn().use.liveFor(user);
@@ -375,6 +379,7 @@ async function confirm(user, card, now = new Date()) {
   const targetId = card.result?.ref || deal.rule_id || cardId;
   const row = await store.find(user.id, targetId);
   // The same tap again: what it did the first time, as it stands now. It never switches anything back on.
+  if (row && row.config.card_id === cardId && store.isOver(row)) throw USED_UP();
   if (row && row.config.card_id === cardId) return { status: 200, rule: { ...ruleView(row), ...await atHomeAs(user, row, card.status === 'done' ? {} : deal) } };
   if (card.status === 'done') throw deal.rule_id || !row ? changed() : notFound();
   if (Date.parse(card.payload.expires_at) <= now.getTime()) throw new DealError(410, 'CARD_EXPIRED', 'These instructions are a while old. Read them once more.');
@@ -478,6 +483,12 @@ async function historyOf(row, now) {
 
 /** GET /api/ai/deals/:id */
 async function page(user, id, at = new Date(), { all = false } = {}) {
+  const shown = await pageOf(user, id, at, { all });
+  // One that a repeating one started says so: stopping it leaves the next one to come.
+  const row = shown.terms?.repeat_id ? await repeats().find(user.id, shown.terms.repeat_id) : null;
+  return row ? require('./learn/repeatRows').asOneOf(row, shown, at) : shown;
+}
+async function pageOf(user, id, at, { all }) {
   const repeating = await repeats().find(user.id, id);
   if (repeating) {
     if (!(await learn().use.liveFor(user))) throw OFF.learning();

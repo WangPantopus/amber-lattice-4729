@@ -7,7 +7,7 @@
 import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ai, deals, getAuthToken, type dealItems } from '@pantopus/api';
-import { CouldNotLoad, DANGER_BUTTON, FILLED_BUTTON, FOCUS, Row, RowList, RowsWaiting, Section, TEXT_BUTTON } from '@/components/takenCareOf/parts';
+import { CouldNotLoad, DANGER_BUTTON, FILLED_BUTTON, FOCUS, RowsWaiting, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import AgeLine from '@/components/takenCareOf/AgeLine';
 import Link from '@/components/takenCareOf/OnlineLink';
 import { askFirst } from '@/components/takenCareOf/useSettling';
@@ -26,6 +26,8 @@ import { DEAL_KEY } from './keys';
 import { Caption, InfoCard, Lines, Note } from './parts';
 import { FIND_WORK_PATH } from './paths';
 import { NOT_LOADED, codeOf, reasonOf, statusOf } from './words';
+import Trail, { ProgressLine, StartedBy } from './Trail';
+import { weekendLabel } from './learn/PlanWeekend';
 
 export function useDeal(id: string | null, enabled = true) {
   // This page draws private matches; without that switch the server says nothing of them.
@@ -94,7 +96,7 @@ export default function DealView({ id, titled = false, busy = false, job = null,
   // What it said yes to stands first, also while it is paused or over: the poster may still pick (drawing 53).
   const yeses = deal.yeses?.length ? (
     <section aria-labelledby="deal-yeses" className="space-y-2.5" data-testid="deal.yeses">
-      <h3 id="deal-yeses" className="px-1 text-[19px] font-bold leading-7 text-app-text">I said yes to</h3>
+      <h3 id="deal-yeses" className="px-1 text-[19px] font-bold leading-7 text-app-text">Offers I’ve accepted for you</h3>
       <ul className="space-y-2.5">
         {deal.yeses.map((one) => (
           <li key={one.bid_id}>
@@ -152,7 +154,7 @@ export default function DealView({ id, titled = false, busy = false, job = null,
       {!deal.promise || (fits.length && deal.matches_note && !wide) ? null : <Note testId="deal.promise">{deal.promise}</Note>}
       <div className="flex flex-wrap gap-2.5">
         <DealControls controls={deal.controls} dealId={deal.id} revision={deal.revision} about={deal.title} role={deal.role} skipOpen={helper} first={deal.none ? 'deal_edit' : null} busy={busy} onGone={onGone} />
-        {over && helper ? <Link href={FIND_WORK_PATH} className={`flex-1 basis-40 text-center ${FILLED_BUTTON}`} data-testid="deal.again">Find work for me</Link> : null}
+        {over && helper ? <Link href={FIND_WORK_PATH} className={`flex-1 basis-40 text-center ${FILLED_BUTTON}`} data-testid="deal.again">Find work with Pantopus</Link> : null}
         {remove ? <button type="button" onClick={() => { void forget(); }} disabled={busy} className={`flex-1 basis-40 ${DANGER_BUTTON}`} data-testid="deal.delete">{remove.label}</button> : null}
       </div>
     </>
@@ -167,12 +169,13 @@ export default function DealView({ id, titled = false, busy = false, job = null,
         {deal.state !== 'on' || !helper || negotiating || yeses ? <p className="mt-0.5 text-[15px] leading-6 text-app-text-secondary" data-testid="deal.line">{deal.line}</p> : null}
         {withAll ? <Link href={TAKEN_CARE_OF_PATH} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="deal.resumeAll">Resume in Taken care of</Link> : null}
       </div>
+      {deal.terms.plan?.weekend_of ? <p className="px-1 text-[17px] font-bold leading-6 text-app-text" data-testid="deal.weekend">{weekendLabel(deal.terms.plan.weekend_of)}</p> : null}
+      <StartedBy repeat={deal.repeat} />
+      <ProgressLine progress={deal.progress} />
       <ClockNote zone={deal.terms.zone} />
       {talking}
       {wide ? <>{terms}{found}</> : <>{found}{terms}</>}
-      {deal.history.length ? (
-        <Section title="Lately"><RowList>{deal.history.map((run) => <Row key={run.at} title={run.day} line={run.line} />)}</RowList></Section>
-      ) : null}
+      <Trail history={deal.history} />
     </div>
   );
 }

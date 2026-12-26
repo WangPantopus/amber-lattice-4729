@@ -29,6 +29,10 @@ export interface GigStopPreview {
   unavailableReason: string | null;
   financialAction: GigStopFinancialAction | 'review';
   activeRequestId: string | null;
+  /** What the other person of the task is told, as the server lists it for this action. */
+  reasons?: { key: GigStopReason; label: string }[];
+  /** What only Pantopus reads. `key` null: no reason is sent. */
+  private_reasons?: { line: string; choices: { key: GigStopReason | null; label: string; safety: { line: string; block: string; report: string } | null }[] };
 }
 
 /** Nonsecret identity and original terms; safe to retain for interrupted requests. */

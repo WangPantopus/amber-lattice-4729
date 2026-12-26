@@ -3,10 +3,13 @@
 // What the deal agent's screens are made of (docs/product/deal-agent): a choice, rows with a label and a value, a card that
 // says something, a small caption. The buttons, the frame and the sheet are the ones Taken care of and every decision use.
 
-import { useId, useLayoutEffect, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronRight } from 'lucide-react';
 import Link from '@/components/takenCareOf/OnlineLink';
 import { FOCUS } from '@/components/takenCareOf/parts';
+import type { deals } from '@pantopus/api';
+import Badge from './Badge';
+import { usePinned } from './usePinned';
 
 /** The section's name over it: "EVERYONE SEES THIS". */
 export function Caption({ children, id }: { children: ReactNode; id?: string }) {
@@ -62,14 +65,25 @@ export function Lines({ rows, testId }: { rows: Line[]; testId?: string }) {
   );
 }
 
+/** "Typical here", "You said so": where what stands in a field comes from. */
+function From({ children }: { children: ReactNode }) {
+  return <span className="ml-2 inline-block rounded-full bg-app-surface-sunken px-2 text-[13px] font-semibold leading-5 text-app-text-secondary" data-testid="from">{children}</span>;
+}
+
 /** A row that opens in place, among others that are filled in. */
-export function OpenRow({ label, value, hint, children, startOpen = false, testId }: { label: string; value: ReactNode; hint?: ReactNode; children: ReactNode; startOpen?: boolean; testId?: string }) {
+export function OpenRow({ label, tag, value, long = false, hint, children, startOpen = false, testId }: { label: string; /** Where it comes from. */ tag?: string | null; value: ReactNode; /** Written out under the label. */ long?: boolean; hint?: ReactNode; children: ReactNode; startOpen?: boolean; testId?: string }) {
   const [open, setOpen] = useState(startOpen);
   return (
     <div>
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex min-h-[60px] w-full flex-wrap items-center justify-between gap-x-4 gap-y-0.5 px-3.5 py-2 text-left transition hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500" data-testid={testId}>
-        <span className="text-[15px] text-app-text">{label}</span>
-        <span className="flex min-w-0 items-center gap-1 text-right text-[15px] font-semibold text-app-text"><span className="min-w-0 break-words">{value}</span><ChevronRight aria-hidden className={`h-4 w-4 shrink-0 text-app-text-muted ${open ? 'rotate-90' : ''}`} strokeWidth={2.25} /></span>
+        {long ? (
+          <span className="flex w-full items-center justify-between gap-3"><span className="min-w-0"><span className="block text-[15px] leading-5 text-app-text">{label}</span><span className="mt-0.5 block break-words text-[14px] font-semibold leading-5 text-app-text">{value}</span></span><ChevronRight aria-hidden className={`h-4 w-4 shrink-0 text-app-text-muted ${open ? 'rotate-90' : ''}`} strokeWidth={2.25} /></span>
+        ) : (
+          <>
+            <span className="text-[15px] text-app-text">{label}{tag ? <From>{tag}</From> : null}</span>
+            <span className="flex min-w-0 items-center gap-1 text-right text-[15px] font-semibold text-app-text"><span className="min-w-0 break-words">{value}</span><ChevronRight aria-hidden className={`h-4 w-4 shrink-0 text-app-text-muted ${open ? 'rotate-90' : ''}`} strokeWidth={2.25} /></span>
+          </>
+        )}
       </button>
       {hint ? <p className="px-3.5 pb-2 text-[14px] leading-5 text-app-warning">{hint}</p> : null}
       {open ? <div className="space-y-2 px-3 pb-3">{children}</div> : null}
@@ -78,7 +92,7 @@ export function OpenRow({ label, value, hint, children, startOpen = false, testI
 }
 
 /** A row that is filled in here: the name, then its field. `note` says what it is for, `hint` what is wrong with it. */
-export function FieldRow({ label, hint, note, children, id: own }: { label: string; hint?: ReactNode; note?: ReactNode; children: (id: string) => ReactNode; /** To put the keyboard in it from elsewhere. */ id?: string }) {
+export function FieldRow({ label, tag, hint, note, children, id: own }: { label: string; /** Where what stands in it comes from: "Typical here". */ tag?: string | null; hint?: ReactNode; note?: ReactNode; children: (id: string) => ReactNode; /** To put the keyboard in it from elsewhere. */ id?: string }) {
   const made = useId();
   const id = own ?? made;
   const [noteId, hintId] = [`${id}-note`, `${id}-hint`];
@@ -94,7 +108,7 @@ export function FieldRow({ label, hint, note, children, id: own }: { label: stri
   return (
     <div className="px-3.5 py-2">
       <div className="flex min-h-[44px] flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <label htmlFor={id} className="text-[15px] text-app-text">{label}</label>
+        <label htmlFor={id} className="text-[15px] text-app-text">{label}{tag ? <From>{tag}</From> : null}</label>
         {children(id)}
       </div>
       {note ? <p id={noteId} className="pb-1 text-[14px] leading-5 text-app-text-secondary">{note}</p> : null}
@@ -106,10 +120,15 @@ export const FIELD = `min-h-[44px] rounded-lg border border-app-border-strong bg
 /** Holds rows that are filled in. */
 export const FIELDS = 'divide-y divide-app-border-subtle rounded-xl border border-app-border bg-app-surface';
 
-/** A sheet's buttons, and over them why one didn't work: in sight at its end while what is above them scrolls. In a window with little height they come after it. */
+/**
+ * A sheet's buttons, and over them why one didn't work: in sight at its end while what is above them scrolls. They come after it where they would take more than
+ * a third of the window (17-founder-review.md, 1.6): with large text, on a turned phone, in a low window.
+ */
 export function SheetButtons({ children, after = false }: { children: ReactNode; /** They come after what has to be read first, and aren't held in sight over it. */ after?: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const pinned = usePinned(box, !after);
   if (after) return <div className="-mx-4 -mb-4 space-y-1 border-t border-app-border-subtle bg-app-surface px-4 pb-3 pt-3 [&>[role=status]]:!mb-2.5">{children}</div>;
-  return <div className="-mx-4 -mb-4 space-y-1 border-t border-app-border-subtle bg-app-surface px-4 pb-3 pt-3 [@media(min-height:561px)]:sticky [@media(min-height:561px)]:-bottom-4 [@media(min-height:561px)]:z-10 [&>[role=status]]:!mb-2.5">{children}</div>;
+  return <div ref={box} data-pinned={pinned} className={`-mx-4 -mb-4 space-y-1 border-t border-app-border-subtle bg-app-surface px-4 pb-3 pt-3 [&>[role=status]]:!mb-2.5 ${pinned ? '[@media(min-height:561px)]:sticky [@media(min-height:561px)]:-bottom-4 [@media(min-height:561px)]:z-10' : ''}`}>{children}</div>;
 }
 
 export const TONES = {
@@ -122,8 +141,9 @@ export type Tone = keyof typeof TONES;
 export const toneOf = (tone: string): Tone => (tone in TONES ? tone as Tone : 'plain');
 
 /** A card that says something, or opens something. */
-export function InfoCard({ tone = 'info', title, line, onPress, href, children, status = false, testId }: {
+export function InfoCard({ tone = 'info', title, line, badge, onPress, href, children, status = false, testId }: {
   tone?: Tone; title: string; line?: ReactNode; onPress?: () => void; href?: string | null; children?: ReactNode;
+  /** Where the deal stands, above the words. */ badge?: deals.Badge | null;
   /** It appears while the person is here: said to a screen reader. */
   status?: boolean; testId?: string;
 }) {
@@ -131,6 +151,7 @@ export function InfoCard({ tone = 'info', title, line, onPress, href, children, 
   const opens = !!onPress || !!href;
   const inside = (
     <>
+      {badge ? <Badge badge={badge} className="mb-1.5" /> : null}
       <span className={`block break-words text-[15px] font-bold leading-5 ${look.title}`}>{title}{opens ? <span aria-hidden> ›</span> : null}</span>
       {line ? <span className="mt-0.5 block break-words text-[14px] leading-5 text-app-text-secondary">{line}</span> : null}
       {children}
@@ -140,6 +161,18 @@ export function InfoCard({ tone = 'info', title, line, onPress, href, children, 
   if (href) return <Link href={href} className={`${box} transition hover:brightness-95 ${FOCUS}`} data-testid={testId}>{inside}</Link>;
   if (onPress) return <button type="button" onClick={onPress} className={`${box} transition hover:brightness-95 ${FOCUS}`} data-testid={testId}>{inside}</button>;
   return <div role={status ? 'status' : undefined} className={box} data-testid={testId}>{inside}</div>;
+}
+
+/** To the first thing that is missing or wrong, with the keyboard too: the field it stands under, else its own words. */
+export function toProblem(within: string) {
+  setTimeout(() => {
+    const said = document.querySelector<HTMLElement>(`[data-testid="${within}"] :is([data-problem], [role="alert"], [id$="-hint"], [data-testid$=".autoProblem"])`);
+    if (!said) return;
+    said.scrollIntoView({ block: 'center' });
+    const field = document.getElementById(said.closest('[id$="-hint"]')?.id.replace(/-hint$/, '') ?? '');
+    if (!field) said.tabIndex = -1;
+    (field ?? said).focus({ preventScroll: true });
+  }, 60);
 }
 
 /** One of three, side by side: "Best value | Lowest cost | Soonest". */
@@ -176,6 +209,12 @@ export function OneOf<T extends string>({ label, options, value, onChange, testI
       </div>
     </fieldset>
   );
+}
+
+/** "− 2 +": a small number, never typed. */
+export function Stepper({ id, value, most, onChange, name, testId }: { id: string; value: number; most: number; onChange: (value: number) => void; /** "jobs" */ name: string; testId?: string }) {
+  const step = (to: number, sign: string, label: string) => <button type="button" onClick={() => onChange(to)} disabled={to < 1 || to > most} aria-label={label} className={`flex h-11 w-11 items-center justify-center rounded-lg border border-app-border-strong bg-app-surface text-[20px] font-semibold text-app-text disabled:opacity-40 ${FOCUS}`}>{sign}</button>;
+  return <span className="flex items-center gap-2" data-testid={testId}>{step(value - 1, '−', `Fewer ${name}`)}<output id={id} aria-live="polite" className="min-w-8 text-center text-[17px] font-bold text-app-text">{value}</output>{step(value + 1, '+', `More ${name}`)}</span>;
 }
 
 const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];

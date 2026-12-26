@@ -33,6 +33,7 @@ Every answer of `POST /api/ai/deals/preview` has three more fields, for each rol
 
 - Draw `headline`, then `facts` in their order, at most four, with a dot between them. They come as sentences: don't count, add up or shorten anything, and don't keep them.
 - **`null`: say nothing.** Nothing is on record yet, it is paused or over, or it couldn't be read. Never put a zero, a spinner or "so far" in its place. `line` stands as before.
+- It is `null` too while a helper is reserved, and as soon as a buyer agreed on one: then `line` says what counts ("I reserved Alex until 8:10 PM. Pay $85 to book.").
 - `as_of` is when it was looked at last, or `null`. It is for a quiet "as of 2:10 PM" on the page; on the row leave it out.
 - "Checked" counts different listings or tasks that were compared with the terms, once each, also after the terms change.
 
@@ -64,7 +65,7 @@ It is an action card (`card: "deal_start"`) like the others, with one field more
 - Draw, in this order: `lead`, `title`, `lines`, the whole permission ("What you allow", "Never", "What others see" with `private_line` under it when there is one, `ends_line`), the button, and `deal.adjust` as a quiet row with "›". Never leave out a part of the permission or shorten it.
 - `value` ends in ", my suggestion" where nobody said it, and says "Not said" where there is nothing to suggest. Beside a suggestion stands "Change", which opens the same as `adjust`. A line "Not checked" names what no seller confirms on a list.
 - **Nothing starts from the words, only from the button**, and only what the card shows. It always begins with the first level, whatever was said: more is chosen on the sheet.
-- **A card that is old, was used, or whose terms changed** (`expires_at`, or `410 CARD_EXPIRED`, `409 TERMS_CHANGED` and `404` on the button) says **"Look at it again"** in place of the button, which opens the same as `adjust`, or the sheet with nothing in it when that answers `410`.
+- **A card that is old, was used, or whose terms changed** (`expires_at`, or `410 CARD_EXPIRED`, `409 TERMS_CHANGED` and `404` on the button) says **"Look at it again"** in place of the button, which opens the same as `adjust`, or the sheet with nothing in it when that answers `410`. The same tap twice is one. When what the card started is over by now, the answer is `410 CARD_EXPIRED` too, never "Looking".
 - **"Adjust preferences"** opens the short sheet. `GET /api/ai/deals/cards/{card_id}` answers `{ card_id, role, subject, terms, said, expires_at }`: send `role`, `subject`, `terms` and `said` in the sheet's first preview. `410 CARD_EXPIRED` once it was used or is over.
 - What is needed and missing is asked in the chat, one thing at a time. There is no card then.
 - Put no amount of it into a title, a notice or a list of chats.
@@ -84,7 +85,7 @@ It is an action card (`card: "deal_start"`) like the others, with one field more
 - **`recap: null`**: nothing was completed. Draw no card, no zero and no "nothing yet".
 - `GET /api/ai/taken-care-of` has `recap: { title: "Your December", link }` in the month after, when something was completed in it. One quiet row, without a notice, a dot or a count.
 - Two buttons, "This week" and "This month", read it again. It is worked out each time: keep nothing of it, and put it in no share card, widget or log.
-- In it is what is over and stands. Something that is canceled, given back, disputed or looked at isn't.
+- In it is what is over and stands. Something that is canceled, given back, disputed or looked at isn't, and a sale by card only 48 hours after "Paid", when its badge says "Completed".
 - `line` may be `null`. "Asked … agreed on …" comes only where the other side's own offer for the same way of handing over is on record. Never work out a difference, and never write "saved".
 - Not there: buyers' questions that a confirmed fact answered by itself. Nothing writes those down today.
 
@@ -100,7 +101,7 @@ It is an action card (`card: "deal_start"`) like the others, with one field more
 - Every field is always there. **`null`: draw nothing in its place**, and make up nothing.
 - **`price`** is the largest thing on the card: what whoever pays gives in all. "Free" for a free thing. `price_note`: "delivered", "pickup", or "total" for a bid. For something that still has to be asked about, it can be the listing's own price without a note.
 - **`difference`** is there only below that listing's own asking price, both with the delivery or both without. On a proposal it is the `line` of `below_asking` ([07](./07-items-contract.md)): one or the other, not both. Never work one out, and never write "saved". A bid has none.
-- **`photo_url`**: the first picture, the small one where there is one. Without one draw the thing by `thing.kind`, else by `thing.category`, never an empty box. It is the first of `photos`. A private match has its picture here as well; its owner's own inbox has none. For a bid both are `null`: the portrait and the reviews are in `person`.
+- **`photo_url`**: the first picture, the small one where there is one. Without one draw the thing by `thing.kind`, else by `thing.category`, never an empty box. It is the first of `photos`. **Keep no private one**: its address is signed for a few minutes, so it belongs in no notice, cache or stored copy. A private match has its picture here as well; its owner's own inbox has none. For a bid both are `null`: the portrait and the reviews are in `person`.
 - **`complete_line`**, one line. For a buyer: "Everything you asked for", the one thing they must have and who confirmed it, or for terms from a discussion the one thing that differs ("It’s over your total"). For a poster: "Everything you asked for", "Not everything you asked for" or "Not everything is confirmed yet". For a seller: "Everything you asked for", "Under your minimum", "Later than you want it gone", or who does the loading.
 - **`why`** is only on the one that is recommended: all of it, for "Why I chose this one ›", closed at first. `why_title`, `needs_title`, `needs_line` and `why` of the proposal stay for the screens that still draw them; a new card doesn't.
 - `proposal.badge` is there for each kind, "Ready for approval".

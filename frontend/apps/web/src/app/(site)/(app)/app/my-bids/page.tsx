@@ -24,6 +24,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { ListArchetype } from '@/components/archetypes';
 import { ProBadge } from '@/components/ProBadge';
 import type { GigBidWithUser } from '@pantopus/types';
+import Badge from '@/components/deals/Badge';
 
 type FilterStatus = 'all' | 'pending' | 'accepted' | 'rejected' | 'countered' | 'withdrawn' | 'expired';
 
@@ -450,7 +451,9 @@ function BidCard({
   const gigTitle = gig.title || bid.gig_title || 'Untitled Gig';
   const gigStatus = gig.status || '';
   // What a counter also asks for, and whether the task changed since (`gig_scope`): missing on a bid without a list.
-  const scoped = bid as unknown as Pick<api.deals.ScopedBid, 'counter_include' | 'scope_outdated'>;
+  const scoped = bid as unknown as Pick<api.deals.ScopedBid, 'counter_include' | 'scope_outdated' | 'badge'>;
+  /** Its time ran out, or the task went on without it: nobody waits any more, and there is nothing to withdraw. */
+  const over = ['ended', 'canceled'].includes(scoped.badge?.key ?? '');
 
   return (
     <div className="bg-app-surface rounded-xl border border-app-border p-6 hover:shadow-md transition shadow-sm">
@@ -459,10 +462,10 @@ function BidCard({
         <div className="flex-1">
           <div className="flex items-center gap-3 mb-1">
             <h3 className="text-lg font-semibold text-app-text">{gigTitle}</h3>
-            <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold flex items-center gap-1 ${statusClasses(BID_STATUS, bid.status)}`}>
+            {scoped.badge ? <Badge badge={scoped.badge} /> : <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold flex items-center gap-1 ${statusClasses(BID_STATUS, bid.status)}`}>
               <StatusIcon status={bid.status} />
               <span>{(bid.status || 'pending').toUpperCase()}</span>
-            </span>
+            </span>}
           </div>
 
           {gig.description && (
@@ -496,13 +499,13 @@ function BidCard({
       </div>
 
       {/* Status-specific messages */}
-      {bid.status === 'pending' && (
+      {bid.status === 'pending' && (!scoped.badge || scoped.badge.key === 'sent') && (
         <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 mb-3">
           <p className="text-sm text-amber-800 inline-flex items-center gap-1"><Clock className="w-4 h-4" /> Waiting for poster to review your bid</p>
         </div>
       )}
 
-      {scoped.scope_outdated && ['pending', 'countered'].includes(bid.status) ? (
+      {scoped.scope_outdated && !over && ['pending', 'countered'].includes(bid.status) ? (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3" data-testid="myBids.outdated">
           <p className="text-sm font-semibold text-app-warning">The task changed. Check your bid.</p>
           <button type="button" onClick={onViewGig} className="min-h-[44px] rounded-lg px-3 text-sm font-semibold text-primary-600 hover:underline">Check it</button>
@@ -581,7 +584,7 @@ function BidCard({
           View Gig
         </button>
 
-        {(bid.status === 'pending' || bid.status === 'countered') && (
+        {(bid.status === 'pending' || bid.status === 'countered') && !over && (
           <button
             onClick={onWithdraw}
             className="px-4 py-2 border border-red-300 text-red-700 rounded-lg hover:bg-red-50 font-medium text-sm"

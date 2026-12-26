@@ -7,7 +7,8 @@ import { useRouter } from 'next/navigation';
 import type { privateItems } from '@pantopus/api';
 import Link from '@/components/takenCareOf/OnlineLink';
 import { FILLED_BUTTON, FOCUS, TEXT_BUTTON } from '@/components/takenCareOf/parts';
-import { InfoCard, Lines, Note, dollarsOf } from '../parts';
+import { Lines, dollarsOf } from '../parts';
+import ResultCard from '../ResultCard';
 import { handOffer, privatePath } from './handOffer';
 import PrivateLabel from './PrivateLabel';
 
@@ -47,17 +48,9 @@ export function PrivateMatchRow({ match, asking, onAsk }: { match: privateItems.
 export function PrivateProposalCard({ proposal }: { proposal: privateItems.PrivateProposal }) {
   const review = useReview(proposal.ref.id, proposal.offer);
   return (
-    <section aria-labelledby="deal-proposal" className="space-y-3 rounded-2xl border-2 border-primary-600 bg-app-surface p-4" data-testid="deal.proposal" data-kind="private">
-      <div>
-        <PrivateLabel>{proposal.audience_line}</PrivateLabel>
-        <Link href={privatePath(proposal.ref.id)} className={`block break-words text-[15px] font-semibold leading-5 text-primary-600 hover:underline ${FOCUS}`}>{proposal.name}</Link>
-        <h3 id="deal-proposal" className="mt-0.5 break-words text-[24px] font-bold leading-8 tracking-tight text-app-text">{proposal.title}</h3>
-      </div>
-      <InfoCard tone="good" title={proposal.needs_title} line={proposal.needs_line || undefined} />
-      <Lines rows={proposal.rows} testId="deal.proposal.rows" />
-      <InfoCard tone="plain" title={proposal.why_title} line={proposal.why} testId="deal.proposal.why" />
-      <Note testId="deal.proposal.note">{proposal.note}</Note>
+    <ResultCard kind="private" card={proposal.card} name={proposal.name} href={privatePath(proposal.ref.id)} title={proposal.title} badge={proposal.badge} label={<PrivateLabel>{proposal.audience_line}</PrivateLabel>}
+      more={<>{proposal.card ? null : <p>{proposal.why}</p>}<Lines rows={proposal.rows} testId="deal.proposal.rows" /><p className="text-app-text-secondary" data-testid="deal.proposal.note">{proposal.note}</p></>}>
       <button type="button" onClick={review} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="deal.proposal.go">{proposal.button}</button>
-    </section>
+    </ResultCard>
   );
 }
