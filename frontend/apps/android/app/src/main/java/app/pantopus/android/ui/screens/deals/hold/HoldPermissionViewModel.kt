@@ -176,7 +176,7 @@ class HoldPermissionViewModel
                             holds.allow(dealId, yes, proof.stepUpToken).also { settle(yes, it, byPhone) }
                         }
                     // The phone's own check wasn't enough: once, they sign in again.
-                    if (byPhone && answer.wantsPassword) prove(asked, BY_PASSWORD)
+                    if (byPhone && answer.wantsPassword && !_ui.value.done) prove(asked, BY_PASSWORD)
                 }
             }
         }
@@ -186,23 +186,25 @@ class HoldPermissionViewModel
             answer: NetworkResult<HoldPermissionDto?>,
             byPhone: Boolean,
         ) {
-            val before = _ui.value.sheet?.given
-            when (answer) {
-                is NetworkResult.Success -> _ui.update { it.copy(working = false, done = true) }
-                is NetworkResult.Failure ->
-                    when {
-                        byPhone && answer.wantsPassword -> Unit
-                        answer.error.isUnheard -> {
-                            // Only the answer may have been lost: what stands now says whether it happened.
-                            val wanted = if (yes.hold == null) HoldPermissionDto.RESERVE else HoldPermissionDto.HOLD
-                            val given = holds.sheet(dealId).let { (it as? NetworkResult.Success)?.data?.given }
-                            val happened = given?.state == wanted && given != before
-                            _ui.update { it.copy(working = false, done = happened, problem = DealWords.UNHEARD.takeUnless { happened }) }
-                        }
-                        answer.error.dealCode == TEXT_CHANGED -> askWords(yes.copy(textKey = null, verifiedBy = null), answer.error.message)
-                        else -> refused(answer.error)
-                    }
+            val error = (answer as? NetworkResult.Failure)?.error
+            when {
+                error == null -> _ui.update { it.copy(working = false, done = true) }
+                // Only the answer may have been lost. A phone sends such a request again by itself, and a proof is good once: then
+                // the second one is refused, although the first went through.
+                (error.isUnheard || error.code == FORBIDDEN) && nowStands(yes) -> _ui.update { it.copy(working = false, done = true) }
+                byPhone && answer.wantsPassword -> Unit
+                error.isUnheard -> _ui.update { it.copy(working = false, problem = DealWords.UNHEARD) }
+                error.dealCode == TEXT_CHANGED -> askWords(yes.copy(textKey = null, verifiedBy = null), error.message)
+                else -> refused(error)
             }
+        }
+
+        /** What stands now is what they said yes to, and it didn't before. */
+        private suspend fun nowStands(yes: HoldYes): Boolean {
+            val before = _ui.value.sheet?.given
+            val wanted = if (yes.hold == null) HoldPermissionDto.RESERVE else HoldPermissionDto.HOLD
+            val given = (holds.sheet(dealId) as? NetworkResult.Success)?.data?.given
+            return given?.state == wanted && given != before
         }
 
         /** The server's own words; what it was about is read once more, since something there changed. */

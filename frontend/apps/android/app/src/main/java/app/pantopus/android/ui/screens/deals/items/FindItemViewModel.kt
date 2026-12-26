@@ -236,6 +236,8 @@ class FindItemViewModel
                 }
                 val draft = typed ?: FindItemDraft.from(terms, saved = own != null, category = saved[CATEGORY_KEY])
                 _ui.update { it.copy(loading = false, draft = draft, warning = warning) }
+                // A must of a search that is changed waits for this list, and nothing else asks for it before something is typed.
+                readFacts()
                 readBack.anew(readable())
             }
         }
