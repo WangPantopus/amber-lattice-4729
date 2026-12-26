@@ -315,7 +315,7 @@ struct OwnerHeaderBanner: View {
                     dot: nil,
                     text: "Business · Verified",
                     background: Theme.Color.businessBg,
-                    foreground: Theme.Color.businessDark
+                    foreground: Theme.Color.businessInk
                 )
             } else {
                 chip(

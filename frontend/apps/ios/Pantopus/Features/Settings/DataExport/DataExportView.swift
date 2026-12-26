@@ -33,12 +33,12 @@ public struct DataExportView: View {
 
     private var headerView: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text("Download your data")
+            Text("Get a copy of your data")
                 .pantopusTextStyle(.h2)
                 .foregroundStyle(Theme.Color.appText)
             Text(
-                "You can request a copy of the personal data Pantopus stores about you. " +
-                    "Automated ZIP export is coming soon — for now we process requests by email."
+                "You can ask for a copy of the personal data Pantopus keeps about you. " +
+                    "For now a person answers each request by email."
             )
             .pantopusTextStyle(.small)
             .foregroundStyle(Theme.Color.appTextSecondary)
@@ -51,13 +51,12 @@ public struct DataExportView: View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             infoCard(
                 title: "What's included",
-                body: "Profile, homes, gigs, messages metadata, wallet history, and settings " +
-                    "preferences — packaged as human-readable files."
+                body: "Your profile, homes, posts, wallet history and settings, and when you sent messages, " +
+                    "as files you can read."
             )
             infoCard(
-                title: "Timing",
-                body: "We respond within 30 days. You'll receive a secure download link at the " +
-                    "email on your account."
+                title: "How long it takes",
+                body: "We answer within 30 days, at the email address of your account."
             )
         }
         .padding(.horizontal, Spacing.s4)
@@ -82,8 +81,8 @@ public struct DataExportView: View {
 
     private var ctaBar: some View {
         VStack(spacing: Spacing.s2) {
-            PrimaryButton(title: "Email privacy team") {
-                if let url = URL(string: "mailto:privacy@pantopus.com?subject=Data%20export%20request") {
+            PrimaryButton(title: "Email the privacy team") {
+                if let url = URL(string: "mailto:privacy@pantopus.com?subject=A%20copy%20of%20my%20data") {
                     await openURL(url)
                 }
             }

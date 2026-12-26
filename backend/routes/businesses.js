@@ -65,6 +65,7 @@ const optionalAuth = require('../middleware/optionalAuth');
 const validate = require('../middleware/validate');
 const Joi = require('joi');
 const logger = require('../utils/logger');
+const { inWords } = require('../utils/inWords');
 const { geocodeAddress } = require('../utils/geocoding');
 const { businessesByText } = require('../services/businessDiscovery/textSearch');
 const { businessMapOn } = require('../services/businessMap/on');
@@ -1338,7 +1339,7 @@ router.get('/discover', verifyToken, async (req, res) => {
       average_rating: b.average_rating || 0,
       review_count: b.review_count || 0,
       // The apps print this under the name as it is, so it is the kind of business in words, not the legal type's key.
-      business_type: b.categories?.[0] || LEGAL_TYPE_IN_WORDS[b.business_type] || null,
+      business_type: inWords(b.categories?.[0]) || LEGAL_TYPE_IN_WORDS[b.business_type] || null,
       categories: b.categories || [],
       description: b.description || null,
       public_phone: b.public_phone || null,

@@ -96,7 +96,7 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
   const read = useOfferRead(deliveryId, setOffer);
   const { homes } = useMailAddressee();
 
-  const [busy, setBusy] = useState<'order' | 'qr' | 'save' | 'stop' | 'release' | null>(null);
+  const [busy, setBusy] = useState<'order' | 'qr' | 'save' | 'share' | 'stop' | 'release' | null>(null);
   const [qr, setQr] = useState<mailCoupons.OfferQr | null>(null);
   const [qrOpen, setQrOpen] = useState(false);
   const [qrProblem, setQrProblem] = useState('');
@@ -254,6 +254,9 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
   const counterUsername = target?.username || offer.business.username;
   const orderClosed = canOrder && (target?.available === false || (!booking && !storefront && !counterUsername));
 
+  // What was tapped, for the business's totals: never waited for, and never an error here.
+  const tapped = (what: mailCoupons.OfferTap) => { mailCoupons.offerTapped(deliveryId, what).catch(() => {}); };
+
   const clip = async (saveToVault: boolean) => {
     const answer = await mailCoupons.clipOffer(deliveryId, saveToVault ? { save_to_vault: true } : {});
     setOffer(answer.offer);
@@ -263,6 +266,7 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
 
   const order = async () => {
     setBusy('order');
+    tapped('order');
     try {
       const held = redemption ?? (await clip(false)).redemption;
       const query = `coupon=${encodeURIComponent(held.id)}&offer=${encodeURIComponent(deliveryId)}`;
@@ -320,14 +324,16 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
     }
   };
 
+  // Tells the others at home, once for each offer; the answer says who heard.
   const share = async () => {
-    const url = `${window.location.origin}/app/mailbox/home/offers/${deliveryId}`;
-    const title = `${businessName}: ${c.discount_label || c.headline || 'a local offer'}`;
+    setBusy('share');
     try {
-      if (navigator.share) { await navigator.share({ title, url }); return; }
-      await navigator.clipboard.writeText(url);
-      toast.success('Link copied. Only people in your household can open it.');
-    } catch { /* the share sheet was closed */ }
+      toast.success((await mailCoupons.shareOffer(deliveryId)).text);
+    } catch (error) {
+      toast.error(apiError(error).message);
+    } finally {
+      setBusy(null);
+    }
   };
 
   const stop = async () => {
@@ -454,7 +460,7 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
         </p>
       ) : null}
       {live && !isCoupon && c.cta_url && c.cta_label ? (
-        <a href={c.cta_url} target="_blank" rel="noopener noreferrer"
+        <a href={c.cta_url} target="_blank" rel="noopener noreferrer" onClick={() => tapped('website')}
           className="inline-flex min-h-[48px] w-full items-center justify-center rounded-xl bg-primary-600 px-4 text-sm font-bold text-white hover:bg-primary-700">
           {c.cta_label}
         </a>
@@ -507,7 +513,7 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
 
       {/* From */}
       {offer.business.username ? (
-        <Link href={`/b/${offer.business.username}`} className="flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface px-4 py-3 hover:bg-app-hover">
+        <Link href={businessPagePath(offer.business.username, c.format === 'customer_note' ? 'mail_note' : 'mail_offer')} onClick={() => tapped('profile')} className="flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface px-4 py-3 hover:bg-app-hover">
           <BusinessMark name={businessName} logoUrl={offer.business.logo_url} size={40} />
           <span className="min-w-0 flex-1">
             <span className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-app-text-secondary">From</span>
@@ -564,13 +570,13 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
           )
         ) : null}
         {directions ? (
-          <a href={directions} target="_blank" rel="noopener noreferrer" className={chip}>
+          <a href={directions} target="_blank" rel="noopener noreferrer" onClick={() => tapped('directions')} className={chip}>
             <MapPin className="h-4 w-4" aria-hidden="true" /> Directions
           </a>
         ) : null}
-        {offer.creative.format !== 'customer_note' ? (
-          <button type="button" onClick={() => void share()} className={chip}>
-            <Share2 className="h-4 w-4" aria-hidden="true" /> Share with household
+        {offer.creative.format !== 'customer_note' && live ? (
+          <button type="button" onClick={() => void share()} disabled={busy !== null} className={chip}>
+            <Share2 className="h-4 w-4" aria-hidden="true" /> {busy === 'share' ? 'Sharing…' : 'Share with household'}
           </button>
         ) : null}
       </div>

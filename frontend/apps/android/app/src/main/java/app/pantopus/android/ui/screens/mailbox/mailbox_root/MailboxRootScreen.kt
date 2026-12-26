@@ -7,8 +7,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -156,6 +158,10 @@ fun MailboxRootScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val localOffers by offersShelf.shelf.collectAsStateWithLifecycle()
     val mailRewards by offersShelf.earn.collectAsStateWithLifecycle()
+    val shelfContext = LocalContext.current
+    LaunchedEffect(offersShelf) {
+        offersShelf.problem.collect { android.widget.Toast.makeText(shelfContext, it, android.widget.Toast.LENGTH_LONG).show() }
+    }
     val localOffersOn by offersShelf.on.collectAsStateWithLifecycle()
     var offerSettingsHome by remember { mutableStateOf<String?>(null) }
     val hero by viewModel.hero.collectAsStateWithLifecycle()
@@ -260,7 +266,8 @@ fun MailboxRootScreen(
                                 onOpen = onOpenSentCard,
                                 onTakeBack = { confirmTakeBack = it },
                             ),
-                        offers = localOffersContent(localOffers, mailRewards, onOpenOffer, onOpenWallet) { offerSettingsHome = it },
+                        offers =
+                            localOffersContent(localOffers, mailRewards, offersShelf, onOpenOffer, onOpenWallet) { offerSettingsHome = it },
                         contentTop = top,
                     )
                 }
@@ -591,6 +598,7 @@ private fun offerSettingsEntries(
 private fun localOffersContent(
     shelf: LocalOffersShelfDto?,
     earn: EarnSummaryDto?,
+    shelfModel: LocalOffersShelfViewModel,
     onOpenOffer: (deliveryId: String, homeId: String?) -> Unit,
     onOpenWallet: () -> Unit,
     openSettings: (homeId: String) -> Unit,
@@ -598,6 +606,8 @@ private fun localOffersContent(
     shelf = shelf,
     earn = earn,
     onOpen = { offer -> onOpenOffer(offer.deliveryId, offer.homeId) },
+    onRemove = shelfModel::remove,
+    onShown = shelfModel::shown,
     // The household's settings belong to a Home; a shelf of notes alone has none to manage.
     onManage = shelf?.homes?.firstOrNull()?.let { home -> { openSettings(home.homeId) } },
     onOpenWallet = onOpenWallet,
@@ -608,6 +618,8 @@ internal class LocalOffersContent(
     val shelf: LocalOffersShelfDto?,
     val earn: EarnSummaryDto?,
     val onOpen: (LocalOfferItemDto) -> Unit,
+    val onRemove: (LocalOfferItemDto) -> Unit,
+    val onShown: (deliveryId: String) -> Unit,
     val onManage: (() -> Unit)?,
     val onOpenWallet: () -> Unit,
 )
@@ -616,11 +628,19 @@ internal class LocalOffersContent(
 private fun LazyListScope.localOffersItems(offers: LocalOffersContent) {
     val shelf = offers.shelf?.takeIf { it.items.isNotEmpty() } ?: return
     item(key = "localOffers", contentType = "localOffers") {
-        LocalOffersShelf(shelf = shelf, onOpen = offers.onOpen, onManage = offers.onManage)
+        LocalOffersShelf(
+            shelf = shelf,
+            onOpen = offers.onOpen,
+            onManage = offers.onManage,
+            onRemove = offers.onRemove,
+            onShown = offers.onShown,
+        )
     }
     offers.earn?.let { earn ->
         item(key = "localOffersEarn", contentType = "localOffersEarn") { MailRewardsMiniCard(earn, offers.onOpenWallet) }
     }
+    // The last piece's × clears the round "Write a letter" button over the end of the list.
+    item(key = "localOffersRoom", contentType = "localOffersRoom") { Spacer(Modifier.height(Spacing.s8)) }
 }
 
 /** Incoming: the pieces by the day they came. */

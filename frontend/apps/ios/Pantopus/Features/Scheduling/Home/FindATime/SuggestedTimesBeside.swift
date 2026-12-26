@@ -75,7 +75,7 @@ struct SuggestedTimeCard: View {
                 }
                 Text("\(FindATimeFormat.timeRangeLabel(startUTC: slot.slot.start, endUTC: slot.slot.end, tz: tz)) · \(durationMin) min")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.Color.homeDark)
+                    .foregroundStyle(Theme.Color.home)
                 if let covererName {
                     FindATimeCoversPill(name: covererName).padding(.top, Spacing.s1)
                 }
@@ -95,7 +95,7 @@ struct SuggestedTimeMembers: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             Text(slot.coverageLabel)
                 .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(slot.allFree ? Theme.Color.homeDark : Theme.Color.appTextSecondary)
+                .foregroundStyle(slot.allFree ? Theme.Color.home : Theme.Color.appTextSecondary)
             ForEach(slot.members) { member in
                 let free = slot.freeMemberIds.contains(member.id)
                 HStack(spacing: Spacing.s2) {
@@ -108,7 +108,7 @@ struct SuggestedTimeMembers: View {
                     // Not "Busy": it may be someone who has set no hours.
                     Text(free ? "Free" : "Not free")
                         .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(free ? Theme.Color.homeDark : Theme.Color.appTextSecondary)
+                        .foregroundStyle(free ? Theme.Color.home : Theme.Color.appTextSecondary)
                         .padding(.horizontal, Spacing.s2)
                         .padding(.vertical, 3)
                         .background(free ? Theme.Color.homeBg : Theme.Color.appSurfaceSunken)
@@ -135,11 +135,11 @@ struct SuggestedTimeMembersBeside: View {
 struct FindATimeBestBadge: View {
     var body: some View {
         HStack(spacing: 3) {
-            Icon(.star, size: 9, color: Theme.Color.homeDark)
+            Icon(.star, size: 9, color: Theme.Color.home)
             Text("BEST")
         }
         .font(.system(size: 9, weight: .bold))
-        .foregroundStyle(Theme.Color.homeDark)
+        .foregroundStyle(Theme.Color.home)
         .padding(.horizontal, Spacing.s1)
         .padding(.vertical, 2)
         .background(Theme.Color.homeBg)

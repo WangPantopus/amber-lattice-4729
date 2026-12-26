@@ -121,7 +121,7 @@ struct MailComposerAudienceStep: View {
             MailOffersChoice(
                 options: [
                     .init(id: "all", label: "All verified homes"),
-                    .init(id: "new_movers_90d", label: "New neighbors (<90 days)"),
+                    .init(id: "new_movers_90d", label: "Just moved in (<90 days)"),
                     .init(id: "non_customers", label: "Haven\u{2019}t visited yet"),
                     .init(id: "returning_customers", label: "Past customers")
                 ],
