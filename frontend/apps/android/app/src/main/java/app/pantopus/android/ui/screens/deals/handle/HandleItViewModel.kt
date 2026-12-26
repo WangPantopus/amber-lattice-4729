@@ -129,7 +129,7 @@ class HandleItViewModel
                     }
                 // A way that isn't offered may be the switch, gone off since the phone last read it: then there is only the first
                 // way, as before. A reason that lies in the task stays, in gray.
-                if (opening.levels.any { !it.offered }) switches.checkAgain(deals = true)
+                if (opening.levels.any { !it.offered }) switches.checkAgain(DealSwitches.Need.Deals)
                 val levels = opening.levels.takeIf { switches.talksOn.value }.orEmpty()
                 val terms = HandleItTerms.fromWords(saved.get<ArrayList<String>>(TYPED)) ?: startingFrom(running, opening.terms)
                 _ui.update {

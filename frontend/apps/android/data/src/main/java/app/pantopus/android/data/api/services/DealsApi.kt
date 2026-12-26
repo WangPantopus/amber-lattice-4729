@@ -15,6 +15,7 @@ import app.pantopus.android.data.api.models.deals.DealSaveResponse
 import app.pantopus.android.data.api.models.deals.PausePreviewResponse
 import app.pantopus.android.data.api.models.deals.RequirementsBody
 import app.pantopus.android.data.api.models.deals.RequirementsResponse
+import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.PATCH
@@ -26,6 +27,7 @@ import retrofit2.http.Query
  * What a job includes, Compare bids and the deal agent (docs/product/deal-agent/02-pilot-contract.md). Every route here
  * answers 404 while its switch is off (`gig_scope` for the tasks' own, `deal_agent` for the deals').
  */
+@Suppress("TooManyFunctions") // One address each.
 interface DealsApi {
     /** `POST /api/gigs/requirements` (`backend/routes/gigs.js`): the category's list; the rows the task's words name come back picked. */
     @POST("api/gigs/requirements")
@@ -45,6 +47,13 @@ interface DealsApi {
     suspend fun compare(
         @Path("gigId") gigId: String,
     ): CompareBidsResponse
+
+    /** `POST /api/gigs/:gigId/bids/:bidId/reserve/cancel`: releases what Pantopus reserved, for free. */
+    @POST("api/gigs/{gigId}/bids/{bidId}/reserve/cancel")
+    suspend fun release(
+        @Path("gigId") gigId: String,
+        @Path("bidId") bidId: String,
+    ): ResponseBody
 
     /** `GET /api/gigs/:gigId/bids/:bidId/counter-draft`. Nothing is sent. */
     @GET("api/gigs/{gigId}/bids/{bidId}/counter-draft")
