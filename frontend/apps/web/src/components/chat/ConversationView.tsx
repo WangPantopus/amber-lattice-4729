@@ -197,7 +197,7 @@ export default function ConversationView({
     try {
       await api.chat.setConversationHidden(person, true);
       listChanged();
-      toast.success('Chat hidden. It comes back when there is a new message.', undefined, {
+      toast.success('Chat hidden, not deleted. It comes back with a new message.', undefined, {
         label: 'Undo',
         onClick: () => {
           api.chat.setConversationHidden(person, false).then(listChanged)
@@ -600,7 +600,7 @@ export default function ConversationView({
                 <span aria-hidden="true">🗂️</span>
                 <span className="min-w-0">
                   {hiding ? 'Hiding…' : 'Hide this chat'}
-                  <span className="block text-xs text-app-text-secondary">It comes back when there is a new message.</span>
+                  <span className="block text-xs text-app-text-secondary">Nothing is deleted. It comes back with a new message, and search still finds it.</span>
                 </span>
               </button>
 
