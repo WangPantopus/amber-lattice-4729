@@ -99,9 +99,9 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
   const problems = back.read?.problems ?? [];
   const nothingYet = !draft.query.trim() && !draft.kind && !draft.category && !draft.searchId;
   /** What is missing is said once they tried to go on; what doesn't fit, at once. */
-  const said = (field: string) => { const line = problems.find((problem) => problem.field === field)?.line; return line && (tried || (field === 'target_cents' ? !!draft.aim.trim() : field !== 'query')) ? line : undefined; };
+  const said = (field: string) => { const line = problems.find((problem) => problem.field === field)?.line; return line && (tried || ({ query: false, kind: false, target_cents: !!draft.aim.trim(), limit_cents: !!draft.limit.trim() } as Record<string, boolean>)[field] !== false) ? line : undefined; };
   const noHome = problems.some((problem) => problem.field === 'radius_miles');
-  const shownFields = ['query', 'radius_miles', 'by', 'until', 'must', 'target_cents', 'last_cents', 'same_day_cents'];
+  const shownFields = ['query', 'kind', 'limit_cents', 'radius_miles', 'by', 'until', 'must', 'target_cents', 'last_cents', 'same_day_cents'];
   const others = problems.filter((problem) => !shownFields.includes(problem.field ?? '') && !(repeating && /^repeat\./.test(problem.field ?? '')));
   const negotiating = negotiates(draft);
   /** What it may hold is allowed for one search: one that repeats has a new one each time. */
@@ -110,7 +110,6 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
   const ends = saved?.permission && saved.permission.state !== 'none' ? saved.permission : null;
   /** "Handle everything" stands for both yeses on the next page; it needs a first offer to negotiate with. */
   const allows = level === 'handle' ? levels.find((one) => one.id === 'handle')?.then ?? null : null;
-  const noFirstOffer = !!allows && !draft.aim.trim();
   // The first offer comes from what such things were sold for, or they say it: then it stands among the rules.
   const first = useFirstOffer(draft.aim, negotiating && back.read && back.settled ? back.read.suggested?.target_cents ?? null : undefined, false, (aim) => change({ aim }));
   const openOffer = negotiating && first.asked;
@@ -125,9 +124,8 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
     setTried(true);
     if (working || !readable || !back.settled || !back.read) return;
     if (existing) { askNow(); return; }
-    if (noFirstOffer) { toProblem('findItem'); return; }
     if (!back.read.card_id) {
-      if (problems.some((problem) => ['query', 'by', 'until', 'radius_miles'].includes(problem.field ?? ''))) setGoal(true);
+      if (problems.some((problem) => ['query', 'kind', 'by', 'until', 'radius_miles'].includes(problem.field ?? ''))) setGoal(true);
       toProblem('findItem');
       return;
     }
@@ -175,8 +173,8 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
   /** What the level decides stands on the switch until they move it. */
   const asks = draft.ask ?? back.read?.terms.ask ?? negotiating;
   const used = learning && draft.way === 'either' && back.read?.uses?.some((one) => one.field === 'prefer') ? <UsedHere uses={back.read.uses} field="prefer" /> : null;
-  const firstOffer = <FieldRow label="First offer" tag={first.from?.label} note={first.from?.line ?? 'What I’d offer first, with delivery.'} hint={hint(wrong.aim ?? said('target_cents') ?? (tried && noFirstOffer ? 'Choose a first offer. I start there.' : undefined))}>{(id) => <Dollars id={id} value={draft.aim} placeholder="" onChange={(aim) => change({ aim })} testId="findItem.aim" />}</FieldRow>;
-  const insideWrong = !!(wrong.last ?? wrong.sameDay ?? wrong.worthDelivery ?? wrong.worthToday ?? said('last_cents') ?? said('same_day_cents')) || (!openOffer && (!!(wrong.aim ?? said('target_cents')) || (tried && noFirstOffer))) || (repeating && !!Object.keys(repeatWrong(again)).length);
+  const firstOffer = <FieldRow label="First offer" tag={first.from?.label} note={first.from?.line ?? 'What I’d offer first, with delivery.'} hint={hint(wrong.aim ?? said('target_cents'))}>{(id) => <Dollars id={id} value={draft.aim} placeholder="" onChange={(aim) => change({ aim })} testId="findItem.aim" />}</FieldRow>;
+  const insideWrong = !!(wrong.last ?? wrong.sameDay ?? wrong.worthDelivery ?? wrong.worthToday ?? said('last_cents') ?? said('same_day_cents')) || (!openOffer && !!(wrong.aim ?? said('target_cents'))) || (repeating && !!Object.keys(repeatWrong(again)).length);
   const heading = back.read && !nothingYet ? back.read.title : 'What are you looking for?';
   if (asking) {
     return (
@@ -192,7 +190,7 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
         <FieldRow label="One of these" tag={from.tag('query')} note={draft.searchId ? 'From your saved search.' : undefined} hint={hint(said('query'))}>
           {(id) => <input id={id} type="text" autoComplete="off" maxLength={100} placeholder="Standing desk" value={draft.query} onChange={(event) => change({ query: event.target.value })} onBlur={askNow} className={`min-w-0 flex-1 basis-48 ${FIELD}`} data-testid="findItem.query" />}
         </FieldRow>
-        <OpenRow label="Kind" value={kindLabel ?? (understood.category ? LISTING_CATEGORIES.find((one) => one.key === understood.category)?.label ?? 'Any' : 'Any')} testId="findItem.kind">
+        <OpenRow label="Kind" value={kindLabel ?? (understood.category ? LISTING_CATEGORIES.find((one) => one.key === understood.category)?.label ?? 'Any' : 'Any')} hint={hint(said('kind'))} testId="findItem.kind">
           <div className={FIELDS}>
             <FieldRow label="Category">
               {(id) => <select id={id} value={draft.category ?? understood.category ?? ''} onChange={(event) => { const next = event.target.value || null; change({ category: next, kind: null }); setUnderstood({ kind: null, category: next }); }} className={`max-w-full ${FIELD}`} data-testid="findItem.category"><option value="">Any</option>{LISTING_CATEGORIES.map((one) => <option key={one.key} value={one.key}>{one.label}</option>)}</select>}
@@ -220,7 +218,7 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
       {allows ? <Note testId="findItem.then">{allows.line}</Note> : null}
       <Caption>Your rules</Caption>
       <div className={FIELDS}>
-        <FieldRow label={draft.way === 'pickup' ? 'Max total' : 'Max total, delivered'} tag={from.tag('limit_cents')} note="Only you see it." hint={hint(wrong.limit)}>
+        <FieldRow label={draft.way === 'pickup' ? 'Max total' : 'Max total, delivered'} tag={from.tag('limit_cents')} note="Only you see it." hint={hint(wrong.limit ?? said('limit_cents'))}>
           {(id) => <Dollars id={id} value={draft.limit} onChange={(limit) => change({ limit })} testId="findItem.limit" />}
         </FieldRow>
         <OpenRow label="Must have" tag={from.tag('must')} value={count ? mustLine ?? `${count} ${count === 1 ? 'thing' : 'things'}` : 'Nothing in particular'} hint={hint(must === null && facts ? 'Check the numbers here.' : said('must'))} testId="findItem.must">
@@ -273,7 +271,7 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
       {others.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status />)}
       {tried && back.read && !back.read.card_id && !others.length ? <InfoCard tone="warn" title={problems[0]?.line ?? 'Something above isn’t right yet.'} status testId="findItem.problem" /> : null}
       {failure ? <InfoCard tone="warn" title={failure.words} status testId="findItem.failure">{failure.id ? <Link href={dealPath(failure.id)} className={TEXT_BUTTON}>Open it</Link> : failure.paused ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : failure.stale ? <button type="button" onClick={onReload} className={TEXT_BUTTON}>Show what’s saved</button> : null}</InfoCard> : null}
-      {ends ? <InfoCard tone="warn" title="Saving ends what you allowed." line={`${ends.title}. ${allows ? 'You can allow it again right after.' : 'After that I ask you before I agree to anything.'}`} testId="findItem.endsPermission" /> : null}
+      {ends ? <InfoCard tone="warn" title="Saving ends what you allowed." line={`${ends.title}. An offer I sent with it is withdrawn. ${allows ? 'You can allow it again right after.' : 'After that I ask you before I agree to anything.'}`} testId="findItem.endsPermission" /> : null}
       {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
       <div className="space-y-1.5">
         <button type="submit" disabled={working !== null || offline || noHome || !readable || !back.settled} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="findItem.start">{working === 'start' ? 'Saving…' : saved ? 'Use these instructions' : repeating ? 'Start repeating' : 'Start looking'}</button>

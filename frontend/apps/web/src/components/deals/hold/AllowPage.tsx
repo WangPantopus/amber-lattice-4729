@@ -146,6 +146,7 @@ function Sheets({ dealId, sheet, notice, onNotice, onAgain }: { dealId: string; 
     <div className="space-y-4" data-testid="hold.reserve">
       <h2 id="hold-title" tabIndex={-1} className="px-1 text-[22px] font-bold leading-8 text-app-text outline-none [overflow-wrap:anywhere]">{reserve.title}</h2>
       {sheet.given ? <TakeBack dealId={dealId} permission={sheet.given} onChanged={() => { changed(); void onAgain(); }} /> : null}
+      {sheet.given?.text ? <div className={FIELDS}><OpenRow label="What you allowed" value="" testId="hold.given"><p className="whitespace-pre-line break-words px-1 text-[15px] leading-6 text-app-text">{sheet.given.text}</p></OpenRow></div> : null}
       <Lines rows={reserve.rows} testId="hold.rows" />
       {sheet.blocked ? (
         <InfoCard tone="warn" title={sheet.blocked.line} status testId="hold.blocked"><Link href={['NOT_NEGOTIATING', 'KIND_MISSING', 'LIMIT_MISSING'].includes(sheet.blocked.code) ? `${dealPath(dealId)}/edit` : dealPath(dealId)} className={TEXT_BUTTON}>{['NOT_NEGOTIATING', 'KIND_MISSING', 'LIMIT_MISSING'].includes(sheet.blocked.code) ? 'Change search' : 'Your search'}</Link></InfoCard>

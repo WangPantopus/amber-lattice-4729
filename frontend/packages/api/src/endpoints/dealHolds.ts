@@ -17,6 +17,8 @@ export interface HoldPermission {
   state: 'none' | 'reserve' | 'hold';
   title: string;
   line: string;
+  /** On its own page: the words they allowed. */
+  text?: string;
   take_back: { label: string; confirm: { title: string; body: string; yes: string; no: string } } | null;
 }
 export interface HoldRange { from: string; to: string }
