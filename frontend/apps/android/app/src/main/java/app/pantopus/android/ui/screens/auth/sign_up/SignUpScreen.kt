@@ -109,7 +109,9 @@ fun SignUpScreen(
     onOpenLegal: (LegalDocument) -> Unit = {},
     // "Already have an account? Log in" — back to Log in.
     onLogIn: (() -> Unit)? = null,
-    onSuccess: (String) -> Unit = {},
+    // The form comes along, for "Change email" to open again as it was filled in ([form]).
+    onSuccess: (String, SignUpViewModel.UiState) -> Unit = { _, _ -> },
+    form: SignUpViewModel.UiState? = null,
     viewModel: SignUpViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -117,6 +119,8 @@ fun SignUpScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val termsRequester = remember { BringIntoViewRequester() }
     var submitAttempt by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(Unit) { form?.let(viewModel::startFrom) }
 
     LaunchedEffect(submitAttempt) {
         if (submitAttempt > 0 && !state.agreedToTerms) termsRequester.bringIntoView()
@@ -126,7 +130,7 @@ fun SignUpScreen(
         if (state.didSucceed) {
             val email = state.email.trim().lowercase()
             viewModel.acknowledgeSuccess()
-            onSuccess(email)
+            onSuccess(email, state)
         }
     }
 
@@ -212,7 +216,7 @@ fun SignUpScreen(
                         color = PantopusColors.appTextSecondary,
                     )
                     Text(
-                        text = "Log in",
+                        text = "Sign in",
                         style = PantopusTextStyle.small.copy(fontWeight = FontWeight.SemiBold),
                         color = PantopusColors.primary600,
                         modifier = Modifier.clickable(onClick = logIn).testTag(SignUpScreenTags.LOG_IN_LINK),

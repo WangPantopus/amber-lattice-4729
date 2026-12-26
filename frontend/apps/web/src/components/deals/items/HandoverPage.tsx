@@ -39,7 +39,8 @@ const toneFor = (state: string, seller: boolean) => (seller && state === 'asked'
 const NOTHING_HAPPENED = ['TRY_AGAIN', 'PAYMENT_CHECK_FAILED'];
 /** These answer "Do you have it?" by themselves. */
 const WITHOUT_IT = ['no_show', 'not_received'];
-type Act = (what: string, send: () => Promise<unknown>) => Promise<boolean>;
+/** True when it went, false when it didn't, null when nothing was sent. */
+type Act = (what: string, send: () => Promise<unknown>) => Promise<boolean | null>;
 
 /** What is wrong, and whether they took it. The sentence under it says what follows, before it is sent. */
 function ProblemSheet({ problem, open, busy, onClose, onSend }: { problem: NonNullable<dealItems.HandoverNow['problem']>; open: boolean; busy: boolean; onClose: () => void; onSend: (what: string, hasIt: boolean) => void }) {
@@ -226,8 +227,8 @@ function BuyerPart({ listingId, offer, now, act, busy, off }: { listingId: strin
         {now.cancel ? <Quiet label={busy === 'cancel' ? 'Saving…' : now.cancel.label} why={null} off={off} danger onPress={() => { void cancel(); }} testId="handover.cancel" /> : null}
       </div>
       {now.receipt ? <Link href={receiptPath(offer.id)} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="handover.receipt">{now.receipt.label}</Link> : null}
-      {now.problem ? <ProblemSheet problem={now.problem} open={sheet === 'problem'} busy={busy === 'problem'} onClose={() => setSheet(null)} onSend={(what, hasIt) => { void act('problem', () => dealItems.reportItemProblem(listingId, offer.id, what, hasIt)).then(() => setSheet(null)); }} /> : null}
-      {now.cancel ? <CancelSheet cancel={now.cancel} personId={offer.seller_id ?? null} price={price} seller={false} open={sheet === 'cancel'} busy={busy === 'cancel'} onClose={() => setSheet(null)} onSend={(reason) => { void act('cancel', () => dealItems.letGo(listingId, offer.id, reason)).then(() => setSheet(null)); }} /> : null}
+      {now.problem ? <ProblemSheet problem={now.problem} open={sheet === 'problem'} busy={busy === 'problem'} onClose={() => setSheet(null)} onSend={(what, hasIt) => { void act('problem', () => dealItems.reportItemProblem(listingId, offer.id, what, hasIt)).then((went) => { if (went !== null) setSheet(null); }); }} /> : null}
+      {now.cancel ? <CancelSheet cancel={now.cancel} personId={offer.seller_id ?? null} price={price} seller={false} open={sheet === 'cancel'} busy={busy === 'cancel'} onClose={() => setSheet(null)} onSend={(reason) => { void act('cancel', () => dealItems.letGo(listingId, offer.id, reason)).then((went) => { if (went !== null) setSheet(null); }); }} /> : null}
       {now.code ? <CodeSheet code={now.code} held={mine} looking={looking} none={noCode} open={sheet === 'code'} onClose={() => setSheet(null)} onProblem={now.problem?.enabled ? () => setSheet('problem') : null} /> : null}
     </>
   );
@@ -273,7 +274,7 @@ function SellerPart({ listingId, offer, now, act, busy, off, said }: { listingId
         </div>
       ) : null}
       {now.cancel ? <Quiet label={busy === 'cancel' ? 'Saving…' : now.cancel.label} why={null} off={off} danger onPress={() => { void cancel(); }} testId="handover.cancel" /> : null}
-      {now.cancel ? <CancelSheet cancel={now.cancel} personId={offer.buyer_id ?? null} price="" seller open={sheet} busy={busy === 'cancel'} onClose={() => setSheet(false)} onSend={(reason) => { void act('cancel', () => dealItems.letGo(listingId, offer.id, reason)).then(() => setSheet(false)); }} /> : null}
+      {now.cancel ? <CancelSheet cancel={now.cancel} personId={offer.buyer_id ?? null} price="" seller open={sheet} busy={busy === 'cancel'} onClose={() => setSheet(false)} onSend={(reason) => { void act('cancel', () => dealItems.letGo(listingId, offer.id, reason)).then((went) => { if (went !== null) setSheet(false); }); }} /> : null}
     </>
   );
 }
@@ -325,14 +326,19 @@ export default function HandoverPage({ listingId, offerId }: { listingId: string
   const [said, setSaid] = useState<{ what: string; words: string } | null>(null);
   const now = offer?.reservation?.now ?? null;
   /** What stands: the state, and the one suggestion of another time that waits. */
-  const standing = (one: dealItems.HandoverNow | null | undefined) => (one ? `${one.state}:${one.title}:${one.time?.open?.id ?? ''}` : 'gone');
+  const standing = (one: dealItems.HandoverNow | null | undefined, aboutTime = true) => (one ? `${one.state}:${one.title}:${aboutTime ? one.time?.open?.id ?? '' : ''}` : 'gone');
   const held = useHeld(now ? standing(now) : query.data ? 'gone' : undefined);
+  /** The same without a time that was suggested: that moves the page, and changes nothing about a question that is open over it. */
+  const moved = useHeld(now ? standing(now, false) : query.data ? 'gone' : undefined);
   const seller = !!offer && !!me && offer.seller_id === me;
   /** One step, then the page as the server has it. True when it went. */
   const act: Act = async (what, send) => {
-    if (busy || held) return false;
+    // A suggestion that came or went in the meantime is no proof that something else went through.
+    const aboutTime = what.startsWith('time_');
+    if (busy) return null;
+    if (aboutTime ? held : moved) { setSaid({ what, words: 'This changed a moment ago, so nothing was sent. Look at it once more.' }); return null; }
     setBusy(what); setSaid(null);
-    const before = standing(now);
+    const before = standing(now, aboutTime);
     let went = true;
     try { await send(); } catch (error) {
       went = false;
@@ -340,7 +346,7 @@ export default function HandoverPage({ listingId, offerId }: { listingId: string
       const next = (await again())?.reservation?.now;
       // Somebody was first, or only the answer got lost: then the page as it is now says it all. Unless there is nothing left to say it.
       // A no about another time is always said: the old one stands, and the page alone wouldn't say why.
-      if (!next || standing(next) === before || (what.startsWith('time_') && isRefusal(error))) setSaid({ what, words }); else went = true;
+      if (!next || standing(next, aboutTime) === before || (aboutTime && isRefusal(error))) setSaid({ what, words }); else went = true;
     }
     if (went) await again();
     for (const queryKey of [[...INBOX_KEY, listingId], DEAL_KEY]) void client.invalidateQueries({ queryKey });

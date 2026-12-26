@@ -99,7 +99,7 @@ export function verifyStopProgress(value: GigStopProgress, gigId: string, actorI
       && receipt.releasedCents === request.terms.amountCents - request.terms.policyFeeCents)
       || (receipt.financialStatus === 'released' && receipt.feeStatus === 'not_charged' && receipt.feeCents === 0)
       || (receipt.financialStatus === 'fee_review' && receipt.feeStatus === 'open' && request.reason === 'emergency'
-        && (!expected || expected.askAboutFee === true)))
+        && (!expected || expected.askAboutFee === true || !!value.feeReview)))
       ? receipt.financialStatus : null
     : { none: 'none', release: 'released', refund: 'refunded' }[request.financialAction];
   const status = ['reopen_bidding', 'worker_release'].includes(request.action) ? 'open' : 'cancelled';

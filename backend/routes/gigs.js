@@ -3857,6 +3857,11 @@ router.get('/:id', optionalAuth, async (req, res) => {
       hydrateListingCreatorIdentities(gig),
       canViewPrivateWork && hydrateTaskPeople([gig], ['acceptedBy']),
     ]);
+    // Who looked is counted, once a person, for the poster's own insights (services/insights/taskPages); the page never waits for it.
+    if (currentUserId && !canViewPrivateWork) {
+      supabaseAdmin.rpc('record_gig_look', { p_gig_id: gig.id, p_user_id: currentUserId })
+        .then(({ error: lookError }) => { if (lookError) logger.warn('gig.look_not_counted', { gigId: gig.id, error: lookError.message }); }, () => {});
+    }
     res.json({ gig: serializeGigForViewer(gig, { canViewPrivateWork, viewerId: currentUserId }) });
   } catch (err) {
     logger.error('Gig fetch error', { error: err.message, gigId: req.params.id });

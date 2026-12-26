@@ -41,19 +41,22 @@ function OneFee({ fee, onChanged, onStale }: { fee: Fee; onChanged: (fee: Fee) =
       const { fee: next } = await api.admin.decideTaskFee(fee.id, what, note.trim());
       onChanged(next);
       setWhat(null); setNote('');
-      toast.success(what === 'waive' ? 'No fee. Both are told.' : `The ${fee.fee_text} fee stands. Both are told.`);
+      toast.success(({ waived: 'No fee. Both are told.', charged: `${fee.fee_text} charged. Both are told.`, gone: 'The hold had ended already, so nothing was charged. Both are told.' } as Record<string, string>)[next.state]
+        ?? `Saved: ${answers[what].label.toLowerCase()}. The card isn’t through yet; both are told once it is.`);
       setTimeout(() => heading.current?.focus(), 60);
     } catch (err) {
       const status = statusOf(err);
-      setRefused(status && status < 500 ? errorText(err, 'That didn’t happen. Please try again.') : 'We couldn’t tell if that was saved. This is how it stands now.');
-      if (!status || status >= 500 || status === 409) onStale();
+      const words = status && status < 500 ? errorText(err, 'That didn’t happen. Please try again.') : 'We couldn’t tell if that was saved. This is how it stands now.';
+      setRefused(words);
+      // Read again, it may leave this list, and its row with the words: they are said beside it, too.
+      if (!status || status >= 500 || status === 409) { toast.info(words); onStale(); }
     } finally { setBusy(false); }
   };
   return (
     <li className="rounded-xl border border-app-border bg-app-surface p-4" data-testid="admin-fee" data-state={fee.state}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h3 ref={heading} tabIndex={-1} className="min-w-0 break-words text-base font-semibold text-app-text outline-none">{fee.title} · {fee.fee_text} late fee</h3>
-        <p className={`text-sm font-semibold ${open ? 'text-app-warning' : 'text-app-text-secondary'}`}>{open ? `Decide by ${when(fee.due_at)}` : { deciding: 'Decided, the card isn’t through yet', waived: 'No fee', charged: `${fee.fee_text} charged` }[fee.state] ?? fee.state}</p>
+        <p className={`text-sm font-semibold ${open ? 'text-app-warning' : 'text-app-text-secondary'}`}>{open ? `Decide by ${when(fee.due_at)}` : { deciding: 'Decided, the card isn’t through yet', waived: 'No fee', charged: `${fee.fee_text} charged`, gone: 'The hold had ended, nothing was charged' }[fee.state] ?? fee.state}</p>
       </div>
       <p className="mt-1 break-words text-sm text-app-text">{asker} canceled a {fee.total_text} task with {other} and says it was an emergency. They ask us not to charge the {fee.fee_text} late fee.</p>
       {open ? <p className="mt-1 text-sm text-app-text">Nothing is charged until you decide. If nobody does by then, there’s no fee.</p> : null}

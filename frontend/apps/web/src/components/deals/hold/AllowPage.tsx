@@ -158,7 +158,8 @@ function Sheets({ dealId, sheet, notice, onNotice, onAgain }: { dealId: string; 
           <div className="space-y-2.5">
             <button type="button" onClick={() => go('hold')} disabled={!one || off} aria-describedby={one ? undefined : 'hold-why-not'} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="hold.next">{reserve.next}</button>
             {one ? null : <p id="hold-why-not" className="px-1 text-center text-[14px] leading-5 text-app-text-secondary">Choose “{reserve.option.title}” first.</p>}
-            <Link href={dealPath(dealId)} className={`w-full text-center ${QUIET_BUTTON}`} data-testid="hold.byHand">{reserve.ask}</Link>
+            {/* What stands already is only ended by "Take this back" above. */}
+            {sheet.given ? null : <Link href={dealPath(dealId)} className={`w-full text-center ${QUIET_BUTTON}`} data-testid="hold.byHand">{reserve.ask}</Link>}
           </div>
         </>
       )}

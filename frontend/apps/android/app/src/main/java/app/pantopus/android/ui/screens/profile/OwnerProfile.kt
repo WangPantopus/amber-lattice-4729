@@ -437,7 +437,7 @@ internal fun OwnerAccountSection(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
             ) {
                 PantopusIconImage(icon = PantopusIcon.DoorOpen, contentDescription = null, size = 20.dp, tint = PantopusColors.error)
-                Text(text = "Log out", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.error)
+                Text(text = "Sign out", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.error)
             }
         }
         Spacer(Modifier.height(Spacing.s6))

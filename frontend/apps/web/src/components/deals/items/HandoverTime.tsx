@@ -12,8 +12,10 @@ import { Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, SheetButtons, TONES } 
 import { endOf, fromField, toField, whenText } from '../times';
 import { OFFLINE_NOT_SENT } from '../words';
 
-export interface TimeSteps { suggest: (starts_at: string, ends_at: string) => Promise<boolean>; answer: (what: 'yes' | 'no' | 'take_back', id: string) => Promise<boolean> }
+export interface TimeSteps { suggest: (starts_at: string, ends_at: string) => Promise<boolean | null>; answer: (what: 'yes' | 'no' | 'take_back', id: string) => Promise<boolean | null> }
 const OTHER = 'other';
+/** The server takes no longer one. */
+const MOST_MS = 12 * 60 * 60_000;
 
 /** One of the seller's own hours, or another one that is over in time. */
 function SuggestSheet({ suggest, zone, open, busy, said, onClose, onSend }: { suggest: NonNullable<dealItems.HandoverTime['suggest']>; zone: string | null; open: boolean; busy: boolean; /** Why it didn't go, in the server's words. */ said: string | null; onClose: () => void; onSend: (from: Date, to: Date) => void }) {
@@ -28,8 +30,11 @@ function SuggestSheet({ suggest, zone, open, busy, said, onClose, onSend }: { su
   const end = endOf(start, to, zone);
   const soon = !!start && start < first;
   const late = (!!start && start >= last) || (!!end && end > last);
+  const long = !!start && !!end && end.getTime() - start.getTime() > MOST_MS;
+  /** An end before the start is the next day's: said, so that nobody means another one. */
+  const nextDay = !!start && !!end && toField(end, zone).slice(0, 10) !== toField(start, zone).slice(0, 10);
   const one = suggest.choices.find((choice) => choice.starts_at === picked) ?? null;
-  const ready = picked === OTHER ? !!start && !!end && !soon && !late : !!one;
+  const ready = picked === OTHER ? !!start && !!end && !soon && !late && !long : !!one;
   return (
     <DecisionSheet onClose={() => { if (!busy) onClose(); }} opened={!open ? null : {
       kind: 'other', name: 'handover-time', body: (id) => (
@@ -43,7 +48,7 @@ function SuggestSheet({ suggest, zone, open, busy, said, onClose, onSend }: { su
           {picked === OTHER ? (
             <div className={FIELDS}>
               <FieldRow label="From" hint={soon ? 'That’s too soon. Choose a later one.' : undefined}>{(id_) => <input id={id_} type="datetime-local" min={toField(first, zone)} max={toField(last, zone)} value={from} onChange={(event) => setFrom(event.target.value)} className={`max-w-full ${FIELD}`} data-testid="handover.time.from" />}</FieldRow>
-              <FieldRow label="Until" hint={late ? `It has to be over by ${whenText(last, null, zone)}.` : undefined}>{(id_) => <input id={id_} type="time" value={to} onChange={(event) => setTo(event.target.value)} className={FIELD} data-testid="handover.time.to" />}</FieldRow>
+              <FieldRow label="Until" note={nextDay && !late && !long ? `That’s ${whenText(end, null, zone)}, the next day.` : undefined} hint={late ? `It has to be over by ${whenText(last, null, zone)}.` : long ? `That’s until ${whenText(end, null, zone)}. 12 hours at most.` : undefined}>{(id_) => <input id={id_} type="time" value={to} onChange={(event) => setTo(event.target.value)} className={FIELD} data-testid="handover.time.to" />}</FieldRow>
             </div>
           ) : null}
           <SheetButtons>

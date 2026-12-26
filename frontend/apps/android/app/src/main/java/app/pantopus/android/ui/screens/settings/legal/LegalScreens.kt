@@ -1091,7 +1091,7 @@ internal object LegalContent {
             ),
             Block.Heading("How you use Pantopus"),
             Block.Paragraph(
-                "Linking how you use Pantopus to your account is off unless you turn it on in Settings → Privacy. " +
+                "Linking how you use Pantopus to your account is off unless you turn it on in Settings → Visibility preferences. " +
                     "Turning it off again unlinks what was linked.",
             ),
         )

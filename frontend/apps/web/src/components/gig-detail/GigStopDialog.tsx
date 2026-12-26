@@ -9,7 +9,7 @@ import { useGigStopRequest, type GigStopOptions } from './useGigStopRequest';
 import SafetyWays from '@/components/deals/SafetyWays';
 import { toast } from '@/components/ui/toast-store';
 
-interface Props extends GigStopOptions { isOwner: boolean; onClose: () => void; initialReason?: GigStopReason }
+interface Props extends GigStopOptions { isOwner: boolean; onClose: () => void }
 const ownerReasons: [GigStopReason, string][] = [['changed_plans', 'Changed my plans'],
   ['found_someone_else', 'Found someone else'], ['too_expensive', 'Bids too expensive'],
   ['emergency', 'Emergency'], ['other', 'Other']];
@@ -33,11 +33,12 @@ export default function GigStopDialog(props: Props) {
   const chosen = state.chosen;
   const terms = state.attempt?.terms ?? (chosen ?? state.preview)?.terms;
   const hidden = state.preview?.private_reasons;
-  const mine = hidden?.choices.find((one) => one.key === reason);
+  // In the words of the reading that would be sent: a waiver can be used up since the first one.
+  const mine = (chosen ?? state.preview)?.private_reasons?.choices.find((one) => one.key === reason);
   const safety = mine?.safety ?? null;
   const fee = mine?.fee ?? null;
   /** Only its fee stands in the way of canceling, and a private reason waives that. */
-  const onlyWaived = state.preview?.eligible === false && !!hidden?.choices.some((one) => one.fee?.waived);
+  const onlyWaived = state.preview?.eligible === false && state.preview.unavailableReason === 'FEE_POLICY_REVIEW' && !!hidden?.choices.some((one) => one.fee?.waived);
   const choose = (value: GigStopReason | typeof NOT_SAID) => { setReason(value); void state.chooseReason(value === NOT_SAID ? null : value); };
   const otherId = props.isOwner ? terms?.workerId : terms?.ownerId;
   const completed = state.progress?.status === 'completed';
@@ -128,7 +129,7 @@ export default function GigStopDialog(props: Props) {
         {state.progress ? <p role="status">{stopProgressMessage(state.progress)}</p>
           : state.attempt ? <p role="status">This request is not confirmed yet. Check its status before starting another action.</p>
           : state.preview ? <>
-            {!eligible ? !startedFree && !onlyWaived && <p role="status">This action needs review before it can continue. No completed cancellation or fee charge has been confirmed.</p>
+            {!eligible ? !startedFree && (!onlyWaived || (!!chosen && chosen !== state.preview)) && <p role="status">This action needs review before it can continue. No completed cancellation or fee charge has been confirmed.</p>
               : <p>{action === 'reopen_bidding' || action === 'worker_release'
                 ? 'This will remove the current assignment and reopen the task for offers once any payment operation is confirmed.'
                 : 'The task will be cancelled once any payment operation is confirmed.'}</p>}
@@ -168,7 +169,7 @@ export default function GigStopDialog(props: Props) {
             <p className="text-xs text-app-text-muted mt-1 text-right">{customReason.length}/1000</p>
           </div>}
         </div>}
-        {!completed && <button type="button" disabled={state.busy} onClick={() => void state.check()}
+        {!completed && !state.over && <button type="button" disabled={state.busy} onClick={() => void state.check()}
           className="rounded-lg border px-3 py-2 text-sm disabled:opacity-50">{state.busy ? 'Checking…' : 'Check status'}</button>}
         {state.attempt && state.canRetry && <button type="button" disabled={state.busy} onClick={() => void state.submit()}
           className="ml-2 rounded-lg bg-app-primary px-3 py-2 text-sm text-white disabled:opacity-50">Retry this request</button>}
@@ -177,7 +178,7 @@ export default function GigStopDialog(props: Props) {
       <div className="px-6 py-4 border-t border-app-border-subtle">
         <div className="flex gap-3 justify-end">
           <button type="button" onClick={props.onClose}
-            className="px-4 py-2 text-app-text-strong hover:bg-app-hover rounded-lg font-medium text-sm">{requiresReason && !state.attempt && !state.retired ? 'Keep Gig' : 'Close'}</button>
+            className="px-4 py-2 text-app-text-strong hover:bg-app-hover rounded-lg font-medium text-sm">{requiresReason && !state.attempt && !state.retired && !state.over ? 'Keep Gig' : 'Close'}</button>
           {!state.retired && !state.attempt && (state.preview?.eligible || onlyWaived) && !state.preview?.activeRequestId && <button type="button"
             disabled={state.busy || !chosen?.eligible || (requiresReason && (!reason || (reason === 'other' && !customReason.trim())))}
             onClick={() => void state.submit(reason === NOT_SAID ? null : reason || null, reason === 'other' ? customReason : undefined)}

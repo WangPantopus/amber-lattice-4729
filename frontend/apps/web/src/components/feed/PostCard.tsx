@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import * as api from '@pantopus/api';
+import InsightsLink from '@/components/insights/InsightsLink';
 import UserAvatarLink from '@/components/user/UserAvatarLink';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
 import { personColor, personInitials } from '@/lib/personColor';
@@ -160,6 +161,8 @@ interface PostCardProps {
    * the strip (photo, Visitor, time, edited) is. Without it, today's card.
    */
   kindSaid?: boolean;
+  /** What the new Pulse calls its kind (`kindOf`, `headsUpLine`), where the card stands outside it; without it, today's name. */
+  kindName?: string;
 }
 
 function PostCard({
@@ -190,6 +193,7 @@ function PostCard({
   overMedia,
   coverMark,
   kindSaid = false,
+  kindName,
 }: PostCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   // Repost's chooser, opened from ↻ in the action bar or from Repost in the ⋯ menu (it opens where the menu was).
@@ -284,7 +288,8 @@ function PostCard({
 
   return (
     <article
-      className="group bg-surface rounded-2xl shadow-sm border transition-all duration-200 hover:shadow-md overflow-hidden"
+      // Its open menu reaches past a short card.
+      className={`group bg-surface rounded-2xl shadow-sm border transition-all duration-200 hover:shadow-md ${menuOpen ? 'relative z-20 overflow-visible' : 'overflow-hidden'}`}
       style={{ borderColor: config.borderColor }}
     >
       {/* ─── Who reposted it: you and your connections (every list), or a profile's owner ── */}
@@ -313,13 +318,14 @@ function PostCard({
 
       {/* ─── Type indicator strip ─────────────────────── */}
       <div className={`flex items-center gap-2 px-4 ${repostedBy ? 'pt-2' : 'pt-3'} pb-1${tapClass}`} onClick={openFullPost}>
-        {!kindSaid && (
+        {/* A Heads-up's band below says it, once. */}
+        {!kindSaid && !(kindName && post.post_type === 'alert') && (
           <span
             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider"
             style={{ background: config.bgLight, color: config.textColor }}
           >
             <span className="flex-shrink-0">{typeIconNode}</span>
-            {story?.topic ?? config.label}
+            {story?.topic ?? kindName ?? config.label}
           </span>
         )}
         {/* A post its author's own photo placed says so instead of Visitor. */}
@@ -352,7 +358,7 @@ function PostCard({
         <div className="flex items-center gap-2 px-4 py-2 bg-red-50 border-b border-red-100">
           <Siren className="w-3.5 h-3.5" />
           <span className="text-xs font-bold text-red-700 uppercase tracking-wide">
-            Safety Alert{post.safety_alert_kind ? ` · ${post.safety_alert_kind.replace(/_/g, ' ')}` : ''}
+            {kindName ?? `Safety Alert${post.safety_alert_kind ? ` · ${post.safety_alert_kind.replace(/_/g, ' ')}` : ''}`}
           </span>
         </div>
       )}
@@ -465,6 +471,10 @@ function PostCard({
           </button>
           {menuOpen && (
             <div className="absolute right-0 top-full mt-1 w-40 bg-surface rounded-xl shadow-xl border border-app py-1 z-20">
+              {(isOwn || madeUpByMe) && (
+                <InsightsLink path={`${isPlanPost ? 'plan' : 'post'}/${post.id}`} icon={false} onClick={() => setMenuOpen(false)}
+                  className="block w-full text-left px-3 py-2 text-xs font-semibold text-app hover-bg-app" />
+              )}
               {isOwn && isPlanPost && (
                 <Link
                   href={`/plans/${post.id}`}
@@ -888,6 +898,7 @@ export default React.memo(PostCard, (prev, next) => {
     && prev.currentUserId === next.currentUserId
     && prev.surface === next.surface
     && prev.kindSaid === next.kindSaid
+    && prev.kindName === next.kindName
     && prev.onLike === next.onLike
     && prev.onReact === next.onReact
     && prev.onComment === next.onComment
