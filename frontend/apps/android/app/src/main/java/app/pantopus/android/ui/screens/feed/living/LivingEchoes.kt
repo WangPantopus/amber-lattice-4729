@@ -35,6 +35,7 @@ import app.pantopus.android.data.living.ECHOES_ON
 import app.pantopus.android.data.living.LivingEchoLineDto
 import app.pantopus.android.data.living.LivingEchoesDto
 import app.pantopus.android.data.living.LivingRepository
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -120,7 +121,7 @@ internal fun LivingEchoes(viewModel: LivingEchoesViewModel = hiltViewModel()) {
                 checked = choice != ECHOES_OFF,
                 onCheckedChange = { viewModel.set(if (it) ECHOES_ON else ECHOES_OFF) },
                 enabled = !state.saving,
-                modifier = Modifier.testTag("reinventedEchoes.on"),
+                modifier = Modifier.switchName("Echoes: tell me when others caught the same moment").testTag("reinventedEchoes.on"),
             )
         }
         if (choice == ECHOES_OFF) return@Column
@@ -135,7 +136,7 @@ internal fun LivingEchoes(viewModel: LivingEchoesViewModel = hiltViewModel()) {
                 checked = choice == ECHOES_NAMES,
                 onCheckedChange = { viewModel.set(if (it) ECHOES_NAMES else ECHOES_ON) },
                 enabled = !state.saving,
-                modifier = Modifier.testTag("reinventedEchoes.names"),
+                modifier = Modifier.switchName("Show my first name to others who show theirs").testTag("reinventedEchoes.names"),
             )
         }
         val found = state.found
