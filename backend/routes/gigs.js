@@ -484,6 +484,20 @@ function taskDay(value) {
   return `${day}T19:00:00.000Z`;
 }
 
+// A task in a list, browsed or saved: what its own page keeps to its poster and worker (the pickup and drop-off
+// addresses, who took it) is kept here too, as serializeGigForViewer does there. A list shows no more than the page.
+function listedGig(gig, viewerId) {
+  const partOfIt = Boolean(viewerId) && (gig.user_id === viewerId || gig.accepted_by === viewerId);
+  const shown = redactGigTracking(gig, partOfIt, viewerId);
+  if (partOfIt) return shown;
+  for (const key of PRIVATE_TASK_FIELDS) delete shown[key];
+  if (shown.accepted_by) {
+    for (const key of ASSIGNED_TASK_FIELDS) delete shown[key];
+    shown.accepted_by = ASSIGNED_WORKER_HIDDEN;
+  }
+  return shown;
+}
+
 function serializeGigForViewer(gig, { canViewPrivateWork = false, viewerId = null } = {}) {
   if (!gig) return null;
   const { creator, acceptedBy, ...safe } = redactGigTracking(gig, canViewPrivateWork, viewerId);
@@ -2768,7 +2782,7 @@ router.get('/', optionalAuth, async (req, res) => {
     const posterFields = await loadTaskPosterFields(gigs);
     const gigsWithCounts = (gigs || []).map((g) => {
       return {
-        ...redactGigTracking(g, Boolean(currentUserId) && (g.user_id === currentUserId || g.accepted_by === currentUserId), currentUserId),
+        ...listedGig(g, currentUserId),
         ...posterFields(g),
         bid_count: bidCountsByGigId[String(g.id)] || 0,
         bidsCount: bidCountsByGigId[String(g.id)] || 0,
@@ -3032,19 +3046,8 @@ router.get('/saved', verifyToken, async (req, res) => {
     const posterFields = await loadTaskPosterFields(gigs);
     const enriched = (gigs || [])
       .map(({ User: poster, ...gig }) => {
-        // What the task's own page keeps to its poster and worker (the pickup and drop-off addresses, who took it), as
-        // serializeGigForViewer does there: saving a task shows no more of it.
-        const partOfIt = gig.user_id === userId || gig.accepted_by === userId;
-        const shown = redactGigTracking(gig, partOfIt, userId);
-        if (!partOfIt) {
-          for (const key of PRIVATE_TASK_FIELDS) delete shown[key];
-          if (shown.accepted_by) {
-            for (const key of ASSIGNED_TASK_FIELDS) delete shown[key];
-            shown.accepted_by = ASSIGNED_WORKER_HIDDEN;
-          }
-        }
         return {
-          ...shown,
+          ...listedGig(gig, userId),
           ...posterFields(gig),
           poster_account_type: poster?.account_type || null,
           bid_count: bidCountsByGigId[String(gig.id)] || 0,
