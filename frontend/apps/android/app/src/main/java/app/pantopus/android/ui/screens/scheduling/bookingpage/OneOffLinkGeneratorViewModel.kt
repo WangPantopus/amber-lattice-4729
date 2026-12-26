@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.scheduling.bookingpage
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.EventTypeDto
@@ -11,6 +12,7 @@ import app.pantopus.android.data.api.models.scheduling.OneOffSlotInput
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
+import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -87,8 +89,11 @@ class OneOffLinkGeneratorViewModel
     @Inject
     constructor(
         private val repo: SchedulingRepository,
+        savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
-        private val owner: SchedulingOwner = SchedulingOwner.Personal
+        /** Whose page the link is on: the route's owner arguments; absent, the person's own. */
+        internal val owner: SchedulingOwner =
+            SchedulingOwner.fromRoute(savedStateHandle[SchedulingRoutes.ARG_OWNER_KIND], savedStateHandle[SchedulingRoutes.ARG_OWNER_ID])
 
         private val _state = MutableStateFlow<OneOffUiState>(OneOffUiState.Loading)
         val state: StateFlow<OneOffUiState> = _state.asStateFlow()

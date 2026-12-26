@@ -205,6 +205,7 @@ fun EventTypeListScreen(
                             onCopy = viewModel::copyLink,
                             onShare = viewModel::share,
                             onDuplicate = viewModel::duplicate,
+                            onWaitlist = { onNavigate(viewModel.waitlistRoute(it)) },
                             onDelete = viewModel::requestDelete,
                             onViewHidden = { viewModel.selectTab(EventTypeTab.Hidden) },
                             reordering = reordering,
@@ -413,6 +414,7 @@ internal fun ContentBody(
     onCopy: (String) -> Unit,
     onShare: (String) -> Unit,
     onDuplicate: (String) -> Unit,
+    onWaitlist: (String) -> Unit,
     onDelete: (String) -> Unit,
     onViewHidden: () -> Unit,
     reordering: Boolean = false,
@@ -517,6 +519,7 @@ internal fun ContentBody(
                         onCopy = { onCopy(row.id) },
                         onShare = { onShare(row.id) },
                         onDuplicate = { onDuplicate(row.id) },
+                        onWaitlist = { onWaitlist(row.id) },
                         onDelete = { onDelete(row.id) },
                     )
                 }
@@ -666,6 +669,7 @@ private fun EventTypeRowCard(
     onCopy: () -> Unit,
     onShare: () -> Unit,
     onDuplicate: () -> Unit,
+    onWaitlist: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -774,6 +778,12 @@ private fun EventTypeRowCard(
                     onShare()
                 }
                 if (!canEdit) return@DropdownMenu
+                if (row.hasSeats) {
+                    OverflowItem(PantopusIcon.Users, "Waitlist") {
+                        menuOpen = false
+                        onWaitlist()
+                    }
+                }
                 if (row.isActive) {
                     OverflowItem(PantopusIcon.EyeOff, "Hide") {
                         menuOpen = false

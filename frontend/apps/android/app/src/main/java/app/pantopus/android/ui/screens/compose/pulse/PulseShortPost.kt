@@ -110,7 +110,7 @@ internal class PulseShortPostUi(
             return when {
                 toConnections -> "My connections"
                 !pickedPlace.isNullOrBlank() -> "People near $pickedPlace"
-                post.target is PulsePostingTarget.Home -> "People near my home"
+                post.target is PulsePostingTarget.Home -> "People near ${homes.called(post.target.homeId)}"
                 // A place whose name couldn't be read is a pair of numbers: nobody's name for it.
                 label.isEmpty() || label.first().isDigit() || label.startsWith("-") -> "People nearby"
                 else -> "People near $label"
@@ -185,7 +185,6 @@ internal fun PulseShortPostChoices(
     FlowRow(modifier = modifier.keepsKeyboard(), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         before()
         val target = short.post.target
-        val severalHomes = short.homes.size > 1
         PulseShortPostMenu(
             icon = if (short.toConnections) PantopusIcon.Link else PantopusIcon.Users,
             label = if (short.isLocating) "Finding your area…" else short.audienceLabel,
@@ -198,8 +197,7 @@ internal fun PulseShortPostChoices(
                     add(ShortPostOption("People near me", isHere) { short.onHere(false) })
                     short.homes.forEach { home ->
                         val isOn = !short.toConnections && (target as? PulsePostingTarget.Home)?.homeId == home.id
-                        val label = if (severalHomes) "People near my home in ${home.label}" else "People near my home"
-                        add(ShortPostOption(label, isOn) { short.onSend(home.asTarget(), false) })
+                        add(ShortPostOption("People near ${short.homes.called(home.id)}", isOn) { short.onSend(home.asTarget(), false) })
                     }
                     add(ShortPostOption("My connections", short.toConnections) { short.onSend(PulsePostingTarget.Connections, false) })
                 },
@@ -365,7 +363,7 @@ internal fun PulseShortPostWhere(
                 if (!short.isLocating) short.onHere(true)
             }
             short.homes.forEach { home ->
-                ShortPostWay(if (short.homes.size > 1) "Near my home in ${home.label}" else "Near my home", "home") {
+                ShortPostWay("Near ${short.homes.called(home.id)}", "home") {
                     short.onSend(home.asTarget(), true)
                 }
             }

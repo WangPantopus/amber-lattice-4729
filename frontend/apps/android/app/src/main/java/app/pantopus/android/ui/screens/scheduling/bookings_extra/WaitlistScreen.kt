@@ -119,13 +119,9 @@ internal fun WaitlistContent(
             }
         }
 
-        // Design capacity strip — the identity-tinted fill bar over
-        // "filled of total seats filled · K waiting" (stat strip hidden for the
-        // single-slot view). The host waitlist endpoint returns only the waiting
-        // queue, not the seated count, so `filled`/`isFull` are VM-derived when
-        // available (full ⇒ grayscale bar + disabled promote per frame 5).
+        // They wait for the service, not for one date, so no date's seats are counted here.
         CapacityHeaderCard(
-            filled = data.filled,
+            filled = null,
             total = data.seatTotal,
             waiting = data.entries.size,
             accent = data.pillar.accent,
@@ -141,18 +137,12 @@ internal fun WaitlistContent(
                 accent = data.pillar.accent,
             )
         } else {
-            val sectionLabel =
-                if (data.isFull) {
-                    "All seats filled"
-                } else {
-                    "${data.seatsOpen} seat${if (data.seatsOpen == 1) "" else "s"} open · promote available"
-                }
-            ExtrasOverline(sectionLabel)
+            ExtrasOverline("Waiting")
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2 + 1.dp)) {
                 data.entries.forEach { person ->
                     WaitlistRosterRow(
                         person = person,
-                        promoteEnabled = !data.isFull,
+                        promoteEnabled = true,
                         accent = data.pillar.accent,
                         onPromote = { onPromote(person.id) },
                     )

@@ -1,6 +1,8 @@
 package app.pantopus.android.di
 
 import app.pantopus.android.data.BuildConfig
+import app.pantopus.android.data.ai.AiNotice
+import app.pantopus.android.data.ai.AiNoticeInterceptor
 import app.pantopus.android.data.api.ApiService
 import app.pantopus.android.data.api.models.aroundyou.AroundYouMagazineDto
 import app.pantopus.android.data.api.models.aroundyou.LocalBriefDto
@@ -357,6 +359,7 @@ object NetworkModule {
         dpopReplayGuard: DPoPReplayGuard,
         chatMediaInterceptor: ChatMediaInterceptor,
         screenStore: Provider<ScreenStore>,
+        aiNotice: AiNotice,
     ): OkHttpClient {
         val logging = SafeHttpLoggingInterceptor(enabled = BuildConfig.DEBUG)
         val apiOrigin = ApiOrigin()
@@ -365,6 +368,8 @@ object NetworkModule {
         return OkHttpClient
             .Builder()
             .addInterceptor(chatMediaInterceptor)
+            // Who runs Pantopus AI is told, and agreed to, before anything goes to it.
+            .addInterceptor(AiNoticeInterceptor(apiOrigin, aiNotice))
             // The server cleans and stores a chat's photos and videos before it answers. Giving up on a 100 MB video after
             // the usual wait meant sending all of it again.
             .addInterceptor { chain ->
