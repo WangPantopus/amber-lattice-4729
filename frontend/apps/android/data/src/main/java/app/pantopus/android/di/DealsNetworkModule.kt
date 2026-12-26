@@ -1,6 +1,7 @@
 package app.pantopus.android.di
 
 import app.pantopus.android.data.api.services.DealsApi
+import app.pantopus.android.data.api.services.HandoverApi
 import app.pantopus.android.data.api.services.ItemTalksApi
 import app.pantopus.android.data.api.services.ItemsApi
 import app.pantopus.android.data.api.services.TalksApi
@@ -30,4 +31,8 @@ object DealsNetworkModule {
     /** Offers for discussion about an item. */
     @Provides @Singleton
     fun provideItemTalksApi(retrofit: Retrofit): ItemTalksApi = retrofit.create(ItemTalksApi::class.java)
+
+    /** An item that is kept for its buyer, and how it changes hands. */
+    @Provides @Singleton
+    fun provideHandoverApi(retrofit: Retrofit): HandoverApi = retrofit.create(HandoverApi::class.java)
 }

@@ -107,7 +107,7 @@ struct BeginsGigTalk: ViewModifier {
         let gigId = begun.gigId
         let went = await steps.send(
             body,
-            to: { GigTalkEndpoints.begin(gigId: gigId, body: $0) },
+            to: { GigTalkEndpoints.begin(on: .gig(gigId), body: $0) },
             lookUp: { try await Self.found(gigId: gigId, bidId: begun.bidId) }
         )
         if let words = went.words {
@@ -132,11 +132,11 @@ struct BeginsGigTalk: ViewModifier {
             let page: GigCompareResponse = try await api.request(GigScopeEndpoints.compare(gigId: gigId))
             talkId = page.bids.first { $0.id == bidId }?.talk?.id
         } else {
-            let mine: GigTalkList = try await api.request(GigTalkEndpoints.list(gigId: gigId))
+            let mine: GigTalkList = try await api.request(GigTalkEndpoints.list(on: .gig(gigId)))
             talkId = mine.talks.first?.id
         }
         guard let talkId else { return nil }
-        return try await api.request(GigTalkEndpoints.page(gigId: gigId, talkId: talkId))
+        return try await api.request(GigTalkEndpoints.page(on: .gig(gigId), talkId: talkId))
     }
 }
 
@@ -165,7 +165,7 @@ struct GigTalkScreen: View {
         self.onBack = onBack
         self.onOpenProfile = onOpenProfile
         self.onOpenTask = onOpenTask
-        _model = State(initialValue: GigTalkModel(gigId: gigId, talkId: talkId, toast: toast))
+        _model = State(initialValue: GigTalkModel(about: .gig(gigId), talkId: talkId, toast: toast))
     }
 
     var body: some View {

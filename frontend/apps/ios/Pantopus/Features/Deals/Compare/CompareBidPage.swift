@@ -72,7 +72,7 @@ struct CompareBidPage: View {
             }
             if let line = bid.counterLine { DealNote(text: line).accessibilityIdentifier("compareBid.counterLine") }
             if let talk = bid.talk {
-                GigTalkCard(isLive: talk.isLive, line: talk.line, identifier: "compareBid.talk") { onOpenTalk(talk.id) }
+                GigTalkCard(isLive: talk.isLive, line: talk.line, badge: talk.badge, identifier: "compareBid.talk") { onOpenTalk(talk.id) }
             } else if let points = bid.propose?.canAsk, !points.isEmpty {
                 TakenCareWideButton(
                     title: "Ask what\u{2019}s missing",

@@ -83,6 +83,10 @@ final class FindWorkModel: Identifiable {
     }
 
     var open: Row?
+    /// The kinds of work, how far and when, under the goal's own line.
+    var isGoalOpen = false
+    /// "Adjust negotiation preferences".
+    var isAdjusting = false
     var problems: [String: String] = [:]
     /// The first row that keeps the search from starting, once it was tried.
     var stoppedAt: DealProblemPlace?
@@ -94,6 +98,8 @@ final class FindWorkModel: Identifiable {
     var isSaving = false
     let ruleId: String?
     @ObservationIgnored private var revision: Int?
+    @ObservationIgnored private var asked: HelperTerms?
+    @ObservationIgnored private var said: [String]?
     @ObservationIgnored private var opened: HelperTerms?
     @ObservationIgnored private let api: APIClient
 
@@ -118,17 +124,36 @@ final class FindWorkModel: Identifiable {
         }
     }
 
+    /// What a request in words was understood as, for "Adjust preferences" on its card.
+    init(asked terms: HelperTerms, said: [String], api: APIClient = .shared) {
+        ruleId = nil
+        self.api = api
+        (asked, self.said) = (terms, said)
+    }
+
     var isChange: Bool {
         ruleId != nil
     }
 
     var isTouched: Bool {
-        opened != nil && chosen != opened
+        guard let opened else { return false }
+        return shown(opened) != chosen
     }
 
     /// The terms as they are sent.
     var chosen: HelperTerms {
+        shown(terms)
+    }
+
+    /// Only what stands on the sheet: a row that isn't there can't be wrong. Without the levels on the page, what was read goes back
+    /// as it came. What they do and bring always goes along: the third level needs it too.
+    private func shown(_ terms: HelperTerms) -> HelperTerms {
         var chosen = terms
+        if Self.level(of: terms) == .assist {
+            let came = levels.count > 1 ? nil : opened.flatMap { Self.level(of: $0) == .assist ? $0 : nil }
+            chosen.targetCentsPerHour = came?.targetCentsPerHour
+            chosen.lastCentsPerHour = came?.lastCentsPerHour
+        }
         if !usesEstimates {
             chosen.tripMinutes = 0
             chosen.centsPerMile = 0
@@ -159,11 +184,12 @@ final class FindWorkModel: Identifiable {
                 revision = page.revision
                 if case let .helper(given)? = page.terms { fill(given) }
             } else {
-                let seen = try await preview(HelperTerms())
+                let seen = try await preview(asked ?? HelperTerms())
                 fill(seen.terms)
                 choices(in: seen)
                 // No home to search from is worth saying at once; nothing chosen yet isn't.
                 problems["radius_miles"] = seen.problems?.first { $0.field == "radius_miles" }?.line
+                isGoalOpen = terms.categories.isEmpty
             }
             stage = .ready
         } catch {
@@ -229,16 +255,6 @@ final class FindWorkModel: Identifiable {
         return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 
-    /// "I'll find matches until Jan 8. You choose which bids to send."
-    var endsText: String {
-        guard let until = DealTimes.date(terms.until) else { return "I\u{2019}ll find matches. You choose which bids to send." }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = zone
-        formatter.dateFormat = "MMM d"
-        return "I\u{2019}ll find matches until \(formatter.string(from: until)). You choose which bids to send."
-    }
-
     func toggle(_ category: String) {
         if terms.categories.contains(category) {
             terms.categories.removeAll { $0 == category }
@@ -262,12 +278,12 @@ final class FindWorkModel: Identifiable {
         problems = [:]
         defer { isSaving = false }
         do {
-            // What was read under "What I may do" is what is turned on.
-            if level == .negotiate, isReadBack, !found.isEmpty, !found.contains(where: { $0.code == "ADULT_CONFIRM_NEEDED" }) {
+            // What was read under "What you allow" is what is turned on.
+            if isReadBack, !found.isEmpty, !found.contains(where: { $0.code == "ADULT_CONFIRM_NEEDED" }) {
                 stop(at: found)
                 return nil
             }
-            if level == .negotiate, isReadBack, let cardId {
+            if isReadBack, let cardId {
                 let saved: DealRuleResponse = try await api.request(DealEndpoints.confirm(cardId: cardId))
                 opened = chosen
                 return saved.rule.id
@@ -295,7 +311,7 @@ final class FindWorkModel: Identifiable {
                 refusal = words
             }
             if case let APIError.clientError(_, body) = error, DealWords.code(of: error) == "DEAL_EXISTS" {
-                existing = Self.ruleId(in: body)
+                existing = DealWords.ruleId(in: body)
             }
             if DealWords.code(of: error) == "DEAL_CHANGED" {
                 refusal = nil
@@ -312,7 +328,8 @@ final class FindWorkModel: Identifiable {
             terms: terms,
             deviceTimeZone: TimeZone.current.identifier,
             ruleId: ruleId,
-            revision: revision
+            revision: revision,
+            said: said
         )))
     }
 
@@ -326,6 +343,8 @@ final class FindWorkModel: Identifiable {
     private func stop(at found: [Seen.Problem]) {
         show(found)
         guard let row = Self.rows.first(where: { problems[$0] != nil }), let words = problems[row] else { return }
+        if ["categories", "radius_miles", "windows", "until"].contains(row) { isGoalOpen = true }
+        if row == "last_cents_per_hour" { isAdjusting = true }
         stoppedAt = DealProblemPlace(id: "findWork.at.\(row)", words: words, tries: (stoppedAt?.tries ?? 0) + 1)
     }
 
@@ -334,11 +353,5 @@ final class FindWorkModel: Identifiable {
             if let field = problem.field, Self.rows.contains(field) { problems[field] = problem.line } else { refusal = problem.line }
         }
         if problems["categories"] != nil { open = .categories } else if problems["covers"] != nil { open = .covers }
-    }
-
-    private static func ruleId(in body: String?) -> String? {
-        guard let data = body?.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return json["rule_id"] as? String
     }
 }

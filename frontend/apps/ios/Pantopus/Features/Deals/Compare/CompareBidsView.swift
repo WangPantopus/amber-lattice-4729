@@ -216,7 +216,7 @@ struct CompareBidsView: View {
             )
         case let .talk(id):
             GigTalkPageView(
-                model: GigTalkModel(gigId: model.gigId, talkId: id, toast: begun?.words(for: id)),
+                model: GigTalkModel(about: .gig(model.gigId), talkId: id, toast: begun?.words(for: id)),
                 places: GigTalkPlaces(
                     onBack: onClose,
                     onOpenProfile: onOpenProfile,
@@ -253,26 +253,8 @@ struct CompareBidsView: View {
                 ) { open($0) }
             }
             .overlay(alignment: .bottom) { CompareBidsToast(model: model) }
-            if !isBeside, let bid = model.paying ?? model.picked, model.hired == nil { button(bid) }
+            if !isBeside, let bid = model.paying, model.hired == nil { button(bid) }
         }
-    }
-
-    /// On a phone: the one Pantopus would pick, or the booking that was begun.
-    private func button(_ bid: GigCompareBid) -> some View {
-        let mayTap = NetworkMonitor.shared.isOnline && model.busy == nil
-        let letGo = DealAct(title: "Cancel payment setup", isEnabled: mayTap, identifier: "compareBids.letGo") {
-            Task { await model.letGo(bid) }
-        }
-        return DealBottomBar(
-            primary: DealAct(
-                title: bid.review.label,
-                isEnabled: bid.review.enabled && mayTap,
-                isBusy: model.busy == bid.id,
-                identifier: "compareBids.review"
-            ) { Task { await model.book(bid) } },
-            quiet: bid.isBeingPaid ? letGo : model.page?.profilesLabel.map(profiles),
-            why: model.unfinished(bid)
-        )
     }
 
     @ViewBuilder
@@ -312,30 +294,36 @@ struct CompareBidsView: View {
         } else {
             if isBeside, let subject = page.subjectLine { DealOverline(text: subject) } else { DealHeading(text: page.title) }
             ForEach(bids) { bid in
-                CompareBidCard(
-                    bid: bid,
-                    isBeside: isBeside,
-                    isOpen: isBeside && isOpen(bid),
-                    isPicked: page.recommendation?.bidId == bid.id,
-                    tellsWhy: !bids.contains(where: \.isBeingPaid)
-                ) { open(.bid(bid.id)) }
-                    .id(Opened.bid(bid.id))
-                    .arrowKeyHighlight(highlighted == .bid(bid.id))
+                let isPicked = page.recommendation?.bidId == bid.id
+                Group {
+                    if isPicked, !isBeside, model.paying == nil {
+                        CompareBidPicked(bid: bid, why: page.recommendation?.line, review: review(bid)) { open(.bid(bid.id)) }
+                    } else {
+                        CompareBidCard(
+                            bid: bid,
+                            isBeside: isBeside,
+                            isOpen: isBeside && isOpen(bid),
+                            isPicked: isPicked,
+                            tellsWhy: !bids.contains(where: \.isBeingPaid)
+                        ) { open(.bid(bid.id)) }
+                    }
+                }
+                .id(Opened.bid(bid.id))
+                .arrowKeyHighlight(highlighted == .bid(bid.id))
                 if !isBeside, let talk = bid.talk {
-                    GigTalkCard(isLive: talk.isLive, line: talk.line, identifier: "compareBids.talk.\(bid.id)") { open(.talk(talk.id)) }
+                    GigTalkCard(
+                        isLive: talk.isLive, line: talk.line, badge: talk.badge, identifier: "compareBids.talk.\(bid.id)"
+                    ) { open(.talk(talk.id)) }
                 }
             }
-            if let why = page.recommendation {
-                DealCard(title: why.title, line: why.line, tone: .info, identifier: "compareBids.why")
-            } else if let words = page.noPick {
+            if isBeside, let line = page.recommendation?.line {
+                DealWhy(line: line, identifier: "compareBids.why")
+            } else if page.recommendation == nil, let words = page.noPick {
                 DealCard(title: words, tone: .info, identifier: "compareBids.noPick")
             }
             if let line = page.reviewLine { DealNote(text: line).accessibilityIdentifier("compareBids.reviewBy") }
             if let words = model.clock { DealNote(text: words).accessibilityIdentifier("compareBids.clock") }
-            if !isBeside, model.picked == nil, let label = page.profilesLabel {
-                // Where no button for a booking stands at the bottom, it ends the list.
-                DealQuietButton(act: profiles(label))
-            }
+            if !isBeside, let label = page.profilesLabel { DealQuietButton(act: profiles(label)) }
         }
         discussed(isBeside: isBeside)
         if model.hired == nil { handle(page) }
@@ -344,7 +332,7 @@ struct CompareBidsView: View {
     @ViewBuilder
     private func discussed(isBeside: Bool) -> some View {
         if !talks.isEmpty {
-            DealOverline(text: "For discussion")
+            DealOverline(text: "Terms for discussion")
             ForEach(talks) { item in
                 GigTalkItemRow(item: item, isBeside: isBeside, isOpen: isBeside && opened == .talk(item.id)) { open(.talk(item.id)) }
                     .id(Opened.talk(item.id))
@@ -402,5 +390,31 @@ struct CompareBidsView: View {
             }
         }
         .padding(.top, Spacing.s2)
+    }
+}
+
+private extension CompareBidsView {
+    var mayTap: Bool {
+        NetworkMonitor.shared.isOnline && model.busy == nil
+    }
+
+    /// On a phone: the booking that was begun.
+    func button(_ bid: GigCompareBid) -> some View {
+        DealBottomBar(
+            primary: review(bid),
+            quiet: DealAct(title: "Cancel payment setup", isEnabled: mayTap, identifier: "compareBids.letGo") {
+                Task { await model.letGo(bid) }
+            },
+            why: model.unfinished(bid)
+        )
+    }
+
+    func review(_ bid: GigCompareBid) -> DealAct {
+        DealAct(
+            title: bid.review.label,
+            isEnabled: bid.review.enabled && mayTap,
+            isBusy: model.busy == bid.id,
+            identifier: "compareBids.review"
+        ) { Task { await model.book(bid) } }
     }
 }
