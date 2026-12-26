@@ -136,23 +136,15 @@ struct ItemProposalCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            ItemPicture(card: proposal.card, isWide: true)
-            PrivateLabel(words: proposal.audienceLine)
-            Button { if let place = proposal.place { onOpen(place) } } label: {
-                HStack(spacing: Spacing.s1) {
-                    Text(proposal.name)
-                        .scaledFont(15, weight: .semibold)
-                        .multilineTextAlignment(.leading)
-                    Icon(.chevronRight, size: 13, strokeWidth: 2.4, color: Theme.Color.primaryInk)
-                        .accessibilityHidden(true)
+            // Its photo over the whole card; a drawing stands beside its name.
+            if picture.hasPhoto { picture }
+            HStack(alignment: .center, spacing: Spacing.s3) {
+                if !picture.hasPhoto { picture }
+                VStack(alignment: .leading, spacing: 0) {
+                    PrivateLabel(words: proposal.audienceLine)
+                    name
                 }
-                .foregroundStyle(Theme.Color.primaryInk)
-                .frame(minHeight: 36, alignment: .leading)
-                .contentShape(Rectangle())
-                .pointerHighlightsWords()
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("deal.proposal.listing")
             price
             DealBadgeLabel(badge: proposal.badge)
             if let charges { quiet(charges) }
@@ -168,6 +160,28 @@ struct ItemProposalCard: View {
         .dealResultFrame()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("deal.proposal")
+    }
+
+    private var picture: ItemPicture {
+        ItemPicture(card: proposal.card, size: 56, isWide: true)
+    }
+
+    private var name: some View {
+        Button { if let place = proposal.place { onOpen(place) } } label: {
+            HStack(spacing: Spacing.s1) {
+                Text(proposal.name)
+                    .scaledFont(15, weight: .semibold)
+                    .multilineTextAlignment(.leading)
+                Icon(.chevronRight, size: 13, strokeWidth: 2.4, color: Theme.Color.primaryInk)
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(Theme.Color.primaryInk)
+            .frame(minHeight: 36, alignment: .leading)
+            .contentShape(Rectangle())
+            .pointerHighlightsWords()
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("deal.proposal.listing")
     }
 
     /// "$230", "delivered", and "$45 below asking" where that is on record.
@@ -221,7 +235,7 @@ private struct ItemMatchCard: View {
 
     /// The item's own price is never shown as if it were all of it.
     private var price: String {
-        if let price = match.card?.price { return [price, match.card?.priceNote].compactMap(\.self).joined(separator: " ") }
+        if let price = match.card?.price { return [price, match.card?.priceNote].compactMap(\.self).joined(separator: " \u{00B7} ") }
         if let total = match.totalCents { return total == 0 ? "Free" : "\(DealMoney.text(cents: total)) total" }
         guard let headline = match.headline else { return "No price yet" }
         return wantsDelivery ? "\(headline), before delivery" : headline

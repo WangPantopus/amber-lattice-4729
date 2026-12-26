@@ -44,6 +44,30 @@ struct ItemPicture: View {
     /// Over the whole width of its card, as the first thing in it.
     var isWide = false
 
+    var hasPhoto: Bool {
+        address != nil
+    }
+
+    /// By its kind, else by its category.
+    private static func drawing(of thing: ItemCard.Thing) -> PantopusIcon {
+        switch thing.kind {
+        case "sofa": .sofa
+        case "desk": .lampDesk
+        case "table", "chair", "storage", "other_furniture": .armchair
+        case "bed", "crib": .bedDouble
+        case "fridge": .refrigerator
+        case "tv": .tv
+        case "computer": .laptop
+        case "phone": .smartphone
+        case "stroller": .baby
+        case "bike": .bike
+        case "power_tool", "other_tool": .hammer
+        case "mower", "other_garden": .flower
+        default:
+            thing.category == "furniture" ? .armchair : MarketplaceViewModel.placeholderIcon(category: thing.category, layer: nil)
+        }
+    }
+
     private var address: URL? {
         (card?.photoUrl ?? url).flatMap { URL(string: $0) }
     }
@@ -63,11 +87,7 @@ struct ItemPicture: View {
             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                 .fill(Theme.Color.primary50)
                 .overlay {
-                    Icon(
-                        MarketplaceViewModel.placeholderIcon(category: thing.category, layer: nil),
-                        size: size * 0.4,
-                        color: Theme.Color.primaryInk
-                    )
+                    Icon(Self.drawing(of: thing), size: size * 0.42, color: Theme.Color.primaryInk)
                 }
                 .frame(width: size, height: size)
                 .accessibilityHidden(true)
