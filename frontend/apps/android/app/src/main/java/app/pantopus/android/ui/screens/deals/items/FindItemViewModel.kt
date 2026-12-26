@@ -18,6 +18,7 @@ import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.deals.DealsRepository
 import app.pantopus.android.data.deals.ItemRule
 import app.pantopus.android.data.deals.ItemsRepository
+import app.pantopus.android.data.deals.LearningSwitch
 import app.pantopus.android.data.deals.dealCode
 import app.pantopus.android.data.deals.dealId
 import app.pantopus.android.data.deals.standing
@@ -167,6 +168,7 @@ class FindItemViewModel
         private val listings: ListingsRepository,
         private val viewingLocation: ViewingLocationRepository,
         private val switches: DealSwitches,
+        private val learning: LearningSwitch,
         private val saved: SavedStateHandle,
         network: NetworkMonitor,
     ) : ViewModel() {
@@ -213,8 +215,26 @@ class FindItemViewModel
                     _ui.update { it.copy(reading = now) }
                     readFacts()
                     fillFirst(now)
+                    // Refused with "Repeat this" on: the switch may have gone off meanwhile.
+                    if (now.failed != null && _ui.value.draft.repeat.on) learning.refresh()
                 }
             }
+            // Without it there is only the ordinary search, and its row isn't drawn.
+            viewModelScope.launch {
+                learning.on.collect { on ->
+                    val draft = _ui.value.draft
+                    if (!on && draft.repeat.on && clock == null) change(draft.copy(repeat = draft.repeat.copy(on = false)))
+                }
+            }
+        }
+
+        /** A page that was opened from here may have changed what this rests on. What was typed stays, and says when it can't. */
+        fun returned() = if (dealId != null && saved.get<String>(DRAFT) == null) load() else readAgain()
+
+        /** What is saved now, in place of what was typed over an older one. */
+        fun reload() {
+            saved.remove<String>(DRAFT)
+            load()
         }
 
         fun load(warning: String? = null) {
@@ -225,7 +245,7 @@ class FindItemViewModel
                 clock = own?.terms?.repeat?.let(::DealFields)
                 val typed = FindItemDraft.fromJson(saved[DRAFT])
                 // After something that went well it is filled in with what that was.
-                val wantsRepeat = saved.get<Boolean>(REPEAT_KEY) == true
+                val wantsRepeat = saved.get<Boolean>(REPEAT_KEY) == true && (learning.on.value || learning.checkAgain())
                 val handed = if (wantsRepeat && own == null) RepeatHandOver.take(RepeatRole.Buyer) else null
                 val first = if (own == null && dealId == null) items.previewFind(handed?.terms?.toRaw() ?: opening(), null) else null
                 val terms = own?.terms ?: (first as? NetworkResult.Success)?.data?.terms
@@ -236,21 +256,17 @@ class FindItemViewModel
                     return@launch
                 }
                 val repeat =
-                    clock?.let { savedClock(it, over = own?.isOver == true) }
+                    clock?.let { RepeatDraft.from(it, saved = true).renewed() }
                         ?: RepeatDraft.from(handed?.repeat).copy(on = wantsRepeat)
                 // What went well was a thing of one kind: repeating it looks for that kind, not for all that shares the words.
                 val known = own != null || handed != null
-                val draft = typed ?: FindItemDraft.from(terms, saved = known, category = saved[CATEGORY_KEY]).copy(repeat = repeat)
+                val start = FindItemDraft.from(terms, saved = known, category = saved[CATEGORY_KEY])
+                // Only a search that is there said what goes first; a new one follows what is remembered until they choose.
+                val draft = typed ?: start.copy(repeat = repeat, preferSaid = own != null)
                 _ui.update { it.copy(loading = false, draft = draft, warning = warning, repeats = clock != null) }
                 readBack.anew(readable())
             }
         }
-
-        /** An end that has passed isn't kept: twelve weeks on, until they say another day. */
-        private fun savedClock(
-            clock: DealFields,
-            over: Boolean,
-        ): RepeatDraft = RepeatDraft.from(clock, saved = true).let { if (over) it.copy(until = null) else it }
 
         /** What the marketplace was asked for goes along; everything else is the server's to fill in. */
         private fun opening(): RawJson = FindItemDraft.opening(saved[QUERY_KEY], saved[CATEGORY_KEY], saved[SEARCH_KEY])

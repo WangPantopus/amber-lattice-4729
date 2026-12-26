@@ -47,6 +47,7 @@ import app.pantopus.android.ui.screens.deals.DealSaved
 import app.pantopus.android.ui.screens.deals.DealSaver
 import app.pantopus.android.ui.screens.deals.ReadBack
 import app.pantopus.android.ui.screens.deals.Reading
+import app.pantopus.android.ui.screens.deals.goesFirst
 import app.pantopus.android.ui.screens.deals.handle.DealPriority
 import app.pantopus.android.ui.screens.deals.handle.HandleItTerms
 import app.pantopus.android.ui.screens.deals.handle.MustRow
@@ -129,6 +130,8 @@ data class GigComposeUiState(
     /** What Pantopus could do with the sheet's terms, once the task is posted. */
     val reading: Reading = Reading(),
     val handleItTried: Boolean = false,
+    /** What goes first at the same price, as it was read with the instructions: "Morning first". */
+    val goesFirst: String? = null,
     /** What became of the instructions once the task was up. */
     val instructions: PostedInstructions = PostedInstructions.None,
 )
@@ -262,6 +265,7 @@ open class GigComposeViewModel
         init {
             // What came with a draft counts from now on as if it was set here.
             if (touchedFields.isNotEmpty()) savedStateHandle[KEY_TOUCHED] = ArrayList(touchedFields)
+            savedStateHandle.get<ArrayList<String>>(KEY_AGREED)?.let { read -> _state.update { it.copy(goesFirst = read.goesFirst()) } }
             // Words brought from another screen ([WORDS_KEY]), unless this form already has its own.
             val words = savedStateHandle.get<String>(WORDS_KEY)
             if (!words.isNullOrBlank() && _state.value.form.describeText.isBlank()) setDescribeText(words)
@@ -280,7 +284,7 @@ open class GigComposeViewModel
             listOf(FIELD_CATEGORY, FIELD_TITLE, FIELD_DESCRIPTION, FIELD_SCHEDULE, FIELD_LENGTH, FIELD_INCLUDES).forEach(::markTouched)
             // What nobody said stays the server's to fill in.
             val terms = HandleItTerms.from(asked.terms).copy(until = null)
-            savedStateHandle[KEY_AGREED] = ArrayList(asked.agreed)
+            agree(asked.agreed)
             _state.update {
                 it.copy(
                     form =
@@ -344,10 +348,9 @@ open class GigComposeViewModel
                     if (reply == null) includesFor = null
                     _state.update { state ->
                         if (state.includes == null) return@update state
-                        val list = if (reply != null) IncludesUi(reply.items, reply.max) else IncludesUi(failed = true)
-                        val known = reply?.items.orEmpty().map { it.key }.toSet()
-                        val mine = state.form.includes.orEmpty().filterKeys { it in known }
-                        val picks = if (FIELD_INCLUDES in touchedFields) mine else list.named
+                        val list =
+                            reply?.let { IncludesUi(it.items, it.max, suggestion = it.suggestion) } ?: IncludesUi(failed = true)
+                        val picks = if (FIELD_INCLUDES in touchedFields) followed(state.form.includes.orEmpty(), list) else list.named
                         state.copy(includes = list, form = if (reply == null) state.form else state.form.copy(includes = picks))
                     }
                     persist()
@@ -358,7 +361,22 @@ open class GigComposeViewModel
                 }
         }
 
+        /** Rows that were tapped here stay as they are; without a record of them every row is theirs. */
+        private fun followed(
+            mine: Includes,
+            list: IncludesUi,
+        ): Includes {
+            val own = savedStateHandle.get<ArrayList<String>>(KEY_OWN_ROWS)?.toSet() ?: list.offers.orEmpty().map { it.key }.toSet()
+            return mine.following(list, own)
+        }
+
         fun setIncludes(picks: Includes) {
+            val before = _state.value.form.includes.orEmpty()
+            val known = savedStateHandle.get<ArrayList<String>>(KEY_OWN_ROWS)
+            // The first tap begins the record. Rows that came with a draft or a card are theirs already.
+            if (known != null || FIELD_INCLUDES !in touchedFields) {
+                savedStateHandle[KEY_OWN_ROWS] = ArrayList((known.orEmpty() + picks.changedFrom(before)).distinct())
+            }
             markTouched(FIELD_INCLUDES)
             _state.update { state ->
                 val order = state.includes?.offers.orEmpty().map { it.key }
@@ -370,6 +388,8 @@ open class GigComposeViewModel
         /** "Skip this": the job includes nothing in particular, and helpers aren't asked. */
         private fun skipIncludes() {
             setIncludes(emptyMap())
+            // Nothing is ticked later either.
+            savedStateHandle.remove<ArrayList<String>>(KEY_OWN_ROWS)
             transitionTo(GigComposeStep.BudgetMode)
         }
 
@@ -429,11 +449,17 @@ open class GigComposeViewModel
                     _state.update { it.copy(handleItTried = true) }
                     return
                 }
-                savedStateHandle[KEY_AGREED] = ArrayList(read.permission)
+                agree(read.permission)
             }
             _state.update { it.copy(form = it.form.copy(handleIt = it.handleItSheet)) }
             closeHandleIt()
             persist()
+        }
+
+        /** What was read on the sheet, word for word: only that is turned on once the task is up. */
+        private fun agree(permission: List<String>) {
+            savedStateHandle[KEY_AGREED] = ArrayList(permission)
+            _state.update { it.copy(goesFirst = permission.goesFirst()) }
         }
 
         fun keepManual() {
@@ -1711,6 +1737,9 @@ open class GigComposeViewModel
             private const val KEY_HANDLE_UNTIL = "composeGig2.handleItUntil"
             private const val KEY_HANDLE_PRIORITY = "composeGig2.handleItPriority"
             private const val KEY_HANDLE_NEGOTIATE = "composeGig2.handleItNegotiate"
+            private const val KEY_HANDLE_PREFER = "composeGig2.handleItPreferTime"
+            private const val KEY_OWN_ROWS = "composeGig2.includesOwn"
+            private const val NOTHING_FIRST = "none"
             private const val KEY_AGREED = "composeGig2.handleItAgreed"
             private const val FIELD_INCLUDES = "includes"
             private const val KEY_ACCOUNT = "composeGig2.account"
@@ -1966,6 +1995,7 @@ open class GigComposeViewModel
                     KEY_HANDLE_MUST to form.handleIt?.must?.let { ArrayList(it) },
                     KEY_HANDLE_UNTIL to form.handleIt?.until,
                     KEY_HANDLE_PRIORITY to form.handleIt?.priority?.wire,
+                    KEY_HANDLE_PREFER to form.handleIt?.takeIf { it.preferSaid }?.let { it.preferTime ?: NOTHING_FIRST },
                     KEY_HANDLE_NEGOTIATE to form.handleIt?.negotiate?.takeIf { it.on }?.toJson(),
                     KEY_BENEFICIARY_ID to form.beneficiaryUserId,
                     KEY_BENEFICIARY_LABEL to form.beneficiaryLabel,
@@ -2035,6 +2065,8 @@ open class GigComposeViewModel
                                 until = string(KEY_HANDLE_UNTIL),
                                 priority = DealPriority.of(string(KEY_HANDLE_PRIORITY)),
                                 negotiate = NegotiateTerms.fromJson(string(KEY_HANDLE_NEGOTIATE)) ?: NegotiateTerms(),
+                                preferTime = string(KEY_HANDLE_PREFER)?.takeUnless { it == NOTHING_FIRST },
+                                preferSaid = string(KEY_HANDLE_PREFER) != null,
                             )
                         },
                     beneficiaryUserId = string(KEY_BENEFICIARY_ID),

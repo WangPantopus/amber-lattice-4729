@@ -69,6 +69,18 @@ data class FindItemDraft(
     val worthDeliveryProblem: String? get() = amountProblem(worthDelivery).takeIf { asksWorthDelivery }
     val worthTodayProblem: String? get() = amountProblem(worthToday).takeIf { asksWorth }
 
+    /**
+     * What goes first at the same price, for its row: their own word, or what the server reads where a preference decides. One that
+     * was forgotten or changed since isn't theirs, though this search still has it from before.
+     */
+    fun preferShown(read: ItemGoalTermsDto?): String? = if (read == null || (preferSaid && !preferLearned)) prefer else read.prefer
+
+    private val preferLearned: Boolean
+        get() {
+            val all = runCatching { JSONArray(learned) }.getOrDefault(JSONArray())
+            return (0 until all.length()).any { all.optJSONObject(it)?.optString("field") == "prefer" }
+        }
+
     /** Other words are another thing, unless they said by hand what kind it is. */
     fun asking(words: String): FindItemDraft =
         if (byHand || words == query) copy(query = words) else copy(query = words, category = null, kind = null)

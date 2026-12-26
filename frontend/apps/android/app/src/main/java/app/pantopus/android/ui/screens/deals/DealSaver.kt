@@ -113,7 +113,7 @@ class DealSaver(
     }
 
     internal companion object {
-        private const val ELSEWHERE = "DEAL_CHANGED"
+        const val ELSEWHERE = "DEAL_CHANGED"
         val CHANGED = setOf(ELSEWHERE, "CARD_EXPIRED", "TERMS_CHANGED")
     }
 }
@@ -123,8 +123,15 @@ internal val NetworkError.asksToReadAgain: Boolean get() = dealCode in DealSaver
 
 private const val PERMISSION_CHANGED = "What I may do has changed. Read it once more."
 
-/** What Pantopus may do, never does and shows others, word for word. */
-internal val ReadPermission.permission: List<String> get() = allowed + never + listOfNotNull(othersSee)
+/** What Pantopus may do, never does and shows others, word for word, and what goes first at the same price: a preference can decide it. */
+internal val ReadPermission.permission: List<String>
+    get() = allowed + never + listOfNotNull(othersSee) + summary.filter { it.label == AT_THE_SAME_PRICE }.map { "${it.label}: ${it.value}" }
+
+/** The summary's row, and the sheets' own. */
+internal const val AT_THE_SAME_PRICE = "At the same price"
+
+/** "Morning first", from what was read and agreed to; null: nothing goes first. */
+internal fun List<String>.goesFirst(): String? = firstOrNull { it.startsWith("$AT_THE_SAME_PRICE: ") }?.removePrefix("$AT_THE_SAME_PRICE: ")
 
 /** Everything is right but that they haven't said yet that they are 18: that is asked with the tap that turns it on. */
 internal val DealPreviewResponse.asksOnlyAge: Boolean

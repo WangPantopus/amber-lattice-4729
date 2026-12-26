@@ -32,6 +32,7 @@ import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.ReadBack
 import app.pantopus.android.ui.screens.deals.ReadingOf
+import app.pantopus.android.ui.screens.deals.learning.rememberPreferenceTrip
 import app.pantopus.android.ui.screens.deals.permission
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -142,7 +143,7 @@ class SellViewModel
                 val draft =
                     SellDraft.fromJson(saved[DRAFT])
                         ?: SellHandOver.take(listingId)
-                        ?: there?.let { SellDraft.from(it.terms, saved = !it.isOver) }
+                        ?: there?.let { SellDraft.from(it.terms, saved = !it.isOver).copy(loadingSaid = true) }
                         ?: opening?.let { SellDraft.from(it.terms, saved = false) }
                         ?: SellDraft()
                 _ui.update {
@@ -161,6 +162,15 @@ class SellViewModel
         }
 
         fun readAgain() = readBack.again()
+
+        /** A page that was opened from here may have changed what this rests on. What was typed stays, and says when it can't. */
+        fun returned() = if (rule != null && saved.get<String>(DRAFT) == null) load() else readAgain()
+
+        /** What is saved now, in place of what was typed over an older one. */
+        fun reload() {
+            saved.remove<String>(DRAFT)
+            load()
+        }
 
         /** What was read is what is turned on, and nothing else. */
         fun turnOn() {
@@ -219,6 +229,8 @@ fun SellScreen(
     onBack: () -> Unit,
     onDone: (said: String) -> Unit,
     onTakenCareOf: () -> Unit,
+    /** One remembered preference. */
+    onPreference: (memoryId: String) -> Unit,
     viewModel: SellViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -240,11 +252,14 @@ fun SellScreen(
             ui.failed -> DealCouldntLoad(viewModel::load, busy = ui.loading)
             ui.loading -> CareRowsPlaceholder(rows = 5)
             else -> {
+                val toPreference = rememberPreferenceTrip(onPreference, viewModel::returned)
                 SellFields(
                     ui.form,
                     starts = if (ui.changes) "I’ll use the new instructions from now on." else "I’ll start now.",
                     onChange = viewModel::change,
                     onReadAgain = viewModel::readAgain,
+                    learning = { SellLearning(ui.form, toPreference, viewModel::change, viewModel::readAgain) },
+                    onReload = viewModel::reload,
                 )
                 ui.warning?.let { DealSaid(it, Modifier.testTag("sell.warning")) }
                 DealButtons(

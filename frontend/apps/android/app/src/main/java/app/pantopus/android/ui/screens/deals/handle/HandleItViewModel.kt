@@ -48,7 +48,9 @@ import app.pantopus.android.ui.screens.deals.isFull
 import app.pantopus.android.ui.screens.deals.learning.SuggestionHere
 import app.pantopus.android.ui.screens.deals.learning.UsedHere
 import app.pantopus.android.ui.screens.deals.learning.answeredWords
+import app.pantopus.android.ui.screens.deals.learning.has
 import app.pantopus.android.ui.screens.deals.learning.learningIsOn
+import app.pantopus.android.ui.screens.deals.learning.rememberPreferenceTrip
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.NonCancellable
@@ -202,6 +204,7 @@ class HandleItViewModel
                                 warning = warning,
                                 levels = levels,
                                 prefers = learning.on.value,
+                                learnedTime = running?.terms?.takeIf { it.learned.has("prefer_time") }?.preferTime.word(),
                             ),
                         loading = false,
                         category = gig.category,
@@ -209,6 +212,15 @@ class HandleItViewModel
                 }
                 readBack.anew(_ui.value.sheet?.let(::dto))
             }
+        }
+
+        /** A page that was opened from here may have changed what this rests on. What was typed stays, and says when it can't. */
+        fun returned() = if (ruleId != null && saved.get<ArrayList<String>>(TYPED) == null) load() else readAgain()
+
+        /** What is saved now, in place of what was typed over an older one. */
+        fun reload() {
+            saved.remove<ArrayList<String>>(TYPED)
+            load()
         }
 
         /** What runs now; what is over is started again with the same instructions, but not with the time that has passed. */
@@ -274,16 +286,14 @@ class HandleItViewModel
         }
     }
 
-/** What a preference decides here (68), a suggestion about the time of day (67B), and "Repeat this" for the next tasks (69). */
+/** What a preference decides here (68), and a suggestion about the time of day (67B). */
 @Composable
-private fun HandleItLearning(
-    sheet: HandleItUi,
-    category: String?,
-    viewModel: HandleItViewModel,
-    onPreference: (memoryId: String) -> Unit,
-    onRepeat: (terms: DealFields, repeat: DealFields) -> Unit,
+internal fun TimeOfDayLearning(
+    read: DealPreviewResponse?,
+    onPreference: ((memoryId: String) -> Unit)?,
+    onTime: (String) -> Unit,
+    onAgain: () -> Unit,
 ) {
-    val read = sheet.reading.read
     UsedHere(read?.uses.orEmpty(), "prefer_time", onPreference)
     // What became of it stays in its place while the terms are read again without it.
     var answered by rememberSaveable { mutableStateOf<String?>(null) }
@@ -292,14 +302,26 @@ private fun HandleItLearning(
         answered,
         onAnswered = { suggestion, answer ->
             answered = answeredWords(answer)
-            val time = suggestion.id.substringAfterLast(':')
-            if (answer == SuggestionActionDto.ONCE && sheet.prefers) {
-                viewModel.change(sheet.terms.copy(preferTime = time, preferSaid = true))
-            } else {
-                viewModel.readAgain()
-            }
+            if (answer == SuggestionActionDto.ONCE) onTime(suggestion.id.substringAfterLast(':')) else onAgain()
         },
-        onStale = viewModel::readAgain,
+        onStale = onAgain,
+    )
+}
+
+/** All that was learned for a task that is posted, and "Repeat this" for the next ones (69). */
+@Composable
+private fun HandleItLearning(
+    sheet: HandleItUi,
+    category: String?,
+    viewModel: HandleItViewModel,
+    onPreference: (memoryId: String) -> Unit,
+    onRepeat: (terms: DealFields, repeat: DealFields) -> Unit,
+) {
+    TimeOfDayLearning(
+        sheet.reading.read,
+        rememberPreferenceTrip(onPreference, viewModel::returned),
+        onTime = { viewModel.change(sheet.terms.copy(preferTime = it, preferSaid = true)) },
+        onAgain = viewModel::readAgain,
     )
     if (sheet.editing) return
     DealCard(
@@ -341,6 +363,7 @@ fun HandleItTaskSheet(
             onClose = onClose,
             onAgain = viewModel::readAgain,
             onTakenCareOf = onTakenCareOf,
+            onReload = viewModel::reload,
             learning =
                 if (learningIsOn()) {
                     { HandleItLearning(sheet, ui.category, viewModel, onPreference, onRepeat) }

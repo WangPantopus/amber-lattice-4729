@@ -53,7 +53,7 @@ val NetworkError.dealId: String?
 /** The server's own reason, where asking again changes nothing by itself: "Pantopus can handle 5 at a time. Stop one first." */
 val NetworkError.standing: String? get() = message.takeIf { code in STANDS }
 
-private val STANDS = setOf(400, 403, 409)
+private val STANDS = setOf(400, 403, 409, 410)
 
 /** No answer came back: what was asked may have happened. Anything the server said is known. */
 val NetworkError.isUnheard: Boolean get() = code == null

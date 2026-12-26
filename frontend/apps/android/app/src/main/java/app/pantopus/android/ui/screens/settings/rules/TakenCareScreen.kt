@@ -106,7 +106,7 @@ fun TakenCareScreen(
     /** "Plan my weekend"; null while it is off. */
     onPlanWeekend: (() -> Unit)? = null,
     /** "Repeat this", after something that went well. */
-    onRepeat: ((AgainRepeatDto) -> Unit)? = null,
+    onRepeat: (AgainRepeatDto) -> (() -> Unit)? = { null },
     viewModel: TakenCareViewModel = hiltViewModel(),
 ) {
     val stored by viewModel.page.collectAsStateWithLifecycle()

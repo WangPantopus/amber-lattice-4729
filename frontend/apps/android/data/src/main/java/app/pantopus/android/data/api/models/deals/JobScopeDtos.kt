@@ -17,6 +17,8 @@ data class RequirementsResponse(
     val max: Int = 6,
     val items: List<RequirementOfferDto> = emptyList(),
     val extras: List<ExtraOfferDto> = emptyList(),
+    /** "Tick haul-away when you post the next one?" (`deal_learning`). */
+    val suggestion: SuggestionDto? = null,
 )
 
 /** One thing a job of this kind can include. */

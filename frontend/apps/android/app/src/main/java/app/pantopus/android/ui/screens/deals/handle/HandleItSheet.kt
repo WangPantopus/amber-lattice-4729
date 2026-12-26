@@ -20,6 +20,7 @@ import app.pantopus.android.ui.screens.autopilot.DecisionButton
 import app.pantopus.android.ui.screens.autopilot.DecisionFact
 import app.pantopus.android.ui.screens.autopilot.DecisionSheet
 import app.pantopus.android.ui.screens.autopilot.DecisionUi
+import app.pantopus.android.ui.screens.deals.AT_THE_SAME_PRICE
 import app.pantopus.android.ui.screens.deals.AdjustRow
 import app.pantopus.android.ui.screens.deals.ChoiceKind
 import app.pantopus.android.ui.screens.deals.ChoiceRow
@@ -170,7 +171,7 @@ data class HandleItTerms(
 }
 
 /** `"morning"` as a word. */
-private fun RawJson?.word(): String? = this?.json?.trim('"')?.takeUnless { it == "null" || it.isEmpty() }
+internal fun RawJson?.word(): String? = this?.json?.trim('"')?.takeUnless { it == "null" || it.isEmpty() }
 
 /** A problem the server found, by the field it is about. */
 data class TermsProblem(
@@ -208,7 +209,17 @@ data class HandleItUi(
     val tried: Boolean = false,
     /** "At the same price" can be chosen (`deal_learning`). */
     val prefers: Boolean = false,
+    /** The time of day a preference had filled in when these were turned on: whether it still counts is the server's to say. */
+    val learnedTime: String? = null,
 ) {
+    /** What goes first at the same price: their own word, or what the server reads where a preference decides. */
+    val preferShown: String?
+        get() {
+            val read = reading.understood?.terms
+            val own = terms.preferSaid && (learnedTime == null || learnedTime != terms.preferTime)
+            return if (own || read == null) terms.preferTime else read.preferTime.word()
+        }
+
     /** The level that counts: one that isn't offered here is the first one. */
     val level: String
         get() = terms.negotiate.level.takeIf { chosen -> levels.any { it.id == chosen && it.offered } } ?: DealLevelDto.ASSIST
@@ -241,7 +252,9 @@ fun HandleItSheet(
     onAgain: () -> Unit = {},
     /** Where one of five can be stopped; null in the composer. */
     onTakenCareOf: (() -> Unit)? = null,
-    /** What was learned, and "Repeat this" (`deal_learning`); null in the composer. */
+    /** What is saved now, after it was changed elsewhere; null where nothing runs yet. */
+    onReload: (() -> Unit)? = null,
+    /** What was learned, and "Repeat this" (`deal_learning`). */
     learning: (@Composable () -> Unit)? = null,
 ) = DecisionSheet(
     ui =
@@ -266,13 +279,13 @@ fun HandleItSheet(
             LevelChoices(ui.levels, ui.level, { onTerms(ui.terms.copy(negotiate = ui.terms.negotiate.at(it))) }, tag = "handleIt")
             HandleItRules(ui, onTerms)
             learning?.invoke()
-            HandleItPermission(ui, onAgain, onTakenCareOf)
+            HandleItPermission(ui, onAgain, onTakenCareOf, onReload)
             ui.problemOf(null)?.let { DealProblem(it) }
         }
     },
 )
 
-private val TIMES =
+internal val TIMES =
     listOf<Pair<String?, String>>(
         null to "Nothing first",
         "morning" to "Mornings first",
@@ -314,8 +327,7 @@ private fun HandleItRules(
                 ) { onTerms(ui.terms.copy(priority = it)) }
             },
             SheetRow {
-                val first = if (ui.terms.preferSaid) ui.terms.preferTime else ui.reading.understood?.terms?.preferTime.word()
-                ChoiceRow("At the same price", TIMES, first, "handleIt.preferTime") {
+                ChoiceRow(AT_THE_SAME_PRICE, TIMES, ui.preferShown, "handleIt.preferTime") {
                     onTerms(ui.terms.copy(preferTime = it, preferSaid = true))
                 }
             }.takeIf { ui.prefers },
@@ -432,6 +444,7 @@ private fun HandleItPermission(
     ui: HandleItUi,
     onAgain: () -> Unit,
     onTakenCareOf: (() -> Unit)?,
+    onReload: (() -> Unit)?,
 ) {
     val reading = ui.reading
     val read = reading.read
@@ -441,7 +454,12 @@ private fun HandleItPermission(
             WhatYouGet(read.get, reading.settled)
             WhatYouAllow(read, reading.settled, listOfNotNull(starts, read.endsLine).joinToString(" "))
         }
-        reading.failed != null -> DealSaid(reading.failed, Modifier.testTag("handleIt.unread"), reading.way(onAgain, onTakenCareOf))
+        reading.failed != null ->
+            DealSaid(
+                reading.failed,
+                Modifier.testTag("handleIt.unread"),
+                reading.way(onAgain, onTakenCareOf, onReload),
+            )
         else -> DealNote("One moment…")
     }
 }

@@ -323,6 +323,7 @@ private fun NavGraphBuilder.goalForms(nav: NavHostController) {
                 onBack = { nav.popBackStack() },
                 onDone = nav::leaveSaying,
                 onTakenCareOf = { nav.openLink("pantopus://settings/rules") },
+                onPreference = { nav.openOnce(LearningPages.preference(it)) },
             )
         }
     }

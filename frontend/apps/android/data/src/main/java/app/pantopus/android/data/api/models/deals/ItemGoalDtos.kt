@@ -109,7 +109,7 @@ data class ItemPreviewResponse(
     val revision: Int? = null,
     val title: String = "",
     val terms: ItemGoalTermsDto = ItemGoalTermsDto(),
-    val summary: List<LabeledValueDto> = emptyList(),
+    override val summary: List<LabeledValueDto> = emptyList(),
     override val allowed: List<String> = emptyList(),
     override val never: List<String> = emptyList(),
     @Json(name = "others_see") override val othersSee: String? = null,

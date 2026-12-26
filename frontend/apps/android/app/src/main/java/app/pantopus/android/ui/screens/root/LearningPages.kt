@@ -2,6 +2,7 @@ package app.pantopus.android.ui.screens.root
 
 import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +21,7 @@ import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.ui.screens.deals.learning.LearningGateViewModel
 import app.pantopus.android.ui.screens.deals.learning.LearningRoutes
 import app.pantopus.android.ui.screens.deals.learning.LearningScreen
+import app.pantopus.android.ui.screens.deals.learning.LocalPreferenceLink
 import app.pantopus.android.ui.screens.deals.learning.PlanWeekendScreen
 import app.pantopus.android.ui.screens.deals.learning.PreferenceScreen
 import app.pantopus.android.ui.screens.deals.learning.PreferenceViewModel
@@ -156,6 +158,13 @@ internal fun repeatRoute(role: RepeatRole): String =
         RepeatRole.Poster -> LearningPages.repeatTasks()
     }
 
+/** A wizard, with the way from one of its rows to the preference that filled it in. */
+@Composable
+internal fun WithPreferenceLink(
+    nav: NavHostController,
+    wizard: @Composable () -> Unit,
+) = CompositionLocalProvider(LocalPreferenceLink provides { nav.openOnce(LearningPages.preference(it)) }, wizard)
+
 /** "Plan my weekend" from Taken care of; null while it is off. */
 @Composable
 internal fun rememberPlanOpener(
@@ -166,12 +175,22 @@ internal fun rememberPlanOpener(
     return if (work && learningIsOn()) ({ nav.openOnce(LearningPages.planWeekend()) }) else null
 }
 
-/** "Repeat this" after something went well: only for what this phone can repeat now. */
+/** "Repeat this" after something went well: the way to its form, or null for what can't be repeated here now. */
 @Composable
-internal fun rememberRepeatOpener(nav: NavHostController): (AgainRepeatDto) -> Unit =
-    remember(nav) {
-        { again -> RepeatRole.of(again.role)?.let { nav.openRepeat(it, DealFields(again.terms), DealFields(again.repeat)) } }
+internal fun rememberRepeatOpener(
+    nav: NavHostController,
+    gate: DealGateViewModel = hiltViewModel(),
+): (AgainRepeatDto) -> (() -> Unit)? {
+    val work by gate.dealsOn.collectAsStateWithLifecycle()
+    val things by gate.on(DealSwitches.Need.ItemDeals).collectAsStateWithLifecycle()
+    return remember(nav, work, things) {
+        { again ->
+            RepeatRole.of(again.role)?.takeIf { if (it == RepeatRole.Buyer) things else work }?.let { role ->
+                { nav.openRepeat(role, DealFields(again.terms), DealFields(again.repeat)) }
+            }
+        }
     }
+}
 
 private fun NavHostController.learningRoutes() =
     LearningRoutes(

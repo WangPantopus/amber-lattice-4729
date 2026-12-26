@@ -41,6 +41,7 @@ import app.pantopus.android.ui.screens.deals.learning.SuggestionHere
 import app.pantopus.android.ui.screens.deals.learning.UsedHere
 import app.pantopus.android.ui.screens.deals.learning.answeredWords
 import app.pantopus.android.ui.screens.deals.learning.learningIsOn
+import app.pantopus.android.ui.screens.deals.learning.rememberPreferenceTrip
 import app.pantopus.android.ui.screens.deals.rememberAsksFirst
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 
@@ -163,7 +164,7 @@ private fun FindWorkForm(
     }
     WorkGoal(ui, viewModel, onCategories, onAvailability)
     val learns = learningIsOn()
-    if (learns) UsedHere(read?.uses.orEmpty(), "categories", routes.onPreference)
+    if (learns) UsedHere(read?.uses.orEmpty(), "categories", rememberPreferenceTrip(routes.onPreference, viewModel::returned))
     if (ui.canNegotiate) {
         // Such a yes as "Handle everything" is for one search.
         val levels =
@@ -176,7 +177,7 @@ private fun FindWorkForm(
     AdjustRow(read?.adjustLine, ui.wrongInside(asksFirst), "findWork.adjust") { WorkAdjust(ui, asksFirst, viewModel::change) }
     if (learns) WorkLearning(ui, viewModel)
     WhatYouGet(read?.get.orEmpty(), ui.reading.settled)
-    HelperPermission(ui, viewModel::readAgain, routes.onTakenCareOf)
+    HelperPermission(ui, viewModel::readAgain, routes.onTakenCareOf, viewModel::reload)
 }
 
 /** "Repeat this" (69), and what Pantopus may suggest to remember, right in the sheet it is about (67B). */

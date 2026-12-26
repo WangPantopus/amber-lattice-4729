@@ -127,13 +127,21 @@ private fun PlanForm(
             onClick = routes.onAddHome,
         )
     }
+    ui.taken?.let { said ->
+        DealSaid(
+            said.words,
+            Modifier.testTag("plan.taken"),
+            action = said.existing?.let { DealAction("Open it", { routes.onDeal(it) }, tag = "plan.existing") },
+        )
+    }
+    val onPreference = rememberPreferenceTrip(routes.onPreference, viewModel::returned)
     DealGroup {
         DealHeading("How much do you want to earn?")
         PlanRows(ui, viewModel, onSheet)
         listOf(PlanDraft.WEEKEND, "windows", "categories").mapNotNull(ui::problem).forEach {
             DealProblem(it, Modifier.testTag("plan.problem"))
         }
-        UsedHere(ui.uses, "categories", routes.onPreference)
+        UsedHere(ui.reading.read?.uses.orEmpty(), "categories", onPreference)
     }
     DealCard("Suggest a schedule", "Include fees, your travel allowance and supplies. Ask before booking each job.")
     ReadBackWords(ui.reading, ui.draft.wrong().isNotEmpty(), viewModel::readAgain, routes.onDeal, viewModel::reload)

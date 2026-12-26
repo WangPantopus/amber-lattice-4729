@@ -40,7 +40,7 @@ fun LearningBlockDto.asExtras(
     onOpenLink: (String) -> Unit,
     /** The page is read again: a suggestion was answered, or says something else by now. */
     onChanged: () -> Unit,
-    onRepeat: ((AgainRepeatDto) -> Unit)? = null,
+    onRepeat: (AgainRepeatDto) -> (() -> Unit)? = { null },
 ): CareExtras =
     CareExtras(
         afterComingUp = suggestion?.let { one -> { SuggestionCard(one, onStale = onChanged) } },

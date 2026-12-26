@@ -34,6 +34,8 @@ data class SellDraft(
     val by: String? = null,
     /** `buyer`, `seller`, or null: left open. */
     val loading: String? = null,
+    /** They said who loads, also when that is nobody in particular. Until then it is left out, and a preference may stand in. */
+    val loadingSaid: Boolean = false,
     /** Which fields a remembered preference filled in, as the server gave it: a JSON list. Another choice is their own word. */
     val learned: String = "[]",
     val strategy: String = BALANCED,
@@ -72,9 +74,9 @@ data class SellDraft(
                 .put("level", now)
                 .put("min_net_cents", amountJson(min))
                 .put("by", by ?: JSONObject.NULL)
-                .put("loading", loading ?: JSONObject.NULL)
                 .put("strategy", strategy)
                 .put("until", until ?: JSONObject.NULL)
+        if (loading != null || loadingSaid) json.put("loading", loading ?: JSONObject.NULL)
         if (learned != NONE) json.put("learned", JSONArray(learned))
         if (now != DealLevelDto.ASSIST) json.put("target_cents", amountJson(aim.typed)).put("last_cents", amountJson(last))
         val from = dollarsToCents(autoFrom)?.takeIf { now == DealLevelDto.HANDLE && it >= LEAST_CENTS }
@@ -94,6 +96,7 @@ data class SellDraft(
             .put("min", min)
             .put("by", by ?: JSONObject.NULL)
             .put("loading", loading ?: JSONObject.NULL)
+            .put("loadingSaid", loadingSaid)
             .put("learned", learned)
             .put("strategy", strategy)
             .put("until", until ?: JSONObject.NULL)
@@ -124,6 +127,7 @@ data class SellDraft(
             min = terms.minNetCents.asTyped(),
             by = terms.by,
             loading = terms.loading,
+            loadingSaid = saved,
             learned = JSONArray(terms.learned.orEmpty()).toString(),
             strategy = terms.strategy ?: BALANCED,
             until = terms.until.takeIf { saved },
@@ -142,6 +146,7 @@ data class SellDraft(
                         min = kept.getString("min"),
                         by = said("by"),
                         loading = said("loading"),
+                        loadingSaid = kept.optBoolean("loadingSaid"),
                         learned = kept.optString("learned", NONE),
                         strategy = kept.getString("strategy"),
                         until = said("until"),

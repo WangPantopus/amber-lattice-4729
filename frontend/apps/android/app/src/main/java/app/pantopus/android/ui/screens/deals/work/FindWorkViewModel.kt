@@ -13,6 +13,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.DealRole
 import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.deals.DealsRepository
+import app.pantopus.android.data.deals.LearningSwitch
 import app.pantopus.android.data.deals.RepeatsRepository
 import app.pantopus.android.data.deals.standing
 import app.pantopus.android.data.network.NetworkMonitor
@@ -112,6 +113,7 @@ class FindWorkViewModel
     constructor(
         private val deals: DealsRepository,
         private val switches: DealSwitches,
+        private val learning: LearningSwitch,
         private val repeats: RepeatsRepository,
         private val saved: SavedStateHandle,
         network: NetworkMonitor,
@@ -166,12 +168,30 @@ class FindWorkViewModel
             viewModelScope.launch {
                 readBack.reading.collect { now ->
                     _ui.update { it.copy(reading = now) }
+                    // Refused with "Repeat this" on: the switch may have gone off meanwhile.
+                    if (now.failed != null && _ui.value.terms.repeat.on) learning.refresh()
                     val terms = _ui.value.takeIf { it.negotiates }?.terms ?: return@collect
                     val filled = terms.withFirst(now)
                     if (filled != terms) change(filled)
                 }
             }
             viewModelScope.launch { online.collect { if (it) readBack.afterOffline() } }
+            // Without "Repeat this" there is only the ordinary search, and its row isn't drawn.
+            viewModelScope.launch {
+                learning.on.collect { on ->
+                    val terms = _ui.value.terms
+                    if (!on && terms.repeat.on && clock == null) change(terms.repeating(terms.repeat.copy(on = false)))
+                }
+            }
+        }
+
+        /** A page that was opened from here may have changed what this rests on. What was typed stays, and says when it can't. */
+        fun returned() = if (dealId != null && saved.get<String>(TERMS) == null) load() else readAgain()
+
+        /** What is saved now, in place of what was typed over an older one. */
+        fun reload() {
+            saved.remove<String>(TERMS)
+            load()
         }
 
         /** The permission is read again a moment after every change. */
@@ -201,14 +221,13 @@ class FindWorkViewModel
                     read = page?.terms
                     terms = page?.terms
                     clock = page?.terms?.repeat?.let(::DealFields)
-                    // An end that has passed isn't kept: twelve weeks on, until they say another day.
-                    clock?.let { repeat = RepeatDraft.from(it, saved = true) }
-                    if (over) repeat = repeat.copy(until = null)
+                    clock?.let { repeat = RepeatDraft.from(it, saved = true).renewed() }
                 } else {
                     // Empty terms: the server's own first ones, with "Choose at least one kind of job" which isn't said yet. After
                     // something that went well they are filled in with what that was.
-                    val handed = RepeatHandOver.take(RepeatRole.Helper).takeIf { saved.get<Boolean>(REPEAT_KEY) == true }
-                    repeat = RepeatDraft.from(handed?.repeat).copy(on = saved.get<Boolean>(REPEAT_KEY) == true)
+                    val again = saved.get<Boolean>(REPEAT_KEY) == true && (learning.on.value || learning.checkAgain())
+                    val handed = RepeatHandOver.take(RepeatRole.Helper).takeIf { again }
+                    repeat = RepeatDraft.from(handed?.repeat).copy(on = again)
                     val first = deals.preview(DealRole.Helper, handed?.let { repeats.asTerms(it.terms) } ?: DealTermsDto(), asksAge = false)
                     terms = (first as? NetworkResult.Success)?.data?.terms
                     filled = DealTermsDto(categories = terms?.categories, learned = terms?.learned)

@@ -108,6 +108,9 @@ data class RepeatDraft(
         ).toMap()
     }
 
+    /** Read again to go on: an end that has passed isn't kept, but twelve weeks on until they say another day. One still ahead is. */
+    fun renewed(): RepeatDraft = if (until?.isBefore(LocalDate.now()) == true) copy(until = null) else this
+
     override fun toString(): String = "RepeatDraft($on)"
 
     /** For a form's own saved state: what is typed survives the app being put away. */

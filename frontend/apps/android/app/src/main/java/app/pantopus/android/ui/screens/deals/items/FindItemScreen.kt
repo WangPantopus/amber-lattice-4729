@@ -33,6 +33,7 @@ import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.screens.autopilot.DecisionButton
 import app.pantopus.android.ui.screens.autopilot.DecisionSheet
 import app.pantopus.android.ui.screens.autopilot.DecisionUi
+import app.pantopus.android.ui.screens.deals.AT_THE_SAME_PRICE
 import app.pantopus.android.ui.screens.deals.AdjustRow
 import app.pantopus.android.ui.screens.deals.ChoiceKind
 import app.pantopus.android.ui.screens.deals.ChoiceRow
@@ -69,6 +70,7 @@ import app.pantopus.android.ui.screens.deals.learning.SuggestionHere
 import app.pantopus.android.ui.screens.deals.learning.UsedHere
 import app.pantopus.android.ui.screens.deals.learning.answeredWords
 import app.pantopus.android.ui.screens.deals.learning.learningIsOn
+import app.pantopus.android.ui.screens.deals.learning.rememberPreferenceTrip
 import app.pantopus.android.ui.screens.deals.rememberAsksFirst
 import app.pantopus.android.ui.screens.deals.way
 import app.pantopus.android.ui.screens.settings.rules.CarePage
@@ -198,8 +200,9 @@ private fun FindFields(
     )
     FindRules(ui, asksFirst, viewModel)
     val learns = learningIsOn()
+    val onPreference = rememberPreferenceTrip(routes.onPreference, viewModel::returned)
     AdjustRow(read?.adjustLine, ui.wrongInside(asksFirst), "findItem.adjust") { FindAdjust(ui, asksFirst, learns, viewModel) }
-    if (learns) FindLearning(ui, viewModel, routes)
+    if (learns) FindLearning(ui, viewModel, onPreference)
     WhatYouGet(read?.get.orEmpty(), ui.reading.settled)
     FindPermission(ui, viewModel, routes)
 }
@@ -209,11 +212,11 @@ private fun FindFields(
 private fun FindLearning(
     ui: FindItemUi,
     viewModel: FindItemViewModel,
-    routes: FindItemRoutes,
+    onPreference: ((memoryId: String) -> Unit)?,
 ) {
     val draft = ui.draft
     val read = ui.read
-    if (draft.way == FindItemDraft.EITHER) UsedHere(read?.uses.orEmpty(), "prefer", routes.onPreference)
+    if (draft.way == FindItemDraft.EITHER) UsedHere(read?.uses.orEmpty(), "prefer", onPreference)
     // What became of it stays in its place while the terms are read again without it.
     var answered by rememberSaveable { mutableStateOf<String?>(null) }
     SuggestionHere(
@@ -525,8 +528,7 @@ private fun FindAdjust(
             buildList<@Composable () -> Unit> {
                 if (learns && draft.way == FindItemDraft.EITHER) {
                     add {
-                        val first = if (draft.preferSaid) draft.prefer else ui.understood?.terms?.prefer
-                        ChoiceRow("At the same price", PREFERS, first, "findItem.prefer") {
+                        ChoiceRow(AT_THE_SAME_PRICE, PREFERS, draft.preferShown(ui.understood?.terms), "findItem.prefer") {
                             viewModel.change(draft.copy(prefer = it, preferSaid = true, learned = "[]"))
                         }
                     }
@@ -666,7 +668,7 @@ private fun FindPermission(
                 if (existing != null) {
                     DealAction("Open it", { routes.onDeal(existing) }, tag = "findItem.existing")
                 } else {
-                    ui.reading.way(viewModel::readAgain, routes.onTakenCareOf)
+                    ui.reading.way(viewModel::readAgain, routes.onTakenCareOf, viewModel::reload)
                 },
             )
         }

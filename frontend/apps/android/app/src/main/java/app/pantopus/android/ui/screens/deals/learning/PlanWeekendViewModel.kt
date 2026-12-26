@@ -7,7 +7,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.deals.DealFields
 import app.pantopus.android.data.api.models.deals.FieldsPreviewResponse
-import app.pantopus.android.data.api.models.deals.UsedPreferenceDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.DealsRepository
 import app.pantopus.android.data.deals.FieldsAsk
@@ -26,6 +25,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
 import javax.inject.Inject
 
 data class PlanWeekendUi(
@@ -38,8 +40,8 @@ data class PlanWeekendUi(
     val failed: Boolean = false,
     /** Refused with a reason that a second try doesn't change, and the plan there is already. */
     val refused: FormTrouble? = null,
-    /** What a preference filled in, while it wasn't changed. */
-    val uses: List<UsedPreferenceDto> = emptyList(),
+    /** The nearest weekend has a plan already: the way to it, over a form for the next one. */
+    val taken: FormTrouble? = null,
     val reading: FieldsReading = FieldsReading(),
     /** The button was tapped: now what is missing is said too. */
     val tried: Boolean = false,
@@ -92,12 +94,16 @@ class PlanWeekendViewModel
         fun load() {
             _ui.update { it.copy(loading = true, failed = false, refused = null, trouble = null, tried = false) }
             viewModelScope.launch {
-                when (val first = first()) {
-                    is NetworkResult.Success -> show(first.data)
+                val nearest = first()
+                val taken = (nearest as? NetworkResult.Failure)?.error?.takeIf { dealId == null && it.dealCode == EXISTS }
+                val weekends = weekendsFrom(LocalDate.now().with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)).toString())
+                when (val first = if (taken == null) nearest else nextFree(weekends) ?: nearest) {
+                    is NetworkResult.Success ->
+                        show(first.data, taken?.let { FormTrouble(it.message, it.dealId) }, weekends.takeIf { taken != null })
                     is NetworkResult.Failure -> {
                         val why = first.error.standing
                         if (why == null) switch.refresh()
-                        val existing = first.error.dealId.takeIf { first.error.dealCode == "DEAL_EXISTS" }
+                        val existing = first.error.dealId.takeIf { first.error.dealCode == EXISTS }
                         _ui.update {
                             it.copy(
                                 loading = false,
@@ -114,11 +120,17 @@ class PlanWeekendViewModel
             }
         }
 
+        /** There is one plan for a weekend: the first one without, or null when each has its own. */
+        private suspend fun nextFree(weekends: List<Pair<String, String>>): NetworkResult.Success<FieldsPreviewResponse>? =
+            weekends.firstNotNullOfOrNull { (saturday, _) ->
+                repeats.preview(ask(firstTerms(saturday))) as? NetworkResult.Success
+            }
+
         /** The server's own first terms, or those of the plan that is changed. */
         private suspend fun first(): NetworkResult<FieldsPreviewResponse> {
             val now =
                 if (dealId == null) {
-                    DealFields(mapOf("plan" to mapOf("weekend_of" to null, "target_cents" to null, "most_jobs" to MOST_JOBS)))
+                    firstTerms(null)
                 } else {
                     when (val page = repeats.page(dealId)) {
                         is NetworkResult.Failure -> return page
@@ -128,17 +140,25 @@ class PlanWeekendViewModel
             return repeats.preview(ask(now))
         }
 
+        /** Nothing said but the weekend; null: the next one with hours left. */
+        private fun firstTerms(saturday: String?) =
+            DealFields(mapOf("plan" to mapOf("weekend_of" to saturday, "target_cents" to null, "most_jobs" to MOST_JOBS)))
+
         private fun ask(terms: DealFields) = FieldsAsk(role = RepeatRole.Helper.wire, terms = terms, ruleId = dealId, revision = revision)
 
-        private fun show(read: FieldsPreviewResponse) {
+        private fun show(
+            read: FieldsPreviewResponse,
+            taken: FormTrouble? = null,
+            weekends: List<Pair<String, String>>? = null,
+        ) {
             learned = (read.terms["learned"] as? List<*>).orEmpty()
             val start = PlanDraft.from(read.terms)
             val typed = PlanDraft.fromJson(saved[DRAFT])
             _ui.update {
                 it.copy(
                     draft = typed ?: start,
-                    weekends = start.weekend?.let(::weekendsFrom).orEmpty(),
-                    uses = read.uses,
+                    weekends = weekends ?: start.weekend?.let(::weekendsFrom).orEmpty(),
+                    taken = taken,
                     loading = false,
                 )
             }
@@ -149,7 +169,6 @@ class PlanWeekendViewModel
         /** Changed by hand: it isn't filled in from a preference any more. */
         private fun forgetFilled(field: String) {
             learned = learned.filterNot { (it as? Map<*, *>)?.get("field") == field }
-            _ui.update { ui -> ui.copy(uses = ui.uses.filterNot { it.field == field }) }
         }
 
         fun change(draft: PlanDraft) {
@@ -162,6 +181,9 @@ class PlanWeekendViewModel
         private fun follow() = readBack.follow(_ui.value.draft.takeIf { it.wrong().isEmpty() }?.let { ask(it.toFields(learned)) })
 
         fun readAgain() = readBack.again()
+
+        /** A page that was opened from here may have changed what this rests on. What was typed stays, and says when it can't. */
+        fun returned() = if (dealId != null && saved.get<String>(DRAFT) == null) load() else readAgain()
 
         /** What was changed on another device is read, and what was typed over the older one goes. */
         fun reload() {
@@ -189,5 +211,6 @@ class PlanWeekendViewModel
             private const val DRAFT = "plan.draft"
             private const val CATEGORIES = "categories"
             private const val MOST_JOBS = 4
+            private const val EXISTS = "DEAL_EXISTS"
         }
     }
