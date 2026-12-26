@@ -4531,6 +4531,7 @@ router.get('/me/invite-code', verifyToken, async (req, res) => {
 // ============================================================
 // GET /api/users/me/monthly-receipt
 // Returns the stored receipt, or computes on-demand mid-month
+// (and again for one stored before it counted every kind of payment)
 // MUST be registered before the catch-all /:username route
 // ============================================================
 router.get('/me/monthly-receipt', verifyToken, async (req, res) => {
@@ -4552,12 +4553,12 @@ router.get('/me/monthly-receipt', verifyToken, async (req, res) => {
       .eq('month', month)
       .maybeSingle();
 
-    if (stored) {
+    const { computeMonthlyReceipt, VERSION } = require('../services/monthlyReceiptService');
+    if (stored?.receipt?.version === VERSION) {
       return res.json(stored.receipt);
     }
 
     // Not stored yet — compute on-demand (e.g. mid-month or job hasn't run)
-    const { computeMonthlyReceipt } = require('../services/monthlyReceiptService');
     const receipt = await computeMonthlyReceipt(userId, year, month);
     res.json(receipt);
   } catch (err) {
