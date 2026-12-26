@@ -184,7 +184,7 @@ of another, and a yes to an offer that was told before the server showed it.
 ## Still weak
 
 - "Sell with Pantopus" on a private match starts with an empty minimum, although its owner has just said one on the form. The server doesn't fill it in.
-- "Save draft" on the form that starts with photos closes it and keeps nothing. That is older than this work and the same in `dev`.
+- "Save draft" on the form that starts with photos closes it and keeps nothing, on both phones. That is older than this work and the same in `dev`. What was typed does come back after the app was closed, a private one as private.
 - Who can see something that is already up can't be changed on the phones, as decided: it is taken down and put up again.
 - The handover of phase 5 (the code at the door, "Something is wrong", reasons for canceling) isn't on the phones yet.
 - A seller's own bids on tasks show no "You receive" yet beyond what the bid form has always had.
