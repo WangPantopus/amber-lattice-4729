@@ -277,7 +277,6 @@ private struct SellPreferences: View {
         }
         .dealBox()
     }
-
 }
 
 /// The first offer, and where it comes from while it stands as it was suggested.

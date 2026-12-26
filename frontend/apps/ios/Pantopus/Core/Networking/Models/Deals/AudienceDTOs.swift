@@ -121,8 +121,8 @@ public struct PrivateFormReview: Decodable, Sendable, Hashable {
 }
 
 /// What a step answers: the thing it made.
-struct PrivateStepAnswer: Decodable, Sendable {
-    struct Thing: Decodable, Sendable {
+struct PrivateStepAnswer: Decodable {
+    struct Thing: Decodable {
         let id: String
         let status: String?
     }

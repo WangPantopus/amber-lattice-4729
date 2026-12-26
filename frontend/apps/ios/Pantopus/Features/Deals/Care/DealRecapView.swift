@@ -42,7 +42,7 @@ struct DealRecapView: View {
         .accessibilityIdentifier("dealRecap")
     }
 
-    @ViewBuilder private var content: some View {
+    private var content: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             DealSegments(
                 choices: ["week", "month"],

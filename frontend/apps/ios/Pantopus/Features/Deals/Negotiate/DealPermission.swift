@@ -120,7 +120,7 @@ struct DealMarkedList: View {
     /// Without a box: a summary beside the lists that count.
     var isPlain = false
 
-    @ViewBuilder var body: some View {
+    var body: some View {
         if isPlain { list.padding(.horizontal, 2) } else { list.dealBox() }
     }
 

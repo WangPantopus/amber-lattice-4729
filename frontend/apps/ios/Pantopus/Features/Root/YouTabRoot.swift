@@ -2116,7 +2116,7 @@ public struct YouTabRoot: View {
                 onHandle: { path.append(.findItem(FindItemStart(savedSearchId: $0.itemId))) },
                 onOpen: { openSaved($0) }
             )
-                .id(category)
+            .id(category)
         case let .searchTasks(words):
             GigSearchView(
                 startsWith: words,

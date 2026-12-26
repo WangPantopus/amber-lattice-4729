@@ -391,7 +391,6 @@ private struct FindItemMusts: View {
         .padding(.bottom, Spacing.s4)
     }
 
-    @ViewBuilder
     private func fact(_ fact: ItemFactList.Fact) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             Text(asked(fact))

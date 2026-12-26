@@ -45,9 +45,9 @@ struct ListingComposeDraftPreview: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityHidden(isLoading)
             Text(caption)
-            .font(.system(size: 12))
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
