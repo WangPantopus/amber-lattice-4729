@@ -30,7 +30,7 @@ const EARLY_MS = 30 * 60 * 1000;
 // ─── In words ──────────────────────────────────────────────────────────────
 
 const REASONS = {
-  buyer: [['changed_mind', 'I changed my mind'], ['found_another', 'I found another one'], ['cant_make_time', 'I can’t make the time']],
+  buyer: [['cant_make_time', 'I can’t make the time'], ['found_another', 'I found another one'], ['changed_mind', 'I changed my mind']],
   seller: [['sold_elsewhere', 'I sold it another way'], ['cant_make_time', 'I can’t make the time'], ['broken_or_changed', 'It’s broken or changed']],
 };
 const PROBLEMS = [['not_as_described', 'It’s not as described'], ['missing', 'Something is missing'], ['doesnt_work', 'It doesn’t work'], ['no_show', 'They didn’t come']];
@@ -129,29 +129,32 @@ function view(listing, offer, { reader, held = null, ended = false, name = null,
   const asks = !seller && open;
   const silent = clock(new Date(Math.max(Date.parse(offer.terms?.window?.end) || 0, ms) + DAY_MS).toISOString());
   const asksLine = `We’ll ask the seller to confirm they still have it. As soon as they do, we’ll release your card hold. If they say nothing, it’s released by ${silent}. If they say you have it, a person looks first.`;
-  const goes = seller ? 'We’ll release the hold on their card immediately.' : `We’ll release your card hold immediately. ${BANK}`;
-  const why = late ? 'Say why, or keep it between us. ' : changed ? 'The seller changed something, so no reason is needed. ' : asks ? '' : `No reason needed until ${clock(freeUntil)}. `;
+  const goes = seller ? 'We’ll release the hold on their card immediately. There’s no fee.' : `We’ll release your card hold immediately. There’s no fee. ${BANK}`;
+  // No list only while the agreed hour is still ahead, in the first half hour: nobody has set off then (17-founder-review.md, 1.2 and 2.4).
+  const tells = (late || open) && !changed;
+  const why = tells ? 'Say why, or keep it between us. ' : changed ? 'The seller changed something, so no reason is needed. ' : asks ? '' : `No reason needed until ${clock(freeUntil)}. `;
   const cancel = !seller && (given || received || problem || asked) ? null : {
     label: late || asks ? 'Cancel' : 'Cancel for free', free_until: freeUntil, asks_seller: asks,
-    line: `There’s no fee. ${why}${asks ? asksLine : goes}`,
+    line: asks ? `There’s no fee. ${why}${asksLine}` : `${goes} ${why}`.trim(),
     // `late_line` is for a card that Pantopus held by itself. Something reserved by hand is canceled with a reason, and counts for nothing.
-    reasons: late ? listed(REASONS[reader]) : null, private_reasons: late ? privately.choices(name) : null, late_line: null,
+    reasons: tells ? listed(REASONS[reader]) : null, private_reasons: tells ? privately.choices(name) : null, late_line: null,
   };
   const theyHaveIt = { label: asked ? 'No, they have it' : 'They have it and haven’t confirmed', done: given, enabled: open && !given, why: given ? (problem || hand.cancel ? 'We’re looking at it.' : 'We asked them to confirm.') : open ? null : early, title: `Does ${name || 'the buyer'} have it?`,
     body: asked ? 'The hold on their card stays, and somebody at Pantopus looks at it.' : 'We ask them to confirm, and you’re paid then. It charges nothing by itself.', yes: 'Yes, they have it', no: 'No' };
+  // While the seller is asked and says nothing: a day after the agreed hour, or after the question.
+  const until = asked && new Date(Math.max(Date.parse(offer.terms?.window?.end) || 0, Date.parse(asked.at)) + DAY_MS).toISOString();
   if (seller) {
     const state = problem ? 'problem' : asked ? 'asked' : 'held';
     // By the fee this payment was begun with.
     const net = held.payment.amount_total - (held.payment.amount_platform_fee || 0);
     return {
       state, title: { problem: problem?.what === 'no_answer' ? `${who} hasn’t answered` : buyerSaysSo(problem) ? 'The buyer says something is wrong' : 'We’re looking at it', asked: 'Do you still have it?', held: given ? `Waiting for ${who} to confirm` : `${price} is held on ${name ? `${name}’s` : 'the buyer’s'} card` }[state],
-      line: { problem: 'You haven’t been paid. We’re looking at it. If you still have it, don’t hand it over.', asked: `${reason ? `${reason.did}. “${reason.said}”` : 'This was canceled.'} If you still have it, we release the hold on their card now.`, held: `You receive ${words.dollars(net)} when they confirm that they have it.` }[state],
+      line: { problem: 'You haven’t been paid. We’re looking at it. If you still have it, don’t hand it over.', asked: `${reason ? `${reason.did}. “${reason.said}”` : 'This was canceled.'} If you still have it, we release the hold on their card now. If you don’t answer, it’s released by ${asked ? clock(until) : ''}.`, held: `Not paid yet. You receive ${words.dollars(net)} when they confirm that they have it.` }[state],
       you_receive_cents: net, warning: SELLER_WARNING, cancel: asked ? null : cancel, still_have: asked ? { label: 'Yes, I still have it' } : null, handed_over: theyHaveIt,
       code: problem || asked ? null : { label: 'Enter the buyer’s code', enabled: open && Boolean(code?.opened_at) && left > 0 && !outdated, why: outdated ? 'They have to look at what you corrected first.' : left <= 0 ? 'Too many wrong codes. They can still confirm on their own phone.' : !open ? early : code?.opened_at ? null : 'It’s on the buyer’s phone, for a door without a connection.', tries_left: Math.max(left, 0) },
     };
   }
   const state = problem ? 'problem' : asked ? 'asked' : 'held';
-  const until = asked && new Date(Math.max(Date.parse(offer.terms?.window?.end) || 0, Date.parse(asked.at)) + DAY_MS).toISOString();
   return {
     state, title: { problem: 'We’re looking at it', asked: `We asked ${name || 'the seller'} whether they still have it`, held: given ? 'The seller says you have it' : `${price} is held on your card` }[state],
     line: { problem: 'Your card stays held and isn’t charged meanwhile. If it’s solved, you can still confirm.', asked: `The hold on your card goes as soon as they say yes, and by ${asked ? clock(until) : ''} if they say nothing. If you do have it, confirm instead.`, held: given ? 'Confirm if that’s so. If not, or if something is wrong, tell us.' : 'You’re charged when you confirm that you have it, never because time passed.' }[state],

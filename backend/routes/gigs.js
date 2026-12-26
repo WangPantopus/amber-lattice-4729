@@ -7659,8 +7659,8 @@ router.get('/:id/my-bid', verifyToken, async (req, res) => {
       : null;
     // Another price can be suggested once a task, in whatever offer that was.
     // Kept for them while the poster pays (services/deals/reserve.js).
-    const reservation = bid && ['pending', 'pending_payment'].includes(bid.status) && await dealReserve.reserveOn(req.user) ? await dealReserve.forHelper(await compareBids.readGig(gigId), bid) : undefined;
-    return res.json({ bid, price_suggested: (data || []).some(gigPriceRules.isSuggested), ...(reservation === undefined ? {} : { reservation }) });
+    const kept = bid && ['pending', 'pending_payment'].includes(bid.status) && await dealReserve.reserveOn(req.user) ? await dealReserve.forHelper(await compareBids.readGig(gigId), bid) : {};
+    return res.json({ bid, price_suggested: (data || []).some(gigPriceRules.isSuggested), ...kept });
   } catch (err) {
     logger.error('My bid fetch error', { error: err.message, gigId, userId });
     return res.status(500).json({ error: 'Failed to fetch my bid' });
