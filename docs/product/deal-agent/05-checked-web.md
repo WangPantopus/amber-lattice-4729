@@ -229,7 +229,8 @@ both sides against a local server with the server's parts of all three and a sta
 Also seen: the answer to a yes lost on the way (found again) and a yes that never arrived (nothing claimed), a search changed on another device under the open page, a suggestion taken back while the yes to
 it was on its way, somebody else having decided about a fee first, offline, a debit card, no credit card, each switch off (no trace), 390 and 1,280 px, and double size in 320 px.
 
-Later the same morning: that a reservation is over, read by both sides after they missed the notice (`ended_reservation`), and one badge, the server's, on a listing that is on hold.
+Later the same morning: that a reservation is over, read by both sides after they missed the notice (`ended_reservation`), and one badge, the server's, on a listing that is on hold. Both also against the server as it goes into
+`dev` before the three parts above are there: then a search has no "Handle everything", the permission's address leads back to the search, and canceling a task works as today.
 
 ## What a fresh look found
 
