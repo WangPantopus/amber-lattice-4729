@@ -95,6 +95,8 @@ data class TitledLineDto(
 data class HelperReservedDto(
     val title: String = "",
     val line: String? = null,
+    /** "When" and "You’d receive". */
+    val rows: List<LabeledValueDto> = emptyList(),
 )
 
 /** "You booked Jamie · Sat, Jan 2 · 9–10 AM, $80" */
