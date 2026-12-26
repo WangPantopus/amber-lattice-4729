@@ -68,7 +68,8 @@ final class DealPageModel {
         do {
             let answer: ItemAskResponse = try await api.request(endpoint)
             let only = answer.answers.count == 1 ? answer.answers.first?.line : nil
-            toast = ToastMessage(text: only ?? "Asked. You\u{2019}ll hear when the \(match.privateId == nil ? "seller" : "owner") answers.", kind: .success)
+            let who = match.privateId == nil ? "seller" : "owner"
+            toast = ToastMessage(text: only ?? "Asked. You\u{2019}ll hear when the \(who) answers.", kind: .success)
         } catch {
             toast = ToastMessage(text: DealWords.words(for: error), kind: .error)
         }
