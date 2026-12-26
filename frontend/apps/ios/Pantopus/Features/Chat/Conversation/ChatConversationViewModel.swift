@@ -650,6 +650,7 @@ public final class ChatConversationViewModel {
 
     /// True while the block-user call is in flight.
     public private(set) var isBlocking = false
+    private(set) var isHidingChat = false
 
     /// True while `POST /api/users/:userId/report` is in flight.
     public private(set) var isReporting = false
@@ -2706,6 +2707,14 @@ public final class ChatConversationViewModel {
             logger.warning("block user failed: \(error)")
             return false
         }
+    }
+
+    /// "Hide this chat": out of the list until a new message arrives. False when it couldn't be saved.
+    func hideChat() async -> Bool {
+        guard case let .person(otherUserId) = mode, !isHidingChat else { return false }
+        isHidingChat = true
+        defer { isHidingChat = false }
+        return await HiddenChats.shared.hide(otherUserId: otherUserId, api: api)
     }
 
     /// Report the person counterparty — `POST /api/users/:userId/report`

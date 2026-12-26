@@ -65,7 +65,7 @@ export default function FindStep({ query, onQueryChange, businessId, onPick, onM
   return (
     <div className="space-y-4" data-testid="claim-find">
       <label className="block">
-        <span className="block text-sm font-medium text-app-text-strong mb-1">Business name, phone or licence number</span>
+        <span className="block text-sm font-medium text-app-text-strong mb-1">Business name, phone or license number</span>
         <span className="flex items-center gap-2 rounded-lg border border-app-border bg-app-surface px-3 focus-within:ring-2 focus-within:ring-violet-500 focus-within:border-violet-500">
           <Search className="h-4 w-4 shrink-0 text-app-text-secondary" aria-hidden="true" />
           <input
@@ -132,7 +132,7 @@ export default function FindStep({ query, onQueryChange, businessId, onPick, onM
 
       {results && results.length === 0 && !unavailable && (
         <p className="text-sm text-app-text-secondary" data-testid="claim-find-none">
-          Nothing found for &ldquo;{query.trim()}&rdquo;. Try its phone or licence number, or enter it yourself.
+          Nothing found for &ldquo;{query.trim()}&rdquo;. Try its phone or license number, or enter it yourself.
         </p>
       )}
 

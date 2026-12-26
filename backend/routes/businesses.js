@@ -3491,7 +3491,7 @@ router.post('/:businessId/catalog/:itemId/request', verifyToken, catalogRequestL
     if (req.user.accountType === 'curator') return res.status(403).json({ error: 'This account cannot send messages' });
     if (await isUnpublishedBusiness(businessId)) return res.status(404).json({ error: 'Catalog item not found' });
     if (await require('../services/blockService').isBlocked(actorUserId, businessId)) {
-      return res.status(403).json({ error: 'Unable to message this user' });
+      return res.status(403).json({ error: "You can't message this person." });
     }
     // The business's own team doesn't request its services: its page offers them no button (can_ask_quote), and the
     // request would be a message, with a push, to their own inbox.
@@ -3537,7 +3537,7 @@ router.post('/:businessId/catalog/:itemId/request', verifyToken, catalogRequestL
     });
   } catch (err) {
     if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
-    if (err.blocked) return res.status(403).json({ error: 'Unable to message this user' });
+    if (err.blocked) return res.status(403).json({ error: "You can't message this person." });
     logger.error('Catalog booking request error', { error: err.message });
     res.status(500).json({ error: 'Failed to create booking request' });
   }
@@ -4892,7 +4892,7 @@ router.post('/:businessId/inbox/start', verifyToken, inboxStartLimiter, async (r
 
     const { isBlocked } = require('../services/blockService');
     if (await isBlocked(userId, businessId)) {
-      return res.status(403).json({ error: 'Unable to message this user' });
+      return res.status(403).json({ error: "You can't message this person." });
     }
 
     // The conversation of exactly these two, found or made under the pair lock (get_or_create_direct_chat): inquiries

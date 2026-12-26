@@ -2,6 +2,8 @@
 
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.chats.AgreedPlanBody
+import app.pantopus.android.data.api.models.chats.AgreedTimeResponse
 import app.pantopus.android.data.api.models.plans.AcceptRequestBody
 import app.pantopus.android.data.api.models.plans.AskToJoinBody
 import app.pantopus.android.data.api.models.plans.AskToJoinResponse
@@ -157,6 +159,19 @@ interface PlansApi {
      */
     @GET("api/plans/host-as")
     suspend fun hostAs(): HostAsResponse
+
+    /** "Make it a plan": what the form starts with. Route `backend/routes/chatItems.js` `GET /agreed/:messageId`. */
+    @GET("api/chat/items/agreed/{messageId}")
+    suspend fun agreedTime(
+        @Path("messageId") messageId: String,
+    ): AgreedTimeResponse
+
+    /** The plan its host made of it: the card in the chat opens it from then on. */
+    @POST("api/chat/items/agreed/{messageId}/plan")
+    suspend fun agreedPlanMade(
+        @Path("messageId") messageId: String,
+        @Body body: AgreedPlanBody,
+    ): AgreedTimeResponse
 
     /**
      * `GET /api/businesses/:id/plans` (Plans with businesses, B6): the business's upcoming plans for its page. Empty

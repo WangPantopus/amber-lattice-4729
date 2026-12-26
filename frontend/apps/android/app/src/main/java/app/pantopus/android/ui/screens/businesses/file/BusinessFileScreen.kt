@@ -221,7 +221,7 @@ private fun FileLoaded(
         ClaimNote(
             text =
                 "Fixing a line changes what your page says, and it's shown as your answer. It doesn't change the state's " +
-                    "record. Licence, bond and insurance lines always show what the state says.",
+                    "record. License, bond and insurance lines always show what the state says.",
             tone = ClaimNoteTone.Info,
         )
     }
@@ -306,7 +306,7 @@ private fun OfficialGroup(
 ) {
     val allConfirmed = lines.all { it.status == STATUS_CONFIRMED }
     ClaimCard(modifier = Modifier.testTag("businessFile.official")) {
-        Header(title = "Licence, bond and insurance", status = if (allConfirmed) STATUS_CONFIRMED else STATUS_FOUND)
+        Header(title = "License, bond and insurance", status = if (allConfirmed) STATUS_CONFIRMED else STATUS_FOUND)
         lines.forEachIndexed { index, line ->
             if (index > 0) ClaimDivider()
             // The same tone as the public page: current, ending soon, not current.

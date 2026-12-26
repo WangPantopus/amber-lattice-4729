@@ -1264,7 +1264,7 @@ private fun LimitedLayout(
                 when (state.verificationKind) {
                     "residency" -> if (state.canOpenTasks) "Your private setup" else "Your residency request"
                     "ownership" -> "Home ownership verification"
-                    else -> "Home access unavailable"
+                    else -> state.refused?.let { "${it.home?.street ?: "Your home"}: not approved" } ?: "Home access unavailable"
                 },
                 style = PantopusTextStyle.body,
                 fontWeight = FontWeight.SemiBold,
@@ -1279,7 +1279,7 @@ private fun LimitedLayout(
                         }
                     "ownership" -> "Complete your ownership verification to request access to this Home."
                     // The server answered: this account has no shared access. Say so plainly (as web Place does).
-                    else -> "You don't have access to this Home."
+                    else -> state.refused?.allWords() ?: "You don't have access to this Home."
                 },
                 style = PantopusTextStyle.small,
                 color = PantopusColors.appTextSecondary,
@@ -1300,6 +1300,12 @@ private fun LimitedLayout(
                     onClick = onResidencyStatus,
                     modifier = Modifier.testTag("homeDashboard_residencyStatus"),
                 ) { Text("Residency status") }
+            }
+            if (state.verificationKind == null && state.refused != null && state.refused.waits() == null) {
+                Button(
+                    onClick = { if (state.refused.isResident) onResidencyStatus?.invoke() else onOwnership() },
+                    modifier = Modifier.testTag("homeDashboard_sendAnotherDocument"),
+                ) { Text("Send another document") }
             }
             if (state.verificationKind == "ownership") {
                 Button(

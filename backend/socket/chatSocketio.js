@@ -895,7 +895,7 @@ module.exports = (io, { isWebOrigin = () => false } = {}) => {
         if (room?.type === 'direct') {
           if (othersError || !Array.isArray(others)) throw blockCheckUnavailable();
           for (const other of others) {
-            if (await isBlocked(userId, other.user_id)) return callback({ error: 'Unable to message this user' });
+            if (await isBlocked(userId, other.user_id)) return callback({ error: "You can't message this person." });
           }
         }
 
@@ -933,7 +933,7 @@ module.exports = (io, { isWebOrigin = () => false } = {}) => {
           unpublishedBusinessIds([userId, otherUserId]),
           supabaseAdmin.from('User').select('id, account_type').in('id', [userId, otherUserId]),
         ]);
-        if (blocked) return callback({ error: 'Unable to message this user' });
+        if (blocked) return callback({ error: "You can't message this person." });
         if (accountsError) return callback({ error: 'Failed to create chat' });
         const accountType = new Map((accounts || []).map((row) => [String(row.id), row.account_type]));
         if (accountType.get(String(userId)) === 'curator') return callback({ error: 'This account cannot send messages' });

@@ -67,7 +67,7 @@ class ClaimOwnershipWizardViewModelTest {
         every { session.invalidated } returns invalidated
         coEvery { session.requireCurrent() } answers { check(current) { "Session changed" } }
         coEvery { access.list() } returns HomePrivateEvidenceList(emptyList(), scope, false, null)
-        coEvery { access.upload(any(), any(), any(), any(), any()) } answers { document.copy(id = firstArg()) }
+        coEvery { access.upload(any(), any(), any(), any(), any(), any()) } answers { document.copy(id = firstArg()) }
         every { access.lastFastCheck } returns null
         coEvery { repo.myOwnershipClaims() } returns
             NetworkResult.Success(MyOwnershipClaimsResponse(emptyList(), HomeClaimUploadSessionDto("actor", scope.sessionScope)))
@@ -443,6 +443,7 @@ class ClaimOwnershipWizardViewModelTest {
             model.picked(ClaimEvidenceSlot.Residency, file())
             model.onPrimary()
             coVerify { repo.submitClaim("home-1", match { it.method == "doc_upload" && it.claimType == "resident" }, scope.sessionScope) }
-            coVerify { access.upload(any(), "lease", any(), any(), any()) }
+            // The page says a reviewer inspects it, so it is marked for a person alone.
+            coVerify { access.upload(any(), "lease", any(), any(), any(), true) }
         }
 }

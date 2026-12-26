@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.plans.host
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.chats.AgreedTimeDto
 import app.pantopus.android.data.api.models.plans.CreatePlanBody
 import app.pantopus.android.data.api.models.plans.HostAsBusinessDto
 import app.pantopus.android.data.api.models.plans.HostAsLabelDto
@@ -106,7 +107,13 @@ data class HostHome(
     val city: String?,
     val latitude: Double?,
     val longitude: Double?,
-)
+) {
+    /** "Your home in Camas". */
+    val saysCity: String get() = listOfNotNull("Your home", city?.let { "in $it" }).joinToString(" ")
+
+    /** "Maya's home, Camas", for someone with more than one. */
+    val saysWhich: String get() = listOfNotNull(name, city).filter(String::isNotBlank).joinToString(", ").ifEmpty { "Your home" }
+}
 
 /** Everything the host is filling in. */
 data class HostDraft(
@@ -210,10 +217,14 @@ sealed interface HostInvitePeople {
 data class HostUi(
     val step: HostStep = HostStep.Type,
     val draft: HostDraft = HostDraft(),
+    /** What was in the draft when it was started: closing asks only about what the host added ([hasOwnInput]). */
+    val startedWith: HostInput = HostInput(),
     val zone: ZoneId = ZoneId.systemDefault(),
     val games: List<PlanGameDto> = emptyList(),
     val sports: PlansSportsDto? = null,
+    /** "My place", and the homes to choose from. */
     val home: HostHome? = null,
+    val homes: List<HostHome> = emptyList(),
     val places: List<PlanNearbyPlaceDto> = emptyList(),
     val placesLoading: Boolean = false,
     /** The server is still gathering the area's places (a first look can take up to a minute). */
@@ -428,6 +439,10 @@ class HostFlowViewModel
         /** "Pulse, reinvented" ("Want to come?", CONTRACT 6g): the Moment this plan starts from; null otherwise. */
         private val fromMoment: MomentPlanSeed? = MomentPlanHandoff.take()
 
+        /** "Make it a plan": the message whose agreed time this plan starts from, and the time once it is read. */
+        private val agreedId: String? = savedStateHandle.get<String>(PlansRoutes.AGREED_KEY)?.takeIf { it.isNotBlank() }
+        private var fromAgreed: AgreedTimeDto? = null
+
         private var placesSearch: Job? = null
         private var placesRead: Job? = null
         private var suggestJob: Job? = null
@@ -474,6 +489,7 @@ class HostFlowViewModel
                     _ui.update { it.copy(occasions = occasions.filter { o -> PlanKind.from(o.kind) != null }) }
                 }
             }
+            agreedId?.let { id -> viewModelScope.launch { readAgreed(id) } }
             // A newer kind only while its switch is on (Plans step 4); otherwise the type step shows, saying why.
             val switchedOff = kind?.isNew == true && !_ui.value.kindsOn
             if (switchedOff) _ui.update { it.copy(error = KINDS_UNAVAILABLE) }
@@ -512,7 +528,9 @@ class HostFlowViewModel
             val keepPrivate = plan.isPrivate && _ui.value.privateOn
             val roomMax = if (keepPrivate && _ui.value.guestAnswersOn && kind.countsPeople) ROOM_FOR_MAX else MAX_SPOTS
             val draft = copiedDraft(plan, kind, start, end, keepPrivate, roomMax)
-            _ui.update { it.copy(zone = zone, step = HostStep.Details, draft = draft, privateChoice = keepPrivate) }
+            _ui.update {
+                it.copy(zone = zone, step = HostStep.Details, draft = draft, startedWith = draft.input(), privateChoice = keepPrivate)
+            }
             showCopy(plan)
         }
 
@@ -540,16 +558,20 @@ class HostFlowViewModel
         private suspend fun loadContext(gameId: String?) {
             val generation = ++gamesGeneration
             val payload = (viewing.current() as? NetworkResult.Success)?.data ?: viewing.currentCopy()
-            val home = payload?.homes?.firstOrNull()?.let { HostHome(it.id, it.name, it.city, it.latitude, it.longitude) }
+            // The server puts the home they live in first.
+            val homes = payload?.homes.orEmpty().map { HostHome(it.id, it.name, it.city, it.latitude, it.longitude) }
+            val home = homes.firstOrNull { it.id == _ui.value.home?.id } ?: homes.firstOrNull()
             val homePoints = payload?.homes.orEmpty().mapNotNull { h -> h.latitude?.let { lat -> h.longitude?.let { lat to it } } }
             val reply = (repository.games("composer") as? NetworkResult.Success)?.data
             val games = reply?.games.orEmpty()
             val verified = (repository.mineCopy() ?: repository.mine().data)?.viewer?.verifiedAddress ?: false
             // "Host as" (B1): the businesses this person may post for; none for nearly everyone.
-            val businesses = if (fromMoment != null) emptyList() else repository.hostAs().filter { it.locations.isNotEmpty() }
+            val ownPlan = fromMoment != null || agreedId != null
+            val businesses = if (ownPlan) emptyList() else repository.hostAs().filter { it.locations.isNotEmpty() }
             _ui.update {
                 it.copy(
                     home = home,
+                    homes = homes,
                     homePoints = homePoints,
                     hostVerified = verified,
                     businesses = businesses,
@@ -587,7 +609,23 @@ class HostFlowViewModel
 
         // ---- H1 ----
 
+        /** Picks a kind. The one already being filled in opens as it was left; another takes the host's words along. */
         fun choose(kind: PlanKind) {
+            val before = _ui.value
+            if (before.isAlready(kind, occasion = null)) return showDetails()
+            startKind(kind)
+            settle(before)
+        }
+
+        private fun showDetails() = _ui.update { it.copy(step = HostStep.Details, error = null) }
+
+        /** A fresh draft counts as untouched as it stands; one the host had written in keeps their words. */
+        private fun settle(before: HostUi) =
+            _ui.update {
+                if (before.hasOwnInput) it.copy(draft = it.draft.carrying(before)) else it.copy(startedWith = it.draft.input())
+            }
+
+        private fun startKind(kind: PlanKind) {
             val now = LocalDateTime.now(_ui.value.zone)
             val start = sensibleStart(kind, now)
             _ui.value.chosenBusiness?.let { business ->
@@ -624,6 +662,30 @@ class HostFlowViewModel
             // A watch party starts on the soonest game, its chip checked and its title and time filled in (board H2, as on iOS).
             if (kind == PlanKind.WATCH_PARTY) automaticGame()?.let(::pickGame)
             fromMoment?.let { seed -> _ui.update { it.copy(draft = it.draft.filledFrom(seed)) } }
+            fromAgreed?.let { seed -> _ui.update { it.copy(draft = it.draft.filledFrom(seed, it.zone, it.privateOn)) } }
+        }
+
+        /** What to say instead of posting when the other made the plan while this one was being filled in. */
+        private suspend fun madeMeanwhile(): String? {
+            val now = fromAgreed?.let { repository.agreedTime(it.id) as? NetworkResult.Success }?.data
+            return now?.takeIf { it.planId != null }?.alreadyMade
+        }
+
+        /** The time they agreed on, read as the kinds show; a kind chosen meanwhile is filled as it arrives. */
+        private suspend fun readAgreed(messageId: String) {
+            val agreed = (repository.agreedTime(messageId) as? NetworkResult.Success)?.data
+            if (agreed == null || agreed.planId != null) {
+                val why = if (agreed == null) "This time can't be made into a plan any more." else agreed.alreadyMade
+                _ui.update { it.copy(error = why) }
+                return
+            }
+            fromAgreed = agreed
+            _ui.update {
+                if (it.draft.kind == null) return@update it
+                // What it fills in isn't the host's own: a form nobody touched still closes without asking.
+                val filled = it.draft.filledFrom(agreed, it.zone, it.privateOn)
+                it.copy(draft = filled, startedWith = if (it.hasOwnInput) it.startedWith else filled.input())
+            }
         }
 
         /**
@@ -707,6 +769,9 @@ class HostFlowViewModel
                     draft.copy(atHome = false, online = false)
                 }
             }
+
+        /** Another of the host's homes, for someone with more than one. */
+        fun chooseHome(id: String) = _ui.update { ui -> ui.copy(home = ui.homes.firstOrNull { it.id == id } ?: ui.home) }
 
         /** Where (Plans step 3): "A place", "My place" / "My porch", or "Online" ([HostWhere]). */
         fun setWhere(choice: String) {
@@ -812,11 +877,14 @@ class HostFlowViewModel
          */
         fun chooseOccasion(occasion: PlanOccasionDto) {
             val kind = PlanKind.from(occasion.kind) ?: return
-            choose(kind)
+            val before = _ui.value
+            if (before.isAlready(kind, occasion.key)) return showDetails()
+            startKind(kind)
             if (_ui.value.step != HostStep.Details) return
             _ui.update { ui ->
                 ui.copy(draft = filledFrom(ui, occasion), privateChoice = ui.privateChoice || occasionIsPrivate(ui, occasion))
             }
+            settle(before)
         }
 
         /** "Bring list" switched on opens the list (A9); off takes it away (Plans for the holidays, H2). */
@@ -1127,7 +1195,9 @@ class HostFlowViewModel
         private fun copyBusinessPlan(plan: PlanDto) {
             val business = _ui.value.businesses.firstOrNull { it.userId == plan.business?.userId } ?: return
             val (zone, draft) = copiedBusinessDraft(plan, business) ?: return
-            _ui.update { it.copy(zone = zone, step = HostStep.Details, hostAsChoice = business.userId, draft = draft) }
+            _ui.update {
+                it.copy(zone = zone, step = HostStep.Details, hostAsChoice = business.userId, draft = draft, startedWith = draft.input())
+            }
         }
 
         // ---- H7 ----
@@ -1201,6 +1271,10 @@ class HostFlowViewModel
             }
             _ui.update { it.copy(posting = true, error = null) }
             viewModelScope.launch {
+                madeMeanwhile()?.let { made ->
+                    _ui.update { it.copy(posting = false, error = made) }
+                    return@launch
+                }
                 val business = ui.business
                 val body =
                     if (business != null) {
@@ -1219,6 +1293,7 @@ class HostFlowViewModel
                     is NetworkResult.Success -> {
                         // The holidays' board 29: the new plan's page opens, with its invite sheet on the past plan's people.
                         val same = samePeopleFrom?.takeIf { ui.isPrivate }
+                        fromAgreed?.let { repository.agreedPlanMade(it.id, result.data.id) }
                         events.posted(result.data.id, then.takeIf { ui.isPrivate }, inviteNote(result.data), samePeopleFrom = same)
                         _ui.update { it.copy(posting = false, postedId = result.data.id, postedOpensPlan = same != null) }
                     }

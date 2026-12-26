@@ -23,7 +23,7 @@ final class MyHomesListViewModel: ListOfRowsDataSource {
 
     /// One add control: with no Homes the empty state's button adds one.
     var fab: FABAction? {
-        guard case .loaded = state, !entries.isEmpty || !shownClaims.isEmpty else { return nil }
+        guard case .loaded = state, !entries.isEmpty || !shownClaims.isEmpty || !refused.isEmpty else { return nil }
         return FABAction(icon: .plusCircle, accessibilityLabel: "Add a home", variant: .secondaryCreate, tint: .home, handler: onAddHome)
     }
 
@@ -70,6 +70,8 @@ final class MyHomesListViewModel: ListOfRowsDataSource {
     /// it's approved), as on web My Homes.
     private var claims: [OwnershipClaimDTO] = []
     private var claimsError: String?
+    /// The claims Pantopus turned down ("Not approved", as on web My Homes).
+    private var refused: [RefusedClaimDTO] = []
 
     init(
         api: APIClient = .shared,
@@ -108,6 +110,7 @@ final class MyHomesListViewModel: ListOfRowsDataSource {
         historyError = nil
         loadingHistory = false
         claims = []
+        refused = []
         claimsError = nil
         pendingEvent = nil
         actionError = nil
@@ -151,6 +154,7 @@ final class MyHomesListViewModel: ListOfRowsDataSource {
         entries = homes?.homes ?? []
         requests = page?.requests ?? []
         claims = claimsCopy?.claims ?? []
+        refused = claimsCopy?.refused ?? []
         nextCursor = page?.nextCursor
         // The store holds the Homes back when one of them is a guest's or ends on a date. Drawn without them, the list on
         // a big screen would close the Home open beside it; it stays loading until they are read.
@@ -304,11 +308,7 @@ final class MyHomesListViewModel: ListOfRowsDataSource {
             tint: .status(.success)
         )) }
         let pending = Self.pendingVerification(for: entry)
-        if pending != nil { chips.append(.init(
-            text: personal?.reviewLabel ?? "Verification in progress",
-            icon: .clock,
-            tint: .status(.warning)
-        )) }
+        if let chip = Self.pendingChip(pending, entry: entry, review: personal?.reviewLabel) { chips.append(chip) }
         let canDelete = entry.canDeleteHome == true
         let rowFooter = footer(for: entry, pending: pending, revision: revision)
         let secondary: (@Sendable () -> Void)? = if canDelete {
@@ -378,6 +378,15 @@ extension MyHomesListViewModel {
 // MARK: - Row footers
 
 extension MyHomesListViewModel {
+    /// What a Home the person only asked for waits on; a request the household turned down says so.
+    static func pendingChip(_ pending: PendingVerification?, entry: MyHome, review: String?) -> RowChip? {
+        guard let pending else { return nil }
+        if pending == .residency, entry.requestStatus == "rejected" {
+            return RowChip(text: "Request not accepted", icon: .xCircle, tint: .status(.error))
+        }
+        return RowChip(text: review ?? "Verification in progress", icon: .clock, tint: .status(.warning))
+    }
+
     /// The row opens a Home's overview, not its tasks or a step of its verification.
     func opensOverview(_ rowId: String) -> Bool {
         overviewIds.contains(rowId)
@@ -572,13 +581,18 @@ private extension MyHomesListViewModel {
                 rows: history
             ))
         }
-        state = sections.isEmpty ? .empty(.init(
+        sections += refusedSections(revision: revision)
+        state = sections.isEmpty ? .empty(nothingSaved) : .loaded(sections: sections, hasMore: false)
+    }
+
+    var nothingSaved: ListOfRowsState.EmptyContent {
+        ListOfRowsState.EmptyContent(
             icon: .home,
             headline: "No saved Homes yet",
             subcopy: "Add a Home to organize your private tasks, or continue a household invitation.",
             ctaTitle: "Add a home",
             onCTA: onAddHome
-        )) : .loaded(sections: sections, hasMore: false)
+        )
     }
 
     func recoveryRow(id: String, message: String, title: String, revision: Int, refreshAll: Bool = false) -> RowModel {
@@ -623,10 +637,14 @@ private extension MyHomesListViewModel {
             let response = try await read.value
             guard current(revision), !Task.isCancelled else { return }
             claims = response.claims
+            refused = response.refusedClaims(beside: entries)
             claimsError = nil
         } catch {
             guard current(revision) else { return }
-            if ScreenStore.isRefusal(error) { claims = [] }
+            if ScreenStore.isRefusal(error) {
+                claims = []
+                refused = []
+            }
             claimsError = "Your claims could not be checked. Retry."
         }
     }
@@ -638,6 +656,42 @@ private extension MyHomesListViewModel {
             rows.append(recoveryRow(id: "claims-retry", message: claimsError, title: "Retry claims", revision: revision, refreshAll: true))
         }
         return rows.isEmpty ? [] : [RowSection(id: "claims", header: "Verification in progress", rows: rows)]
+    }
+
+    func refusedSections(revision: Int) -> [RowSection] {
+        guard !refused.isEmpty else { return [] }
+        return [RowSection(id: "refused", header: "Not approved", rows: refused.map { refusedRow(for: $0, revision: revision) })]
+    }
+
+    /// What was turned down, why, and the way on: where the notice about it leads.
+    func refusedRow(for claim: RefusedClaimDTO, revision: Int) -> RowModel {
+        let open: @Sendable () -> Void = { [weak self] in
+            Task { @MainActor in
+                guard let self, self.current(revision) else { return }
+                if claim.isResident { self.onVerifyResidency?(claim.homeId) } else { self.onUploadOwnershipEvidence?(claim.homeId) }
+            }
+        }
+        let waits = claim.waits()
+        let words = [claim.words, claim.quotedReason, waits].compactMap { $0 }.joined(separator: " ")
+        return RowModel(
+            id: "refused_" + claim.id,
+            title: claim.home?.street ?? "Home",
+            subtitle: claim.home?.locality,
+            template: .avatarKebab,
+            leading: .typeIcon(.home, background: Theme.Color.homeBg, foreground: Theme.Color.home),
+            trailing: .none,
+            body: words,
+            footer: waits != nil ? nil : RowFooter(actions: [
+                RowFooterAction(
+                    title: "Send another document",
+                    icon: .arrowRight,
+                    variant: .primary,
+                    identifier: "myHomes.refused_\(claim.id).again",
+                    handler: open
+                )
+            ]),
+            bodyText: AttributedString(words)
+        )
     }
 
     /// The address claimed, the claim's kind and what it waits on. It opens
