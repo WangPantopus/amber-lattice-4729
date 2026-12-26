@@ -437,7 +437,7 @@ struct SellsItem: ViewModifier {
                 )
             }
             .navigationDestination(item: $deal) { id in
-                DealPageView(id: id, onBack: { deal = nil })
+                DealPageView(id: id) { deal = nil }
                     .readableColumn()
                     .toolbar(.hidden, for: .navigationBar)
                     .pushedPage(id)
