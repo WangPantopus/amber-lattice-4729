@@ -606,7 +606,7 @@ private struct PickupDeliveryPanel: View {
                             Text(locationTitle)
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(Theme.Color.appText)
-                            Text("Shown as approximate location to buyers")
+                            Text(viewModel.placeWords(viewModel.form.locationKind ?? .savedAddress))
                                 .font(.system(size: 11))
                                 .foregroundStyle(Theme.Color.appTextSecondary)
                         }
@@ -619,17 +619,9 @@ private struct PickupDeliveryPanel: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("listingComposeSnapLocation")
                 if viewModel.form.locationKind == .meetPoint {
-                    PantopusTextField(
-                        "Meet point name",
-                        text: Binding(
-                            get: { viewModel.form.locationLabel },
-                            set: { viewModel.setLocationLabel($0) }
-                        ),
-                        placeholder: "Lincoln Park bandshell",
-                        identifier: "listingComposeSnapLocationLabel"
-                    )
-                    .padding(.horizontal, Spacing.s3)
-                    .padding(.bottom, Spacing.s3)
+                    ListingMeetPointField(viewModel: viewModel, identifier: "listingComposeSnapLocationLabel")
+                        .padding(.horizontal, Spacing.s3)
+                        .padding(.bottom, Spacing.s3)
                 }
                 if !viewModel.asksItem { toggles }
             }
