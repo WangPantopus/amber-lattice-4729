@@ -163,7 +163,10 @@ internal fun repeatRoute(role: RepeatRole): String =
 internal fun WithPreferenceLink(
     nav: NavHostController,
     wizard: @Composable () -> Unit,
-) = CompositionLocalProvider(LocalPreferenceLink provides { nav.openOnce(LearningPages.preference(it)) }, wizard)
+) {
+    val open: (String) -> Unit = { nav.openOnce(LearningPages.preference(it)) }
+    CompositionLocalProvider(LocalPreferenceLink provides open) { wizard() }
+}
 
 /** "Plan my weekend" from Taken care of; null while it is off. */
 @Composable
