@@ -182,10 +182,10 @@ function posterPriceProblems(terms) {
   const { level, limit_cents: limit, target_cents: target, last_cents: last, trades } = terms;
   const extra = trades.filter((trade) => trade.kind === 'include').reduce((sum, trade) => sum + trade.up_to_cents, 0);
   const out = [];
-  if (level === 'negotiate' && !target) out.push({ field: 'target_cents', line: 'Say what to aim for. That’s the first offer I’d make.' });
-  if (last && !target && level !== 'negotiate') out.push({ field: 'target_cents', line: 'Say what to aim for first.' });
+  if (level === 'negotiate' && !target) out.push({ field: 'target_cents', line: 'Choose a first offer. I start there.' });
+  if (last && !target && level !== 'negotiate') out.push({ field: 'target_cents', line: 'Choose a first offer as well.' });
   if (target && limit && target > limit) out.push({ field: 'target_cents', line: `That’s over your ${words.dollars(limit)} limit.` });
-  else if (last && target && last < target) out.push({ field: 'last_cents', line: 'Your last offer can’t be less than what you aim for.' });
+  else if (last && target && last < target) out.push({ field: 'last_cents', line: 'Your last offer can’t be less than your first offer.' });
   else if (last && limit && last > limit) out.push({ field: 'last_cents', line: `That’s over your ${words.dollars(limit)} limit.` });
   else if (extra && limit && (last || target || 0) + extra > limit) out.push({ field: 'trades', line: `With everything extra that could pass your ${words.dollars(limit)} limit. Lower one of them.` });
   return out;
@@ -216,7 +216,7 @@ function handleWords(gig, terms, now) {
   return {
     allowed: [
       `Compare every ${word} with what your task asks for`, `Reserve the one I’d recommend for two hours, once your comparing ends (${until}) or sooner when it would run out. Only one that confirms everything, for ${terms.limit_cents ? words.dollars(terms.limit_cents) : 'your total'} or less`,
-      'Reserve the next best one if the first runs out unpaid. After two, or when you release one, I stop and ask', ...(talks ? [`Make each helper up to two offers for discussion, starting at ${terms.target_cents ? words.dollars(terms.target_cents) : 'what you aim for'}`] : []),
+      'Reserve the next best one if the first runs out unpaid. After two, or when you release one, I stop and ask', ...(talks ? [`Make each helper up to two offers for discussion, starting at ${terms.target_cents ? words.dollars(terms.target_cents) : 'your first offer'}`] : []),
     ],
     never: ['Pay, or hold anything on your card. You pay to book', 'Reserve before 8 AM or after 7 PM, or two people at once', 'Share your limit or your address'],
     others_see: `The helper reads that Pantopus reserved them for you, until when, and that you haven’t paid yet.${talks ? ' Offers I send are marked as from Pantopus for you.' : ''} Nobody sees your limit.`,
@@ -229,7 +229,7 @@ function posterWords(gig, terms, now) {
   const until = words.at(terms.until, terms.zone);
   return {
     summary: [
-      { label: 'Total limit, with fees', value: terms.limit_cents ? words.dollars(terms.limit_cents) : 'None' },
+      { label: 'Max total, with fees', value: terms.limit_cents ? words.dollars(terms.limit_cents) : 'None' },
       ...(scope.asked(gig).length ? [{ label: 'Must include', value: mustText(asked) }] : []),
       { label: 'Compare until', value: `${words.shortDay(until, now)} · ${words.hour(until)}` },
       { label: 'What matters most', value: PRIORITY_WORDS[terms.priority] },
@@ -237,7 +237,7 @@ function posterWords(gig, terms, now) {
       ...(terms.level === 'negotiate' ? negotiationRows(gig, terms) : []),
     ],
     ...(terms.level === 'negotiate' ? {
-      allowed: ['Compare bids', `Make each helper up to two offers for discussion, starting at ${terms.target_cents ? words.dollars(terms.target_cents) : 'what you aim for'}`, ...(terms.questions?.length ? [`Ask helpers about ${questionWords(terms.questions)}`] : []), 'Say yes to terms inside your limit, for discussion'],
+      allowed: ['Compare bids', `Make each helper up to two offers for discussion, starting at ${terms.target_cents ? words.dollars(terms.target_cents) : 'your first offer'}`, ...(terms.questions?.length ? [`Ask helpers about ${questionWords(terms.questions)}`] : []), 'Say yes to terms inside your limit, for discussion'],
       never: ['Hire or pay anyone', 'Share your limit or your address', 'Write anything but these offers and questions'],
       others_see: 'Helpers see the task, the time window and any offer I send, marked as from Pantopus for you. Nobody sees your limit or your last offer before it’s made.',
       sentence: goalLine(gig, terms, now) || 'Pantopus compares the bids and negotiates for you, inside your limit.',
@@ -256,7 +256,7 @@ function negotiationRows(gig, terms) {
   const rows = new Map(scope.asked(gig).map((item) => [item.key, item]));
   const of = (kind) => (terms.trades || []).filter((trade) => trade.kind === kind && rows.has(trade.key));
   return [
-    { label: 'Aim for', value: terms.target_cents ? words.dollars(terms.target_cents) : 'Not said' },
+    { label: 'First offer', value: terms.target_cents ? words.dollars(terms.target_cents) : 'Not said' },
     { label: 'Last offer', value: terms.last_cents ? words.dollars(terms.last_cents) : 'None' },
     ...of('include').map((trade) => ({ label: `More for ${rows.get(trade.key).noun}`, value: `up to ${words.dollars(trade.up_to_cents)}` })),
     ...(of('supply').length ? [{ label: 'I can provide', value: words.capital(words.listed(of('supply').map((trade) => rows.get(trade.key).bring))) }] : []),
@@ -301,11 +301,11 @@ function forHelper(home, given, now, { adult = null, negotiation = false, automa
   const { level, target_cents_per_hour: target, last_cents_per_hour: last } = given;
   if (level === 'negotiate') {
     if (!negotiation) problems.push({ field: 'level', line: 'This isn’t available right now.' });
-    if (!target) problems.push({ field: 'target_cents_per_hour', line: 'Say what to aim for by the hour. That’s the first offer I’d make.' });
+    if (!target) problems.push({ field: 'target_cents_per_hour', line: 'Choose a first offer by the hour. I start there.' });
     if (known.size && !covers.length) problems.push({ field: 'covers', line: 'Say what you can do and bring. I never promise anything else.' });
   }
   if (target && rate && target < rate) problems.push({ field: 'target_cents_per_hour', line: `That’s under your ${words.dollars(rate)} minimum.` });
-  else if (last && target && last > target) problems.push({ field: 'last_cents_per_hour', line: 'Your last offer can’t be more than what you aim for.' });
+  else if (last && target && last > target) problems.push({ field: 'last_cents_per_hour', line: 'Your last offer can’t be more than your first offer.' });
   else if (last && rate && last < rate) problems.push({ field: 'last_cents_per_hour', line: `That’s under your ${words.dollars(rate)} minimum.` });
   if (given.auto) {
     if (planned) problems.push({ field: 'auto', line: ASKS_FIRST });
@@ -358,7 +358,7 @@ function helperWords(terms, now) {
       { label: 'Search ends', value: words.shortDay(until, now) },
       ...(terms.auto ? [{ label: 'Handle everything', value: `Up to ${jobsText(terms.auto.most_jobs)}` }, ...(terms.level === 'negotiate' ? [] : [{ label: 'What you do and bring', value: coversText(terms.covers) }])] : []),
       ...(terms.level === 'negotiate' ? [
-        { label: 'Aim for', value: terms.target_cents_per_hour ? `${words.dollars(terms.target_cents_per_hour)} / hour` : 'Not said' },
+        { label: 'First offer', value: terms.target_cents_per_hour ? `${words.dollars(terms.target_cents_per_hour)} / hour` : 'Not said' },
         { label: 'Last offer', value: terms.last_cents_per_hour ? `${words.dollars(terms.last_cents_per_hour)} / hour` : 'None' },
         { label: 'What you do and bring', value: coversText(terms.covers) },
         { label: 'New discussions a day', value: terms.start_talks ? `Up to ${terms.per_day}` : 'None. I only find jobs.' },
@@ -367,7 +367,7 @@ function helperWords(terms, now) {
     ...(terms.auto ? automaticWords(terms, until) : terms.level === 'negotiate' ? {
       allowed: ['Look for open tasks that fit', ...(terms.start_talks ? [`Suggest terms on up to ${terms.per_day} of them a day, for discussion`] : []), 'Answer offers there with one more of your own, a yes or a pass'],
       never: ['Send a bid or take a job', 'Promise work you haven’t said you do', 'Share your minimum, your address or your travel numbers'],
-      others_see: 'The poster sees each offer I send, marked as from Pantopus for you. Nobody sees your minimum, your aim or your travel numbers.',
+      others_see: 'The poster sees each offer I send, marked as from Pantopus for you. Nobody sees your minimum, your travel numbers, or your last offer before it’s made.',
       ends_line: `I’ll look and negotiate until ${until.toFormat('LLL d')}. You send every bid yourself.`,
     } : {
       allowed: ['Look for open tasks that fit', 'Tell you when something new fits, at most once a day'], never: ['Send a bid', 'Write to anyone'],
