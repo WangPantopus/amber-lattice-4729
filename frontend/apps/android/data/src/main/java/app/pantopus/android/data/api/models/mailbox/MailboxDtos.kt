@@ -259,6 +259,23 @@ data class MailRemovedDto(
         get() = action == "deleted"
 }
 
+/** `GET /api/mailbox/deleted` response, newest first. */
+@JsonClass(generateAdapter = true)
+data class ShreddedMailResponse(
+    val mail: List<ShreddedMailDto> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class ShreddedMailDto(
+    val id: String,
+    @Json(name = "display_title") val displayTitle: String? = null,
+    val subject: String? = null,
+    @Json(name = "deleted_at") val deletedAt: String,
+    @Json(name = "restorable_until") val restorableUntil: String,
+    @Json(name = "deleted_by_name") val deletedByName: String? = null,
+    @Json(name = "deleted_by_me") val deletedByMe: Boolean? = null,
+)
+
 /** `POST /api/mailbox/:id/restore` response. */
 @JsonClass(generateAdapter = true)
 data class RestoreMailResponse(

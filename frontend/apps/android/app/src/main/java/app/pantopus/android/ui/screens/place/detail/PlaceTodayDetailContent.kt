@@ -193,10 +193,9 @@ data class TodayTabParts(
     val onRadonShown: () -> Unit = {},
     /**
      * Needs you (AI assistant phase 3), under the sky and the quick strip, above the hourly strip (nav simplification
-     * spec 2.1): it gets the tasks "Coming up at home" lists, so a task shows in one place only. With the house on
-     * Today its own card is there instead.
+     * spec 2.1). With the house on Today its own card is there instead.
      */
-    val needsYou: (@Composable (agendaTaskIds: Set<String>) -> Unit)? = null,
+    val needsYou: (@Composable () -> Unit)? = null,
     /** Share's "Or share in Pantopus": the Pulse composer or a chat with today's sky; null leaves them out. */
     val skyShare: SkySharePantopus? = null,
     /** "What do you need?" (Track A 2A), right after Needs you; null while the server has it off for the person. */
@@ -225,7 +224,7 @@ data class TodayTabParts(
      * card under the sky would be a page away; null: none.
      */
     val first: (@Composable () -> Unit)? = null,
-    /** Tasks Needs you already has (`taken_care_of`): "Coming up at home" leaves them out, so nothing shows twice. */
+    /** Tasks Needs you already has: "Coming up at home" leaves them out, so nothing shows twice. */
     val needsYouTaskIds: Set<String> = emptySet(),
     /** Needs you's own button asked for the pickup days: the calendar opens and comes into view, once. */
     val pickupDaysAsked: Boolean = false,
@@ -309,8 +308,6 @@ fun PlaceTodayDetailContent(
             )
         }
     val guest = intel.viewer?.role == "nonresident"
-    // What waits on the person: a task the agenda lists shows there only (phase 3 brief section 3).
-    val agendaTasks = remember(items, now.toLocalDate()) { agendaTaskIds(items, now.toLocalDate()) }
     val showBins = {
         calendarOpen = true
         scope.launch {
@@ -343,15 +340,14 @@ fun PlaceTodayDetailContent(
         onBins = showBins,
         onDetails = { openConditions(targets.conditions) },
         quickStrip = tab.quickStrip,
-        needsYou = tab.needsYou?.takeIf { tab.house == null }?.let { card -> { card(agendaTasks) } },
+        needsYou = tab.needsYou?.takeIf { tab.house == null },
         bandAlerts = if (tab.dedupeAlertBand) active - advisoriesShownAbove(active).toSet() else active,
         // The house on Today: its question and the "Needs you" card sit right under the picture.
         house =
             tab.house?.let { house ->
-                TodayHouseSky(house.sky(agendaTasks)) { pickupKinds ->
+                TodayHouseSky(house.sky()) { pickupKinds ->
                     TodayHouseUnderSky(
                         house = house,
-                        agendaTasks = agendaTasks,
                         pickup = pickupKinds?.let { pickupKindsLine(it) to showBins },
                         calendar = shownCalendar.takeUnless { guest },
                         actions = viewModel,
@@ -2036,17 +2032,6 @@ private fun conditionsSummary(
     return listOfNotNull("Forecast", "air quality", alerts, "sources").joinToString(" · ")
 }
 
-/** The tasks "Coming up at home" lists: its week's rows, or the next row it names after an empty week. */
-private fun agendaTaskIds(
-    items: List<AgendaItem>,
-    today: LocalDate,
-): Set<String> =
-    TodayAgenda
-        .window(items, today)
-        .ifEmpty { listOfNotNull(items.firstOrNull()) }
-        .mapNotNull { (it.source as? AgendaSource.Task)?.task?.id }
-        .toSet()
-
 /** Tip card 16's "Set pickup day": the editor opens once the calendar is on screen, and the request ends. */
 @Composable
 private fun PickupEditorRequestEffect(
@@ -2127,7 +2112,6 @@ private const val HOUSE_MAX_WIDTH_DP = 600
 @Suppress("LongParameterList")
 private fun TodayHouseUnderSky(
     house: TodayHouse,
-    agendaTasks: Set<String>,
     pickup: Pair<String, () -> Unit>?,
     /** The home's calendar, for a person who may set its schedule; null for a saved place or a guest. */
     calendar: PlaceAddressCalendarData?,
@@ -2146,5 +2130,5 @@ private fun TodayHouseUnderSky(
             modifier = Modifier.padding(top = 10.dp),
         )
     }
-    house.card(TodayHouseCard(agendaTaskIds = agendaTasks, pickup = pickup, saysQuiet = actions != null))
+    house.card(TodayHouseCard(pickup = pickup, saysQuiet = actions != null))
 }

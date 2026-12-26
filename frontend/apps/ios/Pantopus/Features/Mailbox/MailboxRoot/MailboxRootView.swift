@@ -23,6 +23,7 @@ public struct MailboxRootView: View {
     /// The open Duo's fold where it runs down the Mailbox: opened from another tab it has both halves, one piece of mail
     /// on each. In the Mail tab it lies on one half, beside the open piece.
     @State private var hinge: PlaceHinge?
+    @State private var showsShredded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The piece open beside the Mailbox on the open Duo.
     @Environment(\.openMailPieceId) private var openPieceId
@@ -252,11 +253,20 @@ public struct MailboxRootView: View {
                 Label("Hold my mail", systemImage: "calendar")
             }
             .accessibilityIdentifier("mailboxRootSettings.vacationHold")
+            Button {
+                showsShredded = true
+            } label: {
+                Label("Recently shredded", systemImage: "arrow.uturn.backward")
+            }
+            .accessibilityIdentifier("mailboxRootSettings.recentlyShredded")
         } label: {
             Icon(.moreVertical, size: 22, color: Theme.Color.appText)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
                 .pointerHighlight(cornerRadius: Radii.pill)
+        }
+        .sheet(isPresented: $showsShredded) {
+            RecentlyShreddedSheet(onBroughtBack: { Task { await viewModel.refresh() } }, onClose: { showsShredded = false })
         }
         .accessibilityLabel("More mail options")
         .accessibilityIdentifier("mailboxRootSettings")

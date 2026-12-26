@@ -312,6 +312,11 @@ extension ReinventedPulseModel {
         items.allSatisfy { $0.band == Self.elsewhereBand }
     }
 
+    /// The list says that it is quiet here: not over posts from other towns while no place of the person's is known.
+    var saysQuiet: Bool {
+        isLocallyEmpty && !(placeUnknown && !items.isEmpty)
+    }
+
     /// Everything within reach, as drawn, has something of the person's own area.
     var holdsOwnArea: Bool {
         items.contains(where: \.isOfOwnArea)

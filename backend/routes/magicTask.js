@@ -25,6 +25,7 @@ const Joi = require('joi');
 const logger = require('../utils/logger');
 const { generateMagicDraft, generateBasicDraft, VALID_CATEGORIES, canonicalGigCategory } = require('../services/magicTaskService');
 const { aiDraftLimiter } = require('../middleware/rateLimiter');
+const { withoutAi, mayStartByItself } = require('../services/pulse/aiSetting');
 const { checkDraftBudget } = require('../services/ai/assistantBudget');
 const { resolveModel } = require('../config/anthropic');
 const { userTimeZone } = require('../services/ai/chatContext');
@@ -360,7 +361,8 @@ router.post('/magic-draft', verifyToken, withPlainFallback, aiDraftLimiter, vali
 
   logger.info('Magic draft requested', { userId, textLength: text.length });
 
-  if (req.aiDraftRefused || await checkDraftBudget(userId)) {
+  // It starts while the words are typed, so it goes by the person's Pantopus AI setting (and the notice on the phones).
+  if (withoutAi(req) || req.aiDraftRefused || !(await mayStartByItself(req)) || await checkDraftBudget(userId)) {
     try {
       return res.json(generateBasicDraft(text, context || {}));
     } catch (fallbackErr) {

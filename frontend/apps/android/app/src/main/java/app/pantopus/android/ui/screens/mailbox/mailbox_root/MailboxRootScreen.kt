@@ -215,6 +215,7 @@ fun MailboxRootScreen(
                         onOpenRecords = onOpenRecords,
                         onOpenMailTasks = onOpenMailTasks,
                         offerSettings = offerSettingsEntries(homes, localOffersOn) { offerSettingsHome = it },
+                        onBroughtBack = viewModel::refresh,
                     )
                 },
                 modifier = Modifier.fillMaxSize(),
@@ -890,6 +891,7 @@ private fun MailboxTopBar(
     onOpenRecords: () -> Unit,
     onOpenMailTasks: () -> Unit,
     offerSettings: List<OfferSettingsEntry> = emptyList(),
+    onBroughtBack: () -> Unit = {},
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = Spacing.s1, end = Spacing.s1, top = Spacing.s2, bottom = Spacing.s1),
@@ -926,6 +928,7 @@ private fun MailboxTopBar(
             onOpenRecords = onOpenRecords,
             onOpenMailTasks = onOpenMailTasks,
             offerSettings = offerSettings,
+            onBroughtBack = onBroughtBack,
         )
     }
 }
@@ -941,14 +944,25 @@ private fun MailboxMenu(
     onOpenMailTasks: () -> Unit,
     /** Wave E: each household's offer settings; none (always, while `business_mail_campaigns` is off) draws no row. */
     offerSettings: List<OfferSettingsEntry> = emptyList(),
+    /** A shredded letter came back: the lists are read again. */
+    onBroughtBack: () -> Unit = {},
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var shredded by rememberSaveable { mutableStateOf(false) }
     IconButton(onClick = { expanded = true }, modifier = Modifier.testTag("mailboxRootSettings")) {
         PantopusIconImage(
             icon = PantopusIcon.MoreVertical,
             contentDescription = "Mailbox menu",
             size = 22.dp,
             tint = PantopusColors.appText,
+        )
+    }
+    if (shredded) {
+        RecentlyShreddedSheet(
+            onClose = { broughtBack ->
+                shredded = false
+                if (broughtBack) onBroughtBack()
+            },
         )
     }
     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -974,6 +988,7 @@ private fun MailboxMenu(
         entry("Home records", "homeRecords", onOpenRecords)
         entry("Stamps", "stamps", onOpenStamps)
         entry("Hold my mail", "vacationHold", onOpenVacationHold)
+        entry("Recently shredded", "recentlyShredded") { shredded = true }
         // Wave E: also the way back in once a household has turned local offers off (the shelf is gone then).
         offerSettings.forEach { entry(it.label, it.tag, it.open) }
         // The card table's quiet paper sounds (plan 8.3): on by default, kept on this phone only.
