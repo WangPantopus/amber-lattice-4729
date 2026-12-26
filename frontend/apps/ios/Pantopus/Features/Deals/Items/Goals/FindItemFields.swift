@@ -19,8 +19,14 @@ struct FindItemGoalFields: View {
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                 VStack(alignment: .leading, spacing: 0) {
                     DealRow(
-                        label: "Kind", value: model.kindText, opens: true, isOpen: model.open == .kind, identifier: "findItem.kind"
+                        label: "Kind",
+                        value: model.kindText,
+                        problem: model.problem("kind"),
+                        opens: true,
+                        isOpen: model.open == .kind,
+                        identifier: "findItem.kind"
                     ) { model.toggle(.kind) }
+                    .id("findItem.at.kind")
                     if model.open == .kind { kinds }
                 }
                 // A day and an end of its own belong to one search.

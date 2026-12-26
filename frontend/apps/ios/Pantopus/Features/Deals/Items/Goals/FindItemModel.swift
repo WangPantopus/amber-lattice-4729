@@ -326,12 +326,14 @@ final class FindItemModel: Identifiable {
     func problem(_ field: String) -> String? {
         if field == "target_cents", needsFirstOffer { return hasTried ? "Choose a first offer. I start there." : nil }
         guard let line = reader.problem(field) else { return nil }
-        if field == "query" { return hasTried ? line : nil }
+        if ["query", "kind"].contains(field) { return hasTried ? line : nil }
         if field == "target_cents" { return hasTried || !target.isEmpty ? line : nil }
         return line
     }
 
-    static let rows = ["query", "must", "by", "radius_miles", "limit_cents", "until", "target_cents", "last_cents", "same_day_cents"]
+    static let rows = [
+        "query", "kind", "must", "by", "radius_miles", "limit_cents", "until", "target_cents", "last_cents", "same_day_cents"
+    ]
 
     /// Said over the buttons: it has no row of its own.
     var otherProblems: [String] {
@@ -364,7 +366,8 @@ final class FindItemModel: Identifiable {
         guard let row = (Self.rows + ofRepeating).first(where: { problem($0) != nil }),
               let words = problem(row) else { return }
         if row == "must" { open = .must }
-        if ["query", "by", "radius_miles", "until"].contains(row) { isGoalOpen = true }
+        if row == "kind" { open = .kind }
+        if ["query", "kind", "by", "radius_miles", "until"].contains(row) { isGoalOpen = true }
         if ["last_cents", "same_day_cents"].contains(row) || row == "target_cents" && targetPlace == .adjust { isAdjusting = true }
         let place = row.hasPrefix("repeat.") ? RepeatFields.place : "findItem.at.\(row)"
         stoppedAt = DealProblemPlace(id: place, words: words, tries: (stoppedAt?.tries ?? 0) + 1)
