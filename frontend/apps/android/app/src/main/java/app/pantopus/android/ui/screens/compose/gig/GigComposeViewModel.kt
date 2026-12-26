@@ -42,6 +42,7 @@ import app.pantopus.android.data.gigs.GigDraftQueue
 import app.pantopus.android.data.gigs.GigQueuedDraft
 import app.pantopus.android.data.gigs.GigsRepository
 import app.pantopus.android.data.network.NetworkMonitor
+import app.pantopus.android.ui.screens.deals.AskedInChat
 import app.pantopus.android.ui.screens.deals.DealSaved
 import app.pantopus.android.ui.screens.deals.DealSaver
 import app.pantopus.android.ui.screens.deals.ReadBack
@@ -264,8 +265,43 @@ open class GigComposeViewModel
             // Words brought from another screen ([WORDS_KEY]), unless this form already has its own.
             val words = savedStateHandle.get<String>(WORDS_KEY)
             if (!words.isNullOrBlank() && _state.value.form.describeText.isBlank()) setDescribeText(words)
+            AskedInChat.task()?.takeIf { !_state.value.form.hasAnyData }?.let(::startFrom)
             HandleItTerms.fromWords(savedStateHandle.get<ArrayList<String>>(KEY_SHEET))?.let(::showHandleIt)
             followSwitches()
+        }
+
+        /**
+         * A task that was said in the chat ("Review task"; docs/product/deal-agent/19-short-sheet-contract.md, section 3): it opens
+         * where something is still missing, and is posted by its own button like any other.
+         */
+        private fun startFrom(asked: AskedInChat.Task) {
+            val task = asked.task
+            val start = task.start
+            listOf(FIELD_CATEGORY, FIELD_TITLE, FIELD_DESCRIPTION, FIELD_SCHEDULE, FIELD_LENGTH, FIELD_INCLUDES).forEach(::markTouched)
+            // What nobody said stays the server's to fill in.
+            val terms = HandleItTerms.from(asked.terms).copy(until = null)
+            savedStateHandle[KEY_AGREED] = ArrayList(asked.agreed)
+            _state.update {
+                it.copy(
+                    form =
+                        it.form.copy(
+                            step = GigComposeStep.FillGaps.ordinal0,
+                            describeText = task.description ?: task.title.orEmpty(),
+                            title = task.title.orEmpty(),
+                            description = task.description.orEmpty(),
+                            category = GigComposeCategory.fromBackendCategory(task.category),
+                            length = GigTaskLength.nearest(task.hours),
+                            scheduleType = if (start == null) GigComposeScheduleType.Flexible else GigComposeScheduleType.OneTime,
+                            scheduledStartISO = start,
+                            deadlineISO = task.end,
+                            includes = task.requirements.associate { one -> one.key to one.by },
+                            engagementOverride = GigEngagementMode.Quotes,
+                            handleIt = terms,
+                        ),
+                )
+            }
+            if (asked.opensSheet) savedStateHandle[KEY_SHEET] = terms.toWords()
+            persist()
         }
 
         // MARK: - What the job includes, and "Let Pantopus handle it" (docs/product/deal-agent)

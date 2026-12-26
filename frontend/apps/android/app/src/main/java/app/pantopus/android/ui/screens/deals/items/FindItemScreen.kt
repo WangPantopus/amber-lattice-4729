@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -23,6 +24,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.FactRowDto
+import app.pantopus.android.data.api.models.deals.HouseholdDto
 import app.pantopus.android.data.api.models.listings.ListingCategory
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
@@ -74,6 +76,8 @@ class FindItemRoutes(
     val onDeal: (dealId: String) -> Unit,
     val onAddHome: () -> Unit,
     val onTakenCareOf: () -> Unit,
+    /** A search somebody at home shared. */
+    val onHomeSearch: (id: String) -> Unit = {},
 )
 
 private const val MOST_WORDS = 100
@@ -86,6 +90,8 @@ fun FindItemScreen(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
     LaunchedEffect(ui.openDeal) { ui.openDeal?.let(routes.onDeal) }
+    LaunchedEffect(ui.openHome) { ui.openHome?.let(routes.onHomeSearch) }
+    val there = ui.somebodyLooks?.takeIf { !ui.typing }
     CarePage(
         title = if (ui.changes) "Change search" else "Buy with Pantopus",
         onBack = routes.onBack,
@@ -108,6 +114,16 @@ fun FindItemScreen(
             }
             ui.failed -> DealCouldntLoad(viewModel::load, busy = ui.loading)
             ui.loading -> CareRowsPlaceholder(rows = 6)
+            there != null ->
+                SomebodyIsLooking(
+                    there,
+                    chosen = ui.homeWay,
+                    working = ui.joining,
+                    problem = ui.homeProblem,
+                    onChoose = viewModel::chooseHome,
+                    onContinue = viewModel::goOnFromHome,
+                    onNotNow = routes.onBack,
+                )
             else -> {
                 FindFields(ui, viewModel, routes)
                 FindButtons(ui, online, viewModel)
@@ -164,6 +180,9 @@ private fun FindFields(
             onClick = routes.onAddHome,
         )
     }
+    // Kept while the terms are read again, so that the page doesn't jump.
+    val household = ui.understood?.household
+    household?.existing?.takeIf { it.joined }?.let { FollowedAlready(it, routes.onHomeSearch) }
     FindGoal(ui, viewModel)
     LevelChoices(
         ui.understood?.levels.orEmpty(),
@@ -172,6 +191,10 @@ private fun FindFields(
         "findItem.level",
     )
     FindRules(ui, asksFirst, viewModel)
+    household?.let { home ->
+        val choice = draft.shareHome?.let { if (it) HouseholdDto.HOME else HouseholdDto.ME } ?: home.choice
+        WhoseSearch(home.copy(choice = choice)) { viewModel.change(draft.copy(shareHome = it)) }
+    }
     AdjustRow(read?.adjustLine, ui.wrongInside(asksFirst), "findItem.adjust") { FindAdjust(ui, asksFirst, viewModel) }
     WhatYouGet(read?.get.orEmpty(), ui.reading.settled)
     FindPermission(ui, viewModel, routes)
@@ -241,6 +264,7 @@ private fun FindGoal(
                 placeholder = "Standing desk",
                 fieldTestTag = "findItem.query",
                 namesTheField = true,
+                modifier = Modifier.onFocusChanged { viewModel.typing(it.hasFocus) },
             )
             ui.problem("query")?.let { DealProblem(it) }
             WhatAndWhere(ui, viewModel)

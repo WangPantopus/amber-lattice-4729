@@ -1,6 +1,8 @@
 package app.pantopus.android.data.deals
 
 import app.pantopus.android.data.api.models.ai.AIRuleChangeBody
+import app.pantopus.android.data.api.models.deals.BehindItemCardDto
+import app.pantopus.android.data.api.models.deals.BehindTaskCardDto
 import app.pantopus.android.data.api.models.deals.BidPreviewBody
 import app.pantopus.android.data.api.models.deals.BidPreviewResponse
 import app.pantopus.android.data.api.models.deals.CompareBidsResponse
@@ -8,6 +10,7 @@ import app.pantopus.android.data.api.models.deals.CounterDraftResponse
 import app.pantopus.android.data.api.models.deals.DealPageResponse
 import app.pantopus.android.data.api.models.deals.DealPreviewBody
 import app.pantopus.android.data.api.models.deals.DealPreviewResponse
+import app.pantopus.android.data.api.models.deals.DealRecapResponse
 import app.pantopus.android.data.api.models.deals.DealSaveBody
 import app.pantopus.android.data.api.models.deals.DealSaveResponse
 import app.pantopus.android.data.api.models.deals.DealSubjectDto
@@ -48,9 +51,23 @@ val NetworkError.dealId: String?
         }
 
 /** The server's own reason, where asking again changes nothing by itself: "Pantopus can handle 5 at a time. Stop one first." */
-val NetworkError.standing: String? get() = message.takeIf { code in STANDS }
+val NetworkError.standing: String? get() = message.takeIf { code in STANDS } ?: unread
 
 private val STANDS = setOf(400, 403, 409)
+
+/** What the server couldn't read just then, said by name: "Your home couldn’t be checked right now. Please try again." */
+private val NetworkError.unread: String?
+    get() =
+        (this as? NetworkError.Server)?.takeIf { it.dealCode in UNREAD }?.body?.let { body ->
+            runCatching { JSONObject(body).getString("error") }.getOrNull()?.takeIf { it.isNotBlank() }
+        }
+
+private val UNREAD = setOf("HOME_UNREAD", "BLOCK_CHECK_UNAVAILABLE")
+
+/** The server said no, and nothing of it happened. */
+val NetworkError.isNo: Boolean get() = code in REFUSED
+
+private val REFUSED = 400..499
 
 /** No answer came back: what was asked may have happened. Anything the server said is known. */
 val NetworkError.isUnheard: Boolean get() = code == null
@@ -102,6 +119,7 @@ class DealsRepository
         ): NetworkResult<CounterDraftResponse> = safeApiCall { api.counterDraft(gigId, bidId) }
 
         /** How the server understands the terms, with every default filled in. It gives no permission. */
+        @Suppress("LongParameterList") // Each is a field of the one body.
         suspend fun preview(
             role: DealRole,
             terms: DealTermsDto,
@@ -113,6 +131,8 @@ class DealsRepository
             asksAge: Boolean = true,
             /** In place of a task that is posted: the one that is being written. */
             draft: DealSubjectDto? = null,
+            /** What a card of the assistant's filled in from their words, by name. */
+            said: List<String>? = null,
         ): NetworkResult<DealPreviewResponse> {
             val body =
                 DealPreviewBody(
@@ -122,6 +142,7 @@ class DealsRepository
                     deviceTimeZone = zone,
                     ruleId = ruleId,
                     revision = revision,
+                    said = said?.ifEmpty { null },
                 )
             val first = safeApiCall { api.preview(body) }
             val question = (first as? NetworkResult.Success)?.data?.problems?.firstOrNull { it.code == GigAdultAsk.ADULT_CONFIRM_NEEDED }
@@ -139,6 +160,17 @@ class DealsRepository
         suspend fun end(id: String): NetworkResult<DealSaveResponse> = safeApiCall { api.end(id) }
 
         suspend fun delete(id: String): NetworkResult<Unit> = safeApiCall { ai.deleteRule(id) }
+
+        /** What was completed in a week or a month, read anew each time. */
+        suspend fun recap(
+            period: String,
+            of: String?,
+        ): NetworkResult<DealRecapResponse> = safeApiCall { api.recap(period, of) }
+
+        /** What a card of the assistant's was filled with, for the sheet that "Adjust preferences" opens. */
+        suspend fun behindTaskCard(cardId: String): NetworkResult<BehindTaskCardDto> = safeApiCall { api.behindTaskCard(cardId) }
+
+        suspend fun behindItemCard(cardId: String): NetworkResult<BehindItemCardDto> = safeApiCall { api.behindItemCard(cardId) }
 
         suspend fun pausePreview(): NetworkResult<PausePreviewResponse> = safeApiCall { api.pausePreview(zone) }
 

@@ -252,7 +252,7 @@ internal fun OfferPerson(
 ) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
     DealFace(offer.buyer?.initials.orEmpty(), offer.buyer?.avatarUrl, size = size)
     Text(
-        offer.buyer?.name ?: "Someone",
+        offer.buyer?.name ?: offer.whoLine ?: "Someone",
         fontSize = 16.sp,
         lineHeight = 21.sp,
         fontWeight = FontWeight.SemiBold,

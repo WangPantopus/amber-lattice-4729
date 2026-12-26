@@ -46,11 +46,11 @@ import app.pantopus.android.ui.screens.deals.DealHeading
 import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealProblem
-import app.pantopus.android.ui.screens.deals.DealRow
+import app.pantopus.android.ui.screens.deals.DealProgressCard
 import app.pantopus.android.ui.screens.deals.DealRows
-import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
+import app.pantopus.android.ui.screens.deals.DealTrail
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.bid.otherClockName
 import app.pantopus.android.ui.screens.deals.talk.TalkWriterSheets
@@ -196,7 +196,7 @@ private fun DealBody(
     val (fits, ask) = page.matches.partition { it.fit != "ask" }
     val none = page.none
     if (page.isHelper && page.state == DealPageResponse.ON) {
-        page.progress?.line?.takeIf { it.isNotBlank() }?.let { DealNote(it, Modifier.testTag("deal.progress")) }
+        DealProgressCard(page.progress, Modifier.testTag("deal.progress"))
         SaidYes(page.yeses, routes.onOpenLink)
         DealTalks(page, routes.onOpenLink)
     }
@@ -232,12 +232,7 @@ private fun DealBody(
         }
     }
     WhoseClock(page)
-    if (page.history.isNotEmpty()) {
-        DealGroup {
-            DealLabel("What happened")
-            DealRowsCard(Modifier.testTag("deal.history"), page.history.map { run -> { DealRow(run.day, run.line.orEmpty()) } })
-        }
-    }
+    DealTrail(page.history, Modifier.testTag("deal.history"))
     MoreControls(page, ui, online, press)
 }
 
@@ -262,7 +257,7 @@ private fun Standing(
     DealGroup {
         page.statusLine?.let { DealLabel(it.lowercase().replaceFirstChar { c -> c.uppercase() }, Modifier.testTag("deal.status")) }
         page.sentence?.let { DealHeading(it) }
-        page.progress?.line?.takeIf { it.isNotBlank() }?.let { DealNote(it, Modifier.testTag("deal.progress")) }
+        DealProgressCard(page.progress, Modifier.testTag("deal.progress"))
         page.line?.let {
             DealCard(
                 it,

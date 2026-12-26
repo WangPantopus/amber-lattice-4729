@@ -103,6 +103,8 @@ class AITakenCareRepository
 
         suspend fun deleteRule(id: String): NetworkResult<Unit> = safeApiCall { api.deleteRule(id) }
 
+        suspend fun leaveHomeSearch(id: String): NetworkResult<Unit> = safeApiCall { api.leaveHomeSearch(id) }
+
         suspend fun cancelCheckBack(id: String): NetworkResult<Unit> = safeApiCall { api.cancelFollowUp(id) }
 
         suspend fun deleteAlert(id: String): NetworkResult<Unit> = safeApiCall { api.forgetMemory(id) }

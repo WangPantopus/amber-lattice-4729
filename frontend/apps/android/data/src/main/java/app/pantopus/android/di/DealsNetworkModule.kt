@@ -5,6 +5,7 @@ import app.pantopus.android.data.api.services.HandoverApi
 import app.pantopus.android.data.api.services.ItemTalksApi
 import app.pantopus.android.data.api.services.ItemsApi
 import app.pantopus.android.data.api.services.LearningApi
+import app.pantopus.android.data.api.services.PrivateItemsApi
 import app.pantopus.android.data.api.services.TalksApi
 import dagger.Module
 import dagger.Provides
@@ -32,6 +33,10 @@ object DealsNetworkModule {
     /** An item's facts and hours, offers with a time, and what both read about them. */
     @Provides @Singleton
     fun provideItemsApi(retrofit: Retrofit): ItemsApi = retrofit.create(ItemsApi::class.java)
+
+    /** The same for a private match. */
+    @Provides @Singleton
+    fun providePrivateItemsApi(retrofit: Retrofit): PrivateItemsApi = retrofit.create(PrivateItemsApi::class.java)
 
     /** Offers for discussion about an item. */
     @Provides @Singleton

@@ -46,12 +46,17 @@ data class SellForm(
     val title: String = "",
     /** Its first photo: an address, or what was just taken. */
     val photo: Any? = null,
+    val isPrivate: Boolean = false,
     val draft: SellDraft = SellDraft(),
     val reading: ReadingOf<ItemPreviewResponse> = ReadingOf(),
     /** They tried to go on: now also what is missing is said. */
     val tried: Boolean = false,
 ) {
     val read: ItemPreviewResponse? get() = reading.read
+
+    /** For a private match only what is offered: its offers are answered by hand, and no gray row says otherwise (review, 2.5). */
+    val levels: List<DealLevelDto>
+        get() = reading.understood?.levels.orEmpty().filter { it.offered || !isPrivate }
     val zone: ZoneId get() = reading.understood?.terms?.zone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
 
     /** What was read is exactly what is on the screen, and nothing of it is wrong. */
@@ -106,12 +111,17 @@ internal fun SellFields(
     val settled = form.reading.settled
     val asksFirst = rememberAsksFirst(settled, draft.level == DealLevelDto.NEGOTIATE, read?.suggested?.get(SellForm.AIM))
     SellGoal(form)
-    LevelChoices(form.reading.understood?.levels.orEmpty(), draft.level, { onChange(draft.at(it)) }, "sell.level")
+    LevelChoices(form.levels, draft.level, { onChange(draft.at(it)) }, "sell.level")
     SellRules(form, asksFirst, onChange)
     val wrong =
         listOf(draft.lastProblem, form.problem(SellForm.LAST), form.problem(SellForm.UNTIL)).any { it != null } ||
             (!asksFirst && (draft.aimProblem ?: form.problem(SellForm.AIM).takeIf { settled }) != null)
-    AdjustRow(read?.adjustLine, wrong, "sell.adjust") { SellAdjust(form, asksFirst, onChange) }
+    if (form.isPrivate) {
+        // Nothing is negotiated there, and nobody brings or loads it.
+        AdjustRow(read?.adjustLine ?: "Until when", wrong, "sell.adjust", "Adjust preferences") { SellAdjust(form, asksFirst, onChange) }
+    } else {
+        AdjustRow(read?.adjustLine, wrong, "sell.adjust") { SellAdjust(form, asksFirst, onChange) }
+    }
     WhatYouGet(read?.get.orEmpty(), settled)
     when {
         read != null ->
@@ -271,6 +281,7 @@ private fun SellAdjust(
                 }
             },
     )
+    if (form.isPrivate) return
     DealLabel("Loading")
     // Who loads can be a part of the listing itself: then it isn't open, and the terms follow it.
     val said = form.reading.understood?.terms?.loading
