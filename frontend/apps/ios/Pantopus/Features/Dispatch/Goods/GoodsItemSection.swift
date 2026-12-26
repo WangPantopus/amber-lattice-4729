@@ -316,24 +316,6 @@ struct GoodsItemSection: View {
         .hasUnsavedChanges(takesPhotos && !photos.photos.isEmpty)
     }
 
-    /// A want: Demand Watch (D2-INV-4: a quiet heads-up, never an empty list).
-    private var wantPanel: some View {
-        DispatchPanel(identifier: "goods.want") {
-            let watching = goods?.watch?.state == "watching"
-            DispatchNote(
-                text: watching ? "We'll tell you quietly when one comes up near you." :
-                    "Nothing like that nearby right now. Want a quiet heads-up when one comes up?",
-                icon: .bellRing
-            )
-            if can?.watch == true || goods?.watch != nil {
-                GhostButton(title: watching ? "Stop watching" : "Watch for one", isLoading: actions.working == "watch") {
-                    await actions.watch(!watching)
-                }
-                .accessibilityIdentifier("goods.watch")
-            }
-        }
-    }
-
     /// Each step's photos are its own: the tray starts empty again once a step went through, so none may still be going up.
     private func pickedUp() async {
         await actions.handoff("picked_up", photos: photos.fileIds)
@@ -410,5 +392,25 @@ extension GoodsItemSection {
             if up { await actions.unpublish() } else { await actions.cancel(relist: nil) }
         }
         .accessibilityIdentifier("goods.end")
+    }
+}
+
+private extension GoodsItemSection {
+    /// A want: Demand Watch (D2-INV-4: a quiet heads-up, never an empty list).
+    var wantPanel: some View {
+        DispatchPanel(identifier: "goods.want") {
+            let watching = goods?.watch?.state == "watching"
+            DispatchNote(
+                text: watching ? "We'll tell you quietly when one comes up near you." :
+                    "Nothing like that nearby right now. Want a quiet heads-up when one comes up?",
+                icon: .bellRing
+            )
+            if can?.watch == true || goods?.watch != nil {
+                GhostButton(title: watching ? "Stop watching" : "Watch for one", isLoading: actions.working == "watch") {
+                    await actions.watch(!watching)
+                }
+                .accessibilityIdentifier("goods.watch")
+            }
+        }
     }
 }
