@@ -1124,6 +1124,7 @@ These are yours:
 You asked on December 13 for Wave E to be built from your spec and prototype. All of it is in `dev`, on the web, iPhone and Android, behind two database switches that were off everywhere when it was built ([what each turns on](docs/launch-scope-flags-2026-10-01.md#database-switches-for-new-rules-not-launch-cuts)): `business_mail_campaigns` and `mailbox_earn_rewards`.
 
 - [x] **Repairs, December 25.** Mail campaigns have been on in production since December 17, and some of their numbers were wrong: "delivered" shrank when a home opted out later, a free-item coupon lost the amount staff typed, a deposit counted as the whole price, refunds in part didn't count, and postcards and free notes showed lines that weren't theirs. A small area can now be sent for what it costs (from $5) instead of $25. What was repaired, and what comes next, is in the [insights design](docs/product/insights-2026-12-25/README.md).
+- [ ] **New results pages, being built.** You approved the drawings on December 25. The server part is done; the web, iPhone and Android pages come next, and nothing merges before your December update is live. What is left: [how it is built](docs/product/insights-2026-12-25/mail-results-build.md).
 - [ ] Not checked: real Stripe, even in test mode (no test key on this Mac, so payments and refunds ran against a stand-in); hosted staging; scanning a code with a real phone's camera (the typed code works); uploading a campaign photo to real storage and its picture check; more than 1,200 homes in one delivery.
 
 These are yours, in order:
@@ -1569,3 +1570,10 @@ Yours, before the switch goes on. Nothing in the build waits for them:
 
 Not checked: real Twilio, Stripe, RentCast or Realie answers, real IDs and phones, and production.
 
+## Every feature's ways in, words, search and Back (added December 26)
+
+The review listed 46 things that were hidden, doubled, confusing or out of reach on iPhone, Android and the web. You said yes to the first 25, four of them after seeing drawings. They are built and in `dev`: search ([#7398](https://github.com/WangPantopus/amber-lattice-4729/pull/7398)), the web ([#7400](https://github.com/WangPantopus/amber-lattice-4729/pull/7400)), Android ([#7416](https://github.com/WangPantopus/amber-lattice-4729/pull/7416)) and iPhone and iPad ([#7419](https://github.com/WangPantopus/amber-lattice-4729/pull/7419)). No switch and no database step. The rules that changed are in [the navigation decisions](docs/product/navigation-decisions.md).
+
+- [ ] **Points 26 to 46** wait for the test with ten people: they are smaller, and the test may reorder them.
+- [ ] Automatic booking messages and their templates stay hidden: nothing sends them yet. Build the sending before giving them a way in.
+- [ ] **Real phones:** a note from another home actually arriving, and Face ID on Pay & Wallet and on a card opened from another tab.

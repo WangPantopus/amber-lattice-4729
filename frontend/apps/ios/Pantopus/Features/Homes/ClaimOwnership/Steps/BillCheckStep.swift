@@ -89,10 +89,13 @@ struct BillCheckStep: View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
             Icon(.lock, size: 14, color: Theme.Color.appTextSecondary)
                 .accessibilityHidden(true)
-            Text("Cover account numbers if you like. We only read the name, address and date.")
-                .pantopusTextStyle(.caption)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Text(
+                "Cover account numbers if you like. Pantopus AI reads it for the name, address and date. "
+                    + "It runs on Claude, made by Anthropic."
+            )
+            .pantopusTextStyle(.caption)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }

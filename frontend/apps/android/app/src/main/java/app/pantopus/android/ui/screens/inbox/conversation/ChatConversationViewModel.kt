@@ -14,6 +14,7 @@ import app.pantopus.android.data.ai.AIChatStreamEvent
 import app.pantopus.android.data.ai.AIConversationSession
 import app.pantopus.android.data.ai.AIPdfCheck
 import app.pantopus.android.data.ai.AIScreenContext
+import app.pantopus.android.data.ai.AiNotice
 import app.pantopus.android.data.api.models.ai.AICardStateDto
 import app.pantopus.android.data.api.models.chats.ChatAskKindDto
 import app.pantopus.android.data.api.models.chats.ChatChangesResponse
@@ -125,6 +126,8 @@ class ChatConversationViewModel
         quotes: BusinessQuotesRepository? = null,
         /** Words an idea hands to the box (`finding_things`). */
         private val askWords: AskWords? = null,
+        /** The notice before the first use of Pantopus AI (none in tests). */
+        private val aiNotice: AiNotice? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow<ChatConversationUiState>(ChatConversationUiState.Loading)
         val state: StateFlow<ChatConversationUiState> = _state.asStateFlow()
@@ -852,7 +855,7 @@ class ChatConversationViewModel
                             aiCardStates.reportDone(currentUserId, card.id, itemId, action.id, outcome.link)
                             ChatAICardRun.Done(action.id, outcome.link, outcome.note)
                         }
-                        is AIActionRunner.Outcome.Failed -> ChatAICardRun.Failed(action.id, outcome.message)
+                        is AIActionRunner.Outcome.Failed -> ChatAICardRun.Failed(action.id, outcome.message, outcome.isOver)
                         AIActionRunner.Outcome.NotAllowed ->
                             ChatAICardRun.Failed(action.id, "This card can't be used in this version of Pantopus.")
                         AIActionRunner.Outcome.SessionChanged ->
@@ -1987,7 +1990,7 @@ class ChatConversationViewModel
             aiStreamJob =
                 viewModelScope.launch {
                     try {
-                        streamAiMessage(text, sentAgain)
+                        if (!saidNotNow(text, sentAgain)) streamAiMessage(text, sentAgain)
                     } finally {
                         _isAiStreaming.value = false
                     }
@@ -2160,6 +2163,16 @@ class ChatConversationViewModel
             val index = messages.indexOfFirst { it.id == messageId }
             if (index <= 0) return null
             return messages.subList(0, index).lastOrNull { it.resolvedType != "ai_reply" }?.resolvedText?.trim()?.ifEmpty { null }
+        }
+
+        /** Nothing is uploaded or sent before the person knows who runs Pantopus AI; "Not now" leaves the words in the box. */
+        private suspend fun saidNotNow(
+            text: String,
+            sentAgain: Boolean,
+        ): Boolean {
+            if (aiNotice?.allows() != false) return false
+            if (!sentAgain && _composerText.value.isBlank()) _composerText.value = text
+            return true
         }
 
         /** [sentAgain]: the question goes again after the identity check; it shows no second bubble and carries no files. */

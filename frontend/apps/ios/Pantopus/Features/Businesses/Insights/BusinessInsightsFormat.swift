@@ -158,6 +158,8 @@ enum BusinessInsightsFormat {
         case "search": "Search"
         case "plan": "Plans"
         case "mail_coupon": "Digital Mail"
+        case "mail_offer": "Local Offers"
+        case "mail_note": "Your notes"
         case "direct_link", "public_page": "Direct link"
         default: source.replacingOccurrences(of: "_", with: " ").capitalized
         }

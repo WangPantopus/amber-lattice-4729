@@ -329,7 +329,7 @@ private struct OneOffAvailabilityCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: Spacing.s2)
-            Toggle("", isOn: Binding(
+            Toggle("Offer specific times", isOn: Binding(
                 get: { viewModel.offerSpecificTimes },
                 set: { viewModel.setOfferSpecificTimes($0) }
             ))
@@ -504,7 +504,7 @@ private struct OneOffOptionRow: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: Spacing.s2)
-            Toggle("", isOn: $isOn)
+            Toggle(title, isOn: $isOn)
                 .labelsHidden()
                 .tint(Theme.Color.primary600)
                 .accessibilityIdentifier(identifier)

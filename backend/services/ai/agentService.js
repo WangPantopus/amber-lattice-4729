@@ -51,6 +51,7 @@ const { noteChatPrompt } = require('./warmup');
 const memory = require('./memory');
 const followUps = require('./followUps');
 const rules = require('./rules');
+const { dealsOn, itemDealsOn } = require('../deals/switches');
 const agentRecord = require('./agentRecord');
 const cardState = require('./cardState');
 const scope = require('./scope');
@@ -65,6 +66,7 @@ const { COMPOSE_TOOL_NAMES, COMPOSE_DRAFT_TYPES, composeToolOffered, cardsOn } =
 const { WALLET_TOOL_NAMES } = require('./readToolsWallet');
 const { DISPATCH_TOOL_NAMES, DISPATCH_FLAG } = require('./dispatchTools');
 const { notEndedYet } = require('../../utils/homeAccessPolicy');
+const { DEAL_TOOL_NAMES, ITEM_DEAL_TOOLS } = require('./dealTools');
 
 // Reading chats (find_chats, read_chat) happens only in a person's own chat turn, when they ask about
 // a chat: these tools exist nowhere else (not in briefs, nudges or any background call).
@@ -96,7 +98,7 @@ const PLAYDATE_TOOLS = new Map([...playdateReadToolDefinitions, ...playdateCardD
 function launchScopedChatTools({
   pickupSchedule = false, actionCards = false, links = false, plans = false, playdates = false, remembers = false, checksBack = false,
   standingRules = false, sports = false, identity = false, moments = false, momentDrafts = false, letterDrafts = false,
-  cardDrafts = false, dispatch = false, ideas = false, orders = false,
+  cardDrafts = false, dispatch = false, ideas = false, orders = false, deals = false, itemDeals = false, dealCards = false,
 } = {}) {
   const giftFunds = isLaunchFeatureEnabled('gift_funds');
   return toolDefinitions
@@ -106,6 +108,8 @@ function launchScopedChatTools({
       // Real-world dispatch (Track A): only for a person whose real_world_dispatch is on, in an app that shows its
       // cards (`cards` lists "dispatch" with "action"); for anyone else the tools do not exist.
       if (DISPATCH_TOOL_NAMES.has(tool.name)) return dispatch;
+      // The deal agent's filled card: for whoever has that part of it, in an app that draws the card (`cards` lists "deal_card" with "action").
+      if (DEAL_TOOL_NAMES.has(tool.name)) return dealCards && (ITEM_DEAL_TOOLS.has(tool.name) ? itemDeals : deals);
       // Phase 3 memory (`cards` lists "memory"): its cards also need "action", and plan alerts Plans.
       if (memory.MEMORY_TOOL_NAMES.has(tool.name)) {
         if (!memory.MEMORY_CARD_TOOLS.has(tool.name)) return remembers;
@@ -171,7 +175,7 @@ function launchScopedChatInstructions({
   pickupSchedule = false, actionCards = false, links = false, plans = false, playdates = false, remembers = false, checksBack = false,
   standingRules = false, sports = false, identity = false, identityAsk = false, moments = false, momentDrafts = false,
   letterDrafts = false, cardDrafts = false, dispatch = false, newMenu = false, reinvented = false, cardSheet = false, askBar = false,
-  ideas = false, orders = false,
+  ideas = false, orders = false, deals = false, itemDeals = false, dealCards = false,
 } = {}) {
   const draftsFor = {
     momentDrafts: composeToolOffered('draft_moment', { momentDrafts, moments }),
@@ -201,9 +205,9 @@ function launchScopedChatInstructions({
     ideas,
     orders: ideas && orders,
     ...draftsFor,
-    buttons: links ? buttonRule({ plansEnabled: plans, momentsEnabled: moments, memory: remembers, rules: standingRules, dispatchEnabled: dispatch, cardSheet }) : '',
+    buttons: links ? buttonRule({ plansEnabled: plans, momentsEnabled: moments, memory: remembers, rules: standingRules, dispatchEnabled: dispatch, dealsEnabled: deals, itemDealsEnabled: itemDeals, cardSheet }) : '',
     guide: appGuide({
-      identity, chats: chatReading(), moments, ...draftsFor, newMenu, reinvented, cardSheet, askBar,
+      identity, chats: chatReading(), moments, ...draftsFor, newMenu, reinvented, cardSheet, askBar, deals, itemDeals, dealCards,
       plans, playdates, sports: plans && sports, suggestions: actionCards, actionCards, links, pickupSchedule, remembers: remembers && actionCards, standingRules: standingRules && actionCards,
     }),
   });
@@ -246,6 +250,11 @@ const TOOL_STATUS = {
   route_dispatch: 'Getting your request ready…',
   find_items: 'Looking for one nearby…',
   draft_item_watch: 'Setting up your heads-up…',
+  draft_item_search: 'Reading what you’re looking for…',
+  draft_work_search: 'Reading what you’re looking for…',
+  draft_bid_help: 'Reading your task…',
+  draft_help_wanted: 'Reading what you need…',
+  draft_offer_help: 'Reading your listing…',
   show_item_offers: 'Looking at the offers…',
   get_item: 'Looking at the item…',
   get_place_alerts: 'Checking alerts near your place…',
@@ -545,6 +554,9 @@ async function streamChat({
   const reinventedRead = isFeatureEnabled('pulse_reinvented', viewer).catch(() => false);
   // Real-world dispatch is per person too: its tools and guide exist only for people who have it.
   const dispatchRead = isFeatureEnabled(DISPATCH_FLAG, viewer).catch(() => false);
+  // The deal agent (services/deals): the person has it, and this app has its screens.
+  const dealsRead = shown.has('deals') ? dealsOn(viewer).catch(() => false) : Promise.resolve(false);
+  const itemDealsRead = shown.has('item_deals') ? itemDealsOn(viewer).catch(() => false) : Promise.resolve(false);
   const ideasRead = isFeatureEnabled('finding_things', viewer).catch(() => false);
   const ordersRead = ordersOn(viewer);
 
@@ -652,6 +664,9 @@ async function streamChat({
     identityAsk: shown.has('identity_ask') && shown.has('link'),
     momentsEnabled,
     dispatchEnabled: (await dispatchRead) && shown.has('action') && shown.has('dispatch'),
+    dealsEnabled: await dealsRead,
+    dealCards: shown.has('action') && shown.has('deal_card'),
+    itemDealsEnabled: await itemDealsRead,
     // Finding things: the person has it, and whether this app shows the idea as a card.
     ideasEnabled: await ideasRead,
     ideaCard: shown.has('idea'),
@@ -696,6 +711,8 @@ async function streamChat({
     },
     ...(systemMessages && newContext ? [{ role: 'system', content: newContext, at: sentAt }] : []),
   ];
+  // What they wrote themself, so that a card can mark what the assistant added (dealTools.js).
+  toolContext.said = [...history.filter((m) => m.role === 'user').flatMap((m) => (typeof m.content === 'string' ? [m.content] : (m.content || []).filter((block) => block.type === 'text').map((block) => block.text))), message].filter(Boolean).join('\n');
 
   // The tools this deployment offers, and the cards this app can show; a call to any
   // other name is answered as unknown.
@@ -728,6 +745,9 @@ async function streamChat({
     dispatch: toolContext.dispatchEnabled,
     ideas: toolContext.ideasEnabled,
     ...(toolContext.ordersEnabled ? { orders: true } : {}),
+    ...(toolContext.dealsEnabled ? { deals: true } : {}),
+    ...(toolContext.itemDealsEnabled ? { itemDeals: true } : {}),
+    ...(toolContext.dealCards && (toolContext.dealsEnabled || toolContext.itemDealsEnabled) ? { dealCards: true } : {}),
   };
   const tools = launchScopedChatTools(capabilities);
   const toolNames = tools.map((tool) => tool.name);
@@ -1886,7 +1906,7 @@ function displayMessages(stored, { cards = [], startedAt } = {}) {
   // Link buttons (a reply's button lines; show_link calls in older turns) go on the last reply text of their turn.
   // What a button line may open is checked as when it was made, but for the person's own features (Plans,
   // Moments), which a history read doesn't know: a line the chat dropped then was taken out of the stored reply.
-  const buttonContext = { plansEnabled: true, momentsEnabled: true, memory: shown.has('memory'), rules: shown.has('rules'), dispatchEnabled: shown.has('dispatch'), cardSheet: shown.has('card_sheet') };
+  const buttonContext = { plansEnabled: true, momentsEnabled: true, memory: shown.has('memory'), rules: shown.has('rules'), dispatchEnabled: shown.has('dispatch'), dealsEnabled: shown.has('deals'), itemDealsEnabled: shown.has('item_deals'), cardSheet: shown.has('card_sheet') };
   let turnStart = 0;
   let turnLinks = [];
   // "Verify it's me" (a turn whose Mail or Wallet lookup was refused before the phone's identity check): the button
@@ -1968,6 +1988,8 @@ function displayMessages(stored, { cards = [], startedAt } = {}) {
       // An action card is what its tool returned: the exact request the app sends.
       if (result?.draftType === 'action' && result.draft?.card) {
         if (!shown.has('action')) continue;
+        // The deal agent's card has a whole permission on it: an app that can't draw it gets the words alone, never a bare button.
+        if (result.draft.card === 'deal_start' && !shown.has('deal_card')) continue;
         if (text.trim()) items.push({ role: 'assistant', text: text.trim(), at });
         text = '';
         items.push({ role: 'assistant', draft: { type: 'action', draft: result.draft }, at });

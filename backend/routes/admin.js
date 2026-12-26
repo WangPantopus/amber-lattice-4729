@@ -123,6 +123,15 @@ router.get('/funnel/summary', async (req, res) => {
   }
 });
 
+/** GET /api/admin/deals/measure?days=30: how the deal agent does, in counts (services/deals/measure.js). Nobody is named and no limit is read. */
+router.get('/deals/measure', async (req, res, next) => {
+  try {
+    res.json(await require('../services/deals/measure').measure({ days: req.query.days }));
+  } catch (err) {
+    next(err);
+  }
+});
+
 // ── GET /property-records/report?days=7 — county records: what was asked for, who answered ──
 // Per county: lookups answered and unanswered, what to build next, what's ready to go live,
 // and calls to each vendor (ATTOM's must be zero). Counts only.

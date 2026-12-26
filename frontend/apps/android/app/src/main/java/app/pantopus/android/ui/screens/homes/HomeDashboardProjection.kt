@@ -191,6 +191,16 @@ object HomeDashboardProjection {
             if (allowed("home.view")) {
                 add(QuickActionTile("view_property_details", "Property details", PantopusIcon.Home, QuickActionTone.Home))
             }
+            // Each only for who may open it (December 26), as the menu's rows: a guest without the codes sees no codes.
+            if (allowed("access.view_wifi") || allowed("access.view_codes")) {
+                add(QuickActionTile("access_codes", "Wi-Fi and codes", PantopusIcon.KeyRound, QuickActionTone.Home))
+            }
+            if (allowed("members.manage")) {
+                add(QuickActionTile("guest_passes", "Guest passes", PantopusIcon.Ticket, QuickActionTone.Home))
+            }
+            if (allowed("ownership.view")) {
+                add(QuickActionTile("view_owners", "Owners", PantopusIcon.UserCheck, QuickActionTone.Home))
+            }
         }
     }
 

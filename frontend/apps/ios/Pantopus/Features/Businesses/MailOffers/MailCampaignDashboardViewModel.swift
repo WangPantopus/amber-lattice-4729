@@ -2,8 +2,9 @@
 //  MailCampaignDashboardViewModel.swift
 //  Pantopus
 //
-//  One campaign's numbers (`GET …/mail-campaigns/:id/metrics`) and its pause, resume and end. Totals only: a count
-//  behind fewer homes than the server's minimum comes back withheld and is shown as such, never as a number.
+//  One campaign's numbers (`GET …/mail-campaigns/:id/metrics`) with the results page the server writes, its pause,
+//  resume and end, what it is compared with, and the draft a suggestion's button makes. Totals only: a count behind
+//  fewer homes than the server's minimum comes back withheld and is shown as such, never as a number.
 //
 
 import Foundation
@@ -28,6 +29,15 @@ final class MailCampaignDashboardViewModel {
     var refreshError: String?
     /// The switch went off, or the campaign is gone: the host goes back.
     private(set) var isUnavailable = false
+    /// The last answer is on screen and a newer one couldn't be read: when it came.
+    private(set) var staleSince: Date?
+    /// A suggestion's button is making its draft.
+    private(set) var isDrafting = false
+    /// The earlier campaigns the owner chose to compare with; until then, the server's own pick.
+    @ObservationIgnored private var compared: [String]?
+    @ObservationIgnored private var readAt: Date?
+    /// Only the newest read counts: one that left before a choice was made never puts the old comparison back.
+    @ObservationIgnored private var turn = 0
 
     let businessId: String
     let campaignId: String
@@ -53,26 +63,62 @@ final class MailCampaignDashboardViewModel {
         await fetch(quietly: true)
     }
 
-    private func fetch(quietly: Bool) async {
+    @discardableResult
+    private func fetch(quietly: Bool) async -> Bool {
+        turn += 1
+        let mine = turn
         do {
             let metrics: MailCampaignMetricsDTO = try await api.request(
-                MailCampaignsEndpoints.metrics(businessId: businessId, campaignId: campaignId)
+                MailCampaignsEndpoints.metrics(businessId: businessId, campaignId: campaignId, compare: compared)
             )
+            guard mine == turn else { return true }
             refreshError = nil
+            staleSince = nil
+            readAt = Date()
             state = .loaded(metrics)
+            return true
         } catch {
-            if quietly { return }
+            guard mine == turn, !Task.isCancelled else { return false }
+            if case .loaded = state { staleSince = readAt }
+            if quietly { return false }
             let failure = MailOffersFailure(error, fallback: "Couldn't load this campaign. Please try again.")
             if failure.isNotFound {
                 await MailCampaignFlags.shared.recheck()
                 isUnavailable = true
-                return
+                return false
             }
             if case .loaded = state {
                 refreshError = failure.message
             } else {
                 state = .error(message: failure.message)
             }
+            return false
+        }
+    }
+
+    /// Puts these earlier campaigns beside this one (none: an empty list). False when that couldn't be read.
+    func compare(with ids: [String]) async -> Bool {
+        let before = compared
+        compared = ids
+        let worked = await fetch(quietly: true)
+        if !worked { compared = before }
+        return worked
+    }
+
+    /// The draft a suggestion's button makes: a new one, with one thing changed. Nothing is sent. Nil when it failed.
+    func draftAgain(_ change: String) async -> MailCampaignDraftAgainResponse? {
+        guard !isDrafting else { return nil }
+        isDrafting = true
+        actionError = nil
+        defer { isDrafting = false }
+        do {
+            return try await api.request(
+                MailCampaignsEndpoints.draftAgain(businessId: businessId, campaignId: campaignId, change: change),
+                as: MailCampaignDraftAgainResponse.self
+            )
+        } catch {
+            refreshError = MailOffersFailure(error, fallback: "Couldn't make that draft just now. Please try again.").message
+            return nil
         }
     }
 

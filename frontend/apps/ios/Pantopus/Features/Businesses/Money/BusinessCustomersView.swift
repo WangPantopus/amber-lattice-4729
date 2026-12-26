@@ -391,7 +391,7 @@ struct CustomerRow: View {
         (Theme.Color.successBg, Theme.Color.successDk),
         (Theme.Color.roseBg, Theme.Color.rose),
         (Theme.Color.warningBg, Theme.Color.warningDeep),
-        (Theme.Color.businessBg, Theme.Color.businessDark)
+        (Theme.Color.businessBg, Theme.Color.businessInk)
     ]
 
     var body: some View {

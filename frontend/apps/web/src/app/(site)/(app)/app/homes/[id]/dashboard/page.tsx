@@ -113,7 +113,7 @@ type KeptGuestPassDraft = { homeId: string; userId: string | null; draft: GuestP
 function HomeDashboardContent() {
   const router = useRouter();
   const homeId = useParams().id as string;
-  const { access, error: permissionsError, needsVerification, loading: permissionsLoading, reload: reloadPermissions } = useHomePermissions();
+  const { access, error: permissionsError, denied, needsVerification, loading: permissionsLoading, reload: reloadPermissions } = useHomePermissions();
   const data = useHomeData(homeId);
   const issueDraft = useRef<KeptIssueDraft | null>(null);
   const settingsDraft = useRef<KeptSettingsDraft | null>(null);
@@ -134,13 +134,23 @@ function HomeDashboardContent() {
     );
   }
 
+  if (accessError && denied) {
+    return (
+      <div className="mx-auto max-w-md space-y-3 px-4 py-20 text-center">
+        <h1 className="text-lg font-semibold text-app-text">You can’t open this home</h1>
+        <p role="alert" className="text-sm text-app-text-secondary">You aren’t in this household, or not any more. Somebody who lives there can invite you.</p>
+        <Link href="/app/homes" className="inline-block rounded-lg bg-slate-900 px-4 py-2 text-sm text-white hover:bg-slate-800">Open My Homes</Link>
+      </div>
+    );
+  }
+
   if (accessError) {
     return (
       <div className="flex items-center justify-center py-20">
         <div className="text-center">
           <div className="mb-3 flex justify-center"><AlertCircle className="w-10 h-10 text-red-500" /></div>
           <p role="alert" className="text-red-600 font-medium">{accessError}</p>
-          <button onClick={() => void Promise.all([data.refresh(), reloadPermissions()])} className="mt-4 mr-3 rounded-lg border border-app-border px-4 py-2 text-sm">Reload current home access</button>
+          <button onClick={() => void Promise.all([data.refresh(), reloadPermissions()])} className="mt-4 mr-3 rounded-lg border border-app-border px-4 py-2 text-sm">Try again</button>
           <button
             onClick={() => router.push('/app')}
             className="mt-4 px-4 py-2 bg-slate-900 text-white rounded-lg text-sm hover:bg-slate-800"

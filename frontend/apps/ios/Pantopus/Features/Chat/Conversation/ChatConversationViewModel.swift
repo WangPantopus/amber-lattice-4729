@@ -63,13 +63,17 @@ public struct AIChatStreamRequest: Encodable, Sendable {
     /// Then the drafts this build opens in the app's own composers (`AIComposerDraft.cardNames`).
     /// Then `ask_bar`, while the simpler Today is on for the person: the assistant describes its Ask bar and "Taken care
     /// of" in place of the four quick buttons. `idea`: one idea nearby as a card (`finding_things`); `order`:
-    /// one order to look at, the same way.
+    /// one order to look at, the same way. `deals`: this app opens "Find work for me" (`deal_agent`); `item_deals`:
+    /// "Find it for me".
     public static var supportedCards: [String] {
-        ["pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch", "new_menu"]
-            + (LaunchFeatures.mailbox && LaunchFeatures.holidayCards ? ["card_sheet"] : [])
-            + (TakenCareOfFlags.isOnAnywhere ? ["ask_bar"] : [])
-            + (FindingThingsFlags.isOnAnywhere ? ["idea", "order"] : [])
-            + AIComposerDraft.cardNames
+        var cards = ["pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch", "new_menu"]
+        if LaunchFeatures.mailbox, LaunchFeatures.holidayCards { cards.append("card_sheet") }
+        if TakenCareOfFlags.isOnAnywhere { cards.append("ask_bar") }
+        if FindingThingsFlags.isOnAnywhere { cards += ["idea", "order"] }
+        if DealAgentFlags.isOnAnywhere { cards.append("deals") }
+        if ItemDealsFlags.isOnAnywhere { cards.append("item_deals") }
+        if DealAgentFlags.isOnAnywhere || ItemDealsFlags.isOnAnywhere { cards.append("deal_card") }
+        return cards + AIComposerDraft.cardNames
     }
 
     /// Added to `cards` when this phone's identity check for Mail and the
@@ -189,6 +193,7 @@ final class AIChatStreamClient: AIChatStreaming, @unchecked Sendable {
     /// once on HTTP 401 via single-flight `AuthManager.shared.refreshIfPossible()`.
     /// Ends the session only when refresh returns `.authRejected`.
     private func openStream(url: URL, body: Data) async throws -> (URLSession.AsyncBytes, URLResponse)? {
+        guard await AINotice.shared.allows() else { return nil }
         let auth = await MainActor.run { AuthManager.shared }
         let (sessionGeneration, shouldProactivelyRefresh): (Int, Bool) = await MainActor.run {
             let expiring: Bool = if case .signedIn = auth.state { auth.isAccessTokenExpiringSoon } else { false }
@@ -2271,12 +2276,20 @@ public final class ChatConversationViewModel {
             && !aiConversationStore.didStartFresh(forUserId: currentUserId)
     }
 
+    /// Nothing is uploaded or sent before the person knows who runs Pantopus AI; "Not now" leaves the words in the box.
+    private func mayAskAI(_ text: String, sentAgain: Bool) async -> Bool {
+        // A refusal shown for the last Send.
+        sendLimitNotice = nil
+        if await AINotice.shared.allows() { return true }
+        if !sentAgain, composerText.isEmpty { setComposerTextSilently(text) }
+        return false
+    }
+
     /// `sentAgain`: the question a reply couldn't answer before the identity
     /// check, sent once the check passed. It is already in the thread, so it
     /// isn't shown a second time, and it carries no files.
     private func sendAIMessage(_ text: String, sentAgain: Bool = false) async {
-        // A refusal shown for the last Send.
-        sendLimitNotice = nil
+        guard await mayAskAI(text, sentAgain: sentAgain) else { return }
         let outgoing: AIOutgoing? = sentAgain ? nil : await outgoingAIMessage(text)
         guard sentAgain || outgoing != nil else { return }
         let references = outgoing?.references ?? []
@@ -2936,6 +2949,9 @@ public final class ChatConversationViewModel {
             switch outcome {
             case let .done(done): $0.done[key] = done
             case let .failed(message): $0.failures[itemId ?? ""] = message
+            case let .stale(message):
+                $0.failures[itemId ?? ""] = message
+                $0.needsNewReading = $0.envelope.deal != nil
             }
         }
         if case let .done(done) = outcome {

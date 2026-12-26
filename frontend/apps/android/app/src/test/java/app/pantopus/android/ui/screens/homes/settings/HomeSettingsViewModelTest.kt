@@ -163,7 +163,7 @@ class HomeSettingsViewModelTest {
             listOf("accessCodes", "privacy", "ownershipSecurity"),
             byGroup["access"],
         )
-        assertEquals(listOf("people", "inviteLink"), byGroup["members"])
+        assertEquals(listOf("people", "invite", "guestPasses"), byGroup["members"])
         assertEquals(listOf("homeNotifications"), byGroup["notifications"])
         assertEquals(listOf("leaveHome"), byGroup["windDown"])
     }

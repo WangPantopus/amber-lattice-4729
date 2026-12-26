@@ -131,13 +131,23 @@ const listed = (p, zip = null) => ({ id: zip ? `zip:${zip}` : p.geoid, town: p.n
 
 /**
  * Up to 8 towns for a few typed letters ("van", "vancouver wa", "Vancouver, Washington") or a ZIP code ("98660", or its
- * first three or four digits). Bigger towns first; with `state`, that state's towns first.
+ * first three or four digits). Bigger towns first; with `state`, that state's towns first. The list knows one town for a
+ * ZIP code, by its middle; with `around`, five more within ten miles follow, nearest first, since a code often reaches
+ * over several (98604 is Venersborg by its middle, and Battle Ground to who lives there).
  */
-function searchTowns(q, { state = null, limit = 8 } = {}) {
+function searchTowns(q, { state = null, limit = 8, around = false } = {}) {
   const t = loadTowns();
   const text = String(q || '').trim();
   if (/^\d{3,5}$/.test(text)) {
-    if (text.length === 5) return t.zips.has(text) ? [listed(t.zips.get(text), text)] : [];
+    if (text.length === 5) {
+      const own = t.zips.get(text);
+      if (!own) return [];
+      const near = around
+        ? t.ranked.filter((p) => p !== own && p.state === own.state).map((p) => [miles(own, p), p]).filter(([far]) => far <= 10)
+          .sort((x, y) => x[0] - y[0]).slice(0, 5).map(([, p]) => listed(p))
+        : [];
+      return [listed(own, text), ...near];
+    }
     const out = [];
     const seen = new Set();
     for (const [zip, p] of t.zips) {

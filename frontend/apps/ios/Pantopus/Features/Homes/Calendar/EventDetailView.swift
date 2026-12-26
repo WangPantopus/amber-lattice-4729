@@ -892,7 +892,7 @@ private struct YourRsvpCard: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             SectionOverline(
                 text: "Your RSVP",
-                color: enabled ? Theme.Color.homeDark : Theme.Color.appTextMuted
+                color: enabled ? Theme.Color.home : Theme.Color.appTextMuted
             )
             if let selected, selected != .noReply {
                 recorded(selected)
@@ -900,10 +900,10 @@ private struct YourRsvpCard: View {
                 control
                 if emphasized {
                     HStack(spacing: 5) {
-                        Icon(.hand, size: 12, color: Theme.Color.homeDark)
+                        Icon(.hand, size: 12, color: Theme.Color.home)
                         Text("Tap to let everyone know")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Theme.Color.homeDark)
+                            .foregroundStyle(Theme.Color.home)
                     }
                 }
                 if !enabled {
@@ -980,10 +980,10 @@ private struct YourRsvpCard: View {
                 onSelect(.noReply)
             } label: {
                 HStack(spacing: 5) {
-                    Icon(.pencil, size: 14, color: Theme.Color.homeDark)
+                    Icon(.pencil, size: 14, color: Theme.Color.home)
                     Text("Change")
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Theme.Color.homeDark)
+                        .foregroundStyle(Theme.Color.home)
                 }
                 .pointerHighlight(outset: Spacing.s2)
             }

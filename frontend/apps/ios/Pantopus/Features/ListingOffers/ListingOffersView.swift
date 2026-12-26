@@ -15,12 +15,51 @@ import SwiftUI
 public struct ListingOffersView: View {
     @State private var viewModel: ListingOffersViewModel
     @Environment(\.openBeside) private var openBeside
+    @Environment(\.dismiss) private var dismiss
 
-    public init(viewModel: ListingOffersViewModel) {
+    /// The offer a link named (`deal_items`).
+    private let opens: String?
+
+    public init(viewModel: ListingOffersViewModel, opens: String? = nil) {
         _viewModel = State(initialValue: viewModel)
+        self.opens = opens
     }
 
     public var body: some View {
+        @Bindable var bindable = viewModel
+        return Group {
+            if DealItemsFlags.shared.isOn { itemOffers } else { list }
+        }
+        .sheet(item: $bindable.leaveReviewTarget) { target in
+            TransactionReviewSheetView(
+                target: target,
+                onSubmit: { draft in
+                    await viewModel.submitLeaveReview(draft)
+                },
+                onClose: { viewModel.cancelLeaveReview() }
+            )
+            .presentationDetentsFittingContentOnIPad([.medium, .large])
+        }
+    }
+
+    /// In the seller's own order, each offer with its day, hour and loading (`deal_items`).
+    private var itemOffers: some View {
+        ItemOffersView(
+            listingId: viewModel.listingId,
+            opens: opens,
+            places: ItemOffersPlaces(
+                onBack: { dismiss() },
+                onOpenProfile: { viewModel.openBuyer(of: $0.asListingOffer) },
+                onOpenPerson: { viewModel.openPerson($0) },
+                onMessage: { viewModel.messageBuyer(of: $0.asListingOffer) },
+                onReview: { viewModel.requestLeaveReview($0.asListingOffer) }
+            )
+        )
+        // `dismiss` is another one after every step of the stack, and with it this page would be.
+        .pushedPage([viewModel.listingId, opens ?? ""])
+    }
+
+    private var list: some View {
         @Bindable var bindable = viewModel
         return ListOfRowsView(dataSource: viewModel)
             .opensBeside(openBeside, placeholder: "Pick an offer to see who made it.", icon: .handCoins) { row in
@@ -38,16 +77,6 @@ public struct ListingOffersView: View {
                     }
                 )
                 .presentationDetentsFittingContentOnIPad([.medium])
-            }
-            .sheet(item: $bindable.leaveReviewTarget) { target in
-                TransactionReviewSheetView(
-                    target: target,
-                    onSubmit: { draft in
-                        await viewModel.submitLeaveReview(draft)
-                    },
-                    onClose: { viewModel.cancelLeaveReview() }
-                )
-                .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
             .overlay(alignment: .bottom) { errorToast }
     }

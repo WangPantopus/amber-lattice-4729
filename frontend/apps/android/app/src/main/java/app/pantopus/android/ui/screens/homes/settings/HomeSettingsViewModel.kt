@@ -59,7 +59,8 @@ enum class HomeSettingsRoute {
      */
     OwnershipSecurity,
     People,
-    InviteLink,
+    Invite,
+    GuestPasses,
     HomeNotifications,
     LeaveHome,
     CancelClaim,
@@ -212,7 +213,8 @@ class HomeSettingsViewModel
                     "privacy" -> HomeSettingsRoute.Security
                     "ownershipSecurity" -> HomeSettingsRoute.OwnershipSecurity
                     "people" -> HomeSettingsRoute.People
-                    "inviteLink" -> HomeSettingsRoute.InviteLink
+                    "invite" -> HomeSettingsRoute.Invite
+                    "guestPasses" -> HomeSettingsRoute.GuestPasses
                     "homeNotifications" -> HomeSettingsRoute.HomeNotifications
                     "leaveHome" -> HomeSettingsRoute.LeaveHome
                     "cancelClaim" -> HomeSettingsRoute.CancelClaim
@@ -543,7 +545,10 @@ class HomeSettingsViewModel
                     listOfNotNull(
                         GroupedListRow("people", "People", subtext = subtexts.people, control = RowControl.Chevron)
                             .takeIf { allows("members.view") },
-                        GroupedListRow("inviteLink", "Invite link", subtext = subtexts.inviteLink, control = RowControl.Chevron)
+                        // Both are for whoever may manage members: somebody who moves in, and somebody who comes by.
+                        GroupedListRow("invite", "Invite someone", subtext = "To live here with you", control = RowControl.Chevron)
+                            .takeIf { showsGuestPasses },
+                        GroupedListRow("guestPasses", "Guest passes", subtext = subtexts.inviteLink, control = RowControl.Chevron)
                             .takeIf { showsGuestPasses },
                     ),
             )
