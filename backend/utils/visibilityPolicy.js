@@ -25,6 +25,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('./logger');
 const { MAIL_TRUSTED_VERIFICATION_STATUSES: HOUSEHOLD_STATUSES } = require('./homeMailAccess');
 const { NON_RESIDENT_ROLES, notEndedYet, resolveHomeRole } = require('./homeAccessPolicy');
+const { newcomerUnanswered } = require('./homePermissions');
 
 /** Home.tenure_mode of a home its owner rents out (as fridgeCardService and week/jobs read it). */
 const RENTED_OUT = new Set(['rental', 'managed_property']);
@@ -94,6 +95,15 @@ async function isBlocked(userA, userB) {
   return status === 'blocked';
 }
 
+// What an occupancy is read with to say who lives with whom: the last three tell a newcomer nobody answered.
+const PLACE_FIELDS = 'home_id, user_id, role, role_base, verification_source, verified_at, challenge_window_ends_at';
+
+/** These occupancies without the newcomers nobody at home has said yes to: they don't count as living with anybody there yet. */
+async function withoutUnanswered(places) {
+  const waits = await Promise.all(places.map(newcomerUnanswered));
+  return places.filter((_, index) => !waits[index]);
+}
+
 /**
  * Check if user is an active home member. Somebody whose request to join is waiting or was turned down isn't one, though
  * their row stays active (homeMailAccess, MAIL_TRUSTED_VERIFICATION_STATUSES).
@@ -106,7 +116,7 @@ async function isHomeMember(userId, homeId) {
   try {
     const { data } = await supabaseAdmin
       .from('HomeOccupancy')
-      .select('id')
+      .select(`id, ${PLACE_FIELDS}`)
       .eq('user_id', userId)
       .eq('home_id', homeId)
       .eq('is_active', true)
@@ -114,7 +124,7 @@ async function isHomeMember(userId, homeId) {
       .neq('verification_source', 'probation')
       .is('end_at', null).or(notEndedYet())
       .single();
-    return !!data;
+    return !!data && (await withoutUnanswered([data])).length > 0;
   } catch {
     return false;
   }
@@ -124,14 +134,16 @@ async function isHomeMember(userId, homeId) {
  * Of the homes both people have a place in, the ones they live in together. A guest and a service provider don't live
  * there. An owner doesn't live with the tenant of their home (`lease_resident`), nor with anybody at a home that is
  * rented out (Home.tenure_mode); the tenants of one home live together. A tenant who was invited as a plain member of a
- * home that isn't marked as rented out can't be told apart from a partner. SQL group_chat_people follows the same rule.
+ * home that isn't marked as rented out can't be told apart from a partner. Somebody new whom nobody there answered doesn't
+ * count yet. SQL group_chat_people follows the same rule.
  * Throws on a read failure.
  *
- * @param {Array<{ home_id: string, user_id: string, role?: string, role_base?: string }>} places - their occupancies
+ * @param {Array<{ home_id: string, user_id: string, role?: string, role_base?: string }>} places - their occupancies (PLACE_FIELDS)
  * @returns {Promise<string[]>} the home ids
  */
 async function homesLivedInTogether(places, userA, userB) {
-  const [a, b] = [userA, userB].map((id) => new Map(places
+  const counted = await withoutUnanswered(places);
+  const [a, b] = [userA, userB].map((id) => new Map(counted
     .filter((place) => String(place.user_id) === String(id) && !NON_RESIDENT_ROLES.has(resolveHomeRole(place)))
     .map((place) => [place.home_id, resolveHomeRole(place)])));
   const both = [...a.keys()].filter((id) => b.has(id));
@@ -164,7 +176,7 @@ async function shareHome(userA, userB) {
   try {
     const { data: places } = await supabaseAdmin
       .from('HomeOccupancy')
-      .select('home_id, user_id, role, role_base')
+      .select(PLACE_FIELDS)
       .in('user_id', [userA, userB])
       .eq('is_active', true)
       .in('verification_status', HOUSEHOLD_STATUSES)
@@ -575,6 +587,7 @@ module.exports = {
   isBlocked,
   isHomeMember,
   homesLivedInTogether,
+  PLACE_FIELDS,
   shareHome,
 
   // Content visibility
