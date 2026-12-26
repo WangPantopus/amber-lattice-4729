@@ -55,6 +55,7 @@ struct GigViewerOfferPanel: View {
                 GigNoteButton(
                     title: viewModel.usesScope ? "Withdraw offer" : "Take it back",
                     isQuiet: true,
+                    isRed: viewModel.usesScope,
                     identifier: "gigDetail.yourOffer.takeBack"
                 ) {
                     confirmsTakingBack = true
@@ -214,17 +215,27 @@ struct GigNoteCard<Buttons: View>: View {
 struct GigNoteButton: View {
     let title: String
     var isQuiet = false
+    /// It ends something.
+    var isRed = false
     let identifier: String
     let action: @MainActor () -> Void
+
+    private var ink: Color {
+        isRed ? Theme.Color.error : isQuiet ? Theme.Color.primaryInk : Theme.Color.appTextInverse
+    }
+
+    private var fill: Color {
+        isRed ? Theme.Color.errorBg : isQuiet ? Theme.Color.primary50 : Theme.Color.primarySolid
+    }
 
     var body: some View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(isQuiet ? Theme.Color.primaryInk : Theme.Color.appTextInverse)
+                .foregroundStyle(ink)
                 .frame(maxWidth: .infinity)
                 .frame(height: 44)
-                .background(isQuiet ? Theme.Color.primary50 : Theme.Color.primarySolid)
+                .background(fill)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
         }
         .buttonStyle(.plain)

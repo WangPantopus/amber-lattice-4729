@@ -148,15 +148,11 @@ struct GigNotBooked: View {
             let rows = reserved.rows ?? []
             // A server that sends no rows says the hour only with the bid.
             let hour = rows.isEmpty ? viewModel.viewerBid?.proposedTime : nil
-            VStack(alignment: .leading, spacing: Spacing.s2) {
-                DealCard(
-                    title: reserved.title,
-                    line: [hour, reserved.line].compactMap(\.self).joined(separator: "\n"),
-                    tone: .warning,
-                    identifier: "gigDetail.reserved"
-                )
-                if !rows.isEmpty { DealRowGroup(rows: rows, identifier: "gigDetail.reserved.rows") }
-            }
+            // That they are reserved stands at the top of the page.
+            DealRowGroup(
+                rows: rows.isEmpty ? hour.map { [DealRowDTO(label: "When", value: $0)] } ?? [] : rows,
+                identifier: "gigDetail.reserved.rows"
+            )
         } else if viewModel.viewerIsBeingPaidFor {
             DealCard(
                 title: "They\u{2019}re booking you now.",
@@ -164,18 +160,18 @@ struct GigNotBooked: View {
                 tone: .warning,
                 identifier: "gigDetail.reserved"
             )
-        } else if viewModel.viewerWasReserved {
-            DealCard(
-                title: "You aren\u{2019}t reserved any more.",
-                line: "Your offer still stands.",
-                identifier: "gigDetail.wasReserved"
-            )
-        } else if viewModel.viewerBid?.byLine != nil, viewModel.viewerCanEditBid {
-            DealCard(
-                title: "Nothing is booked yet",
-                line: "The poster still picks and pays. You can withdraw it until then.",
-                identifier: "gigDetail.notBooked"
-            )
+        } else if viewModel.viewerBid?.byLine != nil, viewModel.viewerCanEditBid, !viewModel.viewerWasReserved {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                // The hour that was promised, not the task's whole window.
+                if let hour = viewModel.viewerBid?.proposedTime {
+                    DealRowGroup(rows: [DealRowDTO(label: "When", value: hour)], identifier: "gigDetail.promised")
+                }
+                DealCard(
+                    title: "Nothing is booked yet",
+                    line: "The poster still picks and pays. You can withdraw it until then.",
+                    identifier: "gigDetail.notBooked"
+                )
+            }
         }
     }
 

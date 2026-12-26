@@ -33,6 +33,8 @@ public enum ContentDetailModule: Sendable, Hashable, Identifiable {
     case locationMap(ContentDetailLocationMap)
     /// What the job must include, row by row (`gig_scope`).
     case included(ContentDetailIncluded)
+    /// Where it stands for whoever looks, before everything else (`deal_auto_reserve`).
+    case standing(ContentDetailStanding)
 
     public var id: String {
         switch self {
@@ -51,8 +53,17 @@ public enum ContentDetailModule: Sendable, Hashable, Identifiable {
         case .summary: "summary"
         case .locationMap: "location_map"
         case .included: "included"
+        case .standing: "standing"
         }
     }
+}
+
+/// "Pantopus reserved you for Maya until 2:30 PM", and what that means.
+public struct ContentDetailStanding: Sendable, Hashable {
+    public let title: String
+    public let line: String
+    /// Not theirs yet: amber.
+    public let waits: Bool
 }
 
 /// What a task asks for: the helper's rows, and what the poster has.
