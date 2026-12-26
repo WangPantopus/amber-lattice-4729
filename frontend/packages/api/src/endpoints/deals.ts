@@ -162,6 +162,8 @@ export interface Reservation {
   others_see: { title: string; line: string };
 }
 export interface Compare {
+  /** Once somebody is booked: it stands where the recommendation stood. */
+  booked?: { bid_id: string; badge?: Badge | null; title: string; line: string; link: string; button: string } | null;
   gig_id: string;
   title: string;
   count_line: string;

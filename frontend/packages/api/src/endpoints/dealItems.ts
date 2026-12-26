@@ -164,6 +164,8 @@ export interface OfferView {
 }
 interface Asks { label: string; title?: string; body?: string; yes?: string; no?: string }
 /** How an item with a held card is handed over, and for two days what became of it (contract 09, section 5.1). Every sentence is the server's; a part that is null isn't drawn. */
+/** Why somebody cancels when that is nobody's business: only Pantopus reads these. `key` null: no reason is sent. */
+export interface PrivateReasons { line: string; choices: { key: string | null; label: string; safety: { line: string; block: string; report: string } | null }[] }
 export interface HandoverNow {
   /** "held", "asked", "problem", "checking", "hold_ended", "paid" or "canceled". */
   state: string;
@@ -177,7 +179,7 @@ export interface HandoverNow {
   /** The seller's, while a card is held. */
   you_receive_cents?: number;
   /** `asks_seller`: the seller is asked first whether they still have it, and `line` says what follows each answer. A `private` reason is told to nobody but Pantopus. */
-  cancel?: { label: string; free_until: string; asks_seller?: boolean; line: string; reasons: { key: string; label: string; private?: boolean }[] | null; late_line: string | null } | null;
+  cancel?: { label: string; free_until: string; asks_seller?: boolean; line: string; reasons: { key: string; label: string }[] | null; private_reasons?: PrivateReasons | null; late_line: string | null } | null;
   /** The buyer's has `fetch`, `show_from` and `warning`; the seller's `tries_left`. */
   code?: { label: string; enabled: boolean; why: string | null; fetch?: boolean; show_from?: string; warning?: string; tries_left?: number } | null;
   problem?: { label: string; enabled?: boolean; why?: string | null; title: string; /** In bold over the choices. */ warning?: string | null; choices: { key: string; label: string }[]; has_it: { question: string; yes: string; no: string; /** What follows each answer. */ yes_line?: string; no_line?: string }; line: string } | null;
@@ -497,8 +499,13 @@ export async function previewSellDraft(listing: ListingDraft, terms: SellerTerms
 }
 
 /** Something that fits, or would if its listing said more (`fit`: "ask"). */
+/** The thing's own picture, small where there is one. */
+export interface Photo { url: string }
 export interface ItemMatch {
   listing_id: string;
+  photos?: Photo[];
+  /** The seller's own price for the thing alone. */
+  asking?: { cents: number; text: string } | null;
   title: string;
   fit: string;
   headline: string | null;
@@ -517,6 +524,10 @@ export interface ItemMatch {
   link: string;
 }
 export interface Proposal {
+  badge?: Badge | null;
+  photos?: Photo[];
+  /** "$45 below asking": only against this listing's own price, for the same way of handing over. Never against a limit. */
+  below_asking?: { cents: number; line: string } | null;
   /** "match", "suggested" or "settled". */
   kind: string;
   listing_id: string;

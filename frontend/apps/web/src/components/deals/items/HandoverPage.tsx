@@ -22,6 +22,7 @@ import { DEAL_KEY } from '../keys';
 import { Caption, Choice, FIELD, InfoCard, Lines, Note, SheetButtons, TONES, dollarsOf } from '../parts';
 import { useHeld } from '../useHeld';
 import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf, statusOf } from '../words';
+import SafetyWays from '../SafetyWays';
 import { handoverPath, listingPath, offerPath } from './paths';
 import { useHandover } from './useHandover';
 import { INBOX_KEY } from './useItems';
@@ -71,24 +72,26 @@ function ProblemSheet({ problem, open, busy, onClose, onSend }: { problem: NonNu
 }
 
 /** Why it is canceled, once the first thirty minutes are over. Nothing is promised before the answer. */
-function CancelSheet({ cancel, price, seller, open, busy, onClose, onSend }: { cancel: NonNullable<dealItems.HandoverNow['cancel']>; /** "$230" */ price: string; seller: boolean; open: boolean; busy: boolean; onClose: () => void; onSend: (reason: string) => void }) {
+function CancelSheet({ cancel, personId, price, seller, open, busy, onClose, onSend }: { cancel: NonNullable<dealItems.HandoverNow['cancel']>; /** The other one, to block or report. */ personId: string | null; /** "$230" */ price: string; seller: boolean; open: boolean; busy: boolean; onClose: () => void; onSend: (reason: string) => void }) {
   const offline = !useOnlineStatus().isOnline;
   const [reason, setReason] = useState<string | null>(null);
   useEffect(() => { if (open) setReason(null); }, [open]);
-  const [told, hidden] = [(cancel.reasons ?? []).filter((one) => !one.private), (cancel.reasons ?? []).filter((one) => one.private)];
-  const picked = cancel.reasons?.find((one) => one.key === reason) ?? null;
+  const own = cancel.private_reasons ?? null;
+  const told = cancel.reasons?.find((one) => one.key === reason) ?? null;
+  const hidden = own?.choices.find((one) => one.key === reason) ?? null;
+  const them = seller ? 'buyer' : 'seller';
   return (
     <DecisionSheet onClose={() => { if (!busy) onClose(); }} opened={!open || !cancel.reasons ? null : {
       kind: 'other', name: 'cancel', body: (id) => (
         <form className="space-y-3.5" data-testid="handover.cancelSheet" onSubmit={(event) => { event.preventDefault(); event.stopPropagation(); if (reason) onSend(reason); }}>
           <h2 id={id} tabIndex={-1} className="pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">Why are you canceling?</h2>
           <div role="radiogroup" aria-labelledby={id} className="space-y-3">
-            {[{ title: `The ${seller ? 'buyer' : 'seller'} reads this`, list: told }, { title: 'Only Pantopus sees this', list: hidden }].map((group) => (group.list.length ? (
-              <div key={group.title} className="space-y-2">{hidden.length ? <Caption>{group.title}</Caption> : null}{group.list.map((one) => <Choice key={one.key} type="radio" name="handover-reason" on={reason === one.key} title={one.label} onChange={() => setReason(one.key)} testId={`handover.reason.${one.key}`} />)}</div>
+            {[{ title: `The ${them} reads this`, list: cancel.reasons ?? [] }, { title: own?.line.replace(/\.$/, '') ?? '', list: own?.choices ?? [] }].map((group) => (group.list.length ? (
+              <div key={group.title} className="space-y-2">{own ? <Caption>{group.title}</Caption> : null}{group.list.map((one) => <Choice key={one.label} type="radio" name="handover-reason" on={reason === one.key} title={one.label} onChange={() => setReason(one.key)} testId={`handover.reason.${one.key}`} />)}</div>
             ) : null))}
           </div>
-          {picked ? <Note testId="handover.reads">The {seller ? 'buyer' : 'seller'} reads: “{picked.private ? 'This was canceled.' : `${picked.label}.`}”</Note> : null}
-          {reason === 'safety' || reason === 'safety_concern' ? <InfoCard tone="warn" title="In danger? Call 911." line="You can also block or report them from their profile." testId="handover.safety" /> : null}
+          {told || hidden ? <Note testId="handover.reads">The {them} reads: “{told ? `${told.label}.` : 'This was canceled.'}”</Note> : null}
+          {hidden?.safety ? <InfoCard tone="warn" title={hidden.safety.line} status testId="handover.safety"><SafetyWays safety={hidden.safety} personId={personId} /></InfoCard> : null}
           <Note testId="handover.cancelLine">{cancel.line}</Note>
           {cancel.late_line ? <InfoCard tone="warn" title={cancel.late_line} /> : null}
           <SheetButtons>
@@ -218,7 +221,7 @@ function BuyerPart({ listingId, offer, now, act, busy, off }: { listingId: strin
         {now.cancel ? <Quiet label={busy === 'cancel' ? 'Saving…' : now.cancel.label} why={null} off={off} danger onPress={() => { void cancel(); }} testId="handover.cancel" /> : null}
       </div>
       {now.problem ? <ProblemSheet problem={now.problem} open={sheet === 'problem'} busy={busy === 'problem'} onClose={() => setSheet(null)} onSend={(what, hasIt) => { void act('problem', () => dealItems.reportItemProblem(listingId, offer.id, what, hasIt)).then(() => setSheet(null)); }} /> : null}
-      {now.cancel ? <CancelSheet cancel={now.cancel} price={price} seller={false} open={sheet === 'cancel'} busy={busy === 'cancel'} onClose={() => setSheet(null)} onSend={(reason) => { void act('cancel', () => dealItems.letGo(listingId, offer.id, reason)).then(() => setSheet(null)); }} /> : null}
+      {now.cancel ? <CancelSheet cancel={now.cancel} personId={offer.seller_id ?? null} price={price} seller={false} open={sheet === 'cancel'} busy={busy === 'cancel'} onClose={() => setSheet(null)} onSend={(reason) => { void act('cancel', () => dealItems.letGo(listingId, offer.id, reason)).then(() => setSheet(null)); }} /> : null}
       {now.code ? <CodeSheet code={now.code} held={mine} looking={looking} none={noCode} open={sheet === 'code'} onClose={() => setSheet(null)} onProblem={now.problem?.enabled ? () => setSheet('problem') : null} /> : null}
     </>
   );
@@ -261,7 +264,7 @@ function SellerPart({ listingId, offer, now, act, busy, off, said }: { listingId
         </div>
       ) : null}
       {now.cancel ? <Quiet label={busy === 'cancel' ? 'Saving…' : now.cancel.label} why={null} off={off} danger onPress={() => { void cancel(); }} testId="handover.cancel" /> : null}
-      {now.cancel ? <CancelSheet cancel={now.cancel} price="" seller open={sheet} busy={busy === 'cancel'} onClose={() => setSheet(false)} onSend={(reason) => { void act('cancel', () => dealItems.letGo(listingId, offer.id, reason)).then(() => setSheet(false)); }} /> : null}
+      {now.cancel ? <CancelSheet cancel={now.cancel} personId={offer.buyer_id ?? null} price="" seller open={sheet} busy={busy === 'cancel'} onClose={() => setSheet(false)} onSend={(reason) => { void act('cancel', () => dealItems.letGo(listingId, offer.id, reason)).then(() => setSheet(false)); }} /> : null}
     </>
   );
 }

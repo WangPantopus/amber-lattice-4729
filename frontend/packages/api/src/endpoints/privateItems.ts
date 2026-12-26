@@ -7,7 +7,7 @@
 
 import { apiRequest, get, post, put } from '../client';
 import type { FactValue, HandoffWindow, Inbox, InboxOffer, ItemFacts, ItemQuestion, OfferControl, SellerPreview, SellerTerms } from './dealItems';
-import type { MoneyRow } from './deals';
+import type { Badge, MoneyRow } from './deals';
 
 const QUIET = { suppressDevErrorOverlay: true };
 const at = (id: string) => `/api/listings/private/${encodeURIComponent(id)}`;
@@ -44,6 +44,9 @@ export interface PrivateMatch {
 export interface PrivateOfferStart { amount_cents: number | null; window: { start_at: string; end_at: string } }
 export interface PrivateProposal {
   kind: string;
+  badge?: Badge | null;
+  photos?: { url: string }[];
+  below_asking?: { cents: number; line: string } | null;
   ref: ItemRef;
   audience: 'private';
   audience_line: string;

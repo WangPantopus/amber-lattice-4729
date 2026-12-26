@@ -19,6 +19,7 @@ import { CouldNotLoad, FILLED_BUTTON, FOCUS, PageFrame, QUIET_BUTTON, Row, RowLi
 import { useBeside } from '@/components/takenCareOf/useTwoColumns';
 import { askFirst } from '@/components/takenCareOf/useSettling';
 import { toast } from '@/components/ui/toast-store';
+import { webPathForAppLink } from '@/lib/appLinks';
 import { useDealAgent, useGigScope } from '@/lib/takenCareOf';
 import AskForChange from './AskForChange';
 import { takeAsked } from './asked';
@@ -34,6 +35,7 @@ import { By } from './OfferCard';
 import { EndedReservation, GoneBid, ReceiptLink, ReservedCard, ReservedLines, useEndedReservation, useReceipt } from './Reserved';
 import { bidPath, bidsPath, talkPath } from './paths';
 import { DealStatusCard } from './PosterCard';
+import { WhyThisOne } from './ResultCard';
 import { AskSheet } from './QuestionSheets';
 import { TalkPane } from './TalkPane';
 import { Face } from './TalkView';
@@ -108,17 +110,6 @@ function BidRow({ gigId, bid, open, wide, inPlace }: { gigId: string; bid: deals
       </Link>
       {!wide && bid.talk ? <div className="mt-2"><TalkCard href={talkPath(gigId, bid.talk.id)} line={bid.talk.line} state={bid.talk.state} badge={bid.talk.badge} /></div> : null}
     </li>
-  );
-}
-
-/** "Why I chose this one ›": closed at first, in place. */
-export function WhyThisOne({ children, testId = 'why' }: { children: ReactNode; testId?: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div>
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className={`-ml-2 ${TEXT_BUTTON}`} data-testid={testId}>Why I chose this one<span aria-hidden className={`ml-1 inline-block ${open ? 'rotate-90' : ''}`}>›</span></button>
-      {open ? <p className="text-[15px] leading-6 text-app-text" data-testid={`${testId}.said`}>{children}</p> : null}
-    </div>
   );
 }
 
@@ -295,12 +286,14 @@ export default function CompareBids({ gigId, talkId = null }: { gigId: string; t
       <ul className="space-y-3">{talks.map((item) => <TalkRow key={item.id} gigId={gigId} item={item} open={item.id === talkId} wide={wide} inPlace={wide && !!shown} />)}</ul>
     </section>
   ) : null;
+  const booked = !!page?.booked || ended?.state === 'booked';
+  const bookedCard = page?.booked ? <InfoCard tone="good" title={page.booked.title} line={page.booked.line} testId="compare.bookedCard"><Badge badge={page.booked.badge} className="mt-1 !flex" /><Link href={webPathForAppLink(page.booked.link) ?? task} className={`-ml-2 ${TEXT_BUTTON}`}>{page.booked.button}<span aria-hidden> ›</span></Link></InfoCard> : null;
   const theList = !page ? null : page.empty ? (
     <div ref={list} onKeyDown={arrows} className="space-y-4" data-testid="compare.empty">
-      <EndedReservation gigId={gigId} ended={ended} />
-      {ended?.state === 'booked' ? null : <InfoCard tone="plain" title={page.empty.title} line={page.empty.line} />}
+      {bookedCard ?? <EndedReservation gigId={gigId} ended={ended} />}
+      {booked ? null : <InfoCard tone="plain" title={page.empty.title} line={page.empty.line} />}
       {forDiscussion}
-      {!dealsOn || ended?.state === 'booked' ? null : page.deal ? <DealStatusCard deal={page.deal} bids={0} askAgain={() => setInstructing(true)} /> : <HandleItCard onPress={() => setInstructing(true)} />}
+      {!dealsOn || booked ? null : page.deal ? <DealStatusCard deal={page.deal} bids={0} askAgain={() => setInstructing(true)} /> : <HandleItCard onPress={() => setInstructing(true)} />}
     </div>
   ) : (
     <div ref={list} onKeyDown={arrows} className="space-y-3.5">
@@ -311,7 +304,8 @@ export default function CompareBids({ gigId, talkId = null }: { gigId: string; t
       {reservation && wide ? (
         <Link href={bidPath(gigId, reservation.bid_id)} replace={!!shown} aria-current={named === reservation.bid_id ? 'page' : undefined} className={`block space-y-0.5 rounded-xl border-2 border-primary-600 bg-primary-50 p-3 ${FOCUS}`} data-testid="compare.reserved"><ReservedLines reservation={reservation} /></Link>
       ) : null}
-      <EndedReservation gigId={gigId} ended={ended} stands={(id) => bids.some((bid) => bid.id === id && bid.review.enabled)} />
+      {bookedCard}
+      <EndedReservation gigId={gigId} ended={bookedCard ? null : ended} stands={(id) => bids.some((bid) => bid.id === id && bid.review.enabled)} />
       {rest.length ? <ul className="space-y-3" aria-label={page.title}>{rest.map((bid) => <BidRow key={bid.id} gigId={gigId} bid={bid} open={bid.id === named || (!!talkId && bid.talk?.id === talkId)} wide={wide} inPlace={wide && !!shown} />)}</ul> : null}
       {forDiscussion}
       {page.recommendation && !best ? <InfoCard title={page.recommendation.title} line={page.recommendation.line} testId="compare.pick" /> : null}
