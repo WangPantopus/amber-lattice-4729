@@ -159,6 +159,21 @@ internal fun FromMemory(
     DealNoteAction(line, "See this preference", { onPreference(memoryId) }, modifier)
 }
 
+/**
+ * Kinds of work that a preference had filled in, by what was sent, and that the server doesn't know as such any more: it was
+ * forgotten, or its source turned off. They were never the person's own word, so they go from an open form.
+ */
+internal fun goneKinds(
+    sent: List<Any?>,
+    now: List<Any?>,
+): Set<String> {
+    val ids = {
+            all: List<Any?> ->
+        all.filterIsInstance<Map<*, *>>().filter { it["field"] == "categories" }.mapNotNull { it["id"] as? String }
+    }
+    return (ids(sent) - ids(now).toSet()).map { it.substringAfterLast(':') }.toSet()
+}
+
 /** Whether a preference filled in [field], by the terms' own list of them. */
 internal fun List<Map<String, Any?>>?.has(field: String): Boolean = orEmpty().any { it["field"] == field }
 

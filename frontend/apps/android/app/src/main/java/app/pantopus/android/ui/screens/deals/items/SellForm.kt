@@ -11,7 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -150,7 +150,7 @@ internal fun SellLearning(
     val read = form.read
     UsedHere(read?.uses.orEmpty(), LOADING, onPreference)
     // What became of it stays in its place while the terms are read again without it.
-    var answered by rememberSaveable { mutableStateOf<String?>(null) }
+    var answered by remember { mutableStateOf<String?>(null) }
     SuggestionHere(
         read?.suggestion,
         answered,

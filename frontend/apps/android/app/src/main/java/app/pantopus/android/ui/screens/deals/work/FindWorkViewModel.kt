@@ -28,6 +28,7 @@ import app.pantopus.android.ui.screens.deals.handle.TermsProblem
 import app.pantopus.android.ui.screens.deals.learning.RepeatDraft
 import app.pantopus.android.ui.screens.deals.learning.RepeatHandOver
 import app.pantopus.android.ui.screens.deals.learning.RepeatRole
+import app.pantopus.android.ui.screens.deals.learning.goneKinds
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -137,6 +138,9 @@ class FindWorkViewModel
         /** For a new one: the kinds of work a preference filled in, and which one that was. */
         private var filled = DealTermsDto()
 
+        /** Back from a preference: what it had filled in goes when it was forgotten there. */
+        private var checksMemory = false
+
         /** The clock of one that repeats, as the server gave it. */
         private var clock: DealFields? = null
         private val saver = DealSaver(deals)
@@ -170,6 +174,7 @@ class FindWorkViewModel
                     _ui.update { it.copy(reading = now) }
                     // Refused with "Repeat this" on: the switch may have gone off meanwhile.
                     if (now.failed != null && _ui.value.terms.repeat.on) learning.refresh()
+                    if (checksMemory && now.settled) dropForgotten(now.read?.terms)
                     val terms = _ui.value.takeIf { it.negotiates }?.terms ?: return@collect
                     val filled = terms.withFirst(now)
                     if (filled != terms) change(filled)
@@ -186,7 +191,22 @@ class FindWorkViewModel
         }
 
         /** A page that was opened from here may have changed what this rests on. What was typed stays, and says when it can't. */
-        fun returned() = if (dealId != null && saved.get<String>(TERMS) == null) load() else readAgain()
+        fun returned() {
+            if (dealId != null && saved.get<String>(TERMS) == null) return load()
+            checksMemory = dealId == null
+            readAgain()
+        }
+
+        /** Only what stands as it was filled in: a list they changed is their own. */
+        private fun dropForgotten(now: DealTermsDto?) {
+            checksMemory = false
+            val terms = _ui.value.terms
+            val gone = goneKinds(filled.learned.orEmpty(), now?.learned.orEmpty())
+            if (gone.isEmpty() || filled.categories.orEmpty() != terms.categories) return
+            val left = terms.categories.filterNot { it in gone }
+            filled = filled.copy(categories = left, learned = now?.learned)
+            change(terms.copy(categories = left))
+        }
 
         /** What is saved now, in place of what was typed over an older one. */
         fun reload() {

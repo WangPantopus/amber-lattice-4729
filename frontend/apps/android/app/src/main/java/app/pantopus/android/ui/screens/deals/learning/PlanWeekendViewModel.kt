@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.deals.DealFields
 import app.pantopus.android.data.api.models.deals.FieldsPreviewResponse
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.DealsRepository
 import app.pantopus.android.data.deals.FieldsAsk
@@ -79,6 +80,9 @@ class PlanWeekendViewModel
 
         /** Which fields a preference filled in, as the server gave it. */
         private var learned: List<Any?> = emptyList()
+
+        /** Back from a preference: what it had filled in goes when it was forgotten there. */
+        private var checksMemory = false
         private val readBack = FieldsReadBack(viewModelScope, repeats)
         private val saver = FieldsSaver(repeats, deals)
 
@@ -87,7 +91,12 @@ class PlanWeekendViewModel
         val ui: StateFlow<PlanWeekendUi> = _ui.asStateFlow()
 
         init {
-            viewModelScope.launch { readBack.reading.collect { now -> _ui.update { it.copy(reading = now) } } }
+            viewModelScope.launch {
+                readBack.reading.collect { now ->
+                    _ui.update { it.copy(reading = now) }
+                    if (checksMemory && now.settled) dropForgotten(now.read?.terms)
+                }
+            }
             load()
         }
 
@@ -95,15 +104,19 @@ class PlanWeekendViewModel
             _ui.update { it.copy(loading = true, failed = false, refused = null, trouble = null, tried = false) }
             viewModelScope.launch {
                 val nearest = first()
-                val taken = (nearest as? NetworkResult.Failure)?.error?.takeIf { dealId == null && it.dealCode == EXISTS }
-                val weekends = weekendsFrom(LocalDate.now().with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)).toString())
-                when (val first = if (taken == null) nearest else nextFree(weekends) ?: nearest) {
-                    is NetworkResult.Success ->
-                        show(first.data, taken?.let { FormTrouble(it.message, it.dealId) }, weekends.takeIf { taken != null })
-                    is NetworkResult.Failure -> {
-                        val why = first.error.standing
+                val other =
+                    (nearest as? NetworkResult.Failure)?.error?.takeIf { dealId == null && it.dealCode == EXISTS }?.let {
+                        nextFree(
+                            it,
+                        )
+                    }
+                when {
+                    other != null -> show(other.read, other.taken, other.weekends)
+                    nearest is NetworkResult.Success -> show(nearest.data)
+                    nearest is NetworkResult.Failure -> {
+                        val why = nearest.error.standing
                         if (why == null) switch.refresh()
-                        val existing = first.error.dealId.takeIf { first.error.dealCode == EXISTS }
+                        val existing = nearest.error.dealId.takeIf { nearest.error.dealCode == EXISTS }
                         _ui.update {
                             it.copy(
                                 loading = false,
@@ -120,11 +133,25 @@ class PlanWeekendViewModel
             }
         }
 
-        /** There is one plan for a weekend: the first one without, or null when each has its own. */
-        private suspend fun nextFree(weekends: List<Pair<String, String>>): NetworkResult.Success<FieldsPreviewResponse>? =
-            weekends.firstNotNullOfOrNull { (saturday, _) ->
-                repeats.preview(ask(firstTerms(saturday))) as? NetworkResult.Success
+        private class OtherWeekend(val read: FieldsPreviewResponse, val taken: FormTrouble, val weekends: List<Pair<String, String>>)
+
+        /** There is one plan for a weekend: the first one without, and the way to the plan before it. Null when each has its own. */
+        private suspend fun nextFree(refused: NetworkError): OtherWeekend? {
+            val weekends = weekendsFrom(LocalDate.now().with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)).toString())
+            var planned: String? = null
+            return weekends.firstNotNullOfOrNull { (saturday, words) ->
+                val answer = repeats.preview(ask(firstTerms(saturday)))
+                if ((answer as? NetworkResult.Failure)?.error?.dealCode == EXISTS) planned = planned ?: words
+                val read = (answer as? NetworkResult.Success)?.data?.takeIf { it.problem(PlanDraft.WEEKEND) == null }
+                read?.let {
+                    OtherWeekend(
+                        it,
+                        FormTrouble("You already have a plan for ${planned ?: "that weekend"}.", refused.dealId),
+                        weekends,
+                    )
+                }
             }
+        }
 
         /** The server's own first terms, or those of the plan that is changed. */
         private suspend fun first(): NetworkResult<FieldsPreviewResponse> {
@@ -183,7 +210,23 @@ class PlanWeekendViewModel
         fun readAgain() = readBack.again()
 
         /** A page that was opened from here may have changed what this rests on. What was typed stays, and says when it can't. */
-        fun returned() = if (dealId != null && saved.get<String>(DRAFT) == null) load() else readAgain()
+        fun returned() {
+            if (dealId != null && saved.get<String>(DRAFT) == null) return load()
+            checksMemory = dealId == null
+            readAgain()
+        }
+
+        /** A list they changed is their own: then nothing of it is [learned] any more. */
+        private fun dropForgotten(now: DealFields?) {
+            checksMemory = false
+            val still = (now?.get("learned") as? List<*>).orEmpty()
+            val gone = goneKinds(learned, still)
+            if (gone.isEmpty()) return
+            val draft = _ui.value.draft
+            change(draft.copy(categories = draft.categories.filterNot { it in gone }))
+            learned = still
+            follow()
+        }
 
         /** What was changed on another device is read, and what was typed over the older one goes. */
         fun reload() {

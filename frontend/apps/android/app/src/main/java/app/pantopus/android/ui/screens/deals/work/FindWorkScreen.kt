@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -189,7 +190,7 @@ private fun WorkLearning(
     val terms = ui.terms
     val read = ui.reading.read
     // What became of it stays in its place while the terms are read again without it.
-    var answered by rememberSaveable { mutableStateOf<String?>(null) }
+    var answered by remember { mutableStateOf<String?>(null) }
     SuggestionHere(
         read?.suggestion,
         answered,
@@ -241,7 +242,7 @@ private fun WorkGoal(
     var open by rememberSaveable { mutableStateOf(terms.categories.isEmpty()) }
     val problems = listOf("categories", "windows", "until").mapNotNull(ui::problem)
     val wrong = problems.isNotEmpty() || (ui.problem(RADIUS) != null && ui.noHome == null)
-    LaunchedEffect(wrong) { if (wrong) open = true }
+    LaunchedEffect(wrong, terms.categories.isEmpty()) { if (wrong || terms.categories.isEmpty()) open = true }
     DealHeading(
         ui.reading.understood?.title?.takeIf { terms.categories.isNotEmpty() && it.isNotBlank() } ?: "Which jobs fit?",
         Modifier.testTag("findWork.title"),

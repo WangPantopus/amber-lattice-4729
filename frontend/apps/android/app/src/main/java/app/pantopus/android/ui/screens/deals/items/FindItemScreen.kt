@@ -218,7 +218,7 @@ private fun FindLearning(
     val read = ui.read
     if (draft.way == FindItemDraft.EITHER) UsedHere(read?.uses.orEmpty(), "prefer", onPreference)
     // What became of it stays in its place while the terms are read again without it.
-    var answered by rememberSaveable { mutableStateOf<String?>(null) }
+    var answered by remember { mutableStateOf<String?>(null) }
     SuggestionHere(
         read?.suggestion,
         answered,
