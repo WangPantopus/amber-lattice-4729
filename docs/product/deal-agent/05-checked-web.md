@@ -256,5 +256,5 @@ Somebody who hadn't built it read the code against the servers' and found 13 poi
 ## Not checked, and still weak
 
 - Not checked: a real card, a real bank, Safari and Firefox, a real screen reader.
-- "See permission and receipt" stands on a purchase's page only once the server says that the hold was automatic (`reservation.now.receipt`). The receipt itself was opened by its address.
+- "See permission and receipt" comes with the buyer's own offer (`receipt`). It was looked at with that field filled in by the test, before the server sent it; the receipt itself came from the server.
 - Later, on the canceled task's page, nothing says that somebody still looks at the fee. The notice with the answer does.
