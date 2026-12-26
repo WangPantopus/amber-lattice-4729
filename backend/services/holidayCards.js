@@ -1054,11 +1054,15 @@ function daysBetween(fromDay, toDay) {
  */
 function arrivalsFor({ byEmail, all = false, timeZone, now = new Date(), nextRound }) {
   const christmas = christmasMorning(timeZone).getTime();
-  if (byEmail && all) return now.getTime() < christmas ? EMAIL_ARRIVALS_ALL : ['next_morning', 'now'];
+  // On Christmas Day itself, from its morning mail to midnight, a card goes at once unless the sender says otherwise: the next
+  // morning mail is a day late.
+  const christmasDay = now.getTime() >= christmas && now.getTime() < christmas + 17 * 3600 * 1000;
+  const afterwards = christmasDay ? ['now', 'next_morning'] : ['next_morning', 'now'];
+  if (byEmail && all) return now.getTime() < christmas ? EMAIL_ARRIVALS_ALL : afterwards;
   if (byEmail) return now.getTime() < christmas ? EMAIL_ARRIVALS : ['now'];
   const beforeChristmas = nextRound(timeZone, now).getTime() < christmas;
   // `all` for a person (the card round): Right away as well, for as long as cards are sent.
-  if (all) return beforeChristmas ? PERSON_ARRIVALS_ALL : ['next_morning', 'now'];
+  if (all) return beforeChristmas ? PERSON_ARRIVALS_ALL : afterwards;
   return beforeChristmas ? PERSON_ARRIVALS : ['next_morning'];
 }
 
