@@ -29,6 +29,7 @@ const {
   serializeTaskPerson,
 } = require('../utils/listingCreatorIdentity');
 const { namingFor } = require('../utils/shownNames');
+const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
 const {
   AREA_SEARCH_CANDIDATE_LIMIT,
   applyMuteAndBlockFilters,
@@ -2113,7 +2114,7 @@ router.post('/:id/share-to-feed', verifyToken, async (req, res) => {
  * List all questions for a listing (public).
  * Pinned first, then by upvote_count desc, then newest.
  */
-router.get('/:listingId/questions', async (req, res) => {
+router.get('/:listingId/questions', optionalAuth, async (req, res) => {
   try {
     const { listingId } = req.params;
     const { data: listing } = await supabaseAdmin
@@ -2700,13 +2701,14 @@ router.get('/:id/address-grants', verifyToken, async (req, res) => {
       `)
       .eq('listing_id', listingId)
       .order('granted_at', { ascending: false });
+    const people = await loadChatPeople((grants || []).map((grant) => grant.grantee?.id));
 
     if (grantsErr) {
       logger.error('Error fetching address grants', { error: grantsErr.message, listingId });
       return res.status(500).json({ error: 'Failed to fetch address grants' });
     }
 
-    res.json({ grants: grants || [] });
+    res.json({ grants: (grants || []).map((grant) => ({ ...grant, grantee: chatPersonRow(grant.grantee, people) })) });
   } catch (err) {
     logger.error('Fetch address grants error', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch address grants' });

@@ -6757,7 +6757,7 @@ router.get('/:gigId/timeline', optionalAuth, async (req, res) => {
  * List all questions for a gig (public).
  * Pinned first, then by upvote_count desc, then newest.
  */
-router.get('/:gigId/questions', async (req, res) => {
+router.get('/:gigId/questions', optionalAuth, async (req, res) => {
   try {
     const { gigId } = req.params;
     const { data: gig } = await supabaseAdmin

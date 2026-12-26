@@ -95,6 +95,12 @@ async function lookAs(lookers, work) {
   return looking.run({ seesWhole: (personId) => ids.length > 0 && seenBy.every((sees) => sees(personId)) }, work);
 }
 
+/** Runs `work` for somebody who knows exactly these people: for a preview of how others read a page. */
+function seeingWhole(ids, work) {
+  const people = new Set((ids || []).filter(Boolean).map(String));
+  return looking.run({ seesWhole: (personId) => people.has(personId) }, work);
+}
+
 /**
  * Runs `work` that names one person in words that go to `readers` (an id, or several who get the same words; nobody for an
  * address without an account). Read again now, since a notice often tells the very thing that changed who knows whom, and
@@ -106,7 +112,7 @@ async function namingFor(readers, personId, work) {
   if (id) forgetKnown(id);
   const people = id && ids.length ? await peopleKnownTo(id) : new Set();
   const whole = ids.length > 0 && ids.every((one) => one === id || people.has(one));
-  return looking.run({ seesWhole: (other) => whole && other === id }, work);
+  return seeingWhole(whole ? [id] : [], work);
 }
 
 /** Whether whoever is looking now may read this person's whole name. */
@@ -161,4 +167,4 @@ function mayFind(personId, typed, { account = {}, profile = null } = {}) {
   return asked.every((word) => shown.some((one) => one.includes(word) || (word.length >= 4 && one.length >= 4 && closeTo(word, one))));
 }
 
-module.exports = { WHOLE_ANYWAY, mayFind, shortName, shownName, seesWhole, lookAs, namingFor, peopleKnownTo, forgetKnown };
+module.exports = { WHOLE_ANYWAY, mayFind, shortName, shownName, seesWhole, lookAs, seeingWhole, namingFor, peopleKnownTo, forgetKnown };

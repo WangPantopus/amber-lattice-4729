@@ -412,8 +412,8 @@ function applyLocalProfilePublicOverlay(userData, localProfile) {
 // Someone else sees a person by their Local Profile, as on the person's posts, comments, tasks and chats
 // (services/chatPeople.js): its name, handle and photo, and no first, middle or last name, which belong to the
 // private account (identity firewall §2.1). The owner, a business and a person without a Local Profile see the account
-// as before, and `id` stays the account id that Follow and Connect use. `routeLocalProfile` is the Local Profile the
-// route was looked up by, if any. An unreadable Local Profile fails the request rather than show the account's name.
+// as before (its name "Lena H." for somebody they don't know: utils/shownNames.js), and `id` stays the account id that
+// Follow and Connect use. `routeLocalProfile` is the Local Profile the route was looked up by, if any. An unreadable Local Profile fails the request rather than show the account's name.
 async function withLocalProfileNameForViewer(shown, userData, viewerId, routeLocalProfile = null) {
   if (viewerId === userData.id || userData.account_type === 'business') return shown;
   let localProfile = routeLocalProfile;
@@ -426,7 +426,12 @@ async function withLocalProfileNameForViewer(shown, userData, viewerId, routeLoc
     if (error) throw error;
     localProfile = data;
   }
-  if (!localProfile) return shown;
+  if (!localProfile) {
+    const { seesWhole, shownName } = require('../utils/shownNames');
+    if (seesWhole(userData.id)) return shown;
+    const whole = shown.name || [shown.first_name, shown.last_name].filter(Boolean).join(' ');
+    return { ...shown, name: whole ? shownName(userData.id, whole) : shown.name, middle_name: null, last_name: null };
+  }
   const { handle, displayName, avatarUrl } = require('../serializers/identitySerializers')
     .serializeLocalProfileForViewer({ ...localProfile, user: userData });
   return {
@@ -3683,7 +3688,6 @@ router.delete('/skills/:skillId', verifyToken, async (req, res) => {
 // People search (services/personSearch.js). Required here rather than at the top: scripts/ci/check-legacy-identity-aliases.js
 // allowlists line 312 by number.
 const { findPersonCandidates, checkedSearchPeople, recordSearch, recordFailure } = require('../services/personSearch');
-const { mayFind } = require('../utils/shownNames');
 
 // One person typing fires a search every pause; this is far above that and stops a script from reading the directory.
 const peopleSearchLimiter = rateLimit({
@@ -3891,7 +3895,7 @@ router.get('/search', verifyToken, peopleSearchLimiter, async (req, res) => {
       // The batched read covers every candidate's blocks and settings; one it didn't cover is left out.
       const access = accessById.get(profile.user_id);
       if (!access) continue;
-      if (!mayFind(profile.user_id, queryText, { account, profile })) continue;
+      if (!require('../utils/shownNames').mayFind(profile.user_id, queryText, { account, profile })) continue;
       if (!(await canDiscoverLocalProfileForUserSearch(profile, userId, account, access))) continue;
       visibleCandidates.push({ profile, account, nameSearchText: candidate.nameSearchText || '' });
     }
@@ -4088,7 +4092,7 @@ router.post('/me/signals', verifyToken, async (req, res) => {
 });
 
 // Preview as: whether that audience could open the profile and see where its owner lives.
-const { previewProfileAccess } = require('../utils/profilePreview');
+const { previewProfileAccess, namesAsPreviewed } = require('../utils/profilePreview');
 
 // GET /id/:id and /username/:username once the person is found: the profile as this viewer may see it, or, for the
 // owner's `?as=`, as that audience would (PRF CONTRACT.md SRV-1).
@@ -4249,7 +4253,7 @@ async function sendPublicProfile(req, res, userData, localProfileRouteMatch) {
  * GET /api/users/id/:id
  * Get full public profile by user UUID
  */
-router.get('/id/:id', optionalAuth, async (req, res) => {
+router.get('/id/:id', optionalAuth, namesAsPreviewed, async (req, res) => {
   try {
     const { id } = req.params;
 
@@ -4624,7 +4628,7 @@ router.get('/public/join/:code', async (req, res) => {
  * GET /api/users/:username
  * Get public profile by username
  */
-router.get('/:username', optionalAuth, async (req, res) => {
+router.get('/:username', optionalAuth, namesAsPreviewed, async (req, res) => {
   try {
     const { username } = req.params;
 
@@ -5297,7 +5301,7 @@ router.delete('/cleanup/:email', verifyToken, verifyToken.requireAdmin, async (r
  * GET /api/users/username/:username
  * Get user profile by username (for public profiles)
  */
-router.get('/username/:username', optionalAuth, async (req, res) => {
+router.get('/username/:username', optionalAuth, namesAsPreviewed, async (req, res) => {
   try {
     const { username } = req.params;
 

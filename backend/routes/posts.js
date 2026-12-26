@@ -244,7 +244,7 @@ const {
   audienceCanReadPost,
 } = require('../services/pulse/readAccess');
 const { scopeAccessForHomes } = require('../services/pulse/readScopes');
-const { previewAudience, PREVIEW_VIEWER_ID } = require('../utils/profilePreview');
+const { previewAudience, PREVIEW_VIEWER_ID, namesAsPreviewed } = require('../utils/profilePreview');
 
 const TOPIC_VALUES = PULSE_TOPICS;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -5080,8 +5080,8 @@ async function sendProfilePosts(req, res, { pinned = false } = {}) {
   }
 }
 
-router.get('/user/:userId', verifyToken, (req, res) => sendProfilePosts(req, res));
-router.get('/user/:userId/pinned', verifyToken, (req, res) => sendProfilePosts(req, res, { pinned: true }));
+router.get('/user/:userId', verifyToken, namesAsPreviewed, (req, res) => sendProfilePosts(req, res));
+router.get('/user/:userId/pinned', verifyToken, namesAsPreviewed, (req, res) => sendProfilePosts(req, res, { pinned: true }));
 
 // ============ REPORT ============
 
