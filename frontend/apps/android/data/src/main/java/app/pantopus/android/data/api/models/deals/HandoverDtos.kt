@@ -30,6 +30,8 @@ data class KeptOfferDto(
     val checkout: KeptCheckoutDto? = null,
     /** With `deal_reserve`; absent without it. */
     val reservation: KeptReservationDto? = null,
+    /** The buyer's own, where Pantopus held their card by itself; it stays when there is no [reservation] any more. */
+    val receipt: HoldReceiptLinkDto? = null,
     val buyer: KeptPersonDto? = null,
     val seller: KeptPersonDto? = null,
 ) {
@@ -128,8 +130,6 @@ data class KeptReservationDto(
     /** Read before the hold, where no hour was agreed. */
     @Json(name = "before_hold") val beforeHold: String? = null,
     @Json(name = "others_see") val othersSee: TitledLineDto? = null,
-    /** The buyer's alone, where Pantopus held their card by itself: the way to what they allowed and what happened. */
-    val receipt: KeptLabelDto? = null,
     /** With a card held, and for two days after it ended. */
     val now: HandoverNowDto? = null,
 ) {

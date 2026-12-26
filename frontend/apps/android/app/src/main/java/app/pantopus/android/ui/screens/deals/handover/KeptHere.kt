@@ -63,7 +63,7 @@ fun HandoverOr(
         ui.isCorrected && (looks || ui.isBeforeTheHold) -> otherwise(looked)
         // One that ended while its page was open stays there and says so. One that couldn't be read is never drawn as the older
         // page, which knows nothing of a held card.
-        ui.offer?.reservation != null || ui.turns > 0 || ui.failed -> HandoverScreen(mine, viewModel)
+        ui.offer?.reservation != null || ui.offer?.receipt != null || ui.turns > 0 || ui.failed -> HandoverScreen(mine, viewModel)
         ui.isRead -> otherwise(looked)
         else ->
             CarePage(title = "", onBack = routes.onBack, modifier = Modifier.testTag("handover.asking")) {

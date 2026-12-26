@@ -364,13 +364,20 @@ private fun WordsStep(
 ) {
     val words = ui.words ?: return
     DealHeading("Read this before you say yes")
-    CareCard(Modifier.testTag("hold.words")) {
-        Text(words.text, fontSize = 16.sp, lineHeight = 24.sp, color = PantopusColors.appText, modifier = Modifier.padding(16.dp))
-    }
+    AllowedWords(words.text, Modifier.testTag("hold.words"))
     DealNote("Next I ask you to prove that it’s you. Until something is reserved, you can take this back on the page of your search.")
     DealButtons(
         DealAction(words.button, viewModel::allow, enabled = online, busy = ui.working, tag = "hold.yes"),
         quiet = DealAction("Change something", { viewModel.go(HoldStep.Card) }, busy = ui.working, tag = "hold.change"),
         why = DealWords.OFFLINE.takeIf { !online },
     )
+}
+
+/** What somebody allows or allowed, word for word: much to read, so in plain letters. */
+@Composable
+internal fun AllowedWords(
+    text: String,
+    modifier: Modifier = Modifier,
+) = CareCard(modifier) {
+    Text(text, fontSize = 16.sp, lineHeight = 24.sp, color = PantopusColors.appText, modifier = Modifier.padding(16.dp))
 }

@@ -114,7 +114,7 @@ private fun Receipt(receipt: HoldReceiptDto) {
     val allowed = receipt.allowed
     DealGroup(Modifier.testTag("receipt.allowed")) {
         DealLabel("What you allowed")
-        DealCard(allowed.text, null)
+        AllowedWords(allowed.text)
         val how =
             listOfNotNull(
                 allowed.given?.let { LabeledValueDto("Allowed", it) },
