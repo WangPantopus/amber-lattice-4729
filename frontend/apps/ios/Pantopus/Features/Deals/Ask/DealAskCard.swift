@@ -264,6 +264,11 @@ extension GigComposeFormState {
         form.scheduledStartISO = task.scheduledStart
         form.windowEndISO = task.timeWindowEnd
         form.instructions = deal.terms ?? PosterTerms()
+        // Its kind is known: what was said is looked over from the step after the words, and isn't read by a model again.
+        if form.category != nil {
+            form.composeMode = .manual
+            form.step = GigComposeStep.fillGaps.rawValue
+        }
         return form
     }
 }

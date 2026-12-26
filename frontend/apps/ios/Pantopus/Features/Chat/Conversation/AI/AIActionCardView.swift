@@ -147,8 +147,7 @@ struct AIActionCardView: View {
             }
             if let deal = card.envelope.deal {
                 DealAskPermission(deal: deal)
-                if dealIsOld { failure(itemId: nil) } else { footer }
-                if card.done(itemId: nil) == nil { DealAskWays(deal: deal, isOld: dealIsOld) }
+                dealFooter(deal)
             } else {
                 footer
             }
@@ -162,6 +161,29 @@ struct AIActionCardView: View {
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chatAIAction_\(card.envelope.card)")
+    }
+
+    /// Its button, or "Look at it again"; the way to its preferences; and "Not now" last.
+    @ViewBuilder
+    private func dealFooter(_ deal: DealCardDTO) -> some View {
+        if let done = card.done(itemId: nil) {
+            AIActionDoneRow(done: done)
+        } else {
+            if !dealIsOld, !card.envelope.actions.isEmpty { buttons(card.envelope.actions, itemId: nil, size: .footer) }
+            failure(itemId: nil)
+            DealAskWays(deal: deal, isOld: dealIsOld)
+            if card.running == nil { notNow }
+        }
+    }
+
+    private var notNow: some View {
+        Button("Not now") { handlers.dismiss(cardId) }
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .buttonStyle(.plain)
+            .frame(minHeight: 32)
+            .pointerHighlightsWords()
+            .accessibilityIdentifier("chatAIActionNotNow")
     }
 
     /// Used elsewhere, over, or its terms changed: the server said so, or its time has passed.
@@ -238,15 +260,7 @@ struct AIActionCardView: View {
             if let done = card.fewerDone {
                 AIActionDoneRow(done: done)
             }
-            if card.running == nil, card.done.isEmpty {
-                Button("Not now") { handlers.dismiss(cardId) }
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .buttonStyle(.plain)
-                    .frame(minHeight: 32)
-                    .pointerHighlightsWords()
-                    .accessibilityIdentifier("chatAIActionNotNow")
-            }
+            if card.running == nil, card.done.isEmpty { notNow }
         }
     }
 

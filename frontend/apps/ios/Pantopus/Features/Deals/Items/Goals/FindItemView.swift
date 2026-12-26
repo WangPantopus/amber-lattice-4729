@@ -50,7 +50,7 @@ struct FindItemView: View {
     var body: some View {
         VStack(spacing: Spacing.s0) {
             if isSheet {
-                DealSheetBar(title: "Change search", isBusy: model.reader.isSaving) { onBack() }
+                DealSheetBar(title: model.isChange ? "Change search" : "Buy with Pantopus", isBusy: model.reader.isSaving) { onBack() }
             } else {
                 DealTopBar(title: "Buy with Pantopus", onBack: onBack)
             }

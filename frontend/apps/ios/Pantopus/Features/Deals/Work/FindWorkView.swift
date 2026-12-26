@@ -47,7 +47,7 @@ struct FindWorkView: View {
     var body: some View {
         VStack(spacing: Spacing.s0) {
             if isSheet {
-                DealSheetBar(title: "Change search", isBusy: model.isSaving) { onBack() }
+                DealSheetBar(title: model.isChange ? "Change search" : "Find work with Pantopus", isBusy: model.isSaving) { onBack() }
             } else {
                 DealTopBar(title: "Find work with Pantopus", onBack: onBack)
             }
