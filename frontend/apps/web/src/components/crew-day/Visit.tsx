@@ -18,7 +18,7 @@ import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress,
 import { shareInvitation } from './share';
 
 type Visit = crewDays.CrewDayVisit;
-type Sheet = 'reserve' | 'card' | 'details' | 'access' | 'dates' | 'report' | 'leave' | null;
+type Sheet = 'reserve' | 'card' | 'details' | 'access' | 'dates' | 'report' | 'leave' | 'drop' | null;
 
 const totalLabel = (tax: number) => <>Total{tax > 0 && <span className="block text-[0.8125rem] font-normal text-app-text-secondary">Includes {dollars(tax)} sales tax</span>}</>;
 
@@ -116,7 +116,7 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
   const doing: Record<string, () => void> = {
     check_price: () => open('details'), edit_details: () => open('details'), reserve: () => open('reserve'), fix_card: () => open('card'), access: () => open('access'), pick_date: () => open('dates'),
     report: () => open('report'), add_to_report: () => open('report'), leave: () => open('leave'), receipt: () => void receipt(),
-    cancel_dates: () => visit.proposal && void run('cancel_dates', () => crewDays.pickDate(id, visit.proposal!.id, 'cancel', who)),
+    cancel_dates: () => open('drop'),
     gate_ready: () => void run('gate_ready', () => crewDays.gateReady(id, who), 'We told the crew.'),
     looks_good: () => void run('looks_good', () => crewDays.looksGood(id, who)),
     approve_extra: () => visit.extra && void run('approve_extra', () => crewDays.answerExtra(id, { id: visit.extra!.id, approve: true, total_cents: visit.extra!.total_cents }, who)),
@@ -251,11 +251,11 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
           <button type="submit" className={primaryButton} disabled={Boolean(busy) || !note.trim() || !choice}><Busy on={busy === 'report'}>{visit.problem?.status === 'open' ? 'Add to my report' : visit.status === 'paid' ? 'Send my report' : 'Report and pause the charge'}</Busy></button>
         </form>
       </BottomSheet>
-      <BottomSheet open={sheet === 'leave'} onClose={() => setSheet(null)} title={agreement ? 'Cancel your visit?' : 'Close your request?'}>
+      <BottomSheet open={sheet === 'leave' || (sheet === 'drop' && Boolean(visit.proposal))} onClose={() => setSheet(null)} title={agreement ? 'Cancel your visit?' : 'Close your request?'}>
         <div className="space-y-3 pb-4">
           <p className="text-sm leading-5 text-app-text-strong">You pay nothing. {agreement ? 'Your spot is released, any card hold is let go, and nobody else\'s price changes.' : 'You can ask again while booking is open.'}</p>
           <Problem>{problem}</Problem>
-          <button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => void run('leave', () => crewDays.leave(id, who))}><Busy on={busy === 'leave'}>{agreement ? 'Yes, cancel free' : 'Yes, close it'}</Busy></button>
+          <button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => void run('leave', () => (sheet === 'drop' ? crewDays.pickDate(id, visit.proposal!.id, 'cancel', who) : crewDays.leave(id, who)))}><Busy on={busy === 'leave'}>{agreement ? 'Yes, cancel free' : 'Yes, close it'}</Busy></button>
           <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => setSheet(null)}>{agreement ? 'Keep my visit' : 'Keep it open'}</button>
         </div>
       </BottomSheet>
