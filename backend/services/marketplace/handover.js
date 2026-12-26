@@ -42,6 +42,9 @@ const listed = (pairs) => pairs.map(([key, label]) => ({ key, label }));
 /** A reason as the other side reads it, or null: a private one, and why a block, a clock or Pantopus ended it, is never quoted. */
 const reasonLine = (why) => { const found = [...REASONS.buyer, ...REASONS.seller, ...PROBLEMS].find(([key]) => key === why); return found ? `${found[1]}.` : null; };
 
+/** What the buyer did, as the seller reads it: somebody who says that it isn't as described didn't change their mind. Null for a reason that isn't quoted. */
+const leftLine = (who, why) => { const said = reasonLine(why); return said && { did: PROBLEMS.some(([key]) => key === why) ? `${who} didn’t take it` : `${who} canceled`, said }; };
+
 /** What was said, for the person who looks at it. */
 const saidOf = (problem) => ({ no_answer: 'The seller says the buyer has it, and the buyer hasn’t answered for a day', blocked: 'One of them blocked the other after the seller said it was handed over', canceled: 'The buyer canceled after the seller said it was handed over' }[problem.what]
   || [...PROBLEMS, NOT_RECEIVED, ...REASONS.buyer].find(([key]) => key === problem.what)?.[1] || privately.forAdmin(problem.what) || problem.what);
@@ -117,7 +120,7 @@ function view(listing, offer, { reader, held = null, ended = false, name = null,
   const code = hand.code || null;
   const left = TRIES - (code?.tries || 0);
   const early = `From ${clock(from)}.`;
-  const reason = asked ? reasonLine(asked.why) : null;
+  const reason = asked?.by === 'buyer' ? leftLine(who, asked.why) : null;
   // A buyer who canceled is waiting for the seller; one whom the seller says has it isn't let go by canceling.
   // From the handover time on, and without an agreed hour from the first minute, the seller is asked first.
   const asks = !seller && open;
@@ -139,7 +142,7 @@ function view(listing, offer, { reader, held = null, ended = false, name = null,
     const net = held.payment.amount_total - (held.payment.amount_platform_fee || 0);
     return {
       state, title: { problem: problem?.what === 'no_answer' ? `${who} hasn’t answered` : buyerSaysSo(problem) ? 'The buyer says something is wrong' : 'We’re looking at it', asked: 'Do you still have it?', held: given ? `Waiting for ${who} to confirm` : `${price} is held on ${name ? `${name}’s` : 'the buyer’s'} card` }[state],
-      line: { problem: 'You haven’t been paid. We’re looking at it. If you still have it, don’t hand it over.', asked: `${asked?.by === 'buyer' && reason ? `${who} canceled. “${reason}”` : 'This was canceled.'} If you do, we release the hold on their card now.`, held: `You receive ${words.dollars(net)} when they confirm that they have it.` }[state],
+      line: { problem: 'You haven’t been paid. We’re looking at it. If you still have it, don’t hand it over.', asked: `${reason ? `${reason.did}. “${reason.said}”` : 'This was canceled.'} If you still have it, we release the hold on their card now.`, held: `You receive ${words.dollars(net)} when they confirm that they have it.` }[state],
       you_receive_cents: net, warning: SELLER_WARNING, cancel: asked ? null : cancel, still_have: asked ? { label: 'Yes, I still have it' } : null, handed_over: theyHaveIt,
       code: problem || asked ? null : { label: 'Enter the buyer’s code', enabled: open && Boolean(code?.opened_at) && left > 0, why: left <= 0 ? 'Too many wrong codes. They can still confirm on their own phone.' : !open ? early : code?.opened_at ? null : 'It’s on the buyer’s phone, for a door without a connection.', tries_left: Math.max(left, 0) },
     };
@@ -295,4 +298,4 @@ async function reportProblem({ offerId, buyerId, listing, what, hasIt }) {
 const PROBLEM_KEYS = [...PROBLEMS, NOT_RECEIVED].map(([key]) => key);
 const REASON_KEYS = Object.fromEntries(Object.entries(REASONS).map(([side, pairs]) => [side, [...pairs.map(([key]) => key), ...privately.KEYS]]));
 
-module.exports = { buyerSaysSo, REASON_KEYS, PROBLEM_KEYS, reasonLine, saidOf, heldFor, holdOf, handoverFrom, checksFor, view, handedOver, stillHave, dontHave, openCode, confirmByCode, reportProblem };
+module.exports = { buyerSaysSo, REASON_KEYS, PROBLEM_KEYS, reasonLine, leftLine, saidOf, heldFor, holdOf, handoverFrom, checksFor, view, handedOver, stillHave, dontHave, openCode, confirmByCode, reportProblem };
