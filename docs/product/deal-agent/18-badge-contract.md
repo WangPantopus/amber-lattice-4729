@@ -45,7 +45,7 @@
 | `GET /api/gigs/{id}/talks` and `…/talks/{t}`, `GET /api/listings/{id}/talks` and `…/talks/{t}` | `talks[].badge`, `badge` |
 | `GET /api/listings/{id}/offers` | `offers[].badge`, while `view` is there. It is the badge of `reservation` and `reservation.now` too: those have none of their own |
 | `GET /api/listings/{id}/inbox`, `…/private/{id}/inbox` | `offers[].badge`, `talks[].badge` |
-| `GET /api/listings/selling` | `items[].badge`: of the offer that waits for an answer, else of the one that was promised; `null` without either. `items[].offers[].badge` |
+| `GET /api/listings/selling` | `items[].badge`: of the offer that waits for an answer, else of the one that was promised; `null` without either. `items[].offers[].badge`: `null` for another offer on a private match while one was said yes to, because it can't be accepted then |
 | `GET /api/ai/deals/{id}` | `offers[].badge`, `talks[].badge`, `yeses[].badge`, and `proposal.badge`, "Ready for approval": what it waits for is a decision, also at the seller's own price. A row of `matches[]` or `ask[]` has none |
 
 - **What a search or an instruction does** ("Looking", "Paused", "Ended") is no status of a deal and keeps its line, on its page and in Taken care of.

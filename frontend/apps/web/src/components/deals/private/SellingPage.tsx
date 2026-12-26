@@ -29,6 +29,8 @@ const isPrivate = (item: privateItems.SellingItem) => item.ref.type === 'private
 /** One offer: the price largest, then who and when, where it stands, and the way in. Nothing here says yes. */
 function OfferLine({ item, offer, onOpen }: { item: privateItems.SellingItem; offer: privateItems.SellingOffer; onOpen: () => void }) {
   const pick = item.recommendation?.offer_id === offer.id;
+  /** Only one that can be answered with a yes now is there to review. */
+  const answers = offer.status === 'pending' && offer.controls.some((control) => control.kind === 'offer_accept' && control.enabled);
   const [price, rest] = offer.card?.price ? [offer.card.price, offer.card.price_note ?? ''] : priceOf(offer.title);
   const look = `flex w-full items-start justify-between gap-x-3 rounded-xl border-2 p-3 text-left transition hover:bg-app-hover ${pick ? 'border-primary-600' : 'border-app-border'} ${FOCUS}`;
   const inside = (
@@ -41,7 +43,7 @@ function OfferLine({ item, offer, onOpen }: { item: privateItems.SellingItem; of
         {offer.note_line ? <span className="mt-1 block text-[14px] font-semibold leading-5 text-app-warning">{offer.note_line}</span> : null}
         {offer.status === 'accepted' && (offer.note || offer.held_line) ? <span className="mt-1 block text-[14px] leading-5 text-app-text-secondary">{offer.note || offer.held_line}</span> : null}
       </span>
-      <span className="shrink-0 pt-1 text-[14px] font-semibold text-primary-600">{offer.status === 'pending' ? 'Review' : 'Look'}<span aria-hidden> ›</span></span>
+      <span className="shrink-0 pt-1 text-[14px] font-semibold text-primary-600">{answers ? 'Review' : 'Look'}<span aria-hidden> ›</span></span>
     </>
   );
   return (
