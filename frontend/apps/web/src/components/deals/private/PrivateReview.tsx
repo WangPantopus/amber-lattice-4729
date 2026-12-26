@@ -18,6 +18,9 @@ import { PRIVATE_KEY } from './usePrivate';
 import { CHANGE_OFF, isChangeOff } from './replacing';
 import { WAYS } from './WhoCanSee';
 
+/** A clear no to this very step. Signed out, or too many tries: the server never looked, so an earlier press may still have gone through. */
+const saidNo = (error: unknown) => isRefusal(error) && ![401, 429].includes(statusOf(error) ?? 0);
+
 /** Each picture is added once, however often the review is opened. */
 const added = new WeakMap<File, string>();
 async function idsOf(files: File[]): Promise<string[]> {
@@ -45,7 +48,7 @@ async function endOf(begun: Begun): Promise<{ id: string; postLeft: boolean } | 
   const [create, publish, ...posts] = begun.steps;
   if (!begun.id) {
     // The same request again answers with what it made the first time.
-    try { begun.id = (await send(create, ''))?.dispatch?.id ?? null; } catch (error) { if (isRefusal(error)) return null; throw error; }
+    try { begun.id = (await send(create, ''))?.dispatch?.id ?? null; } catch (error) { if (saidNo(error)) return null; throw error; }
   }
   const { id } = begun;
   if (!id) return null;
@@ -54,7 +57,7 @@ async function endOf(begun: Begun): Promise<{ id: string; postLeft: boolean } | 
   if (status === 'drafting') {
     // Its listing is closed already: only going on is left, or it would be neither. Otherwise nothing has changed for anybody, and the unfinished one goes.
     const closed = !!begun.replaces && (await listings.getListing(begun.replaces)).listing.status !== 'active';
-    const goesOn = closed && await send(publish, id).then(() => true, (error) => { if (isRefusal(error)) return false; throw error; });
+    const goesOn = closed && await send(publish, id).then(() => true, (error) => { if (saidNo(error)) return false; throw error; });
     if (!goesOn) { await dispatchGoods.unpublish(id); return null; }
   }
   return { id, postLeft: await clearPosts(posts, id) };
@@ -136,20 +139,22 @@ function Body({ id, form, files, begun, busy, onUp, onClose, onStale, onGone, on
   }, [asked]);
   const up = async () => {
     if (!read || !settled || working || held || !read.steps.length) return;
-    const now: Begun = { steps: read.steps, id: null, replaces: form.replaces?.listing_id ?? null };
+    // An earlier press that nobody could confirm: these are its steps, and what it made is still its.
+    const before = begun.current;
+    const now: Begun = { steps: read.steps, id: before?.id ?? null, replaces: form.replaces?.listing_id ?? null };
     begun.current = now;
     busy.current = true;
     setWorking(true); setProblem(null);
     try {
       const [create, publish, ...posts] = now.steps;
-      now.id = (await send(create, ''))?.dispatch?.id ?? null;
+      now.id ??= (await send(create, ''))?.dispatch?.id ?? null;
       if (!now.id) throw new Error('No id');
       await send(publish, now.id);
       finish({ id: now.id, postLeft: await clearPosts(posts, now.id) });
     } catch (error) {
-      setProblem(isChangeOff(error) ? CHANGE_OFF : isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED);
+      setProblem(isChangeOff(error) ? CHANGE_OFF : saidNo(error) || (isRefusal(error) && !before && !now.id) ? reasonOf(error) : NOT_CONFIRMED);
       // A clear no: what it had begun is taken away, and the review is read once more. Without an answer the same press again finishes it.
-      if (isRefusal(error)) {
+      if (saidNo(error)) {
         if (!now.id) begun.current = null;
         if (codeOf(error) === 'AUDIENCE_CHANGED') await onStale();
         setRound((n) => n + 1);

@@ -464,7 +464,7 @@ function BidCard({
             <h3 className="text-lg font-semibold text-app-text">{gigTitle}</h3>
             {scoped.badge ? <Badge badge={scoped.badge} /> : <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold flex items-center gap-1 ${statusClasses(BID_STATUS, bid.status)}`}>
               <StatusIcon status={bid.status} />
-              <span>{(bid.status || 'pending').toUpperCase()}</span>
+              <span>{bid.status === 'pending_payment' ? 'BEING BOOKED' : (bid.status || 'pending').toUpperCase()}</span>
             </span>}
           </div>
 

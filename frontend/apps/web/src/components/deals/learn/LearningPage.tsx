@@ -82,6 +82,7 @@ export default function LearningPage() {
           {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
           <div className="space-y-2.5">{page.sources.map((source) => <Source key={source.id} source={source} busy={busy !== null} off={offline} onChange={(on) => { void turn(source, on); }} />)}</div>
           <Note testId="learning.never">{page.never}</Note>
+          {page.sources.some((one) => one.on) ? null : <Note>Everything stays off until you turn it on.</Note>}
           {after ? (
             <section aria-label="What changed" className="space-y-2.5" data-testid="learning.after">
               {after.held?.length ? <><Caption>Not used any more</Caption><RowList>{after.held.map((one) => <Row key={one.id} title={one.title} line="Keep or forget it" href={preferencePath(one.id)} />)}</RowList></> : null}

@@ -10,6 +10,8 @@ export interface SellDraft {
   min: string;
   by: string;
   loading: 'buyer' | 'seller' | 'open';
+  /** They said who loads, also when it stays open. Until then it is left out, and a remembered preference may stand in. */
+  loadingSaid?: boolean;
   strategy: 'fast' | 'balanced' | 'top';
   until: string;
   level: dealItems.ItemLevel;
@@ -27,7 +29,7 @@ const money = (typed: string) => (typed.trim() ? centsOf(typed) : null);
 /** `saved`: as it runs now, with its own end and what is still allowed. */
 export function sellDraft(terms: dealItems.SellerTerms & { zone?: string }, saved: boolean): SellDraft {
   return {
-    min: dollars(terms.min_net_cents), by: toField(terms.by, terms.zone), loading: terms.loading ?? 'open', strategy: terms.strategy ?? 'balanced', until: saved ? toField(terms.until, terms.zone) : '', level: saved && terms.auto ? 'handle' : terms.level === 'negotiate' ? 'negotiate' : 'assist',
+    min: dollars(terms.min_net_cents), by: toField(terms.by, terms.zone), loading: terms.loading ?? 'open', loadingSaid: saved, strategy: terms.strategy ?? 'balanced', until: saved ? toField(terms.until, terms.zone) : '', level: saved && terms.auto ? 'handle' : terms.level === 'negotiate' ? 'negotiate' : 'assist',
     aim: dollars(terms.target_cents), last: dollars(terms.last_cents), autoFrom: saved ? dollars(terms.auto?.from_cents) : '', learned: terms.learned ?? [],
   };
 }
@@ -36,7 +38,7 @@ export function sellTerms(draft: SellDraft, zone: string | null): dealItems.Sell
   const from = money(draft.autoFrom);
   // With "Handle everything" it negotiates only from a first offer of their own: a last one alone allows nothing, so it isn't sent.
   return {
-    ...(draft.learned?.length ? { learned: draft.learned } : {}), level: draft.level, min_net_cents: money(draft.min), by: fromField(draft.by, zone)?.toISOString() ?? null, loading: draft.loading === 'open' ? null : draft.loading, strategy: draft.strategy, until: fromField(draft.until, zone)?.toISOString() ?? null,
+    ...(draft.learned?.length ? { learned: draft.learned } : {}), level: draft.level, min_net_cents: money(draft.min), by: fromField(draft.by, zone)?.toISOString() ?? null, ...(draft.loading !== 'open' ? { loading: draft.loading } : draft.loadingSaid ? { loading: null } : {}), strategy: draft.strategy, until: fromField(draft.until, zone)?.toISOString() ?? null,
     ...(draft.level === 'assist' ? {} : { target_cents: money(draft.aim), last_cents: money(draft.aim) || draft.level === 'negotiate' ? money(draft.last) : null }), auto: draft.level === 'handle' && from ? { from_cents: from } : null,
   };
 }
