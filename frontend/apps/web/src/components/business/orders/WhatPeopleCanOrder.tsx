@@ -69,7 +69,7 @@ export function OrderableDrawer({ businessId, onClose, onSettings }: { businessI
         </button>
       </div>
     )}>
-      <p className="mb-3 text-sm text-app-text-secondary">Tick what people can order for pickup. Does it come in sizes or colors? Add those choices to the item first.</p>
+      <p className="mb-3 text-sm text-app-text-secondary">These can’t be ordered yet. Tick the ones people can order for pickup. Something that comes in sizes or colors? Leave it, and add its choices in your catalog.</p>
       {list.isPending ? <p className="py-8 text-center text-sm text-app-text-secondary">Loading…</p>
         : list.isError && !list.data ? <p role="alert" className="py-8 text-center text-sm text-app-text-secondary">Your items didn’t load. <button type="button" onClick={() => void list.refetch()} className="font-semibold underline">Try again</button></p>
           : off.length === 0 ? <p className="py-8 text-center text-sm text-app-text-secondary">Nothing is left to switch on.</p>
@@ -93,7 +93,7 @@ export function OrderableDrawer({ businessId, onClose, onSettings }: { businessI
               {incomplete.length > 0 && (
                 <div className="mt-5" data-testid="needs-choices">
                   <h3 className="text-sm font-semibold text-app-text">Add their choices first</h3>
-                  <p className="mt-0.5 text-xs text-app-text-secondary">Their sizes or colors couldn’t be imported, so people couldn’t say which one they want.</p>
+                  <p className="mt-0.5 text-xs text-app-text-secondary">Their sizes or colors couldn’t be imported, so people couldn’t say which one they want. Open one, tick “People can order it for pickup” and add its choices.</p>
                   <ul className="mt-1 divide-y divide-app-border-subtle">
                     {incomplete.map((item) => (
                       <li key={item.id} className="flex items-center gap-3 py-3 text-sm">
@@ -131,10 +131,9 @@ export default function OrderableNotice({ settings, canChoose, onChoose }: { set
     );
   }
   const why = [
-    ready > 0 && `${things(ready)} can be ordered as soon as you say so.`,
+    ready > 0 && `${things(ready)} can be ordered ${canChoose ? 'as soon as you say so' : 'once the owner or an admin says so'}.`,
     incomplete > 0 && `${things(incomplete)} need${incomplete === 1 ? 's' : ''} sizes, colors or other choices first.`,
     !ready && !incomplete && 'People can order products and menu items that have one price of at least $0.50. Add one, or give an item one price.',
-    ready + incomplete > 0 && !canChoose && 'Ask the owner or an admin to choose.',
   ].filter(Boolean).join(' ');
   return (
     <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-300 bg-amber-50 p-5" data-testid="orderable-notice">
