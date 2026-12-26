@@ -10,7 +10,8 @@ import Badge from './Badge';
 import { InfoCard, Lines } from './parts';
 import { statusOf } from './words';
 
-export default function ReservedForYou({ reservation }: { reservation: deals.ReservedForMe }) {
+export default function ReservedForYou({ reservation, ended }: { reservation?: deals.ReservedForMe | null; ended?: deals.EndedReservation | null }) {
+  if (!reservation) return ended ? <InfoCard tone="plain" title={ended.title} line={ended.line} status testId="bid.wasReserved" /> : null;
   return (
     <div className="space-y-2.5" data-testid="bid.reservedForYou">
       <InfoCard tone="warn" title={reservation.title} line={reservation.line} status testId="bid.reserved" />
@@ -24,10 +25,10 @@ export default function ReservedForYou({ reservation }: { reservation: deals.Res
 export function MyReservation({ gigId, asOf }: { gigId: string; asOf: string }) {
   const { on } = useGigScope();
   const read = useQuery({
-    queryKey: ['deals', 'my-reservation', gigId, asOf], queryFn: async () => (await deals.getMyBid(gigId)).reservation ?? null, enabled: on, staleTime: 0, refetchOnWindowFocus: true,
+    queryKey: ['deals', 'my-reservation', gigId, asOf], queryFn: () => deals.getMyBid(gigId), enabled: on, staleTime: 0, refetchOnWindowFocus: true,
     retry: (count, error) => count < 1 && (statusOf(error) ?? 500) >= 500,
     // Once more when it ends.
-    refetchInterval: (state) => { const left = Date.parse(state.state.data?.until ?? '') - Date.now(); return left > 0 ? Math.min(left + 1000, 60 * 60_000) : false; },
+    refetchInterval: (state) => { const left = Date.parse(state.state.data?.reservation?.until ?? '') - Date.now(); return left > 0 ? Math.min(left + 1000, 60 * 60_000) : false; },
   });
-  return on && read.data ? <ReservedForYou reservation={read.data} /> : null;
+  return on && read.data ? <ReservedForYou reservation={read.data.reservation} ended={read.data.ended_reservation} /> : null;
 }

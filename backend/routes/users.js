@@ -6287,6 +6287,20 @@ const ACCOUNT_DELETE_NULLIFY = [
   { table: 'VacationHold', column: 'forward_user_id' },
 ];
 
+// Notices other people got that are about one person ("Dot Marsh wants to connect with you"), and where each keeps that
+// person's id. They name somebody who is gone and lead nowhere, so they go with the account.
+const NOTICES_ABOUT_ONE_PERSON = {
+  connection_request: 'requester_id',
+  connection_accepted: 'user_id',
+  post_reposted: 'user_id',
+  profile_card_left: 'from_user_id',
+  holiday_card_claimed: 'claimer_id',
+  residency_claim: 'claimant_id',
+  member_moved_out: 'moved_out_user_id',
+  home_invite_accepted: 'accepter_id',
+  home_invite_declined: 'decliner_id',
+};
+
 // NOT NULL references whose rows belong to the person and go with the account:
 // their own upvotes, endorsements and reactions, and the stop notices addressed
 // to them (like their Notification rows, which cascade).
@@ -6556,6 +6570,9 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       });
     }
 
+    // Street visits they reserved: the crew hears, and their address and gate code go before the account does.
+    await require('../services/crewDay/bookings').forgetHousehold(userId);
+
     // ── 1c. Homes the person created or lives in ────────────────
     // retireHomeForDeletedAccount (Stream 3) decides for each one:
     //   - 'deleted': it goes through the product's "delete my home" (a home still in
@@ -6646,6 +6663,14 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     if (giftWordsError) {
       logger.error('Account deletion: gift card notes not cleared', { userId, error: giftWordsError.message });
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
+    }
+
+    // And their email address on the household invitations they used, or that are over: the row stays in the home's
+    // record without it. One still waiting stays as the person who sent it wrote it.
+    for (const theirs of ['accepted_by_user_id', 'invitee_user_id']) {
+      const { error } = await supabaseAdmin.from('HomeInvite').update({ invitee_email: null })
+        .eq(theirs, userId).neq('status', 'pending').not('invitee_email', 'is', null);
+      if (error) return stopDeletion('invitations', 'HomeInvite', error);
     }
 
     // ── 2. Nullify bare FK columns (NO ON DELETE clause) ─────────
@@ -6811,6 +6836,13 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       accessToken: accessTokenFromRequest(req),
       req,
     }));
+
+    // ── 4d. Notices other people got about them ──────────────────
+    // One read of the notices, after the account is gone; a failure is logged and never undoes the deletion.
+    const { error: noticesError } = await supabaseAdmin.from('Notification').delete()
+      .in('type', Object.keys(NOTICES_ABOUT_ONE_PERSON))
+      .or([...new Set(Object.values(NOTICES_ABOUT_ONE_PERSON))].map((key) => `metadata->>${key}.eq.${userId}`).join(','));
+    if (noticesError) logger.warn('Account deletion: notices about them not cleared', { userId, errorCode: noticesError.code || null });
 
     // ── 4c. The last email: the account was deleted ──────────────
     // For whoever didn't do this themselves. The answer doesn't wait for it, and it never fails the deletion.

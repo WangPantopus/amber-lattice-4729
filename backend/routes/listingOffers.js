@@ -18,6 +18,7 @@ const itemReserve = require('../services/deals/items/reserve');
 const badges = require('../services/deals/badge');
 const { itemReserveOn } = require('../services/deals/reserve');
 const handover = require('../services/marketplace/handover');
+const handoverTime = require('../services/marketplace/handoverTime');
 
 // ============ VALIDATION ============
 
@@ -312,6 +313,18 @@ router.post('/:listingId/offers/:offerId/still-have', verifyToken, verifyOfferBe
 router.post('/:listingId/offers/:offerId/dont-have', verifyToken, verifyOfferBelongsToListing, handoverRoute('Don’t have it', async (req) => {
   const { offer, problem } = await handover.dontHave({ offerId: req.params.offerId, buyerId: req.user.id, listing: await listingOf(req.params.listingId) });
   return { offer: shownOffer(offer, req.user.id), problem };
+}));
+
+/** Another time for the handover: suggested by either, and agreed on by the other (09-commitment-contract.md, section 11.1). */
+const instant = Joi.string().max(40).pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2})$/);
+const timeSchema = Joi.object({
+  what: Joi.string().valid('suggest', 'yes', 'no', 'take_back').required(),
+  starts_at: instant.when('what', { is: 'suggest', then: Joi.required(), otherwise: Joi.forbidden() }), ends_at: instant.when('what', { is: 'suggest', then: Joi.required(), otherwise: Joi.forbidden() }),
+  id: Joi.string().uuid().when('what', { is: 'suggest', then: Joi.forbidden(), otherwise: Joi.required() }),
+});
+router.post('/:listingId/offers/:offerId/time', verifyToken, verifyOfferBelongsToListing, validate(timeSchema), handoverRoute('New time', async (req) => {
+  const { offer } = await handoverTime.change({ offerId: req.params.offerId, userId: req.user.id, listing: await listingOf(req.params.listingId), ...req.body });
+  return { offer: shownOffer(offer, req.user.id) };
 }));
 
 /** The buyer's app fetches the code for a door without a connection. Answers { code, show_from, total_cents, warning }. */

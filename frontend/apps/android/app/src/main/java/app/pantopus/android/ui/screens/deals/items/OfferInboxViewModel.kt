@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.deals.InboxOfferDto
+import app.pantopus.android.data.api.models.deals.LabeledValueDto
 import app.pantopus.android.data.api.models.deals.OfferInboxDto
 import app.pantopus.android.data.api.models.deals.ThingRefDto
 import app.pantopus.android.data.api.net.NetworkError
@@ -54,7 +55,7 @@ data class OfferInboxUi(
     /** "Ask for another price", as it is typed; null while it is closed. */
     val counter: String? = null,
     /** What that price leaves them. */
-    val leaves: String? = null,
+    val leaves: SumOf? = null,
 ) {
     val isFree: Boolean get() = busy == null && !held
     val counterCents: Int? get() = counter?.let(::dollarsToCents)?.takeIf { it > 0 }
@@ -67,9 +68,24 @@ enum class InboxStep { Accept, Pass, Counter, Finish }
 /** "$365", or "Free" */
 internal val InboxOfferDto.price: String get() = if (totalCents > 0) inDollars(totalCents) else "Free"
 
-/** "You receive $192.25", as the server's own last row says it, or of what the seller asked for instead. */
-internal val InboxOfferDto.leaves: String?
-    get() = money?.counter?.line?.takeIf { it.isNotBlank() } ?: money?.rows?.firstOrNull { it.strong }?.let { "${it.label} ${it.value}" }
+/** What the buyer's price leaves the seller, as the server's own last row says it. */
+internal val InboxOfferDto.leaves: String? get() = money?.rows?.receives
+
+/** "You asked for $210. You receive $197 after the card fee.": each sum stands by its own price. */
+internal val InboxOfferDto.askedInstead: String?
+    get() {
+        val asked = counterCents?.takeIf { status == InboxOfferDto.COUNTERED } ?: return null
+        return listOfNotNull("You asked for ${inDollars(asked)}", money?.counter?.line?.takeIf { it.isNotBlank() }).joinToString(". ") + "."
+    }
+
+/** "You receive $192.25 after the card fee". "You received" is of something that wasn't paid by card: nothing came off. */
+internal val List<LabeledValueDto>.receives: String?
+    get() =
+        firstOrNull { it.strong && it.label.startsWith(YOU_RECEIVE) }?.let {
+            "${it.label} ${it.value}" + if (it.label == YOU_RECEIVE) " after the card fee" else ""
+        }
+
+private const val YOU_RECEIVE = "You receive"
 
 internal fun inDollars(cents: Int): String = "$" + typedDollars(cents / 100.0)
 

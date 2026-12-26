@@ -47,7 +47,7 @@ sealed interface OfferReadMark {
 }
 
 /** Which button is working. */
-enum class OfferAction { Save, Order, Qr, Stop }
+enum class OfferAction { Save, Order, Qr, Share, Stop }
 
 data class LocalOfferContent(
     val offer: LocalOfferDto,
@@ -348,6 +348,7 @@ class LocalOfferViewModel
          */
         fun order() {
             val offer = content()?.offer ?: return
+            offers.noteTap(deliveryId, "order")
             act(OfferAction.Order) {
                 val redemptionId =
                     offer.redemption?.id
@@ -502,12 +503,18 @@ class LocalOfferViewModel
             }
         }
 
-        /** What "Share with household" sends: the offer in words, never the coupon's code. */
-        fun shareText(): String? {
-            val offer = content()?.offer ?: return null
-            val what = offer.creative.discountLabel ?: offer.creative.headline ?: "an offer"
-            return "${offer.business.name} sent our home $what. It's in Pantopus, under Mail, Home, Local Offers."
+        /** "Share with household": the others who get this home's mail are told, once for each offer; the answer says who. */
+        fun share() {
+            act(OfferAction.Share) {
+                when (val result = offers.share(deliveryId)) {
+                    is NetworkResult.Success -> _events.emit(LocalOfferEvent.Toast(result.data.text, isError = false))
+                    is NetworkResult.Failure -> refuse(result.error, "Couldn't share this just now. Try again in a moment.")
+                }
+            }
         }
+
+        /** Notes what was tapped, for the business's totals (never who): `directions`, `profile` or `website`. */
+        fun tapped(what: String) = offers.noteTap(deliveryId, what)
 
         private fun act(
             action: OfferAction,

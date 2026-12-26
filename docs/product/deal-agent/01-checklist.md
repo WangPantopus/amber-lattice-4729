@@ -294,7 +294,7 @@ Asked for by the founder on December 25, 2026 ([13-spending-rules.md](./13-spend
 
 ## Phase 6, the server: what is done
 
-Built and tried against a real local database on December 25, 2026; the fields, what is stored and what was seen are in [the contract](./10-learning-contract.md). The apps' halves of these lines are open.
+Built and tried against a real local database on December 25, 2026; the fields, what is stored and what was seen are in [the contract](./10-learning-contract.md). The website's half is in [05-checked-web.md](./05-checked-web.md), Android's in [05-checked-android.md](./05-checked-android.md), the iPhone's in [05-checked-ios.md](./05-checked-ios.md).
 
 - **Done:** 02.5, 02.9, 15.2, 15.3, 15.6, 22.1 to 22.5, 26.2, 28.1, and 23.1 for learning.
 - **Partly:**
@@ -307,19 +307,19 @@ December 25, 2026, the rules in [17-founder-review.md](./17-founder-review.md). 
 
 | Line | What | S | W | I | A |
 |---|---|---|---|---|---|
-| R1.1 | A private match never becomes public by itself | | | ✓ | |
-| R1.2 | "Something is wrong" asks the seller first, always, and says so | | ✓ | ✓ | |
+| R1.1 | A private match never becomes public by itself | | | ✓ | ✓ |
+| R1.2 | "Something is wrong" asks the seller first, always, and says so | | ✓ | ✓ | ✓ |
 | R1.3 | Three levels, one of them chosen, for all four roles | | ✓ | ✓ | ✓ |
-| R1.4a | One list of statuses, from the server, on every page | | ✓ | ✓ | |
+| R1.4a | One list of statuses, from the server, on every page | | ✓ | ✓ | ✓ |
 | R1.4b | No "Reserve" on a bid; the poster’s "Handle everything" reserves one helper | | ✓ | ✓ | ✓ |
 | R1.5 | The real card fee and what is left of it | | ✓ | ✓ | ✓ |
 | R1.6 | Everything scrolls, the main button can be reached, at 200% text and every size | – | ✓ | ✓ | ✓ |
-| R1.7 | A follower counts only their own matches | | | ✓ | |
+| R1.7 | A follower counts only their own matches | | | ✓ | ✓ |
 | R2.1 | The short sheet with "Adjust negotiation preferences" | | ✓ | ✓ | ✓ |
 | R2.2 | Photo or portrait, the final price, one true difference, the badge | | ✓ | ✓ | ✓ |
 | R2.3 | The new words, everywhere in the deal agent | | ✓ | ✓ | ✓ |
-| R2.4 | Private reasons for canceling stay private | | ✓ | ✓ | |
-| R2.5 | Search, inbox and the home’s search first; changing the audience later, behind its own switch | | | ✓ | |
+| R2.4 | Private reasons for canceling stay private | | ✓ | ✓ | ✓ |
+| R2.5 | Search, inbox and the home’s search first; changing the audience later, behind its own switch | | | ✓ | ✓ |
 | R3.1 | Progress on the rows of Taken care of, from what was recorded | | ✓ | ✓ | ✓ |
 | R3.2 | From "Ask Pantopus" to one filled card | | ✓ | ✓ | ✓ |
 | R3.3 | A private recap of the week or the month | | ✓ | ✓ | ✓ |

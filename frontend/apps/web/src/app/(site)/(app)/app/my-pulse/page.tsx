@@ -42,7 +42,7 @@ export default function MyPulsePage() {
   const newNames = useReinventedOn(false);
   // A plan opens as the plan it is, not as the post that announced it.
   const openPost = (id: string, post: Post) => {
-    if (post.post_type === 'event' && post.post_metadata?.plan === true) router.push(`/plans/${encodeURIComponent(id)}`);
+    if (post.post_type === 'event' && post.post_metadata?.plan === true) router.push(`/app/plans/${encodeURIComponent(id)}`);
     else setDetailPostId(id);
   };
   const searchParams = useSearchParams();

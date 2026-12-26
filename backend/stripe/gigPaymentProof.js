@@ -55,6 +55,11 @@ function assertCapturedIntent(payment, intent) {
 function publicPayment(payment) {
   if (!payment) return payment;
   const { gig_completion_original: _original, ...visible } = payment;
+  // That a late fee is looked at, or was waived for a private reason, is told to whoever canceled, in the answer to their own request, and to nobody by a payment.
+  if (isFeeOpen(visible) || visible.metadata?.gig_fee?.reason === 'WAIVED') {
+    const { gig_fee: _lateFee, ...metadata } = visible.metadata;
+    visible.metadata = metadata;
+  }
   if (visible.metadata?.gig_tip_delivery_v1) {
     const { gig_tip_delivery_v1: _delivery, ...metadata } = visible.metadata;
     visible.metadata = metadata;
@@ -78,6 +83,9 @@ function payerPayment(payment) {
 const PAYER_PRIVATE_FIELDS = ['stripe_customer_id', 'stripe_payment_intent_id', 'stripe_setup_intent_id',
   'stripe_charge_id', 'stripe_payment_method_id', 'tip_payment_intent_id', 'payment_method_brand',
   'payment_method_last4', 'risk_band', 'failure_code', 'failure_message'];
+// While somebody looks at a late fee the hold stays (services/gigLateFee.js). That is its payer's to know: for the payee it is canceled, as after any cancellation.
+const isFeeOpen = payment => payment?.metadata?.gig_fee?.state === 'open';
+const statusForPayee = payment => (isFeeOpen(payment) ? 'canceled' : payment?.payment_status);
 function payeePayment(payment) {
   const visible = publicPayment(payment);
   if (!visible) return visible;
@@ -86,6 +94,11 @@ function payeePayment(payment) {
   if (visible.metadata?.agent_attempt_id) {
     const { agent_attempt_id: _attempt, hold_stopped_at: _stopped, hold_stop_told_at: _told, leaving_until: _leaving, ...metadata } = visible.metadata;
     visible.metadata = metadata;
+  }
+  visible.payment_status = statusForPayee(payment);
+  if (isFeeOpen(payment)) {
+    if (visible.payee_release_status) visible.payee_release_status = 'held';
+    delete visible.release_note;
   }
   if (visible.metadata?.gig_fee) {
     const { gig_fee: _feeReceipt, ...metadata } = visible.metadata;
@@ -116,5 +129,5 @@ function paymentRowAmounts(p) {
   if (fee) return { payerCents: fee.fee_cents, payeeCents: fee.worker_share_cents };
   return { payerCents: Number(p?.amount_total || 0) || 0, payeeCents: Number(p?.amount_to_payee ?? p?.amount_total ?? 0) || 0 };
 }
-module.exports = { publicPayment, payerPayment, payeePayment, conflict, providerId, payerRefOf, assertPaymentTerms, assertIntentBinding, assertAuthorizedIntent, assertCapturedIntent,
+module.exports = { statusForPayee, publicPayment, payerPayment, payeePayment, conflict, providerId, payerRefOf, assertPaymentTerms, assertIntentBinding, assertAuthorizedIntent, assertCapturedIntent,
   capturedFeeCents, feeWorkerShare, publicGigFee, paymentRowAmounts, isItemSale };

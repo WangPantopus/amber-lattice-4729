@@ -173,6 +173,9 @@ data class ComparedBidDto(
 ) {
     val isComplete: Boolean get() = scopeState == "complete"
 
+    /** "Fees included", from "$85 total · Fees included": the card's own price has only the first half. */
+    val feesLine: String? get() = totalLine.substringAfter(" · ", "").ifBlank { null }
+
     /** Its payment was begun and not finished: "Finish $85 booking". */
     val isBegun: Boolean get() = status == "pending_payment"
 

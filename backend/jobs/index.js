@@ -17,6 +17,7 @@
 //   - propertyRecordsDaily       → daily at 00:20 UTC (county lookups, vendor calls)
 //   - recomputeUtilityScores     → every 15 minutes (Social Layer)
 //   - monthlyReceiptJob          → 1st of month at 9:00 AM PT (17:00 UTC)
+//   - ownerLetters               → every day at 10:20 and 11:20 UTC
 //   - propertyTaxWatch           → Fridays at 02:20 UTC (the Home Money Check's yearly watch)
 //   - authRegistryPrune          → hourly at :50 (persistent login)
 //   - nearbyNudges               → hourly at :27 (AI assistant phase 2)
@@ -126,6 +127,7 @@ const rateWatchEvaluate = require('./rateWatchEvaluate');
 const propertyTaxWatch = require('./propertyTaxWatch');
 // Monthly receipt
 const monthlyReceiptJob = require('./monthlyReceiptJob');
+const ownerLetters = require('./ownerLetters');
 // Neighborhood density
 const neighborhoodPreviewRefresh = require('./neighborhoodPreviewRefresh');
 // Assignment coordination jobs
@@ -175,6 +177,7 @@ const posSyncSweep = require('./posSyncSweep');
 const dispatchGoodsSweeper = require('./dispatchGoodsSweeper');
 // Real-World Dispatch (Stage 2): what the clock does for a dispatch
 const { runDispatchSweep } = require('./dispatchSweep');
+const crewDayJobs = require('./crewDayJobs');
 // Assistant nudges and briefs: pushes held for quiet hours
 const { releaseHeldNudges } = require('../services/ai/nudges/engine');
 const { runBookingReminders } = require('./bookingReminders');
@@ -347,6 +350,15 @@ function startJobs(options = {}) {
     scheduled: true,
     timezone: 'UTC',
   });
+
+  // ─── Crew Day ───
+  // Card holds 24 to 48 hours before a visit, and charges once the work is reviewed. Each home is claimed first, so runs
+  // that overlap never ask a card twice.
+  scheduleCron('2,12,22,32,42,52 * * * *', wrapJob('crewDayHolds', crewDayJobs.crewDayHolds), { scheduled: true, timezone: 'UTC' });
+  scheduleCron('7,17,27,37,47,57 * * * *', wrapJob('crewDayCharges', crewDayJobs.crewDayCharges), { scheduled: true, timezone: 'UTC' });
+  // The evening-before reminder, and everything with a time to answer by (group minimums, quotes, new dates, cards).
+  scheduleCron('4,19,34,49 * * * *', wrapJob('crewDayReminders', crewDayJobs.crewDayReminders), { scheduled: true, timezone: 'UTC' });
+  scheduleCron('8,23,38,53 * * * *', wrapJob('crewDayDeadlines', crewDayJobs.crewDayDeadlines), { scheduled: true, timezone: 'UTC' });
 
   scheduleCron('*/5 * * * *', wrapJob('reconcilePaymentRefunds', reconcilePaymentRefunds), { scheduled: true, timezone: 'UTC' });
   scheduleCron('*/5 * * * *', wrapJob('reconcileMailPieces', reconcileMailPieces), { scheduled: true, timezone: 'UTC' });
@@ -877,6 +889,14 @@ function startJobs(options = {}) {
   // Computes personalized monthly summaries for active users,
   // stores receipts, sends notification + push + email.
   scheduleCron('0 17 1 * *', wrapJob('monthlyReceiptJob', monthlyReceiptJob), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Owner's letter ───
+  // Every day at 10:20 and 11:20 UTC: past midnight from Hawaii to the East Coast, and before the morning's mail. The second run
+  // is for a business the first one couldn't count.
+  scheduleCron('20 10,11 * * *', wrapJob('ownerLetters', ownerLetters), {
     scheduled: true,
     timezone: 'UTC',
   });

@@ -70,11 +70,11 @@ struct PollResponseView: View {
                 }
                 Spacer(minLength: Spacing.s2)
                 HStack(spacing: 3) {
-                    Icon(.vote, size: 10, color: Theme.Color.homeDark)
+                    Icon(.vote, size: 10, color: Theme.Color.home)
                     Text("POLL")
                 }
                 .font(.system(size: 9.5, weight: .bold))
-                .foregroundStyle(Theme.Color.homeDark)
+                .foregroundStyle(Theme.Color.home)
                 .padding(.horizontal, Spacing.s2)
                 .padding(.vertical, 3)
                 .background(Theme.Color.homeBg)
@@ -276,7 +276,7 @@ struct PollResponseView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("This proposal closed")
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Theme.Color.homeDark)
+                    .foregroundStyle(Theme.Color.home)
                 Text(closedMessage)
                     .pantopusTextStyle(.caption)
                     .foregroundStyle(Theme.Color.appTextStrong)

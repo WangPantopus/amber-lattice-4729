@@ -190,6 +190,13 @@ Where the design left something open, or the app already does it another way.
 | 148 | Whatever is missing in a permission or in the trial's own numbers refuses the hold, first of all | In the database the smallest of several numbers skips one that isn't there, so a gap would be the widest limit |
 | 149 | Switching it off, or taking somebody off the list, ends every permission that wasn't used | It would else wake up with the switch |
 | 150 | Stamps, appeal packets and memberships don't count toward the month, and the words the buyer agrees to say so | They are paid without a record that can be counted here |
+| 151 | A new handover time is agreed on before the old one begins, never after, and not for a sale without an agreed hour | With a later hour a buyer who has the item already could cancel without the seller being asked. The person who looks can still set one |
+| 152 | Each side can suggest five times, and two changes a sale are counted together | A suggestion sends a notice. Two changes were asked for; the five are so that nobody is flooded |
+| 153 | The late fee's waiver has a switch of its own, `deal_fee_waiver`, and holds for every task | The fee isn't the deal agent's. Off, nobody is charged differently than before |
+| 154 | "Ask us to look at it" cancels the task at once, and the hold stays until somebody has decided. When nobody has in two days, or twelve hours before the bank's end, there is no fee | A helper shouldn't wait for our answer, and nobody pays because we were slow |
+| 155 | A helper reads "No cancellation fee comes." after every late cancellation that costs nothing | If only a private reason had that sentence, the sentence would tell of it |
+| 156 | "Once in 12 months" is counted for the person who cancels, also when they act for a business | Counted for the business, a colleague would read that somebody had an emergency |
+| 157 | `deal_fee_waiver` is only switched on when no server from before it runs any more | An older one would finish a request it finds half done by charging the fee |
 | 158 | One agreement uses a permission up, also one that was canceled before the card was held | They allowed "one". Going on to the next would hold a card for something they hadn't seen |
 | 159 | After a stop an admin's list doesn't open automatic holds again; it takes a line that only somebody with the database can write | Turning it on again is the founder's alone, and a page can't tell the founder from another admin |
 | 160 | Late cancellations count from the record of the hold, not from the offer | A seller who deleted the listing would have none. A card held by hand has no such record and counts for nothing |

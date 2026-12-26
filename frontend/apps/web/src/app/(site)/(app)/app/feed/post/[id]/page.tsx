@@ -637,7 +637,7 @@ export default function PostDetailPage() {
               )}
               {isOwn && isPlanPost && (
                 <Link
-                  href={`/plans/${post.id}`}
+                  href={`/app/plans/${post.id}`}
                   className="px-3 py-1.5 text-xs font-medium text-app-muted hover-bg-app rounded-lg transition"
                 >
                   Open plan

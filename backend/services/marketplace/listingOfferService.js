@@ -1946,7 +1946,7 @@ module.exports = {
   withdrawOffer,
   completeTransaction,
   // For the handover (handover.js), which stands on the same row.
-  fetchOffer, untilWords, payBefore, checkoutPayments, chargeable, sellTo, isUnread, isGoingBack, end, termsKey, tellToConfirm, tellAbout, tellProblem, tellCanceled, tellOver, askSeller, tellLetGo, giveBack,
+  fetchOffer, getUserName, untilWords, payBefore, checkoutPayments, chargeable, sellTo, isUnread, isGoingBack, end, termsKey, tellToConfirm, tellAbout, tellProblem, tellCanceled, tellOver, askSeller, tellLetGo, giveBack,
   sellToPayingBuyer,
   settleListingSale,
   soldByBuyer,

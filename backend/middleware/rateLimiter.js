@@ -127,7 +127,10 @@ const SEARCHES = new Set(['/api/reinvented/suggest', '/api/reinvented/map/ask', 
 // task (docs/product/deal-agent). Nothing is stored, and they have a limit of their own (dealQuestionLimiter), so a helper who tries a few
 // prices can still send the bid.
 const DEAL_QUESTION = /^\/api\/(?:gigs\/(?:requirements|[0-9a-f-]{36}\/bid-preview)|listings\/(?:[0-9a-f-]{36}\/(?:offer-preview|talks\/preview)|private\/preview|audience\/review))$/i;
-const isSearch = (req) => req.method === 'POST' && (SEARCHES.has(pathOf(req)) || DEAL_QUESTION.test(pathOf(req)));
+// A price check on a street day's invitation is the same: one a tap, capped on its own route (routes/crewDays.js).
+const CREW_DAY_QUOTE = /^\/api\/crew-days\/public\/[^/]+\/quote$/;
+const isSearch = (req) => req.method === 'POST'
+  && (SEARCHES.has(pathOf(req)) || DEAL_QUESTION.test(pathOf(req)) || CREW_DAY_QUOTE.test(pathOf(req)));
 const ordinaryIpWriteLimiter = perIpWriteCap({ ...GLOBAL_WRITES, limit: 30, skip: (req) => isRead(req) || isGuestOrderRead(req) || isSearch(req) });
 const chatIpWriteLimiter = perIpWriteCap({ ...CHAT_WRITES, limit: 120 });
 const globalWriteLimiter = (req, res, next) => (chatTrafficKind(req)

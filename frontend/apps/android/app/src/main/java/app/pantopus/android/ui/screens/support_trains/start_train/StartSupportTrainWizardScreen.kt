@@ -68,6 +68,7 @@ import app.pantopus.android.ui.components.SearchFailedLine
 import app.pantopus.android.ui.components.TimeOnlyPickerDialog
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.components.rememberAddressSuggestions
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.screens.shared.wizard.WizardIdentity
 import app.pantopus.android.ui.screens.shared.wizard.WizardShell
 import app.pantopus.android.ui.screens.support_trains.start_train.components.DeliveryAddressPicker
@@ -537,7 +538,7 @@ private fun PrivacyToggleRow(
                     checkedThumbColor = PantopusColors.appTextInverse,
                     checkedTrackColor = PantopusColors.warmAmber,
                 ),
-            modifier = Modifier.testTag(testTag),
+            modifier = Modifier.switchName(title).testTag(testTag),
         )
     }
 }

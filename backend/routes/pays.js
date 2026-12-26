@@ -8,7 +8,7 @@ const router = express.Router();
 const rateLimit = require('express-rate-limit');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const stripeService = require('../stripe/stripeService');
-const { publicPayment, payerPayment, payeePayment, paymentRowAmounts, publicGigFee, capturedFeeCents } = require('../stripe/gigPaymentProof');
+const { publicPayment, payerPayment, payeePayment, paymentRowAmounts, publicGigFee, capturedFeeCents, statusForPayee } = require('../stripe/gigPaymentProof');
 const verifyToken = require('../middleware/verifyToken');
 const { requireAdmin } = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
@@ -904,6 +904,7 @@ router.get('/history', verifyToken, paymentHistoryReadLimiter, async (req, res) 
           payee_id,
           amount_total,
           amount_to_payee,
+          refunded_amount,
           currency,
           payment_status,
           payment_type,
@@ -957,14 +958,15 @@ router.get('/history', verifyToken, paymentHistoryReadLimiter, async (req, res) 
       const isSender = String(payment?.payer_id || '') === String(userId);
       const { payerCents: payerAmount, payeeCents: payeeAmount } = paymentRowAmounts(payment);
       // metadata is read only to recognize a charged fee; this stream never returned it.
-      const { metadata: _metadata, ...visible } = isSender ? payerPayment(payment) : publicPayment(payment);
+      const status = isSender ? payment?.payment_status : statusForPayee(payment);
+      const { metadata: _metadata, ...visible } = isSender ? payerPayment(payment) : { ...publicPayment(payment), payment_status: status };
       return {
         ...withNamedParties(visible, people, payment, userId),
         id: payment.id,
         entry_type: 'payment',
         amount_cents: isSender ? payerAmount : payeeAmount,
         direction: isSender ? 'debit' : 'credit',
-        status: payment?.payment_status || null,
+        status: status || null,
         ...(notes.has(payment.id) ? { refund_note: notes.get(payment.id) } : {}),
         _isSender: isSender,
       };

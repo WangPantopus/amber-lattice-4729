@@ -7,15 +7,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import app.pantopus.android.data.api.models.deals.DealLevelDto
+import app.pantopus.android.data.api.models.deals.SuggestionActionDto
 import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.components.TimeOnlyPickerDialog
-import app.pantopus.android.ui.screens.deals.DealAction
+import app.pantopus.android.ui.screens.deals.AT_THE_SAME_PRICE
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealHeading
@@ -24,7 +28,6 @@ import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealProblem
 import app.pantopus.android.ui.screens.deals.DealRow
 import app.pantopus.android.ui.screens.deals.DealRowsCard
-import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.POSTER_HANDLES
@@ -35,6 +38,8 @@ import app.pantopus.android.ui.screens.deals.handle.HandleItSheet
 import app.pantopus.android.ui.screens.deals.handle.HandleItTerms
 import app.pantopus.android.ui.screens.deals.handle.HandleItUi
 import app.pantopus.android.ui.screens.deals.handle.MustRow
+import app.pantopus.android.ui.screens.deals.handle.NegotiateTerms
+import app.pantopus.android.ui.screens.deals.handle.TimeOfDayLearning
 import app.pantopus.android.ui.screens.deals.handle.aboutTask
 import app.pantopus.android.ui.screens.deals.handle.dayWords
 import app.pantopus.android.ui.screens.deals.handle.hourWords
@@ -42,6 +47,11 @@ import app.pantopus.android.ui.screens.deals.handle.mustWords
 import app.pantopus.android.ui.screens.deals.handle.tradeable
 import app.pantopus.android.ui.screens.deals.handle.untilForNewTask
 import app.pantopus.android.ui.screens.deals.handle.untilWords
+import app.pantopus.android.ui.screens.deals.learning.LocalPreferenceLink
+import app.pantopus.android.ui.screens.deals.learning.SuggestionHere
+import app.pantopus.android.ui.screens.deals.learning.answeredWords
+import app.pantopus.android.ui.screens.deals.learning.learningIsOn
+import app.pantopus.android.ui.screens.deals.learning.rememberPreferenceTrip
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.screens.shared.wizard.blocks.HeadlineBlock
@@ -65,14 +75,32 @@ internal fun IncludesStep(
 ) {
     val ui = state.includes ?: return
     HeadlineBlock("What must the job include?")
-    SubcopyBlock(
-        if (ui.offers == null || ui.named.isNotEmpty()) {
-            "I ticked what your description names. Tap to change it."
-        } else {
-            "Tap what the job needs."
+    SubcopyBlock(ui.lead)
+    val picks = state.form.includes.orEmpty()
+    IncludesFields(ui, picks, vm::setIncludes, onRetry = { vm.loadIncludes(again = true) })
+    if (learningIsOn()) IncludesSuggestion(ui, picks, vm)
+}
+
+/** What may be remembered about the rows of this kind of work (67B). "Just this time" ticks the row here and keeps nothing. */
+@Composable
+private fun IncludesSuggestion(
+    ui: IncludesUi,
+    picks: Includes,
+    vm: GigComposeViewModel,
+) {
+    var answered by remember { mutableStateOf<String?>(null) }
+    val again = { vm.loadIncludes(again = true) }
+    SuggestionHere(
+        ui.suggestion,
+        answered,
+        onAnswered = { suggestion, answer ->
+            answered = answeredWords(answer)
+            val row = ui.offers?.firstOrNull { it.key == suggestion.id.substringAfterLast(':') && it.key !in picks }
+            if (answer == SuggestionActionDto.ONCE && row != null && picks.size < ui.most) vm.setIncludes(picks.toggled(row))
+            again()
         },
+        onStale = again,
     )
-    IncludesFields(ui, state.form.includes.orEmpty(), vm::setIncludes, onRetry = { vm.loadIncludes(again = true) })
 }
 
 private fun String?.zoned(): ZonedDateTime? = gigInstant(this)?.atZone(ZoneId.systemDefault())
@@ -166,15 +194,20 @@ internal fun PriceStepTask(
     )
 }
 
-/** The way that was chosen, where there is a second one. */
-private fun GigComposeUiState.negotiates(terms: HandleItTerms): Boolean = terms.negotiate.on && offersToNegotiate
-
-/** The levels as the server lists them for this task, or the two every poster has. */
+/** The levels as the server lists them for this task; before it has answered, the two that every task with bids has. */
 private val GigComposeUiState.levels: List<DealLevelDto>
-    get() = if (offersToNegotiate) reading.understood?.levels.orEmpty().ifEmpty { POSTER_LEVELS } else emptyList()
+    get() =
+        when {
+            !canNegotiate || form.way == GigEngagementMode.InstantAccept -> emptyList()
+            else -> reading.understood?.levels.orEmpty().ifEmpty { if (takesBids) POSTER_LEVELS else emptyList() }
+        }
 
 private fun GigComposeUiState.levelOf(terms: HandleItTerms): DealLevelDto =
-    (levels + POSTER_LEVELS + POSTER_HANDLES).first { it.id == if (negotiates(terms)) terms.negotiate.level else DealLevelDto.ASSIST }
+    (levels + POSTER_LEVELS + POSTER_HANDLES).first { it.id == if (counts(terms)) terms.negotiate.level else DealLevelDto.ASSIST }
+
+/** Until when, as it was chosen or agreed to; before that, what the server would take. */
+private fun GigComposeUiState.until(terms: HandleItTerms): String =
+    terms.until ?: agreedUntil.takeUnless { form.hasDay } ?: form.untilShown()
 
 private fun GigComposeFormState.untilShown(): String =
     untilForNewTask(
@@ -198,7 +231,7 @@ internal fun HandleItEntry(
             listOfNotNull(
                 state.levelOf(terms).title,
                 terms.limit.takeIf { it.isNotEmpty() }?.let { "limit $$it" },
-                untilWords(terms.until ?: state.form.untilShown())?.let { "until $it" },
+                untilWords(state.until(terms))?.let { "until $it" },
             ).joinToString(" · ")
         }
     DealCard(DealWords.HANDLE_IT, line, Modifier.testTag("gigCompose.handleIt"), tone = DealTone.Info, onClick = vm::openHandleIt)
@@ -227,13 +260,28 @@ internal fun ComposerHandleItSheet(
             offers = state.form.way.asksPrice,
             levels = state.levels,
             reading = state.reading,
-            tried = state.handleItTried,
+            tries = state.handleItTries,
+            said = state.said,
+            prefers = learningIsOn(),
         ),
     onTerms = vm::changeHandleIt,
     onUse = vm::useHandleIt,
     onManual = vm::keepManual,
     onClose = vm::closeHandleIt,
     onAgain = vm::readInstructionsAgain,
+    learning =
+        if (learningIsOn()) {
+            {
+                TimeOfDayLearning(
+                    state.reading.read,
+                    rememberPreferenceTrip(LocalPreferenceLink.current, vm::readInstructionsAgain),
+                    onTime = { vm.changeHandleIt(terms.copy(preferTime = it, preferSaid = true)) },
+                    onAgain = vm::readInstructionsAgain,
+                )
+            }
+        } else {
+            null
+        },
 )
 
 /** "Review task" (13): the task as everyone will see it, then what only the poster sees. */
@@ -333,7 +381,7 @@ private fun OnlyYouSeeThis(
         val way = state.levelOf(terms)
         DealCard(
             way.title,
-            if (state.negotiates(terms)) way.line else DealWords.assistLine(form.way.asksPrice),
+            if (state.counts(terms)) way.line else DealWords.assistLine(form.way.asksPrice),
             Modifier.testTag("gigReview.assist"),
             tone = DealTone.Info,
             onClick = vm::openHandleIt,
@@ -347,9 +395,10 @@ private fun OnlyYouSeeThis(
             listOf(
                 "Max total, with fees" to if (terms.limit.isEmpty()) "None" else "$${terms.limit}",
                 ("Must include" to mustWords(asked, terms.must)).takeIf { asked.isNotEmpty() },
-                "Compare until" to untilWords(terms.until ?: form.untilShown()).orEmpty(),
+                "Compare until" to untilWords(state.until(terms)).orEmpty(),
                 ("What matters most" to terms.priority.label).takeIf { terms.priority != DealPriority.BestValue },
-            ) + if (state.negotiates(terms)) negotiateLines(terms, asked) else emptyList()
+                state.goesFirst?.let { AT_THE_SAME_PRICE to it },
+            ) + if (state.takesBids && state.counts(terms) && terms.negotiate.talks) negotiateLines(terms, asked) else emptyList()
         }
     val address = ("Address" to locationSummary(form)).takeIf { form.locationMode != GigComposeLocationMode.Virtual }
     val shown = (rows + address).filterNotNull()
@@ -385,26 +434,48 @@ internal fun PostedInstructionsNote(
     state: GigComposeUiState,
     vm: GigComposeViewModel,
 ) {
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.checkPostedInstructions() }
     when (state.instructions) {
         PostedInstructions.None -> Unit
         PostedInstructions.Saving -> DealCard("Saving your instructions…", null, Modifier.testTag("gigCompose.instructions.saving"))
-        PostedInstructions.Saved ->
+        PostedInstructions.Saved -> {
+            val chosen = state.form.handleIt?.takeIf(state::counts)?.negotiate
             DealCard(
-                when {
-                    state.form.way.asksPrice -> "I’ll compare the people who say yes."
-                    state.form.handleIt?.let(state::negotiates) == true -> "I’ll compare the bids and negotiate for you."
-                    else -> "I’ll compare the bids for you."
-                },
-                "You’ll pick and pay. See or change it in Taken care of.",
+                whatStarts(state.form.way.asksPrice, chosen),
+                "${if (chosen?.handles == true) "You’ll pay to book." else "You’ll pick and pay."} See or change it in Taken care of.",
                 Modifier.fillMaxWidth().testTag("gigCompose.instructions.saved"),
                 tone = DealTone.Good,
                 live = true,
             )
+        }
+        PostedInstructions.Changed ->
+            DealCard(
+                "Your task is posted. Your instructions aren’t on yet.",
+                "What I may do has changed. Read it once more to turn them on.",
+                Modifier.fillMaxWidth().testTag("gigCompose.instructions.changed"),
+                tone = DealTone.Warn,
+                live = true,
+            ) { CareTextAction("Read them again", vm::readPostedInstructions, Modifier.testTag("gigCompose.instructions.read")) }
         PostedInstructions.Failed ->
-            DealSaid(
+            DealCard(
                 "Your task is posted. I couldn’t save your instructions.",
-                Modifier.testTag("gigCompose.instructions.failed"),
-                action = DealAction(DealWords.TRY_AGAIN, vm::saveInstructions, tag = "gigCompose.instructions.again"),
-            )
+                state.instructionsWhy,
+                Modifier.fillMaxWidth().testTag("gigCompose.instructions.failed"),
+                tone = DealTone.Warn,
+                live = true,
+            ) { CareTextAction(DealWords.TRY_AGAIN, vm::saveInstructions, Modifier.testTag("gigCompose.instructions.again")) }
+    }
+}
+
+/** What Pantopus does from now on, by the level that counts. */
+private fun whatStarts(
+    setPrice: Boolean,
+    chosen: NegotiateTerms?,
+): String {
+    val compares = if (setPrice) "I’ll compare the people who say yes" else "I’ll compare the bids"
+    return when {
+        chosen?.handles == true -> "$compares and reserve one helper for you."
+        chosen != null -> "$compares and negotiate for you."
+        else -> if (setPrice) "$compares." else "$compares for you."
     }
 }

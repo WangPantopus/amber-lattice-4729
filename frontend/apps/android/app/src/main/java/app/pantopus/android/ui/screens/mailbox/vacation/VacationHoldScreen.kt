@@ -62,6 +62,7 @@ import app.pantopus.android.ui.components.DateSpanTone
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.FutureDatePickerDialog
 import app.pantopus.android.ui.components.PrimaryButton
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.screens.away.AwayDoor
 import app.pantopus.android.ui.screens.mailbox.components.MailboxDrawing
 import app.pantopus.android.ui.screens.mailbox.vacation.components.HoldStatusHero
@@ -861,7 +862,7 @@ private fun VacationToggleRow(
                         checkedTrackColor = PantopusColors.primary600,
                         checkedThumbColor = Color.White,
                     ),
-                modifier = Modifier.testTag("$tag.toggle"),
+                modifier = Modifier.switchName(label).testTag("$tag.toggle"),
             )
         }
     }

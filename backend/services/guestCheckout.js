@@ -283,7 +283,8 @@ function isPayerOf(payment, viewer) {
 
 /** What a guest's payment is made with (stripeService.createPaymentIntentForGig's `guest`); null for an account. */
 const paymentGuest = (viewer) => (viewer?.guest
-  ? { ref: viewer.guest.ref, email: viewer.guest.email, name: viewer.guest.name, emailHash: sha256(viewer.guest.email) } : null);
+  ? { ref: viewer.guest.ref, email: viewer.guest.email, name: viewer.guest.name, emailHash: sha256(viewer.guest.email),
+    ...(viewer.guest.customerId ? { customerId: viewer.guest.customerId } : {}) } : null);
 
 /** Text for an email's HTML. */
 const escapeText = (text) => String(text ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);

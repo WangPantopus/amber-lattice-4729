@@ -498,6 +498,26 @@ class StripeService {
   }
 
   /** A PaymentIntent as Stripe has it now (status, amount, client_secret). */
+  /**
+   * Cancels a customer's uncaptured payments made for one invoice that have no Payment row: Stripe placed the hold and the
+   * server stopped, or failed, before writing it down (a street day's home, services/crewDay). Throws when Stripe can't say.
+   * @returns {Promise<number>} how many were cancelled
+   */
+  async cancelUnrecordedIntents({ customerId, invoiceId, since }) {
+    const created = Math.floor(Date.parse(since) / 1000) - 60;
+    const { data: intents } = await stripe.paymentIntents.list({ customer: customerId, created: { gte: created }, limit: 100 });
+    let cancelled = 0;
+    for (const intent of intents) {
+      if (intent.metadata?.invoice_id !== invoiceId || ['canceled', 'succeeded', 'processing'].includes(intent.status)) continue;
+      const { data: known, error } = await supabaseAdmin.from('Payment').select('id').eq('stripe_payment_intent_id', intent.id).maybeSingle();
+      if (error) throw new Error('Could not look for the payment');
+      if (known) continue;
+      await stripe.paymentIntents.cancel(intent.id);
+      cancelled += 1;
+    }
+    return cancelled;
+  }
+
   async retrievePaymentIntent(paymentIntentId) {
     return stripe.paymentIntents.retrieve(paymentIntentId);
   }
@@ -736,7 +756,7 @@ class StripeService {
     return result.customer_id;
   }
 
-  /** A guest's own Stripe customer, the same one for the same purchase. No card is ever saved to it. */
+  /** A guest's own Stripe customer, the same one for the same purchase. A card is saved to it only for a Crew Day visit (crewDay/cards). */
   async _guestCustomer({ ref, email, name }) {
     const customer = await stripe.customers.create({ email, ...(name ? { name } : {}), metadata: { guest_ref: ref } },
       { idempotencyKey: `guest-customer:${ref}:${require('node:crypto').createHash('sha256').update(`${email}|${name || ''}`).digest('hex').slice(0, 16)}` });
@@ -1175,7 +1195,8 @@ class StripeService {
     // The end of the payer's card statement line ("PANTOPUS* <suffix>"), for a business's own payments.
     statementDescriptorSuffix = null,
     // Someone paying without an account (services/guestCheckout.js paymentGuest): { ref, email, name, emailHash }, with no
-    // payerId. They get a Stripe customer of their own, so a guest's payment is proven and refunded like any other.
+    // payerId. They get a Stripe customer of their own (`customerId` when they already have one,
+    // with the card they saved), so a guest's payment is proven and refunded like any other.
     guest = null,
   }) {
     try {
@@ -1198,7 +1219,7 @@ class StripeService {
       const payeeAccount = await this._getPayeeAccountOptional(payeeId);
       if (!payerId && !guest) throw conflict('A payment needs its payer');
       if (guest) metadata = { ...metadata, guest_ref: guest.ref };
-      const customerId = guest ? await this._guestCustomer(guest) : await this.getOrCreateCustomer(payerId);
+      const customerId = guest ? guest.customerId || await this._guestCustomer(guest) : await this.getOrCreateCustomer(payerId);
       let fees;
       let saleColumns = {};
       if (sale) {

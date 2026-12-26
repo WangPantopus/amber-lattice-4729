@@ -1,0 +1,43 @@
+/**
+ * Pantopus's Crew Day pages (services/crewDay/admin.js), at /api/admin/street-days: /api/admin/crew-days is the older page
+ * for days run by hand (households and payment links by crew). Admin accounts only.
+ */
+
+const express = require('express');
+
+const verifyToken = require('../middleware/verifyToken');
+const { requireAdmin } = verifyToken;
+const { answer } = require('../services/crewDay/http');
+const admin = require('../services/crewDay/admin');
+const days = require('../services/crewDay/days');
+const changes = require('../services/crewDay/changes');
+const problems = require('../services/crewDay/problems');
+const requests = require('../services/crewDay/requests');
+const store = require('../services/crewDay/store');
+
+const router = express.Router();
+router.use(verifyToken, requireAdmin);
+
+router.get('/', answer('admin_list', (req) => admin.list(String(req.query.tab || 'waiting'))));
+router.post('/', answer('admin_prepare', async (req) => ({ id: (await admin.prepare(req.user.id, req.body)).id }), 201));
+router.post('/requests/:id', answer('admin_request', async (req) => {
+  await requests.answer(req.params.id, req.user.id, req.body || {});
+  return { answered: true };
+}));
+router.post('/visits/:id/problem', answer('admin_problem', async (req) => {
+  const booking = await problems.operatorAction(req.params.id, req.user.id, req.body || {});
+  const people = await admin.households([booking]);
+  return { visit: admin.visit(booking, await store.getDay(booking.crew_day_id), people.get(String(booking.household_user_id))) };
+}));
+router.get('/:id', answer('admin_day', (req) => admin.detail(req.params.id, req.user.id)));
+router.post('/:id/review', answer('admin_review', async (req) => {
+  await days.review(req.params.id, req.user.id, { approve: req.body?.approve === true, note: req.body?.note });
+  return admin.detail(req.params.id, req.user.id);
+}));
+router.post('/:id/cancel', answer('admin_cancel', async (req) => {
+  await changes.cancelDay(req.params.id, req.user.id, { reason: req.body?.reason, byOperator: true });
+  return admin.detail(req.params.id, req.user.id);
+}));
+router.patch('/:id/pilot', answer('admin_pilot', async (req) => ({ pilot: await admin.notePilot(req.params.id, req.body) })));
+
+module.exports = router;

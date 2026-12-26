@@ -11,6 +11,7 @@ import app.pantopus.android.ui.screens.deals.Reading
 import app.pantopus.android.ui.screens.deals.bid.asTyped
 import app.pantopus.android.ui.screens.deals.bid.dollarsToCents
 import app.pantopus.android.ui.screens.deals.bid.rangeWords
+import app.pantopus.android.ui.screens.deals.learning.RepeatDraft
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.DayOfWeek
@@ -48,6 +49,8 @@ data class WorkTerms(
     val setup: String = "0",
     val startsTalks: Boolean = true,
     val perDay: Int = 3,
+    /** "Repeat this": the same search again each time, inside caps. */
+    val repeat: RepeatDraft = RepeatDraft(),
 ) {
     /** It may make offers of its own; with "Handle everything" only once a first one is named. */
     val negotiates: Boolean get() = level != DealLevelDto.ASSIST
@@ -55,6 +58,12 @@ data class WorkTerms(
 
     /** Another level. A first offer that wasn't typed is never carried into "Handle everything". */
     fun at(level: String): WorkTerms = copy(level = level, aim = if (aim.own) aim else FirstOffer())
+
+    /** Something that repeats: "Handle everything" is for one search, so it falls back to the level before it. */
+    fun repeating(repeat: RepeatDraft): WorkTerms {
+        val next = copy(repeat = repeat)
+        return if (repeat.on && handles) next.at(if (aim.typed.isBlank()) DealLevelDto.ASSIST else DealLevelDto.NEGOTIATE) else next
+    }
 
     /** [anew]: not with an older one's end, and nothing is said yes to by itself before that is allowed again. */
     fun starting(anew: Boolean): WorkTerms =
@@ -101,6 +110,10 @@ data class WorkTerms(
             centsPerMile = dollarsToCents(perMile)?.takeIf { estimates } ?: 0,
             bufferMinutes = buffer.toIntOrNull() ?: 0,
             until = until,
+            // Kinds of work that were chosen here are their own word, not a preference's.
+            learned = over.learned?.takeIf { over.categories.orEmpty() == categories },
+            repeat = null,
+            plan = null,
         )
 
     /** With the first offer the server suggests, while they haven't typed their own. */
@@ -130,6 +143,7 @@ data class WorkTerms(
             .put("setup", setup)
             .put("starts", startsTalks)
             .put("perDay", perDay)
+            .put("repeat", repeat.toJson())
             .toString()
 
     companion object {
@@ -186,6 +200,7 @@ data class WorkTerms(
                         setup = json.optString("setup", "0"),
                         startsTalks = json.optBoolean("starts", true),
                         perDay = json.optInt("perDay", 3),
+                        repeat = RepeatDraft.fromJson(json.optJSONObject("repeat")),
                     )
                 }.getOrNull()
             }
