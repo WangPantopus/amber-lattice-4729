@@ -340,6 +340,21 @@ async function readFacts(zip, records, today) {
     const history = sorted.slice(1, VALUE_YEARS_KEPT).map((year) => [year, positive(years.get(year).MarketVal)]).filter(([, value]) => value);
     if (history.length) facts.value_history = history;
   }
+  // When the county's new values reach this file, and whether they are new or last year's carried over. Its notices go out in June and
+  // September, the file has "the latest certified values" (the county's page about it), and an owner can question a value with our
+  // figures only once it is here (backend/services/appealPacket.js). The file of August 18, 2026 had the 2026 values; when they came
+  // isn't known.
+  let newest = 0;
+  for (const years of values.values()) for (const year of years.keys()) newest = Math.max(newest, year);
+  let both = 0;
+  let carried = 0;
+  for (const years of values.values()) {
+    const [now, before] = [newest, newest - 1].map((year) => positive(years.get(year)?.MarketVal));
+    if (!now || !before) continue;
+    both += 1;
+    if (now === before) carried += 1;
+  }
+  log(`${FIPS}: values for ${newest}: ${both} accounts have ${newest - 1}'s too, ${carried} of them the same`);
 
   const taxes = new Map();
   for await (const row of zipTable(zip, 'PropTaxesHistory.txt', ['prop_id', 'display_year', 'amount_billed'], TABLE)) {
@@ -367,7 +382,7 @@ async function readFacts(zip, records, today) {
   // Every line, for recorded history, and how many accounts each deed (change of owner) covers.
   const lines = new Map();
   const accounts = new Map();
-  for await (const row of zipTable(zip, 'PropSalesInfoOnlyVw.txt', ['prop_id', 'chg_of_owner_id', 'SalePrice', 'SaleDate', 'deed_num', 'sl_ratio_desc', 'deed_type_cd', 'invalid_sale'], TABLE)) {
+  for await (const row of zipTable(zip, 'PropSalesInfoOnlyVw.txt', ['prop_id', 'chg_of_owner_id', 'SalePrice', 'SaleDate', 'deed_num', 'sl_ratio_desc', 'deed_type_cd', 'invalid_sale', 'SalesType'], TABLE)) {
     accounts.set(row.chg_of_owner_id, (accounts.get(row.chg_of_owner_id) || 0) + 1);
     if (!records.has(row.prop_id)) continue;
     const date = dateOnly(row.SaleDate);
@@ -403,8 +418,8 @@ async function readFacts(zip, records, today) {
     put(facts, 'sale_document', word(row.deed_num));
     // The county's own mark on a sale it doesn't take as market value: estate and family sales, new houses, and many it gives
     // no reason for ("OTHER"). For its January 1, 2026 values the Assessor used 84% of the unmarked house sales of 2025 and 7%
-    // of the rest. A deed for several accounts isn't this home's price.
-    if (row.invalid_sale !== '1' && accounts.get(row.chg_of_owner_id) === 1) {
+    // of the rest. A few say it in the sale's type only. A deed for several accounts isn't this home's price.
+    if (row.invalid_sale !== '1' && row.SalesType !== 'INVALID' && accounts.get(row.chg_of_owner_id) === 1) {
       facts.sale_market = true;
       marketSales += 1;
     }

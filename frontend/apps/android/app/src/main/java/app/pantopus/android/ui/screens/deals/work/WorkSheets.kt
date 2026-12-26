@@ -190,21 +190,24 @@ internal fun AvailabilitySheet(
                         Modifier.testTag("work.addWindow"),
                     )
                 }
-                DealGroup {
-                    DealRowsCard(
-                        rows =
-                            listOf(
-                                {
-                                    DealRow(
-                                        "Search ends",
-                                        end?.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)) ?: "Choose",
-                                        Modifier.testTag("work.until"),
-                                        onClick = { pickingUntil = true },
-                                    )
-                                },
-                            ),
-                    )
-                    DealNote("At most 60 days. Nothing starts again by itself.")
+                // One that repeats has its own end, on the form.
+                if (!now.repeat.on) {
+                    DealGroup {
+                        DealRowsCard(
+                            rows =
+                                listOf(
+                                    {
+                                        DealRow(
+                                            "Search ends",
+                                            end?.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)) ?: "Choose",
+                                            Modifier.testTag("work.until"),
+                                            onClick = { pickingUntil = true },
+                                        )
+                                    },
+                                ),
+                        )
+                        DealNote("At most 60 days. Nothing starts again by itself.")
+                    }
                 }
             }
         },

@@ -90,7 +90,8 @@ extension PlanComposerModel {
         if let details = occasion.details { more.restore(from: details) }
         guard let fills = occasion.fills else { return }
         // The occasion's title is the automatic one: another kind chosen afterwards drops it while unchanged.
-        if let title = fills.title, !title.isEmpty {
+        // A title of the host's own stays, as on Android.
+        if let title = fills.title, !title.isEmpty, self.title.isEmpty || self.title == autoTitle {
             self.title = title
             autoTitle = title
         }

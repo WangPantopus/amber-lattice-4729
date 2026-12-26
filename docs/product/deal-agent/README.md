@@ -182,6 +182,33 @@ Where the design left something open, or the app already does it another way.
 | 140 | The privacy page asks the server at each visit what is in use, for anybody at all, and says no word of the rest. When the server can’t be asked it says all of it | “Never sends a bid” must not stand there for an hour after `deal_auto_work` goes on. Every paragraph says “where this is available”, so too much is still true |
 | 141 | A buyer’s page promises “You confirm every purchase.” in place of drawing 03A’s “You approve before I buy.” | Pantopus never buys anything for them, so the old sentence promised something that isn’t there |
 | 142 | On Taken care of a seller’s row has “Ready for approval” as well once an offer fits, though drawing 84A shows it on the poster’s alone | The rule under the drawing: the row that needs a decision stands first and has the badge |
+| 143 | Pantopus sends an offer by itself only for settled terms, or at a full price that is no more than the buyer aims for. One at a time, never where an offer of theirs was turned down | Anything else is a choice between things, and that is the buyer's |
+| 144 | Any doubt but the hours and the card's reach ends the permission, and the buyer is asked | One that was refused on Monday would else go through on Friday, when nobody thinks of it any more |
+| 145 | A hold that Stripe never answered for is looked up, sent again under the same key for ten minutes, and then its key is used up by a request that asks no card. A key that was used and left nothing is believed only two minutes later | After that nothing can arrive late, and the money can count as free |
+| 146 | The second look judges by the moment a hold was sent, and shares no code with what places one | One mistake can't hide in both |
+| 147 | A seller reads that a card is held, and never a search, a limit or the buyer's hours. A yes that came at night is held somewhere in the first twenty minutes of those hours | The exact minute would say when they begin |
+| 148 | Whatever is missing in a permission or in the trial's own numbers refuses the hold, first of all | In the database the smallest of several numbers skips one that isn't there, so a gap would be the widest limit |
+| 149 | Switching it off, or taking somebody off the list, ends every permission that wasn't used | It would else wake up with the switch |
+| 150 | Stamps, appeal packets and memberships don't count toward the month, and the words the buyer agrees to say so | They are paid without a record that can be counted here |
+| 151 | A new handover time is agreed on before the old one begins, never after, and not for a sale without an agreed hour | With a later hour a buyer who has the item already could cancel without the seller being asked. The person who looks can still set one |
+| 152 | Each side can suggest five times, and two changes a sale are counted together | A suggestion sends a notice. Two changes were asked for; the five are so that nobody is flooded |
+| 153 | The late fee's waiver has a switch of its own, `deal_fee_waiver`, and holds for every task | The fee isn't the deal agent's. Off, nobody is charged differently than before |
+| 154 | "Ask us to look at it" cancels the task at once, and the hold stays until somebody has decided. When nobody has in two days, or twelve hours before the bank's end, there is no fee | A helper shouldn't wait for our answer, and nobody pays because we were slow |
+| 155 | A helper reads "No cancellation fee comes." after every late cancellation that costs nothing | If only a private reason had that sentence, the sentence would tell of it |
+| 156 | "Once in 12 months" is counted for the person who cancels, also when they act for a business | Counted for the business, a colleague would read that somebody had an emergency |
+| 157 | `deal_fee_waiver` is only switched on when no server from before it runs any more | An older one would finish a request it finds half done by charging the fee |
+| 158 | One agreement uses a permission up, also one that was canceled before the card was held | They allowed "one". Going on to the next would hold a card for something they hadn't seen |
+| 159 | After a stop an admin's list doesn't open automatic holds again; it takes a line that only somebody with the database can write | Turning it on again is the founder's alone, and a page can't tell the founder from another admin |
+| 160 | Late cancellations count from the record of the hold, not from the offer | A seller who deleted the listing would have none. A card held by hand has no such record and counts for nothing |
+| 161 | A confirmation and a release at the same moment: whichever took the sale's row first counts, and for two minutes after a release has begun nobody can confirm | Otherwise somebody goes home with a thing whose hold is leaving |
+| 162 | An offer that a search sent is withdrawn in the step that ends its permission. A yes that no card is held for yet is canceled only by the buyer's own ending; after a pause it stands, and they are asked once | The drawing 83B says that a pause cancels nothing, and a seller who has said yes counts on it. Somebody who stops has left |
+| 163 | The receipt's link stands on the offer itself, not in what `reservation` says | `reservation` ends two days after the sale, and what somebody allowed has to be readable for good |
+| 164 | A payment page that somebody opened and left counts for the month, unless Stripe says at that moment that nothing was approved there | Approved a second ago, our own record doesn't know it yet, and the month would be passed |
+| 165 | No card for something on the Marketplace is charged without the buyer's own yes, asked where the charge is made. One whose charge had begun before that was written down is only finished | Whoever calls the charge, now or later, can't leave it out |
+| 166 | What Pantopus said of an offer it sent is noted on the offer, not only as a notice | Notices can be deleted, and the next round would say it again |
+| 167 | A permission can't be given to a search that a repeating one started | It would be one yes for many purchases |
+| 168 | Nobody is told first after a seller's yes what could be known before: the sheet says when the month is used up, and that nothing is held for thirty days after two late cancellations | A seller would keep a thing for a buyer who doesn't know yet that they have to act |
+| 169 | Only what the bank approved before an automatic hold can take it away again because of the month, by Stripe's own time | Somebody who buys something else by hand would lose what was reserved for them, and its seller a sale that was in order |
 
 ## Kept for later phases
 

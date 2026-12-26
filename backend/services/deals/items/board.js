@@ -84,14 +84,58 @@ async function tookOf(rows) {
   return out;
 }
 
-/** The items these goals are about, their open offers and what is being discussed, read once: { listingOf, offersOf, talking, took }. */
+const NOT_ALLOWED = { allowed: false, offer: null, offered: false, goes: false, asked: false };
+/**
+ * What Pantopus may agree to by itself in each search (../spend/permission.js), and the offer it sent there: Map(rule id → { allowed, offer, offered, goes, asked }). `goes`: that
+ * offer is taken back when the search stops, as nobody holds a card for it (take_back_rule_offers). `offered`: it sent one, whatever became of it. `asked`: the bank is being asked, so it
+ * goes when that has answered.
+ */
+async function allowedFor(rows) {
+  const out = new Map();
+  const ids = rows.filter((row) => row.config.role === 'buyer' && row.config.level === 'negotiate').map((row) => row.id);
+  if (!ids.length) return out;
+  const [watches_, sent] = await Promise.all([
+    supabaseAdmin.from('AgentWatch').select('expires_at, rule:permission->>rule_id, card:permission->card').in('user_id', [...new Set(rows.map((row) => row.user_id))]).eq('status', 'active').not('permission', 'is', null),
+    supabaseAdmin.from('ListingOffer').select('id, listing_id, sent_by_rule, status, amount, ending, listing:listing_id(title)').in('sent_by_rule', ids),
+  ]);
+  if (watches_.error || sent.error) throw new Error(`Permissions of searches read failed: ${(watches_.error || sent.error).message}`);
+  const open = (sent.data || []).filter((offer) => !offer.ending && ['pending', 'countered', 'accepted'].includes(offer.status));
+  const yes = open.filter((offer) => offer.status === 'accepted');
+  const [held, asked] = yes.length ? await Promise.all(['heldAmong', 'askedAmong'].map((name) => require('../spend/hold')[name](yes.map((offer) => offer.id)))) : [new Set(), new Set()];
+  // One that they are paying for themself stays as well (take_back_rule_offers).
+  await Promise.all(yes.filter((offer) => !held.has(offer.id)).map(async (offer) => { if ((await require('../../marketplace/listingOfferService').checkoutPayments(offer)).some((one) => !['canceled', 'failed'].includes(one.payment_status))) held.add(offer.id); }));
+  for (const id of ids) {
+    const watch = (watches_.data || []).find((one) => one.rule === id && Date.parse(one.expires_at) > Date.now());
+    const offer = open.find((one) => one.sent_by_rule === id) || null;
+    out.set(id, { allowed: Boolean(watch), offer, offered: (sent.data || []).some((one) => one.sent_by_rule === id), goes: Boolean(offer && (offer.status !== 'accepted' || (watch?.card && !held.has(offer.id)))), asked: Boolean(offer && asked.has(offer.id)) });
+  }
+  return out;
+}
+/** What a tap does to what Pantopus sent for them, read before it: their own stop cancels a yes that no card is held for, and a pause never does (17-founder-review.md, 83B). */
+function endWords({ allowed, offer, goes, asked }) {
+  const price = offer && words.dollars(Math.round(Number(offer.amount) * 100));
+  const title = offer && `“${clip(offer.listing?.title || 'it', 60)}”`;
+  const yes = offer?.status === 'accepted';
+  return {
+    stop: !offer ? 'Pantopus stops this search. Offers you made stay.' : !yes ? `Pantopus stops this search and takes back the ${price} offer it sent for you. Offers you made yourself stay.`
+      : goes && asked ? `Pantopus stops this search. It’s asking your bank right now to hold your card for ${title}. As soon as that has answered, it lets go of the hold and cancels ${title}.`
+      : goes ? `Pantopus stops this search and cancels ${title}: its seller has said yes, and nothing is held on your card for it yet.` : `Pantopus stops this search. ${title}, which it agreed on for you, stays reserved. Open it to release it yourself.`,
+    pause: !allowed && !offer ? null : { title: 'Pause this search?', yes: 'Pause', no: 'Keep looking',
+      body: !offer ? 'I stop looking, and what you allowed ends. Allow it anew when you go on.' : !yes ? `I stop looking, and take back the ${price} offer I sent for you. Offers you made yourself stay.`
+        : goes ? `I stop looking, and don’t hold your card by myself any more. ${title} stays reserved for you: reserve it yourself, or release it.` : `I stop looking. ${title} stays reserved for you. Open it to release it yourself.` },
+  };
+}
+const ALLOWED_SENTENCE = 'Pantopus looks for it and negotiates for you, inside your total. It may agree on one by itself, as you allowed. You’re charged only when you confirm that you have it.';
+
+/** The items these goals are about, their open offers and what is being discussed, read once: { listingOf, offersOf, talking, took, may }. */
 async function readFor(rows, { telling = false } = {}) {
   const sellers = rows.filter((row) => row.config.role === 'seller');
   const ids = [...new Set(sellers.map((row) => row.config.listing_id).filter(Boolean))];
   const found = await talkingOf(rows);
   const talking = (row) => found.get(row.id) || NO_TALK;
-  const took = telling ? await tookOf(rows) : new Map();
-  if (!sellers.length) return { listingOf: new Map(), offersOf: () => [], talking, took, far: new Map() };
+  const [took, allowed] = await Promise.all([telling ? tookOf(rows) : new Map(), allowedFor(rows)]);
+  const may = (row) => allowed.get(row.id) || NOT_ALLOWED;
+  if (!sellers.length) return { listingOf: new Map(), offersOf: () => [], talking, took, may, far: new Map() };
   const hidden = await privateGoal().readFor(sellers.filter((row) => row.config.private_id));
   const [listings, open] = !ids.length ? [{ data: [] }, { data: [] }] : await Promise.all([
     supabaseAdmin.from('Listing').select(find.FIELDS).in('id', ids), supabaseAdmin.from('ListingOffer').select('id, listing_id, buyer_id, status, expires_at').in('listing_id', ids).in('status', ['pending', 'accepted']).limit(1000),
@@ -100,7 +144,7 @@ async function readFor(rows, { telling = false } = {}) {
   const own = new Map(rows.map((row) => [row.config.listing_id, row.user_id]));
   const listingOf = new Map([...(listings.data || []).filter((listing) => listing.user_id === own.get(listing.id)).map((listing) => [listing.id, listing]), ...hidden.things]);
   return {
-    talking, took, listingOf, far: telling ? await progress.sellers(sellers, listingOf) : new Map(),
+    talking, took, may, listingOf, far: telling ? await progress.sellers(sellers, listingOf) : new Map(),
     offersOf: (id, status) => [...(open.data || []), ...hidden.offers].filter((offer) => offer.listing_id === id && offer.status === status && (status !== 'pending' || Date.parse(offer.expires_at) > Date.now())),
   };
 }
@@ -135,7 +179,9 @@ function view(row, read, { now: at, paused }) {
   const waiting = buyer ? [] : read.offersOf(thingId(config), 'pending');
   const held = buyer ? Boolean(config.agreed || read.took.has(row.id)) : read.offersOf(thingId(config), 'accepted').length > 0;
   const { open, settled, sent, name } = read.talking(row);
-  const auto = !buyer && config.auto ? ` I say yes to ${words.dollars(config.auto.from_cents)} or more, once.` : buyer ? ' You approve purchases.' : ' You accept.';
+  const { allowed, offer: mine, offered } = read.may(row);
+  const ends = buyer ? endWords(read.may(row)) : null;
+  const auto = !buyer && config.auto ? ` I say yes to ${words.dollars(config.auto.from_cents)} or more, once.` : buyer ? (allowed ? ' I may agree on one, as you allowed.' : ' You approve purchases.') : ' You accept.';
   const with_ = (n) => `Discussing terms with ${words.numberWord(n).toLowerCase()} ${buyer ? words.plural(n, 'seller') : words.plural(n, 'buyer')}. Ends ${words.shortWhen(until, now)}.${auto}`;
   // What waits for this person's decision: settled terms that are theirs to send or to accept, one they said yes to and haven't paid, or an offer that fits.
   const own = read.took.get(row.id)?.badge || null;
@@ -144,15 +190,16 @@ function view(row, read, { now: at, paused }) {
   let line;
   if (over === 'fulfilled') line = buyer ? `You bought one. I stopped looking${config.saved_search_id ? ', and its alert is off' : ''}.` : 'Sold.';
   else if (over === 'closed') line = 'It isn’t for sale any more.';
-  else if (over && buyer && !config.found && !row.run_count) line = 'Search ended. No matches.';
+  else if (over && buyer && !config.found && !row.run_count && !offered) line = 'Search ended. No matches.';
   else if (over) line = `${buyer ? 'Search ended' : 'Ended'} ${words.shortWhen(words.at(Date.parse(row.ends_at) <= now.toMillis() ? row.ends_at : row.updated_at, config.zone), now)}.`;
   else if (withAll) line = 'Paused with everything else';
   else if (!row.enabled) line = row.paused_reason !== 'review' ? 'You paused it.' : store.REVIEW_LINE[config.review_why] ? store.REVIEW_LINE[config.review_why] : 'Paused. Review it to start again.';
-  else if (buyer && held) line = 'You agreed on one, so I’m not looking for others. Tell me when it’s yours.';
+  else if (buyer && held) line = `${mine?.status === 'accepted' ? 'I agreed on one, as you allowed' : 'You agreed on one'}, so I’m not looking for others. Tell me when it’s yours.`;
   else if (!buyer && held) line = `${config.accepted_offer && read.offersOf(thingId(config), 'accepted').some((offer) => offer.id === config.accepted_offer) ? 'I accepted an offer, as you set it up.' : 'You accepted an offer.'} If it falls through, I go on comparing.`;
   else if (settled) line = `Terms settled with ${name}. ${sent ? (buyer ? 'They accept next' : 'Their offer is in: you accept') : buyer ? 'Send your offer' : 'They send the offer next'}. Nothing is ${buyer ? 'bought' : 'sold'} yet.`;
   else if (open) line = with_(open);
-  else if (buyer) line = config.found ? `${foundLine(config)} You make the offer.` : `Nothing fits yet. I’ll keep looking until ${words.shortWhen(until, now)}.`;
+  else if (buyer && mine) line = `I sent an offer of ${words.dollars(Math.round(Number(mine.amount) * 100))}, as you allowed. ${mine.status === 'countered' ? 'The seller suggested another price: that one is yours to answer.' : 'The seller answers next.'}`;
+  else if (buyer) line = config.found ? `${foundLine(config)} ${allowed ? 'I send an offer for one that fits what you allowed.' : 'You make the offer.'}` : `Nothing fits yet. I’ll keep looking until ${words.shortWhen(until, now)}.`;
   else line = waiting.length ? `${waiting.length === 1 ? 'One offer so far' : `Comparing ${words.numberWord(waiting.length).toLowerCase()} offers`}. Ends ${words.shortWhen(until, now)}.${auto}` : `No offers yet. Ends ${words.shortWhen(until, now)}.${config.auto ? auto : ''}`;
   const noun = config.level === 'negotiate' ? 'negotiation' : NOUNS[config.role];
   const said = buyer ? goals.buyerWords(config, now) : listing ? goals.sellerWords(listing, config, now) : null;
@@ -161,15 +208,15 @@ function view(row, read, { now: at, paused }) {
   ] : [
     control('deal_open', buyer ? 'See what fits' : 'See the offers', { link: buyer ? dealLink(row) : thingLink(config) }),
     ...(settled ? [control('deal_talk', 'See the settled terms', { link: `pantopus://listings/${settled.subject_id}/talks/${settled.id}`, on_row: true })] : open ? [control('deal_talk', 'See the discussions', { link: buyer ? dealLink(row) : thingLink(config) })] : []),
-    ...(row.enabled ? [control('deal_pause', `Pause this ${noun}`, { style: 'filled', id: row.id })] : withAll ? [] : [control('deal_resume', 'Review and start again', { style: 'filled', id: row.id, on_row: true })]),
+    ...(row.enabled ? [control('deal_pause', `Pause this ${noun}`, { style: 'filled', id: row.id, confirm: ends?.pause || null })] : withAll ? [] : [control('deal_resume', 'Review and start again', { style: 'filled', id: row.id, on_row: true })]),
     control('deal_edit', buyer ? 'Change search' : 'Change instructions', { id: row.id }),
-    control('deal_end', buyer ? 'Stop looking' : 'Stop comparing', { style: 'destructive', id: row.id, confirm: { title: buyer ? 'Stop looking?' : 'Stop comparing?', body: buyer ? 'Pantopus stops this search. Offers you made stay.' : config.private_id ? 'The offers stay. You can still compare them yourself.' : 'The offers stay on your listing. You can still compare them yourself.', yes: 'Stop', no: 'Keep it' } }),
+    control('deal_end', buyer ? 'Stop looking' : 'Stop comparing', { style: 'destructive', id: row.id, confirm: { title: buyer ? 'Stop looking?' : 'Stop comparing?', body: buyer ? ends.stop : config.private_id ? 'The offers stay. You can still compare them yourself.' : 'The offers stay on your listing. You can still compare them yourself.', yes: 'Stop', no: 'Keep it' } }),
   ];
   return {
     id: `deal:${row.id}`, kind: buyer ? 'deal_buy' : 'deal_sell', title, line, state, badge: decides, next_at: state === 'on' ? until.toUTC().toISO() : null,
     progress: state !== 'on' ? null : buyer ? (held ? null : progress.forBuyer(row, { title, open })) : listing && read.far.has(row.id) ? progress.forSeller(listing, { ...read.far.get(row.id), waiting: waiting.length, open, now: now.toMillis() }) : null, why: state === 'off' ? over || (row.paused_reason === 'review' ? 'review' : 'you') : null, level: config.level, chosen_level: levels.chosenOf(config), deal_id: row.id, revision: row.revision, link: dealLink(row),
     detail: {
-      sentence: said ? said.sentence : 'The item this was about is gone.', next: state === 'on' && until > now ? `Ends ${words.shortWhen(until, now)}` : null,
+      sentence: said ? (allowed ? ALLOWED_SENTENCE : said.sentence) : 'The item this was about is gone.', next: state === 'on' && until > now ? `Ends ${words.shortWhen(until, now)}` : null,
       note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : buyer ? 'You confirm every purchase. Nobody sees your limit.' : `${config.auto ? 'I accept only what you allowed.' : 'You accept.'} Nobody sees your minimum.`,
     },
     lately: [], controls,
@@ -224,7 +271,7 @@ async function page(user, row, { at, history, all = false }) {
   const ended = words.at(Date.parse(row.ends_at) <= now.toMillis() ? row.ends_at : row.updated_at, config.zone);
   if (said && over) said.summary = said.summary.map((item) => (item.label === 'Stop looking' ? { label: 'Search ended', value: goals.whenText(ended, now) } : item));
   const state = over ? 'over' : shown.state === 'paused' ? 'paused' : store.stateOf(row);
-  const rest = buyer ? await buyerPart(row, { now, at, live, all }) : await (config.private_id ? privateSellerPart : sellerPart)(row, listing, { user, at, live });
+  const rest = buyer ? await buyerPart(user, row, { now, at, live, all, mine: read.may(row).offer, ended: over ? ended.toMillis() : null }) : await (config.private_id ? privateSellerPart : sellerPart)(row, listing, { user, at, live });
   // The line at the top counts what the list below it shows.
   const { settled } = rest;
   const bought = Boolean(settled?.bought);
@@ -233,13 +280,18 @@ async function page(user, row, { at, history, all = false }) {
   const talks = await talksOf(user, row, listing, at);
   const negotiating = config.level === 'negotiate' && state === 'on';
   const agreedOn = buyer && live && Boolean(settled?.agreed || config.agreed);
+  const byMe = read.may(row).offer?.status === 'accepted';
   const accepted = !buyer && read.offersOf(thingId(config), 'accepted').length > 0;
+  // What they let Pantopus agree to by itself, for the people of that switch alone (deals/spend).
+  // Also after the seller's yes, as long as nothing is held for it: until then they can take it back.
+  const permission = buyer && live && !settled?.bought && (!agreedOn || read.may(row).allowed) ? await require('../spend/permission').forPage(user, row) : null;
+  if (permission?.take_back && rest.proposal?.kind === 'match') rest.proposal.note = 'This is the seller’s own price. I only send an offer by myself at your first offer or less, or on terms that a seller and I have settled.';
   // The asking price is the listing's, as it is now. The rest is what the seller confirmed.
   if (said && listing && !config.private_id) said.summary = said.summary.map((item) => (item.label === 'Asking price' ? { label: item.label, value: listing.price ? words.dollars(Math.round(Number(listing.price) * 100)) : 'Not said', ...(sum && listing.price ? { note: sum(Math.round(Number(listing.price) * 100)).line } : {}) } : item));
   return {
-    id: row.id, role: config.role, level: config.level, chosen_level: levels.chosenOf(config), state, revision: row.revision, title: shown.title, status_line: buyer && state === 'on' && (bought || agreedOn) ? (bought ? 'BOUGHT' : 'YOU AGREED ON ONE') : !buyer && state === 'on' && accepted ? 'WAITING FOR THE SALE' : negotiating ? 'NEGOTIATING FOR YOU' : STATUS[config.role][state], line: bought ? 'You bought one. I stopped looking.' : shown.line, progress: bought ? null : shown.progress, sentence: said ? said.sentence : shown.detail.sentence,
-    rows: said ? said.summary : [], promise: over ? null : buyer ? 'You confirm every purchase.' : `${config.auto ? 'I accept only what you allowed.' : 'You accept.'} Your minimum stays private.`, terms: { ...config, ...OWN_NOTES }, summary: said ? said.summary : [],
-    controls: shown.controls, history, talks, ...rest,
+    id: row.id, role: config.role, level: config.level, chosen_level: permission?.take_back ? levels.HANDLE : levels.chosenOf(config), state, revision: row.revision, title: shown.title, status_line: buyer && state === 'on' && (bought || agreedOn) ? (bought ? 'BOUGHT' : byMe ? 'AGREED FOR YOU' : 'YOU AGREED ON ONE') : !buyer && state === 'on' && accepted ? 'WAITING FOR THE SALE' : negotiating ? 'NEGOTIATING FOR YOU' : STATUS[config.role][state], line: bought ? 'You bought one. I stopped looking.' : shown.line, progress: bought ? null : shown.progress, sentence: said && !permission?.take_back ? said.sentence : shown.detail.sentence,
+    rows: said ? said.summary : [], promise: over ? null : buyer ? (permission?.take_back ? 'I agree only to what you allowed.' : 'You confirm every purchase.') : `${config.auto ? 'I accept only what you allowed.' : 'You accept.'} Your minimum stays private.`, terms: { ...config, ...OWN_NOTES }, summary: said ? said.summary : [],
+    controls: shown.controls, history, talks, ...rest, ...(permission ? { permission } : {}),
   };
 }
 /** The discussions a goal is about, newest first: a seller's all on the item, a buyer's those it began. */
@@ -259,10 +311,25 @@ async function talksOf(user, row, listing, at) {
 /** Something private they agreed on goes on when its switch goes off, or can't be read: until it is theirs or falls through, nothing else is looked for. */
 const keptBeside = (row, found) => ((!found.private || found.private.unread) && row.config.agreed_in ? privately().agreement(row) : null);
 
-async function buyerPart(row, { now, at, live, all }) {
+/**
+ * What stands between this person and a seller while nothing is looked for: paused, their own offers as before; over, those that are still open. The question before both says
+ * that such a one stays, so its page keeps the way to it.
+ */
+async function stillStands(user, row, { all, ended }) {
+  const { config } = row;
+  const shows = all && await privateOn(user);
+  const [open, hidden] = await Promise.all([find.offersOf(row, config), shows ? privately().mineOf(row) : null]);
+  const stays = (at) => ended == null || Date.parse(at) <= ended;
+  const waits = (offer) => ended == null || offer.status !== 'completed';
+  return { mine: open.filter((offer) => waits(offer) && stays(offer.created_at)), private: hidden && { mine: hidden.filter((offer) => waits(offer) && stays(offer.invite.sent_at)) } };
+}
+
+async function buyerPart(user, row, { now, at, live, all, mine = null, ended = null }) {
   const { config } = row;
   const until = words.at(config.until, config.zone);
   const found = live ? await find.matchesFor(row, { now: at.getTime(), strict: false }) : null;
+  const own = found || await stillStands(user, row, { all, ended });
+  const beside = all && own.private;
   // An app that doesn't draw private matches gets the public ones, and is told that there is more.
   const draws = all && found?.private;
   const fits = found ? (draws ? find.together(found, config) : found.fits) : [];
@@ -289,7 +356,7 @@ async function buyerPart(row, { now, at, live, all }) {
   const pictures = await result.picturesOf([...shown, ...ask].filter((item) => !item.private).map((item) => item.listing.id));
   const photosOf = (item) => (item.private ? photos.get(item.row.id) : pictures.get(item.listing.id)) || [];
   // Which of the two a match is: only for an app that asked.
-  const stands = new Map(await Promise.all((found?.mine || []).map(async (offer) => [offer.id, await badges.ofOffer(offer.listing, offer, { reader: 'buyer', now: at.getTime() })])));
+  const stands = new Map(await Promise.all(own.mine.map(async (offer) => [offer.id, await badges.ofOffer(offer.listing, offer, { reader: 'buyer', now: at.getTime() })])));
   const drawn = (item) => (item.private ? privately().matchView(item, config, now, { photos: photosOf(item) }) : { ...(draws ? { ref: { type: 'listing', id: item.listing.id }, audience: 'public', audience_line: null } : {}), ...find.matchView(item, config, now, { photos: photosOf(item) }) });
   const outside = found ? [...found.outside, ...(draws ? found.private.outside : [])] : [];
   const prefer = found ? find.decidedIn(found, config, { all: Boolean(draws) }) : null;
@@ -297,10 +364,11 @@ async function buyerPart(row, { now, at, live, all }) {
   const proposed = () => (best.private ? privately().proposalView(best, config, now, { photos: photosOf(best), why: [worth, find.cheaperLine(best, outside, config), find.preferLine(prefer), evidenceLine] }) : find.proposalView(best, { ...found, outside }, config, now, { evidenceLine, prefer, worth, photos: photosOf(best) }));
   return {
     proposal: talked || (best && !waits ? proposed() : null), matches: shown.map(drawn), ask: ask.map(drawn),
-    matches_line: shown.length ? `${words.numberWord(shown.length)} ${words.plural(shown.length, 'fits', 'fit')}` : null, matches_note: waits ? 'You’ve made an offer. I’ll suggest the next one if it isn’t accepted.' : best ? keep : null,
-    none: found && !best && !agreed && !talked ? { title: found.noHome ? 'Add your home to search near it.' : unseen ? 'Nothing public fits yet.' : 'Nothing fits yet.', line: keep, actions: ['Change search', 'Stop'] } : null,
-    offers: [...(found?.mine || []).map((offer) => ({ ...(draws ? { ref: { type: 'listing', id: offer.listing_id }, audience: 'public', audience_line: null } : {}), id: offer.id, listing_id: offer.listing_id, title: offer.listing.title, status: offer.status, badge: stands.get(offer.id), line: offers.buyerTitle(offers.termsOf(offer), now), link: `pantopus://listings/${offer.listing_id}` })),
-      ...(draws ? found.private.mine.map((offer) => privately().offerView(offer, now)) : [])],
+    matches_line: shown.length ? `${words.numberWord(shown.length)} ${words.plural(shown.length, 'fits', 'fit')}` : null, matches_note: waits ? `${mine && mine.status !== 'accepted' ? 'I sent an offer for you' : 'You’ve made an offer'}. I’ll suggest the next one if it isn’t accepted.` : best ? keep : null,
+    // (Not while an offer waits: something did fit, and changing the search would take that offer back.)
+    none: found && !best && !agreed && !talked && !waits ? { title: found.noHome ? 'Add your home to search near it.' : unseen ? 'Nothing public fits yet.' : 'Nothing fits yet.', line: keep, actions: ['Change search', 'Stop'] } : null,
+    offers: [...own.mine.map((offer) => ({ ...(beside ? { ref: { type: 'listing', id: offer.listing_id }, audience: 'public', audience_line: null } : {}), id: offer.id, listing_id: offer.listing_id, title: offer.listing.title, status: offer.status, badge: stands.get(offer.id), line: offers.buyerTitle(offers.termsOf(offer), now), link: `pantopus://listings/${offer.listing_id}` })),
+      ...(beside ? beside.mine.map((offer) => privately().offerView(offer, now)) : [])],
     evidence: prices, link: null, settled: { agreed, bought: Boolean(found && find.agreedIn(found, ['completed'])) }, ...(all && found?.private ? { private_line: found.private.line } : {}),
   };
 }

@@ -32,6 +32,7 @@ import app.pantopus.android.ui.screens.deals.compare.CompareRoutes
 import app.pantopus.android.ui.screens.deals.handle.HandleItTaskSheet
 import app.pantopus.android.ui.screens.deals.handle.HandleItViewModel
 import app.pantopus.android.ui.screens.deals.items.GoalPage
+import app.pantopus.android.ui.screens.deals.learning.RepeatRole
 import app.pantopus.android.ui.screens.deals.recap.RecapScreen
 import app.pantopus.android.ui.screens.deals.recap.RecapViewModel
 import app.pantopus.android.ui.screens.deals.talk.TalkRoutes
@@ -66,7 +67,8 @@ object DealPages {
     const val BID_FORM = "gigs/{$GIG}/bid?$PURPOSE={$PURPOSE}"
     const val HANDLE_IT = "gigs/{$GIG}/handle-it"
     const val DEAL_PAGE = "deals/{$DEAL}?$REVIEW={$REVIEW}"
-    const val FIND_WORK = "deals/find-work?$DEAL={$DEAL}"
+    private const val REPEAT = FindWorkViewModel.REPEAT_KEY
+    const val FIND_WORK = "deals/find-work?$DEAL={$DEAL}&$REPEAT={$REPEAT}"
     const val RECAP = "taken-care-of/recap?$PERIOD={$PERIOD}&$OF={$OF}"
 
     /** Compare bids and what opens over it: all are left at once when somebody is hired. */
@@ -109,7 +111,11 @@ object DealPages {
         return "taken-care-of/recap" + if (said.isEmpty()) "" else said.joinToString("&", prefix = "?")
     }
 
-    fun findWork(dealId: String? = null) = "deals/find-work" + dealId?.let { "?$DEAL=${Uri.encode(it)}" }.orEmpty()
+    /** [repeats]: with "Repeat this" on. */
+    fun findWork(
+        dealId: String? = null,
+        repeats: Boolean = false,
+    ) = "deals/find-work?$REPEAT=$repeats" + dealId?.let { "&$DEAL=${Uri.encode(it)}" }.orEmpty()
 }
 
 @HiltViewModel
@@ -222,10 +228,12 @@ internal fun DeepLinkRouter.Destination.dealRoute(): String? =
         is DeepLinkRouter.Destination.GigTalk -> DealPages.talk(id, talkId)
         is DeepLinkRouter.Destination.Deal -> DealPages.deal(id)
         DeepLinkRouter.Destination.FindWork -> DealPages.findWork()
-        is DeepLinkRouter.Destination.HandleIt -> DealPages.handleIt(gigId)
-        is DeepLinkRouter.Destination.DealRecap -> DealPages.recap(period, of)
         DeepLinkRouter.Destination.MemoryLearning -> LearningPages.LEARNING
         is DeepLinkRouter.Destination.MemoryPreference -> LearningPages.preference(id)
+        DeepLinkRouter.Destination.PlanWeekend -> LearningPages.planWeekend()
+        is DeepLinkRouter.Destination.RepeatThis -> RepeatRole.of(role)?.let(::repeatRoute)
+        is DeepLinkRouter.Destination.HandleIt -> DealPages.handleIt(gigId)
+        is DeepLinkRouter.Destination.DealRecap -> DealPages.recap(period, of)
         else -> null
     }
 
@@ -246,6 +254,7 @@ fun NavGraphBuilder.dealPages(nav: NavHostController) {
     itemPages(nav)
     talkPage(nav)
     handoverPage(nav)
+    holdPages(nav)
     composable(
         route = DealPages.BID_FORM,
         arguments =
@@ -269,7 +278,17 @@ fun NavGraphBuilder.dealPages(nav: NavHostController) {
     }
     sheetOver(DealPages.HANDLE_IT, textArguments(HandleItViewModel.GIG_KEY)) {
         val close: () -> Unit = { nav.popBackStack(DealPages.HANDLE_IT, inclusive = true) }
-        WhileDealing(Need.Deals, onOff = close) { HandleItTaskSheet(close, onTakenCareOf = { nav.openLink("pantopus://settings/rules") }) }
+        WhileDealing(Need.Deals, onOff = close) {
+            HandleItTaskSheet(
+                close,
+                onTakenCareOf = { nav.openLink("pantopus://settings/rules") },
+                onPreference = { nav.openOnce(LearningPages.preference(it)) },
+                onRepeat = { terms, repeat ->
+                    close()
+                    nav.openRepeat(RepeatRole.Poster, terms, repeat)
+                },
+            )
+        }
     }
     composable(
         route = DealPages.DEAL_PAGE,
@@ -291,13 +310,15 @@ fun NavGraphBuilder.dealPages(nav: NavHostController) {
                     onAddHome = { nav.openOnce(addHomeRoute()) },
                     onTalk = { gigId, talkId -> nav.openOnce(DealPages.talk(gigId, talkId)) },
                     onPayouts = { nav.openOnce(settingsPaymentsRoute()) },
+                    onEditPlan = { id -> nav.openOnce(LearningPages.planWeekend(id)) },
                 )
             }
         WhileDealing(Need.AnyDeal, onOff = { nav.popBackStack(DealPages.DEAL_PAGE, inclusive = true) }) {
-            GoalPage(back, task = { DealScreen(routes) }, item = { ItemGoalPage(nav) })
+            GoalPage(back, task = { DealScreen(routes) }, item = { ItemGoalPage(nav) }, repeats = { RepeatingPage(nav) })
         }
     }
     findWorkPage(nav)
+    repeatForms(nav)
     recapPage(nav)
 }
 
@@ -329,6 +350,10 @@ private fun NavGraphBuilder.findWorkPage(nav: NavHostController) {
                     nullable = true
                     defaultValue = null
                 },
+                navArgument(FindWorkViewModel.REPEAT_KEY) {
+                    type = NavType.BoolType
+                    defaultValue = false
+                },
             ),
     ) {
         val back: () -> Unit = { nav.popBackStack() }
@@ -340,6 +365,7 @@ private fun NavGraphBuilder.findWorkPage(nav: NavHostController) {
                     onAddHome = { nav.openOnce(addHomeRoute()) },
                     onTakenCareOf = { nav.openLink("pantopus://settings/rules") },
                     onPayouts = { nav.openOnce(settingsPaymentsRoute()) },
+                    onPreference = { nav.openOnce(LearningPages.preference(it)) },
                 )
             }
         WhileDealing(Need.Deals, onOff = { nav.popBackStack(DealPages.FIND_WORK, inclusive = true) }) { FindWorkScreen(routes) }

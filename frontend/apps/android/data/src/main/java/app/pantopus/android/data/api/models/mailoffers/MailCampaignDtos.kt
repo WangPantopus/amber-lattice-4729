@@ -38,7 +38,7 @@ data class CampaignCreativeDto(
     val offer: CampaignOfferDto? = null,
 )
 
-/** A postcard's call to action. */
+/** A postcard's or a note's button. */
 @JsonClass(generateAdapter = true)
 data class CampaignCtaDto(
     val label: String = "",
@@ -72,6 +72,8 @@ data class CampaignPhotoDto(
 /** `composer` on a campaign: the composer's answers, to open it on that campaign again. */
 @JsonClass(generateAdapter = true)
 data class CampaignComposerDto(
+    /** What the business wants from it, one of [ComposerGoalDto]'s keys. */
+    val goal: String? = null,
     val format: String = "coupon",
     @Json(name = "audience_mode") val audienceMode: String = "radius",
     @Json(name = "audience_segment") val audienceSegment: String = "all",
@@ -112,6 +114,8 @@ data class MailCampaignDto(
     @Json(name = "delivered_count_hidden") val deliveredCountHidden: Boolean = false,
     /** The composer's answers; null from a server that doesn't send them. */
     val composer: CampaignComposerDto? = null,
+    /** Its line in the list, and only there; null for a draft and from an older server. */
+    val results: CampaignLineDto? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -126,6 +130,8 @@ data class MailCampaignResponse(
 data class MailCampaignsResponse(
     val campaigns: List<MailCampaignDto> = emptyList(),
     val total: Int = 0,
+    /** The last 90 days; null while nothing arrived in them. */
+    val card: MailSummaryCardDto? = null,
 )
 
 // ---- reach ----

@@ -38,7 +38,9 @@ export function validStopRequest(value: unknown, gigId: string): value is GigSto
     && (value.rollbackMode === null || (value.rollbackMode === 'payment_setup_aborted' && value.action === 'reopen_bidding'))
     && ['none', 'release', 'refund', 'fee'].includes(value.financialAction as string)
     // Only an owner cancel with a policy fee charges it from the hold.
-    && (value.financialAction !== 'fee' || (value.action === 'cancel' && value.terms.policyFeeCents > 0));
+    && (value.financialAction !== 'fee' || (value.action === 'cancel' && value.terms.policyFeeCents > 0))
+    // A look at the fee is asked for only with one, and only for an emergency.
+    && (value.askAboutFee === undefined || (value.askAboutFee === true && value.financialAction === 'fee' && value.reason === 'emergency'));
 }
 
 export function sameStopRequest(a: GigStopRequest, b: GigStopRequest): boolean {
@@ -77,7 +79,7 @@ export function verifyStopProgress(value: GigStopProgress, gigId: string, actorI
     || (expected && !sameStopRequest(value.request, expected))
     || !['pending', 'needs_review', 'completed'].includes(value.status)
     || !['none', 'release_pending', 'released', 'refund_pending', 'refunded', 'fee_pending', 'fee_charged',
-      'needs_review'].includes(value.financialStatus)
+      'fee_review', 'needs_review'].includes(value.financialStatus)
     || typeof value.canRetry !== 'boolean' || (value.canRetry && value.request.actorId !== actorId)) {
     throw new Error('The task action is not confirmed. Check its status to recover the original request.');
   }
@@ -89,12 +91,15 @@ export function verifyStopProgress(value: GigStopProgress, gigId: string, actorI
   const request = value.request;
   const receipt = value.receipt;
   // A fee request completes with the charged fee, or released with nothing
-  // charged when the hold was no longer capturable.
+  // charged when the hold was no longer capturable or the reason waived the fee.
+  // It stays open only for whoever asked a person to look at it.
   const financial = request.financialAction === 'fee'
     ? receipt && ((receipt.financialStatus === 'fee_charged' && receipt.feeStatus === 'charged'
       && receipt.feeCents === request.terms.policyFeeCents
       && receipt.releasedCents === request.terms.amountCents - request.terms.policyFeeCents)
-      || (receipt.financialStatus === 'released' && receipt.feeStatus === 'not_charged' && receipt.feeCents === 0))
+      || (receipt.financialStatus === 'released' && receipt.feeStatus === 'not_charged' && receipt.feeCents === 0)
+      || (receipt.financialStatus === 'fee_review' && receipt.feeStatus === 'open' && request.reason === 'emergency'
+        && (!expected || expected.askAboutFee === true || !!value.feeReview)))
       ? receipt.financialStatus : null
     : { none: 'none', release: 'released', refund: 'refunded' }[request.financialAction];
   const status = ['reopen_bidding', 'worker_release'].includes(request.action) ? 'open' : 'cancelled';
@@ -128,6 +133,7 @@ export function retainStopRequest(key: string, request: GigStopRequest): void {
   localStorage.setItem(key, JSON.stringify({ requestId: request.requestId, gigId: request.gigId,
     actorId: request.actorId, action: request.action, terms, reason: request.reason,
     ...(request.reasonNoteHash ? { reasonNoteHash: request.reasonNoteHash } : {}),
+    ...(request.askAboutFee ? { askAboutFee: true } : {}),
     rollbackMode: request.rollbackMode, financialAction: request.financialAction }));
   notifyRecoveryChange(key);
 }
@@ -201,6 +207,8 @@ export function stopProgressMessage(progress: GigStopProgress): string {
       : 'The task action is pending. Check its status before continuing.';
   const outcome = progress.receipt?.gigStatus === 'open' ? 'The task is open for offers again.' : 'The task is cancelled.';
   const receipt = progress.receipt;
+  // The server's own words about a fee that a person looks at, or has looked at.
+  if (progress.feeReview) return `${outcome} ${progress.feeReview.line}`;
   return progress.financialStatus === 'refunded' ? `${outcome} The refund is confirmed; your bank may take additional time to show it.`
     : progress.financialStatus === 'released' ? `${outcome} The payment hold release is confirmed.`
       : progress.financialStatus === 'fee_charged' && receipt?.feeCents !== undefined && receipt.releasedCents !== undefined

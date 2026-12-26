@@ -71,6 +71,7 @@ import app.pantopus.android.core.security.SensitiveScreenGuard
 import app.pantopus.android.data.ai.AIComposerDraft
 import app.pantopus.android.data.ai.AIComposerDrafts
 import app.pantopus.android.data.ai.AIScreenContext
+import app.pantopus.android.data.api.models.businesses.BusinessAccessDto
 import app.pantopus.android.data.api.models.businesses.BusinessPermission
 import app.pantopus.android.data.api.models.insights.InsightActionDto
 import app.pantopus.android.data.api.models.mailbox.CardSheetKind
@@ -182,6 +183,7 @@ import app.pantopus.android.ui.screens.businesses.loyalty.BusinessLoyaltyScreen
 import app.pantopus.android.ui.screens.businesses.mail_offers.CampaignDashboardScreen
 import app.pantopus.android.ui.screens.businesses.mail_offers.MailOffersAccess
 import app.pantopus.android.ui.screens.businesses.mail_offers.MailOffersScreen
+import app.pantopus.android.ui.screens.businesses.mail_offers.MailTotalsScreen
 import app.pantopus.android.ui.screens.businesses.mail_offers.ScanCouponSheet
 import app.pantopus.android.ui.screens.businesses.mode.BusinessHeaderAction
 import app.pantopus.android.ui.screens.businesses.mode.BusinessHome
@@ -475,6 +477,7 @@ import app.pantopus.android.ui.screens.mailbox.item_detail.MAILBOX_ITEM_DETAIL_M
 import app.pantopus.android.ui.screens.mailbox.local_offers.LocalOfferRoutes
 import app.pantopus.android.ui.screens.mailbox.local_offers.LocalOfferScreen
 import app.pantopus.android.ui.screens.mailbox.local_offers.MailOffersRoutes
+import app.pantopus.android.ui.screens.mailbox.local_offers.SavingsScreen
 import app.pantopus.android.ui.screens.mailbox.mail_day.MAIL_DAY_VARIANT_KEY
 import app.pantopus.android.ui.screens.mailbox.mail_day.MailDayScreen
 import app.pantopus.android.ui.screens.mailbox.mail_detail.MailDetailScreen
@@ -3388,7 +3391,8 @@ private val SAVED_PAGE_OFFLINE_STRIP_ROUTES =
         ChildRoutes.SETTINGS_NOTIFICATIONS, ChildRoutes.SETTINGS_PRIVACY, ChildRoutes.SETTINGS_PRIVACY_DELETE,
         ChildRoutes.BUSINESS_OWNER, ChildRoutes.BUSINESS_CUSTOMERS, ChildRoutes.BUSINESS_MAP_ROUTE, ChildRoutes.ORDER_BOOK_SHOP,
         ChildRoutes.BIZ_HOME, ChildRoutes.BIZ_ORDERS, ChildRoutes.BIZ_CATALOG, ChildRoutes.BIZ_MONEY, ChildRoutes.BIZ_CUSTOMERS,
-        MailOffersRoutes.BUSINESS_MAIL_OFFERS, MailOffersRoutes.BUSINESS_CAMPAIGN, MailOffersRoutes.OFFER,
+        MailOffersRoutes.BUSINESS_MAIL_OFFERS, MailOffersRoutes.BUSINESS_CAMPAIGN, MailOffersRoutes.BUSINESS_MAIL_TOTALS,
+        MailOffersRoutes.OFFER, MailOffersRoutes.SAVINGS,
     )
 
 /**
@@ -4144,7 +4148,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             }
             // The deal agent's pages open over the tasks; each leaves by itself when its switch is off.
             is DeepLinkRouter.Destination.GigBids, is DeepLinkRouter.Destination.GigBid, is DeepLinkRouter.Destination.GigTalk,
-            is DeepLinkRouter.Destination.Deal, DeepLinkRouter.Destination.FindWork, is DeepLinkRouter.Destination.HandleIt,
+            is DeepLinkRouter.Destination.Deal, DeepLinkRouter.Destination.FindWork, DeepLinkRouter.Destination.PlanWeekend,
+            is DeepLinkRouter.Destination.RepeatThis, is DeepLinkRouter.Destination.HandleIt,
             is DeepLinkRouter.Destination.DealRecap,
             -> {
                 if (LaunchFeatures.openGigs) tabFirst(PantopusRoute.Tasks)
@@ -5513,6 +5518,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             },
                             onOpenSentCard = { id -> navController.navigate(ChildRoutes.mailboxSentCard(id)) },
                             onOpenOffer = { deliveryId, homeId -> navController.navigate(MailOffersRoutes.offer(deliveryId, homeId)) },
+                            onOpenSavings = { navController.navigate(MailOffersRoutes.SAVINGS) },
                             onOpenWallet = { navController.navigate(ChildRoutes.WALLET) },
                         )
                     }
@@ -5547,6 +5553,14 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     )
                                 },
                             ),
+                    )
+                }
+                // What the person saved with them, from the line under the shelf.
+                mailComposable(navController = navController, route = MailOffersRoutes.SAVINGS) {
+                    SavingsScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenOffer = { deliveryId -> navController.navigate(MailOffersRoutes.offer(deliveryId, null)) },
+                        onOpenBusiness = { username -> navController.navigate(ChildRoutes.businessProfile(username)) },
                     )
                 }
                 composable(
@@ -8713,24 +8727,26 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 composable(ChildRoutes.COMPOSE_LISTING) {
                     // Launch cut #3 (Marketplace): hidden for the first launch.
                     if (!LaunchFeatures.marketplace) return@composable LaunchCutPlaceholder("Marketplace", navController)
-                    ListingComposeWizardScreen(
-                        onDismiss = { navController.popBackStack() },
-                        onOpenListingDetail = { listingId ->
-                            // Pop the wizard then push detail so Back returns to
-                            // Marketplace, not the success screen.
-                            navController.popBackStack()
-                            navController.navigate(ChildRoutes.listingDetail(listingId))
-                        },
-                        onOpenPrivate = { id ->
-                            navController.popBackStack()
-                            navController.navigate(ChildRoutes.item(id))
-                        },
-                        privateHelp =
-                            PrivateHelp(
-                                onVerifyHome = { navController.navigate(ChildRoutes.SETTINGS_VERIFICATION) },
-                                onPayouts = { navController.navigate(ChildRoutes.SETTINGS_PAYMENTS) },
-                            ),
-                    )
+                    WithPreferenceLink(navController) {
+                        ListingComposeWizardScreen(
+                            onDismiss = { navController.popBackStack() },
+                            onOpenListingDetail = { listingId ->
+                                // Pop the wizard then push detail so Back returns to
+                                // Marketplace, not the success screen.
+                                navController.popBackStack()
+                                navController.navigate(ChildRoutes.listingDetail(listingId))
+                            },
+                            onOpenPrivate = { id ->
+                                navController.popBackStack()
+                                navController.navigate(ChildRoutes.item(id))
+                            },
+                            privateHelp =
+                                PrivateHelp(
+                                    onVerifyHome = { navController.navigate(ChildRoutes.SETTINGS_VERIFICATION) },
+                                    onPayouts = { navController.navigate(ChildRoutes.SETTINGS_PAYMENTS) },
+                                ),
+                        )
+                    }
                 }
                 composable(
                     route = ChildRoutes.EDIT_LISTING,
@@ -8745,15 +8761,17 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 ) {
                     // Launch cut #3 (Marketplace): hidden for the first launch.
                     if (!LaunchFeatures.marketplace) return@composable LaunchCutPlaceholder("Marketplace", navController)
-                    ListingComposeWizardScreen(
-                        onDismiss = { navController.popBackStack() },
-                        onOpenListingDetail = { _ -> navController.popBackStack() },
-                        onListingUpdated = { _ ->
-                            // Pop the edit wizard. The detail / offers screen
-                            // underneath refreshes from its own LaunchedEffect.
-                            navController.popBackStack()
-                        },
-                    )
+                    WithPreferenceLink(navController) {
+                        ListingComposeWizardScreen(
+                            onDismiss = { navController.popBackStack() },
+                            onOpenListingDetail = { _ -> navController.popBackStack() },
+                            onListingUpdated = { _ ->
+                                // Pop the edit wizard. The detail / offers screen
+                                // underneath refreshes from its own LaunchedEffect.
+                                navController.popBackStack()
+                            },
+                        )
+                    }
                 }
                 composable(ChildRoutes.GIGS_FEED) {
                     // Launch cut #4 (Open Gigs): hidden for the first launch.
@@ -8890,14 +8908,16 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     // Launch cut #4 (Open Gigs): posting and editing an open task are hidden.
                     if (!LaunchFeatures.openGigs) return@composable LaunchCutPlaceholder("Posting tasks", navController)
                     val raw = entry.arguments?.getString(ChildRoutes.QUICK_POST_GIG_CATEGORY_KEY) ?: GigsCategory.All.key
-                    PostGigV1Screen(
-                        onDismiss = { navController.popBackStack() },
-                        onPosted = { gigId ->
-                            navController.popBackStack()
-                            navController.navigate(ChildRoutes.gigDetail(gigId))
-                        },
-                        preselectedCategoryKey = raw,
-                    )
+                    WithPreferenceLink(navController) {
+                        PostGigV1Screen(
+                            onDismiss = { navController.popBackStack() },
+                            onPosted = { gigId ->
+                                navController.popBackStack()
+                                navController.navigate(ChildRoutes.gigDetail(gigId))
+                            },
+                            preselectedCategoryKey = raw,
+                        )
+                    }
                 }
                 composable(
                     route = ChildRoutes.COMPOSE_GIG,
@@ -8925,14 +8945,16 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     // Launch cut #4 (Open Gigs): hidden for the first launch.
                     if (!LaunchFeatures.openGigs) return@composable LaunchCutPlaceholder("Posting tasks", navController)
                     val raw = entry.arguments?.getString(ChildRoutes.COMPOSE_GIG_CATEGORY_KEY) ?: GigsCategory.All.key
-                    GigComposeWizardScreen(
-                        onDismiss = { navController.popBackStack() },
-                        onOpenGigDetail = { gigId ->
-                            navController.popBackStack()
-                            navController.navigate(ChildRoutes.gigDetail(gigId))
-                        },
-                        preselectedCategoryKey = raw,
-                    )
+                    WithPreferenceLink(navController) {
+                        GigComposeWizardScreen(
+                            onDismiss = { navController.popBackStack() },
+                            onOpenGigDetail = { gigId ->
+                                navController.popBackStack()
+                                navController.navigate(ChildRoutes.gigDetail(gigId))
+                            },
+                            preselectedCategoryKey = raw,
+                        )
+                    }
                 }
                 composable(
                     route = ChildRoutes.COMPOSE_POST,
@@ -9238,14 +9260,16 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 composable(ChildRoutes.COMPOSE_TASK) {
                     // Launch cut #4 (Open Gigs): hidden for the first launch.
                     if (!LaunchFeatures.openGigs) return@composable LaunchCutPlaceholder("Posting tasks", navController)
-                    GigComposeWizardScreen(
-                        onDismiss = { navController.popBackStack() },
-                        onOpenGigDetail = { gigId ->
-                            navController.popBackStack()
-                            navController.navigate(ChildRoutes.gigDetail(gigId))
-                        },
-                        preselectedCategoryKey = null,
-                    )
+                    WithPreferenceLink(navController) {
+                        GigComposeWizardScreen(
+                            onDismiss = { navController.popBackStack() },
+                            onOpenGigDetail = { gigId ->
+                                navController.popBackStack()
+                                navController.navigate(ChildRoutes.gigDetail(gigId))
+                            },
+                            preselectedCategoryKey = null,
+                        )
+                    }
                 }
                 composable(
                     route = ChildRoutes.MY_POSTS_ROUTE,
@@ -10693,11 +10717,31 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     ) { access ->
                         MailOffersScreen(
                             businessName = businessName,
-                            canManage = access.allows("ads.manage"),
+                            access = mailOffersAccess(access),
                             onBack = { navController.popBackStack() },
                             onOpenCampaign = {
                                     campaignId ->
                                 navController.navigate(MailOffersRoutes.businessCampaign(businessId, campaignId, businessName))
+                            },
+                            onOpenTotals = { navController.navigate(MailOffersRoutes.businessMailTotals(businessId, businessName)) },
+                        )
+                    }
+                }
+                composable(route = MailOffersRoutes.BUSINESS_MAIL_TOTALS, arguments = MailOffersRoutes.businessMailOffersArguments) {
+                    val businessId = it.arguments?.getString(MailOffersRoutes.BUSINESS_ID_KEY).orEmpty()
+                    val businessName = it.arguments?.getString(MailOffersRoutes.BUSINESS_NAME_KEY).orEmpty().ifBlank { "Your business" }
+                    BusinessAccessGate(
+                        title = "Totals",
+                        refusal = "You don't have permission to see this business's mail campaigns.",
+                        allows = { access -> access.allows("ads.view") },
+                        onBack = { navController.popBackStack() },
+                    ) { access ->
+                        MailTotalsScreen(
+                            businessName = businessName,
+                            access = mailOffersAccess(access),
+                            onBack = { navController.popBackStack() },
+                            onOpenCampaign = { made ->
+                                navController.navigate(MailOffersRoutes.businessCampaign(businessId, made, businessName))
                             },
                         )
                     }
@@ -10713,15 +10757,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         val name = it.arguments?.getString(MailOffersRoutes.BUSINESS_NAME_KEY).orEmpty().ifBlank { "Your business" }
                         CampaignDashboardScreen(
                             businessName = name,
-                            access =
-                                MailOffersAccess(
-                                    manages = access.allows("ads.manage"),
-                                    // `ads.view` is one of the three that may scan, and it opened this page.
-                                    scans = true,
-                                    setsOrdering = access.allows("orders.manage"),
-                                ),
+                            access = mailOffersAccess(access),
                             onBack = { navController.popBackStack() },
                             onOpenCampaign = { made -> navController.navigate(MailOffersRoutes.businessCampaign(businessId, made, name)) },
+                            onOpenTotals = { navController.navigate(MailOffersRoutes.businessMailTotals(businessId, name)) },
+                            onOpenPunchCard = { navController.navigate(ChildRoutes.businessLoyalty(businessId)) },
                         )
                     }
                 }
@@ -11771,6 +11811,16 @@ private fun launchCutFeatureLabel(destination: DeepLinkRouter.Destination): Stri
         DeepLinkRouter.Destination.ViewAs -> "View as"
         else -> "Beacons"
     }
+
+/** What a member may do from Mail & Offers, for a page `ads.view` opened. */
+private fun mailOffersAccess(access: BusinessAccessDto) =
+    MailOffersAccess(
+        manages = access.allows("ads.manage"),
+        // `ads.view` is one of the three that may scan.
+        scans = true,
+        setsOrdering = access.allows(BusinessPermission.ORDERS_MANAGE),
+        setsPunchCard = access.allows(BusinessPermission.CATALOG_MANAGE),
+    )
 
 /** The screen a business link's section opens over its owner view; null when the owner view itself shows it. */
 private fun businessSectionRoute(

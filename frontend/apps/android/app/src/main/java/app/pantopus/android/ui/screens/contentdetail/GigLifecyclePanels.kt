@@ -64,6 +64,7 @@ import app.pantopus.android.ui.components.RefundNote
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -580,17 +581,21 @@ private fun GigOwnerBidRow(
                 color = PantopusColors.appText,
             )
         }
+        // Where the bid stands is the server's word where there is one, never the app's beside it.
+        DealBadge(bid.badge)
         bid.message?.takeIf { it.isNotBlank() }?.let { message ->
             Text(text = message, fontSize = 13.sp, color = PantopusColors.appTextSecondary)
         }
         when {
             rejected ->
-                Text(
-                    text = "Rejected",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = PantopusColors.appTextMuted,
-                )
+                if (bid.badge == null) {
+                    Text(
+                        text = "Rejected",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PantopusColors.appTextMuted,
+                    )
+                }
             bid.status == "pending_payment" ->
                 BidActionButton(
                     label = "Resume payment",
@@ -600,7 +605,9 @@ private fun GigOwnerBidRow(
                     onClick = onAccept,
                 )
             bid.status == "accepted" ->
-                Text("${word.replaceFirstChar { it.uppercase() }} accepted", color = PantopusColors.appTextSecondary)
+                if (bid.badge == null) {
+                    Text("${word.replaceFirstChar { it.uppercase() }} accepted", color = PantopusColors.appTextSecondary)
+                }
             countered ->
                 // RN keeps the poster in control while the bidder mulls it
                 // over: the counter can be pulled back and the bid reverts
@@ -648,21 +655,24 @@ private fun GigOwnerBidRow(
                         modifier = Modifier.weight(1f).testTag("gigDetail.bid_${bid.id}.accept"),
                         onClick = onAccept,
                     )
-                    BidActionButton(
-                        label = "Counter",
-                        prominent = false,
-                        enabled = !busy,
-                        modifier = Modifier.weight(1f).testTag("gigDetail.bid_${bid.id}.counter"),
-                        onClick = onCounter,
-                    )
-                    BidActionButton(
-                        label = "Reject",
-                        prominent = false,
-                        destructive = true,
-                        enabled = !busy,
-                        modifier = Modifier.weight(1f).testTag("gigDetail.bid_${bid.id}.reject"),
-                        onClick = onReject,
-                    )
+                    // Reserved by Pantopus: paying and releasing are on Compare bids.
+                    if (!bid.isReserved) {
+                        BidActionButton(
+                            label = "Counter",
+                            prominent = false,
+                            enabled = !busy,
+                            modifier = Modifier.weight(1f).testTag("gigDetail.bid_${bid.id}.counter"),
+                            onClick = onCounter,
+                        )
+                        BidActionButton(
+                            label = "Reject",
+                            prominent = false,
+                            destructive = true,
+                            enabled = !busy,
+                            modifier = Modifier.weight(1f).testTag("gigDetail.bid_${bid.id}.reject"),
+                            onClick = onReject,
+                        )
+                    }
                 }
         }
     }

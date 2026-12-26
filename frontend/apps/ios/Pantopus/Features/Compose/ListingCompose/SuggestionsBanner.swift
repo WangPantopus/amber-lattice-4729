@@ -625,6 +625,10 @@ private struct PickupDeliveryPanel: View {
                         .padding(.horizontal, Spacing.s3)
                         .padding(.bottom, Spacing.s3)
                 }
+                if viewModel.asksPin {
+                    Divider()
+                    ListingPinChoice(viewModel: viewModel, isInCard: true)
+                }
                 if !viewModel.asksItem { toggles }
             }
             .background(Theme.Color.appSurface)

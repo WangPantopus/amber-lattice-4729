@@ -36,6 +36,14 @@ struct YouReceive: View {
     }
 }
 
+extension ItemOfferView {
+    /// "You receive $377.50 after the card fee": right under what the buyer pays, by the server's own sum.
+    var receives: String? {
+        guard let cents = money?.youReceiveCents, totalCents > 0 else { return nil }
+        return "You receive \(DealMoney.text(cents: cents)) after the card fee"
+    }
+}
+
 /// The thing itself: its photo, or a drawing of its kind where there is none. Never an empty box.
 struct ItemPicture: View {
     let card: ItemCard?

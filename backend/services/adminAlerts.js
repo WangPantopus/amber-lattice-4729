@@ -650,6 +650,15 @@ async function notifyOwnRefundSentBack({ refundId, cents, forWhat, who = 'buyer'
     label: 'own-refund-sent-back', meta: { refundId } });
 }
 
+/** Pantopus held a card in a way nobody had allowed: automatic holds are off for everybody, and only the founder turns them on again. */
+async function notifyHoldsStopped({ offerId, why }) {
+  const to = await recipients();
+  if (!to.length) return false;
+  const url = `${appBaseUrl()}/app/admin/handovers${offerId ? `?offer=${encodeURIComponent(offerId)}` : ''}`;
+  const line = 'A second check found an automatic hold on a card that nobody had allowed. Automatic holds are off for everybody now, and stay off until you turn them on again.';
+  return deliver({ to, subject: '[Pantopus] Automatic holds have stopped', text: [line, `What was wrong: ${why}.`, url].join('\n\n'), html: `<p>${escapeHtml(line)}</p><p>What was wrong: ${escapeHtml(why)}.</p><p><a href="${escapeHtml(url)}">Open it</a></p>`, label: 'holds-stopped', meta: { offerId } });
+}
+
 /**
  * A buyer or a seller says that something is wrong with a Marketplace handover whose card is held, or was charged. `stage`: new, half (half of the time is
  * over and nobody has begun) or overdue. Only the case's number and its deadlines: who, what and how much are on its page.
@@ -667,6 +676,16 @@ async function notifyHandoverProblem({ offerId, stage, beginBy = null, holdEndsA
   return deliver({ to, subject: `[Pantopus] ${say[0]}`, text: [say[1], times.map(([name, at]) => `${name}: ${at}`).join('\n'), url].filter(Boolean).join('\n\n'),
     html: `<p>${escapeHtml(say[1])}</p>${times.length ? `<ul>${times.map(([name, at]) => `<li>${escapeHtml(name)}: ${escapeHtml(at)}</li>`).join('')}</ul>` : ''}<p><a href="${escapeHtml(url)}">Open it</a></p>`,
     label: 'handover-problem', meta: { offerId, stage } });
+}
+
+/** Somebody canceled a task for an emergency and asked us to look at the late fee (services/gigLateFee.js). Never why: the page has it. */
+async function notifyTaskFee({ requestId, dueAt }) {
+  const to = await recipients();
+  if (!to.length) return false;
+  const url = `${appBaseUrl()}/app/admin/handovers?fee=${encodeURIComponent(requestId)}`;
+  const say = 'Somebody asked us to look at the late fee of a task they canceled. Nothing is charged before you decide, and there is no fee when nobody does in time.';
+  return deliver({ to, subject: '[Pantopus] A late fee needs a look', text: [say, `Decide by: ${dueAt}`, url].join('\n\n'),
+    html: `<p>${escapeHtml(say)}</p><ul><li>Decide by: ${escapeHtml(dueAt)}</li></ul><p><a href="${escapeHtml(url)}">Open it</a></p>`, label: 'task-fee', meta: { requestId } });
 }
 
 const GUEST_CARD_REPORT_EVERY_MS = 60 * 60 * 1000;
@@ -1018,7 +1037,8 @@ module.exports = {
   notifyReportToReview,
   notifyRefundSentBack,
   notifyOwnRefundSentBack,
-  notifyHandoverProblem,
+  notifyHandoverProblem, notifyHoldsStopped,
+  notifyTaskFee,
   notifyGuestCardReported,
   notifyListingToReview,
   notifyRemovalVoteToReview,

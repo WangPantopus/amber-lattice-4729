@@ -33,6 +33,7 @@ const router = express.Router();
 
 const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
+const { requireStepUp } = require('../middleware/stepUp');
 const { aiChatLimiter, aiDraftLimiter } = require('../middleware/rateLimiter');
 const { asyncHandler } = require('../errorHandler');
 const { checkDraftBudget } = require('../services/ai/assistantBudget');
@@ -996,6 +997,31 @@ router.get('/home-searches/:id', verifyToken, homeRoute(async (req, res) => {
 router.delete('/home-searches/:id', verifyToken, homeRoute(async (req, res) => {
   await household().leave(req.user, req.params.id);
   res.status(204).end();
+}));
+
+// "Reserve one match for me", and one automatic hold (docs/product/deal-agent/13-spending-rules.md, section 5). Only for the people of its switch.
+const holdPermission = () => require('../services/deals/spend/permission');
+const { giveSchema: holdPermissionSchema } = require('../services/deals/spend/permission');
+router.get('/deals/:id/hold-permission', verifyToken, dealsRoute(async (req, res) => {
+  res.json(await holdPermission().sheet(req.user, req.params.id));
+}));
+router.post('/deals/:id/hold-permission/preview', verifyToken, validate(holdPermissionSchema), dealsRoute(async (req, res) => {
+  res.json(await holdPermission().preview(req.user, req.params.id, req.body));
+}));
+// The switch before the proof: nobody is asked who they are for something that isn't there, and no proof is used up for it.
+const holdSwitch = (req, res, next) => require('../services/deals/switches').autoHoldOn(req.user).then((on) => (on ? next() : res.status(404).json({ error: 'Not found', code: 'ITEMS_OFF' })), next);
+router.post('/deals/:id/hold-permission', verifyToken, holdSwitch, validate(holdPermissionSchema), requireStepUp('allow_item_hold'), dealsRoute(async (req, res) => {
+  res.status(201).json(await holdPermission().give(req.user, req.params.id, req.body, { method: req.stepUp.method, device: req.session?.id || null }));
+}));
+// What somebody allowed and what became of it stays readable for them, whatever is switched off since. Without one there is no trace of it.
+router.get('/hold-receipts/:offerId', verifyToken, dealRoute(async () => true, OFF.deals, async (req, res) => {
+  try { res.json(await holdPermission().receipt(req.user, req.params.offerId)); } catch (err) {
+    if (err.code === 'RECEIPT_NOT_FOUND' && !(await dealsOn(req.user) || await itemDealsOn(req.user))) throw OFF.deals();
+    throw err;
+  }
+}));
+router.delete('/deals/:id/hold-permission', verifyToken, dealsRoute(async (req, res) => {
+  res.json(await holdPermission().takeBack(req.user, req.params.id));
 }));
 
 router.post('/deals/:id/end', verifyToken, ruleRoute(async (req, res) => {

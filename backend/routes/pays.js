@@ -8,7 +8,7 @@ const router = express.Router();
 const rateLimit = require('express-rate-limit');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const stripeService = require('../stripe/stripeService');
-const { publicPayment, payerPayment, payeePayment, paymentRowAmounts, publicGigFee, capturedFeeCents } = require('../stripe/gigPaymentProof');
+const { publicPayment, payerPayment, payeePayment, paymentRowAmounts, publicGigFee, capturedFeeCents, statusForPayee } = require('../stripe/gigPaymentProof');
 const verifyToken = require('../middleware/verifyToken');
 const { requireAdmin } = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
@@ -358,6 +358,14 @@ async function resolveGigCheckout({ payerId, gigId }) {
   };
 }
 
+const BEING_HELD = 'Your card is being held for this right now. Look again in a moment.';
+/** Pantopus is asking the bank for this very item right now, as its buyer allowed (services/deals/spend/hold.js): never a second hold beside it. */
+async function assertNotBeingHeld(offerId) {
+  const { data, error } = await supabaseAdmin.from('AgentAttempt').select('id').eq('provider_ref', offerId).or('dispatch_state.eq.claiming,processor_payment_state.in.(authorized,settled)').limit(1);
+  if (error) throw paymentRouteError(503, 'Payment status is unavailable. Please check the status and try again.');
+  if (data.length) throw paymentRouteError(409, BEING_HELD);
+}
+
 async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
   const { data: offer, error: offerError } = await supabaseAdmin
     .from('ListingOffer')
@@ -401,13 +409,16 @@ async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
     throw Object.assign(paymentRouteError(409, 'The seller corrected something about this item. Look at it before you pay.'), { offerCode: 'OFFER_OUTDATED' });
   }
 
+  await assertNotBeingHeld(offer.id);
+
   const amount = dollarsToCents(offer.amount);
   assertPayableAmount(amount);
 
   const orderMetadata = {
     type: 'listing_offer_checkout',
     listing_id: listingId,
-    offer_id: offerId,
+    // As the database writes it: the same offer typed another way would pass every question about it.
+    offer_id: offer.id,
   };
 
   return {
@@ -750,7 +761,9 @@ router.post('/intent', verifyToken, validate(createPaymentSchema), async (req, r
       reused: !!existingIntent?.reused,
     });
 
-  } catch (err) {
+  } catch (caught) {
+    // Pantopus began to hold the card for it in the same moment (guard_item_payment). What was made at Stripe was never shown to anybody.
+    const err = /ITEM_BEING_HELD/.test(caught.message) ? paymentRouteError(409, BEING_HELD) : caught;
     logger.error('Payment intent creation error', { error: err.message });
     const status = err.status || 500;
     res.status(status).json({
@@ -891,6 +904,7 @@ router.get('/history', verifyToken, paymentHistoryReadLimiter, async (req, res) 
           payee_id,
           amount_total,
           amount_to_payee,
+          refunded_amount,
           currency,
           payment_status,
           payment_type,
@@ -944,14 +958,15 @@ router.get('/history', verifyToken, paymentHistoryReadLimiter, async (req, res) 
       const isSender = String(payment?.payer_id || '') === String(userId);
       const { payerCents: payerAmount, payeeCents: payeeAmount } = paymentRowAmounts(payment);
       // metadata is read only to recognize a charged fee; this stream never returned it.
-      const { metadata: _metadata, ...visible } = isSender ? payerPayment(payment) : publicPayment(payment);
+      const status = isSender ? payment?.payment_status : statusForPayee(payment);
+      const { metadata: _metadata, ...visible } = isSender ? payerPayment(payment) : { ...publicPayment(payment), payment_status: status };
       return {
         ...withNamedParties(visible, people, payment, userId),
         id: payment.id,
         entry_type: 'payment',
         amount_cents: isSender ? payerAmount : payeeAmount,
         direction: isSender ? 'debit' : 'credit',
-        status: payment?.payment_status || null,
+        status: status || null,
         ...(notes.has(payment.id) ? { refund_note: notes.get(payment.id) } : {}),
         _isSender: isSender,
       };

@@ -75,6 +75,36 @@ extension LocalOfferDetailView {
         .accessibilityIdentifier("localOfferDetail.business")
     }
 
+    /// "Why am I seeing this?", in the server's words.
+    @ViewBuilder
+    func whyCard(_ offer: LocalOfferDTO) -> some View {
+        if let why = offer.why {
+            MailOffersCard(title: "Why am I seeing this?", identifier: "localOfferDetail.why") {
+                Text(why.text)
+                    .scaledFont(14)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+                MailQuietText(why.privacy)
+            }
+        }
+    }
+
+    /// "Is this useful?": one answer at a time. The business never sees it.
+    @ViewBuilder
+    func usefulCard(_ offer: LocalOfferDTO) -> some View {
+        if !offer.feedbackChoices.isEmpty {
+            MailOffersCard(title: "Is this useful?", identifier: "localOfferDetail.useful") {
+                MailOffersChoice(
+                    options: offer.feedbackChoices.map { .init(id: $0.key, label: $0.label) },
+                    selection: offer.feedback ?? "",
+                    identifier: "localOfferDetail.say"
+                ) { what in Task { await viewModel.say(what) } }
+                    .disabled(viewModel.isSaying)
+                MailQuietText("\(offer.business.name) never sees this.")
+            }
+        }
+    }
+
     func quietAction(
         icon: PantopusIcon,
         title: String,

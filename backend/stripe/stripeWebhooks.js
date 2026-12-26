@@ -1103,6 +1103,8 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
   if (paymentIntent.capture_method !== 'manual') return;
 
   const payment = await findPaymentByPI(paymentIntent.id);
+  // A card that Pantopus asked for by itself, and that nobody wrote down (services/deals/spend/hold.js).
+  if (!payment && paymentIntent.metadata?.agent_attempt_id) return require('../services/deals/spend/hold').turnedUp(paymentIntent);
   if (!payment) return;
   if (await reconcileLegacyAuthorization(payment, req)) return;
   if (payment.payment_type === 'gig_payment' && payment.gig_id) {
@@ -1782,6 +1784,10 @@ async function handleDisputeClosed(dispute) {
     // The bank took the money back, so an invoice that was paid is not (or is paid less what was taken).
     await require('../services/paymentRefundService')
       .settleInvoiceAfterRefund({ ...payment, dispute_status: 'lost', payment_status: refundedStatus, refunded_amount: refundedAmount });
+    // A street day's home says so too, as after any refund.
+    if (payment.metadata?.crew_day_booking_id) {
+      await require('../services/crewDay/money').onRefundRecorded({ ...payment, refunded_amount: refundedAmount });
+    }
     // A gift card whose whole purchase the bank took back is voided now, not at the next hourly run (Phase C1; never
     // throws, and the hourly run asks again for one an order still holds part of).
     if (payment.metadata?.type === 'gift_card') {

@@ -7,6 +7,7 @@ import { mailCampaignMoney, mailCampaigns, upload } from '@pantopus/api';
 import type { BusinessLocation, BusinessUser, MailCampaign, MailCampaignInput, ReachEstimate, businessMoney } from '@pantopus/api';
 import PayWithStripe from '@/components/money/PayWithStripe';
 import { apiError, formatCents, parseDollars, requestId } from '@/components/money/money';
+import CampaignForecast from './CampaignForecast';
 import CouponTicket, { BusinessMark, QrGlyph } from '@/components/mailbox/offers/CouponTicket';
 
 const CoverageMap = dynamic(() => import('./CoverageMap'), { ssr: false });
@@ -31,11 +32,11 @@ const BUDGET_MIN = 2500;
 const BUDGET_FLOOR = 500;
 const BUDGET_MAX = 500000;
 const wholeDollars = (cents: number) => formatCents(cents).replace(/\.00$/, '');
-const STEPS = ['Format', 'Offer', 'Audience', 'Budget & delivery'] as const;
+const STEPS = ['Format', 'Offer', 'Audience', 'Budget'] as const;
 const NOTE_STEPS = ['Format', 'Your note', 'Who gets it', 'Delivery'] as const;
 
 const FORMATS: Array<{ key: Format; title: string; line: string; tag?: string }> = [
-  { key: 'coupon', title: 'Coupon ticket', line: 'A coupon people use on Pantopus or show in store.', tag: 'Recommended' },
+  { key: 'coupon', title: 'Coupon ticket', line: 'A coupon people use on Pantopus or show in store.' },
   { key: 'postcard', title: 'Local postcard', line: 'A headline and a few lines: an opening, a new menu, a reminder.' },
   { key: 'customer_note', title: 'Customer note', line: 'To your own customers and followers. Two a month.', tag: 'Free' },
 ];
@@ -48,6 +49,8 @@ const SEGMENTS: Array<{ key: Segment; label: string }> = [
 ];
 
 interface Form {
+  /** What the business wants from it; it only chooses what is offered first. */
+  goal: mailCampaigns.CampaignGoal | null;
   format: Format;
   name: string;
   discountType: DiscountType;
@@ -76,7 +79,7 @@ interface Form {
   heroUrl: string;
   /** What "Order on Pantopus" opens: the counter, or a service booked and paid online. */
   orderTarget: Target;
-  /** A postcard's button: its words and the link it opens. Both, or neither. */
+  /** A postcard's or a note's button: its words and the link it opens. Both, or neither. */
   ctaLabel: string;
   ctaUrl: string;
 }
@@ -89,7 +92,7 @@ function initialsOf(name: string): string {
 function blankForm(business: BusinessUser, locations: BusinessLocation[]): Form {
   const primary = locations.find((l) => l.is_primary && l.location) || locations.find((l) => l.location) || locations[0];
   return {
-    format: 'coupon', name: '', discountType: 'percentage', percent: '25', amount: '5', itemLabel: '', minPurchase: '', mode: 'both',
+    goal: null, format: 'coupon', name: '', discountType: 'percentage', percent: '25', amount: '5', itemLabel: '', minPurchase: '', mode: 'both',
     codePrefix: initialsOf(business.name || '').slice(0, 4), headline: '', subline: '', body: '', finePrint: '', ownFinePrint: false,
     expiry: '14', expiresOn: '', audienceMode: 'radius', locationId: primary?.id ?? null, radius: 2, zipcodes: '', segment: 'all',
     budgetCents: 10000, customBudget: '', deliverOn: '', heroUrl: '', orderTarget: COUNTER, ctaLabel: '', ctaUrl: '',
@@ -105,6 +108,7 @@ function formFromDraft(draft: MailCampaign, base: Form): Form {
   const days = c.expires_in_days;
   return {
     ...base,
+    goal: c.goal ?? null,
     format: c.format,
     name: c.name || '',
     discountType: offer?.discount_type ?? base.discountType,
@@ -138,6 +142,12 @@ function formFromDraft(draft: MailCampaign, base: Form): Form {
   };
 }
 
+/** A new coupon of the kind the totals page suggested. */
+function withKind(form: Form, kind: string | null): Form {
+  if (kind !== 'percentage' && kind !== 'fixed' && kind !== 'free_item' && kind !== 'bogo') return form;
+  return { ...form, format: 'coupon', discountType: kind, mode: IN_STORE_TYPES.has(kind) ? 'instore' : form.mode };
+}
+
 /** How far a draft got: the first step that still wants an answer. */
 function draftStep(draft: MailCampaign): number {
   if (draft.status === 'funding_pending') return 3;
@@ -155,9 +165,9 @@ function isLink(text: string): boolean {
   try { return new URL(text).hostname.includes('.'); } catch { return false; }
 }
 
-/** What is wrong with a postcard's button; empty when there is none, or it can be sent. */
+/** What is wrong with a postcard's or a note's button; empty when there is none, or it can be sent. */
 function buttonProblem(form: Pick<Form, 'format' | 'ctaLabel' | 'ctaUrl'>): string {
-  if (form.format !== 'postcard') return '';
+  if (form.format === 'coupon') return '';
   const link = linkOf(form.ctaUrl);
   if (link && !isLink(link)) return 'A link starts with https:// (for example https://yourshop.com/menu).';
   if (form.ctaLabel.trim() && !link) return 'Add the link your button opens, or clear its words.';
@@ -171,11 +181,14 @@ const zipList = (text: string) => [...new Set(text.split(/[\s,]+/).map((z) => z.
 function toInput(form: Form, step: number): { input: MailCampaignInput | null; missing: string } {
   const headline = form.headline.trim();
   if (!headline) return { input: null, missing: 'Write a headline.' };
+  // A notice template's blanks: "We’re closed [day]" never goes out like that.
+  if (form.format !== 'coupon' && /\[[^\]]+\]/.test(`${headline} ${form.body}`)) return { input: null, missing: 'Fill in the words in [brackets] first.' };
   const wrongButton = buttonProblem(form);
   if (wrongButton) return { input: null, missing: wrongButton };
   const note = form.format === 'customer_note';
   const input: MailCampaignInput = {
     name: (form.name.trim() || headline).slice(0, 120),
+    goal: form.goal,
     format: form.format,
     audience_mode: note ? 'own_customers' : form.audienceMode,
     creative: {
@@ -183,7 +196,7 @@ function toInput(form: Form, step: number): { input: MailCampaignInput | null; m
       subline: form.subline.trim() || null,
       body: form.format === 'coupon' ? null : form.body.trim() || null,
       hero_image_url: form.heroUrl || null,
-      ...(form.format === 'postcard' ? { cta: form.ctaLabel.trim() ? { label: form.ctaLabel.trim(), url: linkOf(form.ctaUrl) } : null } : {}),
+      ...(form.format !== 'coupon' ? { cta: form.ctaLabel.trim() ? { label: form.ctaLabel.trim(), url: linkOf(form.ctaUrl) } : null } : {}),
       ...(form.format === 'coupon' ? { fine_print: form.ownFinePrint && form.finePrint.trim() ? form.finePrint.trim() : null } : {}),
     },
     deliver_on: form.deliverOn || null,
@@ -258,7 +271,7 @@ const quietButton = 'inline-flex min-h-[44px] items-center justify-center gap-2 
  * phone). The draft is the server's: it is saved as the owner goes, the reach, the paper comparison, the fine print
  * and every amount come back from it, and nothing is charged until the card step. The creative locks once funded.
  */
-export default function CampaignComposer({ businessId, business, verified, locations, draft, openOn = null, madeFrom = null, onClose, onDone }: {
+export default function CampaignComposer({ businessId, business, verified, locations, draft, openOn = null, startAs = null, madeFrom = null, startWith = null, onOrderingSettings = null, onClose, onDone }: {
   businessId: string;
   business: BusinessUser;
   verified: boolean;
@@ -267,14 +280,20 @@ export default function CampaignComposer({ businessId, business, verified, locat
   draft?: MailCampaign | null;
   /** The step a draft opens on, when a results page made it for one change; otherwise the first that wants an answer. */
   openOn?: mailCampaigns.CampaignDraftStep | null;
+  /** What a new one starts as, when the button that opened it was for that ("Write them a free note"). */
+  startAs?: Form['format'] | null;
   /** What is different from the campaign a results page made this draft from, said on the step it opens on. */
   madeFrom?: string | null;
+  /** The kind of coupon a new draft starts with, when the totals page suggested one. */
+  startWith?: string | null;
+  /** Opens the ordering settings; null for someone who can't. */
+  onOrderingSettings?: (() => void) | null;
   onClose: () => void;
   /** Funded or sent: open its page. */
   onDone: (campaignId: string) => void;
 }) {
   const base = useMemo(() => blankForm(business, locations), [business, locations]);
-  const [form, setForm] = useState<Form>(() => (draft ? formFromDraft(draft, base) : base));
+  const [form, setForm] = useState<Form>(() => (draft ? formFromDraft(draft, base) : withKind(startAs ? { ...base, format: startAs } : base, startWith)));
   // A campaign whose card step was opened is locked by the server (waiting for payment): only paying is left.
   const [locked, setLocked] = useState(draft?.status === 'funding_pending');
   const [step, setStep] = useState(!draft ? 0 : openOn && draft.status === 'draft' ? (openOn === 'offer' ? 1 : 2) : draftStep(draft));
@@ -300,12 +319,33 @@ export default function CampaignComposer({ businessId, business, verified, locat
       .catch(() => { if (!cancelled) setTargets([]); });
     return () => { cancelled = true; };
   }, [businessId]);
+  // Goals, notice templates and where a button can lead. Without them the composer is as it was.
+  const [help, setHelp] = useState<mailCampaigns.ComposerHelp | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    mailCampaigns.getComposerHelp(businessId).then((answer) => { if (!cancelled) setHelp(answer); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [businessId]);
+  const formatLocked = Boolean(saved) && Boolean(draft);
+  /** The form in another format. "We're closed [day]" is a notice's, never a coupon's: those words don't go along. */
+  const inFormat = (f: Form, format: Format): Form => ({ ...f, format, ...(format === 'coupon' && help?.notices.some((n) => n.headline === f.headline && n.body === f.body)
+    ? { headline: '', body: '', ctaLabel: '', ctaUrl: '' } : {}) });
+  const chooseGoal = (goal: mailCampaigns.ComposerHelp['goals'][number]) => {
+    setForm((f) => (f.goal === goal.key ? { ...f, goal: null } : { ...inFormat(f, formatLocked ? f.format : goal.format), goal: goal.key, segment: goal.segment ?? 'all' }));
+    setReach(null);
+    setError('');
+  };
+  const chooseNotice = (notice: mailCampaigns.ComposerHelp['notices'][number]) => {
+    setForm((f) => ({ ...f, headline: notice.headline, body: notice.body, ctaLabel: notice.cta?.label ?? '', ctaUrl: notice.cta?.url ?? '' }));
+    setError('');
+  };
   const chosenTarget = targets?.find((t) => targetKey(t) === targetKey(form.orderTarget)) ?? null;
 
   // ---- the photo: uploaded for this business's campaigns, cropped to 16:9 by the server ----
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState('');
   const photoInput = useRef<HTMLInputElement>(null);
+  const dayInput = useRef<HTMLInputElement>(null);
   const pickPhoto = async (file: File | undefined) => {
     if (!file) return;
     setPhotoError('');
@@ -415,6 +455,14 @@ export default function CampaignComposer({ businessId, business, verified, locat
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [offerKey, step]);
+
+  // On the last step the draft is saved a moment after a change, so what to expect is about this budget and this morning.
+  useEffect(() => {
+    if (step !== 3 || note || sheet || done || locked) return;
+    const timer = setTimeout(() => { void save(3); }, 600);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.budgetCents, form.deliverOn, step]);
 
   const next = async () => {
     if (step === 0) { setStep(1); return; }
@@ -548,22 +596,55 @@ export default function CampaignComposer({ businessId, business, verified, locat
           ) : null}
 
           {/* Step 1: format */}
+          {step === 0 && help?.goals.length ? (
+            <div>
+              <span className={label} id="composer-goal">What do you want from this?</span>
+              <div className="flex flex-wrap gap-2" role="group" aria-labelledby="composer-goal">
+                {help.goals.map((goal) => (
+                  <button key={goal.key} type="button" aria-pressed={form.goal === goal.key} onClick={() => chooseGoal(goal)}
+                    className={`min-h-[40px] rounded-full border px-3.5 text-sm font-semibold ${form.goal === goal.key ? 'border-violet-600 bg-violet-50 text-violet-700 dark:bg-violet-950/30 dark:text-violet-300' : 'border-app-border bg-app-surface text-app-text hover:bg-app-hover'}`}>{goal.label}</button>
+                ))}
+              </div>
+            </div>
+          ) : null}
           {step === 0 ? (
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Format">
               {FORMATS.map((f) => {
                 const on = form.format === f.key;
+                // What suits the goal they picked; a coupon until they pick one.
+                const suits = (help?.goals.find((g) => g.key === form.goal)?.format ?? 'coupon') === f.key;
+                const tag = [f.tag, suits ? 'Recommended' : null].filter(Boolean).join(' · ');
                 return (
-                  <button key={f.key} type="button" role="radio" aria-checked={on} onClick={() => { if (form.format === f.key) return; set('format', f.key); setReach(null); }}
+                  <button key={f.key} type="button" role="radio" aria-checked={on} onClick={() => { if (form.format === f.key) return; setForm((was) => inFormat(was, f.key)); setError(''); setReach(null); }}
                     disabled={Boolean(saved) && saved?.format !== f.key && Boolean(draft)}
                     className={`rounded-xl border p-3 text-left transition disabled:opacity-40 ${on ? 'border-2 border-violet-600 bg-violet-50/60 dark:bg-violet-950/25' : 'border-app-border bg-app-surface hover:bg-app-hover'}`}>
                     <span className="flex items-center justify-between gap-2">
                       <span className="text-sm font-bold text-app-text">{f.title}</span>
-                      {f.tag ? <span className="rounded-full bg-app-surface-sunken px-1.5 py-0.5 text-[10px] font-semibold text-app-text-secondary">{f.tag}</span> : null}
+                      {tag ? <span className="rounded-full bg-app-surface-sunken px-1.5 py-0.5 text-[10px] font-semibold text-app-text-secondary">{tag}</span> : null}
                     </span>
                     <span className="mt-1 block text-xs text-app-text-secondary">{f.line}</span>
                   </button>
                 );
               })}
+            </div>
+          ) : null}
+
+          {step === 0 && form.format !== 'coupon' && help?.notices.length ? (
+            <div data-testid="composer-notices">
+              <span className={label} id="composer-notice">Start from a notice <span className="font-normal">(optional)</span></span>
+              <div className="flex flex-wrap gap-2" role="group" aria-labelledby="composer-notice">
+                {help.notices.map((notice) => {
+                  const on = form.headline === notice.headline && form.body === notice.body;
+                  return <button key={notice.key} type="button" aria-pressed={on} onClick={() => chooseNotice(notice)} className={`min-h-[40px] rounded-full border px-3.5 text-sm font-semibold ${on ? 'border-violet-600 bg-violet-50 text-violet-700 dark:bg-violet-950/30 dark:text-violet-300' : 'border-app-border bg-app-surface text-app-text hover:bg-app-hover'}`}>{notice.label}</button>;
+                })}
+              </div>
+              {help.notices.some((notice) => form.headline === notice.headline && form.body === notice.body) ? (
+                <div className="mt-3 rounded-xl border border-app-border bg-app-surface-sunken p-3">
+                  <p className="text-sm font-semibold text-app-text">{form.headline}</p>
+                  <p className="mt-0.5 text-[13px] text-app-text-secondary">{form.body}</p>
+                  {/\[[^\]]+\]/.test(`${form.headline} ${form.body}`) ? <p className="mt-1.5 text-xs text-app-text-secondary">You fill in what is in [brackets] on the next step.</p> : null}
+                </div>
+              ) : null}
             </div>
           ) : null}
 
@@ -648,7 +729,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
                 </span>
               </div>
 
-              {form.format === 'postcard' ? (
+              {form.format !== 'coupon' ? (
                 <div data-testid="postcard-button">
                   <span className={label}>Button <span className="font-normal">(optional)</span></span>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -666,6 +747,15 @@ export default function CampaignComposer({ businessId, business, verified, locat
                       ? <span role="alert" className="text-red-600">A link starts with https:// (for example https://yourshop.com/menu).</span>
                       : 'A button under your message that opens this link. Leave both empty for no button.'}
                   </span>
+                  {help?.links.length ? (
+                    <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Where the button leads">
+                      {help.links.map((link) => (
+                        <button key={link.key} type="button" aria-pressed={form.ctaUrl === link.url}
+                          onClick={() => { setForm((f) => ({ ...f, ctaUrl: link.url, ctaLabel: f.ctaLabel.trim() && !help.links.some((l) => l.words === f.ctaLabel) ? f.ctaLabel : link.words })); setError(''); }}
+                          className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold ${form.ctaUrl === link.url ? 'border-violet-600 bg-violet-600 text-white' : 'border-app-border bg-app-surface text-app-text hover:bg-app-hover'}`}>{link.label}</button>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
 
@@ -829,7 +919,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
                         {formatCents(cents).replace(/\.00$/, '')}
                       </button>
                     ))}
-                    <input inputMode="decimal" value={form.customBudget} placeholder={`Other (${wholeDollars(budgetMin)}–$5,000)`} aria-label={`Another budget, ${wholeDollars(budgetMin)} to $5,000`}
+                    <input inputMode="decimal" value={form.customBudget} placeholder="Other amount" aria-label={`Another budget, ${wholeDollars(budgetMin)} to $5,000`}
                       onChange={(e) => {
                         const text = e.target.value;
                         const cents = parseDollars(text);
@@ -863,13 +953,17 @@ export default function CampaignComposer({ businessId, business, verified, locat
                   {!note ? (
                     <label className="flex items-center gap-2 text-xs text-app-text-secondary">
                       or the morning of
-                      <input type="date" value={form.deliverOn} onChange={(e) => set('deliverOn', e.target.value)} className={`${field} w-auto`} aria-label="Delivery morning" />
+                      <input ref={dayInput} type="date" value={form.deliverOn} onChange={(e) => set('deliverOn', e.target.value)} className={`${field} w-auto`} aria-label="Delivery morning" />
                     </label>
                   ) : null}
                 </div>
               </div>
 
-              {!note ? <ReachCards reach={neighborhood} error={reachError} compact /> : null}
+              {/* What this very draft is likely to do, and what to know first: the server's words, read again each time it is saved. */}
+              {!note && !locked ? (
+                <CampaignForecast businessId={businessId} campaignId={saved?.id ?? null} savedKey={saved?.updated_at ?? ''} onOrderingSettings={onOrderingSettings}
+                  onChangeDay={(date) => (date ? set('deliverOn', date) : dayInput.current?.focus())} />
+              ) : null}
 
               {!note ? (
                 <p className="flex items-start gap-2 rounded-xl border border-app-border bg-app-surface-sunken p-3 text-xs leading-5 text-app-text-secondary" data-testid="lock-notice">
@@ -903,9 +997,9 @@ export default function CampaignComposer({ businessId, business, verified, locat
           {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
 
           {!sheet ? (
-            <div className="flex items-center justify-between gap-3 border-t border-app-border pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-app-border pt-4">
               <button type="button" onClick={() => (step === 0 || locked ? onClose() : setStep((s) => s - 1))} className={quietButton}>{step === 0 ? 'Cancel' : locked ? 'Close' : 'Back'}</button>
-              <span className="min-w-0 flex-1 truncate text-right text-xs text-app-text-secondary">{saving ? 'Saving…' : locked ? 'Waiting for payment. It can no longer be changed.' : saved && step > 0 ? 'Saved as a draft' : ''}</span>
+              <span className="order-first w-full text-xs text-app-text-secondary empty:hidden sm:order-none sm:w-auto sm:min-w-0 sm:flex-1 sm:truncate sm:text-right">{saving ? 'Saving…' : locked ? 'Waiting for payment. It can no longer be changed.' : saved && step > 0 ? 'Saved as a draft' : ''}</span>
               {step < 3 ? (
                 <button type="button" onClick={() => void next()} disabled={saving || (step === 2 && !canLaunch)} className={primaryButton}>Next</button>
               ) : note ? (
@@ -972,7 +1066,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
               <p className="mt-3 text-lg font-bold leading-snug text-app-text">{form.headline || 'Your headline'}</p>
               {form.subline ? <p className="mt-1 text-sm font-medium text-app-text-strong">{form.subline}</p> : null}
               {form.body ? <p className="mt-2 whitespace-pre-line text-sm leading-6 text-app-text">{form.body}</p> : null}
-              {form.format === 'postcard' && form.ctaLabel.trim() ? <div className="mt-3 rounded-xl bg-primary-600 px-3 py-2.5 text-center text-xs font-bold text-white" aria-hidden="true">{form.ctaLabel.trim()}</div> : null}
+              {form.ctaLabel.trim() ? <div className="mt-3 rounded-xl bg-primary-600 px-3 py-2.5 text-center text-xs font-bold text-white" aria-hidden="true">{form.ctaLabel.trim()}</div> : null}
               </div>
             </div>
           )}

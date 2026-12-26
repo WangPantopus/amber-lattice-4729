@@ -27,6 +27,7 @@ import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.data.upload.UploadFile
 import app.pantopus.android.data.upload.UploadRepository
 import app.pantopus.android.ui.screens.deals.items.ItemDraft
+import app.pantopus.android.ui.screens.deals.items.SumOf
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.shared.wizard.WizardChrome
 import app.pantopus.android.ui.screens.shared.wizard.WizardLeadingControl
@@ -72,7 +73,7 @@ data class ListingComposeUiState(
     val showsCategory: Int = 0,
     val place: ListingPlaceUi = ListingPlaceUi(),
     /** Under the price: "You receive $187.50 after the card fee". */
-    val leaves: String? = null,
+    val leaves: SumOf? = null,
     /** The form was filled in from what was put aside: its photos are added again. */
     val fromDraft: Boolean = false,
 )
@@ -202,6 +203,8 @@ open class ListingComposeWizardViewModel
             val now = _state.value
             if (now.isPrivate == isPrivate) return
             if (!isPrivate) _state.update { it.copy(form = it.form.copy(item = it.form.item.asPublic())) }
+            // A pin on the map was said for the other one: it is chosen anew.
+            _state.update { it.copy(form = it.form.copy(showsArea = false)) }
             privately.choose(isPrivate)
             persist()
             if (isPrivate) return
@@ -972,7 +975,8 @@ open class ListingComposeWizardViewModel
                 ListingComposeStep.TitleCategory ->
                     if (isSnapReviewStep) isSnapRight(state) else isTitleCategoryValid(form)
                 ListingComposeStep.ConditionDescription ->
-                    isDescriptionValid(form) && conditionSatisfied(form) && isItemRight(state, hours = false)
+                    isDescriptionValid(form) && form.bodyText.trim().length <= state.descriptionMost &&
+                        conditionSatisfied(form) && isItemRight(state, hours = false)
                 ListingComposeStep.Price ->
                     isPriceValid(form) && if (state.isPrivate) state.privately.isPriced(form) else isItemRight(state)
                 ListingComposeStep.Location -> form.locationKind != null

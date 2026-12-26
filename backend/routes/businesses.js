@@ -119,6 +119,7 @@ const { clientIpKey } = require('../utils/clientIpKey');
 const { readerKeyOf } = require('../utils/readerKey');
 const { publicServiceArea } = require('../utils/publicServiceArea');
 const insightSources = require('../services/businessInsights/sources');
+const ownerLetter = require('../services/businessInsights/ownerLetter');
 
 
 // ============ CONSTANTS ============
@@ -1377,7 +1378,7 @@ const PUBLIC_BUSINESS_USER_FIELDS = ['id', 'username', 'name', 'profile_picture_
   'followers_count', 'gigs_completed', 'created_at'];
 // What only the server uses of a profile row: the business's own team doesn't get it either.
 const INTERNAL_PROFILE_FIELDS = ['personal_user_id', 'mailing_address_id', 'fee_override_pct', 'verified_by',
-  'reminder_count', 'avg_response_calc_at', 'founding_benefit_expires_at'];
+  'reminder_count', 'avg_response_calc_at', 'founding_benefit_expires_at', 'default_margin_pct'];
 const PRIVATE_PROFILE_FIELDS = [...INTERNAL_PROFILE_FIELDS, 'commerce_settings'];
 
 function publicBusinessUser(user) {
@@ -5120,6 +5121,38 @@ router.get('/:businessId/local-potential', verifyToken, async (req, res) => {
   } catch (err) {
     logger.error('Local potential error', { error: err.message });
     return res.status(500).json({ error: 'Failed to load local potential' });
+  }
+});
+
+/**
+ * GET and PATCH /:businessId/owner-letter — how often the letter about the business's week comes to its owner's Mail:
+ * { owner_letter: 'weekly' | 'monthly' | 'off', yours }. Anyone who may see Insights reads it; only the owner it comes to
+ * changes it.
+ */
+router.get('/:businessId/owner-letter', verifyToken, async (req, res) => {
+  try {
+    const businessId = String(req.params.businessId).toLowerCase();
+    if (!(await businessInsights.v2On(businessId))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    const access = await checkBusinessPermission(businessId, req.user.id, 'insights.view');
+    if (!access.hasAccess) return res.status(403).json({ error: 'You do not have permission to view insights' });
+    return res.json(await ownerLetter.settingOf(businessId, req.user.id));
+  } catch (err) {
+    logger.error('Owner letter setting unread', { error: err.message });
+    return res.status(500).json({ error: "We couldn't load this right now. Please try again." });
+  }
+});
+
+router.patch('/:businessId/owner-letter', verifyToken, validate(Joi.object({ owner_letter: Joi.string().valid(...ownerLetter.CHOICES).required() })), async (req, res) => {
+  try {
+    const businessId = String(req.params.businessId).toLowerCase();
+    if (!(await businessInsights.v2On(businessId))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    const { yours } = await ownerLetter.settingOf(businessId, req.user.id);
+    if (!yours) return res.status(403).json({ error: 'Only the owner this letter comes to can change it.' });
+    await ownerLetter.setLetter(businessId, req.body.owner_letter);
+    return res.json({ owner_letter: req.body.owner_letter, yours: true });
+  } catch (err) {
+    logger.error('Owner letter setting not saved', { error: err.message });
+    return res.status(500).json({ error: "We couldn't save this right now. Please try again." });
   }
 });
 

@@ -51,6 +51,8 @@ data class CareRowUi(
     val note: String? = null,
     /** A deal that waits for a decision of theirs, in the server's one word for it. */
     val badge: DealBadgeDto? = null,
+    /** Pantopus is at it now, with something on record: "Working for you" (84). */
+    val works: Boolean = false,
 )
 
 /** The whole page (founder, 2026-12-24): one list, no tabs. */
@@ -96,9 +98,9 @@ fun TakenCareList(
 ) {
     ui.updating?.let { UpdatingLine(it, turning = ui.online) }
     ui.paused?.let { CareNote(PantopusIcon.Pause, it, Modifier.testTag("takenCare.paused")) }
-    if (ui.comingUp.isNotEmpty()) {
-        CareSection("Coming up") { CareUiRows(ui.comingUp, actions, "takenCare.comingUp") }
-    }
+    val (working, coming) = ui.comingUp.partition { it.works }
+    if (working.isNotEmpty()) CareSection("Working for you") { CareUiRows(working, actions, "takenCare.working") }
+    if (coming.isNotEmpty()) CareSection("Coming up") { CareUiRows(coming, actions, "takenCare.comingUp") }
     extras.afterComingUp?.invoke()
     val earlierBeside = ui.hasEarlier && !ui.deals
     val anythingDone = ui.doneToday.isNotEmpty() || ui.doneProblem != null
@@ -227,6 +229,21 @@ internal fun GoingAwayRow(
         )
     }
 }
+
+/** Jobs for a weekend that don't overlap, towards a target after costs (`deal_learning`). */
+@Composable
+internal fun PlanWeekendEntry(onOpen: () -> Unit) =
+    CareCard {
+        CareRow(
+            PantopusIcon.CalendarDays,
+            CareTone.Muted,
+            "Plan my weekend",
+            "Say how much you want to earn. I suggest jobs that don’t overlap.",
+            onOpen,
+            Modifier.testTag("takenCare.planWeekend"),
+            plainIcon = true,
+        )
+    }
 
 /** A search of their own that Pantopus could do for them, while `deal_agent` is on for items. */
 @Composable

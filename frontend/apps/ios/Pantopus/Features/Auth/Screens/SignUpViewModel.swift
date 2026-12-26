@@ -193,7 +193,7 @@ public final class SignUpViewModel {
             _ = try await auth.signUp(
                 email: email.trimmingCharacters(in: .whitespaces).lowercased(),
                 password: password,
-                phoneNumber: phoneNumber.isEmpty ? nil : phoneNumber,
+                phoneNumber: PhoneAsTyped.stored(phoneNumber),
                 username: Self.nilIfEmpty(username.trimmingCharacters(in: .whitespaces).lowercased()),
                 firstName: Self.nilIfEmpty(firstName.trimmingCharacters(in: .whitespaces)),
                 middleName: middleName.isEmpty ? nil : middleName.trimmingCharacters(in: .whitespaces),

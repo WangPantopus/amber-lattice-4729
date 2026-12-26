@@ -4,6 +4,7 @@ package app.pantopus.android.data.api.models.deals
 
 import app.pantopus.android.data.api.models.ai.AICareControlDto
 import app.pantopus.android.data.api.models.ai.AICareRunDto
+import app.pantopus.android.data.api.models.common.RawJson
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -35,6 +36,18 @@ data class DealTermsDto(
     @Json(name = "gig_id") val gigId: String? = null,
     /** The clock its times are on: the task's, or a helper's home's. Only in answers. */
     val zone: String? = null,
+    // What Pantopus learned, and what repeats (10-learning-contract.md, sections 6, 8 and 9).
+    /** Which fields a remembered preference filled in: they go back as they came, but for the ones the person changed. */
+    val learned: List<Map<String, Any?>>? = null,
+    /**
+     * A poster's: which part of the day goes first when two bids cost the same, as it stands in the JSON (`"morning"`). Left out, a
+     * remembered preference may stand in; `null`, written, is "none" and stays none.
+     */
+    @Json(name = "prefer_time") val preferTime: RawJson? = null,
+    /** The clock and the caps of something that repeats. Only in answers: it goes out beside the terms. */
+    val repeat: Map<String, Any?>? = null,
+    /** "Plan my weekend": its Saturday, the target and the number of jobs. Only in answers. */
+    val plan: Map<String, Any?>? = null,
     // "Negotiate for me" (05-negotiation-contract.md, section 7).
     /** A poster's first offer, and the second and last one. */
     @Json(name = "target_cents") val targetCents: Int? = null,
@@ -136,6 +149,8 @@ data class DealPreviewBody(
     @Json(name = "device_time_zone") val deviceTimeZone: String? = null,
     @Json(name = "rule_id") val ruleId: String? = null,
     val revision: Int? = null,
+    /** "Repeat this", as it stands: no quiet hours are `null`, and said. */
+    val repeat: RawJson? = null,
     /** The names of the terms that a card of the assistant's filled in from what they said. */
     val said: List<String>? = null,
 ) {
@@ -150,7 +165,7 @@ data class DealPreviewResponse(
     val revision: Int? = null,
     val title: String = "",
     val terms: DealTermsDto = DealTermsDto(),
-    val summary: List<LabeledValueDto> = emptyList(),
+    override val summary: List<LabeledValueDto> = emptyList(),
     override val allowed: List<String> = emptyList(),
     override val never: List<String> = emptyList(),
     @Json(name = "others_see") override val othersSee: String? = null,
@@ -168,6 +183,9 @@ data class DealPreviewResponse(
     @Json(name = "adjust_line") val adjustLine: String? = null,
     /** "What you get": a summary, never the permission. */
     val get: List<String> = emptyList(),
+    /** What a remembered preference filled in or decides, by its field. */
+    val uses: List<UsedPreferenceDto> = emptyList(),
+    val suggestion: SuggestionDto? = null,
 ) : ReadPermission {
     override fun toString(): String = "DealPreviewAnswer"
 }
@@ -182,6 +200,8 @@ data class DealLevelDto(
     val why: String? = null,
     /** A second line under the chosen one: "I also negotiate, starting at $45 an hour." */
     val also: String? = null,
+    /** What is allowed on a page of its own after the sheet, for a level that the sheet alone doesn't give. */
+    val then: DealLevelThenDto? = null,
 ) {
     override fun toString(): String = "DealLevel($id)"
 
@@ -189,6 +209,18 @@ data class DealLevelDto(
         const val ASSIST = "assist"
         const val NEGOTIATE = "negotiate"
         const val HANDLE = "handle"
+    }
+}
+
+/** [kind] is the page that comes next; [line] says so before. */
+@JsonClass(generateAdapter = true)
+data class DealLevelThenDto(
+    val kind: String = "",
+    val line: String = "",
+) {
+    companion object {
+        /** The two yeses of a buyer: one match, and one hold on one card. */
+        const val HOLD_PERMISSION = "hold_permission"
     }
 }
 
@@ -309,6 +341,8 @@ data class DealYesDto(
     val badge: DealBadgeDto? = null,
     /** "They pick by Sat at 11 AM. Nothing is booked yet." */
     @Json(name = "state_line") val stateLine: String = "",
+    /** `booked` once the poster has picked it, whatever became of it since; before that where the bid stands. */
+    val state: String? = null,
     val link: String? = null,
 ) {
     override fun toString(): String = "DealYes"

@@ -44,6 +44,12 @@ struct GoodsItemSection: View {
         dispatch.goods
     }
 
+    /// Under what they ask, offers are turned away from an amount of their own.
+    private var hasMinimum: Bool {
+        guard let floor = goods?.floorCents, let ask = goods?.item?.terms?.askCents else { return false }
+        return floor < ask
+    }
+
     private var can: GoodsActionsDTO? {
         goods?.actions
     }
@@ -55,7 +61,9 @@ struct GoodsItemSection: View {
             }
             if goods?.item?.side != "want", goods?.item != nil, DealPrivateFlags.shared.isOn {
                 PrivateFacts(dispatchId: dispatch.id, isMine: dispatch.role == "requester", category: goods?.item?.itemSpecs?.category)
-                if dispatch.role == "requester", !DispatchStatusLook.isClosed(dispatch.status ?? "") { PrivateSell(id: dispatch.id) }
+                if dispatch.role == "requester", !DispatchStatusLook.isClosed(dispatch.status ?? "") {
+                    PrivateSell(id: dispatch.id, hasMinimum: hasMinimum)
+                }
             }
             if goods?.item?.side == "want" { wantPanel }
             if dispatch.role == "requester", !(goods?.offers ?? []).isEmpty { offersPanel }
@@ -245,8 +253,8 @@ struct GoodsItemSection: View {
             .accessibilityIdentifier("goods.offer.send")
             DispatchNote(
                 text: dispatch.routeMode == "item_sale" || dispatch.routeMode == "item_rent"
-                    ? "The owner never sees your name until they pick you. Your card is held only after they say yes."
-                    : "The owner never sees your name until they pick you.",
+                    ? "The owner never sees your name until a pickup is booked. Your card is held only after they say yes."
+                    : "The owner never sees your name until a pickup is booked.",
                 icon: .lock
             )
         }
@@ -415,14 +423,22 @@ extension GoodsItemSection {
     }
 
     /// The goods routes end an item: the owner takes it down while it is up, either side calls off a booking.
-    private var endButton: some View {
+    @ViewBuilder private var endButton: some View {
         let up = dispatch.role == "requester" && ["drafting", "routing", "offers_ready"].contains(dispatch.status ?? "")
-        return GhostButton(
-            title: up ? (goods?.item?.side == "want" ? "Stop looking" : "Take it down") : "Call it off",
-            isLoading: actions.working == "unpublish" || actions.working == "cancel"
-        ) {
-            if up { await actions.unpublish() } else { await actions.cancel(relist: nil) }
+        let title = up ? (goods?.item?.side == "want" ? "Stop looking" : "Take it down") : "Call it off"
+        let isBusy = actions.working == "unpublish" || actions.working == "cancel"
+        if dispatch.isPrivateMatch {
+            DealQuietButton(
+                act: DealAct(title: title, isBusy: isBusy, isDestructive: true, identifier: "goods.end") { Task { await end(up) } },
+                rests: isBusy
+            )
+        } else {
+            GhostButton(title: title, isLoading: isBusy) { await end(up) }
+                .accessibilityIdentifier("goods.end")
         }
-        .accessibilityIdentifier("goods.end")
+    }
+
+    private func end(_ isUp: Bool) async {
+        if isUp { await actions.unpublish() } else { await actions.cancel(relist: nil) }
     }
 }

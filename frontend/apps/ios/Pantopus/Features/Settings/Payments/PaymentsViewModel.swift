@@ -482,7 +482,10 @@ public final class PaymentsViewModel {
         let isOutgoing = isPayout
             || entry.direction?.lowercased() == "debit"
             || (entry.direction == nil && entry.isSender == true)
-        let kind: PaymentsTransaction.Kind = if isTip {
+        let charged = isPayout || !neverCharged.contains(entry.status ?? "")
+        let kind: PaymentsTransaction.Kind = if !charged {
+            .notCharged
+        } else if isTip {
             .tip
         } else if isPayout {
             .payout
@@ -496,7 +499,7 @@ public final class PaymentsViewModel {
             kind: kind,
             title: title(for: entry, isPayout: isPayout),
             meta: meta(for: entry, isPayout: isPayout, isOutgoing: isOutgoing),
-            amount: "\(isOutgoing ? "-" : "+")\(centsToCurrency(entry.amountCents))",
+            amount: "\(charged ? (isOutgoing ? "-" : "+") : "")\(centsToCurrency(entry.amountCents))",
             isOutgoing: isOutgoing,
             refundNote: entry.refundNote
         )
@@ -524,8 +527,8 @@ public final class PaymentsViewModel {
         if let date = shortDate(entry.createdAt) { parts.append(date) }
         if entry.refundNote != nil {
             parts.append(RefundNote.cameBack)
-        } else if let status = entry.status, !status.isEmpty {
-            parts.append(humanised(status))
+        } else if let words = (isPayout ? payoutWords : paymentWords)[entry.status ?? ""] {
+            parts.append(words)
         }
         if !isPayout {
             let counterparty = isOutgoing ? entry.payee?.displayName : entry.payer?.displayName
@@ -536,7 +539,26 @@ public final class PaymentsViewModel {
         return parts.joined(separator: " · ")
     }
 
-    /// `gig_payment` → `Gig payment`, `authorize_pending` → `Authorize pending`.
+    /// A payment that never took money: canceled, refused or not finished (the website's `NEVER_CHARGED`).
+    private static let neverCharged: Set<String> = [
+        "none", "setup_pending", "ready_to_authorize", "authorize_pending", "authorized", "authorization_failed",
+        "capture_pending", "canceled", "failed"
+    ]
+
+    /// What became of a payment and of a payout, for the person whose money it is (the website's words).
+    private static let paymentWords: [String: String] = [
+        "setup_pending": "Not charged", "ready_to_authorize": "Not charged", "authorize_pending": "Not charged yet",
+        "authorized": "On hold, not charged yet", "authorization_failed": "Not charged", "capture_pending": "Not charged yet",
+        "canceled": "Not charged", "failed": "Not charged", "captured_hold": "Paid", "transfer_scheduled": "Paid",
+        "transfer_pending": "Paid", "transferred": "Paid", "succeeded": "Paid", "refund_pending": "Refund on the way",
+        "refunded_partial": "Partly refunded", "refunded_full": "Refunded", "disputed": "In dispute"
+    ]
+    private static let payoutWords: [String: String] = [
+        "paid": "Paid out", "pending": "On the way", "in_transit": "On the way", "failed": "Didn't go through",
+        "canceled": "Canceled"
+    ]
+
+    /// `gig_payment` → `Gig payment`.
     private static func humanised(_ raw: String) -> String {
         let spaced = raw.replacingOccurrences(of: "_", with: " ")
         return spaced.prefix(1).uppercased() + spaced.dropFirst()

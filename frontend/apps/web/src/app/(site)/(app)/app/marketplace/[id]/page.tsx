@@ -28,6 +28,7 @@ import ItemOffer from '@/components/deals/items/ItemOffer';
 import HaveIt from '@/components/deals/items/HaveIt';
 import { HandoverCard } from '@/components/deals/items/HandoverPage';
 import { useItemTalkChanged } from '@/components/deals/items/useItemTalk';
+import { useInbox } from '@/components/deals/items/useItems';
 import MyOffer, { EndedOffer, LookAgainCard, endedWords } from '@/components/deals/items/MyOffer';
 import ItemTalkWay from '@/components/deals/items/ItemTalkWay';
 import { offersPath } from '@/components/deals/items/paths';
@@ -87,6 +88,12 @@ export default function ListingDetailPage() {
 
     router,
   } = useListingDetail();
+
+  // Something on hold for its buyer: a card above says how it stands, or else the badge of the offer that was accepted.
+  const kept = listing?.status === 'pending_pickup' && !!itemOf(listing);
+  const inbox = useInbox(listingId, kept && isOwner && !handover);
+  const theirs = existingOffer?.status === 'accepted' && !isOwner;
+  const stands = !kept ? null : handover || theirs || inbox.isLoading ? 'above' as const : inbox.data?.offers.find((offer) => offer.status === 'accepted')?.badge ?? null;
 
   /** Whether terms can still be suggested first hangs on it too. */
   const talksChanged = useItemTalkChanged(listingId);
@@ -160,7 +167,8 @@ export default function ListingDetailPage() {
           Back to Marketplace
         </button>
 
-        {item && handover ? <HandoverCard listingId={listingId} offer={handover} seller={isOwner} marked className="mb-6" /> : null}
+        {/* Also while items are switched off: whoever has a card held, or waits for that money, keeps the way to it. */}
+        {handover ? <HandoverCard listingId={listingId} offer={handover} seller={isOwner} marked className="mb-6" /> : null}
         {existingOffer && !isOwner && !existingOffer.view?.outdated && !handover ? <HaveIt listingId={listingId} offer={existingOffer} onChanged={refreshOffer} /> : null}
         {item && existingOffer && (existingOffer.view?.outdated || !handover) ? <LookAgainCard offer={existingOffer} onPress={() => setShowOfferModal(true)} /> : null}
         {item && !isOwner && !existingOffer && !handover && lastOffer ? <EndedOffer offer={lastOffer} forSale={item.can_offer} sellerId={listing.user_id || listing.creator?.id || null} /> : null}
@@ -171,7 +179,7 @@ export default function ListingDetailPage() {
 
         <ListingGallery images={images} title={listing.title} />
 
-        <ListingInfo listing={listing} />
+        <ListingInfo listing={listing} stands={stands} />
 
         {item && isOwner && !movedTo && !listing.is_wanted && !listing.is_free ? <SellCard listingId={listingId} className="mb-6" /> : null}
         {item && isOwner && listing.status === 'active' ? <WaitingQuestions listingId={listingId} /> : null}
@@ -209,6 +217,7 @@ export default function ListingDetailPage() {
           canOffer={item?.can_offer}
           listingIsFree={listing.is_free}
           hasExistingOffer={!!existingOffer}
+          saysStatus={!stands}
         />}
 
         {item && user && !isOwner ? <ItemTalkWay listingId={listingId} className="mb-6" /> : null}

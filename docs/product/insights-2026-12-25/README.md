@@ -212,9 +212,11 @@ Approved by the founder on December 25. Built on the server and all three apps; 
 
 ### 2. Mail intelligence and the resident's side
 
-- [ ] `default_margin_pct`, a new empty column: what the business keeps of a full-price sale, asked once.
-- [ ] Who came back in 30, 60 and 90 days, and without another discount, counting only people whose days have passed.
-- [ ] Everything under screens 2 and all the suggestions. Your savings adds up `discount_applied_cents` and
+How it was built, and what changed on the way: [mail-intelligence-build.md](mail-intelligence-build.md).
+
+- [x] `default_margin_pct`, a new empty column: what the business keeps of a full-price sale, asked once.
+- [x] Who came back in 30, 60 and 90 days, and without another discount, counting only people whose days have passed.
+- [x] Everything under screens 2 and all the suggestions. Your savings adds up `discount_applied_cents` and
       rewards. Money for reading mail is earned, never part of savings, and shows only where rewards are open.
 
 ### 3. People and their money

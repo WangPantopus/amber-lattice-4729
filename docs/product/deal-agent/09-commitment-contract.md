@@ -6,6 +6,36 @@
 
 ## Changes
 
+- **December 26, 2026, section 10 from building it on the three apps.** Nothing was renamed.
+  - **The receipt has a way to it.** The buyer's own offer in `GET /api/listings/{id}/offers` has `receipt: { label, method, path, month: { text, line } }`, or `null` for a card they held themself. It stands on the offer, not in `reservation`, and stays after canceling and paying. The seller's answer doesn't have the field, and neither has anybody's while items are switched off. Draw nothing where it is missing (10.5).
+  - **`verified_by: "biometric"`** is new, for a phone that doesn't say whether it was a face or a finger (10.3).
+  - **An ended permission takes its offer back, in the same step** (10.1). A pause never cancels what a seller has said yes to; stopping and "Take this back" do, while no card is held for it. Each tap says so before: draw `confirm` of the control, also of **`deal_pause`, which has one now** while something is allowed or waits (else `null`), and `permission.line`.
+  - **"Take this back" stays after the seller's yes,** as long as no card is held: `permission` is on the page then too, beside `status_line` "AGREED FOR YOU".
+  - "What happened" has "Took back the $230 offer".
+  - **Why nothing is held stands on the page.** `reservation.before_hold` says when Pantopus holds the card ("I can reserve it from 8 AM, in your hours. Nothing is held yet.") or why it doesn't ("Your card was declined. So I don’t hold your card for it. …"), and `pay.line` goes on: "You can also hold it on your card yourself, before …". The buyer's alone.
+  - **Said before they allow a hold:** `hold.used.line` when less of the month is left than one purchase may cost, and `hold.blocked` `{ code: "RESTING", line }` after two late cancellations. `hold.no_card` has that line too, so an app that draws only that one shows it. "Reserve one match for me" alone stays possible. The preview has `line`, the month's sentence for the numbers they chose.
+  - **`receipt.month` is `null`** when nothing is held or was charged for it, on the offer and in the receipt itself: draw no row then.
+  - **A paused search keeps `offers`,** and one that is over has those that are still open: the way to what stays reserved.
+  - **`blocked` is `AGREED`** as soon as a seller has said yes.
+  - **What is held keeps its page:** `view`, `badge`, `reservation` and `receipt` of such an offer are there for both sides, and its buttons work, also after items were switched off.
+  - **`409 TRY_AGAIN`** for a stop, a pause or "Take this back" that couldn't be done: "Nothing was stopped. Try again in a moment." Show the sentence, whatever it says: after "Stop looking" it can also be "What I sent for you is canceled, and the search still runs. Try again in a moment.", and `DELETE /api/ai/rules/:id` answers it as well: "Nothing was deleted. …"
+  - While the Marketplace is closed a notice about somebody's own money comes as type `payment` and leads to `/app/wallet`.
+  - **Problems at their fields.** A buyer's `level: "handle"` without a first offer, a kind or a limit has ordinary problems in the preview, at `target_cents`, `kind` and `limit_cents`.
+  - **The words of the permission are version 3**, in paragraphs with an empty line between them. Send the `text_version` that the sheet gave you. Older ones are refused (`TEXT_CHANGED`).
+  - `given.text` in `GET …/hold-permission`: what they allowed, to be read again.
+  - **Who did it.** While an offer waits that Pantopus sent, `line` is "I sent an offer of $230, as you allowed. …", `matches_note` "I sent an offer for you. …" and `none` is `null`. After the yes `status_line` is "AGREED FOR YOU". `sentence` no longer says "You approve before anything is bought" while a permission stands.
+  - `now.line` of the seller says until when the buyer can cancel freely, also for a card held by hand.
+- **December 26, 2026, section 10 after three independent readings.** No field was renamed.
+  - The permission is over as soon as a seller has said yes to one, also when that falls through: `permission.state` is `none` again, and they allow it anew.
+  - A correction by the seller lets the hold go by itself, before the handover begins. The offer stands, without money. The buyer gets `listing_offer_review`, "I let go of the hold: …", the seller "The card hold has ended: …".
+  - `GET /api/ai/hold-receipts/{offer}` has `why`, a sentence or `null`, and `happened` has three more kinds of line: who canceled, that a person was asked to look, and that they settled it. Draw the lines as they come.
+  - The words of the permission say "by the clock at your home" after the hours. They come from the server.
+  - `POST …/hold-permission` answers `404` before it asks who they are when the switch is off.
+- **December 25, 2026: section 10, one automatic hold.** New: `permission` on a buyer's search, the two sheets, the proof, and a receipt. The handover's `late_line` is filled for it. Nothing changes for anybody without the switch.
+- **December 26, 2026, section 11 is new:** a new time for a handover that both agree on (`reservation.now.time`), and the late fee of a task, waived for a safety concern and once in 12 months for an emergency. Both are off. Since its first version only words changed, and one refusal is new:
+  - `ask.line` says that the fee can still come: "… decides whether the $5 fee stays. If it does, it’s charged then. If nobody has by then, there’s no fee." Draw it before the tap; the server keeps it with the request.
+  - The seller's `suggest.line` and refusal end after the time. That it is a day before the bank's hold ends is the buyer's alone to read.
+  - An admin can't decide about a task or a sale of their own: `403 OWN_CASE`, in both lists of `payment-ops`.
 - **December 26, 2026, a last look at the server:** in each state of a sale and of a reservation nobody reads something untrue about money, and no button is offered that is refused. No field is new and none was renamed; draw what comes.
   - **`null` in more places.** `reservation.pay` while the seller corrected something that the buyer hasn't looked at. `view.money` for the seller of a sale whose money went back or is disputed. `view.controls` has no "Withdraw offer" once the seller says that the buyer has it, or a person looks.
   - **The code** (`now.code`, both sides) is off after a correction until the buyer has looked again, and `why` says so.
@@ -37,7 +67,7 @@
   - `safety` is `null`, or for "Safety concern" `{ line: "In danger? Call 911.", block: "Block Maya", report: "Report Maya" }`: the two pages for blocking and reporting that exist already.
   - Without a reason, with a private one and after a block, the other side reads the same to the letter, on the page, in the notice and in the offer's fields: "This was canceled." Never write "Maya canceled" yourself.
   - An emergency or a safety concern never counts as late. Who looks at a problem at Pantopus reads the private reason; no answer, notice or log has it.
-  - **Tasks:** `GET /api/gigs/{id}/stop-preview` has `reasons` and `private_reasons` in the same form. There "I’d rather not say" has `key: null`: send no reason, because an installed app refuses one it doesn't know. `cancellation_reason` is only for the two people of the task, and `null` when it was private. **The late fee of a task stays what its policy says, whatever the reason.**
+  - **Tasks:** `GET /api/gigs/{id}/stop-preview` has `reasons` and `private_reasons` in the same form. There "I’d rather not say" has `key: null`: send no reason, because an installed app refuses one it doesn't know. `cancellation_reason` is only for the two people of the task, and `null` when it was private. **The late fee of a task stays what its policy says, whatever the reason** (until section 11.2 is switched on).
   - **Private matches** ask for no reason at all.
 - **December 25, 2026, an accepted offer without money** ([the founder's review](./17-founder-review.md), 1.5, drawing 83A). It keeps the item for a week or until a day after the agreed time, whichever is first (`until`). For the buyer `reservation.pay` is the one step that is missing, or `null` when a card is held or there is nothing to pay: `{ title: "Reserved · Payment needed", line: "Hold it on your card before tomorrow at 1 PM.", button: "Hold $230 on my card", note, other: { label: "Other ways to pay", line } }`. `other` is a quiet row that opens its line. `cancel.label` is "Release reservation" while nothing is held.
   - The seller reads "Not paid yet. Don’t set off before this page says Card held.", and "Don’t get it ready before …" when the buyer comes to them.
@@ -201,7 +231,7 @@ Being second is no failure: show the sentence in the page's own place, not as an
 
 **Nobody confirms for the buyer:** no app has a button, a setting or a message that does, neither for the seller nor for the AI.
 
-**Not there yet:** the two agreeing on a new time by themselves (13, section 8). The person who looks can set one that both told them.
+**A new time** the two agree on by themselves: section 11.1. After the agreed hour the person who looks can set one that both told them.
 
 ### 5.2 The person who looks
 
@@ -252,8 +282,192 @@ Drawn in [15-promise-screens.html](./15-promise-screens.html): 1 is 52, 2 is 53,
 8. The handover, for each side: the buyer's confirmation with what to look at, "Something is wrong", the code; the seller's "Do you still have it?" with its two answers, "They have it and haven’t confirmed", the code's field, and the bold line. "Checking payment" with its way out, "Paid" and "This was canceled" for both.
 9. For admins on the website: the list of problems, one of them with its log, and what can be done (section 5.2). The drawings of [13-spending-design.html](./13-spending-design.html) show them.
 
-**07A as far as this goes:** its first card is the sheet of "Find it for me" with a total, what it must have, the way and the end, as contract 07 has it. "Reserve one match for me" and "Review payment choice" aren't built: they lead to a hold without a tap, which waits for the founder's spending design. Don't draw them as working.
+10. The two sheets, the card list, the hours, the exact words before the proof, "One automatic hold allowed" on the search's page, and the receipt (section 10).
 
 ## 9. What can be built now
 
+Sections 3 to 7 and 11, each behind its switch, and section 10 behind a switch that only the people on its list have. Not on the server, and without a switch or an address: a hold for hiring (5D).
+
+## 10. One automatic hold
+
+**The third level.** For a person of the trial a buyer's sheet has "Handle everything" with `then: { kind: "hold_permission", line }`. Choosing it saves the search as one of the two others, and nothing is allowed by that. The app then opens the permission's own page. `chosen_level` on the search's page is `handle` while a permission stands. Everybody else has two levels, and no gray third one.
+
+The rules are in [13](./13-spending-rules.md); this is what the apps read and send. Switch `deal_auto_hold`, off, for the people on its list alone. Without it every address here answers `404`, and no page has `permission`.
+
+### 10.1 On the page of a search
+
+`GET /api/ai/deals/:id`, a buyer's, has `permission`, or not at all:
+
+```json
+{ "state": "hold", "title": "One automatic hold allowed", "line": "Up to $250 on your Visa ending in 4242, until Tuesday at 6 PM. Pausing or changing this search ends it.",
+  "open": { "method": "GET", "path": "/api/ai/deals/…/hold-permission" },
+  "take_back": { "label": "Take this back", "method": "DELETE", "path": "…", "confirm": { "title": "Take this back?", "body": "…", "yes": "Take it back", "no": "Keep it" } } }
+```
+
+- `state`: `none` (nothing is allowed: `title` "Reserve one match for me" opens the sheets, `take_back` is null), `reserve` (it may agree on one, and asks before any hold) or `hold`.
+- It is gone once a card is held or the buyer was asked, and when the search is paused, changed or over: each of these ends the permission for good.
+- **What it sent and nobody has said yes to goes with it, in the same step:** withdrawn. That is so for a stop, a pause, "Pause all", a change, "Take this back", a switch that goes off and a permission that ran out. An offer that they made by hand stays, and so does one whose card is held. The seller reads "Withdrawn", and never why.
+- **A yes that no card is held for yet:** only the buyer's own ending cancels it: "Take this back", "Stop looking" and deleting the search. The seller reads "Canceled: …". (Only where Pantopus was to hold the card. With "Ask me before any hold", or while the buyer pays it by hand, the yes stands, and the question before says so. While the bank is being asked, it goes as soon as that has answered, and the question says that.) After a pause, a change and whatever Pantopus ends, the yes stands (drawing 83B), nothing is held by itself, and the buyer is asked once: "Maya said yes: Standing desk" · "Your search is over, paused or changed. So $230 isn’t held on your card. Maya keeps it for you: reserve it yourself before Tuesday at 6 PM, or release it if you don’t want it." That is the time its page names: the agreed one while it is ahead, else the end of the reservation. On its page `reservation.pay` and `reservation.cancel` are the two buttons. The search's own page keeps the way there: `offers` holds their own offers also while it is paused, and once it is over those that are still open. A seller's yes that comes a moment too late answers `409 OFFER_OVER`, "This offer isn’t open any more."
+- `promise` then reads "I agree only to what you allowed."
+
+### 10.2 The two sheets
+
+`GET /api/ai/deals/:id/hold-permission` answers both, in the server's words:
+
+| Field | What it is |
+|---|---|
+| `blocked` | `{ code, line }` when this search can't have one, else null: `NOT_NEGOTIATING`, `KIND_MISSING`, `LIMIT_MISSING`, `REPEATS` (a search that a repeating one started), `AGREED`, `SEARCH_PAUSED`, `SEARCH_OVER`. Show the line instead of the buttons |
+| `chosen` | Always `ask`. **Nothing is chosen for them, each time it opens** |
+| `reserve` | 07A: `title`, `rows` of `{ label, value }`, `option` and `note` of `{ title, line }`, `footer`, `next` and `ask` for the two buttons |
+| `hold.cards` | `{ id, label, can, why, line }`. One with `can: false` is shown, can't be chosen, and says `why`. `line` belongs under the chosen card: from when it can reserve |
+| `hold.blocked` | `{ code, line }` when no hold can be allowed now, else null: `RESTING` until a day that the line names. The buttons for the hold are off then, and reserving without one is not |
+| `hold.no_card` | A line when there is no credit card, or the line of `hold.blocked`, else null |
+| `hold.per_purchase`, `hold.month` | `{ cents, most_cents, text }`: they can choose less, never more |
+| `hold.used` | What they paid or have held by card this month, by hand too. `line`: a sentence when less is left than one purchase may cost, else null. Draw it above the buttons |
+| `hold.hours` | `week` and `weekend` of `{ from, to, text }`, `widest`, and the texts of the hours' sheet. In steps of a quarter of an hour, an hour at least |
+| `given` | The permission that stands, as on the page, with `text`: the words they allowed. Else null |
+| `hold.option`, `notes`, `allow`, `ask`, `text_version` | 07B's words |
+
+**The exact words come before the proof:** `POST …/hold-permission/preview` with the body below answers `{ text, text_key, text_version, button, line }` (`line`: what is left of the month they chose, or null). Show `text` in full, then ask who they are, and send `text_key` back with the yes: what is kept is what they read.
+
+### 10.3 Allowing it
+
+`POST /api/ai/deals/:id/hold-permission`, with `X-Step-Up` for the purpose `allow_item_hold`, good once:
+
+```json
+{ "revision": 3, "reserve": true, "verified_by": "face", "text_key": "…",
+  "hold": { "card_id": "…", "per_purchase_cents": 25000, "month_cents": 50000, "text_version": 3,
+            "hours": { "week": { "from": "09:00", "to": "19:00" }, "weekend": { "from": "10:00", "to": "20:00" } } } }
+```
+
+- `hold: null` is "Ask me before any hold": it may agree on one, and holds nothing.
+- `verified_by`: `face`, `fingerprint`, `biometric`, `passcode` or null. **Say what it really was.** `biometric` is "by one of the first two, and the phone doesn't say which"; it counts only with the phone's own key (`device_key`), and the receipt says "By your face or fingerprint". Anything less answers `403 STEP_UP_REQUIRED` with `methods: ["password"]`: they sign in again. `methods` is empty for somebody without a password: show the line.
+- A proof that was given for something else (`generic`) doesn't count here.
+- `201 { permission }`. Refused in words: `SEARCH_CHANGED`, `HOLD_OPEN`, `PAUSED`, `TRIAL_OVER`, `CARD_NOT_CREDIT`, `CARD_NOT_FOUND`, `HOURS_INVALID`, `OVER_SEARCH`, `MONTH_INVALID`, `MANDATE_OFF`, `RESTING`, `REPEATS`, `TEXT_CHANGED` (read the words again). A new try needs a new proof.
+- `DELETE` takes it back at once, also while the switch is off, also while the bank is being asked. What it sent goes with it (10.1).
+
+### 10.4 What happens then
+
+1. Settled terms, or one that fits at no more than they aim for, become an offer in their name. "I sent Maya your $230 offer".
+2. The seller says yes, as to any offer. What a seller reads never names a search, a limit or the buyer's hours. That a card is held they read, as in the drawing.
+3. The card is held, usually within seconds. Both hear it. From there on everything is as for a card held by hand: section 5.1, with the same buttons and the same thirty minutes. What is different: `reservation.now.cancel.late_line` is set for whoever cancels late. Show it before the tap.
+4. Outside the hours: "I can reserve it from 9 AM, in your hours. Nothing is held yet. You can also reserve it yourself."
+5. An offer that the buyer made or changed by hand never leads to an automatic hold, also when the search would have sent the same one: they reserve it themselves, as always.
+6. Anything else that isn't certain ends the permission and asks, once: "Your card was declined. So $230 isn’t held on your card. Maya keeps it for you: reserve it yourself before Tuesday at 6 PM, or release it if you don’t want it." The offer stands, and paying by hand is as always. Nothing is said while they pay it by hand, or have.
+7. Something that the bank had approved by hand before the hold reaches us only after it: for an hour the month is asked again, and the hold is let go. What they buy by hand after the hold never does that. They read: "I let go of the hold: Standing desk" · "With what you paid by hand it would pass your monthly cap. So $230 isn’t held on your card any more. …" The seller reads "The card hold has ended: …".
+8. When the bank hasn't answered after ten minutes: "I’ve asked your bank to hold $230, and it hasn’t answered yet. You haven’t been charged. I’ll tell you as soon as I know."
+
+While the bank is being asked, `POST /api/payments/intent` for the same item answers `409`: "Your card is being held for this right now. Look again in a moment."
+
+### 10.5 "See permission and receipt"
+
+**The way there** is `receipt` on the buyer's own offer in `GET /api/listings/{id}/offers`:
+
+```json
+{ "label": "See permission and receipt", "method": "GET", "path": "/api/ai/hold-receipts/…", "month": { "text": "$410 of $500", "line": "This month, with this one" } }
+```
+
+Draw the button and the month's row where it is there, right under "Cancel for free" (06B), and nothing where it is `null` or missing. Asking the address without it would only get a `404`.
+
+`GET /api/ai/hold-receipts/:offerId`, the buyer's own: `title`, `price`, `parts` ("$215 + $15"), `free_until`, `card_until`, `month` (`text` "$410 of $500", or null when nothing is held or was charged), `allowed` (`text`: the words they saw, `given`, `verified`, `card`), `confirmed`: what the seller had confirmed, and `happened`: `{ at, when, text }` in order. `404` for everybody else.
+
+### 10.6 When it was our mistake
+
+A second piece of code compares every automatic hold with its permission, right after it and once an hour. If nobody allowed one, automatic holds stop for everybody at that moment. The buyer reads "Our mistake: …" with what became of their money; the search itself goes on. It comes as a notice about the item, and the permission is gone from the page.
 Sections 3 to 7, each behind its switch. Not on the server, and without a switch or an address: a hold on a card without its owner's tap, for a buyer (5C) or for hiring (5D), and any monthly cap.
+
+## 11. A new time both agree on, and the late fee of a task
+
+The founder, December 26, 2026. Written before the code, so that the screens can begin; what changes while building stands in "Changes". (Section 10 is the automatic hold and comes with its own pull request.)
+
+### 11.1 A new time for a handover
+
+For a sale whose card is held and whose hour was agreed on, by hand or by Pantopus. Switch: `deal_reserve`, as everything about a handover. **Until the other one says yes, the old time stands.**
+
+`reservation.now` has `time`, for both sides, or `null`: draw nothing then. It is `null` from the handover time on (half an hour before the agreed hour), while the seller is asked, a person looks or a payment is checked, and for a sale without an agreed hour.
+
+```json
+"time": {
+  "suggest": {
+    "label": "Suggest another time", "title": "Suggest another time",
+    "line": "Until Maya says yes, Saturday, 4–5 PM stands. It has to be over by Thursday at 4 PM, a day before the bank ends the hold.",
+    "from": "2027-01-09T19:30:00.000Z", "until": "2027-01-15T00:00:00.000Z",
+    "choices": [{ "starts_at": "…", "ends_at": "…", "label": "Sun · 2–4 PM" }],
+    "send": "Suggest it"
+  },
+  "open": null,
+  "note": null
+}
+```
+
+- **`suggest`** is there while this person can suggest one. `choices` are the seller's own hours, the nearest first, as on the offer form, and only those that are over by `until`; the list can be empty. The form also takes any other hour from `from` to `until`, and **offers nothing later than `until`**.
+- For the seller `line` stops after "It has to be over by Thursday at 4 PM." What is said of the bank's hold is the buyer's alone.
+- **`open`** is the one suggestion that waits, or `null`. There is never a second one: `suggest` is `null` while it is there.
+  - For whoever has to answer: `{ id, mine: false, title: "Jamie suggests another time", when: "Sun · 2–3 PM", line: "Instead of Saturday, 4–5 PM, which stands until you say yes.", starts_at, ends_at, expires_at, yes: "Yes, that works", no: "No, keep Saturday, 4–5 PM", take_back: null }`. Draw it above everything else on the page of the handover. The badge is `approval`, "Ready for approval", for them meanwhile, and stays "Card held" for the other one (18-badge-contract.md).
+  - For whoever suggested it: `mine: true`, "You suggested another time", `yes` and `no` are `null`, `take_back: "Take it back"`.
+  - `expires_at`: the old handover time begins, or the suggested hour does, whichever is first. Nothing is said when it ends: the old time stands, as the page always said.
+- **`note`** says why nothing can be suggested any more: "The time was changed twice. If this one doesn’t work either, write to each other, or cancel." A sale has two changes at most, counted together, and each side can suggest five times.
+
+**`POST /api/listings/{id}/offers/{offer}/time`** answers `{ offer }`; read the offers again after it.
+
+| Body | Who | What it does |
+|---|---|---|
+| `{ "what": "suggest", "starts_at": "…", "ends_at": "…" }` | either | The other one hears it |
+| `{ "what": "yes", "id": "…" }` | the other one | The handover starts anew with that time |
+| `{ "what": "no", "id": "…" }` | the other one | The old time stands. Whoever suggested it hears it |
+| `{ "what": "take_back", "id": "…" }` | who suggested it | It is gone, and nobody is told |
+
+The same request sent again after a lost answer answers the same, and nobody hears it twice.
+
+**With the yes** the agreed hour is the new one everywhere: the handover time, the questions after it, the day after it on which the hold goes by itself, and `accepted_until`. The price, the way and everything else stay. **The buyer’s code is another one**: `terms_key` changed, so get it again as contract 5.1 says, and never show the old one. A buyer without a connection at that moment has no code for the new time until they were online once.
+
+**What comes first wins, and the suggestion is gone:** a cancellation, a report, "They have it", a yes to pay, a block. A correction by the seller keeps it: `time` is `null` until the buyer has looked at it, and nobody says yes before that (`OFFER_OUTDATED`).
+
+**It never widens what a buyer allowed.** For a card that Pantopus held by itself it is always the buyer’s own tap that suggests the new time or says yes to it, and that tap is the permission.
+
+**Notices:** "Jamie suggests another time" · "Sunday, 2–3 PM for Standing desk, instead of Saturday, 4–5 PM. Until you say yes, the old time stands." Then "New time for Standing desk" · "Sunday, 2–3 PM. Maya said yes." or "The old time stands" · "Maya can’t make Sunday, 2–3 PM. It stays Saturday, 4–5 PM for Standing desk." Their type is `listing_offer_confirm`, which every installed app opens on the listing.
+
+| Status | `code` | `error`, shown as it is |
+|---|---|---|
+| 400 | `TIME_INVALID` | Choose when it starts and when it ends. / That’s too soon. Choose a later one. / It has to be over by Thursday at 4 PM. With `field`, and `until` |
+| 400 | `TIME_SAME` | That’s the time you have already. |
+| 409 | `TIME_OPEN` | Maya suggested another time first. Answer that one. (Or, for one’s own: You suggested one already. Take it back first.) |
+| 409 | `TIME_GONE` | That suggestion isn’t open any more. / It’s too late to move it here. Write to each other, or cancel. (Read the page again) |
+| 409 | `TIME_ENOUGH` | The sentence of `note`: the one above, or "You suggested a time five times. Write to each other instead." |
+| 409 | `CANCELED`, `PAYMENT_PENDING`, `SALE_DONE`, `PROBLEM_OPEN`, `PAYMENT_NOT_READY`, `OFFER_OUTDATED` | As in 5.1 |
+| 503 | `TRY_AGAIN` | As written; nothing has happened |
+
+**After the agreed time** nobody can move it by themselves: the item may have changed hands. Then it is as before: both are asked, and the person who looks can set a time that both told them.
+
+### 11.2 The late fee of a task
+
+What a task's late cancellation costs its poster is decided in one place, by the policy of the task (5% after an hour, 10% after ten minutes, nothing with "flexible"). Two private reasons change it now, behind a switch of their own: `deal_fee_waiver`, off. Nothing else about the fee changes, and without the switch nothing does.
+
+| Private reason | What happens to the fee |
+|---|---|
+| Safety concern | It is waived, always |
+| Personal or family emergency | It is waived by itself once in 12 months for each person, also when they act for a business. After that it stands, and they can ask us to look at it |
+| I’d rather not say | It stands |
+
+Only the poster has such a fee. A helper who leaves a task (`worker_release`) has none, whatever the reason.
+
+**A waived fee is never charged and given back: it isn’t charged.** The hold on the card goes as in any other cancellation.
+
+**Before the tap.** `GET /api/gigs/{id}/stop-preview?action=cancel` is as it was. When a fee would be charged, each entry of `private_reasons.choices` has `fee` now, else `null`:
+
+```json
+{ "key": "emergency", "label": "Personal or family emergency", "safety": null,
+  "fee": { "waived": false, "line": "The $5 late fee stays. It was waived for you on May 3, and that happens by itself once in 12 months.",
+           "ask": { "label": "Ask us to look at it", "line": "The task is canceled right away. Somebody looks at it by Monday at 3 PM and decides whether the $5 fee stays. If it does, it’s charged then. If nobody has by then, there’s no fee." } } }
+```
+
+- `waived: true` has `ask: null` and a line such as "The $5 late fee is waived this time. That happens by itself once in 12 months. Alex reads that it was canceled and that no fee comes, not why." Show `line` under the chosen reason, before the button.
+- **Then read the preview again for that reason**, `…/stop-preview?action=cancel&reason=emergency`, and send its `terms` with the request, as always. With a waived fee they have `policyFeeCents: 0`, `financialAction` is no longer `fee`, `feeStatus: "not_charged"` and `feeReason: "WAIVED"`. A task that can’t be canceled only because of its fee can be with a waived one: `eligible` is `true` there. `409 STOP_TERMS_CHANGED` means that something changed meanwhile, as before: read it again.
+- **To ask us:** the same request as with the fee, with `reason: "emergency"` and `askAboutFee: true` beside it. The task is canceled right away. The answer is `status: "completed"` with `financialStatus: "fee_review"`, `receipt.feeStatus: "open"`, and `feeReview: { state: "open", line: "We’re looking at the $5 fee. Nothing is charged before that, and there’s an answer by Monday at 3 PM.", due_at }`. While it is open `GET /api/gigs/{id}/payment` has `payee_release_status: "unknown"` and a `release_note` for the poster: write that note in the place of the apps' own sentence for `unknown`, and offer no release of the hold. `GET …/stop-requests/{id}` has `feeReview` too, later with `state: "waived"` ("There’s no fee.") or `"charged"` ("The $5 fee was charged.").
+- **An installed app** sends the terms it read, with the fee in them. It is waived all the same when the reason says so: the request completes as `released`, `feeStatus: "not_charged"`, which every app knows already.
+
+**What the other side reads.** "This task was cancelled before work started." and, whenever a late cancellation costs nothing, "No cancellation fee comes." It is the same sentence for a hold that had ended and a fee too small to charge, so it says nothing of a reason. While somebody looks, it says nothing of a fee; afterwards they hear what came of it, not why. For them the payment and the task read as canceled all along, and nothing in their answers says that a fee was waived or is looked at. (A second notice comes only when somebody had looked. It says what it means for them, and nothing else.) A colleague who manages the task for a business reads the money as it is, and never why. Nobody but the person themself, and whoever looks, ever sees how often. It counts in no rating and no order.
+
+**Notices** to whoever asked: "There’s no fee: Leaf cleanup" · "We looked at it. Nothing is charged, and the hold on your card goes." or "The $5 fee stands: Leaf cleanup" · "We looked at it. The fee is charged now, and the rest of the hold on your card goes." To the helper: "Leaf cleanup was canceled" · "No cancellation fee comes." or "A cancellation fee of $5 was charged."
+
+**The person who looks** (section 5.2) has a second list on the same page: `GET /api/admin/payment-ops/task-fees` answers `{ fees }`, the earliest deadline first: `{ id, gig_id, title, poster, helper, canceled_by (each { id, name }), fee_text, total_text, said, asked_at, due_at, state, can, waived_before: [{ at, title, by }], log: [{ text, note, at, by }] }`. `state` is `open`, `deciding` (decided, and the bank hasn't answered yet), `waived`, `charged` or `gone` (it stood, but the hold had ended, so nothing was charged). `?request={id}` answers one, also a settled one; the admins' email links to `/app/admin/handovers?fee={id}`. `POST …/task-fees/{id}` with `{ "what": "waive" | "stand", "note": "…" }` answers `{ fee }`; draw "Waive the fee" and "Let it stand" only while `can` has them. A note is always needed (`NOTE_NEEDED`), and what is decided stays (`FEE_DECIDED`). After `due_at` only waiving is left (`FEE_LAPSED`): there is no fee then, as they were told. Who waived it is kept: the rule, a person, or the clock when nobody had looked in time.

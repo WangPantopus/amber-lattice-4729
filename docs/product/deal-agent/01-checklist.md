@@ -265,7 +265,8 @@ Parts 5A and 5B only, built and tried against a real local database on December 
   - 21.4: two devices, two instructions, a yes and a "let go" at the very end, a missed notice, a new month and a restart are played. A cap over a month isn't, as there is none.
 - **5C, first piece, for a card held by hand:** of 13.1 the "confirm, cancel or firm, complete" half, 13.2's thirty minutes from the server's confirmation, 13.3 without the hiding of the address, and 13.5's "Unknown". One row decides, either side cancels, the buyer confirms with what to look at, the code, "Something is wrong", "Checking payment". The results are in section 10 of the storage page.
 - **5C, fourth piece:** the person at Pantopus, with a list, deadlines and a log (contract 09, section 5.2). Its page isn't drawn.
-- **Not built:** 13.4, the automatic hold itself, and 07B of 25.1: the next pieces, by [the approved rules](./13-spending-rules.md). 5D, a hold for hiring, waits for a word of its own.
+- **5C, second and third piece, switched off for everybody:** 13.4 and 25.1. The permission with its proof and its words, the limits, the hold, what finishes it after a stop, and the second look at it (contract 09, section 10). Played with a stand-in for Stripe only. Its screens aren't drawn in the apps.
+- **Not built:** agreeing on a new handover time between the two. 5D, a hold for hiring, waits for a word of its own.
 
 ## Phase 4A, the server: what is done
 
@@ -293,7 +294,7 @@ Asked for by the founder on December 25, 2026 ([13-spending-rules.md](./13-spend
 
 ## Phase 6, the server: what is done
 
-Built and tried against a real local database on December 25, 2026; the fields, what is stored and what was seen are in [the contract](./10-learning-contract.md). The apps' halves of these lines are open.
+Built and tried against a real local database on December 25, 2026; the fields, what is stored and what was seen are in [the contract](./10-learning-contract.md). The website's half is in [05-checked-web.md](./05-checked-web.md), Android's in [05-checked-android.md](./05-checked-android.md), the iPhone's in [05-checked-ios.md](./05-checked-ios.md).
 
 - **Done:** 02.5, 02.9, 15.2, 15.3, 15.6, 22.1 to 22.5, 26.2, 28.1, and 23.1 for learning.
 - **Partly:**
@@ -306,19 +307,19 @@ December 25, 2026, the rules in [17-founder-review.md](./17-founder-review.md). 
 
 | Line | What | S | W | I | A |
 |---|---|---|---|---|---|
-| R1.1 | A private match never becomes public by itself | | | ✓ | |
-| R1.2 | "Something is wrong" asks the seller first, always, and says so | | ✓ | ✓ | |
+| R1.1 | A private match never becomes public by itself | | | ✓ | ✓ |
+| R1.2 | "Something is wrong" asks the seller first, always, and says so | | ✓ | ✓ | ✓ |
 | R1.3 | Three levels, one of them chosen, for all four roles | | ✓ | ✓ | ✓ |
-| R1.4a | One list of statuses, from the server, on every page | | ✓ | ✓ | |
+| R1.4a | One list of statuses, from the server, on every page | | ✓ | ✓ | ✓ |
 | R1.4b | No "Reserve" on a bid; the poster’s "Handle everything" reserves one helper | | ✓ | ✓ | ✓ |
 | R1.5 | The real card fee and what is left of it | | ✓ | ✓ | ✓ |
 | R1.6 | Everything scrolls, the main button can be reached, at 200% text and every size | – | ✓ | ✓ | ✓ |
-| R1.7 | A follower counts only their own matches | | | ✓ | |
+| R1.7 | A follower counts only their own matches | | | ✓ | ✓ |
 | R2.1 | The short sheet with "Adjust negotiation preferences" | | ✓ | ✓ | ✓ |
 | R2.2 | Photo or portrait, the final price, one true difference, the badge | | ✓ | ✓ | ✓ |
 | R2.3 | The new words, everywhere in the deal agent | | ✓ | ✓ | ✓ |
-| R2.4 | Private reasons for canceling stay private | | ✓ | ✓ | |
-| R2.5 | Search, inbox and the home’s search first; changing the audience later, behind its own switch | | | ✓ | |
+| R2.4 | Private reasons for canceling stay private | | ✓ | ✓ | ✓ |
+| R2.5 | Search, inbox and the home’s search first; changing the audience later, behind its own switch | | | ✓ | ✓ |
 | R3.1 | Progress on the rows of Taken care of, from what was recorded | | ✓ | ✓ | ✓ |
 | R3.2 | From "Ask Pantopus" to one filled card | | ✓ | ✓ | ✓ |
 | R3.3 | A private recap of the week or the month | | ✓ | ✓ | ✓ |

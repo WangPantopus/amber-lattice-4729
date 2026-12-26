@@ -13,17 +13,23 @@ final class GigStopViewModel: Identifiable {
 
     nonisolated let id = UUID()
     let action: GigStopAction
-    /// The reason the screen opens on. Kept here because a sheet's content can still hold the page's previous state.
-    @ObservationIgnored var openingReason = GigStopReason.changedPlans
+    /// The reason the screen opens on, if any. Kept here because a sheet's content can still hold the page's previous state.
+    @ObservationIgnored var openingReason: GigStopReason?
+    /// Why (`GigStopViewModel+Reasons.swift`). Nothing is chosen for them.
+    var choice: GigStopChoice?
+    /// The late fee stays, and somebody looks at it before it is charged.
+    var asksAboutFee = false
+    /// The reason `preview` was read for: one that changes the late fee has terms of its own.
+    @ObservationIgnored var previewReason: GigStopReason?
     private(set) var busy = false
     private(set) var error: String?
-    private var preview: GigStopPreview?
-    private var attempt: GigStopRequest?
+    private(set) var preview: GigStopPreview?
+    private(set) var attempt: GigStopRequest?
     private var progress: GigStopProgress?
     private var retryAllowed = false
     private var retired = false
     private var serverSession: String?
-    private let recoveryOnly: Bool
+    let recoveryOnly: Bool
     private let gig: String
     private let actor: String
     private let api: APIClient
@@ -150,7 +156,11 @@ final class GigStopViewModel: Identifiable {
                     let result: GigStopProgress = try await api.request(GigStopEndpoints.status(gig: gig, request: saved.requestId))
                     try accept(result, request: saved.requestId, expected: saved)
                 } catch APIError.notFound {
-                    let next = try await readPreview(action: saved.action)
+                    let next = try await readPreview(action: saved.action, reason: saved.reason)
+                    // What it was confirmed with has changed: from now on it can only be refused, unless it got through just before.
+                    if saved.actorId == actor, next.activeRequestId == nil, next.terms != saved.terms {
+                        return try await settleUnknown(saved)
+                    }
                     retryAllowed = saved.actorId == actor && (next.activeRequestId != nil
                         || (next.eligible && next.terms == saved.terms && next.financialAction == saved.financialAction))
                     error = "The original request is not confirmed. Check again or explicitly retry the same request when available."
@@ -161,7 +171,7 @@ final class GigStopViewModel: Identifiable {
                 error = "The saved request is unavailable. Reopen the task's current actions to continue."
                 return
             }
-            let next = try await readPreview(action: action)
+            let next = try await readPreview(action: action, reason: previewReason)
             if let activeId = next.activeRequestId {
                 let result: GigStopProgress = try await api.request(GigStopEndpoints.status(gig: gig, request: activeId))
                 try accept(result, request: activeId)
@@ -172,7 +182,7 @@ final class GigStopViewModel: Identifiable {
         }
     }
 
-    func submit(reason: GigStopReason) async {
+    func submit(reason: GigStopReason?, asksAboutFee: Bool = false) async {
         guard maySubmit, let preview else { return }
         let request = GigStopRequest(
             requestId: UUID().uuidString.lowercased(),
@@ -182,7 +192,8 @@ final class GigStopViewModel: Identifiable {
             terms: preview.terms,
             reason: reason,
             rollbackMode: nil,
-            financialAction: preview.financialAction
+            financialAction: preview.financialAction,
+            askAboutFee: asksAboutFee ? true : nil
         )
         await send(request)
     }
@@ -216,6 +227,7 @@ final class GigStopViewModel: Identifiable {
             guard isCurrent else { return }
             do {
                 if try await recoverConflict(error, original: request) { return }
+                if try await forgetRefused(error, original: request) { return }
             } catch {
                 // Keep the original request until another receipt is verified.
                 retireIfDenied(error)
@@ -224,13 +236,14 @@ final class GigStopViewModel: Identifiable {
         }
     }
 
-    private func readPreview(action: GigStopAction) async throws -> GigStopPreview {
+    func readPreview(action: GigStopAction, reason: GigStopReason?) async throws -> GigStopPreview {
         try requireCurrent()
-        let next: GigStopPreview = try await api.request(GigStopEndpoints.preview(gig: gig, action: action))
+        let next: GigStopPreview = try await api.request(GigStopEndpoints.preview(gig: gig, action: action, reason: reason))
         try requireCurrent()
         try verifySession(actor: next.actorId, session: next.sessionScope)
         guard next.isValid(gig: gig, action: action) else { throw APIError.invalidResponse }
         preview = next
+        previewReason = reason
         return next
     }
 
@@ -243,9 +256,9 @@ final class GigStopViewModel: Identifiable {
         } else if result.request.actorId == actor {
             let saved = try storedRequest()
             guard saved == nil || saved == result.request else { throw APIError.invalidResponse }
-            try store.save(result.request, scope: scope)
+            try store.save(result.request.asking(as: expected ?? saved), scope: scope)
         }
-        attempt = result.request
+        attempt = result.request.asking(as: expected)
         progress = result
         retryAllowed = result.status != "completed" && result.canRetry && result.request.actorId == actor
     }
@@ -281,7 +294,7 @@ final class GigStopViewModel: Identifiable {
         return saved
     }
 
-    private func retireIfDenied(_ error: any Error) {
+    func retireIfDenied(_ error: any Error) {
         guard let error = error as? APIError else { return }
         switch error {
         case .unauthorized, .forbidden, .notFound: retire()
@@ -298,7 +311,7 @@ final class GigStopViewModel: Identifiable {
         serverSession = session
     }
 
-    private func begin() -> Bool {
+    func begin() -> Bool {
         guard isCurrent else { retire()
             return false
         }
@@ -309,7 +322,7 @@ final class GigStopViewModel: Identifiable {
         return true
     }
 
-    private func finish() {
+    func finish() {
         busy = false
         Self.active.remove(scope)
     }
@@ -320,7 +333,49 @@ final class GigStopViewModel: Identifiable {
         }
     }
 
-    private func fail(_ message: String) {
+    func fail(_ message: String) {
         error = isCurrent ? message : "Your session changed. Reopen task actions to continue."
+    }
+}
+
+// MARK: - A request that the server refused
+
+private extension GigStopViewModel {
+    struct Refusal: Decodable {
+        let code: String
+    }
+
+    /// The task changed between reading and confirming. The server says so of a request it has, too: only one that it doesn't know is
+    /// forgotten. Without that the task couldn't be canceled from this phone any more.
+    func forgetRefused(_ error: any Error, original: GigStopRequest) async throws -> Bool {
+        guard case let APIError.clientError(status, message) = error, status == 409, let data = message?.data(using: .utf8),
+              (try? JSONDecoder().decode(Refusal.self, from: data))?.code == "STOP_TERMS_CHANGED" else { return false }
+        try await settleUnknown(original)
+        return true
+    }
+
+    /// Asked once its terms were seen to have changed. A request that was still on its way can be there by then.
+    func settleUnknown(_ original: GigStopRequest) async throws {
+        do {
+            let known: GigStopProgress = try await api.request(GigStopEndpoints.status(gig: gig, request: original.requestId))
+            try accept(known, request: original.requestId, expected: original)
+        } catch APIError.notFound {
+            try await forget(original)
+        }
+    }
+
+    /// What it says now is read for this page's own action, and nothing goes out without another tap.
+    func forget(_ original: GigStopRequest) async throws {
+        try requireCurrent()
+        try store.clear(scope: scope, matching: original)
+        (attempt, progress, preview, retryAllowed) = (nil, nil, nil, false)
+        (choice, asksAboutFee, previewReason) = (nil, false, nil)
+        do {
+            if !recoveryOnly { _ = try await readPreview(action: action, reason: nil) }
+        } catch {
+            retireIfDenied(error)
+        }
+        let next = recoveryOnly ? "Open the task\u{2019}s actions again to continue." : "Read it again before you confirm."
+        fail("This changed before it went through, so nothing was done. " + next)
     }
 }
