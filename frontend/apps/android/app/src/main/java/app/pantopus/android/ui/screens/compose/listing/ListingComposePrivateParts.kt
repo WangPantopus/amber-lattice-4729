@@ -94,7 +94,7 @@ internal fun WhoCanSeeIt(
             if (!one.offered && !privately.chosen) NotOffered(one, help)
         }
         privately.blocked?.let { Blocked(it, vm, help) }
-        audiences.note?.let { DealNote(it, Modifier.testTag("listing.audience.note")) }
+        audiences.note?.takeIf { privately.blocked == null }?.let { DealNote(it, Modifier.testTag("listing.audience.note")) }
     }
     if (privately.chosen && privately.blocked == null) PrivateTerms(state, vm)
 }
