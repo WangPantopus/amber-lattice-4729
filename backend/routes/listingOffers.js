@@ -50,6 +50,10 @@ function shownOffer(offer, userId) {
   if (!offer) return offer;
   // How it ended, and what was tried at the door, is said in words (`reservation.now`): who was late, or that somebody blocked somebody, is in here.
   const { final_fee_cents: fee, ending: _ending, ending_at: _at, ending_note: _note, handover: _handover, ...shown } = offer;
+  // Who ended an accepted one isn't told by its status or its time either: a block reads as a cancellation by the other side.
+  const over = ['letting_go', 'let_go', 'closed'].includes(offer.ending) && offer.status !== 'completed';
+  if (over && offer.ending_note?.by === 'block') shown.status = offer.seller_id === userId ? 'withdrawn' : 'declined';
+  if (over) shown.responded_at = offer.ending_at;
   return offer.seller_id === userId ? { ...shown, final_fee_cents: fee } : shown;
 }
 
@@ -258,7 +262,7 @@ const handoverRoute = (what, handler) => async (req, res) => {
     return res.status(err.status || 500).json({ ...refused(err, 'Something went wrong. Try again.'), ...(err.status && err.details ? err.details : {}) });
   }
 };
-router.post('/:listingId/offers/:offerId/let-go', verifyToken, verifyOfferBelongsToListing, validate(Joi.object({ reason: Joi.string().valid(...new Set(Object.values(handover.REASON_KEYS).flat())).allow(null) })), handoverRoute('Cancel', async (req) => {
+router.post('/:listingId/offers/:offerId/let-go', verifyToken, verifyOfferBelongsToListing, validate(Joi.object({ reason: Joi.string().valid(...new Set(Object.values(handover.REASON_KEYS).flat())).allow(null) }), { hide: ['reason'] }), handoverRoute('Cancel', async (req) => {
   const { offer, problem = false, asked = false } = await listingOfferService.cancelOffer({ offerId: req.params.offerId, userId: req.user.id, reason: req.body?.reason || null });
   return { offer: shownOffer(offer, req.user.id), asked, problem };
 }));

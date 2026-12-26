@@ -68,10 +68,20 @@ function project(data, readerId = data.request?.actor_id) {
       terms: r.terms, ...reasonDetails(readerId === r.actor_id ? r.reason : shownReason(r.reason)), rollbackMode: r.rollback_mode || null, financialAction: r.financial_action },
     receipt: r.state === 'completed' ? r.receipt : null };
 }
+// What somebody can say when they leave a task, for the apps' sheets: the other person reads the first list, and only Pantopus the second. "I'd rather not
+// say" goes out as no reason at all, because an installed app refuses a reason it doesn't know.
+const TOLD = {
+  owner: [['changed_plans', 'I changed my mind'], ['found_someone_else', 'I found someone else'], ['too_expensive', 'The bids are too high'], ['other', 'Something else']],
+  worker: [['schedule_conflict', 'I can’t make the time'], ['unable_to_complete', 'I can’t do this job'], ['other', 'Something else']],
+};
+const reasonsFor = action => ({
+  reasons: TOLD[action === 'worker_release' ? 'worker' : 'owner'].map(([key, label]) => ({ key, label })),
+  private_reasons: require('./deals/privateReasons').choices(null, { none: ['rather_not_say'] }),
+});
 async function preview({ gigId, actorId, action }) {
   const data = await rpc('read_gig_stop_preview', { p_gig_id: gigId, p_actor_id: actorId, p_action: action });
   return { action, terms: data.terms, eligible: data.eligible === true, unavailableReason: data.unavailableReason || null,
-    financialAction: data.financialAction, activeRequestId: data.activeRequestId || null,
+    financialAction: data.financialAction, activeRequestId: data.activeRequestId || null, ...reasonsFor(action),
     // A policy fee below the provider's 50-cent minimum is not charged; the preview says why.
     ...(data.feeReason ? { feeStatus: data.feeStatus, feeReason: data.feeReason } : {}) };
 }
