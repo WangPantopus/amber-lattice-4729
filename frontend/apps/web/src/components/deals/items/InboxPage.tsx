@@ -30,7 +30,7 @@ import ItemTermsSheet, { type TermsStart } from './ItemTermsSheet';
 import { itemTalkPath, listingPath, offerPath, offersPath } from './paths';
 import { SellCard } from './SellSheet';
 import { useHandover } from './useHandover';
-import YouReceive from './YouReceive';
+import YouReceive, { Receives } from './YouReceive';
 import { INBOX_KEY, useInbox } from './useItems';
 import { useItemTalkStep } from './useItemTalk';
 
@@ -54,12 +54,14 @@ function OfferRow({ listingId, offer, unclear, open, pick, wide, inPlace }: { un
       <span className="min-w-0 flex-1">
         <span className="block text-[15px] leading-5 text-app-text-secondary [overflow-wrap:anywhere]">{nameOf(offer.buyer)}</span>
         <span className="block break-words text-[17px] font-bold leading-6 text-app-text">{offer.title}</span>
+        {offer.status === 'countered' && said ? <span className="block text-[15px] font-semibold leading-6 text-app-text">{said}</span> : null}
+        <Receives money={offer.money} />
         <span className="block break-words text-[14px] leading-5 text-app-text-secondary">{[offer.line, offer.lead].filter(Boolean).join(' · ').replace('. · ', ' · ')}</span>
         {offer.message ? <span className="mt-0.5 line-clamp-1 text-[14px] leading-5 text-app-text">“{offer.message}”</span> : null}
         {offer.note_line ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-app-warning" data-testid="inbox.note">{offer.note_line}</span> : null}
         {offer.outdated ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-app-warning">They have to look at what you corrected first.</span> : null}
         <Badge badge={offer.badge} className="mt-1" />
-        {said && (!offer.badge || offer.status === 'countered') ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-app-text-secondary">{said}</span> : null}
+        {said && !offer.badge && offer.status !== 'countered' ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-app-text-secondary">{said}</span> : null}
         {offer.talk && wide ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-primary-700">{talkName(offer.talk.state)}: {offer.talk.status_line}</span> : null}
       </span>
     </Link>
@@ -174,13 +176,15 @@ function OfferDetail({ listingId, offer, kept, others, onChanged, onPropose }: {
       <div>
         <p className="text-[13px] font-bold uppercase tracking-wide text-app-text-secondary">Review buyer’s offer</p>
         <h2 id="inbox-offer" tabIndex={-1} className="break-words text-[22px] font-bold leading-8 text-app-text outline-none">{offer.title}</h2>
+        {offer.status === 'countered' && said ? <p className="text-[16px] font-semibold leading-6 text-app-text" data-testid="inbox.standing">{said}</p> : null}
+        <Receives money={offer.money} className="!text-[16px]" />
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
           <Face person={personOf(offer.buyer)} size={36} /><span className="min-w-0 text-[16px] font-semibold text-app-text [overflow-wrap:anywhere]">{nameOf(offer.buyer)}</span>
           {offer.buyer?.handle ? <Link href={`/${encodeURIComponent(offer.buyer.handle)}`} className={TEXT_BUTTON}>View profile</Link> : null}
         </div>
       </div>
       <Badge badge={offer.badge} />
-      {said && !(offer.badge && unclear) ? <InfoCard tone="plain" title={said} testId="inbox.standing" /> : null}
+      {said && offer.status !== 'countered' && !(offer.badge && unclear) ? <InfoCard tone="plain" title={said} testId="inbox.standing" /> : null}
       {handover && kept ? <HandoverCard listingId={listingId} offer={kept} seller /> : reserved?.title ? <InfoCard tone="warn" title={reserved.title} line={reserved.line} testId="inbox.reserved" /> : payment ? <InfoCard tone={cardHeld ? 'info' : payment.confirmed ? 'good' : 'warn'} title={payment.line} status testId="inbox.payment" /> : null}
       {offer.lead || offer.line ? <InfoCard tone={offer.lead?.startsWith('Buyer') ? 'good' : 'plain'} title={offer.lead ?? String(offer.line)} line={offer.lead ? offer.line : undefined} testId="inbox.lead" /> : null}
       {offer.outdated ? (

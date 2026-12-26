@@ -136,6 +136,8 @@ data class DealPreviewBody(
     @Json(name = "device_time_zone") val deviceTimeZone: String? = null,
     @Json(name = "rule_id") val ruleId: String? = null,
     val revision: Int? = null,
+    /** The names of the terms that a card of the assistant's filled in from what they said. */
+    val said: List<String>? = null,
 ) {
     override fun toString(): String = "DealPreview($role)"
 }
@@ -236,6 +238,8 @@ data class DealRuleDto(
     val role: String? = null,
     val revision: Int? = null,
     val state: String? = null,
+    /** How it stands with their home now; null without a home's searches. */
+    @Json(name = "home_shared") val homeShared: Boolean? = null,
 )
 
 /** `GET /api/ai/deals/{id}`: a deal's own page. */

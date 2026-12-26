@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.compose.listing
 import app.pantopus.android.data.api.models.common.RawJson
 import app.pantopus.android.data.api.models.listings.CreateListingRequest
 import app.pantopus.android.data.api.models.listings.UpdateListingRequest
+import app.pantopus.android.data.listings.PlacePoint
 import app.pantopus.android.ui.screens.deals.items.ItemChange
 
 /** What goes out when the form is sent. [asksItem]: its hours and facts are part of it (`deal_items`). */
@@ -13,6 +14,8 @@ internal fun ListingComposeFormState.createRequest(
     asksItem: Boolean,
     facts: RawJson?,
     handoff: RawJson?,
+    /** Where it changes hands, for the search alone. The home's id never goes along: everybody could read it. */
+    point: PlacePoint?,
 ) = CreateListingRequest(
     title = title.trim(),
     description = bodyText.trim(),
@@ -23,7 +26,10 @@ internal fun ListingComposeFormState.createRequest(
     mediaUrls = hostedPhotos,
     layer = category.layer,
     listingType = category.listingType,
-    locationName = locationLabel.takeIf { it.isNotEmpty() },
+    latitude = point?.latitude,
+    longitude = point?.longitude,
+    locationName = meetName,
+    locationPrecision = NOBODY_IS_SHOWN.takeIf { point != null },
     // Beside their own hours, nothing is said for them about where.
     meetupPreference = if (asksItem) "flexible" else fulfillment.meetupPreference,
     deliveryAvailable = brings(asksItem),
@@ -39,6 +45,7 @@ internal fun ListingComposeFormState.updateRequest(
     asksItem: Boolean,
     /** Only together with another category; otherwise it is saved already. */
     change: ItemChange?,
+    point: PlacePoint?,
 ) = UpdateListingRequest(
     title = title.trim(),
     description = bodyText.trim(),
@@ -49,7 +56,11 @@ internal fun ListingComposeFormState.updateRequest(
     mediaUrls = hostedPhotos,
     layer = category.layer,
     listingType = category.listingType,
-    locationName = locationLabel.takeIf { it.isNotEmpty() },
+    // Their home has no name on the listing: an empty one takes the older name away.
+    locationName = if (placeChanged) meetName.orEmpty() else locationLabel.takeIf { it.isNotEmpty() },
+    latitude = point?.latitude.said().takeIf { placeChanged },
+    longitude = point?.longitude.said().takeIf { placeChanged },
+    locationPrecision = NOBODY_IS_SHOWN.takeIf { placeChanged && point != null },
     meetupPreference = if (asksItem) null else fulfillment.meetupPreference,
     deliveryAvailable = brings(asksItem),
     isWanted = category.isWanted,
@@ -58,6 +69,15 @@ internal fun ListingComposeFormState.updateRequest(
     item = change?.item,
     handoff = change?.handoff,
 )
+
+/** Others get no pin and no coordinates; a search nearby still finds it. */
+private const val NOBODY_IS_SHOWN = "neighborhood_only"
+
+/** The name of the meet point; what was typed before they chose their own address stays here. */
+private val ListingComposeFormState.meetName: String?
+    get() = locationLabel.trim().takeIf { it.isNotEmpty() && locationKind == ListingComposeLocationKind.MeetPoint }
+
+private fun Double?.said() = RawJson(this?.toString() ?: "null")
 
 private val ListingComposeFormState.submittedPrice: Double? get() = if (isFree) null else priceAmount.toDoubleOrNull()
 

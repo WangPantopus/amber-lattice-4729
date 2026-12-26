@@ -136,7 +136,7 @@ offers page and "Taken care of".
 | Discussions stand under the best result, not above it | The outcome comes first (review, 2.2) |
 | Among the others of a search the one that is proposed isn't repeated at the seller's full price | $245 settled and $255 for the same desk read as two |
 | Each thing a listing doesn't say has its own "Ask the seller" | With "Assist me" nobody is asked before a tap |
-| "Handle everything" isn't offered for work and hiring on Android yet | Its pages are phase 5's. Here a level that can't be followed would be a promise without a page |
+| "Save draft" stays on the listing's form, while "Sell with Pantopus" over it has "Not now" | A draft is the listing's. The private minimum isn't written with it, and is gone when the form is left |
 
 ## Not checked, and still weak
 
@@ -144,3 +144,60 @@ offers page and "Taken care of".
   phone, tablets and folding phones.
 - A fact or an hour of a listing that is up is corrected in the listing's own form: Continue through its steps, then save.
 - When something can't be sent from the listing's page, the reason is only a short message at the bottom.
+
+# The founder's review on Android
+
+From [the review's rules](./17-founder-review.md) and its [drawings](./17-review-screens.html), seen in the emulator on the evening of
+December 25, 2026, with four people against a local backend. The tasks' and the items' pages; the handover, private matches, a search
+of the home and learning are other sessions' and have their own lists.
+
+| Line | Where on Android | Seen as |
+|---|---|---|
+| R1.3 | One level chosen on every sheet; another one drops the old permission at once and shows the new one a moment later. Poster, helper and seller have three, a buyer two | poster, helper, buyer, seller |
+| R1.4b, 81A | "I reserved Jamie until 11:55 PM", "Pay $80 and book", "Release reservation", what happens at the end and what Jamie sees. No bid has a button to reserve | poster; paying only to where Stripe's own form begins |
+| R1.4b | "I said yes. The poster picks.", with "Offer sent" and until when; on the poster's side "Pantopus, for Alex" | helper and poster |
+| R1.5 | "You receive $140 after the card fee" under the price of a listing, an offer, a suggestion and the minimum; it stands when a sheet is opened again | seller |
+| R1.6 | The smallest phone (360 by 640 dp) at 200% text: both searches, the offers, a discussion; the chat's card on an ordinary phone; a tablet for buying and offers. The button can always be reached. The hiring sheets also on an open fold and a turned phone, earlier that day | all four |
+| R2.1, 77, 78 | The short sheets, with the task's title and time, "Adjust negotiation preferences", what you get and the whole permission; also in both composers | all four |
+| R2.2, 80 | The photo of the thing over the card, the price as the largest thing on it, the badge, one line, and the reason closed under "Why I chose this one" | poster, buyer, seller |
+| R2.3 | "What happened", "Withdraw offer", "Release reservation", "Max total"; words that follow the badge: a sale that is looked at doesn't say that it is done | all four |
+| R3.1, 84 | A row that waits for a decision stands first, with what is on record and its badge; a goal's page has the trail, the hour for today and the day before that | poster, helper |
+| R3.2, 85 | One card in the chat: the whole permission, "Start looking" and "Looking", "Review task" to the posted task with its instructions on, "Adjust preferences" with everything kept, "Look at it again" once it ran out. With the answer lost it doesn't say that it is on, and the second press finds the one search the first one made | buyer and poster; helper and seller up to their sheet |
+| R3.3, 86 | "Your November" in Taken care of, one sale with what was received, and "Nothing completed this week." | seller |
+
+Also seen: instructions chosen on a listing's form that stay with another price and after the system ended the app; a listing and a
+task that were posted, with exactly the instructions that had been read; a card that had run out, refused once and then read anew.
+
+## Found while trying it
+
+- A permission that was refused because its card had run out stayed refused: the page was read again, its terms weren't. Repaired.
+- In the task composer the button did nothing, and didn't say why, when the server had refused. Repaired.
+- A chat request could name at most 20 kinds of cards; a phone with everything switched on names 21, and was refused every message to
+  the assistant. The server takes 40 now. It has to be on the server before the switches go on.
+
+## Where a listing changes hands
+
+The listing form sends the place now, so that a search nearby finds the listing. Seen on December 25, 2026, late in the evening: posted by one
+person, then found and read as another person and signed out.
+
+| What | Seen |
+|---|---|
+| "Use my saved address" | It goes up with the home's point, as `neighborhood_only`, without the address and without the home. "Find it for me" finds it at once |
+| What others can read of it | No latitude, no longitude, no address and no home, in the listing's page, the lists nearby and by distance, the search, the carousel, the seller's list, the questions and the deal agent's result. The seller sees their own |
+| "Pick a meet point" | Suggestions while typing, above the keyboard also at 200% text on 360 by 640 dp. A picked one sends its point, and others read its name and nothing more. Its name changed afterwards is another place: the point goes |
+| A name that is only typed | It goes up without a point, and the form says "Buyers searching nearby may not find it." |
+| An edit | Of the price only: the place stays as it was. To the saved address: the new point, and the old name goes. To a name that is only typed: the old point goes |
+
+Found there and repaired: the seller's public list gave strangers the approximate point of a `neighborhood_only` listing (on the server, for the
+website and both phones); after the camera the page said both "Use my saved address" and "Pickup location not specified"; the last page promised
+that people nearby find a listing that has no point; and the form promised that Pantopus shares the address, which nothing does: "You share your
+address yourself, after you say yes."
+
+The place search was a stand-in with two made-up places: there is no key for the real one here.
+
+## Not checked, and still weak
+
+- The assistant writing a card itself: there is no AI key here, so the server's own card was put into the conversation.
+- "$45 below asking" on a buyer's result: the app draws the server's line, but no terms under the asking price were settled here since it exists.
+- Stripe's own form, a push over Google's service, a physical phone, TalkBack on the new pages.
+- The assistant's older cards and links still open over their own tab, not over the chat. Only the new card returns to it.

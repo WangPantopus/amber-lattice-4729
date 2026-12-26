@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.compose.listing
 
 import app.pantopus.android.data.api.models.listings.ListingCategory
+import app.pantopus.android.data.listings.PlacePoint
 import app.pantopus.android.ui.screens.deals.items.ItemDraft
 import java.util.UUID
 
@@ -245,6 +246,10 @@ data class ListingComposeFormState(
     val deliveryEnabled: Boolean = false,
     val locationKind: ListingComposeLocationKind? = null,
     val locationLabel: String = "",
+    /** Where the picked meet point is; other words in its name take it away. */
+    val meetPoint: PlacePoint? = null,
+    /** While editing: the person chose another place. Until then what the listing has stays. */
+    val placeChanged: Boolean = false,
     /** Backend category (LISTING_CATEGORIES member): the "Kind of item"
      *  picked, from the AI draft, or the edited listing's own. Falls back
      *  to the wizard chip's `fallbackBackendCategory` at submit. */
@@ -297,6 +302,11 @@ sealed interface ListingComposeOutboundEvent {
     /** Pop the wizard and navigate to the new listing's detail. */
     data class OpenListingDetail(
         val listingId: String,
+    ) : ListingComposeOutboundEvent
+
+    /** Pop the wizard and open the private match that is up now. */
+    data class OpenPrivate(
+        val id: String,
     ) : ListingComposeOutboundEvent
 
     /** Pop the wizard after an edit save — the host pops back to the

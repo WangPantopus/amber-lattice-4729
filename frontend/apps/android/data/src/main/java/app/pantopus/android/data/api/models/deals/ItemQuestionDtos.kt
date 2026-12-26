@@ -73,6 +73,8 @@ data class QuestionPublishDto(
     val sees: Map<String, String>? = null,
     /** By answer: "The seller confirmed that the legs are removable." */
     @Json(name = "what_they_see") val whatTheySee: Map<String, String>? = null,
+    /** By answer, for a private match: what ends when it is added. */
+    val ends: Map<String, String?>? = null,
     /** In place of both, for a number or a size. */
     val line: String? = null,
     /** "Save fact and reply" */

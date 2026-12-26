@@ -3,6 +3,8 @@
 package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.ai.AIRuleChangeBody
+import app.pantopus.android.data.api.models.deals.BehindItemCardDto
+import app.pantopus.android.data.api.models.deals.BehindTaskCardDto
 import app.pantopus.android.data.api.models.deals.BidPreviewBody
 import app.pantopus.android.data.api.models.deals.BidPreviewResponse
 import app.pantopus.android.data.api.models.deals.CompareBidsResponse
@@ -10,6 +12,7 @@ import app.pantopus.android.data.api.models.deals.CounterDraftResponse
 import app.pantopus.android.data.api.models.deals.DealPageResponse
 import app.pantopus.android.data.api.models.deals.DealPreviewBody
 import app.pantopus.android.data.api.models.deals.DealPreviewResponse
+import app.pantopus.android.data.api.models.deals.DealRecapResponse
 import app.pantopus.android.data.api.models.deals.DealSaveBody
 import app.pantopus.android.data.api.models.deals.DealSaveResponse
 import app.pantopus.android.data.api.models.deals.PausePreviewResponse
@@ -100,6 +103,25 @@ interface DealsApi {
     suspend fun end(
         @Path("id") id: String,
     ): DealSaveResponse
+
+    /** `GET /api/ai/deals/recap`: a week or a month; [of] is any day in it, left out for now. */
+    @GET("api/ai/deals/recap")
+    suspend fun recap(
+        @Query("period") period: String,
+        @Query("of") of: String?,
+    ): DealRecapResponse
+
+    /** `GET /api/ai/deals/cards/:id`: what a card of the assistant's was filled with, for a task or for work. */
+    @GET("api/ai/deals/cards/{id}")
+    suspend fun behindTaskCard(
+        @Path("id") cardId: String,
+    ): BehindTaskCardDto
+
+    /** The same address, for an item that is looked for or sold. */
+    @GET("api/ai/deals/cards/{id}")
+    suspend fun behindItemCard(
+        @Path("id") cardId: String,
+    ): BehindItemCardDto
 
     /** `GET /api/ai/taken-care-of/pause-preview`: what "Pause all" stops. */
     @GET("api/ai/taken-care-of/pause-preview")

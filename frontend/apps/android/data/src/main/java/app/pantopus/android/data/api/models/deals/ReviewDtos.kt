@@ -94,6 +94,8 @@ data class DealProgressDto(
     /** "Finding your standing desk" */
     val headline: String = "",
     val facts: List<DealFactDto> = emptyList(),
+    /** When it was looked at last; for its own page, not for the row. */
+    @Json(name = "as_of") val asOf: String? = null,
 ) {
     /** The facts in their order; none is counted, added up or shortened here. */
     val line: String get() = facts.joinToString(" · ") { it.text }
