@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { myHomesQuery } from '@/lib/myHomes';
+import * as api from '@pantopus/api';
 import { useRemoval } from './useRemoval';
 import { removalMessage, validRemovalInput, type RemovalSummary } from './removalModel';
 import { usernameHandle } from '@pantopus/utils';
@@ -31,6 +32,18 @@ export default function MemberRemovalRecovery({ homeId, targetId, self = false }
   const leftHome = draft?.reviewed.target.is_self === true && outcome?.state === 'completed';
   const currentInput = draft ? { home_id: draft.home_id, target_user_id: draft.target_user_id } : context ? { home_id: context.home_id, target_user_id: context.target_user_id } : input;
   const finishedHere = !!input && finished === `${input.home_id}:${input.target_user_id}`;
+  // Straight to the window with the names in it: the page before it named neither the home nor the person. Once an
+  // opening, so Cancel stays cancelled.
+  const opened = useRef('');
+  const opens = input ? `${input.home_id}:${input.target_user_id}` : '';
+  const readyToOpen = vm.ready && !vm.blocked && !vm.busy && !draft && !context && !finishedHere && !vm.error;
+  const prepare = vm.prepare;
+  useEffect(() => {
+    if (!readyToOpen || !opens || opened.current === opens) return;
+    opened.current = opens;
+    const [home_id, target_user_id] = opens.split(':');
+    void prepare({ home_id, target_user_id });
+  }, [readyToOpen, opens, prepare]);
   const finish = async (requestId: string) => {
     const done = await vm.acknowledge(requestId);
     if (done?.outcome?.state === 'completed') setFinished(`${done.home_id}:${done.target_user_id}`);
@@ -69,6 +82,7 @@ export default function MemberRemovalRecovery({ homeId, targetId, self = false }
             <h2 ref={reviewHeading} tabIndex={-1} className="text-lg font-semibold">{context.target.is_self ? 'Leave this Home' : 'Remove member'}</h2>
             <ReviewSummary summary={context}/>
             <p className="text-sm">{context.target.is_self ? 'You’ll lose access to this Home. To come back later, add this Home again or ask someone in the household to invite you.' : 'They’ll lose access to this Home. You can invite them again later.'}</p>
+            <OpenTasks homeId={context.home_id} personId={context.target_user_id} self={context.target.is_self} />
             <div className="flex flex-wrap gap-2"><button className={button} disabled={vm.busy} onClick={vm.cancelReview}>Cancel</button>
               <button className={destructive} disabled={vm.busy} onClick={() => void vm.submit(context.decision_token)}>{vm.busy ? 'Saving…' : context.target.is_self ? 'Leave Home' : 'Remove member'}</button></div>
           </section>
@@ -91,6 +105,21 @@ export default function MemberRemovalRecovery({ homeId, targetId, self = false }
 function HomeAddress({ id }: { id: string }) {
   const { data } = useQuery(myHomesQuery());
   return <>{data?.homes?.find((home) => home.id === id)?.address || 'This home'}</>;
+}
+/** What they were going to do here: those tasks go back to the household (give_back_home_tasks). Nothing when unread or none. */
+function OpenTasks({ homeId, personId, self }: { homeId: string; personId: string; self: boolean }) {
+  const [open, setOpen] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setOpen(0);
+    void Promise.resolve().then(() => api.homeProfile.getHomeTasks(homeId)).then(({ tasks }) => {
+      if (active) setOpen((tasks as { assigned_to?: string | null; status?: string }[])
+        .filter((task) => task.assigned_to === personId && (task.status === 'open' || task.status === 'in_progress')).length);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [homeId, personId]);
+  if (!open) return null;
+  return <p className="text-sm">{self ? 'You have' : 'They have'} {open} open {open === 1 ? 'task' : 'tasks'} here. {open === 1 ? 'It goes' : 'They go'} back to the household for anyone to take.</p>;
 }
 function ReviewSummary({ summary, historical = false }: { summary: RemovalSummary; historical?: boolean }) {
   const t = summary.target;
