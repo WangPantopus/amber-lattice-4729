@@ -196,7 +196,10 @@ private fun OtherWays() {
     var open by rememberSaveable { mutableStateOf(false) }
     DealNoteAction(null, "Other ways to pay", { open = !open }, Modifier.testTag("myOffer.otherWays"), arrow = !open)
     if (open) {
-        DealNote("You can agree on one in Messages. Then nothing is held for you, and Pantopus can’t help when something is wrong.")
+        DealNote(
+            "You can agree on cash or another way with the seller in Messages. Then there’s no card hold and no code, and Pantopus " +
+                "can’t help if something is wrong.",
+        )
     }
 }
 

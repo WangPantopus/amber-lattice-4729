@@ -167,7 +167,14 @@ fun TakenCareScreen(
     }
     if (asksPause && data?.deals == true) {
         // With deals the server says what stops, and what doesn't.
-        PauseEverythingSheet(onClose = { asksPause = false }, taken = viewModel)
+        PauseEverythingSheet(
+            onClose = { asksPause = false },
+            onOpenLink = { link ->
+                asksPause = false
+                routes.onOpenLink(link)
+            },
+            taken = viewModel,
+        )
     } else if (asksPause) {
         CareQuestion(
             AICareConfirmDto(

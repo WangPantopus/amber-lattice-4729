@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +73,7 @@ import app.pantopus.android.ui.components.largestText
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
+import kotlinx.coroutines.delay
 
 /*
  * The few shapes the deal agent's pages share (docs/product/deal-agent/design-revision-2.html): a heading, a small label, a
@@ -438,6 +440,9 @@ fun DealRowsCard(
     }
 }
 
+/** Longer than a typed letter needs to come back, in milliseconds. */
+private const val ECHO = 250L
+
 /** A row that can't be typed in just now. */
 private const val WAITS = 0.45f
 
@@ -463,7 +468,13 @@ fun DealNumberRow(
     var typing by remember { mutableStateOf(false) }
     // The cursor stands after what is there already.
     var typed by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
-    if (typed.text != value) typed = TextFieldValue(value, TextRange(value.length))
+    // What was typed comes back a frame later. That echo never writes over what was typed since: only a value that stays another one
+    // counts, as when a letter isn't allowed or an amount is filled in.
+    LaunchedEffect(typed.text, value) {
+        if (typed.text == value) return@LaunchedEffect
+        delay(ECHO)
+        typed = TextFieldValue(value, TextRange(value.length))
+    }
     val ink = if (strong) PantopusColors.primary700 else PantopusColors.appText
     val size = if (strong) 17.sp else 16.sp
     val weight = if (strong) FontWeight.Bold else FontWeight.Normal
