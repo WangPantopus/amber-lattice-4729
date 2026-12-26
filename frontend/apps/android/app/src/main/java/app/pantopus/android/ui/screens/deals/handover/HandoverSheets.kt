@@ -63,7 +63,7 @@ private fun ReasonChoice(
     tag: String,
     enabled: Boolean,
     onChoose: () -> Unit,
-) = DealChoice(label, null, chosen, onChoose, Modifier.testTag(tag), enabled = enabled)
+) = DealChoice(label, null, chosen, onChoose, Modifier.testTag(tag), enabled = enabled, radio = true)
 
 /** What is wrong, and whether they took it (82A). What follows is read before it is sent. */
 @Composable
