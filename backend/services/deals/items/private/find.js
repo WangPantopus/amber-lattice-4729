@@ -19,6 +19,7 @@ const store = require('../../../dispatch/store');
 const { LIMITS, pickupDays } = require('../../../dispatch/goods/policy');
 const words = require('../../words');
 const badges = require('../../badge');
+const cards = require('../../card');
 const facts = require('../facts');
 const offers = require('../offers');
 const { privateOn, privateOnOrThrow } = require('../../switches');
@@ -240,6 +241,7 @@ function matchView(item, terms, now, { photos = [] } = {}) {
   // Only a thing whose owner chose a kind has a list to ask from.
   const listed = facts.kindOf(listing) === terms.kind;
   return {
+    card: cards.ofThing(listing, { cents: item.total, handoff: 'pickup', from: at?.[0], to: at?.[1], now: local, photo: photos[0]?.url || null, complete: item.fit === 'yes' ? cards.completeOf(item.said, terms.kind, 'owner') : null }),
     ref: ref(row.id), audience: 'private', audience_line: 'Private match', listing_id: null, title: listing.title, photos, fit: item.fit, headline: offers.buyerTitle(packet, local), total_cents: item.total, rows: rowsOf(packet, local), condition: facts.conditionText(listing),
     when_line: at ? `Pickup ${offers.dayIn(at[0], local)} ${words.fromTo(at[0], at[1])}` : null, place_line: item.distance, owner_line: 'From a verified neighbor',
     has: (item.said || []).filter((one) => one.answer === 'yes').map(({ must, own }) => ({ key: must.key, line: `${facts.mustText(terms.kind, must)}, ${own ? 'the owner told you' : 'confirmed by the owner'}` })), missing: listed ? open.map((fact) => ({ key: fact.key, question: fact.question })) : [], asked: Boolean(item.asked),
@@ -249,13 +251,16 @@ function matchView(item, terms, now, { photos = [] } = {}) {
   };
 }
 /** The one to look at first, when it is a private one (03B). */
-function proposalView(best, terms, now, { why = [] } = {}) {
-  const view = matchView(best, terms, now);
+function proposalView(best, terms, now, { why = [], photos = [] } = {}) {
+  const view = matchView(best, terms, now, { photos });
   const met = best.said.map(({ must }) => words.lower(facts.mustText(terms.kind, must)));
+  const needs = [met.length ? `${words.capital(words.listed(met))}, confirmed by the owner.` : null, `${view.when_line}.`].filter(Boolean).join(' ');
+  const chosen = ['A private match: only people it fits can see it.', ...why].filter(Boolean).join(' ');
   return {
-    kind: 'match', ref: view.ref, audience: 'private', audience_line: view.audience_line, listing_id: null, title: view.headline, name: best.listing.title, needs_title: 'Matches your requirements',
-    needs_line: [met.length ? `${words.capital(words.listed(met))}, confirmed by the owner.` : null, `${view.when_line}.`].filter(Boolean).join(' '), rows: view.rows.filter((row) => row.label !== 'Pickup'),
-    why_title: 'Why this one', why: ['A private match: only people it fits can see it.', ...why].filter(Boolean).join(' '), note: `${best.total ? 'This is the owner’s own price. ' : ''}Nothing is sent until you send it. The address opens once a pickup is booked.`,
+    card: { ...view.card, why: `${needs} ${chosen}` },
+    kind: 'match', badge: badges.badge('approval'), ref: view.ref, audience: 'private', audience_line: view.audience_line, listing_id: null, title: view.headline, name: best.listing.title, needs_title: 'Matches your requirements',
+    needs_line: needs, rows: view.rows.filter((row) => row.label !== 'Pickup'),
+    why_title: 'Why this one', why: chosen, note: `${best.total ? 'This is the owner’s own price. ' : ''}Nothing is sent until you send it. The address opens once a pickup is booked.`,
     button: 'Review offer', terms: null, offer: view.offer, talk: null, link: view.link,
   };
 }

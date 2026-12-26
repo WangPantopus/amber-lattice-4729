@@ -15,6 +15,7 @@ const blockService = require('../blockService');
 const gigPricingService = require('../gig/gigPricingService');
 const words = require('./words');
 const badges = require('./badge');
+const cards = require('./card');
 const scope = require('./scope');
 const places = require('./places');
 const { DealError } = require('./switches');
@@ -138,16 +139,18 @@ function proposeFrom(gig, bid) {
   return { label: 'Suggest a change', form: view.formFor(gig, offer, 'poster'), can_ask: view.askable(gig, offer) };
 }
 
-function bidView(gig, bid, { zone, now, hired, canCounter, paying = null, talk = null, canTalk = false, reserving = null }) {
+function bidView(gig, bid, { zone, now, hired, canCounter, paying = null, talk = null, canTalk = false, reserving = null, why: chosen = null }) {
   const total = words.dollars(totalOf(bid));
   const why = whyNot(gig, bid, now, paying) || reserving?.blocks(bid) || null;
   const outdated = scope.isOutdated(gig, bid);
-  const { from } = words.taskTimes(gig, zone);
+  const { from, to } = words.taskTimes(gig, zone);
   const start = bid.starts_at ? words.at(bid.starts_at, zone) : null;
   const day = start || from;
   const answered = Array.isArray(gig.requirements);
   return {
     id: bid.id, user_id: bid.user_id, status: bid.status,
+    // What it shows first (card.js), beside the person's portrait and reviews in `person`.
+    card: cards.ofBid({ cents: totalOf(bid), from: start || from, to: start ? words.at(bid.ends_at, zone) : to, now, scopeState: outdated ? 'unknown' : scope.scopeState(gig, bid), why: chosen }),
     // The one that is reserved says so; what it says beside the button is its own line.
     badge: reserving?.reservation?.bid_id === bid.id ? reserving.reservation.badge : badges.forBid(gig, bid, { reader: 'poster', outdated, now: now.toMillis() }), updated_at: bid.updated_at, amount_cents: centsOf(bid),
     person: person(bid, hired),
@@ -354,7 +357,7 @@ async function page(gig, { terms = null, deal = null, discussing = false, reserv
     title: count ? countWords(gig, count, now, zone) : gone.length ? `${words.capital(scope.offerWord(gig))}s that expired` : gigPriceRules.priceStyle(gig) === 'set_price' ? 'Compare helpers' : 'Compare bids',
     count_line: `${count} ${gigPriceRules.priceStyle(gig) === 'set_price' ? words.plural(count, 'person', 'people') : words.plural(count, 'bid')}`,
     subject_line: [from ? words.longDay(from, now) : null, gig.title].filter(Boolean).join(' · '),
-    bids: [...bids, ...gone].map((bid) => bidView(gig, bid, { zone, now, hired, canCounter, paying, talk: talking.byHelper.get(bid.user_id) || null, canTalk: reach.has(bid.user_id), reserving })),
+    bids: [...bids, ...gone].map((bid) => bidView(gig, bid, { zone, now, hired, canCounter, paying, talk: talking.byHelper.get(bid.user_id) || null, canTalk: reach.has(bid.user_id), reserving, why: found?.bid?.id === bid.id ? recommendationWords(gig, found, terms).line : null })),
     // The one the poster reserved, with its end and what happens then; null when there is none.
     ...(reserving ? { reservation: reserving.reservation } : {}),
     // People who suggested terms without a bid yet.

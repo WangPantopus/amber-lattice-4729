@@ -265,7 +265,7 @@ async function buyerPart(row, { now, at, live, all }) {
   const outside = found ? [...found.outside, ...(draws ? found.private.outside : [])] : [];
   const prefer = found ? find.decidedIn(found, config, { all: Boolean(draws) }) : null;
   const worth = found ? find.worthLine(found, config, { all: Boolean(draws) }) : null;
-  const proposed = () => (best.private ? privately().proposalView(best, config, now, { why: [worth, find.cheaperLine(best, outside, config), find.preferLine(prefer), evidenceLine] }) : find.proposalView(best, { ...found, outside }, config, now, { evidenceLine, prefer, worth }));
+  const proposed = () => (best.private ? privately().proposalView(best, config, now, { photos: photos.get(best.row.id), why: [worth, find.cheaperLine(best, outside, config), find.preferLine(prefer), evidenceLine] }) : find.proposalView(best, { ...found, outside }, config, now, { evidenceLine, prefer, worth }));
   return {
     proposal: talked || (best && !waits ? proposed() : null), matches: shown.map(drawn), ask: ask.map(drawn),
     matches_line: shown.length ? `${words.numberWord(shown.length)} ${words.plural(shown.length, 'fits', 'fit')}` : null, matches_note: waits ? 'You’ve made an offer. I’ll suggest the next one if it isn’t accepted.' : best ? keep : null,
