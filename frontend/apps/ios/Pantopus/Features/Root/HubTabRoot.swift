@@ -48,6 +48,8 @@ public enum HubRoute: Hashable {
     /// The Home's record page ("Your home's record"), from the Home profile or
     /// the `/homes/:id/record` link.
     case homeRecord(homeId: String)
+    /// "Tax appeal" for a Home of theirs; their default one without an id.
+    case taxAppeal(homeId: String?)
     /// Pets sub-screen for a specific home (T5.2.1).
     case homePets(homeId: String)
     /// Emergency info sub-screen for a specific home (T6.4b / P17).
@@ -511,6 +513,8 @@ public enum HubRoute: Hashable {
     case settingsAt(SettingsStackRoute)
     /// WS5.1 — full transaction history (`GET /api/wallet/transactions`).
     case walletActivityList
+    /// "View insights", and "Your money" from the wallet's summary (`opensInsights`).
+    case insights(InsightsPath)
     /// Invoices businesses sent you (`GET /api/businesses/invoices/received`), from the Wallet's Invoices row.
     case receivedInvoices
     /// "Orders & receipts": what the person booked, bought, was quoted and paid with businesses. Since 2026-12-20 it
@@ -1232,11 +1236,13 @@ public struct HubTabRoot: View {
             stackRoot
                 .readableColumn()
                 .environment(\.openBeside, openBeside(from: nil))
+                .environment(\.insightsStack, InsightsStack { path.append(.insights($0)) })
                 .swipesBackFromEdge()
                 .navigationDestination(for: HubRoute.self) { route in
                     launchScopedDestination(for: route) { path.append($0) }
                         .readableColumn()
                         .environment(\.openBeside, openBeside(from: route))
+                        .environment(\.insightsStack, InsightsStack { path.append(.insights($0)) })
                         .modifier(OwnHeaderBar(drawsOwnHeader: route.isAvailableAtLaunch && Self.drawsOwnHeader(route)))
                 }
             #if DEBUG
@@ -1510,7 +1516,8 @@ public struct HubTabRoot: View {
     /// Back, title and settings in one row (founder request 2026-11-07).
     static func drawsOwnHeader(_ route: HubRoute) -> Bool {
         switch route {
-        case .homeDashboard, .homeRecord, .savePlace, .maintenanceDetail, .billDetail, .pollDetail, .calendarEventDetail, .emergencyItem,
+        case .taxAppeal,
+             .homeDashboard, .homeRecord, .savePlace, .maintenanceDetail, .billDetail, .pollDetail, .calendarEventDetail, .emergencyItem,
              .documentDetail, .packageDetail, .homePhotos, .trustedNeighbors, .propertyDetails,
              .helpCenter, .guidanceTips, .publicProfile, .homeSettings, .homeSecurity, .homeOwnershipSecurity,
              .homeNotifications, .privacySettings, .knownBusinesses, .notificationSettings, .assistantMemory, .memoryPage, .assistantRules,
@@ -1521,7 +1528,7 @@ public struct HubTabRoot: View {
              .editBusinessPage, .pulseFeed, .gigsFeed, .marketplace, .beaconInsights,
              .supportTrainDetail, .manageTrain, .discoverHub, .chatConversation, .todayDetail,
              .explore, .ceremonialMailOpen, .mailWelcome, .mailboxMap, .vacationHold, .wallet, .walletAt, .settingsAt,
-             .walletActivityList, .stamps, .mailTask, .mailTaskList, .mailTranslation,
+             .walletActivityList, .insights, .stamps, .mailTask, .mailTaskList, .mailTranslation,
              .packageGig, .earn, .businessOwner, .businessOwnerAt, .businessCatalog, .businessInbox, .businessMailOffers, .viewAs,
              .businessOrders, .order, .businessPunchCard, .dispatchDetail, .table, .businessTables,
              .compareBids, .gigTalk, .deal, .homeSearch, .dealRecap, .findWork, .dealStart, .selling, .findItem, .listingPart,
@@ -1851,6 +1858,7 @@ public struct HubTabRoot: View {
         case .activityHub: return .activityHub(segment: nil)
         case .activeNow: return .activityHub(segment: .active)
         case .takenCareOf: return .assistantRules
+        case .taxAppeal: return .taxAppeal(homeId: nil)
         case .settings: return .menu
         case .helpSupport: return .helpCenter
         // The switcher's "Add a business".
@@ -1858,6 +1866,17 @@ public struct HubTabRoot: View {
         default:
             return homeId.isEmpty ? businessRoute(forDrawer: destination, businessId: businessId)
                 : homeRoute(forDrawer: destination, homeId: homeId, homeName: homeName)
+        }
+    }
+
+    /// Where a card's button on Tax appeal leads.
+    static func route(forTaxAppeal place: TaxAppealDestination) -> HubRoute {
+        switch place {
+        case .addHome: .addHome
+        case let .confirmOwner(homeId): .claimOwnership(homeId: homeId)
+        case let .claimStatus(homeId): .waitingRoom(homeId: homeId)
+        case let .money(homeId): .placeDetail(homeId: homeId, group: .money)
+        case let .homeRecord(homeId): .homeRecord(homeId: homeId)
         }
     }
 
@@ -2141,6 +2160,10 @@ public struct HubTabRoot: View {
             _ = router.consume()
         case .assistantRules:
             path.append(.assistantRules)
+            _ = router.consume()
+        case let .taxAppeal(homeId):
+            // Back from the payment page: the page it was opened from is still there, and asks about the payment itself.
+            if case .taxAppeal = path.last {} else { path.append(.taxAppeal(homeId: homeId)) }
             _ = router.consume()
         case .createBusiness:
             path.append(.createBusiness)
@@ -4702,6 +4725,8 @@ public struct HubTabRoot: View {
                 viewModel: WalletActivityListViewModel(),
                 onBack: pop
             )
+        case let .insights(asked):
+            InsightsPage(asked: asked) { pop() }
         case .receivedInvoices:
             ReceivedInvoicesView(viewModel: ReceivedInvoicesViewModel { invoiceId in
                 Task { @MainActor in push(.invoiceDetail(invoiceId: invoiceId)) }
@@ -4999,6 +5024,9 @@ public struct HubTabRoot: View {
             MemoryLinkScreen(page: page, onBack: { pop() }, onOpen: { push(.memoryPage($0)) }).pushedPage(page)
         case .assistantRules:
             AssistantRulesScreen { Task { @MainActor in pop() } }.pushedPage("assistantRules")
+        case let .taxAppeal(homeId):
+            TaxAppealView(homeId: homeId, onBack: { pop() }, onOpen: { place in push(Self.route(forTaxAppeal: place)) })
+                .pushedPage("taxAppeal.\(homeId ?? "")")
         case .dataExport:
             DataExportView { Task { @MainActor in pop() } }
         case .blockedUsers:
@@ -5061,7 +5089,8 @@ public struct HubTabRoot: View {
                         // A locked section's "Verify address" opens the same doors as the dashboard's verify sheet.
                         push(Self.verifyRoute(method, homeId: homeId))
                     },
-                    onOpenVerificationStatus: { push(.waitingRoom(homeId: homeId)) }
+                    onOpenVerificationStatus: { push(.waitingRoom(homeId: homeId)) },
+                    onOpenTaxAppeal: { push(.taxAppeal(homeId: homeId)) }
                 ),
                 // The Today page's "Open your ballot": back to Your Place, at its ballot card.
                 onOpenBallot: {
@@ -5180,6 +5209,7 @@ public struct HubTabRoot: View {
             viewModel: PlaceDashboardViewModel(
                 homeId: homeId,
                 onOpenDetail: { group in path.append(.placeDetail(homeId: homeId, group: group)) },
+                onOpenTaxAppeal: { path.append(.taxAppeal(homeId: homeId)) },
                 onOpenPulse: { path.append(.placePulse(homeId: homeId)) },
                 onSelectHome: { id in openPlaceRoot(homeId: id) },
                 onAddPlace: { path.append(.addHome) },

@@ -55,6 +55,7 @@ extension HubTabRoot {
         "rewards": .activityHub(segment: .rewards),
         "activity": .activityHub(segment: nil),
         "shop": .orderBookShop,
+        "tax_appeal": .taxAppeal(homeId: nil),
         // Their account.
         "edit_profile": .editProfile,
         "settings": .menu,

@@ -1,0 +1,319 @@
+package app.pantopus.android.data.api.models.crewday
+
+import com.squareup.moshi.Json
+import com.squareup.moshi.JsonClass
+
+// Crew Day for the crew that runs it (Business Mode, Orders, Crew Days). As in CrewDayDtos.kt, the words, the groups and
+// what can be done are the server's, and everything has a default.
+
+/** A day in the crew's list. */
+@JsonClass(generateAdapter = true)
+data class CrewDayRowDto(
+    val id: String = "",
+    val title: String = "",
+    @Json(name = "street_label") val streetLabel: String = "",
+    val city: String = "",
+    @Json(name = "date_text") val dateText: String = "",
+    @Json(name = "window_text") val windowText: String = "",
+    val state: CrewDayStateDto = CrewDayStateDto(),
+    val capacity: Int = 0,
+    @Json(name = "min_homes") val minHomes: Int? = null,
+    val committed: Int = 0,
+    @Json(name = "needs_reply") val needsReply: Int = 0,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayReadinessDto(
+    val ready: Boolean = false,
+    /** `publish_page` and `set_up_payouts`. */
+    val missing: List<String> = emptyList(),
+)
+
+/** The crew's own published catalog price: the only thing a saving is shown against. */
+@JsonClass(generateAdapter = true)
+data class CrewDayUsualPriceDto(
+    val id: String = "",
+    val name: String = "",
+    @Json(name = "price_cents") val priceCents: Int = 0,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayServiceDto(
+    val key: String = "",
+    val label: String = "",
+    val included: List<String> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayLimitsDto(
+    val capacity: Int = 8,
+    @Json(name = "horizon_days") val horizonDays: Int = 120,
+)
+
+/** `GET /api/crew-days/business/:id`. */
+@JsonClass(generateAdapter = true)
+data class CrewDayListDto(
+    @Json(name = "can_edit") val canEdit: Boolean = false,
+    val readiness: CrewDayReadinessDto = CrewDayReadinessDto(),
+    @Json(name = "fee_pct") val feePct: Double = 0.0,
+    @Json(name = "needs_you") val needsYou: List<CrewDayRowDto> = emptyList(),
+    val active: List<CrewDayRowDto> = emptyList(),
+    val drafts: List<CrewDayRowDto> = emptyList(),
+    val past: List<CrewDayRowDto> = emptyList(),
+    val requests: List<CrewDayRequestDto> = emptyList(),
+    @Json(name = "usual_prices") val usualPrices: List<CrewDayUsualPriceDto> = emptyList(),
+    val services: List<CrewDayServiceDto> = emptyList(),
+    val limits: CrewDayLimitsDto = CrewDayLimitsDto(),
+)
+
+/** The crew's other work that day, as hours. */
+@JsonClass(generateAdapter = true)
+data class CrewDayBusyDto(
+    val start: String = "",
+    val end: String = "",
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayJobDto(
+    val what: String = "",
+    val start: String = "",
+    val end: String = "",
+    @Json(name = "time_text") val timeText: String = "",
+)
+
+/** `GET /api/crew-days/business/:id/jobs?date=`. */
+@JsonClass(generateAdapter = true)
+data class CrewDayJobsResponse(
+    val jobs: List<CrewDayJobDto> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayHomeProblemDto(
+    @Json(name = "kind_label") val kindLabel: String? = null,
+    val note: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayHomeDayDto(
+    @Json(name = "window_start") val windowStart: String = "08:00",
+    @Json(name = "window_end") val windowEnd: String = "14:00",
+)
+
+/**
+ * A home on the crew's list, and (`GET /api/crew-days/homes/:id`) its own page with the conversation, photos and price.
+ * The server gives the address and the access note only to the people on the route, near the visit.
+ */
+@JsonClass(generateAdapter = true)
+data class CrewDayHomeDto(
+    val id: String = "",
+    val label: String = "",
+    val state: CrewDayStateDto = CrewDayStateDto(),
+    val actions: List<CrewDayActionDto> = emptyList(),
+    val details: String? = null,
+    val note: String? = null,
+    @Json(name = "price_cents") val priceCents: Int? = null,
+    val scope: String? = null,
+    @Json(name = "visit_text") val visitText: String = "",
+    val unread: Boolean = false,
+    val address: CrewDayAddressDto? = null,
+    @Json(name = "access_note") val accessNote: String? = null,
+    @Json(name = "has_access_note") val hasAccessNote: Boolean = false,
+    val problem: CrewDayHomeProblemDto? = null,
+    // Its own page only.
+    val day: CrewDayHomeDayDto? = null,
+    val thread: List<CrewDayThreadItemDto> = emptyList(),
+    @Json(name = "request_photos") val requestPhotos: List<CrewDayPhotoDto> = emptyList(),
+    val photos: List<CrewDayPhotoDto> = emptyList(),
+    val summary: String? = null,
+    @Json(name = "problem_photos") val problemPhotos: List<CrewDayPhotoDto> = emptyList(),
+    @Json(name = "net_cents") val netCents: Int? = null,
+    val included: List<String> = emptyList(),
+    @Json(name = "can_message") val canMessage: Boolean = false,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayGroupDto(
+    val key: String = "",
+    val label: String = "",
+    val homes: List<CrewDayHomeDto> = emptyList(),
+)
+
+/** The stops of one date in order, and the homes kept off it until their card is fixed. */
+@JsonClass(generateAdapter = true)
+data class CrewDayRouteDto(
+    val date: String = "",
+    @Json(name = "date_text") val dateText: String = "",
+    val stops: List<CrewDayHomeDto> = emptyList(),
+    @Json(name = "off_route") val offRoute: List<CrewDayHomeDto> = emptyList(),
+    val done: Int = 0,
+    val total: Int = 0,
+)
+
+/** Projected, collected and paid out are three different things, and are never shown as one. */
+@JsonClass(generateAdapter = true)
+data class CrewDayMoneyDto(
+    val homes: Int = 0,
+    @Json(name = "fee_pct") val feePct: Double = 0.0,
+    @Json(name = "customer_total_cents") val customerTotalCents: Int = 0,
+    @Json(name = "fee_cents") val feeCents: Int = 0,
+    @Json(name = "projected_net_cents") val projectedNetCents: Int = 0,
+    @Json(name = "collected_cents") val collectedCents: Int = 0,
+    @Json(name = "awaiting_payout_cents") val awaitingPayoutCents: Int = 0,
+    @Json(name = "paid_out_cents") val paidOutCents: Int = 0,
+    @Json(name = "in_review_cents") val inReviewCents: Int = 0,
+    @Json(name = "paused_cents") val pausedCents: Int = 0,
+    @Json(name = "refunded_cents") val refundedCents: Int = 0,
+    @Json(name = "card_problem_cents") val cardProblemCents: Int = 0,
+)
+
+/** What the crew may do about the whole day now. */
+@JsonClass(generateAdapter = true)
+data class CrewDayCanDto(
+    @Json(name = "confirm_early") val confirmEarly: Boolean = false,
+    val open: Boolean = false,
+    val move: Boolean = false,
+    @Json(name = "message_all") val messageAll: Boolean = false,
+    val cancel: Boolean = false,
+    val repeat: Boolean = false,
+    val share: Boolean = false,
+)
+
+/** The whole day for its crew (`GET /api/crew-days/:id/crew`): the offer, its homes by what they need, and the money. */
+@JsonClass(generateAdapter = true)
+data class CrewDayDetailDto(
+    val id: String = "",
+    val code: String = "",
+    val title: String = "",
+    val status: String = "",
+    val state: CrewDayStateDto = CrewDayStateDto(),
+    val service: String = "",
+    @Json(name = "service_label") val serviceLabel: String = "",
+    @Json(name = "street_label") val streetLabel: String = "",
+    val city: String = "",
+    val region: String = "",
+    val center: CrewDayPointDto = CrewDayPointDto(),
+    @Json(name = "radius_m") val radiusM: Int = 400,
+    @Json(name = "service_date") val serviceDate: String = "",
+    @Json(name = "window_start") val windowStart: String = "",
+    @Json(name = "window_end") val windowEnd: String = "",
+    @Json(name = "date_text") val dateText: String = "",
+    @Json(name = "window_text") val windowText: String = "",
+    @Json(name = "booking_closes_at") val bookingClosesAt: String? = null,
+    @Json(name = "booking_closes_text") val bookingClosesText: String? = null,
+    val commitment: String = "guaranteed",
+    val confirmed: Boolean = false,
+    val capacity: Int = 0,
+    val committed: Int = 0,
+    @Json(name = "min_homes") val minHomes: Int? = null,
+    @Json(name = "decide_by") val decideBy: String? = null,
+    @Json(name = "decide_by_text") val decideByText: String? = null,
+    @Json(name = "show_count") val showCount: Boolean = false,
+    val discoverable: Boolean = false,
+    @Json(name = "minutes_per_home") val minutesPerHome: Int? = null,
+    val busy: List<CrewDayBusyDto>? = null,
+    @Json(name = "reply_hours") val replyHours: Int = 24,
+    @Json(name = "tax_rate_bp") val taxRateBp: Int = 0,
+    @Json(name = "tax_included") val taxIncluded: Boolean = false,
+    val included: List<String> = emptyList(),
+    val excluded: List<String> = emptyList(),
+    @Json(name = "outside_only") val outsideOnly: Boolean = false,
+    @Json(name = "prep_note") val prepNote: String? = null,
+    @Json(name = "price_options") val priceOptions: List<CrewDayOptionDto>? = null,
+    @Json(name = "add_ons") val addOns: List<CrewDayOptionDto>? = null,
+    val crew: CrewDayCrewDto? = null,
+    @Json(name = "share_url") val shareUrl: String = "",
+    @Json(name = "can_edit") val canEdit: Boolean = false,
+    @Json(name = "editable_fields") val editableFields: List<String> = emptyList(),
+    @Json(name = "assigned_user_ids") val assignedUserIds: List<String>? = null,
+    val money: CrewDayMoneyDto? = null,
+    val groups: List<CrewDayGroupDto> = emptyList(),
+    val routes: List<CrewDayRouteDto> = emptyList(),
+    val rain: CrewDayDatesDto? = null,
+    val can: CrewDayCanDto = CrewDayCanDto(),
+    /** What calling the day off does, said before it is confirmed. */
+    @Json(name = "cancel_text") val cancelText: String? = null,
+    @Json(name = "past_customers") val pastCustomers: Int = 0,
+    @Json(name = "invitations_opened") val invitationsOpened: Int = 0,
+)
+
+/** How many homes a step about the whole day reached. */
+@JsonClass(generateAdapter = true)
+data class CrewDayReachDto(
+    val sent: Int = 0,
+    val invited: Int = 0,
+    val moved: Int = 0,
+)
+
+/** Every step on a day answers the day as it is now. */
+@JsonClass(generateAdapter = true)
+data class CrewDayStepResponse(
+    @Json(name = "crew_day") val crewDay: CrewDayDetailDto? = null,
+    val result: CrewDayReachDto? = null,
+)
+
+/** Every step on a home answers that home. */
+@JsonClass(generateAdapter = true)
+data class CrewDayHomeResponse(
+    val home: CrewDayHomeDto? = null,
+)
+
+// ── What the crew sends ──
+
+@JsonClass(generateAdapter = true)
+data class CrewDayReasonBody(
+    val reason: String,
+)
+
+/** A date to offer; hours as "08:00". */
+@JsonClass(generateAdapter = true)
+data class CrewDayDateBody(
+    val date: String,
+    @Json(name = "window_start") val windowStart: String,
+    @Json(name = "window_end") val windowEnd: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayDatesBody(
+    val dates: List<CrewDayDateBody>,
+    val note: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayOrderBody(
+    @Json(name = "booking_ids") val bookingIds: List<String>,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayLateBody(
+    val minutes: Int,
+    val date: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayPriceBody(
+    @Json(name = "total_cents") val totalCents: Int,
+    val scope: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayExtraBody(
+    val description: String,
+    @Json(name = "amount_cents") val amountCents: Int,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayEtaBody(
+    @Json(name = "eta_start") val etaStart: String,
+    @Json(name = "eta_end") val etaEnd: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayDoneBody(
+    @Json(name = "photo_paths") val photoPaths: List<String>,
+    val summary: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayTeamBody(
+    @Json(name = "assigned_user_ids") val assignedUserIds: List<String>,
+)

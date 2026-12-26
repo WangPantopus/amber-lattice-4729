@@ -448,9 +448,10 @@ extension PlaceIntelligence {
         moneyCards?.first { $0.id == "property_tax_check" }
     }
 
-    /// Any other card of the Home Money Check, each under its own title.
+    /// Any other card of the Home Money Check, each under its own title. The packet's is for builds from before Tax appeal,
+    /// whose button is on the page.
     var otherMoneyCards: [PlaceMoneyCard] {
-        (moneyCards ?? []).filter { $0.id != "property_tax_check" }
+        (moneyCards ?? []).filter { $0.id != "property_tax_check" && $0.id != "appeal_packet" }
     }
 
     /// Set up but not verified (T1): every lock is the verify-by-mail step, never another claim.

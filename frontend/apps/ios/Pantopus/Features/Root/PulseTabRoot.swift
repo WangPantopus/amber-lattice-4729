@@ -40,6 +40,8 @@ public enum PulseRoute: Hashable {
     case chatConversation(InboxConversationDestination)
     /// My posts on one of its tabs (`MyPostsTab`): "View" on a "Saved." toast opens Saved (PULSEREPOST contract §5).
     case myPosts(initialTab: String)
+    /// "View insights" on something of your own (`opensInsights`).
+    case insights(InsightsPath)
 }
 
 /// NavigationStack wrapper for the Pulse tab.
@@ -177,11 +179,13 @@ public struct PulseTabRoot: View {
                 NavigationStack(path: navigationPathBinding) {
                     feedPage
                         .readableColumn()
+                        .environment(\.insightsStack, InsightsStack { path.append(.insights($0)) })
                         .toolbar(.hidden, for: .navigationBar)
                         .swipesBackFromEdge()
                         .navigationDestination(for: PulseRoute.self) { route in
                             destination(for: route)
                                 .readableColumn()
+                                .environment(\.insightsStack, InsightsStack { path.append(.insights($0)) })
                                 // My posts keeps the system bar (its title, Back and filter), as in the Place stack.
                                 .modifier(OwnHeaderBar(drawsOwnHeader: route.drawsOwnHeader))
                         }
@@ -397,6 +401,8 @@ public struct PulseTabRoot: View {
             chatConversation(dest)
         case let .myPosts(initialTab):
             Self.myPostsScreen(initialTab: initialTab) { path.append($0) }
+        case let .insights(asked):
+            InsightsPage(asked: asked, onBack: pop)
         }
     }
 }
@@ -531,7 +537,7 @@ private final class PulseDetailModels {
             case let .post(postId): Self.isWritten(models[postId]?.composerText) || models[postId]?.selectedReplyAttachment != nil
             case let .chatConversation(chat):
                 Self.isWritten(conversations[chat]?.composerText) || conversations[chat]?.queuedAttachments.isEmpty == false
-            case .publicProfile, .myPosts: false
+            case .publicProfile, .myPosts, .insights: false
             }
         }
     }

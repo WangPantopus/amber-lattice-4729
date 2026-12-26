@@ -1,5 +1,6 @@
 package app.pantopus.android.ui.screens.listings
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -9,6 +10,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
+import app.pantopus.android.ui.screens.insights.InsightsRow
 import app.pantopus.android.ui.screens.settings.rules.SellingEntry
 import app.pantopus.android.ui.screens.shared.list_of_rows.FabAction
 import app.pantopus.android.ui.screens.shared.list_of_rows.FabVariant
@@ -55,7 +57,12 @@ fun MyListingsScreen(
                 onClick = onCompose,
             ),
         onBack = onBack,
-        // Under the tabs, also over an empty list: somebody who sells only privately has nothing in it.
-        customHeader = onSelling?.let { open -> { SellingEntry(open, Modifier.padding(Spacing.s4)) } },
+        customHeader = {
+            Column {
+                InsightsRow(line = "What sold, who looked, and how long things take", path = "listings")
+                // Under the tabs, also over an empty list: somebody who sells only privately has nothing in it.
+                onSelling?.let { open -> SellingEntry(open, Modifier.padding(Spacing.s4)) }
+            }
+        },
     )
 }

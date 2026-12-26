@@ -15,6 +15,7 @@ import SwiftUI
 public struct MyTasksView: View {
     @State private var viewModel: MyTasksViewModel
     @Environment(\.openBeside) private var openBeside
+    @State private var insights: InsightsPath?
 
     public init(viewModel: MyTasksViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -26,13 +27,19 @@ public struct MyTasksView: View {
             // "Rebook a favorite helper". Renders above the list and collapses
             // to nothing when the server has no rebookable tasks, so it never
             // costs a task-less poster any vertical space.
-            RebookRailView { gig in
-                viewModel.rebook(gig)
+            VStack(spacing: Spacing.s0) {
+                if LaunchFeatures.openGigs {
+                    InsightsRow(line: "Who looked, and what they offered") { insights = InsightsPath(path: "tasks") }
+                }
+                RebookRailView { gig in
+                    viewModel.rebook(gig)
+                }
             }
         }
         .opensBeside(openBeside, placeholder: "Pick a task to see it here.", icon: .clipboardList) { row in
             [HubRoute.gigDetail(gigId: row.id), YouRoute.gigDetail(gigId: row.id)]
         }
+        .opensInsights($insights)
         .accessibilityIdentifier("my-tasks")
         .onDisappear { viewModel.retire() }
         .onChange(of: viewModel.isCurrentAccount) { _, current in

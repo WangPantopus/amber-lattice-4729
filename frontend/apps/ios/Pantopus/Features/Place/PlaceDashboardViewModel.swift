@@ -79,6 +79,8 @@ final class PlaceDashboardViewModel {
     private var reloadPending = false
     private var copyRevision = 0
     let onOpenDetail: (PlaceDetailGroup) -> Void
+    /// "Tax appeal" for this Home.
+    let onOpenTaxAppeal: () -> Void
     /// Open the full Today's Pulse stream (the hero taps here).
     let onOpenPulse: () -> Void
     /// Switch the dashboard to another of the user's homes.
@@ -116,6 +118,7 @@ final class PlaceDashboardViewModel {
         homeId: String,
         api: APIClient = .shared,
         onOpenDetail: @escaping (PlaceDetailGroup) -> Void = { _ in },
+        onOpenTaxAppeal: @escaping () -> Void = {},
         onOpenPulse: @escaping () -> Void = {},
         onSelectHome: @escaping (String) -> Void = { _ in },
         onAddPlace: @escaping () -> Void = {},
@@ -135,6 +138,7 @@ final class PlaceDashboardViewModel {
         self.homeId = homeId
         self.api = api
         self.onOpenDetail = onOpenDetail
+        self.onOpenTaxAppeal = onOpenTaxAppeal
         self.onOpenPulse = onOpenPulse
         self.onSelectHome = onSelectHome
         self.onAddPlace = onAddPlace

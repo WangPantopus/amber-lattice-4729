@@ -66,12 +66,14 @@ import app.pantopus.android.core.LaunchFeature
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.core.perf.ScreenTiming
 import app.pantopus.android.core.routing.DeepLinkRouter
+import app.pantopus.android.core.security.SecureScreenEffect
 import app.pantopus.android.core.security.SensitiveScreenGuard
 import app.pantopus.android.data.ai.AIComposerDraft
 import app.pantopus.android.data.ai.AIComposerDrafts
 import app.pantopus.android.data.ai.AIScreenContext
 import app.pantopus.android.data.api.models.businesses.BusinessAccessDto
 import app.pantopus.android.data.api.models.businesses.BusinessPermission
+import app.pantopus.android.data.api.models.insights.InsightActionDto
 import app.pantopus.android.data.api.models.mailbox.CardSheetKind
 import app.pantopus.android.data.api.models.mailbox.CardSheetList
 import app.pantopus.android.data.api.models.saved.SavedItemDto
@@ -195,6 +197,7 @@ import app.pantopus.android.ui.screens.businesses.mode.BusinessTabLoading
 import app.pantopus.android.ui.screens.businesses.mode.BusinessTabScaffold
 import app.pantopus.android.ui.screens.businesses.mode.businessTabs
 import app.pantopus.android.ui.screens.businesses.mode.catalogTitle
+import app.pantopus.android.ui.screens.businesses.mode.landing
 import app.pantopus.android.ui.screens.businesses.mode.showsIn
 import app.pantopus.android.ui.screens.businesses.mode.subs
 import app.pantopus.android.ui.screens.businesses.money.BUSINESS_CUSTOMERS_FILTER_KEY
@@ -246,6 +249,16 @@ import app.pantopus.android.ui.screens.contentdetail.InvoiceDetailViewModel
 import app.pantopus.android.ui.screens.contentdetail.ListingDetailScreen
 import app.pantopus.android.ui.screens.creator_audience.YourAudienceScreen
 import app.pantopus.android.ui.screens.creator_inbox.CreatorInboxScreen
+import app.pantopus.android.ui.screens.crewday.CrewDayExternalRoutes
+import app.pantopus.android.ui.screens.crewday.CrewDayRoutes
+import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTab
+import app.pantopus.android.ui.screens.crewday.crewDayRoutes
+import app.pantopus.android.ui.screens.crewday.crewDaysTabActions
+import app.pantopus.android.ui.screens.crewday.mine.TodayCrewDaysActions
+import app.pantopus.android.ui.screens.crewday.openAskForCrewDay
+import app.pantopus.android.ui.screens.crewday.openCrewDayBoard
+import app.pantopus.android.ui.screens.crewday.openCrewDayInvitation
+import app.pantopus.android.ui.screens.crewday.openCrewDayVisit
 import app.pantopus.android.ui.screens.discoverbusinesses.DiscoverBusinessesScreen
 import app.pantopus.android.ui.screens.discoverbusinesses.DiscoverBusinessesTarget
 import app.pantopus.android.ui.screens.discoverbusinesses.OrderBookShopRoutes
@@ -441,6 +454,10 @@ import app.pantopus.android.ui.screens.inbox.newmessage.NewMessageScreen
 import app.pantopus.android.ui.screens.inbox.search.ChatSearchResult
 import app.pantopus.android.ui.screens.inbox.search.ChatSearchResultKind
 import app.pantopus.android.ui.screens.inbox.search.ChatSearchScreen
+import app.pantopus.android.ui.screens.insights.InsightsScreen
+import app.pantopus.android.ui.screens.insights.InsightsViewModel
+import app.pantopus.android.ui.screens.insights.OwnInsights
+import app.pantopus.android.ui.screens.insights.WalletMoneySummary
 import app.pantopus.android.ui.screens.listing_offers.ListingOffersScreen
 import app.pantopus.android.ui.screens.listing_offers.ListingOffersViewModel
 import app.pantopus.android.ui.screens.listings.MyListingsScreen
@@ -566,6 +583,9 @@ import app.pantopus.android.ui.screens.place.privacy.PRIVACY_MIRROR_HOME_ID_KEY
 import app.pantopus.android.ui.screens.place.privacy.PlacePrivacyMirrorScreen
 import app.pantopus.android.ui.screens.place.pulse.PLACE_PULSE_HOME_ID_KEY
 import app.pantopus.android.ui.screens.place.pulse.PlacePulseScreen
+import app.pantopus.android.ui.screens.place.taxappeal.TaxAppealRoutes
+import app.pantopus.android.ui.screens.place.taxappeal.TaxAppealScreen
+import app.pantopus.android.ui.screens.place.taxappeal.TaxAppealViewModel
 import app.pantopus.android.ui.screens.place.today.TodayQuickActions
 import app.pantopus.android.ui.screens.place.today.TodayTabScreen
 import app.pantopus.android.ui.screens.place.today.TodayTabViewModel
@@ -934,6 +954,11 @@ private object ChildRoutes {
     const val HOME_RECORD = "homes/{${HomeRecordViewModel.HOME_ID_KEY}}/record"
 
     fun homeRecord(homeId: String): String = "homes/$homeId/record"
+
+    /** "Tax appeal" for one of the person's homes; their default one without it. */
+    const val TAX_APPEAL = "tax-appeal?${TaxAppealViewModel.HOME_KEY}={${TaxAppealViewModel.HOME_KEY}}"
+
+    fun taxAppeal(homeId: String?): String = if (homeId == null) "tax-appeal" else "tax-appeal?${TaxAppealViewModel.HOME_KEY}=$homeId"
 
     /**
      * W3 — Place Intelligence dashboard for a home. The Home tab
@@ -2501,6 +2526,11 @@ private object ChildRoutes {
 
     fun walletAsk(ask: String): String = "wallet/open/$ask"
 
+    /** A person's own insights (`GET /api/insights/<path>`), by that path: "post/<id>", "money?period=month". */
+    const val INSIGHTS = "insights?${InsightsViewModel.PATH_KEY}={${InsightsViewModel.PATH_KEY}}"
+
+    fun insights(path: String): String = "insights?${InsightsViewModel.PATH_KEY}=${Uri.encode(path)}"
+
     /** WS5.1 — full wallet transaction history. */
     const val WALLET_ACTIVITY = "wallet/activity"
 
@@ -2981,6 +3011,40 @@ private fun NavHostController.leaveFor(
     leaving: Int,
 ) = navigate(route) { popUpTo(leaving) { inclusive = true } }
 
+/** Where a button of a person's own insights opens; null for one this app has no screen for, which isn't drawn. */
+private fun insightRoute(action: InsightActionDto): String? {
+    val id = action.id.orEmpty()
+    return when (action.kind) {
+        "insights" -> action.path?.let(ChildRoutes::insights)
+        "home_money" -> ChildRoutes.placeDetail(id, "money")
+        "find_order" -> ChildRoutes.ORDER_BOOK_SHOP
+        "payouts" -> ChildRoutes.SETTINGS_PAYMENTS
+        "edit_post" -> ChildRoutes.editPost(id)
+        "open_plan", "plan_again" -> PlansRoutes.plan(id)
+        "edit_listing" -> ChildRoutes.editListing(id)
+        "new_listing" -> ChildRoutes.COMPOSE_LISTING
+        "see_offers" -> if (action.about == "task") ChildRoutes.gigDetail(id) else ChildRoutes.listingOffers(id)
+        "edit_task" -> ChildRoutes.editGig(id)
+        "new_task" -> ChildRoutes.quickPostGig(GigsCategory.All.key)
+        "find_tasks" -> ChildRoutes.GIGS_FEED
+        else -> null
+    }
+}
+
+/** Opens it. A plan or a task its insights were opened from is right under them: they close, instead of a second copy opening. */
+private fun NavHostController.openInsightAction(action: InsightActionDto) {
+    val route = insightRoute(action) ?: return
+    val under = previousBackStackEntry
+    val isUnder =
+        action.id != null &&
+            when (action.kind) {
+                "open_plan", "plan_again" -> under?.arguments?.getString(PlansRoutes.PLAN_ID_KEY) == action.id
+                "see_offers" -> action.about == "task" && under?.destination?.route?.startsWith("gigs/{") == true
+                else -> false
+            }
+    if (isUnder) popBackStack() else navigate(route)
+}
+
 /** Opens a business's page on its bag ("Order again"). */
 private fun NavHostController.openBag(businessId: String) =
     navigate(ChildRoutes.businessProfile(businessId, opening = StorefrontOpening(bag = true)))
@@ -3339,7 +3403,7 @@ private val SAVED_PAGE_OFFLINE_STRIP_ROUTES =
     setOf(
         PantopusRoute.Place.path, PantopusRoute.Today.path, PantopusRoute.Nearby.path, PantopusRoute.Mail.path,
         PantopusRoute.Messages.path, PantopusRoute.Pulse.path, PantopusRoute.Profile.path, ChildRoutes.PLACE_DASHBOARD,
-        ChildRoutes.PLACE_DETAIL, ChildRoutes.SAVED_PLACE_DETAIL,
+        ChildRoutes.PLACE_DETAIL, ChildRoutes.SAVED_PLACE_DETAIL, ChildRoutes.TAX_APPEAL,
         ChildRoutes.PULSE_FEED, ChildRoutes.PULSE_POST, ChildRoutes.CHAT_CONVERSATION, ChildRoutes.PROFILE,
         ChildRoutes.PUBLIC_PROFILE, ChildRoutes.NOTIFICATIONS_ROUTE, ChildRoutes.CONNECTIONS_ROUTE, ChildRoutes.MY_POSTS_ROUTE,
         ChildRoutes.SAVED_PLACES, ChildRoutes.MENU, ChildRoutes.EXPLORE_ROUTE,
@@ -3723,6 +3787,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val firstPlanDeciding by firstPlan.deciding.collectAsStateWithLifecycle()
     val firstPlanId by firstPlan.planId.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { firstPlan.evaluate() }
+    // "View insights" from any menu opens over the screen that asked.
+    LaunchedEffect(Unit) { OwnInsights.requests.collect { navController.navigate(ChildRoutes.insights(it)) } }
     LaunchedEffect(firstPlanId) {
         val id = firstPlanId ?: return@LaunchedEffect
         // Over the first tab, so Back lands on the app's usual first screen. A link that is opening wins.
@@ -4170,6 +4236,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 navController.navigate(ChildRoutes.homeRecord(pending.id))
                 DeepLinkRouter.consume()
             }
+            is DeepLinkRouter.Destination.TaxAppeal -> {
+                navController.navigate(ChildRoutes.taxAppeal(pending.homeId))
+                DeepLinkRouter.consume()
+            }
             is DeepLinkRouter.Destination.ClaimOwnership -> {
                 navController.navigate(ChildRoutes.claimOwnership(pending.id))
                 DeepLinkRouter.consume()
@@ -4443,6 +4513,31 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     bizLinks.open?.invoke(inMode, BusinessTab.Orders, BusinessSub.Orders, pending.orderId)
                 } else {
                     navController.navigate(ChildRoutes.businessOrders(pending.businessId, pending.orderId))
+                }
+                DeepLinkRouter.consume()
+            }
+            // Crew Day: an invitation, the person's own visit, their list, or asking for a day.
+            is DeepLinkRouter.Destination.CrewDayInvitation -> {
+                navController.openCrewDayInvitation(pending.code)
+                DeepLinkRouter.consume()
+            }
+            is DeepLinkRouter.Destination.CrewDayVisit -> {
+                navController.openCrewDayVisit(pending.bookingId)
+                DeepLinkRouter.consume()
+            }
+            DeepLinkRouter.Destination.MyCrewDays -> {
+                navController.navigate(CrewDayRoutes.MINE) { launchSingleTop = true }
+                DeepLinkRouter.consume()
+            }
+            is DeepLinkRouter.Destination.AskForCrewDay -> {
+                navController.openAskForCrewDay(pending.crewId)
+                DeepLinkRouter.consume()
+            }
+            is DeepLinkRouter.Destination.CrewDayBoard -> {
+                // The crew's day, over Business Mode's Orders and Crew Days, then the home the notice is about over it.
+                val inMode = if (fromChat || overPage) null else bizLinks.business(pending.businessId)
+                navController.openCrewDayBoard(pending.businessId, pending.dayId, pending.homeId) {
+                    if (inMode != null) bizLinks.open?.invoke(inMode, BusinessTab.Orders, BusinessSub.CrewDays, null)
                 }
                 DeepLinkRouter.consume()
             }
@@ -5207,6 +5302,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 }
                             }
                         },
+                        crewDays =
+                            TodayCrewDaysActions(
+                                onOpenVisit = { id -> navController.navigate(CrewDayRoutes.visit(id)) },
+                                onOpenInvitation = { code -> navController.navigate(CrewDayRoutes.invitation(code)) },
+                            ),
                         plans =
                             PlansTodayActions(
                                 onOpenPlan = { id -> openInPlansTab(PlansRoutes.plan(id)) },
@@ -5372,6 +5472,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         )
                     }
                 }
+                crewDayRoutes(navController, crewDayExternalRoutes(navController))
                 plansRoutes(
                     nav = navController,
                     external =
@@ -5856,6 +5957,32 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     todayPickupHomeId = homeId
                                     navController.navigateToRootTab(PantopusRoute.Today)
                                 },
+                            ),
+                        onOpenTaxAppeal = { navController.navigate(ChildRoutes.taxAppeal(homeId)) },
+                    )
+                }
+                composable(
+                    route = ChildRoutes.TAX_APPEAL,
+                    arguments =
+                        listOf(
+                            navArgument(TaxAppealViewModel.HOME_KEY) {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
+                        ),
+                ) {
+                    TaxAppealScreen(
+                        onBack = { navController.popBackStack() },
+                        routes =
+                            TaxAppealRoutes(
+                                onAddHome = { navController.navigate(ChildRoutes.ADD_HOME) },
+                                onConfirmOwner = { homeId -> navController.navigate(ChildRoutes.claimOwnership(homeId)) },
+                                onClaimStatus = { homeId -> navController.navigate(ChildRoutes.waitingRoom(homeId)) },
+                                onOpenMoney = { homeId ->
+                                    navController.navigate(ChildRoutes.placeDetail(homeId, PlaceDetailGroup.MONEY.slug))
+                                },
+                                onOpenRecord = { homeId -> navController.navigate(ChildRoutes.homeRecord(homeId)) },
                             ),
                     )
                 }
@@ -7941,6 +8068,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenOrder = { navController.navigate(ChildRoutes.orderTracker(it)) },
                         onOpenTable = { navController.navigate(TablePages.table(it)) },
                         onVerifyHome = { navController.navigate(ChildRoutes.MY_HOMES) },
+                        onOpenCrewDay = { code -> navController.navigate(CrewDayRoutes.invitation(code)) },
+                        askForCrewDay = { id, name -> navController.navigate(CrewDayRoutes.ask(id, name)) },
                         onEdit = { navController.navigate(ChildRoutes.editBusinessPage(businessId)) },
                     )
                 }
@@ -7987,6 +8116,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenOrder = { navController.navigate(ChildRoutes.orderTracker(it)) },
                         onOpenTable = { navController.navigate(TablePages.table(it)) },
                         onVerifyHome = { navController.navigate(ChildRoutes.MY_HOMES) },
+                        onOpenCrewDay = { code -> navController.navigate(CrewDayRoutes.invitation(code)) },
+                        askForCrewDay = { id, name -> navController.navigate(CrewDayRoutes.ask(id, name)) },
                         onEdit = { navController.navigate(ChildRoutes.editBusinessPage(businessId)) },
                     )
                 }
@@ -9991,12 +10122,40 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 )
                             },
                             underBalance = {
+                                WalletMoneySummary(
+                                    onOpen = { navController.openInsightAction(it) },
+                                    opens = { insightRoute(it) != null },
+                                    modifier = Modifier.padding(top = Spacing.s3),
+                                )
                                 PayWalletLinks(
                                     onPaymentMethods = { navController.navigate(ChildRoutes.SETTINGS_PAYMENTS) },
                                     onReceipts = { navController.navigate(ChildRoutes.myOrders(ActivitySegment.Receipts)) },
                                 )
                             },
                         )
+                    }
+                }
+                composable(
+                    route = ChildRoutes.INSIGHTS,
+                    arguments = listOf(navArgument(InsightsViewModel.PATH_KEY) { type = NavType.StringType }),
+                ) { entry ->
+                    val isMoney = entry.arguments?.getString(InsightsViewModel.PATH_KEY).orEmpty().startsWith("money")
+                    val screen: @Composable () -> Unit = {
+                        InsightsScreen(
+                            onBack = { navController.popBackStack() },
+                            onOpen = { navController.openInsightAction(it) },
+                            opens = { insightRoute(it) != null },
+                        )
+                    }
+                    if (isMoney) {
+                        SecureScreenEffect()
+                        SensitiveScreenGuard(
+                            reason = "Verify to access your Wallet",
+                            onRejected = { navController.popBackStack() },
+                            content = screen,
+                        )
+                    } else {
+                        screen()
                     }
                 }
                 composable(ChildRoutes.WALLET_ACTIVITY) {
@@ -11601,6 +11760,7 @@ private fun PlaceDashboardDestination(
             onBallotOpened = onBallotOpened,
             onAsk = { context -> navController.navigate(ChildRoutes.askPantopus(context)) },
             onOpenTodayRadon = onOpenTodayRadon,
+            onOpenTaxAppeal = { navController.navigate(ChildRoutes.taxAppeal(homeId)) },
             openVerify = openVerify,
             onVerifyOpened = onVerifyOpened,
         )
@@ -11748,6 +11908,7 @@ private fun mailOffersAccess(access: BusinessAccessDto) =
     )
 
 /** The screen a business link's section opens over its owner view; null when the owner view itself shows it. */
+@Suppress("CyclomaticComplexMethod")
 private fun businessSectionRoute(
     businessId: String,
     section: String?,
@@ -11760,6 +11921,7 @@ private fun businessSectionRoute(
         "money" -> ChildRoutes.businessMoney(businessId)
         "statement" -> ChildRoutes.businessStatement(businessId)
         "quotes" -> ChildRoutes.businessQuotes(businessId)
+        "crew-days" -> CrewDayRoutes.crewList(businessId)
         "catalog" -> ChildRoutes.businessCatalog(businessId)
         "orders" -> ChildRoutes.businessOrders(businessId)
         "team" -> ChildRoutes.businessTeam(businessId)
@@ -11851,6 +12013,7 @@ private fun routeForDrawer(
         NavigationDrawerDestination.TakenCareOf -> ChildRoutes.SETTINGS_RULES
         NavigationDrawerDestination.MyBookings -> SchedulingRoutes.MY_BOOKINGS
         NavigationDrawerDestination.MyOrders -> ChildRoutes.MY_ORDERS
+        NavigationDrawerDestination.CrewDays -> CrewDayRoutes.MINE
         NavigationDrawerDestination.PickupOrders -> ChildRoutes.PICKUP_ORDERS
         NavigationDrawerDestination.Rewards -> ChildRoutes.REWARDS
         NavigationDrawerDestination.OrderBookShop -> ChildRoutes.ORDER_BOOK_SHOP
@@ -11880,6 +12043,7 @@ private fun routeForDrawer(
         NavigationDrawerDestination.PostTask ->
             if (DealSwitches.isScopeOn) ChildRoutes.composeGig(GigsCategory.All.key) else ChildRoutes.quickPostGig(GigsCategory.All.key)
         NavigationDrawerDestination.WalletAndPayments -> ChildRoutes.WALLET
+        NavigationDrawerDestination.TaxAppeal -> ChildRoutes.taxAppeal(null)
         NavigationDrawerDestination.Settings -> ChildRoutes.MENU
         NavigationDrawerDestination.HelpSupport -> ChildRoutes.SETTINGS_HELP
         // Home rows: each opens its screen for the Home picked in the switcher.
@@ -11919,6 +12083,7 @@ private fun routeForDrawer(
         NavigationDrawerDestination.BusinessCustomers,
         NavigationDrawerDestination.BusinessReviews,
         NavigationDrawerDestination.BusinessQuotes,
+        NavigationDrawerDestination.BusinessCrewDays,
         NavigationDrawerDestination.BusinessMailOffers,
         NavigationDrawerDestination.BusinessScanCoupon,
         NavigationDrawerDestination.BusinessActivity,
@@ -11985,6 +12150,7 @@ private fun businessRouteForDrawer(
         NavigationDrawerDestination.BusinessInsights -> ChildRoutes.businessOwnerSection(businessId, OwnerSection.Insights)
         NavigationDrawerDestination.BusinessReviews -> ChildRoutes.businessOwnerSection(businessId, OwnerSection.Reviews)
         NavigationDrawerDestination.BusinessQuotes -> ChildRoutes.businessQuotes(businessId)
+        NavigationDrawerDestination.BusinessCrewDays -> CrewDayRoutes.crewList(businessId)
         NavigationDrawerDestination.BusinessScanCoupon -> ChildRoutes.businessOwnerSection(businessId, OwnerSection.Scan)
         NavigationDrawerDestination.BusinessCustomers -> ChildRoutes.businessCustomers(businessId)
         NavigationDrawerDestination.BusinessMailOffers -> MailOffersRoutes.businessMailOffers(businessId, business.title)
@@ -12077,6 +12243,7 @@ private fun otherRouteForGoTo(key: String): String? =
         "new_post" -> ChildRoutes.composePost(PulseIntent.All.key)
         "new_moment" -> MomentsRoutes.compose()
         "new_plan" -> PlansRoutes.host()
+        "crew_days" -> CrewDayRoutes.MINE
         "support_trains" -> ChildRoutes.SUPPORT_TRAINS
         "support_train_new" -> ChildRoutes.START_SUPPORT_TRAIN
         "sell" -> ChildRoutes.COMPOSE_LISTING.takeIf { LaunchFeatures.marketplace }
@@ -12099,6 +12266,7 @@ private fun otherRouteForGoTo(key: String): String? =
         "my_posts" -> ChildRoutes.MY_POSTS
         "homes" -> ChildRoutes.MY_HOMES
         "add_home" -> ChildRoutes.ADD_HOME
+        "tax_appeal" -> ChildRoutes.taxAppeal(null)
         "businesses" -> ChildRoutes.MY_BUSINESSES
         "add_business" -> ChildRoutes.CREATE_BUSINESS
         else -> null
@@ -12224,6 +12392,16 @@ private fun ActivityHub(
     )
 }
 
+/** Where Crew Day's pages hand off to screens the app already has. */
+private fun crewDayExternalRoutes(navController: NavHostController) =
+    CrewDayExternalRoutes(
+        openInvoice = { navController.navigate(ChildRoutes.invoiceDetail(it)) },
+        openBusiness = { navController.navigate(ChildRoutes.businessProfile(it)) },
+        openAddHome = { navController.navigate(ChildRoutes.ADD_HOME) },
+        openPublish = { navController.navigate(ChildRoutes.editBusinessPage(it)) },
+        openPayouts = { navController.navigate(ChildRoutes.businessPaymentsOwner(it)) },
+    )
+
 /** The tab args: the business, the sub-tab, and Orders' order and Orders' and Catalog's owner for the bookings screens. */
 private fun bizNavArgs(tab: BusinessTab) =
     listOf(navArgument(ChildRoutes.BUSINESS_OWNER_ID_KEY) { type = NavType.StringType }) +
@@ -12255,6 +12433,7 @@ private fun bizLanding(section: String?): BizLanding =
         "orders" -> BizLanding(BusinessTab.Orders, BusinessSub.Orders)
         "quotes" -> BizLanding(BusinessTab.Orders, BusinessSub.Quotes)
         "bookings" -> BizLanding(BusinessTab.Orders, BusinessSub.Bookings)
+        "crew-days" -> BizLanding(BusinessTab.Orders, BusinessSub.CrewDays)
         "inbox" -> BizLanding(BusinessTab.Orders, BusinessSub.Inbox)
         "catalog" -> BizLanding(BusinessTab.Catalog, BusinessSub.Items)
         "locations" -> BizLanding(BusinessTab.Catalog, BusinessSub.Hours)
@@ -12323,7 +12502,7 @@ private fun BusinessModeTab(
     val asksRegisters = BusinessSub.Registers in tab.subs(access)
     LaunchedEffect(businessId, asksRegisters) { if (asksRegisters) registers.look(businessId) }
     var picked by rememberSaveable { mutableStateOf(entry.arguments?.getString(ChildRoutes.BIZ_SUB_KEY)) }
-    val sub = BusinessSub.of(tab, picked)?.takeIf { it in subs } ?: subs.firstOrNull()
+    val sub = BusinessSub.of(tab, picked)?.takeIf { it in subs } ?: subs.landing()
     val home: () -> Unit = { onOpenTab(BusinessTab.Home, null) }
     // A tab this person may not open (a link to Money for counter staff): Home, never a page that only says no.
     if (tab != BusinessTab.Home && access != null && subs.isEmpty()) {
@@ -12405,6 +12584,7 @@ private fun BusinessModeTab(
                     )
                 }
             BusinessSub.Bookings -> BookingsInboxScreen(onBack = home, onNavigate = { route -> navController.navigate(route) })
+            BusinessSub.CrewDays -> CrewDaysTab(crewDaysTabActions(navController, crewDayExternalRoutes(navController), onBack = home))
             BusinessSub.Quotes ->
                 BusinessQuotesListScreen(
                     onBack = home,
@@ -12676,6 +12856,7 @@ private fun DeepLinkRouter.Destination.leavesBusinessMode(): Boolean =
         is DeepLinkRouter.Destination.BusinessOwner,
         is DeepLinkRouter.Destination.BusinessTables,
         is DeepLinkRouter.Destination.BusinessOrder,
+        is DeepLinkRouter.Destination.CrewDayBoard,
         is DeepLinkRouter.Destination.BusinessConversation,
         is DeepLinkRouter.Destination.PosConnected,
         is DeepLinkRouter.Destination.EditBusinessPage,

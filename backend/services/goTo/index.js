@@ -35,8 +35,8 @@ function once(read) {
   return () => (answer ??= read());
 }
 
-/** The homes a person lives in, their default first, each with what they may open there. */
-async function homesOf(userId) {
+/** The homes a person lives in, their default first, each with what they may open there. `most`: how many of them. */
+async function homesOf(userId, most = PLACES) {
   const [{ data, error }, location] = await Promise.all([
     supabaseAdmin.from('HomeOccupancy').select('home_id, verification_status, verification_source, home:home_id(id, name, address, created_by_user_id)')
       .eq('user_id', userId).eq('is_active', true).limit(10),
@@ -46,7 +46,7 @@ async function homesOf(userId) {
   const homes = [...new Map((data || []).filter((row) => row.home?.id).map((row) => [row.home.id, { ...row.home, name: homeNameFor(userId, row.home, row) }])).values()];
   const first = homes.some((home) => home.id === location?.homeId) ? location.homeId : homes[0]?.id;
   homes.sort((a, b) => Number(b.id === first) - Number(a.id === first));
-  return Promise.all(homes.slice(0, PLACES).map(async (home) => {
+  return Promise.all(homes.slice(0, most).map(async (home) => {
     const access = await homeAccess.getUserAccess(home.id, userId);
     return {
       id: home.id, name: home.name || home.address || 'Your home', isDefault: home.id === first,
@@ -174,4 +174,4 @@ async function goTo(user, text) {
   return rows.filter(({ path }) => !seen.has(path) && seen.add(path)).slice(0, ROWS);
 }
 
-module.exports = { goTo };
+module.exports = { goTo, homesOf };
