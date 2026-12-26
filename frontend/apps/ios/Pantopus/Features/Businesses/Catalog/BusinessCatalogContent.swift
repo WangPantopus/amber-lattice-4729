@@ -216,6 +216,8 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
     public var categoryId: String?
     /// People can order it for pickup (Wave D).
     public var isOrderable = false
+    /// Switched on for them on a new item, not by them: without one price it is left off, not refused.
+    var orderableByDefault = false
     /// How many are left, as typed; empty when nobody counts.
     public var stock = ""
     /// What `stock` was when the editor opened: only a change is sent.
@@ -319,6 +321,16 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
         offersOrdering && (kind == .product || kind == .menuItem)
     }
 
+    /// What can be put in a bag has one price, of at least $0.50.
+    private var hasOnePrice: Bool {
+        (CatalogPrice.cents(price) ?? 0) >= 50 && CatalogPrice.cents(priceMax) == nil
+    }
+
+    /// The switch is on by itself, and the item has no price to order it at yet.
+    var waitsForPrice: Bool {
+        orderableByDefault && !hasOnePrice
+    }
+
     public var stockError: String? {
         let typed = stock.trimmingCharacters(in: .whitespaces)
         guard canBeOrdered, isOrderable, !typed.isEmpty else { return nil }
@@ -334,8 +346,8 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
     }
 
     private var orderingError: String? {
-        guard canBeOrdered, isOrderable else { return nil }
-        guard let cents = CatalogPrice.cents(price), cents >= 50, CatalogPrice.cents(priceMax) == nil else {
+        guard canBeOrdered, isOrderable, !waitsForPrice else { return nil }
+        guard hasOnePrice else {
             return "To order it for pickup, give it one price of at least $0.50."
         }
         return stockError ?? prepError ?? CatalogOptionGroupDraft.problem(in: options)
@@ -346,7 +358,7 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
         let typed = stock.trimmingCharacters(in: .whitespaces)
         let count: BusinessCatalogItemRequest.Ordering.Stock = typed == seededStock ? .unchanged
             : Int(typed).map { .counted($0) } ?? .notCounted
-        let orderable = canBeOrdered && isOrderable
+        let orderable = canBeOrdered && isOrderable && !waitsForPrice
         // Only a change is sent.
         let changed = options != seededOptions || prepMinutes != seededPrep
         let making = orderable && changed ? BusinessCatalogItemRequest.Ordering.Making(
@@ -472,28 +484,5 @@ public struct BusinessCatalogContent: Sendable, Hashable {
     public init(items: [BusinessCatalogItemRow], categories: [BusinessCatalogCategoryRow]) {
         self.items = items
         self.categories = categories
-    }
-}
-
-/// Four render states for the catalog manager.
-public enum BusinessCatalogState: Sendable, Equatable {
-    case loading
-    /// No items yet — the categories still load so "Add item" can assign one.
-    case empty(categories: [BusinessCatalogCategoryRow])
-    case loaded(BusinessCatalogContent)
-    case error(message: String)
-
-    /// Categories regardless of which loaded-ish state we're in.
-    public var categories: [BusinessCatalogCategoryRow] {
-        switch self {
-        case let .empty(categories): categories
-        case let .loaded(content): content.categories
-        case .loading, .error: []
-        }
-    }
-
-    public var items: [BusinessCatalogItemRow] {
-        if case let .loaded(content) = self { return content.items }
-        return []
     }
 }

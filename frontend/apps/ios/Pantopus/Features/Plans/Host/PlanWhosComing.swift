@@ -285,7 +285,7 @@ struct PlanWhosComingScreen: View {
 
     /// The account behind a row, for its profile; a guest without an account has none.
     private func accountId(_ row: PlanWhoRow) -> String? {
-        model.list?.invites.first { $0.id == row.inviteId }?.person?.userId
+        row.userId
     }
 
     private func remove(_ row: PlanWhoRow) {
@@ -337,6 +337,7 @@ struct PlanWhosComingScreen: View {
                 .planFont(.small)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+            PlanGuestWords(note: row.note)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

@@ -1471,6 +1471,8 @@ private struct CreateOrAskHost: ViewModifier {
             }
             .fullScreenCover(isPresented: $model.composingPost) {
                 PulseComposeFlowView(
+                    // While the new Pulse is on, a Post opens on the words wherever it is begun.
+                    opensOnWords: PulseReinventedFlags.shared.isOn,
                     onCancel: { model.composingPost = false },
                     onPosted: { _ in model.composingPost = false }
                 )
