@@ -38,6 +38,7 @@ struct ReservedHelperCard: View {
                 // A payment that was begun says so; else the button does.
                 if isPaying { Text(reservation.lead).scaledFont(16) }
                 Text(reservation.line).scaledFont(16)
+                if let why = reservation.why, !why.isEmpty { DealWhy(line: why, identifier: "reserved.why").id(reservation.bidId) }
                 buttons
             }
             .foregroundStyle(Theme.Color.appText)
@@ -121,12 +122,17 @@ struct GigNotBooked: View {
 
     @ViewBuilder private var card: some View {
         if let reserved = viewModel.viewerReservation {
-            DealCard(
-                title: reserved.title,
-                line: [viewModel.viewerBid?.proposedTime, reserved.line].compactMap(\.self).joined(separator: "\n"),
-                tone: .warning,
-                identifier: "gigDetail.reserved"
-            )
+            let rows = reserved.rows ?? []
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                DealCard(
+                    title: reserved.title,
+                    // A server that sends no rows says the hour only with the bid.
+                    line: [rows.isEmpty ? viewModel.viewerBid?.proposedTime : nil, reserved.line].compactMap(\.self).joined(separator: "\n"),
+                    tone: .warning,
+                    identifier: "gigDetail.reserved"
+                )
+                if !rows.isEmpty { DealRowGroup(rows: rows, identifier: "gigDetail.reserved.rows") }
+            }
         } else if viewModel.viewerIsBeingPaidFor {
             DealCard(
                 title: "They\u{2019}re booking you now.",

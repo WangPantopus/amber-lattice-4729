@@ -25,6 +25,8 @@ public struct GigReservation: Decodable, Sendable, Hashable {
     public let lead: String
     public let line: String
     public let rows: [DealRowDTO]
+    /// Why Pantopus chose them, as it was then. Nil for whoever didn't give the instruction.
+    public let why: String?
     public let whatHappens: ItemReservation.Words
     public let othersSee: ItemReservation.Words
     /// "Pay $85 and book".
@@ -33,7 +35,7 @@ public struct GigReservation: Decodable, Sendable, Hashable {
     public let cancel: Button?
 
     private enum CodingKeys: String, CodingKey {
-        case badge, state, until, title, lead, line, rows, pay, cancel
+        case badge, state, until, title, lead, line, rows, why, pay, cancel
         case bidId = "bid_id"
         case whatHappens = "what_happens"
         case othersSee = "others_see"
@@ -48,6 +50,8 @@ public struct GigReservedForYou: Decodable, Sendable, Hashable {
     public let until: String?
     public let title: String
     public let line: String
+    /// When it would be, and what they would receive.
+    public let rows: [DealRowDTO]?
 }
 
 public struct GigReservationReceiptResponse: Decodable, Sendable {

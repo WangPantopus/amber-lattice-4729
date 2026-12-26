@@ -219,7 +219,7 @@ seller is asked, a helper withdraws while the poster looks. **After a restart** 
 |---|---|
 | Whoever is reserved can withdraw, but "Update bid" isn't there and the bar only writes to the poster; the poster's list of bids has no "Counter" and "Reject" for that one | A change ends the reservation, and nobody would expect it |
 | While the poster pays, the helper's bid stays on the page with "Wait for confirmation before preparing or leaving." | The page had lost the bid and offered "Place bid" |
-| The pages read again when the notice about a reservation comes and right after its two hours | The task's room isn't told of either |
+| The pages read again when the notice about a reservation comes and right after its two hours, besides the task's own room | A page outside that room hears nothing else, and an older server didn't tell the room |
 | Only the server's "paid" is green. Between the yes and the bank's answer the page says "Checking payment" | An offer counts as completed from the yes on |
 | The code is kept in the device's keychain, for this person and this sale only, and goes with the sale, a sign-out or another account | It charges a card |
 | Blocking from "Safety concern" cancels first, with the reason that only Pantopus sees | A block alone would have left the hold and the question open |
@@ -243,6 +243,4 @@ moved kept its older place. What the running app showed besides: a reserved help
 
 ## Still weak
 
-- The server sends no reason for its pick while somebody is reserved, so "Why I chose this one" of drawing 81A isn't there, on any platform.
-- What a reserved helper would receive (81B) isn't sent with their bid either.
-- Nothing tells a task's open page that the poster began to pay: the helper reads it on the next look.
+- Why Pantopus chose the one it reserved is only there for whoever gave the instruction, and not for a reservation from before that was kept.
