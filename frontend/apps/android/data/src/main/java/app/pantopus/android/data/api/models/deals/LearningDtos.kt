@@ -111,6 +111,9 @@ data class TouchedDealDto(
     val line: String = "",
     val link: String? = null,
 ) {
+    /** This change paused it, so it waits to be read again. One that was paused before only lost what was forgotten. */
+    val waits: Boolean get() = line.startsWith("Paused.")
+
     override fun toString(): String = "TouchedDeal"
 }
 
