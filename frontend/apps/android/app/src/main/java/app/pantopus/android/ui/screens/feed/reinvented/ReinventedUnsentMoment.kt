@@ -142,7 +142,7 @@ internal fun UnsentMomentCard(viewModel: UnsentMomentViewModel = hiltViewModel()
         AlertDialog(
             onDismissRequest = { asksDiscard = false },
             title = { Text("Discard this Moment?") },
-            text = { Text("Its picture and words are only on this phone. They will be gone.") },
+            text = { Text("It is only on this phone, and will be gone.") },
             confirmButton = {
                 TextButton(
                     onClick = {

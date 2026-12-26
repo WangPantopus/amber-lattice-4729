@@ -63,7 +63,7 @@ struct MomentsUnsentCard: View {
                 Button("Discard", role: .destructive) { unsent.discard(first) }
                 Button("Keep", role: .cancel) {}
             } message: {
-                Text("Its picture and words are only on this phone. They will be gone.")
+                Text("It is only on this phone, and will be gone.")
             }
         }
     }
