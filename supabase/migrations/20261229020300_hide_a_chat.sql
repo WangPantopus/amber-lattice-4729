@@ -11,7 +11,7 @@ SET LOCAL lock_timeout = '5s';
 ALTER TABLE public."ChatParticipant" ADD COLUMN IF NOT EXISTS hidden_at timestamptz;
 COMMENT ON COLUMN public."ChatParticipant".hidden_at IS 'When this person hid the chat from their own list; it shows again once a newer message is in it.';
 
--- As 20261224233000 left it, with the chats this person hid left out.
+-- As 20261224233000 left it (nothing on dev has changed it since), with the chats this person hid left out.
 CREATE OR REPLACE FUNCTION public.get_chat_inbox_page(p_user_id uuid, p_limit integer, p_before_at timestamp with time zone, p_before_key text, p_since timestamp with time zone, p_query text, p_matching_people uuid[])
  RETURNS jsonb
  LANGUAGE sql
