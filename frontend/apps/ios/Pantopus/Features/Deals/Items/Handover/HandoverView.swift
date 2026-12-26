@@ -219,7 +219,7 @@ private struct HandoverIsOver: View {
         if offer.status == "accepted", offer.checkout?.state == "authorized" || offer.badge?.key == "held" {
             return model.isSeller
                 ? ("Their card is held for this.", "You haven\u{2019}t been paid yet. Don\u{2019}t hand it over until it says Paid.")
-                : ("Your card is held for this.", "You\u{2019}re charged only when you confirm that you have it. The listing has the button.")
+                : ("Your card is held for this.", "You\u{2019}re charged only when you confirm that you have it: on the listing.")
         }
         switch offer.status {
         case "accepted":
