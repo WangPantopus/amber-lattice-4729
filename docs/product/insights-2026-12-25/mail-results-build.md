@@ -3,7 +3,8 @@
 The [design](README.md) says what and why. This says how, for whoever finishes it. The founder approved these drawings on
 December 25 ("Do step 1, then stop: Trustworthy mail results"). Part 1 only: parts 2 to 4 wait for the founder's word.
 
-**State on December 26: the server and the website are done and tried on a real local database. The phones are next.**
+**State on December 26: the server, the website, iPhone, iPad, the open Duo and Android are done and tried on a real local
+database, as the shop and as a resident. It waits for the merge (last section).**
 
 ## The one idea
 
@@ -17,7 +18,8 @@ itself. If something reads badly, it is changed in `backend/services/campaignMon
 page: null | {                       null: a draft, or not paid for yet. The app keeps what it shows for those today.
   version: 1,
   head: { title, sub, status: { text, tone }, state: { title, body } | null,
-          meter: { text, reads_text, fraction, foot, fee } | null },
+          meter: { text, reads_text, fraction, foot, fee } | null,
+          end_label },                 what the button that ends it says: End and refund, End (nothing left) or End note
   happened: { text, note, tiles: [tile] } | null,
   worth:    { tiles: [tile], note } | null,
   next:     { title, body, action: { kind, label, change? } | null } | null,
@@ -42,8 +44,8 @@ row:  { kind: 'bar' | 'line', label, value, sub, private, strong, fraction?, ton
 - `table` (Compare): `{ heading, columns, rows: [{ label, values: [{ value, private }] }] }`. `choices`: `[{ id, name, line, chosen }]`,
   for "Choose campaigns", up to `most`. Picking asks the same address again with `?compare=<id>,<id>` (empty: none).
 
-`action.kind`: `draft` posts `{ change }` to `…/:campaignId/draft-again`, which answers `{ campaign, step }`: open that draft in the
-composer on `step` (`audience` or `offer`). `ordering_settings` opens the ordering settings. `scan_coupon` opens Scan coupon. A
+`action.kind`: `draft` posts `{ change }` to `…/:campaignId/draft-again`, which answers `{ campaign, step, said }`: open that draft in
+the composer on `step` (`audience` or `offer`), with `said` at the top ("The ring was 1 mile. Now it's 2 miles."). `ordering_settings` opens the ordering settings. `scan_coupon` opens Scan coupon. A
 button never sends anything. Hide a `draft` button from someone who can't manage ads.
 
 ## What homes did
@@ -83,7 +85,14 @@ the same code up again, and the rest go back to a new scan.
 - **`mail_offer` and `mail_note`** are in the visit sources and in neither fee list.
 - **The drawing of a first mailing in a small town** says $5 for 30 homes. The least there is $6.
 
-## What is left
+- **A small campaign has plain lines, no bars.** One full bar beside "Kept private" read as a result.
+- **The first two days say little:** no "Was it worth it?", and no "cost you nothing", while homes are still opening it.
+- **Nothing left, nothing promised.** With the budget read to the last dollar, no line, button or question speaks of a refund.
+- **"Draft it wider" shows only when a wider ring exists**, and "too close to call" is said when a difference could be chance.
+- **When a page can't be read again**, the last one stays, with the time it is from. After a relaunch without a connection there is
+  only the error and Try again: the page isn't kept on the phone.
+
+## What was built, and checked
 
 Server
 - [x] The page, the counts, what homes did, compare, draft again, the counter's words and amounts, the order-started event
@@ -92,24 +101,24 @@ Web (`frontend/apps/web`, `frontend/packages/api`)
 - [x] Results page from `page` (`components/business/mail/CampaignResults.tsx`), every state, light and dark, at 390, 1,280 and 1,920 px
 - [x] Compare's picker, the suggestion's button, the composer opening on a step
 - [x] Shelf: `seen`. Offer page: taps, `source=mail_offer`, Share through the server
-- [x] Composer: a button for a postcard (the phones had it). The location was already there on the web and iPhone; **Android has none**
+- [x] Composer: a button for a postcard (the phones had it). The location was already there on the web and iPhone
 - [x] Scan coupon: three amounts, the refusals
 
 iPhone, iPad and Duo (`Features/Businesses/MailOffers`, `Features/Mailbox/LocalOffers`)
-- [ ] The same results page, the picker, the button, and Scan coupon
-- [ ] Shelf: `seen`, and taking a piece off it. Offer: taps, a link to the business's page (missing today), Share through the server
+- [x] The same results page, the picker, the button, and Scan coupon
+- [x] Shelf: `seen`, and taking a piece off it. Offer: taps, a link to the business's page (it was missing), Share through the server
 
 Android (`ui/screens/businesses/mail_offers`, `ui/screens/mailbox/local_offers`)
-- [ ] The same results page, the picker, the button, and Scan coupon
-- [ ] Composer: which location it is about, when there is more than one
-- [ ] Shelf: `seen`, and taking a piece off it. Offer: taps, Share through the server
-- [ ] The business mail link opens Mail & Offers: today `RootTabScreen.kt` sends `mail` to Loyalty & Offers, one tap short
+- [x] The same results page, the picker, the button, and Scan coupon
+- [x] Composer: which location it is about, when there is more than one. A button for a postcard needs its words and its link
+- [x] Shelf: `seen`, and taking a piece off it. Offer: taps, Share through the server
+- [x] The business mail link opens Mail & Offers over Loyalty & Offers, where it stopped before
 
 Then, on all of them
-- [ ] The list under "Checked on every platform" in the design, as the business and as a resident
-- [ ] Loading, error with Try again, and the last answer when offline
-- [ ] An app from before this still shows its own page: nothing it reads has changed
-- [ ] A fresh reader's critique of the new screens, then one more pass (two rounds at most)
+- [x] The list under "Checked on every platform" in the design, as the business and as a resident
+- [x] Loading, error with Try again, and the last answer while it can't be read again
+- [x] An app from before this still shows its own page: `dev`'s answer for 37 campaigns is in the new one, unchanged
+- [x] A fresh reader's critique of the new screens, then one more pass (two rounds at most)
 
 ## Before merging
 

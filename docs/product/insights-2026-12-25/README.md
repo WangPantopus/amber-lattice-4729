@@ -189,7 +189,8 @@ December 25 (`20261226014500_mail_campaign_true_counts.sql`: five columns and on
 
 ### 1. Trustworthy mail results
 
-Approved by the founder on December 25. What each app still has to do is listed in [mail-results-build.md](mail-results-build.md).
+Approved by the founder on December 25. Built on the server and all three apps; how, and what was checked, is in
+[mail-results-build.md](mail-results-build.md).
 
 - [x] `CampaignDelivery`: `seen_at`, `stopped_business_at`, `tapped_website_at`, `tapped_directions_at`, `tapped_profile_at`,
       `tapped_order_at`, `checkout_started_at`, `qr_shown_at`, `shared_at`.
@@ -200,13 +201,13 @@ Approved by the founder on December 25. What each app still has to do is listed 
 - [x] `mail_offer` and `mail_note` as counting-only sources, kept out of `DISCOVERED` in `pricing.js`. Quotes already leave
       `mail_coupon` out on purpose (`DISCOVERED_SOURCES` in `quotes.js`): that stays. **Before and after, the same purchase
       has the same fee.**
-- [ ] The offer links to the business's page on iPhone, as on web and Android. Dismiss on the shelf on both phones. Share with
+- [x] The offer links to the business's page on iPhone, as on web and Android. Dismiss on the shelf on both phones. Share with
       household does more than save to the Vault. The web composer gets the postcard button and a choice of location.
 - [x] One `checkout_started` event for every order page, with the business, the delivery if there is one, and the bag's
       subtotal. Phase 4a reads the same event. Nothing records an order being started today: `BusinessOrder` begins when it is
       placed.
 - [x] When homes opened, as first day, days 2 and 3, and day 4 or later.
-- [ ] The results page for each format and state (1 to 9 reads, nobody used it, on hold for a payment dispute), choosing
+- [x] The results page for each format and state (1 to 9 reads, nobody used it, on hold for a payment dispute), choosing
       campaigns to compare, the amounts and the refusals at the counter, and the first suggestions.
 
 ### 2. Mail intelligence and the resident's side
