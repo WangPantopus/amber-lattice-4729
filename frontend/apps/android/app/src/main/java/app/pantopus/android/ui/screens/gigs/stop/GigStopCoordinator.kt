@@ -244,6 +244,8 @@ class GigStopCoordinator(
             // It was sent with the terms of its reason, which can cost less.
             preview = fetchPreview(current, original.action, ticket, original.reason) ?: return
         }
+        // What it was confirmed with has changed, so the server can't take it any more.
+        if (preview.activeRequestId == null && preview.terms != original.terms) return acceptOrForget(current, original, ticket)
         _state.value =
             _state.value.copy(
                 canRetry = original.actorId == actor() && preview.isAsIn(original),
@@ -308,7 +310,7 @@ class GigStopCoordinator(
             if (!owns(ticket)) return@operation
             when (response) {
                 is NetworkResult.Success -> accept(current, response.data, request.requestId, request, ticket)
-                is NetworkResult.Failure -> notConfirmed(current, response.error, request, ticket, isNew = state.request == null)
+                is NetworkResult.Failure -> notConfirmed(current, response.error, request, ticket)
             }
         }
     }
@@ -318,11 +320,10 @@ class GigStopCoordinator(
         problem: NetworkError,
         request: GigStopRequest,
         ticket: Int,
-        isNew: Boolean,
     ) {
         if (retiresAccess(problem)) throw problem
         if (recoverConflict(current, problem, request, ticket)) return
-        if (isNew && forgetRefused(current, problem, request, ticket)) return
+        if (recoverRefused(current, problem, request, ticket)) return
         error("The result is not confirmed. Check status to recover this request before trying another action.")
     }
 
@@ -352,11 +353,7 @@ class GigStopCoordinator(
         return if (wanted == _state.value.readFor) preview else fetchPreview(current, action, ticket, wanted)
     }
 
-    /**
-     * The terms changed between reading and confirming. The server says so about a request it keeps, too: only one that was just sent for the
-     * first time, and that isn't there, is forgotten. Then the new terms are read, and nothing goes on without another confirmation.
-     */
-    private suspend fun forgetRefused(
+    private suspend fun recoverRefused(
         current: Target,
         error: NetworkError,
         refused: GigStopRequest,
@@ -364,15 +361,48 @@ class GigStopCoordinator(
     ): Boolean {
         if (error !is NetworkError.ClientError || error.code != HttpURLConnection.HTTP_CONFLICT) return false
         if (runCatching { conflictAdapter.fromJson(error.body.orEmpty()) }.getOrNull()?.code != "STOP_TERMS_CHANGED") return false
-        val there = repository.request(current.gigId, refused.requestId)
-        if (there !is NetworkResult.Failure || there.error != NetworkError.NotFound) return false
-        if (!owns(ticket)) return true
-        store.complete(current.key, refused, canCommit = { ownsCommit(ticket) })
-        // Without the old terms on the page: if the new ones can't be read now, there is nothing to confirm.
-        _state.value = _state.value.copy(request = null, preview = null, recoveryAvailable = false, asksAboutFee = false)
-        readTerms(current, refused.action, ticket)
-        if (owns(ticket)) _state.value = _state.value.copy(error = "This changed a moment ago. Read it again before you confirm.")
+        acceptOrForget(current, refused, ticket)
         return true
+    }
+
+    /**
+     * The task changed between reading and confirming. The server says so of a request it has, too: that one stays, and how it stands is
+     * shown. Only one that it doesn't know is forgotten; without that the task couldn't be canceled from this phone any more. It is asked
+     * after the change was seen: until then a request that is still on its way can go through.
+     */
+    private suspend fun acceptOrForget(
+        current: Target,
+        original: GigStopRequest,
+        ticket: Int,
+    ) {
+        when (val known = repository.request(current.gigId, original.requestId)) {
+            is NetworkResult.Success -> if (owns(ticket)) accept(current, known.data, original.requestId, original, ticket)
+            is NetworkResult.Failure -> if (known.error == NetworkError.NotFound) forget(current, original, ticket) else throw known.error
+        }
+    }
+
+    /** What the task says now is read for this page's own action, and nothing goes out without another tap. */
+    private suspend fun forget(
+        current: Target,
+        original: GigStopRequest,
+        ticket: Int,
+    ) {
+        if (!owns(ticket)) return
+        store.complete(current.key, original, canCommit = { ownsCommit(ticket) })
+        _state.value =
+            _state.value.copy(
+                request = null, progress = null, preview = null, canRetry = false, recoveryAvailable = false, recoveryError = null,
+                asksAboutFee = false,
+            )
+        try {
+            if (!current.recoveryOnly) readTerms(current, current.action, ticket)
+        } catch (error: NetworkError) {
+            // It is forgotten either way: "Check status" reads the new terms again.
+            if (retiresAccess(error)) throw error
+        }
+        if (!owns(ticket)) return
+        val next = if (current.recoveryOnly) "Open the task’s actions again to continue." else "Read it again before you confirm."
+        _state.value = _state.value.copy(error = "This changed before it went through, so nothing was done. $next")
     }
 
     private suspend fun accept(
