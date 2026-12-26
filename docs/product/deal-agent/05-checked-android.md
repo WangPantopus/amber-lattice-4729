@@ -145,6 +145,31 @@ offers page and "Taken care of".
 - A fact or an hour of a listing that is up is corrected in the listing's own form: Continue through its steps, then save.
 - When something can't be sent from the listing's page, the reason is only a short message at the bottom.
 
+# Phase 5 on Android: the handover and "Handle everything"
+
+From [the contract](./09-commitment-contract.md), [the drawings](./15-promise-screens.html) and [the founder's review](./17-founder-review.md), seen
+in an emulator in the night to December 26, 2026, from both sides against a local backend, with a stand-in for Stripe. Behind
+`deal_reserve`, `deal_auto_work` and `deal_auto_reserve`, all off.
+
+| Drawing | What was seen | Seen as |
+|---|---|---|
+| 83A | Before a card is held: the photo, the price, "Hold $210 on my card", other ways to pay, "Release reservation" | buyer; the seller's page beside it with what they receive |
+| 59, 60 | A card held, before the hour and in the handover time: the two checks, "Confirm receipt and pay" | buyer |
+| 60, 61 | The code: shown, not photographed, reached without a connection and after the app was ended; none before a corrected offer is looked at. Typed wrong, then right | buyer and seller |
+| 82A | "Something is wrong" at the door, with "Yes, I took it" and "No, I didn't take it", and after paying | buyer; the seller's page beside it |
+| 82B | Canceling: one tap, reasons that are told and private ones, the safety concern with "Report" and "Block", asking the seller first | buyer and seller |
+| 62 | "Do you still have it?"; what became of it: paid, canceled, looked at, checking, a hold that has ended; a corrected offer kept, or withdrawn | both |
+| 55, 56, 81A | A helper reserved on Compare bids, why Pantopus chose, its receipt, the time running out and a release from elsewhere on the open page | poster |
+| 53, 57, 81B | "I said yes. The poster picks."; a reserved helper's own bid, with the time and what they'd receive; a bid that is being paid for | helper |
+| 77A, 77B | "Handle everything" chosen, for a poster and for a helper, filled in by hand, refused once for what was missing | poster and helper |
+| 83B | "Pause automatic work?" with what stays | poster and seller |
+
+A lost answer while confirming, typing the code, canceling, "I still have it" and releasing a helper: it happened once each time. The other one
+being first, both ways; after a restart; without a connection. At 200% text: the buyer's page, the cancel question, the problem sheet, the
+seller's page, the code with the keyboard, the reasons. A tablet, upright and turned, and a turned phone.
+
+Not checked: Stripe's own card form, a real card, a physical phone, a real push, a screen reader by ear.
+
 # The founder's review on Android
 
 From [the review's rules](./17-founder-review.md) and its [drawings](./17-review-screens.html), seen in the emulator on the evening of
