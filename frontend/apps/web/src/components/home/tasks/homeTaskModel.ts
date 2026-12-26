@@ -33,6 +33,18 @@ export function recurrenceStatusText(value?: AutomaticTaskRecurrence | null, sav
   return savedRule ? 'A repeat preference is saved. Automatic repeats are off.' : null;
 }
 
+/** Whose a task is, as its row says it. `nameOf` answers null for somebody this viewer can't be told the name of. */
+export function taskPersonLabel(assignedTo: string | null | undefined, viewerId: string | null | undefined,
+  nameOf: (userId: string) => string | null | undefined): string {
+  if (!assignedTo) return 'Anyone at home';
+  if (viewerId && assignedTo.toLowerCase() === viewerId.toLowerCase()) return 'For you';
+  const name = nameOf(assignedTo);
+  return name ? `For ${name}` : 'For someone else at home';
+}
+/** Why the box can't be ticked by this viewer, or undefined when it can. */
+export const taskLockedReason = (task: Pick<HomeTask, 'capabilities'>) => (task.capabilities?.can_complete === true
+  ? undefined : 'Only the person it’s for, whoever added it, or somebody who manages tasks can finish it.');
+
 export interface HomeTask {
   id: string; home_id: string; created_by?: string; updated_at?: string;
   task_type: typeof TASK_TYPES[number]; title: string;

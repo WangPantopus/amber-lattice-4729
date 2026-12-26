@@ -18,6 +18,7 @@
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { homeNameFor, onlyHousehold } = require('../../utils/homeMailAccess');
 const { loadViewer } = require('../plans/planViewer');
 const { card, action, line } = require('./actionCards');
 const { DEFAULT_TIMEZONE } = require('./llm');
@@ -119,13 +120,17 @@ async function countItems(userId) {
   return count || 0;
 }
 
-/** The homes the items name: their labels (the home's name, else its city). */
-async function homeLabels(ids) {
+/** The homes the items name: their labels (the home's name, for its household; else its city). */
+async function homeLabels(userId, ids) {
   const wanted = [...new Set(ids.filter(isUuid))];
   if (!wanted.length) return new Map();
-  const { data, error } = await supabaseAdmin.from('Home').select('id, name, city').in('id', wanted);
-  if (error) throw new Error(`Home read failed: ${error.message}`);
-  return new Map((data || []).map((home) => [home.id, clip(home.name, 60) || clip(home.city, 60) || 'Your home']));
+  const [{ data, error }, mine] = await Promise.all([
+    supabaseAdmin.from('Home').select('id, name, city, created_by_user_id').in('id', wanted),
+    onlyHousehold(supabaseAdmin.from('HomeOccupancy').select('home_id, verification_status, verification_source').eq('user_id', userId)).in('home_id', wanted),
+  ]);
+  if (error || mine.error) throw new Error(`Home read failed: ${(error || mine.error).message}`);
+  const seat = new Map((mine.data || []).map((row) => [row.home_id, row]));
+  return new Map((data || []).map((home) => [home.id, clip(homeNameFor(userId, home, seat.get(home.id)), 60) || clip(home.city, 60) || 'Your home']));
 }
 
 /** Where each item came from: its chat turn's conversation, while that still exists. */
@@ -166,7 +171,7 @@ function itemView(row, { labels, visible, from }) {
 
 async function viewsOf(userId, rows) {
   const [labels, mine, from] = await Promise.all([
-    homeLabels(rows.map((row) => row.home_id)),
+    homeLabels(userId, rows.map((row) => row.home_id)),
     homesOf(userId),
     sources(rows.map((row) => row.source_request_id)),
   ]);
@@ -319,7 +324,7 @@ async function homeFor(userId, homeId) {
   const { homes } = await homesOf(userId);
   const home = homes.find((candidate) => candidate.id === homeId);
   if (!home) return { error: 'That home is not one of theirs. Use a home id from the context or get_user_context, or null.' };
-  const labels = await homeLabels([home.id]);
+  const labels = await homeLabels(userId, [home.id]);
   return { home: { id: home.id, label: labels.get(home.id) } };
 }
 
@@ -386,7 +391,7 @@ async function draftPlanAlert(args, ctx) {
   const { rows, duplicate } = await alreadySaved(ctx.userId, fact);
   if (duplicate) return { message: 'They already have this plan alert. Say so; no card.' };
   if (rows.length >= LIMIT) return { error: `${SAVED_ELSEWHERE} Say so, and link memory_settings.` };
-  const labels = await homeLabels([home.id]);
+  const labels = await homeLabels(ctx.userId, [home.id]);
   const draft = memoryCard({
     fact,
     topic: 'plans',
