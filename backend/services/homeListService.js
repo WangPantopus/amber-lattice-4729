@@ -2,7 +2,7 @@ const db = require('../config/supabaseAdmin');
 const directDb = require('../config/directDb');
 const logger = require('../utils/logger');
 const { getUserAccess } = require('../utils/homePermissions');
-const { currentOccupancy, permissionsKey, resolveHomeRole, NON_RESIDENT_ROLES } = require('../utils/homeAccessPolicy');
+const { currentOccupancy, permissionsKey, resolveHomeRole, NON_RESIDENT_ROLES, livesIn } = require('../utils/homeAccessPolicy');
 const { deleteEligibility, eligibilityAnswer } = require('./homeAuthorityService');
 const claimsConfig = require('../config/householdClaims');
 const claimsPolicy = require('./homeClaimRoutingService');
@@ -267,6 +267,7 @@ function materialize(opening, claims, homeCard) {
     is_primary_owner: owner?.is_primary_owner === true, pending_claim_id: pending?.id || null,
     // 'resident' is a renter's residency document, 'owner' an ownership claim: the apps name the review by it.
     pending_claim_type: pending?.claim_type || null,
+    can_host: mode !== 'verification' && livesIn(access.occupancy), // a plan at "My place"
     can_delete_home: null, // read() sets it from the final recheck
     claim_held: false, // read() sets it for private setups
   };
