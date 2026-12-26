@@ -69,7 +69,7 @@ async function verifyOfferBelongsToListing(req, res, next) {
 
   const { data: offer } = await supabaseAdmin
     .from('ListingOffer')
-    .select('listing_id')
+    .select('listing_id, handover')
     .eq('id', offerId)
     .single();
 
@@ -79,6 +79,8 @@ async function verifyOfferBelongsToListing(req, res, next) {
   if (offer.listing_id !== listingId) {
     return res.status(400).json({ error: 'Offer does not belong to this listing' });
   }
+  // Somebody was asked, or said something, while the switch was on: that goes on to its end.
+  req.handoverBegun = Boolean(offer.handover);
   next();
 }
 
@@ -109,6 +111,17 @@ router.post('/:listingId/offers', verifyToken, validate(createOfferSchema, { hid
  * Get offers for a listing.
  * Seller sees all offers. Buyer sees only their own.
  */
+/** While a card is held the page of the handover says who can cancel: the seller was asked, says the buyer has it, or a person looks at it. */
+const decided = (now) => Boolean(now) && now.state !== 'hold_ended' && !now.cancel;
+/** Leaving a sale after a correction, only while the buyer can still leave it by themself. */
+const viewBeside = (view, now) => (view && decided(now) ? { ...view, controls: view.controls.filter((one) => one.kind !== 'offer_leave') } : view);
+/** The buyer's reservation: what can be canceled as `now` has it, and no card to hold before they have looked at what the seller corrected. */
+function keptBeside(kept, now, view) {
+  if (!('cancel' in kept)) return kept;
+  const next = view?.outdated ? { ...kept, pay: null } : kept;
+  if (!now || now.state === 'hold_ended') return next;
+  return { ...next, cancel: now.cancel && { label: now.cancel.label }, ...(now.cancel ? {} : { lead: now.title }) };
+}
 router.get('/:listingId/offers', verifyToken, async (req, res) => {
   const { listingId } = req.params;
   const userId = req.user.id;
@@ -159,20 +172,22 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
       (offers || []).map(async (offer, i) => {
         const checkout = !isSeller ? await listingOfferService.buyerCheckoutSummary({ offer, listing, buyerId: userId }) : undefined;
         const reader = isSeller ? 'seller' : 'buyer';
-        const name = reserving ? String(serializeTaskPerson(people[i][isSeller ? 'buyer' : 'seller'].creator)?.displayName || '').split(/\s+/)[0] || null : null;
+        const name = views ? String(serializeTaskPerson(people[i][isSeller ? 'buyer' : 'seller'].creator)?.displayName || '').split(/\s+/)[0] || null : null;
         // With a card held: how it is handed over, and afterwards what became of it. Unread, the page says less, never something wrong.
-        const { held, ended } = reserving && offer.status === 'accepted' && !offer.ending ? await handover.holdOf(offer).catch(() => ({ held: null, ended: false })) : { held: null, ended: false };
-        const now = reserving ? handover.view(listing, offer, { reader, held, ended, name }) : null;
+        // What was begun while the switch was on goes on with it off: the agreed hour still counts, and whoever was asked can answer.
+        const shown = reserving || Boolean(views && offer.handover);
+        const { held, ended } = (shown || checkout?.confirm) && offer.status === 'accepted' && !offer.ending ? await handover.holdOf(offer).catch(() => ({ held: null, ended: false })) : { held: null, ended: false };
+        const now = shown ? handover.view(listing, offer, { reader, held, ended, name }) : null;
         // With an agreed time it opens half an hour before that. Without one it works as it always did.
         const opens = held && offer.terms?.window?.start ? handover.handoverFrom(offer, held) : null;
-        if (held && checkout?.confirm) checkout.confirm = { ...checkout.confirm, opens_at: opens, enabled: !opens || Date.parse(opens) <= Date.now(), title: 'Have you received and looked at it?', checks: await handover.checksFor(req.user, listing), yes: `Confirm receipt and pay ${checkout.confirm.yes.split(' ').pop()}` };
-        const kept = reserving ? itemReserve.view(listing, offer, { reader, state: isSeller ? views.get(offer.id).payment?.state : checkout?.state, name: isSeller ? name : String(serializeTaskPerson(people[i].buyer.creator)?.displayName || '').split(/\s+/)[0] || null }) : null;
+        if (held && checkout?.confirm) checkout.confirm = { ...checkout.confirm, opens_at: opens, enabled: !opens || Date.parse(opens) <= Date.now(), ...(!shown ? {} : { title: 'Have you received and looked at it?', checks: await handover.checksFor(req.user, listing), yes: `Confirm receipt and pay ${checkout.confirm.yes.split(' ').pop()}` }) };
+        const kept = shown ? itemReserve.view(listing, offer, { reader, heldAt: held?.held_at, state: isSeller ? views.get(offer.id).payment?.state : checkout?.state, name: isSeller ? name : String(serializeTaskPerson(people[i].buyer.creator)?.displayName || '').split(/\s+/)[0] || null }) : null;
         return {
         ...shownOffer(offer, userId),
-        ...(views ? { view: views.get(offer.id), badge: await badges.ofOffer(listing, offer, { reader, payment: isSeller ? views.get(offer.id).payment?.state : checkout?.state, held }) } : {}),
+        ...(views ? { view: viewBeside(views.get(offer.id), now), badge: await badges.ofOffer(listing, offer, { reader, payment: isSeller ? views.get(offer.id).payment?.state : checkout?.state, held }) } : {}),
         ...(!isSeller ? { checkout } : {}),
         // The item is held for them: until when, and what happens then, for each side in its own words.
-        ...(reserving ? { reservation: kept && !offer.ending ? { ...kept, ...(now && now.state !== 'hold_ended' && 'cancel' in kept ? { cancel: now.cancel && { label: now.cancel.label } } : {}), now } : now ? { now } : null } : {}),
+        ...(shown ? { reservation: kept && !offer.ending ? { ...keptBeside(kept, now, views.get(offer.id)), now } : now ? { now } : null } : {}),
         buyer: serializeTaskPerson(people[i].buyer.creator),
         seller: serializeTaskPerson(people[i].seller.creator),
         };
@@ -254,7 +269,7 @@ const listingOf = async (id) => {
 };
 const handoverRoute = (what, handler) => async (req, res) => {
   try {
-    if (!(await itemReserveOn(req.user))) return res.status(404).json({ error: 'Not found', code: 'RESERVE_OFF' });
+    if (!(await itemReserveOn(req.user)) && !req.handoverBegun) return res.status(404).json({ error: 'Not found', code: 'RESERVE_OFF' });
     res.set('Cache-Control', 'private, no-store');
     return res.json(await handler(req));
   } catch (err) {
