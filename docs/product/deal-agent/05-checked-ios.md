@@ -145,7 +145,7 @@ Seen on December 25, 2026 on an iPhone, a 13" iPad and the iPhone Duo with three
 | R2.2 | The thing's photo or a drawing of its kind, the final price as the largest thing, "$45 below asking" where the server has it, the status, one line, "Why I chose this one" closed | ✓ (no result with a difference in the test data) |
 | R2.5 | Search, "Selling" and the home's search; changing who can see something later isn't there | ✓ |
 | R3.3 | "Your December with Pantopus" by its link; its row in Taken care of comes in the month after | ✓ (the row itself: not seen) |
-| 11.3 to 11.6 | A search of the home: "Just mine" and "Our home's", the question for whoever starts the same, joining, its page, and what is left once it is taken back | ✓ |
+| The home’s search (no number) | "Just mine" and "Our home's", the question for whoever starts the same, joining, its page, and what is left once it is taken back | ✓ |
 | R2.3 | The new words | ✓ (the server still says "Aim for" in places) |
 | R3.1 | What Pantopus did, on the rows of Taken care of and on a deal's page | ✓ |
 | R3.2 | One filled card from Ask Pantopus, its sheet filled in, and the composer where the words end | ✓ (the cards were put into a test conversation) |
