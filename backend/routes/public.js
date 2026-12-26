@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const express = require('express');
 const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
+const logger = require('../utils/logger');
 const geo = require('../services/geo');
 const signedOutBudget = require('../services/geo/signedOutBudget');
 const optionalAuth = require('../middleware/optionalAuth');

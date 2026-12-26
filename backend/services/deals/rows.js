@@ -136,7 +136,7 @@ function view(row, read, { now: at, paused }) {
   ];
   return {
     id: `deal:${row.id}`, kind: helper ? 'deal_work' : 'deal_bids', title, line, state, badge: decides && badges.badge(decides),
-    next_at: state === 'on' && until > now ? until.toUTC().toISO() : null, progress: state !== 'on' ? null : helper ? progress.forHelper(row, { open: talking.open, yeses: yeses.length }) : kept ? null : read.far?.has(row.id) && gig ? progress.forPoster(gig, { ...read.far.get(row.id), open: talking.open, now: now.toMillis() }) : null, why: state === 'off' ? over || (row.paused_reason === 'review' ? 'review' : 'you') : null, level: config.level || 'assist', chosen_level: levels.chosenOf(config), deal_id: row.id, revision: row.revision, link: link(row),
+    next_at: state === 'on' && until > now ? until.toUTC().toISO() : null, progress: state !== 'on' || config.plan ? null : helper ? progress.forHelper(row, { open: talking.open, yeses: yeses.length }) : kept ? null : read.far?.has(row.id) && gig ? progress.forPoster(gig, { ...read.far.get(row.id), open: talking.open, now: now.toMillis() }) : null, why: state === 'off' ? over || (row.paused_reason === 'review' ? 'review' : 'you') : null, level: config.level || 'assist', chosen_level: levels.chosenOf(config), deal_id: row.id, revision: row.revision, link: link(row),
     detail: {
       sentence: said ? said.sentence : 'The task this was about is gone.',
       next: state === 'on' && until > now ? `Ends ${words.shortWhen(until, now)}` : null,

@@ -3814,7 +3814,7 @@ router.get('/:id', optionalAuth, async (req, res) => {
       gig.bid_count = bidCount || 0;
     }
 
-    const taskZone = currentUserId && gig.exact_location ? gigZone(gig) : null;
+    const taskZone = currentUserId && gig.exact_location && await scopeOn(req.user) ? gigZone(gig) : null;
     delete gig.exact_location;
     delete gig.approx_location;
 
@@ -3828,7 +3828,7 @@ router.get('/:id', optionalAuth, async (req, res) => {
     gig.locationUnlocked = locationUnlocked;
 
     // The clock at the task, for a helper who names a time from somewhere else. Read before the exact place is taken out.
-    if (taskZone && await scopeOn(req.user)) gig.time_zone = taskZone;
+    if (taskZone) gig.time_zone = taskZone;
 
     const canViewPrivateWork = Boolean(currentUserId) && (
       String(gig.accepted_by) === String(currentUserId)
@@ -4677,6 +4677,7 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
     });
   } catch (err) {
     if (err instanceof DealError) return sendDealError(res, err);
+    if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
     logger.error('Accept bid: unexpected error', { error: err?.message, stack: err?.stack });
     return res.status(500).json({ error: 'Failed to accept bid' });
   }

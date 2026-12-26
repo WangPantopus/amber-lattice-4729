@@ -72,12 +72,13 @@ async function alertsOf(userId) {
 
 /** Everything the page and its count rest on. Throws when any of it can't be read. */
 async function facts(userId, now, reader = null, user = null) {
-  const paused = await pauses.pausedAt(userId);
-  const [ruleRows, waiting, plans, alerts, asks, refunds, forecasts, checks, tableRows, deals] = await Promise.all([
-     rules.readRules(userId), followUps.listWaiting(userId), planSeries.waitingOf(userId), alertsOf(userId),
+  // Read beside the rest: only the deals have to know it first.
+  const pausing = pauses.pausedAt(userId);
+  const [paused, ruleRows, waiting, plans, alerts, asks, refunds, forecasts, checks, tableRows, deals] = await Promise.all([
+    pausing, rules.readRules(userId), followUps.listWaiting(userId), planSeries.waitingOf(userId), alertsOf(userId),
     homeAsks.mine(userId, new Date(now)), orderHelp.waitingOf(userId, now), planTell.watched(userId, now), planTell.isOn(userId), tables.mine({ id: userId, role: null }, { now, reader, asking: false }),
     // Deals are for people with their own switches (services/deals). Without the person their role isn't known, and there are none.
-    user ? dealRows.rowsOf(user, { now: DateTime.fromMillis(now, { zone: reader || 'UTC' }), paused }) : { on: false, coming: [], off: [] },
+    user ? pausing.then((since) => dealRows.rowsOf(user, { now: DateTime.fromMillis(now, { zone: reader || 'UTC' }), paused: since })) : { on: false, coming: [], off: [] },
   ]);
   const on = ruleRows.filter((rule) => rule.enabled);
   // A plan on its last date has nothing left to post.
