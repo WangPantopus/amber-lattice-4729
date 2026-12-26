@@ -63,13 +63,19 @@ export function Lines({ rows, testId }: { rows: Line[]; testId?: string }) {
 }
 
 /** A row that opens in place, among others that are filled in. */
-export function OpenRow({ label, value, hint, children, startOpen = false, testId }: { label: string; value: ReactNode; hint?: ReactNode; children: ReactNode; startOpen?: boolean; testId?: string }) {
+export function OpenRow({ label, value, long = false, hint, children, startOpen = false, testId }: { label: string; value: ReactNode; /** Written out under the label. */ long?: boolean; hint?: ReactNode; children: ReactNode; startOpen?: boolean; testId?: string }) {
   const [open, setOpen] = useState(startOpen);
   return (
     <div>
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex min-h-[60px] w-full flex-wrap items-center justify-between gap-x-4 gap-y-0.5 px-3.5 py-2 text-left transition hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500" data-testid={testId}>
-        <span className="text-[15px] text-app-text">{label}</span>
-        <span className="flex min-w-0 items-center gap-1 text-right text-[15px] font-semibold text-app-text"><span className="min-w-0 break-words">{value}</span><ChevronRight aria-hidden className={`h-4 w-4 shrink-0 text-app-text-muted ${open ? 'rotate-90' : ''}`} strokeWidth={2.25} /></span>
+        {long ? (
+          <span className="flex w-full items-center justify-between gap-3"><span className="min-w-0"><span className="block text-[15px] leading-5 text-app-text">{label}</span><span className="mt-0.5 block break-words text-[14px] font-semibold leading-5 text-app-text">{value}</span></span><ChevronRight aria-hidden className={`h-4 w-4 shrink-0 text-app-text-muted ${open ? 'rotate-90' : ''}`} strokeWidth={2.25} /></span>
+        ) : (
+          <>
+            <span className="text-[15px] text-app-text">{label}</span>
+            <span className="flex min-w-0 items-center gap-1 text-right text-[15px] font-semibold text-app-text"><span className="min-w-0 break-words">{value}</span><ChevronRight aria-hidden className={`h-4 w-4 shrink-0 text-app-text-muted ${open ? 'rotate-90' : ''}`} strokeWidth={2.25} /></span>
+          </>
+        )}
       </button>
       {hint ? <p className="px-3.5 pb-2 text-[14px] leading-5 text-app-warning">{hint}</p> : null}
       {open ? <div className="space-y-2 px-3 pb-3">{children}</div> : null}
@@ -78,7 +84,7 @@ export function OpenRow({ label, value, hint, children, startOpen = false, testI
 }
 
 /** A row that is filled in here: the name, then its field. `note` says what it is for, `hint` what is wrong with it. */
-export function FieldRow({ label, hint, note, children, id: own }: { label: string; hint?: ReactNode; note?: ReactNode; children: (id: string) => ReactNode; /** To put the keyboard in it from elsewhere. */ id?: string }) {
+export function FieldRow({ label, tag, hint, note, children, id: own }: { label: string; /** Where what stands in it comes from: "Typical here". */ tag?: string | null; hint?: ReactNode; note?: ReactNode; children: (id: string) => ReactNode; /** To put the keyboard in it from elsewhere. */ id?: string }) {
   const made = useId();
   const id = own ?? made;
   const [noteId, hintId] = [`${id}-note`, `${id}-hint`];
@@ -94,7 +100,7 @@ export function FieldRow({ label, hint, note, children, id: own }: { label: stri
   return (
     <div className="px-3.5 py-2">
       <div className="flex min-h-[44px] flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <label htmlFor={id} className="text-[15px] text-app-text">{label}</label>
+        <label htmlFor={id} className="text-[15px] text-app-text">{label}{tag ? <span className="ml-2 inline-block rounded-full bg-app-surface-sunken px-2 text-[13px] font-semibold leading-5 text-app-text-secondary" data-testid="from">{tag}</span> : null}</label>
         {children(id)}
       </div>
       {note ? <p id={noteId} className="pb-1 text-[14px] leading-5 text-app-text-secondary">{note}</p> : null}
@@ -176,6 +182,12 @@ export function OneOf<T extends string>({ label, options, value, onChange, testI
       </div>
     </fieldset>
   );
+}
+
+/** "− 2 +": a small number, never typed. */
+export function Stepper({ id, value, most, onChange, name, testId }: { id: string; value: number; most: number; onChange: (value: number) => void; /** "jobs" */ name: string; testId?: string }) {
+  const step = (to: number, sign: string, label: string) => <button type="button" onClick={() => onChange(to)} disabled={to < 1 || to > most} aria-label={label} className={`flex h-11 w-11 items-center justify-center rounded-lg border border-app-border-strong bg-app-surface text-[20px] font-semibold text-app-text disabled:opacity-40 ${FOCUS}`}>{sign}</button>;
+  return <span className="flex items-center gap-2" data-testid={testId}>{step(value - 1, '−', `Fewer ${name}`)}<output id={id} aria-live="polite" className="min-w-8 text-center text-[17px] font-bold text-app-text">{value}</output>{step(value + 1, '+', `More ${name}`)}</span>;
 }
 
 const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];

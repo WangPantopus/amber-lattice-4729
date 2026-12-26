@@ -360,8 +360,24 @@ export async function sendSettledBid(send: TalkSend): Promise<{ bid: ScopedBid }
 // ─── Instructions: a poster's task, or a helper's search ────────────────────
 
 export type Priority = 'best_value' | 'lowest_cost' | 'soonest';
-/** "negotiate": Pantopus also makes offers for discussion, inside these terms. */
-export type Level = 'assist' | 'negotiate';
+/**
+ * "negotiate": Pantopus also makes offers for discussion, inside these terms. "handle": it agrees to one thing by itself (17-founder-review.md, 1.3). That one is
+ * only ever sent: what comes back in `terms` is the other two with `auto` beside them.
+ */
+export type Level = 'assist' | 'negotiate' | 'handle';
+/** One of the levels a sheet offers. Exactly one is `chosen`; `also` is a second line under that one. */
+export interface LevelChoice { id: string; title: string; line: string; also?: string | null; chosen?: boolean; offered: boolean; why: string | null }
+/** Where a value could come from that nobody typed (19-short-sheet-contract.md, section 1). It is no term until it is sent. */
+export interface Suggested { value: unknown; from: 'said' | 'preference' | 'typical'; label: string; line: string | null }
+/** What fills the short sheet. */
+export interface SheetFill {
+  /** By field. null: nothing is known, and the sheet has to ask. */
+  suggested?: Record<string, Suggested | null>;
+  /** In the closed row. null: this level has nothing to adjust. */
+  adjust_line?: string | null;
+  /** "What you get", three of them. */
+  get?: string[];
+}
 /** What some more is worth to a poster, or something they can bring themself. */
 export type Trade = { kind: 'include'; key: string; up_to_cents: number } | { kind: 'supply'; key: string };
 export type QuestionKind = 'scope' | 'supplies' | 'time' | 'duration';
@@ -413,7 +429,7 @@ type Known<T> = T & { zone?: string; gig_id?: string };
 
 /** `code` "ADULT_CONFIRM_NEEDED": ask "Are you 18 or older?" once, then preview again. */
 export interface DealProblem { field: string | null; line: string; code?: string }
-interface PreviewOf<T> {
+interface PreviewOf<T> extends SheetFill {
   /** null while something isn't right (`problems`). */
   card_id: string | null;
   expires_at: string | null;
@@ -429,7 +445,7 @@ interface PreviewOf<T> {
   ends_line: string;
   problems: DealProblem[];
   /** The ways to be helped. One that isn't `offered` is shown only with its `why`. */
-  levels?: { id: string; title: string; line: string; offered: boolean; why: string | null }[];
+  levels?: LevelChoice[];
   /** For a poster: a labeled price to aim from. */
   typical?: { low_cents: number; high_cents: number; line: string } | null;
   /** For a helper: what they can say they do, by category. */

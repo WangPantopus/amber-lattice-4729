@@ -16,9 +16,10 @@ import { TAKEN_CARE_OF_PATH, useLearning } from '@/lib/takenCareOf';
 import { previewAsking } from '../adult';
 import { useDealPage } from '../guard';
 import { DEAL_KEY } from '../keys';
-import { Caption, FIELD, FIELDS, FieldRow, InfoCard, Note, OpenRow, Segments, centsOf } from '../parts';
+import { Caption, FIELD, FIELDS, FieldRow, InfoCard, OpenRow, Segments, centsOf } from '../parts';
 import { dealPath } from '../paths';
 import Permission, { samePermission, useReadBack } from '../Permission';
+import { WhatYouGet } from '../sheet';
 import WindowFields, { windowText, windowsProblem } from '../WindowFields';
 import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf } from '../words';
 import Categories from './Categories';
@@ -78,18 +79,16 @@ function TasksForm({ terms: start, zone, was, repeat: first, categories: kinds, 
           <WindowFields windows={windows} onChange={setWindows} added={{ days: [6], from: '09:00', to: '17:00' }} testId="repeatTasks.windows" />
           {windows.length ? <button type="button" onClick={() => setWindows([])} className={TEXT_BUTTON}>Any hours</button> : null}
         </OpenRow>
-        <FieldRow label="Total limit, with fees" note="For each task. Only you see it." hint={limitWrong ? <span data-problem>Check this amount.</span> : said('limit_cents') ? <span data-problem>{said('limit_cents')}</span> : undefined}>
+        <FieldRow label="Max total, with fees" note="For each task. Only you see it." hint={limitWrong ? <span data-problem>Check this amount.</span> : said('limit_cents') ? <span data-problem>{said('limit_cents')}</span> : undefined}>
           {(id) => <span className="flex items-center gap-1.5"><span aria-hidden className="text-[16px] font-semibold text-app-text-secondary">$</span><input id={id} inputMode="decimal" autoComplete="off" placeholder="None" value={limit} onChange={(event) => { setFailure(null); setLimit(event.target.value.replace(/[^\d.,]/g, '').slice(0, 9)); }} className={`w-24 text-right ${FIELD}`} data-testid="repeatTasks.limit" /></span>}
         </FieldRow>
       </div>
       <Segments label="What matters most" options={[...PRIORITIES]} value={priority} onChange={setPriority} testId="repeatTasks.priority" />
       <Caption>How it repeats</Caption>
       <RepeatFields role="poster" always draft={repeat} onChange={(part) => { setFailure(null); setRepeat((now) => ({ ...now, ...part, on: true })); }} problems={problems} />
-      {back.read ? <div aria-busy={!back.settled} className={back.settled ? '' : 'opacity-60'}><Permission words={back.read} others="What helpers see" /></div>
+      {back.read ? <div aria-busy={!back.settled} className={`space-y-4 ${back.settled ? '' : 'opacity-60'}`}><WhatYouGet lines={back.read.get} /><Permission words={back.read} ends={back.read.ends_line} /></div>
         : back.error ? <InfoCard tone="warn" title={isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED} status testId="repeatTasks.unread"><button type="button" onClick={back.again} className={TEXT_BUTTON}>Try again</button></InfoCard>
           : <p role="status" className="px-1 text-[15px] text-app-text-secondary">{readable ? 'Reading it back…' : 'Check what’s above first.'}</p>}
-      {back.read ? <InfoCard title={back.read.ends_line} testId="repeatTasks.ends" /> : null}
-      <Note>You pick and pay each time.</Note>
       {tried ? others.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status />) : null}
       {failure ? <InfoCard tone="warn" title={failure.words} status testId="repeatTasks.failure">{failure.id ? <Link href={dealPath(failure.id)} className={TEXT_BUTTON}>Open it</Link> : failure.paused ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : failure.stale ? <button type="button" onClick={onReload} className={TEXT_BUTTON}>Show what’s saved</button> : null}</InfoCard> : null}
       {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}

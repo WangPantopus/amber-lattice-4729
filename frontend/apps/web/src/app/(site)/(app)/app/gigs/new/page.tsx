@@ -1084,7 +1084,7 @@ function PostTaskPageContent() {
             onPost={() => { reviewed.current = true; void handleSubmit(); }} />
         ) : null}
         {canHandle ? (
-          <DraftInstructions negotiable={negotiable} task={draftSubject({ category, requirements: job.requirements, hours: choice.hours, from: startsAt, to: endsAt, deadline: closesAt, place: selectedLocation })} open={sheet === 'instructions'} onClose={() => setSheet(null)} value={terms} onUse={(next) => { setTerms(next); setSheet(null); }} onManual={() => { setTerms(null); setSheet(null); }}
+          <DraftInstructions goal={{ title: publicTask.title || 'Your task', line: publicTask.line }} negotiable={negotiable} task={draftSubject({ category, requirements: job.requirements, hours: choice.hours, from: startsAt, to: endsAt, deadline: closesAt, place: selectedLocation })} open={sheet === 'instructions'} onClose={() => setSheet(null)} value={terms} onUse={(next) => { setTerms(next); setSheet(null); }} onManual={() => { setTerms(null); setSheet(null); }}
             asked={job.asked} until={compareAt} latest={startsAt ?? closesAt} />
         ) : null}
       </main>

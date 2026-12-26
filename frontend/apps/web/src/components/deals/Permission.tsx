@@ -25,26 +25,30 @@ function List({ lines, no = false, mark }: { lines: string[]; no?: boolean; mark
   );
 }
 
-/** `others`: "What helpers see". */
-export default function Permission({ words, others, mark }: { words: Allowed; others: string; /** A line that lets it say yes by itself stands out. */ mark?: (line: string) => boolean }) {
+/** Whole and word for word, right before the button that allows it. `more`: what the server says beside what others see. */
+export default function Permission({ words, more, ends, mark }: { words: Allowed; more?: (string | null | undefined)[]; /** Until when. */ ends?: string | null; /** A line that lets it say yes by itself stands out. */ mark?: (line: string) => boolean }) {
   return (
     <div className="space-y-3" data-testid="permission">
-      <Caption>What I may do</Caption>
+      <Caption>What you allow</Caption>
       <List lines={words.allowed} mark={mark} />
-      <Caption>What I never do</Caption>
+      <Caption>Never</Caption>
       <List lines={words.never} no />
-      <Caption>{others}</Caption>
-      <Note testId="permission.others">{words.others_see}</Note>
+      <Caption>What others see</Caption>
+      <Note testId="permission.others">{[words.others_see, ...(more ?? [])].filter(Boolean).join(' ')}</Note>
+      {ends ? <Note testId="permission.ends">{ends}</Note> : null}
     </div>
   );
 }
 
-/** The ways to be helped. One that isn't offered is there only with its reason, in gray. */
-export function Levels({ id, levels, value, onChange }: { id: string; levels: NonNullable<deals.DealPreview['levels']>; value: deals.Level; onChange: (level: deals.Level) => void }) {
-  const shown = levels.filter((level) => level.offered || level.why);
+/** What the server says of a level whose switch is off. */
+const UNAVAILABLE = 'This isn’t available right now.';
+/** The ways to be helped, and exactly one of them chosen. One that isn't offered is there only with its reason, in gray. */
+export function Levels({ id, levels, value, onChange }: { id: string; levels: deals.LevelChoice[]; value: deals.Level; onChange: (level: deals.Level) => void }) {
+  // A reason nobody can do anything about is no reason to show it (17-founder-review.md, drawing 77).
+  const shown = levels.filter((level) => level.offered || (level.why && level.why !== UNAVAILABLE));
   return (
     <div role="radiogroup" aria-labelledby={id} className="space-y-2.5" data-testid="levels">
-      {shown.map((level) => <Choice key={level.id} type="radio" name={`${id}-level`} on={value === level.id} disabled={!level.offered} title={level.title} line={level.offered ? level.line : level.why} onChange={() => onChange(level.id as deals.Level)} testId={`level.${level.id}`} />)}
+      {shown.map((level) => <Choice key={level.id} type="radio" name={`${id}-level`} on={value === level.id} disabled={!level.offered} title={level.title} line={level.offered ? value === level.id && level.also ? <>{level.line} <span className="block">{level.also}</span></> : level.line : level.why} onChange={() => onChange(level.id as deals.Level)} testId={`level.${level.id}`} />)}
     </div>
   );
 }

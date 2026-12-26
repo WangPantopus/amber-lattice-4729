@@ -7,8 +7,6 @@ export const NOT_SENT = 'We couldn’t send this. Try again.';
 /** The switch went off with a discussion under way: it can still be read and ended. */
 export const TALKS_OFF = 'New offers and answers are off right now. You can still read this, or pass.';
 export const NOT_CONFIRMED = 'I couldn’t confirm that. Check before you try again.';
-/** What it does and doesn't do, said wherever it is turned on. */
-export const PROMISE = 'I’ll look for the best fit within your rules. You can see what I did and stop new actions at any time.';
 
 export const statusOf = (error: unknown): number | undefined => (error as { statusCode?: number } | null)?.statusCode;
 export const codeOf = (error: unknown): string | undefined => (error as { code?: string; data?: { code?: string } } | null)?.code ?? (error as { data?: { code?: string } } | null)?.data?.code;

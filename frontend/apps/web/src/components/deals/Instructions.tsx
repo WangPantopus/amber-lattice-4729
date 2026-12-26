@@ -1,9 +1,8 @@
 'use client';
 
-// "Let Pantopus handle it" (screens 12 and 23): the one sheet for what it may do for a poster, the private limit, what must
-// be included, until when, and what matters most; with "Negotiate for me" also what it may offer and ask, and then the whole
-// permission above the button. In a composer it only fills the draft; for a posted task it reads the terms back from the
-// server and turns on exactly those (contract, section 8; 05, section 7). A limit is only ever sent to that route.
+// "Let Pantopus handle it" (drawing 77; 17-founder-review.md, 1.3 and 2.1): the one short sheet for a poster. One level is chosen, a few rules stand
+// first, the rest is one closed row, and the whole permission stands above the button. In a composer it only fills the draft; for a posted
+// task it reads the terms back from the server and turns on exactly those. A limit is only ever sent to that route.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
@@ -24,10 +23,11 @@ import { REPEAT_TASKS_PATH } from './learn/paths';
 import SuggestionCard from './learn/SuggestionCard';
 import UsedHere from './learn/Uses';
 import { NO_NEGOTIATING, POSTER_LEVELS, QUESTIONS, askText, moreText, negotiateFrom, negotiateLines, negotiateProblems, negotiateTerms, provideText, tradeable, type NegotiateDraft } from './negotiate';
-import { Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, OpenRow, Segments, SheetButtons, centsOf, numberWord } from './parts';
-import Permission, { Levels, samePermission, useReadBack, type Allowed } from './Permission';
+import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, OpenRow, SheetButtons, centsOf, numberWord } from './parts';
+import Permission, { Levels, samePermission, useReadBack } from './Permission';
+import { Adjust, Goal, WhatYouGet, useFirstOffer } from './sheet';
 import { fromField, momentText, toField } from './times';
-import { NOT_LOADED, OFFLINE_NOT_SENT, PROMISE, codeOf, isRefusal, reasonOf } from './words';
+import { NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf } from './words';
 
 export const PRIORITIES: { value: deals.Priority; label: string }[] = [
   { value: 'best_value', label: 'Best value' }, { value: 'lowest_cost', label: 'Lowest cost' }, { value: 'soonest', label: 'Soonest' },
@@ -61,7 +61,7 @@ function mustText(draft: DraftTerms, asked: Asked[]): string {
 }
 /** The same rows on "Review task". */
 export const draftLines = (draft: DraftTerms, asked: Asked[], until: Date) => [
-  { label: 'Total limit, with fees', value: draft.limit.trim() ? `$${draft.limit.replace(/[$\s]/g, '')}` : 'None' },
+  { label: 'Max total, with fees', value: draft.limit.trim() ? `$${draft.limit.replace(/[$\s]/g, '')}` : 'None' },
   ...(asked.length ? [{ label: 'Must include', value: mustText(draft, asked) }] : []),
   { label: 'Compare until', value: momentText(fromField(draft.until ?? '') ?? until) },
   { label: 'What matters most', value: PRIORITIES.find((item) => item.value === draft.priority)?.label ?? 'Best value' },
@@ -78,6 +78,8 @@ export function untilProblem(draft: DraftTerms | null, latest: Date | null): str
 
 interface FormProps {
   id: string; value: DraftTerms; onChange: (next: DraftTerms) => void; asked: Asked[]; until: Date;
+  /** What it is about: the task, and when. */
+  goal: { title: string; line?: string | null };
   /** The latest moment there still is something to compare: the start, or the deadline. */
   latest: Date | null;
   start: string; yes: string; no: string; working: boolean; onYes: () => void; onNo: () => void;
@@ -85,17 +87,13 @@ interface FormProps {
   problems: deals.DealProblem[]; failure: string | null; offline?: boolean;
   /** What stands in the way is that everything is paused. */
   paused?: boolean;
-  /** The ways to be helped. null: there is only the one. */
-  levels: deals.DealPreview['levels'] | null;
-  /** With "Negotiate for me": the permission for what is on the screen, and whether that is still being read. */
-  permission: Allowed | null; reading?: boolean; unread?: { words: string; again: () => void; /** There are as many as there can be: one has to end first. */ full: boolean } | null;
-  /** "Typical: $40 to $70 for about 1 hour." */
-  typical?: string | null;
-  /** Under what matters most: what goes first at the same price, and "Repeat this". */
-  more?: ReactNode;
+  /** The terms as the server reads them now: the levels, the permission, and what fills the sheet. `settled`: of exactly what is on the screen. */
+  back: { read: deals.PosterPreview | null; settled: boolean; error: unknown; again: () => void };
+  /** Only the first level: its switch is off, or the price is set. */
+  only?: boolean;
+  /** In the closed row: what goes first at the same price. And under it: a suggestion, and "Repeat this". */
+  prefer?: ReactNode; preferLine?: string | null; more?: ReactNode;
 }
-
-const ASSIST_ONLY = POSTER_LEVELS.slice(0, 1);
 
 /** A price in whole or part dollars. */
 function Dollars({ id, value, onChange, wrong = false, placeholder = 'None', testId }: { id: string; value: string; onChange: (value: string) => void; wrong?: boolean; placeholder?: string; testId: string }) {
@@ -105,8 +103,9 @@ function Dollars({ id, value, onChange, wrong = false, placeholder = 'None', tes
   );
 }
 
-function Form({ id, value, onChange, asked, until, latest, start, yes, no, working, onYes, onNo, problems, failure, offline = false, paused = false, levels, permission, reading = false, unread = null, typical = null, more: beneath = null }: FormProps) {
-  const negotiating = value.level === 'negotiate';
+function Form({ id, value, onChange, asked, until, goal, latest, start, yes, no, working, onYes, onNo, problems, failure, offline = false, paused = false, back, only = false, prefer = null, preferLine = null, more: beneath = null }: FormProps) {
+  const { read } = back;
+  const negotiating = value.level !== 'assist';
   // What is missing is said once they tried to go on; what doesn't fit together, at once.
   const [tried, setTried] = useState(false);
   const own = negotiateProblems(value, asked, value.mustNot, value.limit.trim() ? centsOf(value.limit) : null);
@@ -115,75 +114,94 @@ function Form({ id, value, onChange, asked, until, latest, start, yes, no, worki
   const limitWrong = !!value.limit.trim() && (centsOf(value.limit) === null || (centsOf(value.limit) as number) % 100 !== 0);
   const at = fromField(value.until ?? '') ?? until;
   const untilWrong = at.getTime() <= Date.now() ? 'That time has passed. Choose a later one.' : latest && at > latest ? `Choose a time before ${momentText(latest).replace(' · ', ' at ')}.` : null;
-  const said = (field: string) => problems.find((problem) => problem.field === field)?.line;
-  const general = problems.filter((problem) => !['limit_cents', 'must', 'until', ...(negotiating ? ['target_cents', 'last_cents', 'trades'] : [])].includes(problem.field ?? ''));
-  const yesPressed = () => { setTried(true); if (!own.length) onYes(); else document.getElementById(`${id}-aim`)?.focus(); };
+  const all = [...problems, ...(tried ? read?.problems ?? [] : [])];
+  const said = (field: string) => all.find((problem) => problem.field === field)?.line;
+  const fields = ['limit_cents', 'must', 'until', 'target_cents', 'last_cents', 'trades'];
+  const general = all.filter((problem, i) => !fields.includes(problem.field ?? '') && problem.code !== 'ADULT_CONFIRM_NEEDED' && all.findIndex((one) => one.line === problem.line) === i);
+  const set = (part: Partial<DraftTerms>) => onChange({ ...value, ...part });
+  // The first offer comes from the typical price, or they say it: then it stands among the rules.
+  const first = useFirstOffer(value.target, value.level === 'negotiate' && read && back.settled ? read.suggested?.target_cents ?? null : undefined, (target) => set({ target }));
+  const asking = value.level === 'negotiate' && first.asked;
+  const firstOffer = negotiating ? (
+    <FieldRow id={`${id}-aim`} label="First offer" tag={first.from?.label} note={first.from?.line ?? (value.level === 'handle' ? 'It can stay empty: then I don’t negotiate.' : 'What I’d offer first, with fees.')} hint={ownSaid('target_cents') ?? said('target_cents')}>
+      {(field) => <Dollars id={field} value={value.target} wrong={!!ownSaid('target_cents')} placeholder={value.level === 'handle' ? 'None' : ''} onChange={(target) => set({ target })} testId="instructions.target" />}
+    </FieldRow>
+  ) : null;
+  const wrongInside = (!asking && !!(ownSaid('target_cents') ?? said('target_cents'))) || !!(ownSaid('last_cents') ?? said('last_cents') ?? ownSaid('trades') ?? said('trades'));
+  const yesPressed = () => { setTried(true); if (!own.length) onYes(); else setTimeout(() => document.getElementById(`${id}-aim`)?.focus(), 0); };
+  const refused = !!back.error && isRefusal(back.error);
+  const full = codeOf(back.error) === 'DEAL_LIMIT';
+  const mustFrom = read?.suggested?.must;
   return (
     <div className="space-y-4" data-testid="instructions">
-      <div>
-        <p className="pr-10 text-[14px] font-semibold text-app-text-secondary">Let Pantopus handle it</p>
-        <h2 id={id} tabIndex={-1} className="break-words text-[21px] font-bold leading-7 text-app-text outline-none">What can I do for you?</h2>
-      </div>
-      <Levels id={id} levels={levels ?? ASSIST_ONLY} value={value.level} onChange={(level) => onChange({ ...value, level })} />
+      <Goal id={id} over="Let Pantopus handle it" title={goal.title} line={goal.line} testId="instructions.goal" />
+      <Levels id={id} levels={(read?.levels ?? POSTER_LEVELS.slice(0, only ? 1 : 2)).filter((level) => !only || level.id === 'assist')} value={value.level} onChange={(level) => set({ level })} />
+      <Caption>Your rules</Caption>
       <div className={FIELDS}>
-        <FieldRow label="Total limit, with fees" hint={limitWrong ? 'Use whole dollars, above $0.' : said('limit_cents')}>
-          {(field) => <Dollars id={field} value={value.limit} wrong={limitWrong} onChange={(limit) => onChange({ ...value, limit })} testId="instructions.limit" />}
+        <FieldRow label="Max total, with fees" note="Only you see it." hint={limitWrong ? 'Use whole dollars, above $0.' : said('limit_cents')}>
+          {(field) => <Dollars id={field} value={value.limit} wrong={limitWrong} onChange={(limit) => set({ limit })} testId="instructions.limit" />}
         </FieldRow>
-        {negotiating ? (
-          <>
-            <FieldRow id={`${id}-aim`} label="Aim for" note={`My first offer.${typical ? ` ${typical}` : ''}`} hint={ownSaid('target_cents') ?? said('target_cents')}>
-              {(field) => <Dollars id={field} value={value.target} wrong={!!ownSaid('target_cents')} placeholder="" onChange={(target) => onChange({ ...value, target })} testId="instructions.target" />}
-            </FieldRow>
-            <FieldRow label="Last offer" note="My second and last one. It can stay empty." hint={ownSaid('last_cents') ?? said('last_cents')}>
-              {(field) => <Dollars id={field} value={value.last} wrong={!!ownSaid('last_cents')} onChange={(last) => onChange({ ...value, last })} testId="instructions.last" />}
-            </FieldRow>
-          </>
-        ) : null}
         {asked.length ? (
           <OpenRow label="Must include" value={mustText(value, asked)} testId="instructions.must">
-            {asked.map((item) => <Choice key={item.key} on={!value.mustNot.includes(item.key)} title={item.label} onChange={(on) => onChange({ ...value, mustNot: on ? value.mustNot.filter((key) => key !== item.key) : [...value.mustNot, item.key] })} testId={`instructions.must.${item.key}`} />)}
-          </OpenRow>
-        ) : null}
-        {negotiating && asked.length ? (
-          <OpenRow label="Worth more to me" value={moreText(value, more)} hint={ownSaid('trades') ?? said('trades')} testId="instructions.more">
-            {more.length ? (
-              <>
-                <Note>What you’d add to an offer when a helper includes it.</Note>
-                {more.map((item) => <FieldRow key={item.key} label={item.label}>{(field) => <Dollars id={field} value={value.more[item.key] ?? ''} onChange={(typed) => onChange({ ...value, more: { ...value.more, [item.key]: typed } })} testId={`instructions.more.${item.key}`} />}</FieldRow>)}
-              </>
-            ) : <Note>Everything is a must now. Take something out of “Must include” to say what it’s worth.</Note>}
-          </OpenRow>
-        ) : null}
-        {negotiating && provide.length ? (
-          <OpenRow label="I can provide" value={provideText(value, provide)} testId="instructions.provide">
-            <Note>What you have yourself, if a helper doesn’t bring it.</Note>
-            {provide.map((item) => <Choice key={item.key} on={value.provide.includes(item.key)} title={item.short ?? item.label} onChange={(on) => onChange({ ...value, provide: on ? [...value.provide, item.key] : value.provide.filter((key) => key !== item.key) })} testId={`instructions.provide.${item.key}`} />)}
-          </OpenRow>
-        ) : null}
-        {negotiating ? (
-          <OpenRow label="I may ask about" value={askText(value)} testId="instructions.questions">
-            {QUESTIONS.map((one) => <Choice key={one.value} on={value.questions.includes(one.value)} title={one.label} onChange={(on) => onChange({ ...value, questions: QUESTIONS.map((item) => item.value).filter((kind) => (kind === one.value ? on : value.questions.includes(kind))) })} testId={`instructions.questions.${one.value}`} />)}
+            {mustFrom?.line ? <Note>{mustFrom.line}</Note> : null}
+            {asked.map((item) => <Choice key={item.key} on={!value.mustNot.includes(item.key)} title={item.label} onChange={(on) => set({ mustNot: on ? value.mustNot.filter((key) => key !== item.key) : [...value.mustNot, item.key] })} testId={`instructions.must.${item.key}`} />)}
           </OpenRow>
         ) : null}
         <FieldRow label="Compare until" hint={untilWrong ?? said('until')}>
-          {(field) => <input id={field} type="datetime-local" value={value.until ?? toField(until)} max={toField(latest)} aria-invalid={!!untilWrong} onChange={(event) => onChange({ ...value, until: event.target.value || null })} className={`max-w-full ${FIELD}`} data-testid="instructions.until" />}
+          {(field) => <input id={field} type="datetime-local" value={value.until ?? toField(until)} max={toField(latest)} aria-invalid={!!untilWrong} onChange={(event) => set({ until: event.target.value || null })} className={`max-w-full ${FIELD}`} data-testid="instructions.until" />}
         </FieldRow>
+        <FieldRow label="What matters most">
+          {(field) => <select id={field} value={value.priority} onChange={(event) => set({ priority: event.target.value as deals.Priority })} className={`max-w-full ${FIELD}`} data-testid="instructions.priority">{PRIORITIES.map((one) => <option key={one.value} value={one.value}>{one.label}</option>)}</select>}
+        </FieldRow>
+        {asking ? firstOffer : null}
       </div>
-      <Segments label="What matters most" options={PRIORITIES} value={value.priority} onChange={(priority) => onChange({ ...value, priority })} testId="instructions.priority" />
+      {negotiating || prefer ? (
+        <Adjust title={negotiating ? undefined : 'Adjust preferences'} line={negotiating ? read?.adjust_line : preferLine} wrong={wrongInside}>
+          {negotiating ? (
+            <>
+              {asking ? null : firstOffer}
+              <FieldRow label="Last offer" note="My second and last one. It can stay empty." hint={ownSaid('last_cents') ?? said('last_cents')}>
+                {(field) => <Dollars id={field} value={value.last} wrong={!!ownSaid('last_cents')} onChange={(last) => set({ last })} testId="instructions.last" />}
+              </FieldRow>
+              {asked.length ? (
+                <OpenRow label="Worth more to me" value={moreText(value, more)} hint={ownSaid('trades') ?? said('trades')} testId="instructions.more">
+                  {more.length ? (
+                    <>
+                      <Note>What you’d add to an offer when a helper includes it.</Note>
+                      {more.map((item) => <FieldRow key={item.key} label={item.label}>{(field) => <Dollars id={field} value={value.more[item.key] ?? ''} onChange={(typed) => set({ more: { ...value.more, [item.key]: typed } })} testId={`instructions.more.${item.key}`} />}</FieldRow>)}
+                    </>
+                  ) : <Note>Everything is a must now. Take something out of “Must include” to say what it’s worth.</Note>}
+                </OpenRow>
+              ) : null}
+              {provide.length ? (
+                <OpenRow label="I can provide" value={provideText(value, provide)} testId="instructions.provide">
+                  <Note>What you have yourself, if a helper doesn’t bring it.</Note>
+                  {provide.map((item) => <Choice key={item.key} on={value.provide.includes(item.key)} title={item.short ?? item.label} onChange={(on) => set({ provide: on ? [...value.provide, item.key] : value.provide.filter((key) => key !== item.key) })} testId={`instructions.provide.${item.key}`} />)}
+                </OpenRow>
+              ) : null}
+              <OpenRow label="I may ask about" value={askText(value)} testId="instructions.questions">
+                {QUESTIONS.map((one) => <Choice key={one.value} on={value.questions.includes(one.value)} title={one.label} onChange={(on) => set({ questions: QUESTIONS.map((item) => item.value).filter((kind) => (kind === one.value ? on : value.questions.includes(kind))) })} testId={`instructions.questions.${one.value}`} />)}
+              </OpenRow>
+            </>
+          ) : null}
+          {prefer}
+        </Adjust>
+      ) : null}
       {beneath}
-      {!negotiating ? <Note>Only you see this limit. Helpers see the task and the time window.</Note> : permission ? <div aria-busy={reading} className={reading ? 'opacity-60' : ''}><Permission words={permission} others="What helpers see" /></div>
-        : unread ? <InfoCard tone="warn" title={unread.words} status testId="instructions.unread"><span className="flex flex-wrap gap-x-3"><button type="button" onClick={unread.again} className={TEXT_BUTTON}>Try again</button>{unread.full ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : null}</span></InfoCard> : <p role="status" className="px-1 text-[15px] text-app-text-secondary">Reading them back…</p>}
-      <InfoCard title="You’ll pick and pay." line={start} />
-      <Note>{PROMISE}</Note>
+      {read ? (
+        <div aria-busy={!back.settled} className={`space-y-4 ${back.settled ? '' : 'opacity-60'}`}>
+          <WhatYouGet lines={read.get} />
+          <Permission words={read} ends={`${start} ${read.ends_line}`} />
+        </div>
+      ) : back.error ? <InfoCard tone="warn" title={refused ? reasonOf(back.error) : NOT_LOADED} status testId="instructions.unread"><span className="flex flex-wrap gap-x-3"><button type="button" onClick={back.again} className={TEXT_BUTTON}>Try again</button>{full ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : null}</span></InfoCard>
+        : <p role="status" className="px-1 text-[15px] text-app-text-secondary">Reading them back…</p>}
       {general.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status />)}
-      {/* The permission is read before it is given: its button comes after it. */}
-      <SheetButtons after={negotiating}>
-        {/* Refused before anything is posted, such as one instruction too many: said here, not after. */}
-        {!negotiating && unread ? <InfoCard tone="warn" title={unread.words} status testId="instructions.unread">{unread.full ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : null}</InfoCard> : null}
+      {/* The permission is read before it is given: its button comes after it, never pinned over it. */}
+      <SheetButtons after>
         {failure ? <InfoCard tone="warn" title={failure} status testId="instructions.failure">{paused ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : null}</InfoCard> : null}
         {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
         {tried && own.length ? <InfoCard tone="warn" title={own[0].line} status testId="instructions.problem" /> : null}
-        <button type="button" onClick={yesPressed} disabled={working || offline || limitWrong || !!untilWrong || (negotiating && !own.length && (reading || !permission))} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="instructions.use">{working ? 'Saving…' : yes}</button>
+        <button type="button" onClick={yesPressed} disabled={working || offline || limitWrong || !!untilWrong || (!own.length && (!back.settled || !read))} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="instructions.use">{working ? 'Saving…' : yes}</button>
         <button type="button" onClick={onNo} disabled={working} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="instructions.manual">{no}</button>
       </SheetButtons>
     </div>
@@ -191,7 +209,8 @@ function Form({ id, value, onChange, asked, until, latest, start, yes, no, worki
 }
 
 /** In a composer: the choices stay with the draft, and nothing starts. */
-export function DraftInstructions({ open, onClose, value, onUse, onManual, asked, until, latest, negotiable = false, task }: {
+export function DraftInstructions({ open, onClose, value, onUse, onManual, asked, until, latest, negotiable = false, task, goal }: {
+  /** The task as it will be called, and when. */ goal: { title: string; line?: string | null };
   open: boolean; onClose: () => void; value: DraftTerms | null; onUse: (next: DraftTerms) => void; onManual: () => void; asked: Asked[]; until: Date; latest: Date | null;
   /** Helpers name a price here, and the switch for it is on. */
   negotiable?: boolean;
@@ -201,27 +220,24 @@ export function DraftInstructions({ open, onClose, value, onUse, onManual, asked
   const [now, setNow] = useState<DraftTerms>(value ?? NO_TERMS);
   useEffect(() => { if (open) setNow(asItIs(value ?? NO_TERMS, negotiable)); }, [open, value, negotiable]);
   const offline = !useOnlineStatus().isOnline;
-  const negotiating = now.level === 'negotiate';
   const terms = termsFor(now, asked, until);
-  // "Assist me" is read back too: a refusal is better heard now than after the task is posted.
+  // Every level is read back: a refusal is better heard now than after the task is posted.
   const back = useReadBack(open ? JSON.stringify([terms, task]) : null, () => deals.previewDraft(task, terms));
-  const refused = isRefusal(back.error);
   return (
     <DecisionSheet onClose={onClose} opened={open ? {
       kind: 'other', name: 'instructions', body: (id) => (
-        <Form id={id} value={now} onChange={setNow} asked={asked} until={until} latest={latest} start="I’ll start when you post the task." yes="Use these instructions" no="Keep it manual"
-          working={false} onYes={() => onUse(now)} onNo={onManual} problems={[]} failure={null} levels={negotiable ? POSTER_LEVELS : null} permission={back.read} reading={negotiating && !back.settled} typical={back.read?.typical?.line} offline={negotiating && offline}
-          unread={back.error && (negotiating || refused) ? { words: refused ? reasonOf(back.error) : NOT_LOADED, again: back.again, full: codeOf(back.error) === 'DEAL_LIMIT' } : null} />
+        <Form id={id} value={now} onChange={setNow} asked={asked} until={until} goal={goal} latest={latest} start="I’ll start when you post the task." yes="Use these instructions" no="Keep it manual"
+          working={false} onYes={() => onUse(now)} onNo={onManual} problems={[]} failure={null} back={back} only={!negotiable} offline={offline} />
       ),
     } : null} />
   );
 }
 
 /** For a task that is posted: read back by the server, then turned on or changed as it was shown. `rule`: the one being changed. */
-export function TaskInstructions({ gigId, category = null, asked: rows, open, onClose, onSaved, rule = null, start = null }: { gigId: string; /** What they had chosen already, when it couldn't be saved: it opens with that, the limit too. */ start?: deals.PosterTerms | null; /** For the short names of what it includes. */ category?: string | null; asked: Asked[]; open: boolean; onClose: () => void; onSaved?: () => void; rule?: { id: string; revision: number } | null }) {
+export function TaskInstructions({ gigId, when = null, category = null, asked: rows, open, onClose, onSaved, rule = null, start = null }: { gigId: string; /** "Saturday, 9 AM–noon", where the page knows it. */ when?: string | null; /** What they had chosen already, when it couldn't be saved: it opens with that, the limit too. */ start?: deals.PosterTerms | null; /** For the short names of what it includes. */ category?: string | null; asked: Asked[]; open: boolean; onClose: () => void; onSaved?: () => void; rule?: { id: string; revision: number } | null }) {
   const client = useQueryClient();
   const offline = !useOnlineStatus().isOnline;
-  const [read, setRead] = useState<{ until: Date; rule: { id: string; revision: number } | null; levels: deals.DealPreview['levels'] | null; uses: dealLearning.Used[]; suggestion: dealLearning.Suggestion | null } | null>(null);
+  const [read, setRead] = useState<{ title: string; until: Date; rule: { id: string; revision: number } | null; uses: dealLearning.Used[]; suggestion: dealLearning.Suggestion | null } | null>(null);
   const [value, setValue] = useState<DraftTerms>(NO_TERMS);
   const [problems, setProblems] = useState<deals.DealProblem[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
@@ -247,9 +263,9 @@ export function TaskInstructions({ gigId, category = null, asked: rows, open, on
       const terms = now?.terms ?? (start ? { ...first.terms, ...start } : first.terms);
       if (!current) return;
       const keys = latestAsked.current.map((item) => item.key);
-      setValue({ ...negotiateFrom(terms), limit: terms.limit_cents ? String(terms.limit_cents / 100) : '', mustNot: terms.must && !terms.must_all ? keys.filter((key) => !terms.must?.includes(key)) : [], until: now || start ? toField(terms.until) : null, priority: terms.priority , preferTime: terms.prefer_time, learned: terms.learned ?? [] });
+      setValue({ ...negotiateFrom(terms), limit: terms.limit_cents ? String(terms.limit_cents / 100) : '', mustNot: terms.must && !terms.must_all ? keys.filter((key) => !terms.must?.includes(key)) : [], until: now || start ? toField(terms.until) : null, priority: terms.priority, preferTime: terms.prefer_time, learned: terms.learned ?? [] });
       setProblems(first.problems.filter((problem) => problem.code !== 'ADULT_CONFIRM_NEEDED'));
-      setRead({ until: new Date(terms.until ?? Date.now()), rule: now ? { id: now.id, revision: now.revision } : null, levels: first.levels ?? null, uses: first.uses ?? [], suggestion: first.suggestion ?? null });
+      setRead({ title: first.title, until: new Date(terms.until ?? Date.now()), rule: now ? { id: now.id, revision: now.revision } : null, uses: first.uses ?? [], suggestion: first.suggestion ?? null });
     })().catch((error) => {
       if (!current) return;
       if (codeOf(error) === 'DEALS_OFF') { void client.invalidateQueries({ queryKey: ['featureFlag', 'deal_agent'] }); onClose(); } else setLost({ words: isRefusal(error) ? reasonOf(error) : NOT_LOADED, full: codeOf(error) === 'DEAL_LIMIT' });
@@ -258,38 +274,37 @@ export function TaskInstructions({ gigId, category = null, asked: rows, open, on
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, gigId, ruleId, round, category]);
 
-  // "Negotiate for me" is read back as it is written: only what stands on the screen can be turned on. With its switch off
-  // there is only the one way.
+  // Read back as it is written: only what stands on the screen can be turned on. With the switch off there is only the one way.
   const negotiation = useNegotiation(open).on;
   const draft = asItIs(value, negotiation);
-  const negotiating = draft.level === 'negotiate';
   const terms = read ? termsFor(draft, asked, read.until) : null;
   const learning = useLearning(open).on;
   const router = useRouter();
   const suggestion = read?.suggestion ?? null;
-  const beneath = !learning || !read ? null : (
+  const TIMES = { morning: 'Mornings first', afternoon: 'Afternoons first', evening: 'Evenings first' } as const;
+  const prefer = !learning || !read || draft.preferTime === undefined ? null : (
     <>
-      {draft.preferTime !== undefined ? (
-        <div className={FIELDS}>
-          <FieldRow label="At the same price">
-            {(id) => <select id={id} value={draft.preferTime ?? ''} onChange={(event) => setValue({ ...draft, preferTime: (event.target.value || null) as DraftTerms['preferTime'], learned: (draft.learned ?? []).filter((one) => one.field !== 'prefer_time') })} className={`max-w-full ${FIELD}`} data-testid="instructions.preferTime"><option value="">Nothing first</option><option value="morning">Mornings first</option><option value="afternoon">Afternoons first</option><option value="evening">Evenings first</option></select>}
-          </FieldRow>
-          {(draft.learned ?? []).some((one) => one.field === 'prefer_time') ? <div className="px-3.5 py-2.5"><UsedHere uses={read.uses} field="prefer_time" /></div> : null}
-        </div>
-      ) : null}
-      {suggestion ? <SuggestionCard key={suggestion.seen} suggestion={suggestion} onAnswered={(answer) => { const time = suggestion.id.split(':').pop(); if (answer !== 'no' && draft.preferTime !== undefined && time) setValue({ ...draft, preferTime: time as DraftTerms['preferTime'] }); }} /> : null}
-      {read.rule ? null : <InfoCard title="Repeat this" line="Use these for each new task you post. You still pick and pay each time." testId="instructions.repeat" onPress={() => { keepRepeat('poster', { limit_cents: draft.limit.trim() ? centsOf(draft.limit) : null, priority: draft.priority }, { categories: category ? [category] : [] }); onClose(); router.push(REPEAT_TASKS_PATH); }} />}
+      <FieldRow label="At the same price">
+        {(id) => <select id={id} value={draft.preferTime ?? ''} onChange={(event) => setValue({ ...draft, preferTime: (event.target.value || null) as DraftTerms['preferTime'], learned: (draft.learned ?? []).filter((one) => one.field !== 'prefer_time') })} className={`max-w-full ${FIELD}`} data-testid="instructions.preferTime"><option value="">Nothing first</option>{Object.entries(TIMES).map(([time, label]) => <option key={time} value={time}>{label}</option>)}</select>}
+      </FieldRow>
+      {(draft.learned ?? []).some((one) => one.field === 'prefer_time') ? <div className="px-3.5 py-2.5"><UsedHere uses={read.uses} field="prefer_time" /></div> : null}
     </>
   );
-  const back = useReadBack(open && read && negotiating ? JSON.stringify([terms, read.rule]) : null, () => deals.previewForTask(gigId, terms as deals.PosterTerms, read?.rule));
+  const beneath = !learning || !read ? null : (
+    <>
+      {suggestion ? <SuggestionCard key={suggestion.seen} suggestion={suggestion} onAnswered={(answer) => { const time = suggestion.id.split(':').pop(); if (answer !== 'no' && draft.preferTime !== undefined && time) setValue({ ...draft, preferTime: time as DraftTerms['preferTime'] }); }} /> : null}
+      {read.rule ? null : <InfoCard tone="plain" title="Repeat this" line="Use these for each new task you post. You still pick and pay each time." testId="instructions.repeat" onPress={() => { keepRepeat('poster', { limit_cents: draft.limit.trim() ? centsOf(draft.limit) : null, priority: draft.priority }, { categories: category ? [category] : [] }); onClose(); router.push(REPEAT_TASKS_PATH); }} />}
+    </>
+  );
+  const back = useReadBack(open && read ? JSON.stringify([terms, read.rule]) : null, () => deals.previewForTask(gigId, terms as deals.PosterTerms, read?.rule));
   const save = async () => {
     if (!read || !terms || working) return;
     setWorking(true); setFailure(null); setProblems([]);
     try {
-      const shown = negotiating && back.settled ? back.read : null;
+      const shown = back.settled ? back.read : null;
       const preview = shown?.card_id && Date.parse(shown.expires_at ?? '') > Date.now() + 60_000 ? shown : await previewAsking(() => deals.previewForTask(gigId, terms, read.rule));
       if (!preview.card_id) { setProblems(preview.problems); return; }
-      if (negotiating && !samePermission(back.read, preview)) { back.again(); setFailure('What I may do has changed. Read it once more.'); return; }
+      if (!samePermission(back.read, preview)) { back.again(); setFailure('What I may do has changed. Read it once more.'); return; }
       await deals.startDeal(preview.card_id);
       toast.success(preview.ends_line ? `On. ${preview.ends_line}` : 'On.');
       void client.invalidateQueries({ queryKey: COMPARE_KEY });
@@ -308,10 +323,9 @@ export function TaskInstructions({ gigId, category = null, asked: rows, open, on
   return (
     <DecisionSheet onClose={onClose} opened={open ? {
       kind: 'other', name: read ? 'instructions' : 'loading', body: (id) => (read
-        ? <Form id={id} value={draft} onChange={setValue} asked={asked} until={read.until} latest={null} start={`${read.rule ? 'I’ll use the new instructions from now on.' : 'I’ll start now.'}${negotiating && back.read ? ` ${back.read.ends_line}` : ''}`} yes="Use these instructions" no={read.rule ? 'Leave it as it is' : 'Keep it manual'}
+        ? <Form id={id} value={draft} onChange={setValue} asked={asked} until={read.until} goal={{ title: read.title, line: when }} latest={null} start={read.rule ? 'I’ll use the new instructions from now on.' : 'I’ll start now.'} yes="Use these instructions" no={read.rule ? 'Leave it as it is' : 'Keep it manual'}
             working={working} onYes={() => { void save(); }} onNo={onClose} problems={problems} failure={failure} paused={paused} offline={offline}
-            levels={negotiation ? read.levels : null} permission={back.read} reading={negotiating && !back.settled} typical={back.read?.typical?.line} more={beneath}
-            unread={back.error ? { words: isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED, again: back.again, full: codeOf(back.error) === 'DEAL_LIMIT' } : null} />
+            back={back} only={!negotiation} prefer={prefer} preferLine={draft.preferTime ? TIMES[draft.preferTime] : 'Nothing goes first at the same price'} more={beneath} />
         : (
           <div className="space-y-4 py-2">
             <h2 id={id} tabIndex={-1} className="pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">Let Pantopus handle it</h2>

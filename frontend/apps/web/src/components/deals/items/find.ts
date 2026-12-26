@@ -24,11 +24,15 @@ export interface FindDraft {
   /** Empty: as the server fills it in. */
   until: string;
   priority: 'best_value' | 'soonest' | 'lowest_cost';
-  ask: boolean;
+  /** Whether sellers are asked by themselves. null: not touched, and the level decides. */
+  ask: boolean | null;
   level: dealItems.ItemLevel;
   aim: string;
   last: string;
   sameDay: string;
+  /** "Worth to you": how much more it may cost and still come first. */
+  worthDelivery: string;
+  worthToday: string;
   canLoad: boolean;
   perDay: string;
   /** At the same total, what goes first. undefined: not touched, and a remembered preference may stand in. */
@@ -44,8 +48,8 @@ const mustText = (must: dealItems.Must): string | SizeText => (must.max ? { w: S
 export function findDraft(terms: dealItems.BuyerTerms, saved: boolean, zone: string | null): FindDraft {
   return {
     searchId: terms.saved_search_id ?? null, watchId: terms.watch_id ?? null, query: terms.query ?? '', category: terms.category ?? null, kind: saved ? terms.kind ?? null : null, must: Object.fromEntries((terms.must ?? []).map((one) => [one.key, mustText(one)])), condition: terms.condition ?? '',
-    way: terms.handoff ?? 'either', by: toField(terms.by, zone), radius: String(terms.radius_miles ?? 10), limit: dollars(terms.limit_cents), until: saved ? toField(terms.until, zone) : '', priority: terms.priority ?? 'best_value', ask: terms.ask ?? true,
-    level: terms.level ?? 'assist', aim: dollars(terms.target_cents), last: dollars(terms.last_cents), sameDay: dollars(terms.same_day_cents), canLoad: terms.can_load ?? false, perDay: String(terms.per_day ?? 3),
+    way: terms.handoff ?? 'either', by: toField(terms.by, zone), radius: String(terms.radius_miles ?? 10), limit: dollars(terms.limit_cents), until: saved ? toField(terms.until, zone) : '', priority: terms.priority ?? 'best_value', ask: saved ? terms.ask ?? null : null,
+    level: terms.level === 'negotiate' ? 'negotiate' : 'assist', aim: dollars(terms.target_cents), last: dollars(terms.last_cents), sameDay: dollars(terms.same_day_cents), worthDelivery: dollars(terms.worth_delivery_cents), worthToday: dollars(terms.worth_today_cents), canLoad: terms.can_load ?? false, perDay: String(terms.per_day ?? 3),
     prefer: saved ? terms.prefer : undefined, learned: saved ? terms.learned ?? [] : [],
   };
 }
@@ -80,17 +84,19 @@ const money = (typed: string) => (typed.trim() ? centsOf(typed) : null);
 export function findTerms(draft: FindDraft, must: dealItems.Must[], zone: string | null): dealItems.BuyerTerms {
   return {
     level: draft.level, saved_search_id: draft.searchId, ...(draft.watchId ? { watch_id: draft.watchId } : {}), query: draft.query.trim() || null, category: draft.category, kind: draft.kind, must, condition: draft.condition || null, handoff: draft.way, by: fromField(draft.by, zone)?.toISOString() ?? null,
-    radius_miles: Number(draft.radius) || null, limit_cents: money(draft.limit), priority: draft.priority, until: fromField(draft.until, zone)?.toISOString() ?? null, ask: draft.ask,
+    radius_miles: Number(draft.radius) || null, limit_cents: money(draft.limit), priority: draft.priority, until: fromField(draft.until, zone)?.toISOString() ?? null, ...(draft.ask === null ? {} : { ask: draft.ask }),
+    ...(draft.priority === 'best_value' ? { worth_delivery_cents: draft.way === 'either' ? money(draft.worthDelivery) : null, worth_today_cents: money(draft.worthToday) } : {}),
     ...(draft.prefer === undefined ? {} : { prefer: draft.way === 'either' ? draft.prefer : null, learned: draft.learned }),
     ...(draft.level === 'negotiate' ? { target_cents: money(draft.aim), last_cents: money(draft.last), same_day_cents: money(draft.sameDay), can_load: draft.canLoad, per_day: Number(draft.perDay) || 3 } : {}),
   };
 }
 /** Fields that can't be read as they are typed, by their name. */
-export function findWrong(draft: FindDraft): Partial<Record<'radius' | 'limit' | 'aim' | 'last' | 'sameDay', string>> {
+export function findWrong(draft: FindDraft): Partial<Record<'radius' | 'limit' | 'aim' | 'last' | 'sameDay' | 'worthDelivery' | 'worthToday', string>> {
   const bad = (typed: string) => typed.trim() && (centsOf(typed) ?? 0) < 100;
   return {
     ...(!/^\d+$/.test(draft.radius) || Number(draft.radius) < 1 || Number(draft.radius) > 50 ? { radius: 'From 1 to 50 miles.' } : {}),
     ...(bad(draft.limit) ? { limit: 'Check this amount.' } : {}),
+    ...(draft.priority === 'best_value' ? { ...(draft.way === 'either' && bad(draft.worthDelivery) ? { worthDelivery: 'Check this amount.' } : {}), ...(bad(draft.worthToday) ? { worthToday: 'Check this amount.' } : {}) } : {}),
     ...(draft.level === 'negotiate' ? { ...(bad(draft.aim) ? { aim: 'Check this amount.' } : {}), ...(bad(draft.last) ? { last: 'Check this amount.' } : {}), ...(bad(draft.sameDay) ? { sameDay: 'Check this amount.' } : {}) } : {}),
   };
 }

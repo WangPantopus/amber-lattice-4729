@@ -15,37 +15,35 @@ export interface SellDraft {
   level: dealItems.ItemLevel;
   aim: string;
   last: string;
-  /** One automatic yes. Off is what a new permission starts with. */
-  auto: boolean;
+  /** With "Handle everything": from which price it may accept one offer. */
   autoFrom: string;
   /** Which fields came from a remembered preference. */
   learned?: deals.Learned[];
 }
-export const NO_SELL: SellDraft = { min: '', by: '', loading: 'open', strategy: 'balanced', until: '', level: 'assist', aim: '', last: '', auto: false, autoFrom: '' };
+export const NO_SELL: SellDraft = { min: '', by: '', loading: 'open', strategy: 'balanced', until: '', level: 'assist', aim: '', last: '', autoFrom: '' };
 const dollars = (cents: number | null | undefined) => (cents ? String(cents / 100) : '');
 const money = (typed: string) => (typed.trim() ? centsOf(typed) : null);
 
 /** `saved`: as it runs now, with its own end and what is still allowed. */
 export function sellDraft(terms: dealItems.SellerTerms & { zone?: string }, saved: boolean): SellDraft {
   return {
-    min: dollars(terms.min_net_cents), by: toField(terms.by, terms.zone), loading: terms.loading ?? 'open', strategy: terms.strategy ?? 'balanced', until: saved ? toField(terms.until, terms.zone) : '', level: terms.level ?? 'assist',
-    aim: dollars(terms.target_cents), last: dollars(terms.last_cents), auto: saved && !!terms.auto, autoFrom: saved ? dollars(terms.auto?.from_cents) : '', learned: terms.learned ?? [],
+    min: dollars(terms.min_net_cents), by: toField(terms.by, terms.zone), loading: terms.loading ?? 'open', strategy: terms.strategy ?? 'balanced', until: saved ? toField(terms.until, terms.zone) : '', level: saved && terms.auto ? 'handle' : terms.level === 'negotiate' ? 'negotiate' : 'assist',
+    aim: dollars(terms.target_cents), last: dollars(terms.last_cents), autoFrom: saved ? dollars(terms.auto?.from_cents) : '', learned: terms.learned ?? [],
   };
 }
 /** `zone`: the clock where the item is, in which the day and the hour were typed. */
-export function sellTerms(draft: SellDraft, zone: string | null, { negotiable, automatic }: { negotiable: boolean; automatic: boolean }): dealItems.SellerTerms {
-  const negotiating = negotiable && draft.level === 'negotiate';
+export function sellTerms(draft: SellDraft, zone: string | null): dealItems.SellerTerms {
   const from = money(draft.autoFrom);
   return {
-    ...(draft.learned?.length ? { learned: draft.learned } : {}), level: negotiating ? 'negotiate' : 'assist', min_net_cents: money(draft.min), by: fromField(draft.by, zone)?.toISOString() ?? null, loading: draft.loading === 'open' ? null : draft.loading, strategy: draft.strategy, until: fromField(draft.until, zone)?.toISOString() ?? null,
-    ...(negotiating ? { target_cents: money(draft.aim), last_cents: money(draft.last) } : {}), auto: automatic && draft.auto && from ? { from_cents: from } : null,
+    ...(draft.learned?.length ? { learned: draft.learned } : {}), level: draft.level, min_net_cents: money(draft.min), by: fromField(draft.by, zone)?.toISOString() ?? null, loading: draft.loading === 'open' ? null : draft.loading, strategy: draft.strategy, until: fromField(draft.until, zone)?.toISOString() ?? null,
+    ...(draft.level === 'assist' ? {} : { target_cents: money(draft.aim), last_cents: money(draft.last) }), auto: draft.level === 'handle' && from ? { from_cents: from } : null,
   };
 }
 export function sellWrong(draft: SellDraft): Partial<Record<'min' | 'aim' | 'last' | 'autoFrom', string>> {
   const bad = (typed: string) => typed.trim() && (centsOf(typed) ?? 0) < 100;
   return {
-    ...(bad(draft.min) ? { min: 'Check this amount.' } : {}), ...(draft.level === 'negotiate' && bad(draft.aim) ? { aim: 'Check this amount.' } : {}), ...(draft.level === 'negotiate' && bad(draft.last) ? { last: 'Check this amount.' } : {}),
-    ...(draft.auto && (centsOf(draft.autoFrom) ?? 0) < 100 ? { autoFrom: draft.autoFrom.trim() ? 'Check this amount.' : 'Say from which price.' } : {}),
+    ...(bad(draft.min) ? { min: 'Check this amount.' } : {}), ...(draft.level !== 'assist' && bad(draft.aim) ? { aim: 'Check this amount.' } : {}), ...(draft.level !== 'assist' && bad(draft.last) ? { last: 'Check this amount.' } : {}),
+    ...(draft.level === 'handle' && bad(draft.autoFrom) ? { autoFrom: 'Check this amount.' } : {}),
   };
 }
 

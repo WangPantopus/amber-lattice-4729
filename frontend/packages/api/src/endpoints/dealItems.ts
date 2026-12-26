@@ -7,7 +7,7 @@
 // ============================================================
 
 import type { RepeatTerms, Suggestion, Used } from './dealLearning';
-import type { Learned } from './deals';
+import type { Learned, Level, LevelChoice, SheetFill } from './deals';
 import { get, post, put } from '../client';
 import type { ListingOffer } from './listings';
 import type { HouseholdShare, HouseholdSheet } from './homeSearches';
@@ -381,7 +381,7 @@ export async function sendSettledOffer(send: ItemTalkSend): Promise<{ offer: See
 
 // ─── "Find it for me" and "Sell with Pantopus" ──────────────────────────────
 
-export type ItemLevel = 'assist' | 'negotiate';
+export type ItemLevel = Level;
 /** What a buyer needs: an answer, at least a number, or at most a size. */
 export interface Must { key: string; value?: string; min?: number; max?: Partial<Size> }
 export interface BuyerTerms {
@@ -407,6 +407,9 @@ export interface BuyerTerms {
   ask?: boolean;
   target_cents?: number | null;
   last_cents?: number | null;
+  /** "Worth to you", with "Best value": how much more it may cost and still come first. It never lifts the total. */
+  worth_delivery_cents?: number | null;
+  worth_today_cents?: number | null;
   same_day_cents?: number | null;
   can_load?: boolean;
   per_day?: number;
@@ -424,7 +427,7 @@ export interface SellerTerms {
   /** One automatic yes, from this price for the item. */
   auto?: { from_cents: number } | null;
 }
-interface ItemPreview<T> {
+interface ItemPreview<T> extends SheetFill {
   /** With `deal_learning`: what came from a remembered preference, and one that is suggested. */
   uses?: Used[];
   suggestion?: Suggestion | null;
@@ -443,7 +446,7 @@ interface ItemPreview<T> {
   others_see: string;
   ends_line: string;
   problems: DealProblem[];
-  levels: { id: string; title: string; line: string; offered: boolean; why: string | null }[];
+  levels: LevelChoice[];
 }
 export type BuyerPreview = ItemPreview<BuyerTerms> & {
   /** Whose search it is. Left out: nothing is shown about the home (11-household-search-contract.md, section 3). */
@@ -454,8 +457,10 @@ export type BuyerPreview = ItemPreview<BuyerTerms> & {
 };
 export type SellerPreview = ItemPreview<SellerTerms> & {
   strategies: { id: string; title: string; line: string }[];
+  /** The least a buyer has to pay for the thing, so that the minimum is left. */
   gross_cents: number | null;
-  automatic: { title: string; line: string; offered: boolean; why: string | null };
+  /** What a price leaves this seller, by the field it was typed in. Never worked out here. */
+  receive?: Partial<Record<'auto' | 'target' | 'last' | 'ask', { cents: number; you_receive_cents: number } | null>>;
 };
 interface Changing { id: string; revision: number }
 const changing = (rule?: Changing | null) => (rule ? { rule_id: rule.id, revision: rule.revision } : {});

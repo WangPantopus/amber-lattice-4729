@@ -17,9 +17,10 @@ import { TAKEN_CARE_OF_PATH, useLearning } from '@/lib/takenCareOf';
 import { previewAsking } from '../adult';
 import { useDealPage } from '../guard';
 import { DEAL_KEY } from '../keys';
-import { FIELD, FIELDS, FieldRow, InfoCard, Note, centsOf } from '../parts';
+import { FIELD, FIELDS, FieldRow, InfoCard, centsOf } from '../parts';
 import { dealPath } from '../paths';
 import Permission, { samePermission, useReadBack } from '../Permission';
+import { WhatYouGet } from '../sheet';
 import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf } from '../words';
 import Categories from './Categories';
 import { PLAN_PATH } from './paths';
@@ -124,10 +125,9 @@ function PlanForm({ start, saved, uses, weekends, onDone, onReload }: Loaded & {
       </div>
       {draft.learned.some((one) => one.field === 'categories') ? <UsedHere uses={uses} field="categories" /> : null}
       <InfoCard title="Suggest a schedule" line="Include fees, your travel allowance and supplies. Ask before booking each job." />
-      {back.read ? <div aria-busy={!back.settled} className={back.settled ? '' : 'opacity-60'}><Permission words={back.read} others="What the poster sees" /></div>
+      {back.read ? <div aria-busy={!back.settled} className={`space-y-4 ${back.settled ? '' : 'opacity-60'}`}><WhatYouGet lines={back.read.get} /><Permission words={back.read} ends={back.read.ends_line} /></div>
         : back.error ? <InfoCard tone="warn" title={isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED} status testId="plan.unread">{codeOf(back.error) === 'DEAL_EXISTS' ? <Link href={dealPath(String((back.error as { data?: { rule_id?: string } }).data?.rule_id))} className={TEXT_BUTTON}>Open it</Link> : <button type="button" onClick={back.again} className={TEXT_BUTTON}>Try again</button>}</InfoCard>
           : <p role="status" className="px-1 text-[15px] text-app-text-secondary">{readable ? 'Reading it back…' : 'Check the numbers above first.'}</p>}
-      {back.read ? <Note testId="plan.ends">{back.read.ends_line}</Note> : null}
       {tried ? others.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status />) : null}
       {failure ? <InfoCard tone="warn" title={failure.words} status testId="plan.failure">{failure.id ? <Link href={dealPath(failure.id)} className={TEXT_BUTTON}>Open it</Link> : failure.paused ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : failure.stale ? <button type="button" onClick={onReload} className={TEXT_BUTTON}>Show what’s saved</button> : null}</InfoCard> : null}
       {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
