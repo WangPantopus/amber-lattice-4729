@@ -432,6 +432,8 @@ function redactGigTracking(gig, canViewPrivateWork = false, viewerId = null) {
     if (forBusiness(safe.created_by)) safe.created_by = safe.user_id;
     if (forBusiness(safe.cancelled_by)) safe.cancelled_by = safe.user_id;
   }
+  // An emergency or a safety concern is told to nobody but Pantopus.
+  if (safe.cancellation_reason) safe.cancellation_reason = gigStop.shownReason(safe.cancellation_reason);
   // Share credentials belong only to the explicit share command. Exact helper
   // coordinates belong to the existing consent-gated active-status reader.
   for (const key of ['status_share_token', 'status_share_expires_at', 'helper_last_location']) delete safe[key];
@@ -6721,8 +6723,8 @@ router.get('/:gigId/timeline', optionalAuth, async (req, res) => {
       gig_id: gigId,
       status,
       is_cancelled: isCancelled,
-      // Why is for the two people of the task alone.
-      cancellation_reason: (isParticipant && gig.cancellation_reason) || null,
+      // Why is for the two people of the task alone, and a private reason for nobody.
+      cancellation_reason: isParticipant ? gigStop.shownReason(gig.cancellation_reason) : null,
       steps,
     });
   } catch (err) {
