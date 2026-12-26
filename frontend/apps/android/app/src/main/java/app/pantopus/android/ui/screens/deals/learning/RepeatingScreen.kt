@@ -32,6 +32,7 @@ import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareRows
 import app.pantopus.android.ui.components.CareRowsPlaceholder
+import app.pantopus.android.ui.screens.deals.DealAction
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealCouldntLoad
 import app.pantopus.android.ui.screens.deals.DealGroup
@@ -115,7 +116,7 @@ class RepeatingViewModel
                         it.copy(
                             loading = false,
                             gone = gone,
-                            failed = !gone && it.page == null,
+                            failed = !gone,
                             page = if (gone) null else it.page,
                         )
                     }
@@ -174,6 +175,13 @@ fun RepeatingScreen(
         ui.said?.let { DealSaid(it, Modifier.testTag("deal.said")) }
         when {
             page != null -> {
+                if (ui.failed) {
+                    DealSaid(
+                        "This is from before. We couldn’t check it just now.",
+                        Modifier.testTag("repeating.stale"),
+                        DealAction(DealWords.TRY_AGAIN, viewModel::load, enabled = !ui.loading, tag = "repeating.again"),
+                    )
+                }
                 RepeatingBody(page, onOpenLink)
                 RepeatingControls(page, ui, online) { control ->
                     when {

@@ -75,7 +75,7 @@ fun PreferenceScreen(
     }
     if (asksForget && page != null) {
         CareQuestion(
-            AICareConfirmDto("Forget “${page.title}”?", "${page.forget.line} ${page.forget.note}", "Forget preference", "Keep it"),
+            AICareConfirmDto("Forget this preference?", "${page.forget.line} ${page.forget.note}", "Forget preference", "Keep it"),
             onYes = {
                 asksForget = false
                 viewModel.forget()
@@ -119,7 +119,7 @@ private fun PreferenceBody(
     }
     val edit = page.edit
     if (ui.editing != null && edit != null) {
-        PreferenceEditor(edit, ui, online, viewModel)
+        PreferenceEditor(edit, page.forget.note, ui, online, viewModel)
     } else {
         PreferenceButtons(page, ui, online, viewModel, onForget)
     }
@@ -172,6 +172,8 @@ private fun PreferenceButtons(
 @Composable
 private fun PreferenceEditor(
     edit: PreferenceEditDto,
+    /** "This won’t change an existing deal." */
+    note: String,
     ui: PreferenceUi,
     online: Boolean,
     viewModel: PreferenceViewModel,
@@ -187,7 +189,7 @@ private fun PreferenceEditor(
             enabled = ui.busy == null,
         )
     }
-    DealNote("Searches that use it follow.")
+    DealNote(note)
     CareButton(
         "Save",
         viewModel::saveEdit,
