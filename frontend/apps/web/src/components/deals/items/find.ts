@@ -87,9 +87,11 @@ export function findTerms(draft: FindDraft, must: dealItems.Must[], zone: string
     radius_miles: Number(draft.radius) || null, limit_cents: money(draft.limit), priority: draft.priority, until: fromField(draft.until, zone)?.toISOString() ?? null, ...(draft.ask === null ? {} : { ask: draft.ask }),
     ...(draft.priority === 'best_value' ? { worth_delivery_cents: draft.way === 'either' ? money(draft.worthDelivery) : null, worth_today_cents: money(draft.worthToday) } : {}),
     ...(draft.prefer === undefined ? {} : { prefer: draft.way === 'either' ? draft.prefer : null, learned: draft.learned }),
-    ...(draft.level === 'negotiate' ? { target_cents: money(draft.aim), last_cents: money(draft.last), same_day_cents: money(draft.sameDay), can_load: draft.canLoad, per_day: Number(draft.perDay) || 3 } : {}),
+    ...(negotiates(draft) ? { target_cents: money(draft.aim), last_cents: money(draft.last), same_day_cents: money(draft.sameDay), can_load: draft.canLoad, per_day: Number(draft.perDay) || 3 } : {}),
   };
 }
+/** "Handle everything" negotiates too: what it may reserve and hold is allowed on a page of its own, after this one. */
+export const negotiates = (draft: Pick<FindDraft, 'level'>): boolean => draft.level !== 'assist';
 /** Fields that can't be read as they are typed, by their name. */
 export function findWrong(draft: FindDraft): Partial<Record<'radius' | 'limit' | 'aim' | 'last' | 'sameDay' | 'worthDelivery' | 'worthToday', string>> {
   const bad = (typed: string) => typed.trim() && (centsOf(typed) ?? 0) < 100;
@@ -97,7 +99,7 @@ export function findWrong(draft: FindDraft): Partial<Record<'radius' | 'limit' |
     ...(!/^\d+$/.test(draft.radius) || Number(draft.radius) < 1 || Number(draft.radius) > 50 ? { radius: 'From 1 to 50 miles.' } : {}),
     ...(bad(draft.limit) ? { limit: 'Check this amount.' } : {}),
     ...(draft.priority === 'best_value' ? { ...(draft.way === 'either' && bad(draft.worthDelivery) ? { worthDelivery: 'Check this amount.' } : {}), ...(bad(draft.worthToday) ? { worthToday: 'Check this amount.' } : {}) } : {}),
-    ...(draft.level === 'negotiate' ? { ...(bad(draft.aim) ? { aim: 'Check this amount.' } : {}), ...(bad(draft.last) ? { last: 'Check this amount.' } : {}), ...(bad(draft.sameDay) ? { sameDay: 'Check this amount.' } : {}) } : {}),
+    ...(negotiates(draft) ? { ...(bad(draft.aim) ? { aim: 'Check this amount.' } : {}), ...(bad(draft.last) ? { last: 'Check this amount.' } : {}), ...(bad(draft.sameDay) ? { sameDay: 'Check this amount.' } : {}) } : {}),
   };
 }
 

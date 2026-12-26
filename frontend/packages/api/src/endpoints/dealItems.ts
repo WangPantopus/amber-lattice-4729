@@ -10,6 +10,7 @@ import type { RepeatTerms, Suggestion, Used } from './dealLearning';
 import type { Badge, Learned, Level, LevelChoice, Progress, ResultCard, SheetFill, StartedByRepeat } from './deals';
 import { get, post, put } from '../client';
 import type { ListingOffer } from './listings';
+import type { HoldPermission } from './dealHolds';
 import type { HouseholdShare, HouseholdSheet } from './homeSearches';
 import type { ItemRef, PrivateMatch, PrivateProposal } from './privateItems';
 import type { DealControl, DealProblem, MoneyRow, TalkControl, TalkMoney, TalkPerson } from './deals';
@@ -179,6 +180,8 @@ export interface HandoverNow {
   way_out?: string | null;
   /** The seller's, while a card is held. */
   you_receive_cents?: number;
+  /** The buyer's, of a hold that Pantopus placed: "See permission and receipt". */
+  receipt?: { label: string } | null;
   /** `asks_seller`: the seller is asked first whether they still have it, and `line` says what follows each answer. A `private` reason is told to nobody but Pantopus. */
   cancel?: { label: string; free_until: string; asks_seller?: boolean; line: string; reasons: { key: string; label: string }[] | null; private_reasons?: PrivateReasons | null; late_line: string | null } | null;
   /** The buyer's has `fetch`, `show_from` and `warning`; the seller's `tries_left`. */
@@ -586,6 +589,8 @@ export interface BuyerDeal extends ItemDealBase {
   matches_note: string | null;
   /** Whose search it is, for its owner. */
   household?: HouseholdShare;
+  /** What it may reserve and hold by itself (09-commitment-contract.md, section 10). Not there at all without its switch, or when there is nothing to allow. */
+  permission?: HoldPermission | null;
   offers: { id: string; /** null: something private. */ listing_id: string | null; ref?: ItemRef; audience_line?: string | null; note?: string | null; title: string; status: string; badge?: Badge | null; line: string; link: string }[];
 }
 export interface SellerDeal extends ItemDealBase {

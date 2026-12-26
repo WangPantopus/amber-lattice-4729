@@ -383,7 +383,7 @@ export type Priority = 'best_value' | 'lowest_cost' | 'soonest';
  */
 export type Level = 'assist' | 'negotiate' | 'handle';
 /** One of the levels a sheet offers. Exactly one is `chosen`; `also` is a second line under that one. */
-export interface LevelChoice { id: string; title: string; line: string; also?: string | null; chosen?: boolean; offered: boolean; why: string | null }
+export interface LevelChoice { id: string; title: string; line: string; also?: string | null; chosen?: boolean; offered: boolean; why: string | null; /** What has to be allowed on a page of its own after this sheet. */ then?: { kind: string; line: string } | null }
 /** Where a value could come from that nobody typed (19-short-sheet-contract.md, section 1). It is no term until it is sent. */
 export interface Suggested { value: unknown; from: 'said' | 'preference' | 'typical'; label: string; line: string | null }
 /** What fills the short sheet. */
