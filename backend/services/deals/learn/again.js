@@ -34,11 +34,15 @@ function view(item, now, zone, said = null) {
   };
 }
 
-/** The newest finished thing nobody asked about yet, or null. */
+/**
+ * The question for now, or null. One that was answered today stays, with its answer, so that a reason or "Take my answer back" can still be reached;
+ * the next one comes the day after. Otherwise the newest finished thing without an answer.
+ */
 async function newest(userId, now, zone) {
   const [done, answers] = await Promise.all([finishedBy(userId, { days: ASKED_DAYS, now: now.toMillis() }), store.answersOf(userId)]);
-  const item = done.find((one) => !answers.has(store.subjectKey(one)));
-  return item ? view(item, now, zone) : null;
+  const today = (one) => { const said = answers.get(store.subjectKey(one)); return said && words.at(said.at, zone).hasSame(words.at(now.toMillis(), zone), 'day') ? said : null; };
+  const item = done.find(today) || done.find((one) => !answers.has(store.subjectKey(one)));
+  return item ? view(item, now, zone, today(item)) : null;
 }
 
 async function own(userId, subject, now) {

@@ -50,6 +50,7 @@ On `GET /api/ai/taken-care-of`, for people with the switch: `learning: { again, 
 - One at a time, for a week after it was finished. **No answer means nothing**: no reminder, no "Skip" that is counted. Leaving the page is fine.
 - A tap on Yes or No shows its reasons, all optional, and sends `POST /api/ai/learning/again` with `{ type, id, answer, reasons: ["timing"] }`. The answer is the same object with `answer` filled in. `GET …/again?type=&id=` reads one, `DELETE …/again?type=&id=` takes the answer back (`204`).
 - `problem` is a quiet link of its own, never a reason: a dispute goes its own way. Something refunded or disputed isn't asked about.
+- **One that was answered stays for the rest of that day**, with its `answer`, so that a reason or "Take my answer back" can still be reached on the next visit. The next question comes the day after.
 - After a yes `repeat` may be `{ label: "Repeat this", role, terms, repeat, link }`: a button that opens the sheet of section 8 with these. It starts nothing.
 - `404 NOTHING_TO_ANSWER`: it isn't theirs, or can't be asked about any more. Take the card away.
 
@@ -115,10 +116,10 @@ The checklist's "See searches using this" is `used_in`, on this page.
 
 ## 7. Changing, forgetting, turning a source off
 
-- **Forget:** `DELETE /api/ai/memory/{memory_id}?touched=true` answers `{ touched: [{ deal_id, title, state, line, link }] }` (without `touched`: `204`, as today). Show what it touched: "Goes on without it.", "Paused. Review it to start again.". "Forget everything" does the same for each, and deletes every answer to "Would you choose this again?", so that none counts for a later suggestion. What was declined stays in the list of section 2, so that nothing is asked again, and the sources stay as they were set. Say so before it: "Things you said No thanks to stay on the list, so I don’t ask again."
+- **Forget:** `DELETE /api/ai/memory/{memory_id}?touched=true` answers `{ touched: [{ deal_id, title, state, line, link }] }` (without `touched`: `204`, as today). Show what it touched: "Goes on without it.", "Paused. Review it to start again.". "Forget everything" (`DELETE /api/ai/memory`) does the same for each, answers `{ deleted, touched }`, and deletes every answer to "Would you choose this again?", so that none counts for a later suggestion. What was declined stays in the list of section 2, so that nothing is asked again, and the sources stay as they were set. Say so before it: "Things you said No thanks to stay on the list, so I don’t ask again."
 - **A tie-breaker goes and the search goes on. Something that had filled in a field pauses its instruction** until it is read once more: its row says "You forgot what this was filled in from. Review it to start again.".
 - A preview that was open answers `410 CARD_EXPIRED`, or `409 TERMS_CHANGED` with a sentence: preview again. Refresh open pages when the app comes to the front; another device may have forgotten it.
-- **Edit:** `PATCH /api/ai/learning/preferences/{memory_id}` with `{ value }` answers the page with `touched`. Searches that break ties by it follow.
+- **Edit:** `PATCH /api/ai/learning/preferences/{memory_id}` with `{ value }` answers the page with `touched`. Searches that break ties by it follow. It is the person's own word from then on, so one that was put aside with its source is used again.
 - **A source turned off:** what was learned from it isn't used any more, out of every instruction, as if forgotten. It stays in the list with `state: "held"` ("Not used now: you turned off …"), since only the person deletes it. `POST /api/ai/learning/preferences/{memory_id}/keep` ("Keep using it") makes it their own word. Before the toggle goes off, say: "What came from it isn't used any more. You can keep or forget each one."
 - Bids, bookings, purchases, payments and receipts never change.
 
@@ -151,6 +152,9 @@ The one sheet of contracts 02 and 07 with a row more, **"Repeat this"**, off at 
 - **Reading it again** keeps its own first day and its counts: send `terms` and its `repeat` back as the page gave them. The caps are counted from what was bought, booked or hired for, whoever tapped, in the period it was agreed in. Changing it, pausing it, deleting one of its searches or searching by hand never starts them again; only a later first day does, or a new end after it was over.
 - A cap is shared by all that runs in the period: with $150 for two tasks and $100 for each, the second one may spend $50.
 - What was posted or came up while it was paused, off or over is never made up for.
+- **On the page of one that it started** stands `repeat: { deal_id, title, line, link }` ("One of “Desk”, every week."). Its `deal_end` asks "Stop this week’s? Another one starts Fri. To end them all, stop the one that repeats.", and once it is over its `line` ends in "The next one starts Fri." Nothing of that while no other one comes.
+- One that was started again by hand while the one that repeats is off has a row of its own, and Pause all counts it.
+- `now[]` has a `title`: a poster's running tasks by their names.
 - One that it started can be changed, paused or stopped on its own page. It stays one of them, and the row says so: "You paused this week’s. Stop it or start it on its own page."
 - **The week behind:** `learning.week` on Taken care of, once one has run for a week: `{ title: "Your last seven days", range: "Dec 18–25", rows: [{ title, line, missed: [{ title, line }], link }], decide: [{ title, line, link }] }`. A closed block at the end of "Done today"; `decide` first when it isn't empty. No notification, no badge.
 - A paused one that something remembered had filled in reads "You forgot what this was filled in from. Review it to start again.", or "You turned off what this was filled in from. …".

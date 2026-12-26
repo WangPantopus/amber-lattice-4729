@@ -287,10 +287,10 @@ async function forget(userId, id) {
 /** DELETE /api/ai/memory: Forget everything. */
 async function forgetAll(userId) {
   const before = await countItems(userId);
-  await learned().forgetAll(userId);
+  const { touched } = await learned().forgetAll(userId);
   const { data, error } = await supabaseAdmin.from('AgentMemoryItem').delete().eq('user_id', userId).select('id');
   if (error) throw new Error(`Memory delete failed: ${error.message}`);
-  return { deleted: Math.max(before, (data || []).length) };
+  return { deleted: Math.max(before, (data || []).length), touched };
 }
 
 /** POST /api/ai/memory/reviewed: "Looks right" marks every item reviewed. */
