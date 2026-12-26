@@ -37,11 +37,12 @@ struct PreferenceView: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            DealTopBar(title: TakenCareSentences.remembers, onBack: onBack)
+            // Beside the list its page says that already.
+            if !isBeside { DealTopBar(title: TakenCareSentences.remembers, onBack: onBack) }
             ScrollView {
                 content
                     .wideColumnsMargins()
-                    .padding(.top, Spacing.s1)
+                    .padding(.top, isBeside ? Spacing.s5 : Spacing.s1)
                     .padding(.bottom, Spacing.s8)
             }
             .refreshable { await model.read() }

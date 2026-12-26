@@ -36,6 +36,8 @@ struct AssistantMemoryView: View {
         .background(Theme.Color.appBg)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
+        // Opened by a link before the app knew it: preferences are listed as what they are.
+        .onChange(of: DealLearningFlags.shared.isOn) { Task { await viewModel.refresh() } }
         .overlay(alignment: .bottom) {
             if let toast = viewModel.toast {
                 ToastView(message: toast)

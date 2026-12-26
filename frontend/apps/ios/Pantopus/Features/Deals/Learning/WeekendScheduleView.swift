@@ -47,7 +47,7 @@ struct WeekendScheduleView: View {
             ForEach(schedule.days) { day in
                 DealOverline(text: day.day)
                 ForEach(day.rows) { job in
-                    WeekendJobRow(job: job, isOpen: isSplit && job.gigId == picked) {
+                    WeekendJobRow(job: job, isOpen: isSplit && job.gigId == (picked ?? schedule.firstJob)) {
                         if isSplit { picked = job.gigId } else { onBreakdown(.job(job.gigId)) }
                     }
                 }
