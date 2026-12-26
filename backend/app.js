@@ -545,6 +545,7 @@ app.use('/api/posts', postRoutes);
 app.use('/api/pen-names', require('./routes/penNames'));  // Made-up names (docs/product/made-up-names/README.md)
 app.use('/api/pulse', require('./routes/pulse'));  // Pulse (docs/product/pulse-build/02-contract.md)
 app.use('/api/plans', require('./routes/plans'));  // Nearby Plans (404 while the `plans` flag is off)
+app.use('/api/crew-days', require('./routes/crewDays'));  // Crew Day: street invitations, private bookings, the crew's route
 app.use('/api/moments', require('./routes/moments'));  // Moments (404 MOMENTS_UNAVAILABLE while the `moments` flag is off)
 app.use('/api/reinvented', require('./routes/reinvented'));  // Pulse, reinvented (403 PULSE_REINVENTED_OFF while the switch is off for the caller)
 app.use('/api/profile-page', require('./routes/profilePage'));  // A profile with sources (on; 404 PROFILE_SOURCES_OFF only after the emergency off, PROFILE_SOURCES=0)
@@ -659,6 +660,7 @@ app.use('/api/around-you', require('./routes/aroundYou'));     // Around you Mag
 app.use('/api/neighbor-messages', require('./routes/neighborMessages')); // Place — verified-only neighbor messaging (W2.6)
 app.use('/api/v1/address', require('./routes/addressValidation')); // Address validation pipeline
 app.use('/api/v1', require('./routes/landlordTenant'));            // Landlord portal + tenant flows
+app.use('/api/admin/street-days', require('./routes/adminCrewDays')); // Crew Days: approvals, problems, the pilot's numbers
 app.use('/api/admin', require('./routes/admin'));             // Platform admin
 app.use('/api/admin/verification', require('./routes/adminVerification')); // Admin verification queue
 app.use('/api/admin/reports', require('./routes/adminReports')); // Admin report review queue

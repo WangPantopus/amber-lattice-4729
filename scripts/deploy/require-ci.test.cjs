@@ -18,15 +18,16 @@ function fixture(overrides = {}) {
         getBranch: async () => ({ data: { commit: { sha: overrides.head || sha } } }),
         listDeployments: async () => ({ data: (overrides.deployments || []).map((deployment) => ({
           performed_via_github_app: { slug: 'github-actions' }, ...deployment })) }),
-        listDeploymentStatuses: async ({ deployment_id: id }) => ({ data: [{ state: 'success', log_url: `https://github.com/example/app/actions/runs/5/job/${id}` }] }),
+        listDeploymentStatuses: async ({ deployment_id: id }) => ({ data: [{ state: 'success', log_url: `https://github.com/example/app/actions/runs/${id}/job/${id}` }] }),
         compareCommitsWithBasehead: async ({ basehead }) => ({ data: { status: overrides.comparison?.(basehead) || 'ahead', files: (overrides.changed || []).map((filename) => ({ filename })) } }),
       },
       actions: {
         listWorkflowRuns: async () => ({ data: { workflow_runs: overrides.runs || [{ id: 1, event: 'push', status: 'completed', conclusion: 'success' }] } }),
         getJobForWorkflowRun: async ({ job_id: id }) => ({ data: { steps: [overrides.rollouts?.[id] || rollout(1)] } }),
         downloadJobLogsForWorkflowRun: async ({ job_id: id }) => ({ data: `2026-12-24T09:25:48.7Z Deployed example/app@sha256:${String(id).padStart(64, '0')} to production (API and worker).\n` }),
-        getWorkflowRun: async () => ({ data: { path: overrides.releasedBy || '.github/workflows/deploy-backend.yml',
-          display_title: `Deploy Backend to production (master ${'c'.repeat(40)})` } }),
+        getWorkflowRun: async ({ run_id: id }) => ({ data: {
+          path: overrides.paths?.[id] || overrides.releasedBy || '.github/workflows/deploy-backend.yml',
+          display_title: `Deploy Backend to production (master ${(overrides.commits?.[id] || 'c').repeat(40)})` } }),
       },
     } },
   };
@@ -73,6 +74,28 @@ test('a superseded commit skips quietly until the release is overdue; feature br
   await assert.rejects(requireCi(fixture({ ...overdue, runs })), /CI must succeed/);
   assert.equal((await requireCi(fixture({ ...overdue, changed: ['docs/release/notes.md'] }))).skipped, 'unchanged');
   await assert.rejects(requireCi(fixture({ context: { ref: 'refs/heads/topic' } })), /master or dev/);
+});
+test('a failed staging rollout holds later commits back for as long as a release does, and only newer ones go out', async () => {
+  // Newest first: 9 failed on commit d, 7 is the release still running.
+  const devRun = { ...pushRun, head_branch: 'dev' };
+  const failedOnce = { head: 'b'.repeat(40), context: { payload: { workflow_run: devRun } }, deployments: [{ id: 9 }, { id: 7 }],
+    rollouts: { 9: rollout(3, 'failure'), 7: rollout(9) }, commits: { 9: 'd' }, changed: ['backend/app.js'] };
+  const f = fixture(failedOnce);
+  await requireCi(f);
+  assert.deepEqual([f.output.deploy, f.output.sha, f.output.target], ['true', sha, 'staging']);
+  // Changes that aren't the backend's still go out: the failed commit's never did.
+  const docs = fixture({ ...failedOnce, changed: ['docs/release/notes.md'] });
+  await requireCi(docs);
+  assert.equal(docs.output.deploy, 'true');
+  for (const held of [
+    { rollouts: { 9: rollout(1, 'failure'), 7: rollout(9) } }, // Tried less than 2 hours ago.
+    { rollouts: { 9: rollout(3, 'cancelled'), 7: rollout(9) } },
+    { comparison: (basehead) => (basehead.startsWith('d') ? 'identical' : 'ahead') }, // The commit that failed.
+    { comparison: (basehead) => (basehead.startsWith('d') ? 'behind' : 'ahead') },
+    { paths: { 9: '.github/workflows/rollback-backend.yml' } },
+    { deployments: [{ id: 9 }] }, // Nothing says what is running.
+    { context: { payload: { workflow_run: pushRun } } }, // Production waits for a person, as before.
+  ]) assert.equal((await requireCi(fixture({ ...failedOnce, ...held }))).skipped, 'superseded');
 });
 test('an automatic deploy skips when no backend file changed since the last deployment', async () => {
   const f = fixture({ context: { payload: { workflow_run: pushRun } }, deployments: [{ id: 7 }],
