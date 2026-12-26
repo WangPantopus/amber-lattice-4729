@@ -45,11 +45,13 @@ import app.pantopus.android.ui.components.CareTone
 import app.pantopus.android.ui.screens.autopilot.DecisionButton
 import app.pantopus.android.ui.screens.autopilot.DecisionSheet
 import app.pantopus.android.ui.screens.autopilot.DecisionUi
+import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealHeading
 import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealRows
+import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -115,14 +117,18 @@ fun WeekendSchedule(
         status?.let { DealLabel(it.lowercase().replaceFirstChar { c -> c.uppercase() }, Modifier.testTag("deal.status")) }
         DealHeading(schedule.title, Modifier.testTag("schedule.title"))
         DealRows(schedule.money, Modifier.testTag("schedule.money"))
-        Text(
-            schedule.line,
-            fontSize = 16.sp,
-            lineHeight = 22.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = PantopusColors.appText,
-            modifier = Modifier.padding(horizontal = 2.dp).testTag("schedule.line"),
-        )
+        if (schedule.hasStopped) {
+            DealCard(schedule.line, null, Modifier.testTag("schedule.line"), tone = DealTone.Good)
+        } else {
+            Text(
+                schedule.line,
+                fontSize = 16.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = PantopusColors.appText,
+                modifier = Modifier.padding(horizontal = 2.dp).testTag("schedule.line"),
+            )
+        }
     }
     schedule.days.forEach { day ->
         DealGroup(Modifier.testTag("schedule.${day.day}")) {
