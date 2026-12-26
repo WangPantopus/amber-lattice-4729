@@ -115,6 +115,8 @@ public struct BusinessInsightsView: View {
             .padding(.horizontal, 3)
             .background(Theme.Color.appSurfaceSunken)
             .clipShape(Capsule())
+            // "Updated 12 min ago" gives way, on two lines if it must, never the three choices.
+            .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
             if !typeSize.isAccessibilitySize { Spacer(minLength: Spacing.s0) }
             // Re-read every 30 s so "Updated N min ago" appears (and counts up) while the screen stays open.
             TimelineView(.periodic(from: .now, by: 30)) { context in

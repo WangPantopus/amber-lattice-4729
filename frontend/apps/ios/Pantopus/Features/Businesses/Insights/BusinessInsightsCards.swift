@@ -194,10 +194,10 @@ private struct BizInsightsTable: View {
                             .foregroundStyle(Theme.Color.appText)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        ForEach(Array(row.values.enumerated()), id: \.offset) { _, cell in value(cell) }
+                            // A row's modifiers go to each of its cells: the name says the whole row, once.
+                            .accessibilityLabel(spoken(row))
+                        ForEach(Array(row.values.enumerated()), id: \.offset) { _, cell in value(cell).accessibilityHidden(true) }
                     }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(spoken(row))
                 }
             }
         }
