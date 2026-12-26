@@ -89,7 +89,11 @@ import java.util.Locale
  * here; the top-bar report + cancel sheets stay in [GigDetailScreen].
  */
 @Composable
-fun GigLifecycleSections(viewModel: GigDetailViewModel) {
+fun GigLifecycleSections(
+    viewModel: GigDetailViewModel,
+    /** Compare bids and the one sheet; null while `gig_scope` is off. */
+    deals: GigDealRoutes? = null,
+) {
     val bids by viewModel.bids.collectAsStateWithLifecycle()
     val bidsReadError by viewModel.bidsReadError.collectAsStateWithLifecycle()
     val bidsRefreshing by viewModel.bidsRefreshing.collectAsStateWithLifecycle()
@@ -120,7 +124,7 @@ fun GigLifecycleSections(viewModel: GigDetailViewModel) {
     var proposeChangeSheetVisible by remember { mutableStateOf(false) }
 
     val gig = viewModel.gigSnapshot()
-    val word = offerWord(gig?.priceStyle)
+    val word = offerWord(gig?.priceStyle, category = gig?.category)
     val newPrice by viewModel.newPrice.collectAsStateWithLifecycle()
     // Single source of truth with the projection: whenever this panel
     // renders, the read-only "N bids" module is suppressed above it.
@@ -128,6 +132,9 @@ fun GigLifecycleSections(viewModel: GigDetailViewModel) {
     val ownerSeesBidsPanel =
         gig != null && GigDetailViewModel.Projection.ownerPanelHandlesBids(gig, viewModel.viewerIsOwner()) && LaunchFeatures.openGigs
 
+    if (ownerSeesBidsPanel && deals != null && gig != null) {
+        ComparePanel(gig, bids.count { it.status?.lowercase() in listOf("pending", "countered", "pending_payment") }, deals)
+    }
     if (ownerSeesBidsPanel && gig?.hasPostedPrice == true) {
         GigOfferPicksPanel(viewModel)
     } else if (ownerSeesBidsPanel) {
@@ -136,7 +143,7 @@ fun GigLifecycleSections(viewModel: GigDetailViewModel) {
             word = word,
             actionInFlightBidId = bidActionInFlight ?: bidCheckout.bidId?.takeIf { bidCheckout.blocksNewBidActions },
             onAccept = { viewModel.acceptBidAsOwner(it.id) },
-            onCounter = { counterTarget = it },
+            onCounter = { bid -> if (deals != null) deals.onAskForChange(bid.id) else counterTarget = bid },
             onReject = { rejectTarget = it },
             onWithdrawCounter = { withdrawCounterTarget = it },
             rankings = offerRankings,

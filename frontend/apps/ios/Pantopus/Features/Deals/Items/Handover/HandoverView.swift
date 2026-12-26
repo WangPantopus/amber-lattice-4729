@@ -1,0 +1,285 @@
+//
+//  HandoverView.swift
+//  Pantopus
+//
+//  The page on which an item changes hands with its buyer's card held (`docs/product/deal-agent/15-promise-screens.html`, 59 and 62,
+//  `17-review-screens.html`, 82, and `13-spending-design.html`, 3 of 5). One for both people; the one who sells reads other words.
+//  What can't be done yet is there, quiet, with when it can. "Paid" is only said once the server says so.
+//
+
+import SwiftUI
+
+/// Where the page leads, given by whoever opened it.
+struct HandoverPlaces {
+    let onBack: @MainActor () -> Void
+    /// The chat with the other one.
+    let onMessage: @MainActor (ListingOfferUserDTO) -> Void
+    /// The buyer's own offer, to look at what the seller corrected.
+    let onLookAgain: @MainActor () -> Void
+    /// It stands somewhere else now: a list beside this page says so too.
+    var onChanged: @MainActor () -> Void = {}
+}
+
+struct HandoverView: View {
+    @State private var model: HandoverModel
+    private let places: HandoverPlaces
+    @Environment(\.scenePhase) private var phase
+    /// Under another page it doesn't read.
+    @State private var screen = ScreenOnTop()
+
+    init(model: HandoverModel, places: HandoverPlaces) {
+        _model = State(initialValue: model)
+        self.places = places
+    }
+
+    private var heading: String {
+        if model.isSeller { return "Handover to \(model.partnerName ?? "the buyer")" }
+        return model.title ?? "Handover"
+    }
+
+    var body: some View {
+        VStack(spacing: Spacing.s0) {
+            DealTopBar(title: heading, onBack: places.onBack)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    content
+                        .wideColumnsMargins()
+                        .padding(.top, Spacing.s1)
+                        .padding(.bottom, Spacing.s8)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .refreshable { await model.read() }
+                // Another state is read from its top.
+                .onChange(of: model.now?.state) { before, _ in
+                    if before != nil { withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(HandoverStanding.place, anchor: .top) } }
+                }
+                .onChange(of: model.said) { _, said in
+                    guard let said else { return }
+                    withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(HandoverSaid.place, anchor: .center) }
+                    AccessibilityNotification.Announcement(said.words).post()
+                }
+            }
+        }
+        .background(Theme.Color.appBg)
+        .toolbar(.hidden, for: .navigationBar)
+        .onChange(of: model.offer?.badge) { before, _ in if before != nil { places.onChanged() } }
+        .wideColumnsScreen()
+        .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+        .task { await model.read() }
+        .watched(by: screen)
+        .task(id: phase == .active ? model.rhythm : nil) {
+            if phase == .active { await model.follow(model.rhythm) { screen.isOnTop } }
+        }
+        .onChange(of: phase) { _, now in if now == .active, screen.isOnTop { Task { await model.read() } } }
+        .sheet(item: $model.sheet) { HandoverSheet(sheet: $0, model: model) }
+        .modifier(AsksAtHandover(model: model))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("handover")
+    }
+
+    @ViewBuilder private var content: some View {
+        switch model.stage {
+        case .reading:
+            DealSkeleton(rows: 4)
+        case let .unread(words):
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                DealUnread(words: words) { await model.read() }
+                    .padding(.top, Spacing.s10)
+                // At a door without a connection the code is all that is needed.
+                if model.code != nil {
+                    DecisionButton(act: Decision.Act(id: "code", title: "Show the code", style: .outlined)) { model.openCode() }
+                        .accessibilityIdentifier("handover.code")
+                }
+            }
+        case .ready:
+            if let offer = model.offer, let now = model.now {
+                WideColumns {
+                    top(offer, now)
+                        .padding(.bottom, Spacing.s4)
+                        .placeColumn(.leading, order: 0)
+                    HandoverActions(model: model, offer: offer, now: now, places: places)
+                        .placeColumn(.trailing, order: 1)
+                }
+            } else {
+                HandoverIsOver(model: model, onLookAgain: places.onLookAgain)
+            }
+        }
+    }
+
+    private func top(_ offer: ListingOfferDTO, _ now: HandoverNow) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            HandoverStanding(now: now, badge: offer.badge, isSeller: model.isSeller).id(HandoverStanding.place)
+            if let warning = now.warning { DealCard(title: warning, tone: .warning, identifier: "handover.warning") }
+            // A wrong code is said at its field.
+            if let said = model.said, !(said.step == .code && now.code?.enabled == true) { HandoverSaid(words: said.words) }
+            if model.isSeller, let title = model.title { DealOverline(text: title) }
+            DealRowGroup(rows: rows(offer), identifier: "handover.rows")
+            if let words = DealTimes.note(zone: offer.view?.terms?.window?.zone, place: "the item") { DealNote(text: words) }
+        }
+    }
+
+    private func rows(_ offer: ListingOfferDTO) -> [DealRowDTO] {
+        guard let rows = offer.view?.rows, !rows.isEmpty else { return [DealRowDTO(label: "Payment total", value: model.price)] }
+        return rows
+    }
+}
+
+/// Where it stands: the largest words of the page.
+struct HandoverStanding: View {
+    static let place = "handover.standing"
+
+    let now: HandoverNow
+    let badge: DealBadge?
+    let isSeller: Bool
+
+    /// Green only for what is paid. Somebody who is asked something has to answer.
+    static func tone(_ now: HandoverNow, isSeller: Bool) -> DealCard.Tone {
+        switch now.state {
+        case "paid": .good
+        case "problem", "hold_ended": .warning
+        case "asked": isSeller ? .warning : .info
+        case "canceled": .plain
+        default: .info
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            Text(now.title)
+                .scaledFont(21, weight: .bold)
+                .accessibilityAddTraits(.isHeader)
+            // "Paid $38" needs no "Paid" under it.
+            if badge.map({ $0.line != nil || !now.title.hasPrefix($0.label) }) == true {
+                DealBadgeLabel(badge: badge, on: Self.tone(now, isSeller: isSeller))
+            }
+            Text(now.line).scaledFont(16)
+            if let note = now.note {
+                Text(note)
+                    .scaledFont(15)
+                    .foregroundStyle(Theme.Color.appTextStrong)
+            }
+        }
+        .foregroundStyle(Theme.Color.appText)
+        .fixedSize(horizontal: false, vertical: true)
+        .dealBox(tone: Self.tone(now, isSeller: isSeller))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("handover.standing")
+    }
+}
+
+/// Why a step didn't happen. Being second is no failure, so it stands in the page's own place.
+struct HandoverSaid: View {
+    static let place = "handover.said"
+
+    let words: String
+
+    var body: some View {
+        DealCard(title: words, identifier: "handover.said").id(Self.place)
+    }
+}
+
+/// The way to the page: on the listing, on the buyer's own offer and on the seller's.
+struct HandoverCard: View {
+    let now: HandoverNow
+    let kept: ItemReservation?
+    /// Nil where it stands on the page already.
+    var badge: DealBadge?
+    let isSeller: Bool
+    let onOpen: () -> Void
+
+    /// A seller reads that it isn't paid, and not to hand it over, wherever this card stands.
+    private var line: String {
+        guard isSeller else { return now.line }
+        if now.state == "held", let line = kept?.line { return line }
+        return [now.line, now.warning].compactMap(\.self).joined(separator: " ")
+    }
+
+    var body: some View {
+        DealCard(
+            title: now.title,
+            line: line,
+            tone: HandoverStanding.tone(now, isSeller: isSeller),
+            badge: badge,
+            opens: true,
+            identifier: "handover.card",
+            action: onOpen
+        )
+    }
+}
+
+/// No card is held, or not any more. It never reads as if anything was paid.
+private struct HandoverIsOver: View {
+    let model: HandoverModel
+    let onLookAgain: @MainActor () -> Void
+
+    /// Kept for its buyer, without a card.
+    private var kept: ItemReservation? {
+        model.offer?.status == "accepted" ? model.offer?.reservation : nil
+    }
+
+    private var words: (title: String, line: String?) {
+        guard let offer = model.offer else {
+            return ("There\u{2019}s nothing to hand over here.", "It may be someone else\u{2019}s, or it\u{2019}s gone.")
+        }
+        // In the server's words: "Not paid yet. Don't set off before this page says Card held."
+        if let kept, let title = kept.pay?.line ?? kept.title { return (title, kept.pay == nil ? kept.line : kept.beforeHold) }
+        // The switch may have gone off under it; the hold hasn't.
+        if offer.status == "accepted", offer.checkout?.state == "authorized" || offer.badge?.key == "held" {
+            return model.isSeller
+                ? ("Their card is held for this.", "You haven\u{2019}t been paid yet. Don\u{2019}t hand it over until it says Paid.")
+                : ("Your card is held for this.", "You\u{2019}re charged only when you confirm that you have it: on the listing.")
+        }
+        switch offer.status {
+        case "accepted":
+            let line = model.isSeller
+                ? "You haven\u{2019}t been paid in Pantopus. Don\u{2019}t hand it over unless you were paid another way."
+                : "Nothing was charged. Agree with the seller on how you pay before you take it."
+            return ("No card is held for this right now.", line)
+        case "completed":
+            let isDone = offer.badge.map { ["paid", "completed"].contains($0.key) } ?? true
+            return (isDone ? "This sale is done." : "This sale is over.", nil)
+        default:
+            return ("This was let go.", model.isSeller ? "Don\u{2019}t hand it over." : "Your card isn\u{2019}t charged for it.")
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            if let said = model.said { HandoverSaid(words: said.words) }
+            DealCard(
+                title: words.title,
+                line: words.line,
+                tone: model.offer?.status == "accepted" ? .warning : .plain,
+                badge: model.offer?.badge,
+                identifier: "handover.none"
+            )
+            if let pay = kept?.pay { HandoverHold(model: model, pay: pay) }
+            if !model.isSeller, let release = kept?.cancel {
+                DealQuietButton(
+                    act: DealAct(title: release.label, isDestructive: true, identifier: "handover.release") { model.asksToRelease() },
+                    rests: model.rests
+                )
+            }
+            DealQuietButton(act: DealAct(title: "See the listing", identifier: "handover.listing", run: onLookAgain))
+        }
+        .padding(.top, Spacing.s4)
+        // One column: on a half folded Duo it keeps to one page.
+        .readableColumnBesideFold()
+    }
+}
+
+/// The question before a step that can't be undone.
+private struct AsksAtHandover: ViewModifier {
+    @Bindable var model: HandoverModel
+
+    func body(content: Content) -> some View {
+        content.alert(
+            model.asking?.title ?? "",
+            isPresented: Binding(get: { model.asking != nil }, set: { if !$0 { model.asking = nil } }),
+            presenting: model.asking
+        ) { question in
+            Button(question.yes, role: question.step == .cancel ? .destructive : nil) { Task { await model.run(question.step) } }
+            Button(question.no, role: .cancel) {}
+        } message: { Text($0.body) }
+    }
+}

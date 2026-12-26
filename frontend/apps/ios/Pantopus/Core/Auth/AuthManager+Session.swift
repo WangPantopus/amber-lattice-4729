@@ -79,7 +79,10 @@ extension AuthManager {
         Observability.shared.identify(userId: user.id, email: user.email)
         Analytics.identify(userId: user.id)
         SocketClient.shared.connect(token: token)
-        if apiClient === APIClient.shared { ChatOutbox.shared.start(account: user.id) }
+        if apiClient === APIClient.shared {
+            ChatOutbox.shared.start(account: user.id)
+            SavedDrafts.signedIn(user.id)
+        }
     }
 
     /// Tells `PantopusNotificationService` who is signed in. `.resumable` leaves
@@ -119,6 +122,7 @@ extension AuthManager {
     func restoreSession() async {
         let access = nonEmpty(store.get(SecureStoreKey.accessToken))
         let refresh = nonEmpty(store.get(SecureStoreKey.refreshToken))
+        if apiClient === APIClient.shared { SavedDrafts.appOpened() }
         guard access != nil || refresh != nil else {
             setState(.signedOut)
             return

@@ -35,6 +35,7 @@ struct ListingComposeSnapReviewStep: View {
         ) {
             showsPhotosPicker = true
         }
+        .id("listing.at.photos")
         .photosPicker(
             isPresented: $showsPhotosPicker,
             selection: $photosPickerSelection,
@@ -50,7 +51,7 @@ struct ListingComposeSnapReviewStep: View {
             basis: viewModel.form.priceSuggestion?.basis
         )
         SuggestedTitleField(viewModel: viewModel)
-        SuggestedCategoryField(viewModel: viewModel)
+        SuggestedCategoryField(viewModel: viewModel).id("listing.at.category")
         if viewModel.asksItemKind {
             SuggestedItemKindField(viewModel: viewModel)
         }
@@ -58,9 +59,17 @@ struct ListingComposeSnapReviewStep: View {
             FoodIngredientsField(viewModel: viewModel)
             FoodBestByField(viewModel: viewModel)
         }
-        SuggestedPriceField(viewModel: viewModel)
+        SuggestedPriceField(viewModel: viewModel).id("listing.at.price")
+        ListingPriceSum(viewModel: viewModel)
         SuggestedConditionControl(viewModel: viewModel)
-        PickupDeliveryPanel(viewModel: viewModel)
+        if viewModel.asksAudience { WhoCanSee(viewModel: viewModel).id("listing.at.audience") }
+        if viewModel.asksItem { ListingFactFields(model: viewModel.item) }
+        if viewModel.isPrivate {
+            PrivateTermsFields(viewModel: viewModel)
+        } else {
+            PickupDeliveryPanel(viewModel: viewModel)
+            if viewModel.asksItem { ListingHandoffFields(model: viewModel.item) }
+        }
     }
 
     private func handleLibraryPicks(_ items: [PhotosPickerItem]) {
@@ -578,7 +587,7 @@ private struct PickupDeliveryPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text("Pickup & delivery", style: .overline)
+            Text(viewModel.asksItem ? "Where it is" : "Pickup & delivery", style: .overline)
                 .foregroundStyle(Theme.Color.appTextSecondary)
             VStack(spacing: Spacing.s0) {
                 Button {
@@ -595,13 +604,15 @@ private struct PickupDeliveryPanel: View {
                         }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(locationTitle)
-                                .font(.system(size: 13, weight: .semibold))
+                                .scaledFont(13, weight: .semibold)
                                 .foregroundStyle(Theme.Color.appText)
-                            Text("Shown as approximate location to buyers")
-                                .font(.system(size: 11))
+                            Text(viewModel.placeWords(viewModel.form.locationKind ?? .savedAddress))
+                                .scaledFont(11)
                                 .foregroundStyle(Theme.Color.appTextSecondary)
                         }
-                        Spacer()
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: Spacing.s0)
                         Icon(.chevronRight, size: 14, color: Theme.Color.appTextMuted)
                     }
                     .padding(Spacing.s3)
@@ -610,45 +621,11 @@ private struct PickupDeliveryPanel: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("listingComposeSnapLocation")
                 if viewModel.form.locationKind == .meetPoint {
-                    PantopusTextField(
-                        "Meet point name",
-                        text: Binding(
-                            get: { viewModel.form.locationLabel },
-                            set: { viewModel.setLocationLabel($0) }
-                        ),
-                        placeholder: "Lincoln Park bandshell",
-                        identifier: "listingComposeSnapLocationLabel"
-                    )
-                    .padding(.horizontal, Spacing.s3)
-                    .padding(.bottom, Spacing.s3)
+                    ListingMeetPointField(viewModel: viewModel, identifier: "listingComposeSnapLocationLabel")
+                        .padding(.horizontal, Spacing.s3)
+                        .padding(.bottom, Spacing.s3)
                 }
-                Divider()
-                VStack(spacing: Spacing.s2) {
-                    FulfillmentToggleRow(
-                        icon: .handCoins,
-                        title: "Local pickup",
-                        subtitle: "Buyers come to you",
-                        isOn: viewModel.form.fulfillment == .pickup
-                    ) {
-                        viewModel.setFulfillment(.pickup)
-                    }
-                    FulfillmentToggleRow(
-                        icon: .package,
-                        title: "Local delivery",
-                        subtitle: "You drop off nearby",
-                        isOn: viewModel.form.deliveryEnabled
-                    ) {
-                        viewModel.setDeliveryEnabled(!viewModel.form.deliveryEnabled)
-                    }
-                    FulfillmentToggleRow(
-                        icon: .package,
-                        title: "Ship nationwide",
-                        subtitle: "Coming soon",
-                        isOn: false,
-                        isDisabled: true
-                    ) {}
-                }
-                .padding(Spacing.s3)
+                if !viewModel.asksItem { toggles }
             }
             .background(Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
@@ -658,6 +635,37 @@ private struct PickupDeliveryPanel: View {
             )
         }
         .accessibilityIdentifier("listingComposePickupDelivery")
+    }
+
+    /// Before a seller could say when (`ListingHandoffFields`).
+    @ViewBuilder private var toggles: some View {
+        Divider()
+        VStack(spacing: Spacing.s2) {
+            FulfillmentToggleRow(
+                icon: .handCoins,
+                title: "Local pickup",
+                subtitle: "Buyers come to you",
+                isOn: viewModel.form.fulfillment == .pickup
+            ) {
+                viewModel.setFulfillment(.pickup)
+            }
+            FulfillmentToggleRow(
+                icon: .package,
+                title: "Local delivery",
+                subtitle: "You drop off nearby",
+                isOn: viewModel.form.deliveryEnabled
+            ) {
+                viewModel.setDeliveryEnabled(!viewModel.form.deliveryEnabled)
+            }
+            FulfillmentToggleRow(
+                icon: .package,
+                title: "Ship nationwide",
+                subtitle: "Coming soon",
+                isOn: false,
+                isDisabled: true
+            ) {}
+        }
+        .padding(Spacing.s3)
     }
 
     private var locationTitle: String {

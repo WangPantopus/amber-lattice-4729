@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import * as api from '@pantopus/api';
+import ReservedForYou from '@/components/deals/ReservedForYou';
 import { askingAdult } from '@/lib/askingAdult';
 import { toast } from '@/components/ui/toast-store';
 import { errorText, isPayoutError, money, pickBy } from './priceWords';
@@ -32,6 +33,7 @@ interface SetPriceOfferProps {
 
 export default function SetPriceOffer({ gigId, gigStatus, price, currentUserId, onChanged, onOpenChat, refreshKey }: SetPriceOfferProps) {
   const [offer, setOffer] = useState<MyOffer | null>(null);
+  const [reservation, setReservation] = useState<api.deals.ReservedForMe | null>(null);
   const [suggested, setSuggested] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const [amount, setAmount] = useState('');
@@ -43,8 +45,9 @@ export default function SetPriceOffer({ gigId, gigStatus, price, currentUserId, 
   const load = useCallback(async () => {
     if (!currentUserId) return;
     try {
-      const reply = await api.gigs.getMyBidForGig(gigId) as unknown as { bid: MyOffer | null; price_suggested?: boolean };
+      const reply = await api.gigs.getMyBidForGig(gigId) as unknown as { bid: MyOffer | null; price_suggested?: boolean; reservation?: api.deals.ReservedForMe | null };
       setOffer(reply.bid);
+      setReservation(reply.reservation ?? null);
       setSuggested(reply.price_suggested === true);
     } catch { /* the buttons still work; the server refuses a second offer */ }
   }, [gigId, currentUserId]);
@@ -89,10 +92,12 @@ export default function SetPriceOffer({ gigId, gigStatus, price, currentUserId, 
           <p className="font-semibold text-app-text">
             {waiting.is_suggested_price ? `You suggested ${money(waiting.bid_amount)}.` : `You said yes to ${money(waiting.bid_amount)}.`}
           </p>
-          {waiting.expires_at && <p className="text-sm text-app-text-secondary">They have until {pickBy(waiting.expires_at)} to pick.</p>}
+          {reservation ? <ReservedForYou reservation={reservation} />
+            : waiting.status === 'pending_payment' ? <p className="text-sm text-app-text-secondary">They’re booking you now.</p>
+              : waiting.expires_at ? <p className="text-sm text-app-text-secondary">They have until {pickBy(waiting.expires_at)} to pick.</p> : null}
           {waiting.status !== 'pending_payment' && gigStatus === 'open' && (
             <>
-              {waiting.is_suggested_price && (
+              {waiting.is_suggested_price && !reservation && (
                 <button type="button" disabled={busy} onClick={() => backToPrice(waiting.id)} className={button}>Do it for {money(price)} instead</button>
               )}
               <button type="button" disabled={busy} onClick={() => takeBack(waiting.id)} className={quiet}>Take it back</button>

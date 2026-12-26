@@ -122,16 +122,32 @@ struct AIActionCardView: View {
     let card: ChatAIActionCard
     @Environment(\.chatAIActions) private var handlers
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// "Adjust preferences", or "Change" beside a suggestion.
+    @State private var adjusting: DealAskOpened?
+
+    private var mayAdjust: Bool {
+        card.envelope.deal?.adjust != nil && !dealIsOld && card.done(itemId: nil) == nil
+    }
+
+    private func adjust() {
+        adjusting = card.envelope.deal.map(DealAskOpened.init)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             header
+            if let lead = card.envelope.deal?.lead {
+                Text(lead)
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text(card.envelope.title)
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
                 .fixedSize(horizontal: false, vertical: true)
             if !card.envelope.lines.isEmpty {
-                AIActionLines(lines: card.envelope.lines)
+                AIActionLines(lines: card.envelope.lines, onChange: mayAdjust ? { adjust() } : nil)
             }
             ForEach(Array(card.envelope.warnings.enumerated()), id: \.offset) { _, warning in
                 AIActionWarning(text: warning)
@@ -139,7 +155,12 @@ struct AIActionCardView: View {
             ForEach(card.envelope.items) { item in
                 itemRow(item)
             }
-            footer
+            if let deal = card.envelope.deal {
+                DealAskPermission(deal: deal)
+                dealFooter(deal)
+            } else {
+                footer
+            }
         }
         .padding(Spacing.s3)
         .background(Theme.Color.appSurface)
@@ -150,6 +171,34 @@ struct AIActionCardView: View {
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chatAIAction_\(card.envelope.card)")
+    }
+
+    /// Its button, or "Look at it again"; the way to its preferences; and "Not now" last.
+    @ViewBuilder
+    private func dealFooter(_ deal: DealCardDTO) -> some View {
+        if let done = card.done(itemId: nil) {
+            AIActionDoneRow(done: done)
+        } else {
+            if !dealIsOld, !card.envelope.actions.isEmpty { buttons(card.envelope.actions, itemId: nil, size: .footer) }
+            failure(itemId: nil)
+            DealAskWays(deal: deal, isOld: dealIsOld, opened: $adjusting)
+            if card.running == nil { notNow }
+        }
+    }
+
+    private var notNow: some View {
+        Button("Not now") { handlers.dismiss(cardId) }
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .buttonStyle(.plain)
+            .frame(minHeight: 32)
+            .pointerHighlightsWords()
+            .accessibilityIdentifier("chatAIActionNotNow")
+    }
+
+    /// Used elsewhere, over, or its terms changed: the server said so, or its time has passed.
+    private var dealIsOld: Bool {
+        card.done(itemId: nil) == nil && (card.isExpired || card.needsNewReading)
     }
 
     private var header: some View {
@@ -221,15 +270,7 @@ struct AIActionCardView: View {
             if let done = card.fewerDone {
                 AIActionDoneRow(done: done)
             }
-            if card.running == nil, card.done.isEmpty {
-                Button("Not now") { handlers.dismiss(cardId) }
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .buttonStyle(.plain)
-                    .frame(minHeight: 32)
-                    .pointerHighlightsWords()
-                    .accessibilityIdentifier("chatAIActionNotNow")
-            }
+            if card.running == nil, card.done.isEmpty { notNow }
         }
     }
 
@@ -312,58 +353,12 @@ struct AIActionCardView: View {
         case "follow_up", "follow_up_cancel": ("Check back", .calendarClock)
         // Phase 3: something Pantopus does on its own, and switching it off or on.
         case "rule_save", "rule_change": ("Rule", .repeat2)
+        // The deal agent: a search, or bids and offers to compare.
+        case "deal_start": ("Pantopus for you", .sparkles)
         // A nudge with nothing to do but "Fewer like this" (phase 2 §3.6).
         case "suggestion": ("Suggestion", .sparkles)
         default: ("Action", .sparkles)
         }
-    }
-}
-
-/// Label and value rows.
-private struct AIActionLines: View {
-    let lines: [AIActionCardDTO.Line]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
-                    Text(line.label)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .frame(width: 76, alignment: .leading)
-                    Text(line.value)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.Color.appText)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .accessibilityElement(children: .combine)
-            }
-        }
-    }
-}
-
-/// A warning in the caution style.
-private struct AIActionWarning: View {
-    let text: String
-
-    var body: some View {
-        HStack(alignment: .top, spacing: Spacing.s2) {
-            Icon(.alertTriangle, size: 13, strokeWidth: 2.4, color: Theme.Color.warning)
-                .padding(.top, 1)
-                .accessibilityHidden(true)
-            Text(text)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(Theme.Color.appTextStrong)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, Spacing.s2)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.warningBg)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("chatAIActionWarning")
     }
 }
 

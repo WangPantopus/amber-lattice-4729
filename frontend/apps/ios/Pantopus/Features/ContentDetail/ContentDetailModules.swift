@@ -31,6 +31,8 @@ public enum ContentDetailModule: Sendable, Hashable, Identifiable {
     case lineItems(ContentDetailLineItems)
     case summary(ContentDetailSummary)
     case locationMap(ContentDetailLocationMap)
+    /// What the job must include, row by row (`gig_scope`).
+    case included(ContentDetailIncluded)
 
     public var id: String {
         switch self {
@@ -48,8 +50,21 @@ public enum ContentDetailModule: Sendable, Hashable, Identifiable {
         case let .lineItems(m): "lineitems_\(m.title)"
         case .summary: "summary"
         case .locationMap: "location_map"
+        case .included: "included"
         }
     }
+}
+
+/// What a task asks for: the helper's rows, and what the poster has.
+public struct ContentDetailIncluded: Sendable, Hashable {
+    public struct Row: Sendable, Hashable, Identifiable {
+        public let id: String
+        public let label: String
+        public let isPosters: Bool
+    }
+
+    public let title: String
+    public let rows: [Row]
 }
 
 /// Long paragraph with section title. Used for gigs "What needs doing"

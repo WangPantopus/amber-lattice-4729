@@ -14,7 +14,7 @@
 import { useState, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
-  AlarmClock, CalendarCheck, CalendarDays, Check, ChevronRight, CloudSun, Home, ListChecks, Mail, MessageSquare, MessageSquareQuote, Receipt, ShoppingBag, Sparkles, Store, Trash2, UserPlus, Users,
+  AlarmClock, CalendarCheck, CalendarDays, Check, ChevronRight, CloudSun, Columns2, Home, ListChecks, Mail, MessageSquare, MessageSquareQuote, MessagesSquare, Receipt, ShoppingBag, Sparkles, Store, Trash2, UserPlus, Users, Wrench,
 } from 'lucide-react';
 import type { PlaceCalendarEvent, PickupCollection } from '@pantopus/types';
 import { useHydrated } from '@/hooks/useHydrated';
@@ -169,6 +169,11 @@ export const NEED_LOOK: Record<string, { icon: LucideIcon; tile: string }> = {
   order_help: { icon: Receipt, tile: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' },
   refund_asked: { icon: Store, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' },
   business_orders: { icon: Store, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' },
+  // The deal agent: bids to compare, jobs that fit, and an own bid on a task that changed.
+  deal_bids: { icon: Columns2, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
+  deal_talk: { icon: MessagesSquare, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
+  deal_matches: { icon: Wrench, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
+  bid_outdated: { icon: Wrench, tile: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' },
 };
 export const OTHER_LOOK = { icon: Sparkles, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' };
 // Every "What do you need?" row (quotes to compare, a job to confirm): one look, whatever its kind.
