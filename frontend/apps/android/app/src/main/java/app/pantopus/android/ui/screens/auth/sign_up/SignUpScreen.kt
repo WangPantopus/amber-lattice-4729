@@ -294,7 +294,7 @@ fun SignUpScreen(
                         label = "Phone (optional)",
                         value = state.phoneNumber,
                         onValueChange = viewModel::onPhoneChange,
-                        placeholder = "+15555550123",
+                        placeholder = "360 555 0123",
                         state = fieldState(state, SignUpField.PhoneNumber),
                         keyboardType = KeyboardType.Phone,
                         fieldTestTag = SignUpScreenTags.PHONE,
