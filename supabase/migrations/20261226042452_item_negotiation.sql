@@ -266,8 +266,8 @@ EXCEPTION WHEN OTHERS THEN
  RAISE WARNING 'An offer was not noted for deals: %', SQLERRM;
  RETURN NULL;
 END $$;
-DROP TRIGGER note_listing_offer_for_deals ON public."ListingOffer";
-CREATE TRIGGER note_listing_offer_for_deals AFTER INSERT OR UPDATE OF status, amount, terms OR DELETE ON public."ListingOffer"
+-- Replaced, not dropped: a dropped trigger makes Supabase lock its sign-in tables until the step ends.
+CREATE OR REPLACE TRIGGER note_listing_offer_for_deals AFTER INSERT OR UPDATE OF status, amount, terms OR DELETE ON public."ListingOffer"
  FOR EACH ROW EXECUTE FUNCTION public.note_listing_offer_for_deals();
 
 CREATE FUNCTION public.note_listing_for_deals() RETURNS trigger
