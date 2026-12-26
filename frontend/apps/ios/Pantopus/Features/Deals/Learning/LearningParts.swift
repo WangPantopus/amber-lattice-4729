@@ -358,8 +358,10 @@ struct WeekBehind: View {
             DealOverline(text: "To decide")
             // It has an end, so it stands out from what only ran.
             ForEach(Array(week.decide.enumerated()), id: \.offset) { _, one in
-                DealCard(title: one.title, line: one.line, tone: .warning, opens: true, identifier: "weekBehind.decide") { onOpen(one.link) }
-                    .padding(.vertical, Spacing.s1)
+                DealCard(title: one.title, line: one.line, tone: .warning, opens: true, identifier: "weekBehind.decide") {
+                    onOpen(one.link)
+                }
+                .padding(.vertical, Spacing.s1)
             }
         }
         if !week.rows.isEmpty {
