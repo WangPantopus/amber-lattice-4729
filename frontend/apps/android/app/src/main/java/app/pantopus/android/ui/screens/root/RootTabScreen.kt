@@ -247,6 +247,10 @@ import app.pantopus.android.ui.screens.crewday.crew.CrewDaysTab
 import app.pantopus.android.ui.screens.crewday.crewDayRoutes
 import app.pantopus.android.ui.screens.crewday.crewDaysTabActions
 import app.pantopus.android.ui.screens.crewday.mine.TodayCrewDaysActions
+import app.pantopus.android.ui.screens.crewday.openAskForCrewDay
+import app.pantopus.android.ui.screens.crewday.openCrewDayBoard
+import app.pantopus.android.ui.screens.crewday.openCrewDayInvitation
+import app.pantopus.android.ui.screens.crewday.openCrewDayVisit
 import app.pantopus.android.ui.screens.discoverbusinesses.DiscoverBusinessesScreen
 import app.pantopus.android.ui.screens.discoverbusinesses.DiscoverBusinessesTarget
 import app.pantopus.android.ui.screens.discoverbusinesses.OrderBookShopRoutes
@@ -4369,11 +4373,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             }
             // Crew Day: an invitation, the person's own visit, their list, or asking for a day.
             is DeepLinkRouter.Destination.CrewDayInvitation -> {
-                navController.navigate(CrewDayRoutes.invitation(pending.code)) { launchSingleTop = true }
+                navController.openCrewDayInvitation(pending.code)
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.CrewDayVisit -> {
-                navController.navigate(CrewDayRoutes.visit(pending.bookingId)) { launchSingleTop = true }
+                navController.openCrewDayVisit(pending.bookingId)
                 DeepLinkRouter.consume()
             }
             DeepLinkRouter.Destination.MyCrewDays -> {
@@ -4381,15 +4385,14 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.AskForCrewDay -> {
-                navController.navigate(CrewDayRoutes.ask(pending.crewId)) { launchSingleTop = true }
+                navController.openAskForCrewDay(pending.crewId)
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.CrewDayBoard -> {
                 // The crew's day, over Business Mode's Orders and Crew Days, then the home the notice is about over it.
                 val inMode = if (fromChat || overPage) null else bizLinks.business(pending.businessId)
                 if (inMode != null) bizLinks.open?.invoke(inMode, BusinessTab.Orders, BusinessSub.CrewDays, null)
-                navController.navigate(CrewDayRoutes.board(pending.businessId, pending.dayId)) { launchSingleTop = true }
-                pending.homeId?.let { navController.navigate(CrewDayRoutes.crewHome(pending.businessId, it)) }
+                navController.openCrewDayBoard(pending.businessId, pending.dayId, pending.homeId)
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.PosConnected -> {

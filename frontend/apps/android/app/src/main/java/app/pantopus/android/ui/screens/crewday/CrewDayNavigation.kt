@@ -137,6 +137,40 @@ data class CrewDayExternalRoutes(
     val openPayouts: (businessId: String) -> Unit,
 )
 
+/**
+ * Opens the page a link or a notification names. The same visit, day or invitation already on top stays as it is; another
+ * one opens over it. (`launchSingleTop` would keep showing the first: it goes by the route, not by which visit it is.)
+ */
+private fun NavHostController.openFromLink(
+    pattern: String,
+    key: String,
+    value: String,
+    route: String,
+) {
+    val top = currentBackStackEntry
+    if (top?.destination?.route == pattern && top.arguments?.getString(key).orEmpty() == value) return
+    navigate(route)
+}
+
+fun NavHostController.openCrewDayInvitation(code: String) =
+    openFromLink(CrewDayRoutes.INVITATION, CrewDayInvitationViewModel.CODE_KEY, code, CrewDayRoutes.invitation(code))
+
+fun NavHostController.openCrewDayVisit(bookingId: String) =
+    openFromLink(CrewDayRoutes.VISIT, CrewDayVisitViewModel.BOOKING_ID_KEY, bookingId, CrewDayRoutes.visit(bookingId))
+
+fun NavHostController.openAskForCrewDay(crewId: String?) =
+    openFromLink(CrewDayRoutes.ASK, AskForCrewDayViewModel.CREW_ID_KEY, crewId.orEmpty(), CrewDayRoutes.ask(crewId))
+
+/** The crew's day and, when the notice is about one home, that home over it. */
+fun NavHostController.openCrewDayBoard(
+    businessId: String,
+    dayId: String,
+    homeId: String?,
+) {
+    openFromLink(CrewDayRoutes.BOARD, CrewDayBoardViewModel.DAY_ID_KEY, dayId, CrewDayRoutes.board(businessId, dayId))
+    homeId?.let { navigate(CrewDayRoutes.crewHome(businessId, it)) }
+}
+
 /** What the crew's list opens, in Business Mode's Orders tab and on its own page. */
 fun crewDaysTabActions(
     nav: NavHostController,
