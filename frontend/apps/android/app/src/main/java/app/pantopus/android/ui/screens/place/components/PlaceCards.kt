@@ -204,7 +204,7 @@ fun PlaceHeroCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "TODAY'S PULSE",
+                text = "YOUR ADDRESS TODAY",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.77.sp,

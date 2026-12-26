@@ -12,6 +12,7 @@ const { readRows, sourcesFrom, relationshipStatus, bounded } = require('./source
 const { readShare, applyShareChange, PART_KEYS, CHOICES, oldSetting } = require('./parts');
 const links = require('./links');
 const citySky = require('./citySky');
+const aiSetting = require('../pulse/aiSetting');
 const { profileLinksEnabled, profileTiesEnabled, profileKnownForEnabled } = require('../../utils/featureFlags');
 const { buildRecord, composePage, composeMonth, composePiece, composeWithPiece, composeCircle, composeCirclePieces, partContent, firstWord, knownForLines, metNamesReach } = require('./compose');
 const { reaches } = require('./parts');
@@ -257,10 +258,12 @@ async function loadPage(req, lookup, { view, keyed = null, inCommon: withInCommo
   // (a keyed link reads the caller's side only to refuse a block).
   const rowsViewer = keyed ? signedIn : (previewing ? null : signedIn);
   const rowsRead = personRows(userId, rowsViewer, { reviewers: readsForSignedIn });
-  const [opened, rows, inCommonRead] = await Promise.all([
+  const [opened, rows, inCommonRead, aiOn] = await Promise.all([
     openFor(req, found, { viewOverride: keyed ? 'link' : view, keyed: Boolean(keyed), rows: rowsRead }),
     rowsRead,
     wantsInCommon ? readInCommon(req.user, userId) : null,
+    // Somebody else's question sends this person's record to Pantopus AI: only while theirs is on.
+    signedIn && signedIn !== String(userId) ? aiSetting.openToAi(String(userId)) : true,
   ]);
   // The viewer whose side the rows carry (none for a preview or a link): an ask shows to the one asked.
   const viewerId = keyed ? null : rowsViewer;
@@ -270,6 +273,7 @@ async function loadPage(req, lookup, { view, keyed = null, inCommon: withInCommo
   ctx.viewerId = viewerId;
   ctx.shelf = require('./shelf').objectsOf(rows.shelf);
   ctx.share = rows.share || null;
+  ctx.mayAsk = aiOn && readShare(ctx.share).ask_enabled;
   // Doors and cards (phase 3B; no switch of their own: off only with the whole page, PROFILE_SOURCES=0).
   {
     const doors = require('./doors');

@@ -3036,11 +3036,11 @@ export default function ReinventedPulse() {
                     {following && plansHere > 0
                       ? `No posts or Moments here right now. ${plansHere === 1 ? 'The plan on the map opens from its ticket.' : `The ${plansHere} plans on the map open from their tickets.`}`
                       : filtered
-                      ? `Nothing matches these filters ${following ? 'on this part of the map' : reach === 'close' ? 'in your circle' : 'around you'} right now.`
+                      ? `Nothing matches these filters ${following ? 'on this part of the map' : reach === 'close' ? 'under Connections' : 'around you'} right now.`
                       : following
                         ? 'Nothing on this part of the map right now. Move the map, or search for a place.'
                         : reach === 'close'
-                        ? 'Nothing from your circle right now. Their Moments and posts show here as they share them.'
+                        ? 'Nothing from your connections right now. Their Moments and posts show here as they share them.'
                         : 'Nothing around you right now. Post the first Moment, or ask something.'}
                   </p>
                   {(filtered || reach === 'around') && (
