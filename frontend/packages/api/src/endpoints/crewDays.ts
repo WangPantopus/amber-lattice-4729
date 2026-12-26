@@ -1,0 +1,258 @@
+// ============================================================
+// CREW DAY: one street invitation, each household's private booking, and the crew's day (docs/product/crew-day/README.md).
+// backend/routes/crewDays.js, under /api/crew-days; Pantopus's own page under /api/admin/street-days.
+//
+//  - Every state, action, deadline and sentence is the server's (services/crewDay/words.js). Draw them as they come, in
+//    the order they come, and leave out an action this client doesn't know.
+//  - Amounts are whole cents, tax included, and are never added up here.
+//  - A household is its signed-in account, or whoever holds its private link. The link's token goes only in the
+//    X-Crew-Day-Token header: never in a call's address, a log or analytics.
+// ============================================================
+
+import { apiRequest, del, get, patch, post, put } from '../client';
+
+const base = '/api/crew-days';
+const id = encodeURIComponent;
+
+export type Tone = 'good' | 'info' | 'warn' | 'neutral';
+export interface CrewDayAction { key: string; label: string; style: 'primary' | 'secondary' | 'quiet' }
+export interface CrewDayState {
+  key: string; tone: Tone; title: string; body: string;
+  who: 'you' | 'crew' | 'household' | 'pantopus' | null;
+  deadline_at: string | null; deadline_text: string | null;
+}
+export interface CrewDayCrew {
+  business_user_id: string; name: string; username: string | null; avatar_url: string | null; verified: boolean;
+  rating: { average: number; count: number } | null;
+}
+export interface CrewDayOption {
+  id: string; label: string; needs_look: boolean; price_cents: number | null;
+  /** The crew's own catalog price for the same work, and what this saves. */
+  usual_price_cents?: number; save_cents?: number;
+}
+export interface CrewDayOffer {
+  id: string; code: string; title: string; service: string; service_label: string; street_label: string; city: string; region: string; timezone: string;
+  service_date: string; window_start: string; window_end: string; date_text: string; window_text: string;
+  booking_closes_at: string; booking_closes_text: string;
+  commitment: 'guaranteed' | 'conditional'; confirmed: boolean; min_homes: number | null; decide_by: string | null; decide_by_text: string | null;
+  included: string[]; excluded: string[]; outside_only: boolean; prep_note: string | null; reply_hours: number; tax_included: boolean;
+  price_from: CrewDayOption | null; price_options: CrewDayOption[]; add_ons: CrewDayOption[];
+}
+export interface CrewDayInvitation extends CrewDayOffer {
+  availability: 'open' | 'full' | 'closed' | 'cancelled' | 'fell_through' | 'done';
+  card: { tone: Tone; title: string; body: string; progress: { committed: number; needed: number } | null };
+  spots_left: number | null; crew: CrewDayCrew | null; share_url: string;
+  viewer: { role: 'crew' | 'household' | 'none'; booking_id: string | null } | null;
+}
+export interface CrewDayNearby extends Omit<CrewDayOffer, 'price_options' | 'add_ons' | 'included' | 'excluded'> { crew: CrewDayCrew | null }
+
+export interface CrewDayAddress { line: string; unit?: string; city: string | null; state: string | null; zip: string | null; latitude?: number; longitude?: number }
+export interface CrewDayPhoto { path: string; url: string }
+export interface CrewDayThreadItem {
+  id: string; at: string; from: 'you' | 'crew' | 'household' | 'pantopus'; kind: 'message' | 'quote' | 'extra' | 'update'; text: string | null;
+  quote?: { no: number; total_cents: number; tax_cents: number; listed: boolean; accepted_at: string | null; current: boolean };
+  extra?: { id: string; amount_cents: number; total_cents: number; open: boolean };
+}
+export interface CrewDayLine { kind: string; id: string; label: string; price_cents: number }
+export interface CrewDayDates {
+  id: string; reason: string; note: string | null; deadline_at: string; deadline_text: string;
+  dates: { date: string; window_start: string; window_end: string; date_text: string; window_text: string }[];
+}
+/** A household's own page. */
+export interface CrewDayVisit {
+  id: string; status: string; is_guest: boolean; contact: { name: string; email: string } | null;
+  day: CrewDayOffer & { status: string; crew: CrewDayCrew | null; share_url: string; can_share: boolean };
+  state: CrewDayState; actions: CrewDayAction[];
+  visit: { date: string; window_start: string; window_end: string; text: string; starts_at: string; ends_at: string; off: boolean; eta_text: string | null };
+  address: CrewDayAddress | null;
+  request: { option_id: string; add_on_ids: string[]; label: string; note: string | null; photos: CrewDayPhoto[] } | null;
+  quote: { no: number; total_cents: number; tax_cents: number; items: CrewDayLine[]; scope: string | null; expires_at: string; expires_text: string; usual_price_cents?: number;
+    consent_text: string; cancel_text: string; if_short_text: string | null } | null;
+  agreement: { total_cents: number; tax_cents: number; items: CrewDayLine[]; scope: string | null; accepted_at: string | null; consent_text: string | null; card_text: string; card_status: string } | null;
+  extra: { id: string; description: string; amount_cents: number; total_cents: number } | null;
+  proposal: CrewDayDates | null;
+  access: { note: string | null; gate_ready_at: string | null };
+  work: { summary: string; photos: CrewDayPhoto[]; done_at: string; charge_due_at: string } | null;
+  problem: { status: string; kind: string; kind_label: string; note: string; photos: CrewDayPhoto[]; due_at: string; resolution: string | null } | null;
+  problem_kinds: { key: string; label: string }[];
+  /** A guest's receipt opens with its own token (guestCheckout.receiptPdf); an account's at `path`. */
+  receipt: { path: string | null; invoice_id: string; token?: string } | null;
+  refunded_cents: number; remind_next_season: boolean; thread: CrewDayThreadItem[]; unread: boolean; can_message: boolean;
+  calendar: { title: string; location: string; notes: string } | null; created_at: string;
+}
+export interface CrewDayVisitCard {
+  id: string; title: string; service: string; service_label: string; crew_name: string | null; visit_text: string; service_date: string; status: string; state: CrewDayState; price_cents: number | null; unread: boolean;
+}
+export interface CrewDayRequest {
+  id: string; title: string; service: string; service_label: string; street_label: string; city: string; state: string; months: string[]; note: string | null; status: string; status_text: string;
+  answer_note: string | null; created_at: string; crew: CrewDayCrew | null; offer: { crew_day_id: string; code: string; title: string } | null;
+}
+
+export interface CrewDayStart {
+  client_request_id: string; name?: string; email?: string; message?: string; option_id?: string; add_on_ids?: string[]; note?: string;
+  home_id?: string; address?: CrewDayAddress;
+}
+export type CrewDayStarted = { code_sent: { booking_id: string; email: string; resend_seconds: number }; booking?: undefined } | { booking: CrewDayVisit; code_sent?: undefined };
+export interface CrewDayCardSetup { setup_intent_id: string; client_secret: string; publishable_key: string | null }
+/** The bank wants the household to approve this payment itself. */
+export interface CrewDayApprove { client_secret: string; payment_method_id: string; publishable_key: string | null }
+
+/** Who the household is: a private link's token, or null for the signed-in account. */
+export type CrewDayHousehold = string | null;
+const as = (token: CrewDayHousehold) => (token ? { headers: { 'X-Crew-Day-Token': token }, stayOnUnauthorized: true } : {});
+const PUBLIC_PAGE = { stayOnUnauthorized: true };
+const visit = (bookingId: string) => `${base}/visits/${id(bookingId)}`;
+type Page = { booking: CrewDayVisit };
+
+// ---- The invitation, with no account ----
+
+export const invitation = (code: string) => get<CrewDayInvitation>(`${base}/public/${id(code)}`, undefined, PUBLIC_PAGE);
+export const opened = (code: string) => post<{ ok: boolean }>(`${base}/public/${id(code)}/opened`, {}, PUBLIC_PAGE);
+export const quote = (code: string, data: ({ home_id: string } | { latitude: number; longitude: number; address_line: string }) & { option_id: string; add_on_ids: string[] }) =>
+  post<{ in_area: boolean; price_cents: number | null; tax_cents: number; needs_look: boolean; message: string | null }>(`${base}/public/${id(code)}/quote`, data, PUBLIC_PAGE);
+export const start = (code: string, data: CrewDayStart) => post<CrewDayStarted>(`${base}/public/${id(code)}/start`, data, PUBLIC_PAGE);
+export const resendCode = (startId: string) => post<CrewDayStarted>(`${base}/starts/${id(startId)}/resend`, {}, PUBLIC_PAGE);
+export const verifyCode = (startId: string, code: string) => post<Page & { token: string; existing: boolean }>(`${base}/starts/${id(startId)}/verify`, { code }, PUBLIC_PAGE);
+export const forBusiness = (businessId: string) =>
+  get<{ days: { code: string; title: string; city: string; date_text: string; window_text: string; price_from: CrewDayOption | null }[] }>(`${base}/public/business/${id(businessId)}`, undefined, PUBLIC_PAGE);
+
+// ---- A household ----
+
+export const privateVisit = (token: string) => get<Page>(`${base}/private`, undefined, as(token));
+export const readVisit = (bookingId: string, who: CrewDayHousehold = null) => get<Page>(visit(bookingId), undefined, as(who));
+export const setDetails = (bookingId: string, data: Omit<CrewDayStart, 'client_request_id'>, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/details`, data, as(who));
+export const sendMessage = (bookingId: string, text: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/messages`, { text }, as(who));
+export const cardSetup = (bookingId: string, who: CrewDayHousehold = null) => post<CrewDayCardSetup>(`${visit(bookingId)}/card-setup`, {}, as(who));
+type CardChoice = { setup_intent_id: string } | { payment_method_id: string };
+type CardResult = Page & { approve?: CrewDayApprove | null };
+export const reserve = (bookingId: string, data: { quote_no: number; total_cents: number; consent: boolean } & CardChoice, who: CrewDayHousehold = null) => post<CardResult>(`${visit(bookingId)}/reserve`, data, as(who));
+export const changeCard = (bookingId: string, data: CardChoice, who: CrewDayHousehold = null) => post<CardResult>(`${visit(bookingId)}/card`, data, as(who));
+export const checkCard = (bookingId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/card-check`, {}, as(who));
+export const leave = (bookingId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/leave`, {}, as(who));
+export const setAccess = (bookingId: string, note: string, who: CrewDayHousehold = null) => put<Page>(`${visit(bookingId)}/access`, { note }, as(who));
+export const gateReady = (bookingId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/gate-ready`, {}, as(who));
+export const pickDate = (bookingId: string, proposalId: string, choice: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/new-date`, { proposal_id: proposalId, choice }, as(who));
+export const answerExtra = (bookingId: string, data: { id: string; approve: boolean; total_cents: number }, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/extra-answer`, data, as(who));
+export const looksGood = (bookingId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/looks-good`, {}, as(who));
+export const reportProblem = (bookingId: string, data: { kind?: string; note: string; photo_paths: string[] }, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/problem`, data, as(who));
+export const setPhotos = (bookingId: string, paths: string[], who: CrewDayHousehold = null) => put<Page>(`${visit(bookingId)}/photos`, { photo_paths: paths }, as(who));
+export const remindNextSeason = (bookingId: string, on: boolean, who: CrewDayHousehold = null) => patch<Page>(visit(bookingId), { remind_next_season: on }, as(who));
+
+const upload = (url: string, file: File, fields: Record<string, string>, config: Record<string, unknown>) => {
+  const form = new FormData();
+  Object.entries(fields).forEach(([key, value]) => form.append(key, value));
+  form.append('photo', file);
+  return apiRequest<{ path: string }>('POST', url, form, { ...config, headers: { ...(config.headers as object | undefined), 'Content-Type': 'multipart/form-data' } });
+};
+export const uploadVisitPhoto = (bookingId: string, file: File, purpose: 'request' | 'problem', who: CrewDayHousehold = null) => upload(`${visit(bookingId)}/uploads`, file, { purpose }, as(who));
+
+/** Signed in with the same email address: the visit moves into the account, and its private link closes. */
+export const claim = (token: string) => post<{ booking_id: string }>(`${base}/claim`, {}, { headers: { 'X-Crew-Day-Token': token } });
+export const mine = () => get<{ upcoming: CrewDayVisitCard[]; past: CrewDayVisitCard[]; requests: CrewDayRequest[]; nearby: CrewDayNearby[]; has_home: boolean }>(`${base}/mine`);
+export const today = () => get<{ visits: CrewDayVisitCard[]; nearby: CrewDayNearby[] }>(`${base}/today`);
+export const dismiss = (dayId: string) => post<{ dismissed: boolean }>(`${base}/${id(dayId)}/dismiss`, {});
+export const askForDay = (data: { service: string; business_id?: string; home_id?: string; months: string[]; note?: string }) => post<{ id: string }>(`${base}/requests`, data);
+export const withdrawRequest = (requestId: string) => post<{ withdrawn: boolean }>(`${base}/requests/${id(requestId)}/withdraw`, {});
+
+// ---- The crew ----
+
+export interface CrewDayCard {
+  id: string; code: string; title: string; street_label: string; city: string; service_date: string; date_text: string; window_text: string; status: string;
+  state: { key: string; label: string; tone: Tone; title: string; body: string }; capacity: number; min_homes: number | null; committed: number; needs_reply: number; share_url: string;
+}
+export interface CrewDayHome {
+  id: string; label: string; status: string; state: { group: string; label: string; tone: Tone; line: string | null; deadline_at: string | null }; actions: CrewDayAction[];
+  details: string | null; note: string | null; price_cents: number | null; scope: string | null; service_date: string; visit_text: string; needs_reply: boolean; unread: boolean;
+  address: (CrewDayAddress & { latitude: number; longitude: number }) | null; access_note: string | null; has_access_note: boolean; gate_ready: boolean;
+  extra: { id: string; description: string; amount_cents: number; total_cents: number } | null; proposal: CrewDayDates | null; new_date_choice: string | null; route_position: number | null;
+  problem: { status: string; kind_label: string; note: string } | null;
+}
+export interface CrewDayHomePage extends CrewDayHome {
+  day: { id: string; title: string; timezone: string; window_start: string; window_end: string; tax_included: boolean };
+  thread: CrewDayThreadItem[]; request_photos: CrewDayPhoto[]; photos: CrewDayPhoto[]; summary: string | null; problem_photos: CrewDayPhoto[]; net_cents: number | null; included: string[]; can_message: boolean;
+}
+export interface CrewDayMoney {
+  homes: number; fee_pct: number; customer_total_cents: number; fee_cents: number; projected_net_cents: number; collected_cents: number; awaiting_payout_cents: number; paid_out_cents: number;
+  in_review_cents: number; paused_cents: number; refunded_cents: number; card_problem_cents: number;
+}
+export interface CrewDayPriceInput { id?: string; label: string; price_cents: number | null; needs_look: boolean; usual_item_id?: string; usual_price_cents?: number }
+export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add_ons'>, Omit<CrewDayCard, 'min_homes'> {
+  business_user_id: string; crew: CrewDayCrew | null; can_edit: boolean; on_route: boolean; editable_fields: string[]; center: { latitude: number; longitude: number }; radius_m: number;
+  show_count: boolean; discoverable: boolean; minutes_per_home: number | null; busy: { start: string; end: string }[]; tax_rate_bp: number; assigned_user_ids: string[];
+  price_options: CrewDayPriceInput[]; add_ons: CrewDayPriceInput[]; money: CrewDayMoney | null; groups: { key: string; label: string; homes: CrewDayHome[] }[];
+  routes: { date: string; date_text: string; stops: CrewDayHome[]; off_route: CrewDayHome[]; done: number; total: number }[];
+  rain: (CrewDayDates & { accepted: number; waiting: number; declined: number }) | null;
+  can: { confirm_early: boolean; open: boolean; move: boolean; message_all: boolean; cancel: boolean; repeat: boolean; share: boolean }; past_customers: number; invitations_opened: number;
+}
+export interface CrewDayList {
+  can_edit: boolean; readiness: { ready: boolean; missing: string[]; documents_verified: boolean }; fee_pct: number;
+  needs_you: CrewDayCard[]; active: CrewDayCard[]; drafts: CrewDayCard[]; past: CrewDayCard[];
+  requests: { id: string; title: string; service: string; service_label: string; street_label: string; city: string; state: string; months: string[]; note: string | null; created_at: string; center: { latitude: number; longitude: number } }[];
+  usual_prices: { id: string; name: string; price_cents: number }[]; services: { key: string; label: string; day_title: string; included: string[] }[];
+  limits: { capacity: number; horizon_days: number; decide_before_hours: number };
+}
+/** The form a day is made and changed with. Dates are the day's own; hours "08:00". */
+export interface CrewDayForm {
+  service: string; street_label: string; city: string; state: string; center: { latitude: number; longitude: number }; radius_m: number; service_date: string; window_start: string; window_end: string;
+  capacity: number; booking_closes_at?: string | null; commitment: 'guaranteed' | 'conditional'; min_homes?: number; decide_by?: string | null; show_count: boolean; discoverable: boolean;
+  minutes_per_home?: number | null; busy: { start: string; end: string }[]; reply_hours: number; tax_rate_bp: number; included: string[]; excluded: string[]; outside_only: boolean; prep_note: string;
+  price_options: CrewDayPriceInput[]; add_ons: CrewDayPriceInput[];
+}
+export interface CrewDayDatesInput { dates: { date: string; window_start?: string; window_end?: string }[]; note?: string }
+type Day = { crew_day: CrewDayDetail };
+type Home = { home: CrewDayHomePage };
+const day = (dayId: string) => `${base}/${id(dayId)}`;
+const home = (homeId: string) => `${base}/homes/${id(homeId)}`;
+
+export const crewList = (businessId: string) => get<CrewDayList>(`${base}/business/${id(businessId)}`);
+export const crewJobs = (businessId: string, date: string) => get<{ date: string; timezone: string; jobs: { id: string; what: string; start: string; end: string; time_text: string }[] }>(`${base}/business/${id(businessId)}/jobs`, { date });
+export const createDay = (data: CrewDayForm & { business_id: string; open?: boolean; repeat_of?: string; request_id?: string }) => post<CrewDayDetail>(base, data);
+export const readDay = (dayId: string) => get<CrewDayDetail>(`${day(dayId)}/crew`);
+export const editDay = (dayId: string, data: Partial<CrewDayForm> & { assigned_user_ids?: string[] }) => patch<Day>(day(dayId), data);
+export const openDay = (dayId: string) => post<Day>(`${day(dayId)}/open`, {});
+export const confirmDay = (dayId: string) => post<Day>(`${day(dayId)}/confirm`, {});
+export const cancelDay = (dayId: string, reason: string) => post<Day>(`${day(dayId)}/cancel`, { reason });
+export const moveDay = (dayId: string, data: CrewDayDatesInput) => post<Day>(`${day(dayId)}/propose-dates`, data);
+export const messageAll = (dayId: string, text: string) => post<Day & { result: { sent: number } }>(`${day(dayId)}/message-all`, { text });
+export const invitePast = (dayId: string) => post<Day & { result: { invited: number } }>(`${day(dayId)}/invite-past`, {});
+export const setRouteOrder = (dayId: string, bookingIds: string[]) => post<Day>(`${day(dayId)}/route/order`, { booking_ids: bookingIds });
+export const runningLate = (dayId: string, minutes: number, date: string) => post<Day & { result: { moved: number } }>(`${day(dayId)}/running-late`, { minutes, date });
+export const declineRequest = (requestId: string, note: string) => post<{ declined: boolean }>(`${base}/requests/${id(requestId)}/decline`, { note });
+
+export const readHome = (homeId: string) => get<Home>(home(homeId));
+export const messageHome = (homeId: string, text: string) => post<Home>(`${home(homeId)}/messages`, { text });
+export const quoteHome = (homeId: string, totalCents: number, scope: string) => post<Home>(`${home(homeId)}/quote`, { total_cents: totalCents, scope });
+export const declineHome = (homeId: string, note: string) => post<Home>(`${home(homeId)}/decline`, { note });
+export const releaseHome = (homeId: string, note: string) => post<Home>(`${home(homeId)}/release`, { note });
+export const proposeExtra = (homeId: string, description: string, amountCents: number) => post<Home>(`${home(homeId)}/extra`, { description, amount_cents: amountCents });
+export const withdrawExtra = (homeId: string) => del<Home>(`${home(homeId)}/extra`);
+export const offerTime = (homeId: string, data: CrewDayDatesInput) => post<Home>(`${home(homeId)}/propose-dates`, data);
+export const onTheWay = (homeId: string, etaStart: string, etaEnd: string) => post<Home>(`${home(homeId)}/on-the-way`, { eta_start: etaStart, eta_end: etaEnd });
+export const startWork = (homeId: string) => post<Home>(`${home(homeId)}/start`, {});
+export const cantGetIn = (homeId: string, note: string) => post<Home>(`${home(homeId)}/cant-get-in`, { note });
+export const reportDone = (homeId: string, photoPaths: string[], summary: string) => post<Home>(`${home(homeId)}/done`, { photo_paths: photoPaths, summary });
+export const uploadWorkPhoto = (homeId: string, file: File) => upload(`${home(homeId)}/uploads`, file, {}, {});
+
+// ---- Pantopus ----
+
+const admin = '/api/admin/street-days';
+export interface AdminCrewDayVisit {
+  id: string; crew_day_id: string; day_title: string; who: { name: string | null; email: string | null; account: boolean }; address: string | null; status: string; state: CrewDayHome['state']; details: string | null;
+  price_cents: number | null; refunded_cents: number; visit_text: string; hold_state: string | null; charge_due_at: string | null; paid_at: string | null; done_note: string | null;
+  problem: { status: string; kind_label: string; note: string | null; opened_at: string; due_text: string | null; resolution: string | null } | null; can_refund: boolean; photos?: CrewDayPhoto[]; problem_photos?: CrewDayPhoto[];
+}
+export type AdminCrewDayCard = CrewDayCard & { crew: (CrewDayCrew & { published: boolean; payouts_enabled: boolean }) | null };
+export interface AdminCrewDayRequest { id: string; title: string; city: string; state: string; months: string[]; note: string | null; status: string; created_at: string }
+export type AdminCrewDayTab = 'waiting' | 'problems' | 'open' | 'requests' | 'done';
+export interface AdminCrewDayList {
+  tab: AdminCrewDayTab; counts: Record<AdminCrewDayTab, number>; items: (AdminCrewDayCard | AdminCrewDayVisit | AdminCrewDayRequest)[]; summary: Record<string, number>;
+}
+export interface AdminCrewDayDetail { day: Omit<CrewDayOffer, never> & AdminCrewDayCard & { review_note: string | null; pilot: Record<string, number | string> }; money: CrewDayMoney; visits: AdminCrewDayVisit[] }
+export const adminList = (tab: AdminCrewDayTab) => get<AdminCrewDayList>(admin, { tab });
+export const adminDay = (dayId: string) => get<AdminCrewDayDetail>(`${admin}/${id(dayId)}`);
+export const adminReview = (dayId: string, approve: boolean, note: string) => post<AdminCrewDayDetail>(`${admin}/${id(dayId)}/review`, { approve, note });
+export const adminCancel = (dayId: string, reason: string) => post<AdminCrewDayDetail>(`${admin}/${id(dayId)}/cancel`, { reason });
+export const adminPilot = (dayId: string, data: Record<string, number | string>) => patch<{ pilot: Record<string, number | string> }>(`${admin}/${id(dayId)}/pilot`, data);
+export const adminPrepare = (data: CrewDayForm & { crew: string }) => post<{ id: string }>(admin, data);
+export const adminProblem = (visitId: string, data: { action: 'note' | 'release' | 'refund' | 'resolve'; amount_cents?: number; note: string }) => post<{ visit: AdminCrewDayVisit }>(`${admin}/visits/${id(visitId)}/problem`, data);
+export const adminAnswerRequest = (requestId: string, data: { action: 'offer_ready' | 'no_crew'; crew_day_id?: string; note?: string }) => post<{ answered: boolean }>(`${admin}/requests/${id(requestId)}`, data);

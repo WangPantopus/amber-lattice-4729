@@ -1,0 +1,158 @@
+'use client';
+
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { ArrowDown, ArrowLeft, ArrowUp, ChevronRight, CloudRain, MessageSquare, Pencil, QrCode, Repeat, Users } from 'lucide-react';
+import { businessIam, crewDays } from '@pantopus/api';
+import BottomSheet from '@/components/ui/BottomSheet';
+import { apiError } from '@/components/money/money';
+import { businessTabHref } from '@/components/business/workspaceTabs';
+import { toast } from '@/components/ui/toast-store';
+import { Busy, Card, Chip, Choice, Field, Problem, Progress, Rows, StateCard, TextArea, When, crewButton, dollars, quietButton, secondaryButton } from '../parts';
+import DatesForm from './DatesForm';
+import HomePanel from './HomePanel';
+import ShareCard from './ShareCard';
+
+type Day = crewDays.CrewDayDetail;
+type Sheet = 'share' | 'confirm' | 'move' | 'message' | 'cancel' | 'late' | 'team' | null;
+
+function HomeRow({ home, chosen, onOpen, order }: { home: crewDays.CrewDayHome; chosen: boolean; onOpen: () => void; order?: { up: (() => void) | null; down: (() => void) | null; at: number } }) {
+  return (
+    <li className={`flex items-center gap-2 rounded-xl border bg-app-surface ${chosen ? 'border-app-business' : 'border-app-border'}`}>
+      {order && <span className="ml-3 grid h-7 w-7 flex-none place-items-center rounded-full bg-app-business-bg text-sm font-bold text-app-business">{order.at}</span>}
+      <button type="button" onClick={onOpen} aria-expanded={chosen} className="flex min-w-0 flex-1 items-center gap-3 p-3 text-left">
+        <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold leading-6 text-app-text">{home.address?.line ?? home.label}</span><Chip tone={home.state.tone}>{home.state.label}</Chip>{home.unread && <span className="h-2.5 w-2.5 rounded-full bg-app-business-solid"><span className="sr-only">New message</span></span>}</span>
+          <span className="block text-sm leading-5 text-app-text-secondary">{[home.details, home.price_cents !== null ? dollars(home.price_cents) : null].filter(Boolean).join(', ')}</span>{home.state.line && <span className="block text-sm leading-5 text-app-text-strong">{home.state.line}</span>}</span>
+        <ChevronRight className="h-5 w-5 flex-none text-app-text-muted" aria-hidden /></button>
+      {order && <span className="flex flex-none flex-col pr-1">{(['up', 'down'] as const).map((way) => <button key={way} type="button" disabled={!order[way]} onClick={() => order[way]?.()} aria-label={`Move ${home.address?.line ?? home.label} ${way}`} className="grid h-8 w-10 place-items-center rounded-lg text-app-text-secondary hover:bg-app-hover disabled:opacity-25">{way === 'up' ? <ArrowUp className="h-4 w-4" aria-hidden /> : <ArrowDown className="h-4 w-4" aria-hidden />}</button>)}</span>}
+    </li>
+  );
+}
+
+const WIDE = '(min-width: 1024px)';
+const watchWide = (changed: () => void) => { const query = window.matchMedia(WIDE); query.addEventListener('change', changed); return () => query.removeEventListener('change', changed); };
+
+/** Projected, collected and paid out are three different things, and are never shown as one. */
+function MoneyCard({ money, day }: { money: crewDays.CrewDayMoney; day: Day }) {
+  const real = money.collected_cents || money.awaiting_payout_cents || money.paid_out_cents || money.in_review_cents || money.paused_cents || money.refunded_cents || money.card_problem_cents;
+  return (
+    <section className="rounded-2xl bg-gradient-to-br from-[#143a45] to-[#1d5c4f] p-5 text-white">
+      <p className="text-sm font-semibold text-white/85">Projected for you</p><p className="mt-0.5 text-[2.25rem] font-bold leading-none tabular-nums tracking-tight">{dollars(money.projected_net_cents)}</p>
+      <p className="mt-1.5 text-sm text-white/85">{money.homes} {money.homes === 1 ? 'home' : 'homes'} at agreed prices{day.confirmed ? '' : ', if the day goes ahead'}</p>
+      <dl className="mt-4 space-y-1.5 border-t border-white/20 pt-3 text-sm tabular-nums">
+        {([['Homes pay', money.customer_total_cents], [`Pantopus fee (${money.fee_pct}% before tax)`, -money.fee_cents]] as const).map(([label, cents]) => <div key={label} className="flex justify-between gap-3"><dt className="text-white/85">{label}</dt><dd className="font-semibold">{dollars(cents)}</dd></div>)}
+      </dl>
+      {real ? <dl className="mt-3 space-y-1.5 border-t border-white/20 pt-3 text-sm tabular-nums">{([['Collected from homes', money.collected_cents], ['On its way to you', money.awaiting_payout_cents], ['Paid out to you', money.paid_out_cents], ['In review, not charged yet', money.in_review_cents], ['Paused with support', money.paused_cents], ['Card needs attention', money.card_problem_cents], ['Refunded', money.refunded_cents]] as const)
+        .filter(([label, cents]) => cents > 0 || label === 'Collected from homes').map(([label, cents]) => <div key={label} className="flex justify-between gap-3"><dt className="text-white/85">{label}</dt><dd className="font-semibold">{dollars(cents)}</dd></div>)}</dl> : <p className="mt-3 border-t border-white/20 pt-3 text-sm text-white/85">Nothing is collected until the work is done and reviewed.</p>}
+    </section>
+  );
+}
+
+/** One Crew Day for its crew: what needs an answer first, the route, the money, and what they can do about the day. */
+export default function CrewDayPage({ businessId, dayId }: { businessId: string; dayId: string }) {
+  const router = useRouter();
+  const wanted = useSearchParams().get('home');
+  const [day, setDay] = useState<Day | null>(null);
+  const [problem, setProblem] = useState('');
+  const [sheet, setSheet] = useState<Sheet>(null);
+  const [busy, setBusy] = useState('');
+  const [text, setText] = useState('');
+  const [homeId, setHomeId] = useState<string | null>(wanted);
+  const [route, setRoute] = useState<string | null>(null);
+  const [team, setTeam] = useState<{ id: string; name: string }[] | null>(null);
+  // A home opens beside the list on a wide window, and over it on a phone.
+  const wide = useSyncExternalStore(watchWide, () => window.matchMedia(WIDE).matches, () => true);
+  const [picked, setPicked] = useState<string[]>([]);
+  const load = useCallback(() => { crewDays.readDay(dayId).then((d) => { setDay(d); setProblem(''); }).catch((error) => setProblem(apiError(error).message)); }, [dayId]);
+  useEffect(() => { load(); const timer = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 30_000); return () => clearInterval(timer); }, [load]);
+  useEffect(() => { if (wanted) setHomeId(wanted); }, [wanted]);
+
+  const run = async (key: string, call: () => Promise<{ crew_day: Day; result?: Record<string, number> }>, said?: (result: Record<string, number>) => string) => {
+    if (busy) return;
+    setBusy(key);
+    setProblem('');
+    try {
+      const answer = await call();
+      setDay(answer.crew_day);
+      setSheet(null);
+      if (said) toast.success(said(answer.result ?? {}));
+    } catch (error) { setProblem(apiError(error).message); }
+    setBusy('');
+  };
+  const open = (next: Sheet) => { setProblem(''); setText(next === 'message' ? "We'll be on your street that day. We'll send an arrival time before we come." : ''); setSheet(next); };
+  const openTeam = () => {
+    open('team');
+    setPicked(day?.assigned_user_ids ?? []);
+    if (!team) businessIam.getTeamMembers(businessId).then((r) => setTeam(r.members.flatMap((m) => (m.user ? [{ id: m.user.id, name: m.user.name || m.user.username || 'Team member' }] : [])))).catch(() => setTeam([]));
+  };
+  if (!day) return <div className="mx-auto max-w-sm space-y-4 px-4 py-16 text-center">{problem ? <><p role="alert" className="text-sm text-app-text">{problem}</p><button type="button" className={secondaryButton} onClick={load}>Try again</button></> : <p role="status" className="text-sm text-app-text-secondary">Opening the Crew Day…</p>}</div>;
+
+  const { state, can } = day;
+  const shownRoute = day.routes.find((r) => r.date === route) ?? day.routes.find((r) => r.done < r.total) ?? day.routes[0];
+  const onDay = day.status === 'in_progress' || day.routes.some((r) => r.stops.some((s) => s.address));
+  // On the day, a stop is in the route above: listed once.
+  const onRoute = new Set(onDay && shownRoute ? [...shownRoute.stops, ...shownRoute.off_route].map((home) => home.id) : []);
+  const groups = day.groups.map((group) => ({ ...group, homes: group.homes.filter((home) => !onRoute.has(home.id)) })).filter((group) => group.homes.length > 0);
+  const move = (from: number, to: number) => {
+    if (!shownRoute) return;
+    const ids = shownRoute.stops.map((s) => s.id);
+    ids.splice(to, 0, ...ids.splice(from, 1));
+    void run('order', () => crewDays.setRouteOrder(day.id, ids));
+  };
+  const panel = homeId && <HomePanel key={homeId} homeId={homeId} onChanged={load} onClose={() => setHomeId(null)} />;
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-4">
+      <Link href={businessTabHref(businessId, 'crew-days')} className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />Crew Days</Link>
+      <div className="mt-1 flex flex-wrap items-start justify-between gap-4">
+        <div><div className="flex flex-wrap items-center gap-2.5"><h1 className="text-2xl font-bold leading-tight tracking-tight text-app-text">{day.title}</h1><Chip tone={state.tone}>{state.label}</Chip></div><div className="mt-1.5"><When>{day.date_text}, {day.window_text}</When></div></div>
+        <div className="flex flex-wrap gap-2">
+          {can.share && <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => open('share')}><QrCode className="h-4 w-4" aria-hidden />Share or print</button>}
+          {day.can_edit && day.editable_fields.length > 0 && <Link href={`/app/businesses/${businessId}/crew-days/d/${day.id}/edit`} className={`${secondaryButton} !w-auto`}><Pencil className="h-4 w-4" aria-hidden />Edit</Link>}
+        </div>
+      </div>
+      <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+        <div className="space-y-5">
+          <StateCard tone={state.tone} title={state.title} body={state.body}>{state.key === 'forming' && day.min_homes && <Progress committed={Math.min(day.committed, day.min_homes)} needed={day.min_homes} />}</StateCard>
+          {!sheet && <Problem>{problem}</Problem>}
+          {can.open && <button type="button" className={crewButton} disabled={Boolean(busy)} onClick={() => void run('open', () => crewDays.openDay(day.id), () => 'Your Crew Day is open. Share the link.')}><Busy on={busy === 'open'}>{day.status === 'awaiting_crew' ? 'Approve and open' : 'Open for booking'}</Busy></button>}
+          {can.confirm_early && <button type="button" className={crewButton} onClick={() => open('confirm')}>Confirm with {day.committed} {day.committed === 1 ? 'home' : 'homes'}</button>}
+          {day.rain && <Card title="Answers to the new dates"><p className="mb-3 flex flex-wrap gap-2"><Chip tone="good">{day.rain.accepted} accepted</Chip><Chip tone="warn">{day.rain.waiting} waiting</Chip><Chip>{day.rain.declined} declined</Chip></p><p className="text-sm leading-5 text-app-text-secondary">Homes answer by {day.rain.deadline_text}. No answer releases that spot, free.</p></Card>}
+          {onDay && shownRoute && shownRoute.total + shownRoute.off_route.length > 0 && (
+            <section className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold text-app-text">Route <span className="text-sm font-medium text-app-text-secondary">{shownRoute.done} of {shownRoute.total} reported done</span></h2>{shownRoute.done < shownRoute.total && <button type="button" className={quietButton} onClick={() => open('late')}>Running late</button>}</div>
+              {day.routes.length > 1 && <div className="flex flex-wrap gap-2" role="tablist" aria-label="Route date">{day.routes.map((r) => <button key={r.date} type="button" role="tab" aria-selected={r.date === shownRoute.date} onClick={() => setRoute(r.date)} className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${r.date === shownRoute.date ? 'border-app-business bg-app-business-bg text-app-business' : 'border-app-border-strong text-app-text'}`}>{r.date_text} ({r.total})</button>)}</div>}
+              <ol className="space-y-2">{shownRoute.stops.map((home, i) => <HomeRow key={home.id} home={home} chosen={home.id === homeId} onOpen={() => setHomeId(home.id)} order={{ at: i + 1, up: i > 0 ? () => move(i, i - 1) : null, down: i < shownRoute.stops.length - 1 ? () => move(i, i + 1) : null }} />)}</ol>
+              {shownRoute.off_route.length > 0 && <><h3 className="text-sm font-semibold text-app-text-secondary">Off the route until their card is fixed</h3><ul className="space-y-2">{shownRoute.off_route.map((home) => <HomeRow key={home.id} home={home} chosen={home.id === homeId} onOpen={() => setHomeId(home.id)} />)}</ul></>}
+            </section>
+          )}
+          {groups.map((group) => (
+            <section key={group.key} className="space-y-2.5"><h2 className="text-base font-bold text-app-text">{group.label} <span className="font-medium text-app-text-secondary">{group.homes.length}</span></h2><ul className="space-y-2">{group.homes.map((home) => <HomeRow key={home.id} home={home} chosen={home.id === homeId} onOpen={() => setHomeId(home.id)} />)}</ul></section>
+          ))}
+          {groups.length === 0 && day.status === 'open' && <Card><Users className="h-6 w-6 text-app-business" aria-hidden /><p className="mt-2 font-semibold text-app-text">No homes yet</p><p className="mt-1 text-sm leading-5 text-app-text-secondary">Share the link or hang printed cards on the street. {day.invitations_opened > 0 ? `The invitation was opened ${day.invitations_opened} ${day.invitations_opened === 1 ? 'time' : 'times'}.` : ''}</p><button type="button" className={`${crewButton} mt-3`} onClick={() => open('share')}>Share or print</button></Card>}
+        </div>
+        <div className="space-y-5">
+          {wide && panel && <div className="rounded-2xl border border-app-border bg-app-surface p-5">{panel}</div>}
+          {day.money && <MoneyCard money={day.money} day={day} />}
+          <Card title="This day"><Rows rows={[{ label: 'Spots', value: `${day.committed} of ${day.capacity} filled` }, { label: 'Goes ahead', value: day.confirmed ? 'Yes' : `With ${day.min_homes} homes, by ${day.decide_by_text}` }, { label: 'Booking closes', value: day.booking_closes_text }, { label: 'Found by', value: day.discoverable ? 'Link and people nearby' : 'Link only' }, { label: 'Invitation opened', value: `${day.invitations_opened} ${day.invitations_opened === 1 ? 'time' : 'times'}` }]} /></Card>
+          <div className="space-y-2">
+            {can.message_all && <button type="button" className={secondaryButton} onClick={() => open('message')}><MessageSquare className="h-4 w-4" aria-hidden />Message every home</button>}
+            {can.move && <button type="button" className={secondaryButton} onClick={() => open('move')}><CloudRain className="h-4 w-4" aria-hidden />Move for rain</button>}
+            {day.can_edit && <button type="button" className={secondaryButton} onClick={openTeam}><Users className="h-4 w-4" aria-hidden />Who works this route</button>}
+            {day.past_customers > 0 && <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => void run('past', () => crewDays.invitePast(day.id), (r) => `${r.invited ?? 0} past ${r.invited === 1 ? 'customer' : 'customers'} invited.`)}><Busy on={busy === 'past'}>Invite {day.past_customers} past {day.past_customers === 1 ? 'customer' : 'customers'} nearby</Busy></button>}
+            {can.repeat && <button type="button" className={secondaryButton} onClick={() => router.push(`/app/businesses/${businessId}/crew-days/new?repeat=${day.id}`)}><Repeat className="h-4 w-4" aria-hidden />Repeat this route</button>}
+            {can.cancel && <button type="button" className={`${quietButton} w-full`} onClick={() => open('cancel')}>Call off this day</button>}
+          </div>
+        </div>
+      </div>
+      <BottomSheet open={!wide && Boolean(homeId)} onClose={() => setHomeId(null)} title="Home" tall fill><div className="pb-6">{!wide && panel}</div></BottomSheet>
+      <BottomSheet open={sheet === 'share'} onClose={() => setSheet(null)} title="Street invitation" subhead="The same for every home. It never shows who has booked." tall><ShareCard day={day} /></BottomSheet>
+      <BottomSheet open={sheet === 'confirm'} onClose={() => setSheet(null)} title={`Go ahead with ${day.committed} ${day.committed === 1 ? 'home' : 'homes'}?`}><div className="space-y-4 pb-4"><p className="text-sm leading-5 text-app-text-strong">Every home keeps the price it agreed to, and hears now that the day is on. It stays on even if one cancels. New homes can still join.</p>{day.money && <Rows rows={[{ label: 'Projected for you', value: dollars(day.money.projected_net_cents), strong: true }]} />}<Problem>{problem}</Problem><button type="button" className={crewButton} disabled={Boolean(busy)} onClick={() => void run('confirm', () => crewDays.confirmDay(day.id), () => 'Confirmed. We told every home.')}><Busy on={busy === 'confirm'}>Confirm the day</Busy></button><button type="button" className={secondaryButton} onClick={() => setSheet(null)}>Keep waiting</button></div></BottomSheet>
+      <BottomSheet open={sheet === 'move'} onClose={() => setSheet(null)} title="Move for rain" subhead="The visit is off for every home until it picks a date or cancels free. Prices stay the same." tall><DatesForm min={2} start={day.window_start} end={day.window_end} note="Rain is in the forecast." submitLabel="Send new dates" busy={busy === 'move'} problem={problem} onSubmit={(data) => void run('move', () => crewDays.moveDay(day.id, data), () => 'Sent. Each home answers for itself.')} /></BottomSheet>
+      <BottomSheet open={sheet === 'message'} onClose={() => setSheet(null)} title="Message every home" subhead="Each home gets its own private message. Replies come back one by one."><div className="space-y-4 pb-4"><Field label="Message">{(p) => <TextArea {...p} rows={4} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />}</Field><Problem>{problem}</Problem><button type="button" className={crewButton} disabled={Boolean(busy) || !text.trim()} onClick={() => void run('message', () => crewDays.messageAll(day.id, text.trim()), (r) => `Sent to ${r.sent} ${r.sent === 1 ? 'home' : 'homes'}.`)}><Busy on={busy === 'message'}>Send</Busy></button></div></BottomSheet>
+      <BottomSheet open={sheet === 'late'} onClose={() => setSheet(null)} title="Running late" subhead="Every home still waiting on this route hears the new time."><div className="grid grid-cols-2 gap-2.5 pb-4">{[15, 30, 60, 90].map((n) => <button key={n} type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => void run(`late${n}`, () => crewDays.runningLate(day.id, n, shownRoute?.date ?? day.service_date), (r) => `${r.moved ?? 0} ${r.moved === 1 ? 'home' : 'homes'} told.`)}><Busy on={busy === `late${n}`}>{n} minutes</Busy></button>)}<div className="col-span-2"><Problem>{problem}</Problem></div></div></BottomSheet>
+      <BottomSheet open={sheet === 'team'} onClose={() => setSheet(null)} title="Who works this route" subhead="Only they see addresses and access instructions, from the evening before."><div className="space-y-3 pb-4">{team === null ? <p role="status" className="text-sm text-app-text-secondary">Loading your team…</p> : team.map((person) => <Choice key={person.id} type="checkbox" checked={picked.includes(person.id)} onChange={() => setPicked(picked.includes(person.id) ? picked.filter((x) => x !== person.id) : [...picked, person.id])} title={person.name} />)}<p className="text-sm leading-5 text-app-text-secondary">With nobody picked, the business&apos;s owners and editors see them.</p><Problem>{problem}</Problem><button type="button" className={crewButton} disabled={Boolean(busy)} onClick={() => void run('team', () => crewDays.editDay(day.id, { assigned_user_ids: picked }), () => 'Saved.')}><Busy on={busy === 'team'}>Save</Busy></button></div></BottomSheet>
+      <BottomSheet open={sheet === 'cancel'} onClose={() => setSheet(null)} title="Call off this day?"><div className="space-y-4 pb-4"><p className="text-sm leading-5 text-app-text-strong">Every home hears now and pays nothing. This can&apos;t be undone.</p><Field label="Why (optional)">{(p) => <TextArea {...p} rows={2} maxLength={300} value={text} onChange={(e) => setText(e.target.value)} />}</Field><Problem>{problem}</Problem><button type="button" className={`${crewButton} !bg-app-error-solid`} disabled={Boolean(busy)} onClick={() => void run('cancel', () => crewDays.cancelDay(day.id, text.trim()))}><Busy on={busy === 'cancel'}>Call it off</Busy></button><button type="button" className={secondaryButton} onClick={() => setSheet(null)}>Keep the day</button></div></BottomSheet>
+    </div>
+  );
+}

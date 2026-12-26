@@ -48,6 +48,7 @@ import type { PosReturn } from '@/components/business/catalog/PosPanel';
 import type { CommerceSettings } from '@pantopus/api/endpoints/storefrontOrders';
 
 // Wave D: the counter's queue, read by whoever opens it.
+const CrewDaysTab = dynamic(() => import('@/components/crew-day/crew/CrewDaysTab'), { ssr: false });
 const OrdersTab = dynamic(() => import('@/components/business/tabs/OrdersTab'), { ssr: false });
 // Phase C1: the business's punch card.
 const LoyaltyTab = dynamic(() => import('@/components/business/tabs/LoyaltyTab'), { ssr: false });
@@ -485,6 +486,7 @@ export default function BusinessDashboardPage() {
           <OrdersTab businessId={businessId} username={profile?.is_published ? business?.username : null} settings={commerceSettings} onSettings={takeSettings} live={orders} isOwner={access.isOwner} canEditItems={can('catalog.edit')} payoutsHref={payoutsHref}
             openOrderId={searchParams.get('order')} openRefunds={searchParams.get('view') === 'refunds'} onOrderClosed={() => router.replace(businessTabHref(businessId, 'orders'))} />
         )}
+        {tabAllowed && tab === 'crew-days' && <CrewDaysTab businessId={businessId} />}
         {tabAllowed && tab === 'quotes' && <QuotesTab businessId={businessId} canReply={can('inbox.reply')} canQuote={can('quotes.manage')} />}
         {tab === 'settings' && !can('profile.edit') && <p className="text-sm text-app-secondary">Your role cannot edit business settings. Ask the business owner for access.</p>}
         {tab === 'settings' && can('profile.edit') && profile && (
