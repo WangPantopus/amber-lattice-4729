@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -41,6 +42,9 @@ import app.pantopus.android.ui.theme.Spacing
 
 // The ways to a card from elsewhere in the app, each one tap from the card itself: four stamps in Mail, and the card a
 // search across Pantopus asks for ("birthday card", "a card for mom"). The website and the iPhone have the same two.
+
+/** From this text size on, the card pictures in Mail stand two a row. */
+private const val LARGE_TEXT = 1.4f
 
 /** After the days that are near: what people send most, all year. */
 private val often = listOf("birthday", "thanks", "moved")
@@ -110,22 +114,26 @@ fun CardStampsRow(
             )
         }
         Text(remember(sheet, today) { sheet.mailLine(today) }, fontSize = 13.sp, lineHeight = 18.sp, color = PantopusColors.cardTextQuiet)
-        Row(modifier = Modifier.padding(top = Spacing.s2), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            remember(sheet, today) { sheet.mailStamps(today) }.forEach { kind ->
-                Column(
-                    modifier = Modifier.weight(1f).sheetPress { onOpen(kind) }.testTag("mailStamps.${kind.slug}"),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    CardStamp(kind.stamp, Modifier.width(56.dp), kind.foot())
-                    Text(
-                        kind.name,
-                        fontSize = 12.sp,
-                        lineHeight = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center,
-                        color = PantopusColors.cardTextStrong,
-                    )
+        // Two a row with large text: a name never breaks inside a word.
+        val perRow = if (LocalDensity.current.fontScale >= LARGE_TEXT) 2 else 4
+        remember(sheet, today) { sheet.mailStamps(today) }.chunked(perRow).forEach { row ->
+            Row(modifier = Modifier.padding(top = Spacing.s2), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { kind ->
+                    Column(
+                        modifier = Modifier.weight(1f).sheetPress { onOpen(kind) }.testTag("mailStamps.${kind.slug}"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        CardStamp(kind.stamp, Modifier.width(56.dp), kind.foot())
+                        Text(
+                            kind.name,
+                            fontSize = 12.sp,
+                            lineHeight = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                            color = PantopusColors.cardTextStrong,
+                        )
+                    }
                 }
             }
         }

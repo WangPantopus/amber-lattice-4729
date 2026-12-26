@@ -206,7 +206,7 @@ internal fun typicalPriceText(
     val high = benchmark.high ?: return null
     val range = "${gigMoney(low)} to ${gigMoney(high)} for ${length.words}."
     return when (benchmark.source) {
-        "local" -> "Neighbors paid $range"
+        "local" -> "People nearby paid $range"
         "estimate" ->
             "Typical: $range Our estimate, not prices from your area.\nFor one person. Materials and mileage are extra."
         else -> null
