@@ -5890,7 +5890,7 @@ router.get('/:id/property-value', verifyToken, async (req, res) => {
 
 /**
  * The Home Money Check's appeal packet (services/appealPacket.js): for the Home's confirmed owner, where the county is
- * on the switch file's appeal_packet list and values the home above similar homes. Off everywhere until then. It is
+ * on the switch file's appeal_packet list and what its boards count points to a lower value. Off everywhere until then. It is
  * bought once for a Home and a county value year. What a person sees of it is on Tax appeal (GET /api/tax-appeal).
  *
  * GET  /api/homes/:id/appeal-packet            what the packet holds, its price and whether this person has bought it;

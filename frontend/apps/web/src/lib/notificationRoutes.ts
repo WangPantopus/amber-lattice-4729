@@ -163,6 +163,9 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
   if (path === '/mailbox' || path.startsWith('/mailbox/') || path.startsWith('/mailbox?')) {
     return `/app${path}`;
   }
+  // Tax appeal of one home: '/tax-appeal' by itself is the website's own free page.
+  const taxAppeal = path.match(/^\/tax-appeal\?home=([0-9a-f-]+)$/i);
+  if (taxAppeal && uuid.test(taxAppeal[1])) return `/app/tax-appeal?home=${taxAppeal[1].toLowerCase()}`;
   // Place: '/place?section=money' → the web group-detail route.
   // Today's section is the Today tab (one Today, 2026-12-03).
   if (path === '/place' || path.startsWith('/place?')) {
