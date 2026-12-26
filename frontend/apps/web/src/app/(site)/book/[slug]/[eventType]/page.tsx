@@ -147,6 +147,7 @@ export default async function PublicSlotPickerPage({
 
       <div className="px-4 py-3">
         <PublicSlotPicker
+      placeTimezone={page.timezone}
           slug={slug}
           eventTypeSlug={eventType}
           eventType={et}

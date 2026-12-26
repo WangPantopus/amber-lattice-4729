@@ -411,6 +411,8 @@ export default function ReinventedPulse() {
     setMilesRaw(next);
   };
   const [toast, setToast] = useState<string | null>(null);
+  /** The post just hidden, while its note offers Undo. */
+  const [hiddenId, setHiddenId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   // "+" makes a Moment (it disappears in 24 h: the Studio) or a Post (it stays: the Pulse composer, up to 9 photos and
   // videos). It asks first (CreateChooser), on every window width, and each then shows one switch to the other.
@@ -761,7 +763,7 @@ export default function ReinventedPulse() {
   }, []);
   useEffect(() => {
     if (!toast) return undefined;
-    const t = setTimeout(() => setToast(null), 3500);
+    const t = setTimeout(() => { setToast(null); setHiddenId(null); }, hiddenId ? 7000 : 3500);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -1506,6 +1508,7 @@ export default function ReinventedPulse() {
         .hidePost(id)
         .then(() => {
           postGone(id);
+          setHiddenId(id);
           setToast('Post hidden.');
         })
         .catch(() => setToast('Couldn’t hide the post. Try again.'));
@@ -3379,6 +3382,25 @@ export default function ReinventedPulse() {
       {toast && (
         <div className="rp-toast" role="status">
           {toast}
+          {hiddenId && toast === 'Post hidden.' && (
+            <button
+              type="button"
+              className="ml-3 font-bold underline"
+              onClick={() => {
+                const id = hiddenId;
+                setHiddenId(null);
+                api.posts
+                  .unhidePost(id)
+                  .then(() => {
+                    setToast('It’s back.');
+                    void client.invalidateQueries({ queryKey: ['reinvented'] });
+                  })
+                  .catch(() => setToast('Couldn’t bring it back. Try again.'));
+              }}
+            >
+              Undo
+            </button>
+          )}
         </div>
       )}
 
