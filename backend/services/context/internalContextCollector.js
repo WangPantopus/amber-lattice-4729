@@ -15,6 +15,7 @@ const mailDelivery = require('../mailDelivery');
 const logger = require('../../utils/logger');
 const { quietFor } = require('../week/quiet');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
+const { notEndedYet } = require('../../utils/homeAccessPolicy');
 
 /**
  * @typedef {Object} InternalContext
@@ -40,7 +41,7 @@ async function resolveHomeIds(userId, homeId) {
     .from('HomeOccupancy')
     .select('home_id')
     .eq('user_id', userId)
-    .eq('is_active', true);
+    .eq('is_active', true).or(notEndedYet());
 
   if (error) {
     logger.warn('internalContextCollector: HomeOccupancy query failed', { userId, error: error.message });

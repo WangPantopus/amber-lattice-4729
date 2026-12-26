@@ -65,6 +65,7 @@ function withTrainPerson(row, people) {
 const { isLaunchFeatureEnabled } = require('../utils/featureFlags');
 const { applyLocationPrecision } = require('../utils/locationPrivacy');
 const { householdHomeIds } = require('../utils/homeMailAccess');
+const { homesLivedInTogether } = require('../utils/visibilityPolicy');
 const blockService = require('../services/blockService');
 
 const APP_URL = process.env.APP_URL || 'http://localhost:3000';
@@ -1597,7 +1598,7 @@ const NOT_KNOWN = {
 
 /**
  * Whether an organizer can bring this account into a Support Train (an invitation, a co-organizer, the person the
- * train is for): their accepted connections and the people they share a home with, never across a block. The rule
+ * train is for): their accepted connections and the people they live with, never across a block. The rule
  * Plans invitations follow (services/plans/planInvites.js). Throws when it can't be told.
  */
 async function knownToOrganizer(organizerId, userId) {
@@ -1613,7 +1614,13 @@ async function knownToOrganizer(organizerId, userId) {
   if ((data || []).some((row) => row.status === 'blocked')) return false;
   if ((data || []).some((row) => row.status === 'accepted')) return true;
   const [mine, theirs] = await Promise.all([householdHomeIds(organizerId), householdHomeIds(userId)]);
-  return mine.some((id) => theirs.includes(id));
+  const shared = mine.filter((id) => theirs.includes(id));
+  if (!shared.length) return false;
+  // An owner doesn't share their home with the tenant they rent it to (visibilityPolicy.homesLivedInTogether).
+  const { data: places, error: placesError } = await supabaseAdmin.from('HomeOccupancy').select('home_id, user_id, role, role_base')
+    .in('home_id', shared).in('user_id', [organizerId, userId]).eq('is_active', true);
+  if (placesError) throw Object.assign(new Error('Could not check who you can add. Please try again.'), { status: 503 });
+  return (await homesLivedInTogether(places || [], organizerId, userId)).length > 0;
 }
 
 // ─── Co-organizer Management ──────────────────────────────────────────────

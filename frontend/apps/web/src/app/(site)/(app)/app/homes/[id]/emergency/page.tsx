@@ -11,7 +11,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { failureMessage, shareFailure } from '@/components/home/share/shareFailure';
 import { onSyncTopic, touchesHome } from '@/lib/syncSignals';
 import {
-  CATEGORY_CREATE_TYPE, emergencyCategory, emergencyDetail, emergencyNote, type EmergencyCategory,
+  CATEGORY_CREATE_TYPE, EMERGENCY_SEEN_BY, emergencyCategory, emergencyDetail, emergencyNote, type EmergencyCategory,
 } from '@/components/home/emergencyTypes';
 
 const CATEGORY_META: Record<EmergencyCategory, { icon: typeof Droplets; color: string; label: string }> = {
@@ -213,6 +213,7 @@ function EmergencyContent() {
       <a href="tel:911" className="flex items-center justify-center gap-2 bg-red-600 text-white py-3 rounded-xl font-bold mb-4 hover:bg-red-700 transition">
         <Phone className="w-5 h-5" /> Emergency? Call 911
       </a>
+      {!loading && !loadError && <p className="text-xs text-app-text-secondary mb-4">{EMERGENCY_SEEN_BY}</p>}
 
       {showCreate && canManage && (
         <fieldset disabled={creating} className="min-w-0 bg-app-surface border border-app-border rounded-xl p-4 mb-4 space-y-3">
