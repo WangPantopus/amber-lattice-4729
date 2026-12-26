@@ -21,7 +21,8 @@ struct ListingOfferCards: View {
     let onMessage: () -> Void
 
     var body: some View {
-        if let handover, let now = handover.reservation?.now {
+        // One that was canceled doesn't stand over a new one.
+        if let handover, offer == nil || offer?.id == handover.id, let now = handover.reservation?.now {
             place(HandoverCard(now: now, kept: handover.reservation, badge: handover.badge, isSeller: false) { onHandover(handover) })
         }
         // What the seller corrected is looked at first; else the handover says where it stands.

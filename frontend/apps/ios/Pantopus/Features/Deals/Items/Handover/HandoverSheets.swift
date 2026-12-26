@@ -211,6 +211,14 @@ private struct HandoverSafety: View {
         model.partner
     }
 
+    /// A block ends the sale as a cancellation does: from the handover time on the seller is asked first.
+    private var hold: String {
+        if model.isSeller { return "The hold on their card is released, as with a cancellation." }
+        return model.now?.cancel?.asksSeller == true
+            ? "As with a cancellation, we first ask whether they still have it, and release the hold on your card then."
+            : "The hold on your card is released, as with a cancellation."
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
             Text(safety.line)
@@ -230,10 +238,7 @@ private struct HandoverSafety: View {
             Button(safety.block, role: .destructive) { Task { await block() } }
             Button("Not now", role: .cancel) {}
         } message: {
-            Text(
-                "They can\u{2019}t write to you or see your things. A hold on a card between you is released like a cancellation, "
-                    + "and they read only \u{201C}This was canceled.\u{201D}"
-            )
+            Text("They can\u{2019}t write to you or see your things. \(hold) They read only \u{201C}This was canceled.\u{201D}")
         }
         .sheet(isPresented: $isReporting) {
             if let person {
