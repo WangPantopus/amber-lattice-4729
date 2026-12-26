@@ -495,7 +495,8 @@ ${words.footer[1]}
  * area, never an address. A playdate keeps its title in the app and its time a part of the day, as everywhere else.
  * While the host picks a date (`picking`) it names none: "Sam invited you to a dinner. Tick the times that work for
  * you." as the subject and the lead, and `when` reads "Picking a date".
- * @param {Object} words - { hostFirst, noun, icon, title, when, where, playdate, picking, ask }
+ * @param {Object} words - { hostFirst, noun, icon, title, when, where, playdate, picking, ask, noAccount }: noAccount, the
+ *   page behind the button takes their answer without one
  * @param {string} toEmail - the invited address, so the person signs up with it
  */
 function planInviteEmailContent(words, toEmail) {
@@ -511,7 +512,9 @@ function planInviteEmailContent(words, toEmail) {
       words.where,
     ].filter(Boolean),
     button: words.playdate ? 'See the playdate' : 'See the plan',
-    footnote: words.playdate
+    footnote: words.noAccount
+      ? 'No account needed: answer in your browser.'
+      : words.playdate
       ? `Pantopus is free. Sign up or sign in with this address, ${toEmail}, and the playdate opens for you.`
       : `Pantopus is free. Sign up or sign in with this address, ${toEmail}, and the plan opens for you.`,
     footer: `You got this because ${words.hostFirst} invited you to a plan on Pantopus.`,

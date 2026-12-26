@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { plans } from '@pantopus/api';
 import { buttonClass, secondaryClass } from './PlansWorkspace';
+import { repeatWords } from './PlanScheduleFields';
 
 export type DealQuote = Pick<
   plans.NewBusinessPlan,
@@ -63,6 +64,7 @@ export function PlanReviewActions({
 export default function PlanPreview({
   draft,
   business,
+  home,
   saving,
   error,
   onBack,
@@ -70,6 +72,8 @@ export default function PlanPreview({
 }: {
   draft: plans.NewPlan | plans.NewBusinessPlan;
   business?: plans.BusinessHost;
+  /** Which of the host's homes it is at. */
+  home?: string;
   saving: boolean;
   error?: string;
   onBack: () => void;
@@ -79,7 +83,7 @@ export default function PlanPreview({
   const location =
     'place' in draft
       ? draft.place.kind === 'home'
-        ? 'At home'
+        ? (home ? `At ${home}` : 'At home')
         : draft.place.kind === 'online'
           ? 'Online'
           : draft.place.name
@@ -98,6 +102,7 @@ export default function PlanPreview({
         {draft.date_options ? 'Picking a date' : new Date(draft.starts_at).toLocaleString()} · {location} ·{' '}
         {draft.spots} spots
       </p>
+      {'repeat' in draft && draft.repeat && <p>{repeatWords(draft.repeat)}</p>}
       {'place' in draft && draft.place.kind !== 'public' && (
         <p className="text-sm">
           Only confirmed guests see the {draft.place.kind === 'home' ? 'address' : 'meeting link'}.

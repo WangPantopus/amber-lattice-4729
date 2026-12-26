@@ -36,6 +36,12 @@ type Changes = Parameters<typeof plans.edit>[1];
 const inputLabel = 'block text-sm font-medium';
 
 type Draft = plans.NewPlan | plans.NewBusinessPlan;
+/** The home as its host knows it, for the preview only they see: its name and its address. */
+function homeWords(from: { id: string; name?: string | null; address?: string | null }[], id: string) {
+  const home = from.find((h) => h.id === id);
+  return home ? [home.name, home.address].filter(Boolean).join(', ') : undefined;
+}
+
 export default function PlanForm({
   initial,
   againId,
@@ -266,6 +272,8 @@ function PlanEditor({
     gcTime: 0,
   });
   const hostHomes = (myHomes.data?.homes || []).filter((h) => h.location && h.access_kind !== 'verification');
+  // The home they live in, as on the phones, not one they rent out.
+  const livesAt = hostHomes.find((h) => h.id === myHomes.data?.primary_home?.id) ?? (hostHomes.length === 1 ? hostHomes[0] : undefined);
   const save = useMutation({
     mutationFn: async (input: { changes: Changes } | { check: Changes } | { create: plans.NewPlan | plans.NewBusinessPlan }) => {
       if ('check' in input) return lookAfter(initial!, input.check);
@@ -307,6 +315,7 @@ function PlanEditor({
     try {
       const times = readTimes(data);
       const repeat = readRepeat(data);
+      if (repeat?.weekdays && !repeat.weekdays.length) throw new Error('Choose the days it repeats on.');
       const details = readKindDetails(
         kind,
         data,
@@ -630,8 +639,8 @@ function PlanEditor({
               {effectivePlace === 'home' && (
                 <label className={inputLabel}>
                   Your home
-                  {/* Drawn again once the homes are in; the only one there is needs no choosing. */}
-                  <select key={hostHomes.length} className={fieldClass} name="home" defaultValue={hostHomes.length === 1 ? hostHomes[0].id : ''} required>
+                  {/* Drawn again once the homes are in, with the one they live in chosen. */}
+                  <select key={hostHomes.length} className={fieldClass} name="home" defaultValue={livesAt?.id ?? ''} required>
                     <option value="">Choose your home</option>
                     {hostHomes.map((h) => (
                       <option key={h.id} value={h.id}>
@@ -714,6 +723,7 @@ function PlanEditor({
         <PlanPreview
           draft={preview}
           business={business}
+          home={'place' in preview && preview.place.kind === 'home' ? homeWords(hostHomes, preview.place.home_id) : undefined}
           saving={save.isPending || save.isSuccess}
           error={save.error?.message}
           onBack={() => {
