@@ -70,7 +70,7 @@ struct DealJobs: View {
             if let line = nothing.line {
                 DealCard(
                     title: line,
-                    line: "You get at most one notification a day, and only when something new fits.",
+                    line: "You hear of new jobs at most once a day, and only when something new fits.",
                     tone: .info,
                     identifier: "deal.nothing"
                 )
