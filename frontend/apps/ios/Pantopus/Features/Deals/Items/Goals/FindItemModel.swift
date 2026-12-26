@@ -241,16 +241,6 @@ final class FindItemModel: Identifiable {
 
     // MARK: What stands on the sheet
 
-    /// Where a first offer could come from. Without one it is asked among the rules.
-    var suggestedTarget: DealSuggestion? {
-        negotiates ? reader.seen?.suggestion("target_cents") : nil
-    }
-
-    /// It stands as it was suggested, so where it comes from stands beside it.
-    var isTargetSuggested: Bool {
-        filledTarget != nil && filledTarget == terms.targetCents
-    }
-
     /// The terms were read back: where the first offer is asked, and what somebody at home shared.
     func wasRead() {
         guard reader.isRead(terms) else { return }
@@ -334,19 +324,6 @@ final class FindItemModel: Identifiable {
     static let rows = [
         "query", "kind", "must", "by", "radius_miles", "limit_cents", "until", "target_cents", "last_cents", "same_day_cents"
     ]
-
-    /// Said over the buttons: it has no row of its own.
-    var otherProblems: [String] {
-        let unplaced = (reader.seen?.problems ?? []).filter { problem in
-            problem.field.map { Self.rows.contains($0) || $0.hasPrefix("repeat.") } != true
-        }
-        return unplaced.map(\.line)
-    }
-
-    /// No home to search from: that comes first.
-    var needsHome: Bool {
-        reader.problem("radius_miles")?.hasPrefix("Add your home") == true
-    }
 
     func save() async -> String? {
         hasTried = true
@@ -458,6 +435,29 @@ extension FindItemModel {
 
 /// What stands in its rows.
 extension FindItemModel {
+    /// Where a first offer could come from. Without one it is asked among the rules.
+    var suggestedTarget: DealSuggestion? {
+        negotiates ? reader.seen?.suggestion("target_cents") : nil
+    }
+
+    /// It stands as it was suggested, so where it comes from stands beside it.
+    var isTargetSuggested: Bool {
+        filledTarget != nil && filledTarget == terms.targetCents
+    }
+
+    /// Said over the buttons: it has no row of its own.
+    var otherProblems: [String] {
+        let unplaced = (reader.seen?.problems ?? []).filter { problem in
+            problem.field.map { Self.rows.contains($0) || $0.hasPrefix("repeat.") } != true
+        }
+        return unplaced.map(\.line)
+    }
+
+    /// No home to search from: that comes first.
+    var needsHome: Bool {
+        reader.problem("radius_miles")?.hasPrefix("Add your home") == true
+    }
+
     var mustText: String {
         guard !terms.must.isEmpty else { return "Nothing in particular" }
         if reader.isRead(terms), let said = reader.seen?.summary.first(where: { $0.label == "Must have" })?.value { return said }
