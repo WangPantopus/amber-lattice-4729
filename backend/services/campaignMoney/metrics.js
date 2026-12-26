@@ -17,6 +17,7 @@ const logger = require('../../utils/logger');
 const shared = require('./shared');
 const { slotsOf } = require('./funding');
 const { customerLines } = require('../returnedRefunds');
+const resultsPage = require('./resultsPage');
 
 const { must, money, K_ANON_MIN } = shared;
 
@@ -42,6 +43,8 @@ async function rollupCampaign(campaignId) {
     refunded_sales_cents: n('refunded_cents'),
     dismissed_count: n('dismissed'),
     opt_out_count: n('stopped'),
+    // Everything else the results page is written from (resultsPage.js), exact and for the server alone.
+    results_counts: counted || {},
   };
   must(await supabaseAdmin.from('AdCampaign').update(fields).eq('id', campaignId), 'rollup.write');
   return fields;
@@ -176,10 +179,63 @@ function salesNote(campaign) {
   return lines.length ? lines.join(' ') : null;
 }
 
+const COMPARED = 2;
+const CHOICES = 12;
+
+/**
+ * The earlier coupons this one can be put beside, and the ones it is: `chosen` ids, or the two just before it. Only
+ * coupons of the same business that have arrived.
+ */
+async function comparedWith(campaign, chosen = null) {
+  if (campaign.format !== 'coupon' || !campaign.starts_at) return null;
+  const rows = must(await supabaseAdmin.from('AdCampaign').select('*').eq('business_user_id', campaign.business_user_id)
+    .eq('format', 'coupon').neq('id', campaign.id).not('funded_at', 'is', null).not('dispatch_completed_at', 'is', null)
+    .lt('starts_at', campaign.starts_at).gt('delivered_count', 0).order('starts_at', { ascending: false }).limit(CHOICES), 'compare.read') || [];
+  const picked = (chosen ? rows.filter((row) => chosen.includes(row.id)) : rows).slice(0, COMPARED);
+  const zone = campaign.creative_payload?.time_zone || 'America/Los_Angeles';
+  return {
+    others: await Promise.all(picked.map(async (row) => ({ campaign: row, budget: await budgetOf(row) }))),
+    choices: rows.map((row) => {
+      const uses = (Number(row.redeemed_online_count) || 0) + (Number(row.redeemed_instore_count) || 0);
+      const on = new Date(row.starts_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: zone });
+      return { id: row.id, name: row.name, line: `Coupon · ${on} · ${uses.toLocaleString('en-US')} used`, chosen: picked.includes(row) };
+    }),
+  };
+}
+
+/** What is left of this month's free notes, for a note's page: { notesLeft, notesAgainOn }. */
+async function notesLeftFor(campaign) {
+  const { NOTE_SENDS_PER_WINDOW, NOTE_WINDOW_DAYS } = require('../mailCampaigns/constants');
+  const since = new Date(Date.now() - NOTE_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const sent = must(await supabaseAdmin.from('AdCampaign').select('starts_at').eq('business_user_id', campaign.business_user_id)
+    .eq('audience_mode', 'own_customers').not('status', 'in', '(draft,cancelled)').gte('starts_at', since)
+    .order('starts_at', { ascending: true }).limit(NOTE_SENDS_PER_WINDOW + 5), 'notes.read') || [];
+  // The oldest one leaves the window first, and a send comes back with it.
+  const back = sent.length ? new Date(new Date(sent[0].starts_at).getTime() + NOTE_WINDOW_DAYS * 24 * 60 * 60 * 1000) : null;
+  return {
+    notesLeft: Math.max(0, NOTE_SENDS_PER_WINDOW - sent.length),
+    notesAgainOn: back ? back.toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: campaign.creative_payload?.time_zone || 'America/Los_Angeles' }) : null,
+  };
+}
+
+/** The page every app draws (resultsPage.js); null when it can't be written, and the numbers below still answer. */
+async function pageOf(campaign, budget, compare) {
+  try {
+    const own = campaign.audience_mode === 'own_customers';
+    return resultsPage.pageFor(campaign, budget, {
+      compare: own || !budget ? null : await comparedWith(campaign, compare), notes: own ? await notesLeftFor(campaign) : null,
+    });
+  } catch (err) {
+    logger.error('campaignMoney.results_page_failed', { campaignId: campaign.id, error: err.message });
+    return null;
+  }
+}
+
 /**
  * GET /mail-campaigns/:campaignId/metrics. Reads the rolled-up columns (at most a minute old), never a delivery row.
+ * `withPage` adds `page`: the whole results page, written for the apps to draw. The rest is what apps from before it read.
  */
-async function metricsFor(campaign) {
+async function metricsFor(campaign, { withPage = false, compare = null } = {}) {
   const budget = campaign.funded_at ? await budgetOf(campaign) : null;
   // A customer note says how many it was sent to, before their own opt-outs (mailCampaigns/campaigns.js).
   const note = campaign.audience_mode === 'own_customers';
@@ -249,6 +305,7 @@ async function metricsFor(campaign) {
       suppressed: paper == null,
     },
     updated_at: campaign.updated_at || null,
+    ...(withPage ? { page: await pageOf(campaign, budget, compare) } : {}),
   };
 }
 

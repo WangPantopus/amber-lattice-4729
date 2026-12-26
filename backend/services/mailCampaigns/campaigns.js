@@ -523,6 +523,37 @@ async function updateDraft(business, actorUserId, campaignId, changes) {
   return view(data);
 }
 
+// What "Draft it wider", "Draft with 30 days" and the rest on a results page change, and the composer's step to open on.
+const AGAIN = {
+  wider: { step: 'audience', change: (input) => ({ ...input, budget_total_cents: 0,
+    radius_miles: C.RADIUS_MILES.find((miles) => miles > (input.radius_miles || 0)) || input.radius_miles }) },
+  '30_days': { step: 'offer', change: (input) => ({ ...input, expires_in_days: 30 }) },
+  words: { step: 'offer', change: (input) => input },
+  offer: { step: 'offer', change: (input) => input },
+};
+
+/**
+ * A new draft from a campaign that went out, with one thing changed: it is opened in the composer and never sent by
+ * itself. Asked for twice, the draft that is already there (and not touched since) is answered again.
+ * Answers { campaign, step }.
+ */
+async function draftAgain(business, actorUserId, campaignId, change) {
+  const from = await loadCampaign(business.id, campaignId);
+  if (from.status === 'draft') throw invalid('This one is still a draft: open it to change it.', 'campaign_id');
+  const { step, change: apply } = AGAIN[change];
+  const tag = `${from.id}:${change}`;
+  const { data: there, error } = await supabaseAdmin.from('AdCampaign').select(CAMPAIGN_COLUMNS)
+    .eq('business_user_id', business.id).eq('status', 'draft').eq('creative_payload->>again_of', tag).limit(1);
+  if (error) throw new Error(error.message);
+  if (there?.length) return { campaign: view(there[0]), step };
+  // The same answers, delivered on the next round, ending the usual number of days after it.
+  const input = { ...inputOf(from), deliver_on: undefined, expires_on: undefined };
+  const made = await createDraft(business, actorUserId, apply(input));
+  const { data: row } = await supabaseAdmin.from('AdCampaign').select('creative_payload').eq('id', made.id).maybeSingle();
+  await supabaseAdmin.from('AdCampaign').update({ creative_payload: { ...(row?.creative_payload || {}), again_of: tag } }).eq('id', made.id).eq('status', 'draft');
+  return { campaign: made, step };
+}
+
 async function listCampaigns(businessUserId, { limit = 50, offset = 0 } = {}) {
   const { data, error, count } = await supabaseAdmin.from('AdCampaign').select(CAMPAIGN_COLUMNS, { count: 'exact' })
     .eq('business_user_id', businessUserId).order('created_at', { ascending: false }).order('id', { ascending: false })
@@ -550,5 +581,5 @@ async function targetFor(businessUserId, input) {
     radius_meters: Math.round(input.radius_miles * C.METERS_PER_MILE), ...shared };
 }
 
-module.exports = { CampaignError, CAMPAIGN_COLUMNS, getCampaign, createDraft, updateDraft, listCampaigns, loadCampaign, loadLocation,
+module.exports = { CampaignError, CAMPAIGN_COLUMNS, AGAIN: Object.keys(AGAIN), getCampaign, createDraft, updateDraft, draftAgain, listCampaigns, loadCampaign, loadLocation,
   targetFor, view, offerPill };
