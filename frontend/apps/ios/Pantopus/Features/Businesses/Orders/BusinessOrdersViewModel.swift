@@ -437,6 +437,12 @@ extension BusinessOrdersViewModel {
         _ = await change(.pausing(pause), done: said)
     }
 
+    /// More of the page can be ordered: the settings, counted again.
+    func nowOrderable(_ answer: ItemsMadeOrderableResponse) {
+        settings = answer.settings
+        toast = ToastMessage(text: "People can order \(answer.updated == 1 ? "1 item" : "\(answer.updated) items") now.", kind: .success)
+    }
+
     func startTakingOrders() async {
         var patch = CommerceSettingsPatch()
         patch.orderingEnabled = true

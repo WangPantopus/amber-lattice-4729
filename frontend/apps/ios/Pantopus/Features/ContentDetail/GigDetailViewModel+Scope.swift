@@ -66,6 +66,23 @@ extension GigDetailViewModel {
         )
     }
 
+    /// The poster picked them and is on the payment step: nothing is booked, nobody can change the bid meanwhile, and there
+    /// is no second one to send. On every task, with or without a list of what it includes.
+    var viewerIsBeingPaidFor: Bool {
+        !viewerIsOwner && rawGig?.status?.lowercased() == "open" && viewerBid?.status?.lowercased() == "pending_payment"
+    }
+
+    /// Pantopus reserved them until a moment ago, and their bid stands as before.
+    var viewerWasReserved: Bool {
+        endedReservation != nil && endedReservation == viewerBid?.id && viewerCanEditBid
+    }
+
+    /// Changing a bid that is reserved would end that, so the bar only writes to the poster. "Withdraw" stands with the bid.
+    func reservedDock(_ dock: ContentDetailDock) -> ContentDetailDock? {
+        guard viewerReservation != nil || viewerIsBeingPaidFor, let message = dock.secondary else { return nil }
+        return ContentDetailDock(only: message)
+    }
+
     /// This task's bids answer what it includes. One from before the list works as it did.
     var usesScope: Bool {
         GigScopeFlags.shared.isOn && rawGig?.requirements != nil
@@ -149,7 +166,7 @@ extension BidDTO {
     /// This bid with what another answer about it says of its scope.
     func withScope(of other: BidDTO?) -> BidDTO {
         guard let other, other.id == id else { return self }
-        return BidDTO(
+        var bid = BidDTO(
             id: id,
             gigId: gigId,
             userId: userId,
@@ -180,5 +197,8 @@ extension BidDTO {
             counterInclude: counterInclude ?? other.counterInclude,
             counterMessage: counterMessage ?? other.counterMessage
         )
+        bid.byLine = byLine ?? other.byLine
+        bid.badge = badge ?? other.badge
+        return bid
     }
 }

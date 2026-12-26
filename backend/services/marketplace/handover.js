@@ -115,7 +115,10 @@ function view(listing, offer, { reader, held = null, ended = false, name = null,
   const asked = hand.cancel && !hand.cancel.answer ? hand.cancel : null;
   const freeUntil = new Date(Date.parse(held.held_at) + FREE_MS).toISOString();
   // Leaving because the seller corrected something needs no reason.
-  const changed = !seller && offer.facts_version != null && facts.isOutdated(listing, offer);
+  const outdated = offer.facts_version != null && facts.isOutdated(listing, offer);
+  const changed = !seller && outdated;
+  // They have it, says the seller, or they did when the charge failed: then nobody is asked, a person looks (end_item_offer).
+  const looked = given || received;
   const late = Date.parse(freeUntil) <= ms && !changed;
   const code = hand.code || null;
   const left = TRIES - (code?.tries || 0);
@@ -144,7 +147,7 @@ function view(listing, offer, { reader, held = null, ended = false, name = null,
       state, title: { problem: problem?.what === 'no_answer' ? `${who} hasn’t answered` : buyerSaysSo(problem) ? 'The buyer says something is wrong' : 'We’re looking at it', asked: 'Do you still have it?', held: given ? `Waiting for ${who} to confirm` : `${price} is held on ${name ? `${name}’s` : 'the buyer’s'} card` }[state],
       line: { problem: 'You haven’t been paid. We’re looking at it. If you still have it, don’t hand it over.', asked: `${reason ? `${reason.did}. “${reason.said}”` : 'This was canceled.'} If you still have it, we release the hold on their card now.`, held: `You receive ${words.dollars(net)} when they confirm that they have it.` }[state],
       you_receive_cents: net, warning: SELLER_WARNING, cancel: asked ? null : cancel, still_have: asked ? { label: 'Yes, I still have it' } : null, handed_over: theyHaveIt,
-      code: problem || asked ? null : { label: 'Enter the buyer’s code', enabled: open && Boolean(code?.opened_at) && left > 0, why: left <= 0 ? 'Too many wrong codes. They can still confirm on their own phone.' : !open ? early : code?.opened_at ? null : 'It’s on the buyer’s phone, for a door without a connection.', tries_left: Math.max(left, 0) },
+      code: problem || asked ? null : { label: 'Enter the buyer’s code', enabled: open && Boolean(code?.opened_at) && left > 0 && !outdated, why: outdated ? 'They have to look at what you corrected first.' : left <= 0 ? 'Too many wrong codes. They can still confirm on their own phone.' : !open ? early : code?.opened_at ? null : 'It’s on the buyer’s phone, for a door without a connection.', tries_left: Math.max(left, 0) },
     };
   }
   const state = problem ? 'problem' : asked ? 'asked' : 'held';
@@ -154,9 +157,9 @@ function view(listing, offer, { reader, held = null, ended = false, name = null,
     line: { problem: 'Your card stays held and isn’t charged meanwhile. If it’s solved, you can still confirm.', asked: `The hold on your card goes as soon as they say yes, and by ${asked ? clock(until) : ''} if they say nothing. If you do have it, confirm instead.`, held: given ? 'Confirm if that’s so. If not, or if something is wrong, tell us.' : 'You’re charged when you confirm that you have it, never because time passed.' }[state],
     warning: null, cancel,
     // Fetched as soon as there is a hold and kept hidden, so that it is on the phone at a door without a connection. Shown from the handover time.
-    code: problem || asked ? null : { label: 'No connection at the door? Use a code', enabled: open && left > 0, fetch: left > 0, show_from: from, why: left <= 0 ? 'Too many wrong codes were typed. Confirm here instead.' : open ? null : early, warning: CODE_WARNING(price, facts.nounOf(listing)) },
-    problem: problem || asked ? null : { label: 'Something is wrong', enabled: open, why: open ? null : early, title: 'What’s wrong?', warning: given ? null : DOOR_WARNING, choices: listed(given ? [NOT_RECEIVED, ...PROBLEMS.slice(0, 3)] : PROBLEMS),
-      has_it: { question: 'Do you have it?', yes: 'Yes, I took it', no: given ? 'No' : 'No, I didn’t take it', yes_line: LOOKS, no_line: given ? LOOKS : asksLine }, line: given ? LOOKS : asksLine },
+    code: problem || asked ? null : { label: 'No connection at the door? Use a code', enabled: open && left > 0 && !outdated, fetch: left > 0 && !outdated, show_from: from, why: outdated ? 'The seller corrected something. Look at your offer again first.' : left <= 0 ? 'Too many wrong codes were typed. Confirm here instead.' : open ? null : early, warning: CODE_WARNING(price, facts.nounOf(listing)) },
+    problem: problem || asked ? null : { label: 'Something is wrong', enabled: open, why: open ? null : early, title: 'What’s wrong?', warning: looked ? null : DOOR_WARNING, choices: listed(given ? [NOT_RECEIVED, ...PROBLEMS.slice(0, 3)] : PROBLEMS),
+      has_it: { question: 'Do you have it?', yes: 'Yes, I took it', no: given ? 'No' : 'No, I didn’t take it', yes_line: LOOKS, no_line: looked ? LOOKS : asksLine }, line: looked ? LOOKS : asksLine },
   };
 }
 
@@ -188,7 +191,8 @@ function endedView(offer, { seller, who, price, problem, ms }) {
   const card = note.why === 'still_have' ? 'The seller still has it, so you don’t pay for it. If your card was charged, all of it goes back to you.' : note.held !== true ? 'Nothing was charged.' : { letting_go: note.unclear_at ? 'We’re checking that the hold on your card is gone.' : 'We’re releasing the hold on your card.', let_go: `We’ve released your card hold. ${BANK}`, closed: 'Nothing was charged.' }[offer.ending];
   // What the seller's own reason did to the listing.
   const off = seller && note.by === 'seller' ? { sold_elsewhere: ' It’s marked as sold.', broken_or_changed: ' It’s off sale until you put it back.' }[note.why] || '' : '';
-  return { state: 'canceled', title: 'This was canceled', line: `${said}${seller ? `Don’t hand it over.${off}` : card}` };
+  // Nobody called it off when only the time ran out (17-founder-review.md, 1.4).
+  return { state: 'canceled', title: note.by === 'clock' ? 'The time is over' : 'This was canceled', line: `${said}${seller ? `Don’t hand it over.${off}` : card}` };
 }
 
 // ─── What each of them can do ──────────────────────────────────────────────

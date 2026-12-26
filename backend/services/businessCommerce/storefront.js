@@ -15,10 +15,9 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const settingsOf = require('./settings');
 const { soldAtOf } = require('./soldAt');
+const { ORDERABLE_KINDS, MIN_ORDERABLE_CENTS } = require('./orderableItems');
 
 const MAX_PAGE_ITEMS = 300;
-const ORDERABLE_KINDS = ['product', 'menu_item'];
-const MIN_ORDERABLE_CENTS = 50;
 const COMMERCE_COLUMNS = 'category_id, is_orderable, fulfillment_modes, modifiers, track_inventory, stock_quantity, in_stock, prep_minutes, '
   + 'available_at_location_ids';
 const KEYS = ['is_orderable', 'fulfillment_modes', 'modifiers', 'track_inventory', 'stock_quantity', 'in_stock', 'prep_minutes'];

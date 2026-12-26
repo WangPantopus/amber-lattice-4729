@@ -14,6 +14,7 @@ import { useClaimUploadSession } from '@/components/home/useClaimUploadSession';
 import { openInfoRequest } from '@/components/homes/ClaimApprovalChecklist';
 import ClaimInfoRequestNote from '@/components/homes/ClaimInfoRequestNote';
 import { myClaimsQuery } from '@/lib/myHomes';
+import DocumentInReviewNote from '@/components/homes/DocumentInReviewNote';
 import { toast } from '@/components/ui/toast-store';
 import { placeHomeQuery } from '@/components/archetypes/place';
 import { useMailAvailable, useVerifyOptions, invalidateVerifyOptions } from '@/components/place/fastVerify/useVerifyOptions';
@@ -281,6 +282,7 @@ export default function VerifyResidencyPage() {
                   We couldn&apos;t read this photo. Take another one, or verify another way.
                 </p>
               ) : null}
+              {!pickedFile && <DocumentInReviewNote homeId={homeId} />}
               <div>
                 <h1 className="text-[26px] font-bold -tracking-[0.02em]">Take a photo of a bill</h1>
                 <p className="mt-1 text-[15px] text-app-text-secondary">A utility bill, bank statement or lease from the last 90 days.</p>

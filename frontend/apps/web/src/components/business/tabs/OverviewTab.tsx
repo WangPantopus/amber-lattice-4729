@@ -408,7 +408,7 @@ function LiveWeek({ businessId, data, loading, can, business, go, mailOffers = f
   const updated = updatedWords(data?.generated_at, useNow());
   const queue = q ? [
     can('inbox.reply') && (q.unread_messages ?? 0) > 0 && { key: 'unread', text: plural(q.unread_messages, 'unread message', 'unread messages'), href: tab('inbox') },
-    (can('quotes.manage') || can('finance.view')) && (q.pending_quotes ?? 0) > 0 && { key: 'quotes', text: plural(q.pending_quotes, 'pending quote', 'pending quotes'), href: tab('quotes') },
+    (can('quotes.manage') || can('finance.view')) && (q.pending_quotes ?? 0) > 0 && { key: 'quotes', text: `${plural(q.pending_quotes, 'quote', 'quotes')} waiting on ${q.pending_quotes === 1 ? 'a customer' : 'customers'}`, href: tab('quotes') },
     can('inbox.reply') && (q.matched_pulse_asks ?? 0) > 0 && { key: 'asks', text: plural(q.matched_pulse_asks, 'nearby Pulse ask', 'nearby Pulse asks'), href: tab('inbox', '&section=mentions') },
     can('reviews.view') && (q.unreplied_reviews ?? 0) > 0 && { key: 'reviews', text: plural(q.unreplied_reviews, 'unreplied review', 'unreplied reviews'), href: tab('reviews') },
   ].filter(Boolean) as Array<{ key: string; text: string; href: string }> : [];
@@ -456,9 +456,9 @@ function LiveWeek({ businessId, data, loading, can, business, go, mailOffers = f
           <div className={`grid grid-cols-2 gap-3 ${tiles === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
             <KpiTile label="Page views" value={count(data.views?.total)} unavailable={!data.views} sub="Last 7 days" trend={shownTrend(data, legacyTrend(data.views))} period="7d"
               onOpen={() => go(tab('insights'))} openLabel="Open Insights" />
-            <KpiTile label="Inquiries & quotes" value={count(f?.action_taps?.total)} unavailable={!f} period="7d"
+            <KpiTile label="Button taps" value={count(f?.action_taps?.total)} unavailable={!f} period="7d"
               trend={shownTrend(data, f?.action_taps?.trend)}
-              sub={`Button taps${quoteRequests != null ? ` · ${plural(quoteRequests, 'quote request', 'quote requests')}` : ''}`}
+              sub={quoteRequests != null ? plural(quoteRequests, 'quote request', 'quote requests') : 'Last 7 days'}
               onOpen={() => go(tab('insights'))} openLabel="Open Insights" />
             <KpiTile label="Customers · all time" value={count(c?.total)} unavailable={!c} period="7d"
               sub={c ? `+${count(c.new_in_period)} new in last 7 days` : null}
@@ -468,8 +468,9 @@ function LiveWeek({ businessId, data, loading, can, business, go, mailOffers = f
                 onOpen={done.href ? () => go(done.href!) : undefined} openLabel={done.opens} />
             )}
             {finance ? (
-              <KpiTile label="Revenue" value={data.revenue ? formatCents(data.revenue.gross_cents) : ''} unavailable={!data.revenue} period="7d"
-                sub={data.revenue ? plural(data.revenue.paid_transactions, 'payment', 'payments') : null} trend={shownTrend(data, data.revenue?.trend)}
+              <KpiTile label="Paid by customers" value={data.revenue ? formatCents(data.revenue.sales_cents ?? data.revenue.gross_cents) : ''} unavailable={!data.revenue} period="7d"
+                sub={data.revenue ? `${plural(data.revenue.sales_count ?? data.revenue.paid_transactions, 'sale', 'sales')}${data.revenue.refunded_cents > 0 ? ` · ${formatCents(data.revenue.refunded_cents)} given back` : ''}` : null}
+                trend={shownTrend(data, data.revenue?.sales_count != null ? data.revenue.sales_trend : data.revenue?.trend)}
                 onOpen={() => go(tab('money'))} openLabel="Open Money" />
             ) : (
               <KpiTile label="Rating & reviews" period="7d"

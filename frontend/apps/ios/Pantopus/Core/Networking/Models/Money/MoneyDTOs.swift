@@ -259,11 +259,14 @@ public struct BusinessInvoiceQuoteRequest: Encodable, Sendable, Hashable {
     public let recipientUserId: String?
     public let lineItems: [CreateBusinessInvoiceLineItem]
     public let taxCents: Int?
+    /// The draft is a link anyone can pay, which costs less than an invoice.
+    public var payLink = false
 
     private enum CodingKeys: String, CodingKey {
         case recipientUserId = "recipient_user_id"
         case lineItems = "line_items"
         case taxCents = "tax_cents"
+        case payLink = "pay_link"
     }
 }
 

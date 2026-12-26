@@ -263,6 +263,20 @@ function resolveGigPrecision(gig, viewerId) {
 }
 
 /**
+ * The point a task is measured from for everybody else: its distance, a radius it is inside, an alert it sets off. Null for
+ * one that shows no place. As gig_shown_point in the database.
+ *
+ * @param {{latitude: number, longitude: number}} point  Where the task is
+ * @param {Object} gig                                    Its location_precision and reveal_policy
+ * @returns {{latitude: number, longitude: number}|null}
+ */
+function gigShownPoint({ latitude, longitude }, gig) {
+  if (gig.location_precision === 'none') return null;
+  if (gig.location_precision === 'exact_place' && gig.reveal_policy === 'public') return { latitude, longitude };
+  return { latitude: neighborhoodCell(latitude) / 100, longitude: neighborhoodCell(longitude) / 100 };
+}
+
+/**
  * Rank precision levels (lower = more precise).
  */
 function precisionRank(p) {
@@ -288,6 +302,7 @@ module.exports = {
   snapToNeighborhoodCells,
   neighborhoodCellsWithin,
   resolveGigPrecision,
+  gigShownPoint,
   precisionRank,
   leastPrecise,
 };

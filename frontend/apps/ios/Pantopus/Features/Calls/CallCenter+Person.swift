@@ -8,6 +8,7 @@
 
 import AVFAudio
 import Foundation
+import UIKit
 
 extension CallCenter {
     private static let refusedByPhone = "The phone couldn't start the call. End any other call and try again."
@@ -84,6 +85,9 @@ extension CallCenter {
     func systemAnswered(_ id: UUID) async -> Bool {
         guard id == systemId, showing != nil else { return false }
         let mine = turn
+        if AVAudioApplication.shared.recordPermission == .undetermined, UIApplication.shared.applicationState != .active {
+            return await takeBeforeAsking(mine)
+        }
         guard await mayUseMicrophone(mine) else { return false }
         return await take(mine)
     }
@@ -135,8 +139,10 @@ extension CallCenter {
         guard showing != nil, showing?.phase != .over else { return }
         let (ending, endpoint) = (call, endpointId)
         let wasTalking = [.connecting, .connected, .reconnecting].contains(showing?.phase)
+        // Taken, but never with a microphone: not a call that was answered and talked on.
+        let neverStarted = waitsForMicrophone
         finish(note: wasTalking ? "Call ended" : nil, .remoteEnded)
-        if let ending { tellEnded(ending.id, endpoint, failed: false) }
+        if let ending { tellEnded(ending.id, endpoint, failed: neverStarted) }
     }
 
     func systemEnded(_ id: UUID?) {
@@ -158,7 +164,11 @@ extension CallCenter {
 
     /// Asked for on the first call; refused, the call says where to allow it.
     func mayUseMicrophone(_ mine: Int) async -> Bool {
-        let isAllowed = await AVAudioApplication.requestRecordPermission()
+        var isAllowed = await AVAudioApplication.requestRecordPermission()
+        if !isAllowed, AVAudioApplication.shared.recordPermission == .undetermined, await isOnScreen(mine) {
+            // Nobody saw the question: the phone was locked. Now it can be asked.
+            isAllowed = await AVAudioApplication.requestRecordPermission()
+        }
         guard mine == turn else { return false }
         guard !isAllowed else { return true }
         // Another device of this person may still answer, so the call isn't declined.

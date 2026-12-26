@@ -51,13 +51,13 @@ struct MailComposerBudgetStep: View {
     private var budgetCard: some View {
         MailOffersCard(title: "Budget", identifier: "mailOffers.composer.budgetCard") {
             MailOffersChoice(
-                options: [preset(5000), preset(10000), preset(20000), .init(id: "custom", label: "Custom")],
+                options: viewModel.budgetChoices.map(preset) + [.init(id: "custom", label: "Custom")],
                 selection: viewModel.budgetChoice,
                 identifier: "mailOffers.composer.budget"
-            ) { viewModel.budgetChoice = $0 }
+            ) { viewModel.pickBudget($0) }
             if viewModel.budgetChoice == "custom" {
                 PantopusTextField(
-                    "Your budget ($25 to $5,000)",
+                    "Your budget (\(viewModel.budgetRangeText))",
                     text: $viewModel.customBudgetText,
                     placeholder: "75",
                     keyboardType: .decimalPad,

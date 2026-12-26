@@ -364,7 +364,8 @@ async function verifyForStaff({ businessId, qrPayload = null, code = null, recei
 /**
  * The burn at the counter: once, whoever scans first. The second scan is answered 409 ALREADY_REDEEMED with when.
  * `receiptSubtotalCents` (optional) is the sale it was used on: the discount is worked out from it and both are kept,
- * so the business sees what its coupons brought in.
+ * so the business sees what its coupons brought in. A free item or a two-for-one names no price, so no discount can be
+ * worked out: the sale is kept as it was typed.
  */
 async function redeemForStaff({ businessId, actorId, qrPayload = null, code = null, receiptSubtotalCents = null }) {
   const found = await scanned({ businessId, qrPayload, code });
@@ -377,9 +378,10 @@ async function redeemForStaff({ businessId, actorId, qrPayload = null, code = nu
   if (view.discount && !view.discount.ok) throw fail(422, view.discount.code, view.discount.text, { field: 'receipt_subtotal_cents' });
 
   const discount = view.discount?.ok ? view.discount.discount_cents : null;
+  const saleCents = view.discount?.ok ? view.discount.net_cents : receiptSubtotalCents;
   const burned = await burn({
     redemptionId: redemption.id, paymentId: null, verifiedByUserId: actorId,
-    orderTotalCents: view.discount?.ok ? view.discount.net_cents : null, discountCents: discount,
+    orderTotalCents: saleCents, discountCents: discount,
   });
   if (!burned.ok) {
     if (burned.error === 'already_redeemed') {
@@ -687,6 +689,23 @@ async function giveBackFor(payment) {
 }
 
 /**
+ * What a payment brought in has changed (a refund, whole or in part): the campaign whose coupon it was made with is
+ * counted again. A booking's bill for the rest of its price carries no coupon of its own: its booking says which.
+ */
+async function saleChanged(payment) {
+  let redemptionId = payment?.metadata?.offer_redemption_id || null;
+  if (!redemptionId && payment?.metadata?.invoice_id) {
+    const { data: booking } = await supabaseAdmin.from('Booking').select('id').eq('balance_invoice_id', payment.metadata.invoice_id).maybeSingle();
+    if (!booking) return;
+    const { data: used } = await supabaseAdmin.from('OfferRedemption').select('id').eq('booking_id', booking.id).limit(1);
+    redemptionId = used?.[0]?.id || null;
+  }
+  if (!redemptionId) return;
+  const row = await readRedemption(redemptionId);
+  if (row?.campaign_id) await require('./readSessions').markDirty(row.campaign_id);
+}
+
+/**
  * True when what came back is only the deposit of a booking that is still on: its customer still has the coupon's price
  * (the rest is billed at it), so the coupon is still in use. Throws when the booking can't be read.
  */
@@ -720,6 +739,6 @@ async function tellGivenBack(payment, redemption, loaded) {
 
 module.exports = {
   HOLD_MINUTES, readRedemption, redemptionForDelivery, held, clip, fileCoupon, qrFor, verifyForStaff, redeemForStaff,
-  reserve, release, releaseForResident, burn, burnCaptured, previewForResident, couponForSale, afterBurn, giveBackFor, uuidFrom,
+  reserve, release, releaseForResident, burn, burnCaptured, previewForResident, couponForSale, afterBurn, giveBackFor, saleChanged, uuidFrom,
   dayOf, previewSale, COUPON_GONE,
 };

@@ -42,6 +42,7 @@ import { HIT_AREA, IconTile } from '@/components/archetypes/place';
 import { ShimmerBlock } from '@/components/ui/Shimmer';
 import { launchFeatures } from '@/lib/featureFlags';
 import { myClaimsQuery } from '@/lib/myHomes';
+import DocumentInReviewNote from '@/components/homes/DocumentInReviewNote';
 import { FAST_VERIFY_ROWS, FAST_VERIFY_WORDS } from './fastVerify/fastVerifyWords';
 import ConfirmSheet from './fastVerify/ConfirmSheet';
 import { isVersion2 } from './fastVerify/version2';
@@ -270,6 +271,8 @@ export default function VerifyPromptSheet({ open, onClose, homeId, address, veri
         </button>
       </div>
 
+      <DocumentInReviewNote homeId={homeId} className="mb-5" />
+
       {/* what verifying adds */}
       <div className="mb-5">
         <Overline>What this unlocks</Overline>
@@ -484,6 +487,7 @@ function FastVerifySheet({
         </span>
       ) : null}
       {/* "It takes under a minute" only while a fast check is on offer. */}
+      <DocumentInReviewNote homeId={homeId} className="mb-5" />
       {fastest.length ? (
         <p className="text-[14px] text-app-text-secondary leading-[20px] mb-5">{FAST_VERIFY_WORDS.sheetBody}</p>
       ) : null}

@@ -87,7 +87,7 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
   const draftKey = JSON.stringify([mode, mode === 'named' ? recipient?.id || null : null, lineItems, taxText]);
   useEffect(() => {
     if (!hub || payoutsMissing) { setSendQuote(null); return; }
-    const [, recipientId, items, tax] = JSON.parse(draftKey) as [string, string | null, { description: string; amount: string; quantity: string }[], string];
+    const [kind, recipientId, items, tax] = JSON.parse(draftKey) as [string, string | null, { description: string; amount: string; quantity: string }[], string];
     const lines: InvoiceLineItem[] = [];
     for (const item of items) {
       const cents = parseDollars(item.amount.trim());
@@ -99,7 +99,7 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
     if (lines.length === 0 || taxCents === null) { setSendQuote(null); return; }
     let live = true;
     const timer = setTimeout(() => {
-      api.businessMoney.quoteSend(businessId, { recipient_user_id: recipientId, line_items: lines, ...(taxCents ? { tax_cents: taxCents } : {}) })
+      api.businessMoney.quoteSend(businessId, { recipient_user_id: recipientId, line_items: lines, ...(taxCents ? { tax_cents: taxCents } : {}), ...(kind === 'link' ? { pay_link: true } : {}) })
         .then((res) => { if (live) setSendQuote(res.quote || null); })
         .catch(() => { if (live) setSendQuote(null); });
     }, 300);
@@ -193,7 +193,7 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
                   className="h-10 flex-1 rounded-lg border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover">Share</button>
               )}
             </div>
-            <p className="text-xs text-app-text-secondary">One person pays it, signed in. It closes once paid; cancel it from the list any time before.</p>
+            <p className="text-xs text-app-text-secondary">One person pays it; they don’t need an account. It closes once paid; cancel it from the list any time before.</p>
             <button onClick={onClose} className="text-sm font-medium text-violet-600 hover:underline">Done</button>
           </div>
         ) : payoutsMissing ? (

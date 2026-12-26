@@ -114,6 +114,8 @@ struct ListingComposeSuccessStep: View {
     /// What Pantopus does with its offers, where that was set up.
     var sellingLine: String?
     var isPrivate = false
+    /// It went up with a place.
+    var isFoundNearby = true
 
     var body: some View {
         if isPrivate {
@@ -129,7 +131,9 @@ struct ListingComposeSuccessStep: View {
     private var live: some View {
         SuccessHeroBlock(
             headline: "Your listing is live",
-            subcopy: sellingLine ?? "People near you can find it in Marketplace now. We'll notify you when an offer comes in."
+            subcopy: sellingLine ?? (isFoundNearby ? "People near you can find it in Marketplace now."
+                : "It\u{2019}s in Marketplace now. Without a place, searches nearby may not find it.")
+                + " We'll notify you when an offer comes in."
         )
     }
 }

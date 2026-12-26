@@ -34,8 +34,9 @@ struct NegotiateDraft: Equatable {
         questions = terms.questions.map { Set($0.compactMap(DealQuestion.init(rawValue:))) } ?? questions
     }
 
+    /// It makes offers of its own. With "Handle everything" only from a first offer the poster set themselves.
     var isOn: Bool {
-        level == .negotiate
+        level == .negotiate || level == .handle && DealMoney.cents(typed: target) != nil
     }
 
     /// Only for something that isn't a must.
@@ -85,8 +86,8 @@ struct NegotiateDraft: Equatable {
 
     /// The rows on "Review task", as the server's own summary has them.
     static func rows(_ terms: PosterTerms, asked: [Requirement]) -> [DealRowDTO] {
-        guard terms.level == DealLevel.negotiate.rawValue else { return [] }
         let draft = NegotiateDraft(terms)
+        guard draft.isOn else { return [] }
         var rows = [
             DealRowDTO(label: "First offer", value: terms.targetCents.map(DealMoney.text(cents:)) ?? "Not said"),
             DealRowDTO(label: "Last offer", value: terms.lastCents.map(DealMoney.text(cents:)) ?? "None")

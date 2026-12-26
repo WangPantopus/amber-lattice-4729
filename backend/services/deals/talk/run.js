@@ -413,6 +413,9 @@ async function runTalks({ now = Date.now() } = {}) {
   await require('../job').suspendOff();
   const done = { ended: 0, looked: 0, stepped: 0, left: 0 };
   done.ended = (await store.expire()).length;
+  // A payment that was only left, and two people of whom one blocked the other, keep nobody reserved.
+  await require('../reserve').endLeftCheckouts(now).catch((err) => logger.warn('deals.left_payments_not_ended', { error: err.message }));
+  await require('../reserve').letGoBlocked().catch((err) => logger.warn('deals.blocked_reservations_not_ended', { error: err.message }));
   // Reservations that ran out just now, or ended by something else: both are told.
   await require('../reserve').sweepEnded().catch((err) => logger.warn('deals.reservations_not_told', { error: err.message }));
   await items().store.settle().catch((err) => logger.warn('deals.item_talks_not_settled', { error: err.message }));

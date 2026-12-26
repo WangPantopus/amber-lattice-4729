@@ -28,6 +28,9 @@ const METERS_PER_MILE = 1609.344;
 const CENTER_GRID_DEGREES = 0.005;
 const MAX_ZIPCODES = 5;
 
+// The smallest budget is what every home it can reach would cost, from $5 and never more than $25 (minBudgetCents): a
+// town of 30 homes never has to prepay $25 for mail that can cost $6 at most.
+const BUDGET_FLOOR_CENTS = 500;
 const BUDGET_MIN_CENTS = 2500;
 const BUDGET_MAX_CENTS = 500000;
 
@@ -69,7 +72,10 @@ const CAMPAIGN_MEDIA_PREFIX = 'campaign-';
 const CAMPAIGN_PHOTO_WIDTH = 1600;
 const CAMPAIGN_PHOTO_HEIGHT = 900;
 
+const minBudgetCents = (reach) => Math.max(BUDGET_FLOOR_CENTS, Math.min(BUDGET_MIN_CENTS, Math.round(Number(reach) || 0) * PRICE_PER_READ_CENTS));
+
 module.exports = {
+  BUDGET_FLOOR_CENTS, minBudgetCents,
   FLAG, PRICE_PER_READ_CENTS, USPS_PER_HOME_CENTS, READ_RATE_LOW, READ_RATE_HIGH, REACH_FLOOR, REACH_ROUND,
   RADIUS_MILES, METERS_PER_MILE, CENTER_GRID_DEGREES, IN_STORE_TYPES, MAX_ZIPCODES, BUDGET_MIN_CENTS, BUDGET_MAX_CENTS, FORMATS, AUDIENCE_MODES,
   AUDIENCE_SEGMENTS, DISCOUNT_TYPES, REDEMPTION_MODES, DEFAULT_MAX_OFFERS_PER_WEEK, BUSINESS_COOLDOWN_DAYS,

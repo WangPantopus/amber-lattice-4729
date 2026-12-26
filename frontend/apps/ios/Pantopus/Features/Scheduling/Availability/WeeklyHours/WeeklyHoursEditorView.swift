@@ -97,6 +97,9 @@ struct WeeklyHoursEditorView: View {
                 // default 20pt rhythm is looser than the availability frames.
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     AvailabilityHeaderPill()
+                    if viewModel.zoneMoved {
+                        ZoneMovedCard(city: viewModel.timezoneCityDisplay) { Task { await viewModel.acknowledgeZoneMoved() } }
+                    }
                     // Where the form holds two phone-wide columns, the week's hours (or the start of them) sit beside
                     // a picture of the week they make, the name, timezone and links; elsewhere one column in this order.
                     WideColumns {
