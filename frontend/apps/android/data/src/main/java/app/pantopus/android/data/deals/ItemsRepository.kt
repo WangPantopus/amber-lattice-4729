@@ -180,18 +180,15 @@ class ItemsRepository
             steps: List<ControlSendDto>,
             onMade: (id: String) -> Unit,
         ): NetworkResult<String> {
-            var id = ""
-            steps.forEach { step ->
-                when (val answer = take(step, id)) {
-                    is NetworkResult.Success ->
-                        if (id.isEmpty()) {
-                            id = idIn(answer.data).orEmpty()
-                            if (id.isNotEmpty()) onMade(id)
-                        }
+            val first = steps.firstOrNull() ?: return NetworkResult.Failure(UNEXPECTED)
+            val made =
+                when (val answer = take(first, "")) {
+                    is NetworkResult.Success -> idIn(answer.data) ?: return NetworkResult.Failure(UNEXPECTED)
                     is NetworkResult.Failure -> return answer
                 }
-            }
-            return if (id.isEmpty()) NetworkResult.Failure(UNEXPECTED) else NetworkResult.Success(id)
+            onMade(made)
+            steps.drop(1).forEach { step -> (take(step, made) as? NetworkResult.Failure)?.let { return it } }
+            return NetworkResult.Success(made)
         }
 
         private suspend fun take(

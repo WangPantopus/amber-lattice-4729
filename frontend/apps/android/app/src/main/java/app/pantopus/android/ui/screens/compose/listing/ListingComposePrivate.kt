@@ -59,8 +59,7 @@ data class ListingPrivate(
     val blocked: AudienceBlockedDto? get() = audiences?.privateOne?.takeIf { chosen && !it.offered }?.blocked
 
     /** Its price step is done: it can be had, and there is a time people can come by. */
-    fun isPriced(form: ListingComposeFormState): Boolean =
-        !off && audiences != null && blocked == null && form.item.comeByProblem == null
+    fun isPriced(form: ListingComposeFormState): Boolean = !off && audiences != null && blocked == null && form.item.comeByProblem == null
 
     /** A read of exactly what is on the form, with nothing wrong. */
     val isReady: Boolean

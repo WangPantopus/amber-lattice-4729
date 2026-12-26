@@ -163,14 +163,7 @@ class PrivateOfferViewModel
                     // Only the answer may have been lost: the list as it is now decides.
                     val went = if (kind == OfferControlDto.ACCEPT) after?.isTaken == true else after?.status != before.status
                     val done = answer is NetworkResult.Success || (error?.isUnheard == true && now != null && went)
-                    val said =
-                        when {
-                            !done -> null
-                            kind == OfferControlDto.ACCEPT && before.totalCents > 0 -> "Accepted. They have a day to pay."
-                            kind == OfferControlDto.ACCEPT -> "Done. The pickup is booked."
-                            before.isTaken -> "Acceptance withdrawn."
-                            else -> "Passed."
-                        }
+                    val said = if (done) didWhat(kind, before) else null
                     val problem = if (done) null else error?.takeUnless { it.isUnheard }?.message ?: DealWords.UNHEARD
                     _ui.update { it.copy(working = null, held = true, said = said, problem = problem) }
                     delay(HOLD)
@@ -178,6 +171,17 @@ class PrivateOfferViewModel
                 }
             }
         }
+
+        private fun didWhat(
+            kind: String,
+            before: InboxOfferDto,
+        ): String =
+            when {
+                kind == OfferControlDto.ACCEPT && before.totalCents > 0 -> "Accepted. They have a day to pay."
+                kind == OfferControlDto.ACCEPT -> "Done. The pickup is booked."
+                before.isTaken -> "Acceptance withdrawn."
+                else -> "Passed."
+            }
 
         companion object {
             const val OFFER_KEY = "offerId"
@@ -300,7 +304,15 @@ private fun PrivateOfferFacts(
         AudienceLabel("Private match")
         BigPrice(card.price, card.priceNote, Modifier.testTag("privateOffer.price"))
         DealBadge(offer.badge)
-        card.whenLine?.let { Text(it, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText) }
+        card.whenLine?.let {
+            Text(
+                it,
+                fontSize = 16.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = PantopusColors.appText,
+            )
+        }
         offer.whoLine?.let { DealNote(it, Modifier.testTag("privateOffer.who")) }
     }
     // What the card says large isn't repeated in small.
@@ -316,7 +328,9 @@ private fun PrivateOfferFacts(
     WhyThisOne(offer.why, Modifier.testTag("privateOffer.why"))
     offer.noteLine?.let { DealCard(it, null, tone = DealTone.Warn) }
     // Once it is booked this says how it stands ("They asked for another pickup time."). Before that it only repeats the hour.
-    offer.line?.takeIf { offer.isBooked || card.whenLine == null }?.let { DealCard(it, null, Modifier.testTag("privateOffer.line"), live = true) }
+    offer.line?.takeIf {
+        offer.isBooked || card.whenLine == null
+    }?.let { DealCard(it, null, Modifier.testTag("privateOffer.line"), live = true) }
     offer.note?.let { DealNote(it, Modifier.testTag("privateOffer.note")) }
     if (!offer.isBooked) {
         DealNoteAction("A note for the pickup is added on its own page.", "Open it", onOpenThing, Modifier.testTag("privateOffer.open"))
