@@ -644,7 +644,7 @@ async function itemItems(read) {
     link: item.link, subject: { type: 'listing', id: item.listing_id }, actions: [open('Look at it', item.link)],
   })), ...found.offers.map((item) => ({
     id: `deal_offers:${item.deal_id}`, type: 'deal_offers', step: STEP.waiting, closes: true, title: `${dealWords.numberWord(item.count)} ${dealWords.plural(item.count, 'offer')}: ${item.title}`, subtitle: null, line: `Review by ${dealWords.dueWhen(at(item.until), read.now)}`, deadline: at(item.until), hideAfter: at(item.until),
-    link: item.link, subject: { type: 'listing', id: item.listing_id }, actions: [open(item.count === 1 ? 'See the offer' : 'Compare offers', item.link)],
+    link: item.link, subject: { type: 'listing', id: item.listing_id }, actions: [open(item.count === 1 ? 'See the offer' : 'See the offers', item.link)],
   })), ...found.matches.map((item) => ({
     id: `deal_items:${item.deal_id}`, type: 'deal_items', step: STEP.timely, closes: false, title: `${dealWords.numberWord(item.count)} ${dealWords.plural(item.count, 'fits', 'fit')}: ${dealWords.lower(item.title)}`, subtitle: null, line: null, deadline: null, hideAfter: null,
     link: item.link, subject: { type: 'deal', id: item.deal_id }, actions: [open('See what fits', item.link)],

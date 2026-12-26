@@ -26,7 +26,7 @@ import RepeatFields from './learn/RepeatFields';
 import { NO_REPEAT, repeatDraft, repeatTerms, repeatWrong, type RepeatDraft } from './learn/repeat';
 import SuggestionCard from './learn/SuggestionCard';
 import UsedHere from './learn/Uses';
-import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, OpenRow, SheetButtons, Stepper, centsOf } from './parts';
+import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, OpenRow, SheetButtons, Stepper, centsOf, toProblem } from './parts';
 import { dealPath } from './paths';
 import Permission, { Levels, samePermission, useReadBack } from './Permission';
 import { takeAsked } from './asked';
@@ -70,7 +70,7 @@ const termsOf = (search: Search, was: string | null): deals.HelperTerms => ({
   // Left out with the first level: what they do and bring is asked only where something is promised for them.
   ...(search.level === 'assist' ? { level: 'assist' as const } : {
     level: search.level, ...(search.level === 'handle' ? { auto: { most_jobs: search.mostJobs } } : {}),
-    target_cents_per_hour: search.aim.trim() ? centsOf(search.aim) : null, last_cents_per_hour: search.least.trim() ? centsOf(search.least) : null, covers: search.covers, other_minutes: Number(search.setup) || 0, start_talks: search.starts, per_day: Number(search.perDay) || 3,
+    target_cents_per_hour: search.aim.trim() ? centsOf(search.aim) : null, last_cents_per_hour: search.least.trim() && (search.aim.trim() || search.level === 'negotiate') ? centsOf(search.least) : null, covers: search.covers, other_minutes: Number(search.setup) || 0, start_talks: search.starts, per_day: Number(search.perDay) || 3,
   }),
   categories: search.categories, radius_miles: Number(search.radius) || 0, windows: search.windows, min_net_cents_per_hour: search.rate.trim() ? centsOf(search.rate) : null,
   trip_minutes: search.estimates ? Number(search.trip) || 0 : 0, cents_per_mile: search.estimates ? Math.round((Number(search.perMile) || 0) * 100) : 0, buffer_minutes: Number(search.buffer) || 0,
@@ -150,14 +150,14 @@ function SearchForm({ start, said: filled, uses, suggestion, repeat: firstRepeat
   const covered = options.flatMap((group) => group.items).filter((item) => search.covers.includes(item.key)).map((item) => item.label);
   const live = (field: string, filled: boolean) => (tried || filled ? back.read?.problems.find((problem) => problem.field === field)?.line : undefined) ?? said(field);
   // The first offer comes from the typical price, or they say it: then it stands among the rules.
-  const first = useFirstOffer(search.aim, level === 'negotiate' && back.read && back.settled ? back.read.suggested?.target_cents_per_hour ?? null : undefined, (aim) => change({ aim }));
+  const first = useFirstOffer(search.aim, level === 'negotiate' && back.read && back.settled ? back.read.suggested?.target_cents_per_hour ?? null : undefined, level === 'handle', (aim) => change({ aim }));
   const asking = level === 'negotiate' && first.asked;
   const last = fromField(`${search.until}T21:00`);
   const others = problems.filter((problem) => !['categories', 'radius_miles', 'windows', 'until', 'min_net_cents_per_hour', 'trip_minutes', 'cents_per_mile', 'buffer_minutes', ...(negotiating ? ['target_cents_per_hour', 'last_cents_per_hour', 'other_minutes', 'covers'] : []), ...(handling ? ['auto'] : [])].includes(problem.field ?? ''));
   const find = async () => {
     if (working || !readable) return;
     setTried(true);
-    if (!search.categories.length) { setGoal(true); setProblems([{ field: 'categories', line: 'Choose at least one kind of job.' }]); return; }
+    if (!search.categories.length) { setGoal(true); setProblems([{ field: 'categories', line: 'Choose at least one kind of job.' }]); toProblem('findWork'); return; }
     setWorking(true); setProblems([]); setFailure(null);
     try {
       const shown = back.settled ? back.read : null;
@@ -166,7 +166,7 @@ function SearchForm({ start, said: filled, uses, suggestion, repeat: firstRepeat
       if (!preview.card_id) {
         setProblems(preview.problems);
         if (preview.problems.some((problem) => ['categories', 'radius_miles', 'windows', 'until'].includes(problem.field ?? ''))) setGoal(true);
-        requestAnimationFrame(() => document.querySelector('[data-testid="findWork"] :is([data-problem], [role="alert"], [id$="-hint"], [data-testid="findWork.autoProblem"])')?.scrollIntoView({ block: 'center' }));
+        toProblem('findWork');
         return;
       }
       const rule = await deals.startDeal(preview.card_id);
@@ -186,11 +186,13 @@ function SearchForm({ start, said: filled, uses, suggestion, repeat: firstRepeat
       {(field) => <span className="flex items-center gap-1.5 text-[15px] text-app-text-secondary"><input id={field} inputMode="numeric" autoComplete="off" disabled={off} value={search[key]} aria-describedby={`${field}-unit`} onChange={(event) => change({ [key]: event.target.value.replace(/\D/g, '').slice(0, 3) })} className={`w-20 text-right disabled:opacity-60 ${FIELD}`} data-testid={`findWork.${key}`} /><span id={`${field}-unit`}>{unit}</span></span>}
     </FieldRow>
   );
-  const hourly = (label: string, key: 'aim' | 'least', note: string, hint?: string, tag?: string) => (
+  const hourly = (label: string, key: 'aim' | 'least', note: string, hint?: string, tag?: string, off = false) => (
     <FieldRow label={label} tag={tag} note={note} hint={hint ? <span data-problem>{hint}</span> : undefined}>
-      {(field) => <span className="flex items-center gap-1.5 text-[15px] text-app-text-secondary"><span aria-hidden>$</span><input id={field} inputMode="decimal" autoComplete="off" placeholder={key === 'aim' && !handling ? '' : 'None'} value={search[key]} aria-describedby={`${field}-unit`} onChange={(event) => change({ [key]: event.target.value.replace(/[^\d.]/g, '').slice(0, 7) })} className={`w-20 text-right ${FIELD}`} data-testid={`findWork.${key}`} /><span id={`${field}-unit`}>/ hour</span></span>}
+      {(field) => <span className="flex items-center gap-1.5 text-[15px] text-app-text-secondary"><span aria-hidden>$</span><input id={field} inputMode="decimal" autoComplete="off" disabled={off} placeholder={key === 'aim' && !handling ? '' : 'None'} value={off ? '' : search[key]} aria-describedby={`${field}-unit`} onChange={(event) => change({ [key]: event.target.value.replace(/[^\d.]/g, '').slice(0, 7) })} className={`w-20 text-right ${FIELD}`} data-testid={`findWork.${key}`} /><span id={`${field}-unit`}>/ hour</span></span>}
     </FieldRow>
   );
+  /** With "Handle everything" a last offer counts only after a first one of their own. */
+  const noFirst = handling && !search.aim.trim();
   const coversRow = (
     <OpenRow long label="What I do and bring" value={covered.length ? covered.join(' · ') : 'Choose'} hint={live('covers', false) ? <span data-problem>{live('covers', false)}</span> : undefined} testId="findWork.covers">
       {options.length ? <Note>I never promise anything you don’t tick.</Note> : <Note>{search.categories.length ? back.error ? 'It can’t be loaded right now.' : back.settled ? 'These kinds of jobs have no list. I only say what the task says.' : 'Loading…' : 'Choose what kinds of jobs first.'}</Note>}
@@ -230,11 +232,11 @@ function SearchForm({ start, said: filled, uses, suggestion, repeat: firstRepeat
         {negotiating ? coversRow : null}
         {asking ? firstOffer : null}
       </div>
-      <Adjust title={negotiating ? undefined : 'Adjust travel'} line={back.read?.adjust_line} wrong={insideWrong}>
+      <Adjust title={negotiating ? undefined : 'Adjust travel'} line={back.read?.adjust_line} wrong={(back.settled || !readable) && insideWrong}>
         {negotiating ? (
           <>
             {asking ? null : firstOffer}
-            {hourly('Last offer', 'least', 'My second and last one. It can stay empty.', wrong.least ?? live('last_cents_per_hour', !!search.least.trim()))}
+            {hourly('Last offer', 'least', noFirst ? 'Only with a first offer: then I negotiate too.' : 'My second and last one. It can stay empty.', noFirst ? undefined : wrong.least ?? live('last_cents_per_hour', !!search.least.trim()), undefined, noFirst)}
             {small('Setup and disposal time', 'setup', 'min', wrong.setup)}
           </>
         ) : null}
