@@ -212,13 +212,13 @@ interface CrewDaysApi {
         @Part photo: MultipartBody.Part,
     ): CrewDayUploadResponse
 
-    /** Asks one crew, or any, for a day. Route backend/routes/crewDays.js:125 */
+    /** Asks one crew, or any, for a day. Route backend/routes/crewDays.js:126 */
     @POST("api/crew-days/requests")
     suspend fun askForDay(
         @Body body: CrewDayAskBody,
     ): ResponseBody
 
-    /** Route backend/routes/crewDays.js:126 */
+    /** Route backend/routes/crewDays.js:127 */
     @POST("api/crew-days/requests/{id}/withdraw")
     suspend fun withdrawRequest(
         @Path("id") requestId: String,

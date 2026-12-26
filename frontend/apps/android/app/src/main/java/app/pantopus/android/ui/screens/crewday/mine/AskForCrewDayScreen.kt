@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.crewday.CrewDayAskBody
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.crewday.CrewDaysRepository
 import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.data.homes.HomesRepository
@@ -69,12 +70,26 @@ class AskForCrewDayViewModel
     constructor(
         private val repository: CrewDaysRepository,
         private val homes: HomesRepository,
+        private val businesses: BusinessesRepository,
         kept: SavedStateHandle,
     ) : ViewModel() {
         private val crewId: String? = kept.get<String>(CREW_ID_KEY)?.takeIf { it.isNotBlank() }
 
-        /** The crew's name, when one was picked. */
-        val crewName: String? = kept.get<String>(CREW_NAME_KEY)?.takeIf { it.isNotBlank() }
+        private val _asked = MutableStateFlow(kept.get<String>(CREW_NAME_KEY)?.takeIf { it.isNotBlank() } ?: unnamed())
+
+        /** Who is asked: the crew's name, which a link doesn't carry, or any local crew. */
+        val asked: StateFlow<String> = _asked.asStateFlow()
+
+        init {
+            if (crewId != null && asked.value == unnamed()) {
+                viewModelScope.launch {
+                    val named = (businesses.business(crewId) as? NetworkResult.Success)?.data?.business?.name
+                    if (!named.isNullOrBlank()) _asked.value = named
+                }
+            }
+        }
+
+        private fun unnamed() = if (crewId == null) "a local crew" else "this crew"
 
         private val _state = MutableStateFlow<CrewDayUiState<List<CrewDayOwnHome>>>(CrewDayUiState.Loading)
 
@@ -148,6 +163,7 @@ fun AskForCrewDayScreen(
     viewModel: AskForCrewDayViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val asked by viewModel.asked.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
     LifecycleResumeEffect(Unit) {
         viewModel.load()
@@ -164,7 +180,7 @@ fun AskForCrewDayScreen(
     ) { homes ->
         CrewDayColumn {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-                CrewDayHeading("Ask ${viewModel.crewName ?: "a local crew"} for a day", style = PantopusTextStyle.h2)
+                CrewDayHeading("Ask $asked for a day", style = PantopusTextStyle.h2)
                 CrewDayQuiet(
                     "One crew does several homes on one trip. If they say yes, you get an invitation to share. You don't chase replies " +
                         "or collect money, and nothing is booked until you accept a price.",
