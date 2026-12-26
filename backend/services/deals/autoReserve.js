@@ -92,7 +92,8 @@ async function consider(row, now = Date.now()) {
   if (bids.some((bid) => bid.status === 'pending_payment')) return null;
   const had = new Set(claims.map((claim) => claim.bid_id));
   const open = bids.filter((bid) => bid.status === 'pending' && !had.has(bid.id));
-  const found = compare.pick(gig, open, { ...config, must_all: true }, { now, out: await compare.unavailable(gig, open) });
+  const terms = { ...config, must_all: true };
+  const found = compare.pick(gig, open, terms, { now, out: await compare.unavailable(gig, open) });
   const zone = config.zone || places.gigZone(gig);
   const until = Date.parse(config.until);
   const bid = found.bid && isWhole(gig, found.bid) && Number(found.bid.bid_amount) > 0 ? found.bid : null;
@@ -103,10 +104,10 @@ async function consider(row, now = Date.now()) {
   // Too late for this one, or not at this hour: at the end they named it is theirs to look at.
   if (!inHours(now, zone) || !end || (expiresAt && expiresAt - now < reserve.HOLD_MS)) { if (now >= nextIn(until, zone)) await stop(row, 'late', gig); return null; }
   await require('./accept').assertStands(bid.id);
-  return keep(row, gig, bid, { end, zone, owner });
+  return keep(row, gig, bid, { end, owner, why: compare.recommendationWords(gig, found, terms).line });
 }
 
-async function keep(row, gig, bid, { end, owner }) {
+async function keep(row, gig, bid, { end, owner, why }) {
   const { data, error } = await supabaseAdmin.rpc('reserve_gig_bid_by_rule', { p_rule_id: row.id, p_rule_revision: row.revision, p_bid_id: bid.id, p_bid_updated_at: bid.updated_at, p_amount_cents: Math.round(Number(bid.bid_amount) * 100), p_until: new Date(end).toISOString(), p_request_id: crypto.randomUUID() });
   if (error) throw new Error(`Reservation failed: ${error.message}`);
   // Something came first, or changed in the same moment: the next round looks again.
@@ -115,7 +116,9 @@ async function keep(row, gig, bid, { end, owner }) {
   const name = compare.firstName(bid);
   const price = words.dollars(data.claim.reserved_cents);
   await reserve.tellReserved(gig, bid, data.claim, owner);
-  await standing.recordRun({ ...row, kind: 'deal_reserved' }, { ok: true, name: 'deal_reserved', summary: `Reserved ${name} for ${price}`, outcome: { gig_id: gig.id, bid_id: bid.id, about: gig.title, name, until: data.claim.reserved_until, line: `I reserved ${name} for ${price}, as you allowed. You pay to book.` } });
+  await standing.recordRun({ ...row, kind: reserve.RESERVED_RUN }, { ok: true, name: reserve.RESERVED_RUN, summary: `Reserved ${name} for ${price}`, outcome: { gig_id: gig.id, bid_id: bid.id, about: gig.title, name, until: data.claim.reserved_until, why, line: `I reserved ${name} for ${price}, as you allowed. You pay to book.` } });
+  // Last: a page that opens again finds the reason too.
+  reserve.changed(gig.id);
   return data.claim;
 }
 

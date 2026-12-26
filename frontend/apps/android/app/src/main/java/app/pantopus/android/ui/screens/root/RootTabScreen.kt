@@ -3870,6 +3870,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 navController.navigate(ChildRoutes.SETTINGS_NOTIFICATIONS)
                 DeepLinkRouter.consume()
             }
+            // What Pantopus may learn from, or one preference, over what it remembers; both are left by themselves with their switch off.
+            DeepLinkRouter.Destination.MemoryLearning, is DeepLinkRouter.Destination.MemoryPreference -> {
+                navController.navigate(ChildRoutes.SETTINGS_MEMORY)
+                pending.dealRoute()?.let(navController::openOnce)
+                DeepLinkRouter.consume()
+            }
             // A Remember card's Open, the assistant's link and the yearly review notification (phase 3 §5.7).
             DeepLinkRouter.Destination.MemorySettings -> {
                 navController.navigate(ChildRoutes.MENU)
@@ -9177,10 +9183,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     BlockedUsersScreen(onBack = { navController.popBackStack() })
                 }
                 composable(ChildRoutes.SETTINGS_MEMORY) {
-                    MemorySettingsScreen(onBack = { navController.popBackStack() })
+                    MemorySettingsScreen(onBack = { navController.popBackStack() }, onOpen = navController::openMemory)
                 }
                 takenCarePages(navController, takenCare)
                 dealPages(navController)
+                learningPages(navController)
                 tablePages(navController)
                 composable(
                     route = ChildRoutes.SELL_ITEM,

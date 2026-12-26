@@ -10,18 +10,22 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
-const { createNotification } = require('../notificationService');
+const { createNotification, emitGigChanged } = require('../notificationService');
 const { loadTaskPersonName } = require('../../utils/listingCreatorIdentity');
 const { userTimeZone } = require('../ai/chatContext');
 const { isFeatureEnabled } = require('../featureFlagService');
+const stripeService = require('../../stripe/stripeService');
 const { DealError, scopeOn, itemsOn } = require('./switches');
 const compare = require('./compare');
 const places = require('./places');
 const scope = require('./scope');
 const words = require('./words');
 const badges = require('./badge');
+const takeHome = require('./takeHome');
 
 const RESERVE = 'deal_reserve';
+// The record of a pick that Pantopus reserved (autoReserve.js): it keeps why, as it was then.
+const RESERVED_RUN = 'deal_reserved';
 const reserveOn = async (user) => await scopeOn(user) && isFeatureEnabled(RESERVE, user);
 const itemReserveOn = async (user) => await itemsOn(user) && isFeatureEnabled(RESERVE, user);
 
@@ -67,6 +71,13 @@ const REFUSED = {
   NOT_FOUND: () => new DealError(404, 'RESERVATION_NOT_FOUND', 'This isn’t reserved.'),
 };
 
+/** Open pages of the task read it again, on either side: a reservation began, ended, or is being paid for. */
+const changed = (gigId) => emitGigChanged(gigId, 'bid-update');
+/** The poster began to pay, or gave it up. Not said where nobody can be reserved, and never in the way of the payment. */
+async function payingChanged(user, gigId) {
+  try { if (await reserveOn(user)) changed(gigId); } catch (err) { logger.warn('reserve.paying_not_told', { gigId, error: err.message }); }
+}
+
 const clock = (gig, value, now = Date.now()) => { const zone = places.gigZone(gig); return words.near(words.at(value, zone), words.at(now, zone)); };
 
 /** POST /api/gigs/:gigId/bids/:bidId/reserve: from an app of before. Nobody ties up a helper for two hours with nothing held. */
@@ -105,49 +116,73 @@ async function linesFor(gigs) {
 
 const HELPER_LINE = 'Wait for confirmation before preparing or leaving.';
 
-/** The poster's page of it (06B, without a hold). */
-function viewForPoster(gig, bid, claim, now = Date.now()) {
+/** "Sat, Jan 2 · 10–11 AM": the bid's own time, or the task's. */
+function whenOf(gig, bid, now) {
+  const zone = places.gigZone(gig);
+  const [from, to] = [bid.starts_at, bid.ends_at].map((value) => value && words.at(value, zone));
+  return from ? `${words.nearDay(from, words.at(now, zone))} · ${words.range(from, to)}` : words.taskWhen(gig, zone, words.at(now, zone));
+}
+
+/** Why Pantopus chose this bid, as it was when it did (81A): for the person whose instruction it was, and nobody else. Unread, null. */
+async function whyOf(viewerId, bidId) {
+  if (!viewerId) return null;
+  const { data, error } = await supabaseAdmin.from('AgentRequest').select('why:outcome->>why').eq('user_id', viewerId).eq('kind', RESERVED_RUN).eq('outcome->>bid_id', bidId).order('created_at', { ascending: false }).limit(1);
+  if (error) logger.warn('reserve.why_unread', { bidId, error: error.message });
+  return data?.[0]?.why || null;
+}
+
+/** The poster's page of it (06B, without a hold). `why`: whyOf. */
+function viewForPoster(gig, bid, claim, now = Date.now(), why = null) {
   const name = compare.firstName(bid);
   const [price, until] = [words.dollars(claim.reserved_cents), clock(gig, claim.reserved_until, now)];
   const paying = bid.status === 'pending_payment';
-  const zone = places.gigZone(gig);
-  const [from, to] = [bid.starts_at, bid.ends_at].map((value) => value && words.at(value, zone));
   const stays = bid.expires_at && Date.parse(bid.expires_at) > Date.parse(claim.reserved_until) + MINUTE;
   return {
     bid_id: bid.id, badge: badges.forReservation(paying ? 'paying' : 'reserved'), state: paying ? 'paying' : 'reserved', until: claim.reserved_until, title: `I reserved ${name} until ${until}`,
     lead: paying ? 'You’ve begun to pay.' : `Pay ${price} to book.`, line: paying ? 'Finish the payment to book, or cancel it.' : 'Nothing is held on your card.',
     rows: [
       { label: scope.asked(gig).length ? words.capital(words.listed(scope.notable(scope.asked(gig)).map((item) => item.short.toLowerCase()))) : gig.title, value: price },
-      { label: 'When', value: from ? `${words.nearDay(from, words.at(now, zone))} · ${words.range(from, to)}` : words.taskWhen(gig, zone, words.at(now, zone)) },
+      { label: 'When', value: whenOf(gig, bid, now) },
       ...(claim.reserved_cap_cents && claim.reserved_cap_cents !== claim.reserved_cents ? [{ label: 'Your limit', value: words.dollars(claim.reserved_cap_cents) }] : []),
     ],
     what_happens: { title: `What happens at ${until}`, line: `${name} is free again, and nothing is charged.${stays ? ` Their ${scope.offerWord(gig)} stays open until ${clock(gig, bid.expires_at, now)}, and you can still book it.` : ''}` },
-    pay: { label: `Pay ${price} and book` }, cancel: paying ? null : { label: 'Release reservation' },
+    why, pay: { label: `Pay ${price} and book` }, cancel: paying ? null : { label: 'Release reservation' },
     others_see: { title: `What ${name} sees`, line: `Pantopus reserved you until ${until}. You haven’t paid yet, and they can take other work.` },
   };
 }
 
-/** The helper's: that they are waited for, until when, and not to set off. Never why, or what the poster allowed. */
-function viewForHelper(gig, claim, posterName, now = Date.now()) {
+/** What this helper receives if they are paid for it, by the sums of their own bid (takeHome.js): "$72.25". */
+async function receivesOf(claim) {
+  const feePct = await stripeService.getEffectiveFeeRate(claim.claimant_id);
+  return takeHome.sums({ totalCents: claim.reserved_cents, trip: takeHome.ZERO_TRIP, feePct }).receive;
+}
+
+/** The helper's: that they are waited for, until when, for how much, and not to set off. Never why, or what the poster allowed. */
+function viewForHelper(gig, bid, claim, posterName, { receives, now = Date.now() }) {
   const until = clock(gig, claim.reserved_until, now);
   const paying = claim.expires_at == null;
-  return { badge: badges.forReservation(paying ? 'paying' : 'reserved'), state: paying ? 'paying' : 'reserved', until: claim.reserved_until, title: `Pantopus reserved you for ${posterName} until ${until}`, line: paying ? `${posterName} is paying now. ${HELPER_LINE}` : `${posterName} hasn’t paid yet. You can take other work: withdrawing is free.` };
+  return {
+    badge: badges.forReservation(paying ? 'paying' : 'reserved'), state: paying ? 'paying' : 'reserved', until: claim.reserved_until, title: `Pantopus reserved you for ${posterName} until ${until}`, line: paying ? `${posterName} is paying now. ${HELPER_LINE}` : `${posterName} hasn’t paid yet. You can take other work: withdrawing is free.`,
+    rows: [{ label: 'When', value: whenOf(gig, bid, now) }, { label: 'You’d receive', value: words.dollars(receives, { always: true }) }], you_receive_cents: receives,
+  };
 }
 /** For a helper's own bid, or null. */
 async function forHelper(gig, bid) {
   if (!bid || !['pending', 'pending_payment'].includes(bid.status)) return null;
   const live = await liveOf(gig.id);
-  return live?.bid_id === bid.id ? viewForHelper(gig, live, first(await loadTaskPersonName(gig.user_id, 'The poster'), 'The poster')) : null;
+  if (live?.bid_id !== bid.id) return null;
+  const [poster, receives] = await Promise.all([loadTaskPersonName(gig.user_id, 'The poster'), receivesOf(live)]);
+  return viewForHelper(gig, bid, live, first(poster, 'The poster'), { receives });
 }
 
 /** For Compare bids: the reservation there is, and whether each bid can be reserved. */
-async function forCompare(gig, bids, now = Date.now()) {
+async function forCompare(gig, bids, now = Date.now(), viewerId = null) {
   const all = await ofGig(gig.id);
   const live = all.find((claim) => isLive(claim, now)) || null;
   const kept = live && bids.find((bid) => bid.id === live.bid_id);
   const before = new Set(all.map((claim) => claim.bid_id));
   return {
-    reservation: kept ? viewForPoster(gig, kept, live, now) : null,
+    reservation: kept ? viewForPoster(gig, kept, live, now, await whyOf(viewerId, kept.id)) : null,
     /** Why this bid can't be booked while another is reserved, or null. */
     blocks: (bid) => (kept && bid.id !== kept.id ? `I reserved ${compare.firstName(kept)} for you until ${clock(gig, live.reserved_until, now)}. Release that reservation first.` : null),
     // A person has no reservation to make: `bids[].reserve` stays null (17-founder-review.md, 1.4).
@@ -215,8 +250,10 @@ async function sweepEnded({ gigId = null } = {}) {
   for (const claim of data || []) {
     const { data: mine, error: markError } = await supabaseAdmin.from('DealClaim').update({ reserved_told: true }).eq('id', claim.id).not('reserved_told', 'is', true).select('id');
     if (markError) throw new Error(`Reservation not marked: ${markError.message}`);
+    if (!mine?.length) continue;
+    changed(claim.subject_id);
     const lines = ENDED[claim.released_reason];
-    if (!mine?.length || !lines) continue;
+    if (!lines) continue;
     try {
       const [gig, { data: bid }] = await Promise.all([compare.readGig(claim.subject_id), supabaseAdmin.from('GigBid').select('status, expires_at').eq('id', claim.bid_id).maybeSingle()]);
       if (gig.status !== 'open') continue;
@@ -244,4 +281,4 @@ async function standing(userId, now = Date.now()) {
   return { poster: live(asPoster.data), helper: live(asHelper.data) };
 }
 
-module.exports = { keptAmong, RESERVE, HOLD_MS, reserveOn, itemReserveOn, untilFor, ofGig, endedOf, liveOf, refuseByHand, tellReserved, linesFor, cancel, assertFree, forCompare, forHelper, receipt, sweepEnded, standing, viewForPoster, viewForHelper, clock, isLive };
+module.exports = { keptAmong, RESERVE, RESERVED_RUN, HOLD_MS, changed, payingChanged, reserveOn, itemReserveOn, untilFor, ofGig, endedOf, liveOf, refuseByHand, tellReserved, linesFor, cancel, assertFree, forCompare, forHelper, receipt, sweepEnded, standing, viewForPoster, viewForHelper, clock, isLive };
