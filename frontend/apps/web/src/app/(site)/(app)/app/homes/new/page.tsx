@@ -202,6 +202,39 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
   detailsNow.current = { bedrooms, bathrooms, sqft, lotSqft, yearBuilt, description };
   useEffect(() => { if (step === 2) setLateDetails(false); }, [step]);
 
+  // The browser's Back goes to the step before, with what was filled in: each step on is an entry of its own in the
+  // history, and a step back by the page's own buttons takes its entry with it.
+  const entries = useRef(1);
+  const leaving = useRef(false);
+  useEffect(() => {
+    if (step > entries.current) {
+      for (let at = entries.current + 1; at <= step; at += 1) window.history.pushState({ ...window.history.state, addHomeStep: at }, '');
+      entries.current = step;
+    } else if (step < entries.current) {
+      const by = step - entries.current;
+      entries.current = step;
+      window.history.go(by);
+    }
+  }, [step]);
+  useEffect(() => {
+    const moved = (event: PopStateEvent) => {
+      const at = (event.state as { addHomeStep?: number } | null)?.addHomeStep ?? 1;
+      entries.current = Math.min(at, stepNow.current);
+      // Only ever back: what a later step needs is checked by the button that leads there.
+      if (!leaving.current && at < stepNow.current) { setError(''); setStep(at); }
+    };
+    window.addEventListener('popstate', moved);
+    return () => window.removeEventListener('popstate', moved);
+  }, []);
+  /** Done: the steps' entries go first, so that Back afterwards doesn't open the form again. */
+  const leaveTo = (href: string) => {
+    const extra = entries.current - 1;
+    if (extra <= 0) { router.replace(href); return; }
+    leaving.current = true;
+    window.addEventListener('popstate', () => router.replace(href), { once: true });
+    window.history.go(-extra);
+  };
+
   // Add Home in two steps (home_short_add, FASTVERIFY): decided once, while still on the first step, so the
   // form never changes under someone. Off, unread or failed: today's four steps.
   const shortFlag = useFeatureFlagState('home_short_add');
@@ -897,9 +930,9 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
       const homeId = original.version === 1 ? original.outcome?.home?.id : null;
       const claimId = original.version === 1 ? original.outcome?.ownership_claim_id : null;
       if (homeId && original.version === 1 && original.outcome?.role === 'property_manager') {
-        router.replace(`/app/landlord/properties?home=${homeId}`);
-      } else if (homeId && claimId) router.replace(`/app/homes/${homeId}/claim-owner/evidence?claimId=${encodeURIComponent(claimId)}`);
-      else if (homeId) router.replace(`/app/place?home=${encodeURIComponent(homeId)}&verify=1`);
+        leaveTo(`/app/landlord/properties?home=${homeId}`);
+      } else if (homeId && claimId) leaveTo(`/app/homes/${homeId}/claim-owner/evidence?claimId=${encodeURIComponent(claimId)}`);
+      else if (homeId) leaveTo(`/app/place?home=${encodeURIComponent(homeId)}&verify=1`);
       else { router.push('/app/homes'); router.refresh(); }
     })();
   }, [shortAdd, rental, recovery, router]);
@@ -1142,6 +1175,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
                 }}
                 onResolveStart={() => { resetAddressValidation(); setNormalized(null); return beginAddressOperation(true); }}
                 onSelectNormalized={onSelectNormalized}
+                quietUntilTyped={Boolean(normalized)}
                 placeholder="Search address…"
                 labelId="short-home-address-label"
                 hintText={null}
@@ -1395,6 +1429,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
                 }}
                 onResolveStart={() => { resetAddressValidation(); setNormalized(null); return beginAddressOperation(true); }}
                 onSelectNormalized={onSelectNormalized}
+                quietUntilTyped={Boolean(normalized)}
                 placeholder="Search address…"
                 labelId="home-address-label"
                 near={homeCenter}
