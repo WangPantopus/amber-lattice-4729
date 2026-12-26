@@ -668,7 +668,8 @@ function authRouteDpop(getOpts, { nativeOnly = false } = {}) {
       }
       return next();
     } catch (err) {
-      logger.error('auth.dpop.middleware_error', { error: err.message, path: req.originalUrl });
+      // Without its query, as in middleware/dpop.js.
+      logger.error('auth.dpop.middleware_error', { error: err.message, path: String(req.originalUrl || '').split('?')[0] });
       return res.status(401).json({ error: 'Invalid DPoP proof', code: 'DPOP_INVALID' });
     }
   };
