@@ -394,6 +394,22 @@ router.get('/recipients', verifyToken, async (req, res) => {
   }
 });
 
+/**
+ * GET /api/mailbox/compose/sender
+ *
+ * Whether this person may send letters (the send's own first rule: from a verified home), so a window can say it before
+ * they write one: { can_send }.
+ */
+router.get('/sender', verifyToken, async (req, res) => {
+  try {
+    res.set('Cache-Control', 'private, no-store');
+    res.json({ can_send: await hasVerifiedSenderHome(req.user.id) });
+  } catch (err) {
+    logger.error('Letter sender check error', { error: err.message, userId: req.user.id });
+    res.status(503).json({ error: 'Could not check this right now.' });
+  }
+});
+
 // ─── Route 2: Home Context ─────────────────────────────────
 
 /**
