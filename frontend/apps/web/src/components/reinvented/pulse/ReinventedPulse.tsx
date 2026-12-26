@@ -75,6 +75,7 @@ import './pulse.css';
 const PulseMap = dynamic(() => import('./PulseMap'), { ssr: false, loading: () => <div className="rp-map" /> });
 const MomentViewer = dynamic(() => import('@/components/moments/MomentViewer'), { ssr: false });
 // One camera for everything (phase 1 piece 11): + opens the Studio, where a Moment or, with "+ Ask / Kind", a post is made.
+const LeftOutPanel = dynamic(() => import('@/components/feed/FeedPreferencesPanel'), { ssr: false });
 const Composer = dynamic(() => import('../MomentComposerEntry'), { ssr: false });
 const Studio = dynamic(() => import('../studio/Studio'), { ssr: false });
 const RetakeView = dynamic(() => import('../retake/RetakeView'), { ssr: false });
@@ -376,6 +377,8 @@ export default function ReinventedPulse() {
   );
   const [filtersOpen, setFiltersOpen] = useState(false);
   const closeFilters = useCallback(() => setFiltersOpen(false), []);
+  /** "What Pulse leaves out", from Filters, which goes as it comes. */
+  const [leftOutOpen, setLeftOutOpen] = useState(false);
   const filtered = filterCount(filters, time) > 0;
   const listFilters = useMemo(() => filterParams(filters, time, since, 'list'), [filters, time, since]);
   const mapFilters = useMemo(() => filterParams(filters, time, since, 'map'), [filters, time, since]);
@@ -3323,10 +3326,17 @@ export default function ReinventedPulse() {
           onFilters={setFilters}
           onTime={setTime}
           onClose={closeFilters}
+          onLeftOut={() => {
+            closeFilters();
+            setLeftOutOpen(true);
+          }}
           used={kindsUsed}
           onKindOn={countKind}
           floating={floating}
         />
+      )}
+      {leftOutOpen && (
+        <LeftOutPanel onClose={() => setLeftOutOpen(false)} onChanged={() => void client.invalidateQueries({ queryKey: ['reinvented'] })} />
       )}
       <CreateChooser open={choosing} onClose={closeChooser} onChoose={chooseCreate} />
       {creating && account && (
