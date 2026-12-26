@@ -50,6 +50,15 @@ async function ofGig(gigId) {
 const isLive = (claim, now = Date.now()) => claim?.state === 'held' && (claim.expires_at == null || Date.parse(claim.expires_at) > now);
 const liveOf = async (gigId, now = Date.now()) => (await ofGig(gigId)).find((claim) => isLive(claim, now)) || null;
 
+/** Which of these bids are kept for their poster now: Set of ids. Unread, none: they say what they were sent for, which is true as well. */
+async function keptAmong(bids, now = Date.now()) {
+  const ids = (bids || []).filter((bid) => bid && bid.status === 'pending').map((bid) => bid.id);
+  if (!ids.length) return new Set();
+  const { data, error } = await supabaseAdmin.from('DealClaim').select(CLAIM).eq('kind', 'item').eq('subject_kind', 'gig').eq('state', 'held').not('reserved_until', 'is', null).in('bid_id', ids);
+  if (error) logger.warn('reserve.bids_unread', { error: error.message });
+  return new Set((data || []).filter((claim) => isLive(claim, now)).map((claim) => claim.bid_id));
+}
+
 const REFUSED = {
   RESERVED: ({ name, until }) => new DealError(409, 'RESERVED', `I reserved ${name} for you until ${until}. Release that reservation first.`),
   PAYING: () => new DealError(409, 'CHECKOUT_OPEN', 'You’ve begun to pay. Cancel the payment first.'),
@@ -233,4 +242,4 @@ async function standing(userId, now = Date.now()) {
   return { poster: live(asPoster.data), helper: live(asHelper.data) };
 }
 
-module.exports = { RESERVE, HOLD_MS, reserveOn, itemReserveOn, untilFor, ofGig, liveOf, refuseByHand, tellReserved, linesFor, cancel, assertFree, forCompare, forHelper, receipt, sweepEnded, standing, viewForPoster, viewForHelper, clock, isLive };
+module.exports = { keptAmong, RESERVE, HOLD_MS, reserveOn, itemReserveOn, untilFor, ofGig, liveOf, refuseByHand, tellReserved, linesFor, cancel, assertFree, forCompare, forHelper, receipt, sweepEnded, standing, viewForPoster, viewForHelper, clock, isLive };

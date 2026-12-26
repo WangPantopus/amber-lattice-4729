@@ -36,8 +36,9 @@ function spanOf({ period = 'month', of = null }, now) {
   return { period: unit, of: from.toISODate(), from, to: from.plus({ [unit]: 1 }), title: unit === 'month' ? `Your ${from.toFormat('LLLL')} with Pantopus` : from.hasSame(now, 'week') ? 'Your week with Pantopus' : `Your week of ${from.toFormat('LLL d')}` };
 }
 
-const OFFER = 'id, listing_id, buyer_id, seller_id, amount, terms, completed_at, reversal, ending, handover, final_item_cents, final_delivery_cents, final_fee_cents, payment_evidence, listing:listing_id(id, title, item_facts)';
-const stands = (offer) => !offer.reversal && !(offer.handover?.problem && !offer.handover.problem.solved_at);
+const OFFER = 'id, listing_id, buyer_id, seller_id, amount, terms, completed_at, reversal, ending, ending_at, handover, final_item_cents, final_delivery_cents, final_fee_cents, payment_evidence, listing:listing_id(id, title, item_facts)';
+/** Completed: 48 hours after "Paid", as its badge says, and neither given back nor looked at. */
+const stands = (now) => (offer) => !offer.reversal && !(offer.handover?.problem && !offer.handover.problem.solved_at) && !(offer.ending === 'charged' && now.toMillis() - Date.parse(offer.ending_at) <= require('../marketplace/handover').SHOWN_MS);
 const done = (query, span, column) => query.gte(column, span.from.toUTC().toISO()).lt(column, span.to.toUTC().toISO()).limit(MOST);
 
 /** What the other side asked first, in a discussion of that same thing with the same delivery: Map(offer id → cents). */
@@ -64,7 +65,7 @@ async function recapFor(user, asked, now) {
     items ? read(done(supabaseAdmin.from('ListingOffer').select(OFFER).eq('buyer_id', user.id).eq('status', 'completed'), span, 'completed_at'), 'Purchases') : [], items ? read(done(supabaseAdmin.from('ListingOffer').select(OFFER).eq('seller_id', user.id).eq('status', 'completed'), span, 'completed_at'), 'Sales') : [],
     gigs ? read(done(supabaseAdmin.from('Gig').select('id, title, price, accepted_by, payment_status, owner_confirmed_at').eq('user_id', user.id).eq('status', 'completed'), span, 'owner_confirmed_at'), 'Services') : [], gigs ? read(done(supabaseAdmin.from('Gig').select('id, title, payment_id, payment_status, owner_confirmed_at').eq('accepted_by', user.id).eq('status', 'completed'), span, 'owner_confirmed_at'), 'Work') : [],
   ]);
-  const [buys, sales] = [bought.filter(stands), sold.filter(stands)];
+  const [buys, sales] = [bought.filter(stands(now)), sold.filter(stands(now))];
   // Work that was paid, and is neither given back nor disputed; a favor without a price counts as done.
   const fine = (gig) => !gig.payment_status || gig.payment_status === 'none' || GOOD.includes(gig.payment_status);
   const [services, jobs] = [arranged.filter(fine), worked.filter(fine)];

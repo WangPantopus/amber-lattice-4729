@@ -16,7 +16,7 @@ import { TAKEN_CARE_OF_PATH, useLearning } from '@/lib/takenCareOf';
 import { previewAsking } from '../adult';
 import { useDealPage } from '../guard';
 import { DEAL_KEY } from '../keys';
-import { Caption, FIELD, FIELDS, FieldRow, InfoCard, OpenRow, Segments, centsOf } from '../parts';
+import { Caption, FIELD, FIELDS, FieldRow, InfoCard, OpenRow, Segments, centsOf, toProblem } from '../parts';
 import { dealPath } from '../paths';
 import Permission, { samePermission, useReadBack } from '../Permission';
 import { WhatYouGet } from '../sheet';
@@ -55,7 +55,7 @@ function TasksForm({ terms: start, zone, was, repeat: first, categories: kinds, 
   const begin = async () => {
     setTried(true);
     if (working || !readable || !back.settled || !back.read) return;
-    if (problems.some((problem) => problem.code !== 'ADULT_CONFIRM_NEEDED')) { requestAnimationFrame(() => document.querySelector('[data-testid="repeatTasks"] [data-problem]')?.scrollIntoView({ block: 'center' })); return; }
+    if (problems.some((problem) => problem.code !== 'ADULT_CONFIRM_NEEDED')) { toProblem('repeatTasks'); return; }
     setWorking(true); setFailure(null);
     try {
       const fresh = back.read.card_id && Date.parse(back.read.expires_at ?? '') > Date.now() + 60_000 ? back.read : await previewAsking(() => deals.previewForTasks(terms, sent, saved));

@@ -59,7 +59,7 @@ function OfferRow({ listingId, offer, unclear, open, pick, wide, inPlace }: { un
         {offer.note_line ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-app-warning" data-testid="inbox.note">{offer.note_line}</span> : null}
         {offer.outdated ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-app-warning">They have to look at what you corrected first.</span> : null}
         <Badge badge={offer.badge} className="mt-1" />
-        {said && !offer.badge ? <span className={`mt-0.5 block text-[14px] font-semibold leading-5 ${unclear ? 'text-app-text-secondary' : 'text-app-success'}`}>{said}</span> : null}
+        {said && (!offer.badge || offer.status === 'countered') ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-app-text-secondary">{said}</span> : null}
         {offer.talk && wide ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-primary-700">{talkName(offer.talk.state)}: {offer.talk.status_line}</span> : null}
       </span>
     </Link>
@@ -149,9 +149,9 @@ function OfferDetail({ listingId, offer, kept, others, onChanged, onPropose }: {
       if (codeOf(error) === 'BUYER_CONFIRMS') toast.info(reasonOf(error)); else setProblem(isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED);
     } finally { await onChanged(); setBusy(null); }
   };
-  /** With nothing paid here it takes their word that they were paid. The hold on a card is let go, and nobody is charged. */
+  /** With nothing paid here it takes their word that they were paid. The hold on a card is released, and nobody is charged. */
   const finish = async (another: boolean) => {
-    const sure = await askFirst(another ? { title: 'Were you paid another way?', description: `${payment?.state === 'authorized' ? 'The hold on their card is let go, and nobody is charged.' : 'Nothing was paid in Pantopus.'} Mark it done only if ${name} has it and you have your ${price}.`, confirmLabel: 'Yes, mark it done', cancelLabel: 'Not yet' }
+    const sure = await askFirst(another ? { title: 'Were you paid another way?', description: `${payment?.state === 'authorized' ? 'The hold on their card is released, and nobody is charged.' : 'Nothing was paid in Pantopus.'} Mark it done only if ${name} has it and you have your ${price}.`, confirmLabel: 'Yes, mark it done', cancelLabel: 'Not yet' }
       : { title: `Did ${name} get it?`, description: 'This ends the sale.', confirmLabel: 'Mark it done', cancelLabel: 'Not yet' });
     if (sure) await act('finish', () => listings.completeTransaction(listingId, offer.id, { paidAnotherWay: another }), 'Done. It’s sold.', (now) => now?.status === 'completed');
   };
@@ -180,7 +180,7 @@ function OfferDetail({ listingId, offer, kept, others, onChanged, onPropose }: {
         </div>
       </div>
       <Badge badge={offer.badge} />
-      {said && !(offer.badge && unclear) ? <InfoCard tone={offer.status === 'countered' || unclear ? 'plain' : 'good'} title={said} testId="inbox.standing" /> : null}
+      {said && !(offer.badge && unclear) ? <InfoCard tone="plain" title={said} testId="inbox.standing" /> : null}
       {handover && kept ? <HandoverCard listingId={listingId} offer={kept} seller /> : reserved?.title ? <InfoCard tone="warn" title={reserved.title} line={reserved.line} testId="inbox.reserved" /> : payment ? <InfoCard tone={cardHeld ? 'info' : payment.confirmed ? 'good' : 'warn'} title={payment.line} status testId="inbox.payment" /> : null}
       {offer.lead || offer.line ? <InfoCard tone={offer.lead?.startsWith('Buyer') ? 'good' : 'plain'} title={offer.lead ?? String(offer.line)} line={offer.lead ? offer.line : undefined} testId="inbox.lead" /> : null}
       {offer.outdated ? (
@@ -228,7 +228,8 @@ function OfferDetail({ listingId, offer, kept, others, onChanged, onPropose }: {
               {handover ? null : <button type="button" onClick={() => { void (cardHeld ? ask() : finish(unpaid)); }} disabled={off || !!wait} aria-describedby={wait ? 'inbox-wait' : undefined} className={`w-full ${QUIET_BUTTON}`} data-testid="inbox.done">{busy === 'finish' ? 'Saving…' : cardHeld ? `Ask ${name} to confirm` : 'Mark it done'}</button>}
               {cardHeld && !wait && !handover ? <button type="button" onClick={() => { void finish(true); }} disabled={off} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="inbox.paidAnotherWay">They paid me another way</button> : null}
               {wait ? <p id="inbox-wait" className="px-1 text-[15px] font-semibold leading-6 text-app-warning">{wait}</p> : null}
-              {reserved ? <button type="button" onClick={() => { void letGo(); }} disabled={off} className={`w-full ${QUIET_BUTTON} border-red-300 text-red-600`} data-testid="inbox.letGo">{busy === 'letGo' ? 'Saving…' : 'Withdraw acceptance'}</button> : offer.held_line ? <Note testId="inbox.held">{offer.held_line}</Note> : null}
+              {/* While the bank hasn’t answered there is nothing to withdraw from yet. */}
+              {reserved?.state === 'checking' ? null : reserved ? <button type="button" onClick={() => { void letGo(); }} disabled={off} className={`w-full ${QUIET_BUTTON} border-red-300 text-red-600`} data-testid="inbox.letGo">{busy === 'letGo' ? 'Saving…' : 'Withdraw acceptance'}</button> : offer.held_line ? <Note testId="inbox.held">{offer.held_line}</Note> : null}
               <Note>You share your exact address in Messages, when you’re ready.</Note>
             </>
           ) : null}
