@@ -1134,8 +1134,8 @@ internal fun arrivalLine(
         card.status == "withdrawn" -> "You took this card back."
         card.byLink && card.status == "claimed" ->
             card.toName?.let { "$it opened your link and has your card." } ?: "They opened your link and have your card."
-        card.byLink && card.status == "expired" -> "Nobody opened your link in 90 days."
-        card.byLink -> "Waiting for someone to open your link."
+        card.byLink && card.status == "expired" -> "Nobody saved it to a mailbox in 90 days."
+        card.byLink -> "Waiting for someone to save it to a mailbox."
         card.byEmail && card.status == "claimed" -> "$who joined Pantopus and has your card."
         // Set for the sender's 7 a.m. or Christmas morning: nothing is emailed before then.
         card.byEmail && card.emailSendAt != null ->
@@ -1159,7 +1159,7 @@ internal fun takeBackLine(
 ): String? =
     when {
         !card.canTakeBack -> null
-        card.byEmail -> "You can take it back until they open it."
+        card.byEmail -> "You can take it back until they save it to a mailbox."
         else ->
             "You can take it back until ${HolidayCardTimes.clockTime(card.takeBackUntil, zone)} " +
                 "${HolidayCardTimes.shortDay(card.takeBackUntil, zone)}, when the carrier picks it up."
