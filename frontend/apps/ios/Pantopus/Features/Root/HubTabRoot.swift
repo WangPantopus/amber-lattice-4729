@@ -4727,7 +4727,7 @@ public struct HubTabRoot: View {
             MailCampaignsView(
                 businessId: businessId,
                 businessName: rootTabs.businessMode?.name ?? "",
-                canManage: rootTabs.businessMode?.access?.business("ads.manage") == true,
+                access: MailOffersAccess { rootTabs.businessMode?.access?.business($0) == true },
                 isVerified: rootTabs.businessMode?.isVerified == true,
                 onBack: pop
             )

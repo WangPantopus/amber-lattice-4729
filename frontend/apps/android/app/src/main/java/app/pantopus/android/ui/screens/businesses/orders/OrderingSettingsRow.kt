@@ -109,8 +109,16 @@ fun OrderingSettingsRow(viewModel: OrderingSettingsViewModel = hiltViewModel()) 
         viewModel.read()
         onPauseOrDispose { }
     }
-    val settings = ui.settings ?: return
+    if (ui.settings == null) return
     BusinessLinkRow("Ordering settings", "Pickup, prep time, payment and tax", "businessTab.orderingSettings", onClick = viewModel::open)
+    OrderingSettingsHost(viewModel)
+}
+
+/** The ordering settings' sheet, wherever [viewModel] was asked to open it (a mail campaign's suggestion has no row for it). */
+@Composable
+internal fun OrderingSettingsHost(viewModel: OrderingSettingsViewModel) {
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val settings = ui.settings ?: return
     if (ui.open) {
         OrderSettingsSheet(saved = settings, saving = ui.saving, error = ui.error, onSave = viewModel::save, onDismiss = viewModel::close)
     }
