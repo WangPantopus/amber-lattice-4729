@@ -140,6 +140,7 @@ Nothing is new here. If the owner allows it, the buyer may ask someone nearby to
 
 - Who offers a private thing, who offered on it, or where it is, before a pickup is booked. Not in a share card, a widget, a log or an analytics event.
 - How many looked, asked or were turned away.
+- **That muting somebody changed something here (decided December 25, 2026).** Muting hides a person's listings, but not their private matches: not in the search, not in the quiet heads-up, not for whoever follows a home's search. If a private match went away when somebody is muted and came back when they aren't, whoever sees "From a verified neighbor" could mute their neighbors one after the other and learn whose it is. Blocking does hide them: it is said openly, it works both ways, and whoever blocks has given up dealing with that person.
 - A private match in a public page, a share link, structured data, a sitemap or a price comparison. `pantopus://dispatch/{id}` opens nothing for somebody it isn't for.
 - The words "dispatch" or "want".
 

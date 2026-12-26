@@ -304,6 +304,11 @@ sealed interface ListingComposeOutboundEvent {
         val listingId: String,
     ) : ListingComposeOutboundEvent
 
+    /** Pop the wizard and open the private match that is up now. */
+    data class OpenPrivate(
+        val id: String,
+    ) : ListingComposeOutboundEvent
+
     /** Pop the wizard after an edit save — the host pops back to the
      *  detail underneath so it refreshes from its own .task block. */
     data class ListingUpdated(

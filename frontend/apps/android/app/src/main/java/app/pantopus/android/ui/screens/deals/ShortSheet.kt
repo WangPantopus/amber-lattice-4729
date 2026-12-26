@@ -87,6 +87,7 @@ fun AdjustRow(
     line: String?,
     wrong: Boolean,
     tag: String,
+    title: String = "Adjust negotiation preferences",
     /** The sheet was opened for something in there: "Repeat this". */
     startsOpen: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
@@ -111,7 +112,7 @@ fun AdjustRow(
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    "Adjust negotiation preferences",
+                    title,
                     fontSize = 16.sp,
                     lineHeight = 21.sp,
                     fontWeight = FontWeight.SemiBold,

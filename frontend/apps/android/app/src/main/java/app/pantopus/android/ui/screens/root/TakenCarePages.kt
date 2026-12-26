@@ -297,6 +297,7 @@ private fun TakenCareOrRules(
             onFindItem = findItem?.let { open -> { open("", null) } },
             onPlanWeekend = rememberPlanOpener(nav),
             onRepeat = rememberRepeatOpener(nav),
+            onSelling = rememberSellingOpener(nav),
         )
     } else {
         RulesSettingsScreen(onBack = onBack)

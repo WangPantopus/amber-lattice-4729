@@ -219,7 +219,8 @@ async function receipt(gig, bidId) {
 
 // ─── Notices ───────────────────────────────────────────────────────────────
 
-const say = (userId, { title, body, gigId, key, type = 'bid_reserved' }) => createNotification({ userId, type, title, body, icon: '⏳', link: `/gigs/${gigId}`, metadata: { gig_id: gigId }, idempotencyKey: key })
+/** `side`: the poster comes to the bids, where they pay or release; the helper to the task, where their own offer stands. */
+const say = (userId, side, { title, body, gigId, key, type = 'bid_reserved' }) => createNotification({ userId, type, title, body, icon: '⏳', link: side === 'poster' ? `pantopus://gigs/${gigId}/bids` : `/gigs/${gigId}`, metadata: { gig_id: gigId }, idempotencyKey: key })
   .catch((err) => logger.warn('reserve.notice_failed', { gigId, error: err.message }));
 /** "2:30 PM", "tomorrow at 9 AM", by this person's own clock: a notice is read away from the task. */
 async function byTheirClock(userId, value) {
@@ -229,8 +230,8 @@ async function byTheirClock(userId, value) {
 
 async function tellReserved(gig, bid, claim, user) {
   const [poster, price] = [first(await loadTaskPersonName(gig.user_id, 'The poster'), 'The poster'), words.dollars(claim.reserved_cents)];
-  await say(bid.user_id, { gigId: gig.id, key: `reserved:${claim.id}:helper`, title: `Pantopus reserved you for ${poster} until ${await byTheirClock(bid.user_id, claim.reserved_until)}`, body: `${gig.title}, ${price}. ${poster} hasn’t paid yet. You can take other work: withdrawing is free.` });
-  await say(user.id, { gigId: gig.id, key: `reserved:${claim.id}:poster`, title: `I reserved ${compare.firstName(bid)} until ${await byTheirClock(user.id, claim.reserved_until)}`, body: `${gig.title}. Pay ${price} to book. Releasing it is free.` });
+  await say(bid.user_id, 'helper', { gigId: gig.id, key: `reserved:${claim.id}:helper`, title: `Pantopus reserved you for ${poster} until ${await byTheirClock(bid.user_id, claim.reserved_until)}`, body: `${gig.title}, ${price}. ${poster} hasn’t paid yet. You can take other work: withdrawing is free.` });
+  await say(user.id, 'poster', { gigId: gig.id, key: `reserved:${claim.id}:poster`, title: `I reserved ${compare.firstName(bid)} until ${await byTheirClock(user.id, claim.reserved_until)}`, body: `${gig.title}. Pay ${price} to book. Releasing it is free.` });
 }
 
 // Why it ended, for whoever didn't do it. What isn't here was said by something else already: a booking, a withdrawal, a cancelled task.
@@ -259,7 +260,7 @@ async function sweepEnded({ gigId = null } = {}) {
       if (gig.status !== 'open') continue;
       const [name, poster] = [first(await loadTaskPersonName(claim.claimant_id, 'Your helper'), 'Your helper'), first(await loadTaskPersonName(gig.user_id, 'The poster'), 'The poster')];
       const open = bid?.status === 'pending' && Date.parse(bid.expires_at) > Date.now() + MINUTE;
-      const send = async (userId, side) => { const [title, body] = lines[side]({ name, poster, title: gig.title, stays: open && side === 'poster' ? await byTheirClock(userId, bid.expires_at) : null }); await say(userId, { gigId: gig.id, key: `reserved:${claim.id}:ended:${side}`, title, body: open ? body : body.replace(' Your offer still stands.', '') }); };
+      const send = async (userId, side) => { const [title, body] = lines[side]({ name, poster, title: gig.title, stays: open && side === 'poster' ? await byTheirClock(userId, bid.expires_at) : null }); await say(userId, side, { gigId: gig.id, key: `reserved:${claim.id}:ended:${side}`, title, body: open ? body : body.replace(' Your offer still stands.', '') }); };
       if (lines.helper) await send(claim.claimant_id, 'helper');
       if (lines.poster) await send(gig.user_id, 'poster');
     } catch (err) {

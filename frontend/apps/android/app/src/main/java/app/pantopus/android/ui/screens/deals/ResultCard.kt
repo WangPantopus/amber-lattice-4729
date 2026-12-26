@@ -103,6 +103,22 @@ fun ThingPhoto(
     }
 }
 
+/** "Private match", over a title: who can see a thing is read before what it is. */
+@Composable
+fun AudienceLabel(
+    text: String?,
+    modifier: Modifier = Modifier,
+    /** A list of both kinds says it for a public listing too. */
+    isPrivate: Boolean = true,
+) {
+    val line = text?.takeIf { it.isNotBlank() } ?: return
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        val ink = if (isPrivate) PantopusColors.primary700 else PantopusColors.appTextSecondary
+        PantopusIconImage(if (isPrivate) PantopusIcon.Lock else PantopusIcon.Globe, null, size = 13.dp, tint = ink)
+        Text(line, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = ink)
+    }
+}
+
 /** The one that is recommended: large, framed, and with the page's filled button on it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -221,6 +237,8 @@ fun ResultRow(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     badge: DealBadgeDto? = null,
+    /** "Private match" */
+    audience: String? = null,
     more: (@Composable ColumnScope.() -> Unit)? = null,
     picture: @Composable () -> Unit,
 ) = Row(
@@ -236,6 +254,7 @@ fun ResultRow(
 ) {
     Box(modifier = Modifier.align(Alignment.Top).size(56.dp).clip(RoundedCornerShape(10.dp))) { picture() }
     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        AudienceLabel(audience)
         Text(
             listOfNotNull(card.price, card.priceNote).joinToString(" "),
             fontSize = 17.sp,
