@@ -1347,8 +1347,8 @@ async function notifyBusinessVerificationDecision({ businessId, businessName, ap
   const quote = quotedNote(note);
   const notices = [];
   const notice = nonprofit && approved
-    ? { type: 'nonprofit_verified', title: 'Nonprofit Status Verified',
-      body: 'Your 501(c)(3) nonprofit status has been verified. Your platform fee is now 0%.', icon: '✅',
+    ? { type: 'nonprofit_verified', title: 'Your nonprofit is verified',
+      body: 'We checked its 501(c)(3) status. Its Pantopus fee is 0% from now on.', icon: '✅',
       metadata: { business_user_id: businessId, fee_override_pct: 0 } }
     : { type: approved ? 'business_verification_approved' : 'business_verification_rejected',
       title: approved ? 'Your business is verified' : 'Verification document not accepted',
