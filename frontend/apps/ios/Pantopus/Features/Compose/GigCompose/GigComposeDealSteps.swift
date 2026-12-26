@@ -18,7 +18,7 @@ struct GigIncludesStep: View {
             DealHeading(text: "What must the job include?")
             DealNote(
                 text: viewModel.includes.isFound
-                    ? "I ticked what I found in your description. Check the rest."
+                    ? "I ticked what your description names. Tap to change it."
                     : "Tap what the job needs."
             )
             GigIncludesPicker(list: viewModel.includes, chosen: $viewModel.requirements) { await viewModel.readIncludes() }

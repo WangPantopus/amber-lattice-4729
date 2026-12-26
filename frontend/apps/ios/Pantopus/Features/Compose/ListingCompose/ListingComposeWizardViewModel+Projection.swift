@@ -54,6 +54,7 @@ extension ListingComposeWizardViewModel {
             fulfillment: .pickup,
             locationKind: locationKind,
             locationLabel: locationLabel,
+            showsOnMap: ListingListedPlace(listing).isOnMap,
             // Preserve the listing's real product category so a PATCH
             // round-trips it instead of degrading to `other`.
             backendCategory: listing.category,

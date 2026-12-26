@@ -33,6 +33,8 @@ public final class ListingDetailViewModel {
     public private(set) var myOffer: ListingOfferDTO?
     /// How this item changes hands with a card held, for its buyer or its seller (`deal_reserve`).
     private(set) var handover: ListingOfferDTO?
+    /// The seller's own: every offer on it, for how many wait and for the one they accepted (`deal_items`).
+    private(set) var received: [ListingOfferDTO] = []
     /// What the viewer discusses about this item, and whether that can begin (`deal_items`).
     private(set) var talks: ItemTalkList?
     private var checkoutReadFailed = false
@@ -137,11 +139,12 @@ public final class ListingDetailViewModel {
 
     /// The seller's own listing: how it changes hands, and for two days what became of it.
     private func readOwnHandover(_ read: Int) async {
-        guard isOwnedByMe else { return }
-        guard DealItemsFlags.shared.isOn else { return handover = nil }
+        guard isOwnedByMe else { return received = [] }
+        guard DealItemsFlags.shared.isOn else { return (handover, received) = (nil, []) }
         let list = ListingOffersEndpoints.list(listingId: listingId)
         guard let response: ListingOffersResponse = try? await api.request(list), read == reads else { return }
-        handover = HandoverModel.underWay(in: response.offers)
+        (handover, received) = (HandoverModel.underWay(in: response.offers), response.offers)
+        rebuild()
     }
 
     /// Without an answer the page is as it was: nothing can begin, and nothing says so.
@@ -309,7 +312,7 @@ extension ListingDetailViewModel {
             viewerUserId: currentUserId(),
             checkoutButton: checkoutButton,
             myOffer: myOffer,
-            talkStart: talks?.start
+            deal: dealLook
         ))
     }
 

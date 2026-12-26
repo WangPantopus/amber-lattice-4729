@@ -174,6 +174,7 @@ struct GigHelperTalk: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             GigTalkCard(
                 isLive: talk.isLive,
+                isSettled: talk.state == "agreed",
                 lead: talk.isLive ? talk.line : nil,
                 line: talk.statusLine,
                 badge: talk.badge,

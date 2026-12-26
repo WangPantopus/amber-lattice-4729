@@ -283,6 +283,22 @@ public struct ContentDetailContent: Sendable, Hashable {
     }
 
     /// The same page over another dock.
+    /// The same page with this before everything it says.
+    func topped(by module: ContentDetailModule?) -> ContentDetailContent {
+        guard let module else { return self }
+        return ContentDetailContent(
+            kind: kind,
+            cover: cover,
+            statusPill: statusPill,
+            hero: hero,
+            statStrip: statStrip,
+            counterparty: counterparty,
+            modules: [module] + modules,
+            trustCapsules: trustCapsules,
+            dock: dock
+        )
+    }
+
     func replacing(dock: ContentDetailDock) -> ContentDetailContent {
         ContentDetailContent(
             kind: kind,

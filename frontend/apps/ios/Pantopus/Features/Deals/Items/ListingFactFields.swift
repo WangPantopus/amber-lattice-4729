@@ -56,6 +56,7 @@ struct ListingFactFields: View {
 private struct ListingFactRow: View {
     @Bindable var model: ListingItemModel
     let fact: ItemFactList.Fact
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -103,7 +104,10 @@ private struct ListingFactRow: View {
     }
 
     private var size: some View {
-        FittingColumns(minimum: 92, most: 3, spacing: Spacing.s2) {
+        // Three short numbers share a row on a phone, too (drawing 28A).
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s2)) : AnyLayout(HStackLayout(spacing: Spacing.s2))
+        return layout {
             ForEach(ListingItemModel.Side.allCases, id: \.self) { side in
                 ListingNumberField(
                     label: side.label,
