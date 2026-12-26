@@ -303,6 +303,11 @@ struct PlaceDashboardView: View {
                             leadBanner(claim: claim)
                             homeCard(intel, claim: claim, canVerify: canVerify, showsVerify: showsVerify)
                                 .padding(.top, 12)
+                            // Property tax is the owner's to question: whoever rents, or only visits, isn't sent there.
+                            if intel.viewer?.role != "renter", intel.viewer?.role != "nonresident" {
+                                TaxAppealButton(action: viewModel.onOpenTaxAppeal)
+                                    .padding(.top, 12)
+                            }
                             worthALook(intel)
                         }
                         .placeColumn(.leading, order: 0)
