@@ -16,24 +16,30 @@ enum BusinessCatalogArchive: Equatable {
     case failed(String)
 }
 
-extension BusinessCatalogViewModel {
+/// Every item of a business with a status, page by page. The list used to be the first page alone, so a shop's hundred and
+/// first item could not be seen or changed.
+enum BusinessCatalogPages {
     private static let page = 500
 
-    /// Every item with this status. The list used to be the first page alone, so a shop's hundred and first item could
-    /// not be seen or changed here.
-    func readItems(status: String) async throws -> [BusinessCatalogManagedItemDTO] {
+    static func items(businessId: String, status: String, client: APIClient) async throws -> [BusinessCatalogManagedItemDTO] {
         var items: [BusinessCatalogManagedItemDTO] = []
         var seen: Set<String> = []
         var offset = 0
         while true {
             let response: BusinessCatalogManagedItemsResponse = try await client.request(
-                BusinessCatalogEndpoints.items(businessId: businessId, status: status, limit: Self.page, offset: offset)
+                BusinessCatalogEndpoints.items(businessId: businessId, status: status, limit: page, offset: offset)
             )
             // An item moved between two pages comes twice.
             items += response.items.filter { seen.insert($0.id).inserted }
-            guard response.items.count == Self.page else { return items }
-            offset += Self.page
+            guard response.items.count == page else { return items }
+            offset += page
         }
+    }
+}
+
+extension BusinessCatalogViewModel {
+    func readItems(status: String) async throws -> [BusinessCatalogManagedItemDTO] {
+        try await BusinessCatalogPages.items(businessId: businessId, status: status, client: client)
     }
 
     func loadArchived() async {
