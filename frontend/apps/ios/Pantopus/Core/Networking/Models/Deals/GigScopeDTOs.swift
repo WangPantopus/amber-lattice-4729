@@ -278,6 +278,7 @@ public struct GigCompareResponse: Decodable, Sendable, Hashable {
     public let talks: [GigTalkItem]?
     /// The one Pantopus reserved for a poster who let it handle everything.
     public let reservation: GigReservation?
+    public let endedReservation: GigEndedReservation?
     /// Somebody is booked: that stands where the recommendation stood.
     public let booked: Booked?
 
@@ -290,6 +291,7 @@ public struct GigCompareResponse: Decodable, Sendable, Hashable {
         case reviewLine = "review_line"
         case reviewBy = "review_by"
         case profilesLabel = "profiles_label"
+        case endedReservation = "ended_reservation"
     }
 }
 

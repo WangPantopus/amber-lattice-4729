@@ -334,6 +334,7 @@ and at the largest text. Two readers who had built none of it held them against 
 | 80B, Compare bids | The picked bid stands first, "Also fits" or "Others" under it; the others are rows; "Everything you asked for" in place of the whole list; on a big screen the picked one is marked and its reason stands under it |
 | 1.4, badges | A bid's own page has its badge. On a listing "Pickup pending" is gone where the server's word stands, and its seller has a card with it after a yes |
 | 64, the iPad and the Duo | A reservation is two lines in the list and stands whole beside it |
+| 56A, 57B, after a reservation | Both pages say for a day that it ended and why, in the server's words (`ended_reservation`), also to whoever opens them only then |
 | 81B, 53B, a helper's task | "Pantopus reserved you for Maya until ..." is the first card on the page, right under who posted it; the hour that was promised; "Change it", and "Withdraw offer" in red |
 | 83A, 58B, reserved and not paid | Photo, price, day, the one button, then quiet rows: a message, other ways to pay, the release. A seller reads what they receive, and the way to "Mark it done" and "Withdraw acceptance" |
 | 84B, 37C, 48A, 53A, a goal's page | What happened before the rules; "You agreed on one, so I'm not looking for others."; whose search it is before what is looked for; a helper reads what is promised |
@@ -345,7 +346,6 @@ and at the largest text. Two readers who had built none of it held them against 
 
 | Drawing | What differs | Why |
 |---|---|---|
-| 56A, 57B | A page that is opened after a reservation ended doesn't say so | Nothing in the server's answer says it. The lead has it; the page only has to draw it |
 | 84A | No row "Offers I've accepted for you" | There is no list of them on the server. Each goal's page and "Done today" have them |
 | 84B | No large total and no "See the best one" on a goal's page | The best one itself stands there (80A); a poster has "Compare bids" |
 | 84A | "Coming up", not "Working for you" | The page of all standing tasks keeps its names |

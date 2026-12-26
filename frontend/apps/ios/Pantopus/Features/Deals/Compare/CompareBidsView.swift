@@ -442,14 +442,22 @@ private extension CompareBidsView {
             ) { opened = nil }
         } else if let reservation = page.reservation {
             ReservedHelperCard(model: model, reservation: reservation, bid: model.bid(reservation.bidId), hasBar: !isBeside)
-        } else if let released = model.released {
-            VStack(alignment: .leading, spacing: Spacing.s1) {
-                let stands = model.bid(released.bidId)?.review.enabled == true
-                DealCard(
-                    title: "This reservation is over.",
-                    line: stands ? "Nothing was charged. Their bid is still open." : "Nothing was charged.",
-                    identifier: "compareBids.released"
-                )
+        } else if page.endedReservation != nil || model.released != nil {
+            ended(page.endedReservation, released: model.released)
+        }
+    }
+
+    /// Whoever missed the notice reads it here for a day, in the server's words. One the poster ended themself while the page was
+    /// open has none.
+    private func ended(_ words: GigEndedReservation?, released: GigReservation?) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            let stands = released.flatMap { model.bid($0.bidId) }?.review.enabled == true
+            DealCard(
+                title: words?.title ?? "This reservation is over.",
+                line: words?.line ?? (stands ? "Nothing was charged. Their bid is still open." : "Nothing was charged."),
+                identifier: "compareBids.released"
+            )
+            if let released {
                 ReservationReceiptRow(gigId: model.gigId, bidId: released.bidId, about: model.bid(released.bidId)?.inTwo)
             }
         }
