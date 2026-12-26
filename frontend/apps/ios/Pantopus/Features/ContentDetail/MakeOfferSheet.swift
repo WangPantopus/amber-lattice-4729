@@ -1,0 +1,136 @@
+//
+//  MakeOfferSheet.swift
+//  Pantopus
+//
+//  An offer on a listing that is only an amount and a message, over the listing's page.
+//
+
+import SwiftUI
+
+/// "Make an offer", its own view like the seller's counter sheet: it owns the amount it shows,
+/// so Send follows that amount from the first frame. Built in the parent's body, the sheet kept
+/// Send disabled over the asking price it opened with until the amount was edited.
+struct MakeOfferSheet: View {
+    let isFree: Bool
+    @Binding var sending: Bool
+    @Binding var errorText: String?
+    let onSend: (Double?, String?) -> Void
+
+    @State private var amountText: String
+    @State private var messageText = ""
+    /// The amount it opens with, to tell what has been typed.
+    private let startAmount: String
+    @Environment(\.dismiss) private var dismiss
+
+    init(
+        isFree: Bool,
+        askingPrice: Double?,
+        sending: Binding<Bool>,
+        errorText: Binding<String?>,
+        onSend: @escaping (Double?, String?) -> Void
+    ) {
+        self.isFree = isFree
+        _sending = sending
+        _errorText = errorText
+        self.onSend = onSend
+        // Starts at the asking price, as on web.
+        var start = ""
+        if !isFree, let price = askingPrice, price > 0 {
+            start = price.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(price))" : String(format: "%.2f", price)
+        }
+        startAmount = start
+        _amountText = State(initialValue: start)
+    }
+
+    private var amount: Double? {
+        ListingDetailViewModel.parseOfferAmount(amountText)
+    }
+
+    private var canSend: Bool {
+        !sending && (isFree || (amount ?? 0) > 0)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            Text("Make an offer")
+                .font(.system(size: 18, weight: .bold))
+            Text("Send the seller your offer. Pickup details get worked out in chat.")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+            if !isFree {
+                TextField("Offer amount", text: $amountText)
+                    .keyboardType(.decimalPad)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("Offer amount")
+            }
+            TextField("Message (optional)", text: $messageText, axis: .vertical)
+                .lineLimit(2...4)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel("Offer message")
+            if let errorText {
+                Text(errorText)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.Color.error)
+                    .accessibilityIdentifier("listingDetailOfferError")
+            }
+            HStack(spacing: Spacing.s2) {
+                // Only where the sheet stays open over what is typed; elsewhere a swipe down closes it.
+                if WideLayout.isBigScreen { cancelButton }
+                sendButton
+            }
+        }
+        .padding(Spacing.s5)
+        .presentationDetentsFittingContentOnIPad([.medium])
+        .sendsOnCommandReturn("Send Offer", enabled: canSend, isSending: sending, perform: send)
+        // While it is being sent it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(!closesFreely, isBusy: sending)
+        .dismissesOnEscape(enabled: closesFreely)
+    }
+
+    private var cancelButton: some View {
+        Button { dismiss() } label: {
+            Text("Cancel")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(Theme.Color.appText)
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+                .background(Theme.Color.appSurface)
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                        .stroke(Theme.Color.appBorder, lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift()
+        }
+        .buttonStyle(.plain)
+        .disabled(sending)
+        .accessibilityIdentifier("listingDetailCancelOffer")
+    }
+
+    private var sendButton: some View {
+        Button(action: send) {
+            Text(sending ? "Sending…" : "Send")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(Theme.Color.appTextInverse)
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+                .background(Theme.Color.primarySolid)
+                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift()
+        }
+        .buttonStyle(.plain)
+        .disabled(!canSend)
+        .accessibilityIdentifier("listingDetailSendOffer")
+    }
+
+    /// Nothing typed or on its way: Esc closes the sheet, and so does a tap beside it on a big screen.
+    private var closesFreely: Bool {
+        !sending && messageText.isEmpty && amountText == startAmount
+    }
+
+    private func send() {
+        guard canSend else { return }
+        let message = messageText.trimmingCharacters(in: .whitespacesAndNewlines)
+        onSend(isFree ? nil : amount, message.isEmpty ? nil : message)
+    }
+}

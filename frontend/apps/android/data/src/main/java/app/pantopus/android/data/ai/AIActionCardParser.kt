@@ -1,5 +1,6 @@
 package app.pantopus.android.data.ai
 
+import app.pantopus.android.data.api.models.deals.LabeledValueDto
 import app.pantopus.android.ui.screens.inbox.conversation.ChatAIActionCard
 import app.pantopus.android.ui.screens.inbox.conversation.ChatAICardAction
 import app.pantopus.android.ui.screens.inbox.conversation.ChatAICardItem
@@ -18,15 +19,21 @@ internal object AIActionCardParser {
     fun card(envelope: JSONObject): ChatAIActionCard? {
         val id = envelope.text("id") ?: return null
         val title = envelope.text("title") ?: return null
+        val deal = envelope.optJSONObject("deal")?.let(AIDealCardParser::deal)
+        // Without its whole permission such a card isn't shown at all.
+        if (envelope.text("card") == AIDealCardParser.CARD && deal == null) return null
+        val lines = lines(envelope.optJSONArray("lines"))
         return ChatAIActionCard(
             id = id,
             card = envelope.text("card") ?: "action",
             title = title,
-            lines = lines(envelope.optJSONArray("lines")),
+            lines = lines,
             warnings = envelope.optJSONArray("warnings").objects().mapNotNull { (it as? String)?.trim()?.ifEmpty { null } },
             expiresAt = envelope.text("expires_at")?.let { runCatching { Instant.parse(it) }.getOrNull() },
             actions = envelope.optJSONArray("actions").objects().mapNotNull { (it as? JSONObject)?.let(::action) },
             items = envelope.optJSONArray("items").objects().mapNotNull { (it as? JSONObject)?.let(::item) },
+            deal = deal?.copy(summary = lines.map { LabeledValueDto(it.label, it.value) }),
+            note = envelope.text("note").takeIf { deal != null },
         )
     }
 

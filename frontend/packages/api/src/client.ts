@@ -302,7 +302,8 @@ const isDev = process.env.NODE_ENV !== 'production';
 // out of development diagnostics; recursive field redaction cannot cover it.
 function isPrivateHomeRequest(url?: string): boolean {
   // Ideas: the request can carry where the person is (docs/product/autopilot-v2/11-finding-things-contract.md, section 5).
-  try { return /^\/api\/(?:homes|ideas)(?:\/|$)/.test(new URL(url || '', 'http://localhost').pathname); }
+  // Deals, offers for discussion and take-home pay: a limit, a minimum and what an offer comes to are their owner's alone.
+  try { return /^\/api\/(?:(?:homes|ideas|ai\/(?:deals|rules))|gigs\/[^/]+\/(?:talks|bid-preview))(?:\/|$)/.test(new URL(url || '', 'http://localhost').pathname); }
   catch { return true; }
 }
 
@@ -321,6 +322,9 @@ function redactSensitive(value: any): any {
     'accessToken',
     'refreshToken',
     'authorization',
+    // A deal's own terms: a limit, a minimum and travel numbers are their owner's alone.
+    'terms',
+    'trip',
   ]);
 
   const result: Record<string, any> = {};

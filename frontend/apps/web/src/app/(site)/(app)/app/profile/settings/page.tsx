@@ -12,7 +12,7 @@ import StepUpPasswordModal from '@/components/settings/StepUpPasswordModal';
 import StorageDataSection from '@/components/settings/StorageDataSection';
 import ErrorState from '@/components/ui/ErrorState';
 import { activityHref } from '@/lib/activityHub';
-import { ACCOUNT_DELETED_NOTICE_KEY, hardNavigate } from '@/lib/session-refresh';
+import { ACCOUNT_DELETED_NOTICE_KEY, accountDeletion, hardNavigate } from '@/lib/session-refresh';
 import { signOut } from '@/lib/signOut';
 import { setMe, useMe } from '@/lib/me';
 import { useProfileGuidance } from '@/components/guidance/profileGuidance';
@@ -136,6 +136,7 @@ export default function SettingsPage() {
     const stopWatching = api.onTokenChange((nextToken) => {
       if (nextToken === null) leaveNotice('unconfirmed');
     });
+    accountDeletion.pending = true;
     try {
       await api.users.deleteAccount(stepUpToken);
       stopWatching();
@@ -151,6 +152,7 @@ export default function SettingsPage() {
       document.cookie = `pantopus_session=; Max-Age=0; Path=/; SameSite=Lax${secure}`;
       hardNavigate('/login');
     } catch (err: unknown) {
+      accountDeletion.pending = false;
       stopWatching();
       if (!confirmation.current()) return;
       toast.error((err as { message?: string })?.message || 'Account deletion failed');
@@ -343,8 +345,9 @@ export default function SettingsPage() {
                 <div>
                   <p className="font-medium text-app">Email</p>
                   <p className="text-sm text-app-secondary">{user?.email}</p>
+                  {/* There is no email-change flow yet; support changes it. The phones say the same words. */}
+                  <p className="mt-0.5 text-xs text-app-secondary">To change it, write to support@pantopus.com from this address.</p>
                 </div>
-                {/* There is no email-change flow yet; support changes it. */}
                 <button
                   onClick={() => router.push('/contact')}
                   className="text-primary-600 hover:text-primary-700 font-medium"
@@ -446,14 +449,14 @@ export default function SettingsPage() {
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="font-medium text-app">Log Out</p>
+                  <p className="font-medium text-app">Sign out</p>
                   <p className="text-sm text-app-secondary">Sign out of your account</p>
                 </div>
                 <button
                   onClick={handleLogout}
                   className="px-6 py-2 border border-app-strong text-app-strong rounded-lg hover-bg-app font-medium"
                 >
-                  Log Out
+                  Sign out
                 </button>
               </div>
               <div className="flex items-center justify-between">

@@ -307,10 +307,10 @@ struct BookResourceView: View {
                 .multilineTextAlignment(.center)
             if !viewModel.successNote.isEmpty {
                 HStack(spacing: Spacing.s1) {
-                    Icon(.calendarCheck, size: 13, color: Theme.Color.homeDark)
+                    Icon(.calendarCheck, size: 13, color: Theme.Color.home)
                     Text(viewModel.successNote)
                         .font(.system(size: 11.5, weight: .bold))
-                        .foregroundStyle(Theme.Color.homeDark)
+                        .foregroundStyle(Theme.Color.home)
                 }
                 .padding(.horizontal, Spacing.s3)
                 .padding(.vertical, Spacing.s2)

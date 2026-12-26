@@ -10,9 +10,11 @@ import type { User } from '@pantopus/types';
 import {
   MessageCircle, Star, CalendarDays, Search as SearchIcon, Megaphone, AlertTriangle,
   Pencil, Siren, Tag, Wrench, Newspaper, Trophy, Compass, User as UserIcon, ShieldAlert, Pin, PinOff, CalendarCheck,
+  Bookmark, Repeat2, Share2,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { CommentThread, EditPostDialog } from '@/components/feed';
+import InsightsLink from '@/components/insights/InsightsLink';
 import UserAvatarLink from '@/components/user/UserAvatarLink';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
 import { PostMediaPreview, resolvePostMediaSlots, useShownMedia } from '@/components/feed/PostMediaGrid';
@@ -509,17 +511,20 @@ export default function PostDetailPage() {
             className={`flex items-center gap-2 px-5 py-3 ${POST_TYPE_THEMED_BAND}`}
             style={{ '--post-type-band': config.bgLight, '--post-type-band-dark': `${config.color}1A` } as CSSProperties}
           >
-            <span
-              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${POST_TYPE_THEMED_TEXT}`}
-              style={{
-                background: `${config.color}15`,
-                '--post-type-text': config.textColor,
-                '--post-type-text-dark': config.darkTextColor,
-              } as CSSProperties}
-            >
-              <TypeIcon className="w-3.5 h-3.5" />
-              {newNames ? kindOf(post) : config.label}
-            </span>
+            {/* A Heads-up's band below says it, once. */}
+            {!(newNames && post.post_type === 'alert') && (
+              <span
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${POST_TYPE_THEMED_TEXT}`}
+                style={{
+                  background: `${config.color}15`,
+                  '--post-type-text': config.textColor,
+                  '--post-type-text-dark': config.darkTextColor,
+                } as CSSProperties}
+              >
+                <TypeIcon className="w-3.5 h-3.5" />
+                {newNames ? kindOf(post) : config.label}
+              </span>
+            )}
             <span className="text-[10px] text-app-muted">{timeAgo(post.created_at)}</span>
             {post.is_edited && (
               <span className="text-[10px] text-app-muted italic">edited</span>
@@ -534,7 +539,7 @@ export default function PostDetailPage() {
           {/* Safety alert banner */}
           {post.post_type === 'alert' && (
             <div className="flex items-center gap-2 px-5 py-2.5 bg-red-50 border-b border-red-100">
-              <span className="text-xs">🚨</span>
+              <Siren className="h-3.5 w-3.5 shrink-0 text-red-700" aria-hidden="true" />
               <span className="text-xs font-bold text-red-700 uppercase tracking-wide">
                 {newNames ? headsUpLine(post.safety_alert_kind) : `Safety Alert${post.safety_alert_kind ? ` · ${post.safety_alert_kind}` : ''}`}
               </span>
@@ -617,7 +622,11 @@ export default function PostDetailPage() {
             </div>
 
             {/* Owner / non-owner actions */}
-            <div className="flex items-center gap-1 ml-auto">
+            <div className="flex flex-wrap items-center justify-end gap-1 ml-auto">
+              {madeUpByMe || isOwn ? (
+                <InsightsLink path={`${isPlanPost ? 'plan' : 'post'}/${post.id}`}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-app hover-bg-app rounded-lg transition" />
+              ) : null}
               {isOwn && post.post_type === 'ask_local' && post.state !== 'solved' && (
                 <button
                   onClick={handleResolve}
@@ -628,7 +637,7 @@ export default function PostDetailPage() {
               )}
               {isOwn && isPlanPost && (
                 <Link
-                  href={`/plans/${post.id}`}
+                  href={`/app/plans/${post.id}`}
                   className="px-3 py-1.5 text-xs font-medium text-app-muted hover-bg-app rounded-lg transition"
                 >
                   Open plan
@@ -832,7 +841,7 @@ export default function PostDetailPage() {
                 post.userHasSaved ? 'text-sky-600 bg-sky-50 hover:bg-sky-100' : 'text-app-muted hover-bg-app'
               }`}
             >
-              <span className="text-sm" aria-hidden="true">🔖</span>
+              <Bookmark className="h-4 w-4" aria-hidden="true" fill={post.userHasSaved ? 'currentColor' : 'none'} />
               <span className="sr-only sm:not-sr-only">{post.userHasSaved ? 'Saved' : 'Save'}</span>
             </button>
 
@@ -853,7 +862,7 @@ export default function PostDetailPage() {
                     post.userHasReposted ? 'text-green-700 bg-green-50 hover:bg-green-100 dark:bg-green-900/30 dark:text-green-300' : 'text-app-muted hover-bg-app'
                   }`}
                 >
-                  <span className="text-sm" aria-hidden="true">🔁</span>
+                  <Repeat2 className="h-4 w-4" aria-hidden="true" />
                   <span className="sr-only sm:not-sr-only">{post.userHasReposted ? 'Reposted' : 'Repost'}</span>
                 </button>
                 {repostChooserOpen && (
@@ -878,7 +887,7 @@ export default function PostDetailPage() {
                 onClick={handleShare}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-app-muted hover-bg-app transition"
               >
-                <span className="text-sm" aria-hidden="true">↗️</span>
+                <Share2 className="h-4 w-4" aria-hidden="true" />
                 <span><span className="sr-only sm:not-sr-only">Share · </span>{post.share_count || 0}</span>
               </button>
             )}

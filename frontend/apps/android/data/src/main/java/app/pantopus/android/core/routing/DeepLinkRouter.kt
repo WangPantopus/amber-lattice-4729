@@ -42,7 +42,7 @@ object DeepLinkRouter {
         setOf(
             "payments", "invoices", "legal", "file", "insights", "customers", "mail-offers", "money", "statement", "quotes",
             "catalog", "team", "reviews", "locations", "bookings", "inbox", "pages", "activity",
-            "orders", "loyalty",
+            "orders", "loyalty", "registers",
         )
 
     /** Other names a link uses for those: the web's tab keys and paths. */
@@ -294,6 +294,12 @@ object DeepLinkRouter {
          */
         data object MemorySettings : Destination
 
+        /** `pantopus://settings/memory/learning`: what Pantopus may learn from (`deal_learning`). */
+        data object MemoryLearning : Destination
+
+        /** `pantopus://settings/memory/{id}`: one remembered preference. */
+        data class MemoryPreference(val id: String) : Destination
+
         /**
          * `pantopus://settings/rules` — Settings → What Pantopus does for you: a rule card's Open, the assistant's link
          * and a rule's pause or end notification (AI assistant phase 3 contract §18.5, §12.3).
@@ -302,6 +308,51 @@ object DeepLinkRouter {
 
         /** `pantopus://week` and the web's `/app/today/week`: Your week (`your_week`), over Today. */
         data object YourWeek : Destination
+
+        /** Compare bids on a task of theirs (`gig_scope`); off, the task's own page. */
+        data class GigBids(val id: String) : Destination
+
+        /** One bid on it. */
+        data class GigBid(val id: String, val bidId: String) : Destination
+
+        /** Offers for discussion between two people about it. Whatever the switches say, the server decides who may read it. */
+        data class GigTalk(val id: String, val talkId: String) : Destination
+
+        /** What Pantopus does for them: on one task, while it looks for work or for an item, or with a sale's offers (`deal_agent`). */
+        data class Deal(val id: String) : Destination
+
+        /** A search somebody at home shared, for whoever joined it (`deal_household`). */
+        data class HomeSearch(val id: String) : Destination
+
+        /** A seller's offers on an item (`deal_items`), or one of them. */
+        data class ListingOffers(val id: String, val offerId: String? = null) : Destination
+
+        /** What people want to know about a seller's item; [key] names the question that comes first. */
+        data class ListingQuestions(val id: String, val key: String? = null) : Destination
+
+        /** Offers for discussion between two people about an item. */
+        data class ListingTalk(val id: String, val talkId: String) : Destination
+
+        /** "Find it for me". */
+        data object FindItem : Destination
+
+        /** "Find work for me". */
+        data object FindWork : Destination
+
+        /** `pantopus://deals/new?role=helper&plan=weekend`: "Plan my weekend" (`deal_learning`). */
+        data object PlanWeekend : Destination
+
+        /** `pantopus://deals/new?role=…&repeat=1`: the sheet for a `buyer`, a `helper` or a `poster`, with "Repeat this" on. */
+        data class RepeatThis(val role: String) : Destination
+
+        /** "Let Pantopus handle it", over a task of theirs. */
+        data class HandleIt(val gigId: String) : Destination
+
+        /** "Sell with Pantopus", for a listing of theirs. */
+        data class SellWith(val listingId: String) : Destination
+
+        /** `pantopus://taken-care-of/recap`: what was completed in a week or a month; [of] is any day in it. */
+        data class DealRecap(val period: String? = null, val of: String? = null) : Destination
 
         /** `pantopus://away` — home while the person is away (`home_while_away`). */
         data class HomeWhileAway(
@@ -937,9 +988,58 @@ object DeepLinkRouter {
         return canRoute(path) && isLaunchAvailable(resolveString(normalized))
     }
 
+    private val dealFeature: Set<LaunchFeature>
+        get() = setOf(if (LaunchFeatures.openGigs) LaunchFeature.OPEN_GIGS else LaunchFeature.MARKETPLACE)
+
+    /** The task or the listing a sheet is for, by its id alone. */
+    private fun about(queryPart: String): String? = Paths.queryParam(queryPart, "about")?.takeIf { MAIL_UUID.matches(it) }
+
+    /** A listing, or what stands under it: `/offers`, `/offers/:offer`, `/ask`, `/ask/:key`, `/talks/:talk`. */
+    private fun aboutListing(
+        id: String,
+        segments: List<String>,
+    ): Destination {
+        val rest = segments.drop(2).filter { it.isNotBlank() }
+        val which = rest.getOrNull(1)
+        if (!LaunchFeatures.marketplace || rest.size > 2) return Destination.Listing(id)
+        return when (rest.firstOrNull()) {
+            "offers" -> Destination.ListingOffers(id, which)
+            "ask" -> Destination.ListingQuestions(id, which)
+            "talks" -> if (which == null) Destination.Listing(id) else Destination.ListingTalk(id, which)
+            else -> Destination.Listing(id)
+        }
+    }
+
     // ---- Launch cut (2026-09-27) --------------------------------------------
     // Features hidden for the first launch (core/LaunchFeatures.kt). The
     // resolver stays pure; consumers ask these before they route.
+
+    /** A sheet for new instructions, by whose they are; with `repeat` or `plan` the one for that. */
+    private fun newDeal(
+        raw: String,
+        query: String,
+    ): Destination {
+        val role = Paths.queryParam(query, "role")
+        val repeats = Paths.queryParam(query, "repeat") == "1"
+        return when {
+            role == "helper" && Paths.queryParam(query, "plan") == "weekend" -> Destination.PlanWeekend
+            repeats && role in setOf("buyer", "helper", "poster") -> Destination.RepeatThis(role.orEmpty())
+            role == "helper" -> Destination.FindWork
+            role == "buyer" -> Destination.FindItem
+            // Over something of theirs that is up already.
+            role == "poster" -> about(query)?.let(Destination::HandleIt) ?: Destination.Unknown(raw)
+            role == "seller" -> about(query)?.let(Destination::SellWith) ?: Destination.Unknown(raw)
+            else -> Destination.Unknown(raw)
+        }
+    }
+
+    /** What Pantopus remembers, what it may learn from, or one preference; anything else leads to the list. */
+    private fun memoryPage(page: String?): Destination =
+        when {
+            page == "learning" -> Destination.MemoryLearning
+            page != null && MAIL_UUID.matches(page) -> Destination.MemoryPreference(page)
+            else -> Destination.MemorySettings
+        }
 
     /** The cut features [destination] opens (all must be on); empty when it is in scope. */
     fun launchFeaturesFor(destination: Destination): Set<LaunchFeature> =
@@ -949,9 +1049,17 @@ object DeepLinkRouter {
             is Destination.BeaconProfile, Destination.CreatorInbox, is Destination.FanInbox ->
                 setOf(LaunchFeature.BEACON, LaunchFeature.PERSONAS)
             Destination.ViewAs -> setOf(LaunchFeature.PERSONAS)
-            is Destination.Listing -> setOf(LaunchFeature.MARKETPLACE)
+            is Destination.Listing, is Destination.ListingOffers, is Destination.ListingQuestions, is Destination.ListingTalk,
+            Destination.FindItem, is Destination.SellWith,
+            -> setOf(LaunchFeature.MARKETPLACE)
             // `/gigs/new` is the public composer; a gig's detail stays for the task lifecycle.
             is Destination.Gig -> if (destination.id == "new") setOf(LaunchFeature.OPEN_GIGS) else emptySet()
+            is Destination.GigBids, is Destination.GigBid, is Destination.GigTalk, Destination.FindWork, Destination.PlanWeekend,
+            is Destination.HandleIt,
+            ->
+                setOf(LaunchFeature.OPEN_GIGS)
+            // About a task or about an item: one of the two is enough, and its page says which it is.
+            is Destination.Deal, is Destination.DealRecap, is Destination.RepeatThis -> dealFeature
             // The Discover hub (#6) is a rail of open tasks (#4), listings (#3) and posts.
             Destination.DiscoverHub ->
                 setOf(LaunchFeature.BUSINESS_DIRECTORY, LaunchFeature.OPEN_GIGS, LaunchFeature.MARKETPLACE)
@@ -1523,16 +1631,46 @@ object DeepLinkRouter {
             }
             "gig", "gigs" -> {
                 val id = segments.getOrNull(1)
-                if (id.isNullOrBlank()) Destination.Unknown(raw) else Destination.Gig(id)
+                val bidId = segments.getOrNull(3)
+                val isTalk = segments.getOrNull(2) == "talks" && segments.last() == bidId && LaunchFeatures.openGigs
+                when {
+                    id.isNullOrBlank() -> Destination.Unknown(raw)
+                    isTalk && !bidId.isNullOrBlank() -> Destination.GigTalk(id, bidId)
+                    segments.getOrNull(2) != "bids" || !LaunchFeatures.openGigs -> Destination.Gig(id)
+                    segments.size == 3 -> Destination.GigBids(id)
+                    !bidId.isNullOrBlank() && segments.last() == bidId -> Destination.GigBid(id, bidId)
+                    else -> Destination.Gig(id)
+                }
+            }
+            "home-searches" -> {
+                val id = segments.getOrNull(1)?.takeIf { segments.size == 2 && MAIL_UUID.matches(it) }
+                id?.let { Destination.HomeSearch(it.lowercase()) } ?: Destination.Unknown(raw)
+            }
+            "taken-care-of" ->
+                if (segments.size == 2 && segments[1] == "recap") {
+                    Destination.DealRecap(Paths.queryParam(queryPart, "period"), Paths.queryParam(queryPart, "of"))
+                } else {
+                    Destination.Unknown(raw)
+                }
+            "deals" -> {
+                val id = segments.getOrNull(1)
+                when {
+                    segments.size != 2 || id.isNullOrBlank() -> Destination.Unknown(raw)
+                    id == "find-work" -> Destination.FindWork
+                    id == "find-item" -> Destination.FindItem
+                    id == "new" -> newDeal(raw, queryPart)
+                    MAIL_UUID.matches(id) -> Destination.Deal(id)
+                    else -> Destination.Unknown(raw)
+                }
             }
             "listing", "listings" -> {
                 val id = segments.getOrNull(1)
-                if (id.isNullOrBlank()) Destination.Unknown(raw) else Destination.Listing(id)
+                if (id.isNullOrBlank()) Destination.Unknown(raw) else aboutListing(id, segments)
             }
             "marketplace" -> {
                 // The web listing path `/marketplace/:listingId` (address_revealed).
                 val id = HomeTaskNotificationRoute.canonicalId(segments.getOrNull(1))
-                if (id == null) Destination.Unknown(raw) else Destination.Listing(id)
+                if (id == null) Destination.Unknown(raw) else aboutListing(id, segments)
             }
             "audience" -> {
                 // Persona DM notifications: `/audience/inbox/:membershipId` and
@@ -1888,7 +2026,7 @@ object DeepLinkRouter {
                     "payments" -> Destination.PaymentsSettings
                     "security" -> Destination.SecurityDevices
                     "notifications" -> Destination.NotificationSettings
-                    "memory" -> Destination.MemorySettings
+                    "memory" -> memoryPage(segments.getOrNull(2))
                     "rules" -> Destination.RulesSettings
                     else -> Destination.Unknown(raw)
                 }

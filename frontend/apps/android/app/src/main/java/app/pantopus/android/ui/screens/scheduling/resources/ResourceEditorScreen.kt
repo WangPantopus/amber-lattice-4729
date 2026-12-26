@@ -52,6 +52,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingLoadingSkeleton
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingTopBar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingTopBarLeading
@@ -301,6 +302,7 @@ private fun EditorBody(
                             checkedThumbColor = PantopusColors.appSurface,
                             checkedTrackColor = PantopusColors.home,
                         ),
+                    modifier = Modifier.switchName("Requires approval"),
                 )
             }
         }

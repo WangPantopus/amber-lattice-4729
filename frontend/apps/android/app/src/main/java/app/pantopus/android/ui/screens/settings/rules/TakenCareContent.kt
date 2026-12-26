@@ -16,6 +16,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.api.models.away.AwayRowLinkDto
+import app.pantopus.android.data.api.models.deals.DealBadgeDto
+import app.pantopus.android.data.api.models.deals.RecapRowDto
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareButtons
@@ -26,6 +28,7 @@ import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.components.CareSectionTitle
 import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.components.CareTone
+import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.place.today.UpdatingLine
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -46,6 +49,8 @@ data class CareRowUi(
     val muted: Boolean = false,
     /** How often it comes round: "Weekdays". */
     val note: String? = null,
+    /** A deal that waits for a decision of theirs, in the server's one word for it. */
+    val badge: DealBadgeDto? = null,
 )
 
 /** The whole page (founder, 2026-12-24): one list, no tabs. */
@@ -62,6 +67,16 @@ data class TakenCareUi(
     /** "Updating. This is from 6:58 AM.", while a slow refresh runs. */
     val updating: String? = null,
     val online: Boolean = true,
+    /** The deal agent is on: what was done before today is a row at the end, "View earlier activity". */
+    val deals: Boolean = false,
+    /** "Your December", in the month after. */
+    val recap: RecapRowDto? = null,
+)
+
+/** More that belongs on the page and draws itself (`deal_learning`): under "Coming up", and at the end of "Done today". */
+class CareExtras(
+    val afterComingUp: (@Composable () -> Unit)? = null,
+    val afterDone: (@Composable () -> Unit)? = null,
 )
 
 /** What the page's rows do. */
@@ -70,23 +85,28 @@ class TakenCareActions(
     val onTurnOn: (CareRowUi) -> Unit,
     val onEarlier: () -> Unit,
     val onMemory: () -> Unit,
+    val onOpenLink: (String) -> Unit = {},
 )
 
 @Composable
 fun TakenCareList(
     ui: TakenCareUi,
     actions: TakenCareActions,
+    extras: CareExtras = CareExtras(),
 ) {
     ui.updating?.let { UpdatingLine(it, turning = ui.online) }
     ui.paused?.let { CareNote(PantopusIcon.Pause, it, Modifier.testTag("takenCare.paused")) }
     if (ui.comingUp.isNotEmpty()) {
         CareSection("Coming up") { CareUiRows(ui.comingUp, actions, "takenCare.comingUp") }
     }
-    if (ui.doneToday.isNotEmpty() || ui.hasEarlier || ui.doneProblem != null) {
+    extras.afterComingUp?.invoke()
+    val earlierBeside = ui.hasEarlier && !ui.deals
+    val anythingDone = ui.doneToday.isNotEmpty() || ui.doneProblem != null
+    if (anythingDone || earlierBeside || extras.afterDone != null) {
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             CareSectionTitle(
                 "Done today",
-                action = "Earlier".takeIf { ui.hasEarlier },
+                action = "Earlier".takeIf { earlierBeside },
                 actionTag = "takenCare.earlier",
                 onAction = actions.onEarlier,
             )
@@ -101,10 +121,15 @@ fun TakenCareList(
             } else {
                 CareUiRows(ui.doneToday, actions, "takenCare.done")
             }
+            extras.afterDone?.invoke()
         }
     }
     if (ui.off.isNotEmpty()) CareSection("Off") { CareUiRows(ui.off, actions, "takenCare.off") }
     MemoryRow(actions.onMemory)
+    ui.recap?.let { RecapRow(it, actions.onOpenLink) }
+    if (ui.hasEarlier && ui.deals) {
+        CareTextAction("View earlier activity", actions.onEarlier, Modifier.fillMaxWidth().testTag("takenCare.earlier"))
+    }
 }
 
 @Composable
@@ -134,6 +159,7 @@ fun CareUiRows(
             modifier = Modifier.testTag("takenCare.row"),
             note = row.note,
             muted = row.muted,
+            below = row.badge?.let { { DealBadge(it) } },
             trailingBelow = (row.action?.length ?: 0) > SHORT_LABEL,
             trailing =
                 row.action?.let { label ->
@@ -162,6 +188,26 @@ fun MemoryRow(onOpen: () -> Unit) {
     }
 }
 
+/** What was completed in the month before: one quiet row, without a dot or a count. */
+@Composable
+internal fun RecapRow(
+    row: RecapRowDto,
+    onOpenLink: (String) -> Unit,
+) {
+    val link = row.link?.takeIf(DeepLinkRouter::canRoute) ?: return
+    CareCard {
+        CareRow(
+            PantopusIcon.CalendarCheck,
+            CareTone.Muted,
+            row.title,
+            null,
+            { onOpenLink(link) },
+            Modifier.testTag("takenCare.recap"),
+            plainIcon = true,
+        )
+    }
+}
+
 /** The way to what falls in the days they are away, after everything else. */
 @Composable
 internal fun GoingAwayRow(
@@ -180,6 +226,53 @@ internal fun GoingAwayRow(
             plainIcon = true,
         )
     }
+}
+
+/** Jobs for a weekend that don't overlap, towards a target after costs (`deal_learning`). */
+@Composable
+internal fun PlanWeekendEntry(onOpen: () -> Unit) =
+    CareCard {
+        CareRow(
+            PantopusIcon.CalendarDays,
+            CareTone.Muted,
+            "Plan my weekend",
+            "Say how much you want to earn. I suggest jobs that don’t overlap.",
+            onOpen,
+            Modifier.testTag("takenCare.planWeekend"),
+            plainIcon = true,
+        )
+    }
+
+/** A search of their own that Pantopus could do for them, while `deal_agent` is on for items. */
+@Composable
+internal fun FindItemEntry(onOpen: () -> Unit) =
+    CareCard {
+        CareRow(
+            PantopusIcon.Search,
+            CareTone.Muted,
+            "Find it for me",
+            "Say what you’re looking for. You approve before anything is bought.",
+            onOpen,
+            Modifier.testTag("takenCare.findItem"),
+            plainIcon = true,
+        )
+    }
+
+/** The way to the one inbox of everything they sell. */
+@Composable
+internal fun SellingEntry(
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+) = CareCard(modifier) {
+    CareRow(
+        PantopusIcon.Tag,
+        CareTone.Muted,
+        "What you sell",
+        "Every offer in one place, also on your private matches.",
+        onOpen,
+        Modifier.testTag("takenCare.selling"),
+        plainIcon = true,
+    )
 }
 
 /** The page's shape on its first opening. */

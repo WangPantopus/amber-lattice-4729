@@ -354,7 +354,18 @@ async function transition(orderId, from, to, patch = {}) {
     logger.error('businessOrders.transition_failed', { orderId, to, error: error?.message });
     throw unavailable();
   }
+  if (data.ok && data.changed && ['completed', 'cancelled'].includes(to)) countVisitAgain(data.order);
   return data;
+}
+
+/**
+ * An order with no card payment (paid at pickup, or covered by a gift card) is a visit its customer made: counted when
+ * it is picked up, and taken back when it is called off. A card order's visit is its payment's. Never waited for,
+ * never throws, and changes no fee (BusinessCustomer.visit_count).
+ */
+function countVisitAgain(order) {
+  if (!order?.customer_user_id || order.payment_id) return;
+  void require('../businessCustomers').recountBusinessCustomer(order.business_user_id, order.customer_user_id);
 }
 
 /**
@@ -920,6 +931,11 @@ async function decline(order, { reason, note = null, soldOutItemIds = null, acto
       .eq('business_user_id', order.business_user_id).in('id', soldOut);
     if (error) logger.warn('businessOrders.sold_out_not_marked', { orderId: order.id, error: error.message });
   }
+  // The reason as a word, and what had run out, for the business's Insights ("Turned down as sold out"). Every item it was for
+  // when nobody said which and there was only one. Nothing the customer reads, and never a reason to fail.
+  const { error: whyError } = await supabaseAdmin.from('BusinessOrder')
+    .update({ decline_code: reason, sold_out_item_ids: reason === 'sold_out' && soldOut.length ? soldOut : null }).eq('id', order.id);
+  if (whyError) logger.warn('businessOrders.reason_not_kept', { orderId: order.id, error: whyError.message });
   if (actorId) {
     await require('../businessActing').audit({ businessUserId: order.business_user_id, actorUserId: actorId, action: `orders.${ended.status === 'declined' ? 'decline' : 'cancel'}`,
       targetType: 'BusinessOrder', targetId: order.id, metadata: { order_number: order.order_number, reason } }).catch(() => null);

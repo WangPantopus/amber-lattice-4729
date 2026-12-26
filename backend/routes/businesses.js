@@ -65,6 +65,7 @@ const optionalAuth = require('../middleware/optionalAuth');
 const validate = require('../middleware/validate');
 const Joi = require('joi');
 const logger = require('../utils/logger');
+const { inWords } = require('../utils/inWords');
 const { geocodeAddress } = require('../utils/geocoding');
 const { businessesByText } = require('../services/businessDiscovery/textSearch');
 const { businessMapOn } = require('../services/businessMap/on');
@@ -115,8 +116,10 @@ const { businessCardExtras } = require('../services/businessMap/live');
 const { schedulingOn } = require('../services/scheduling/schedulingShared');
 const businessInsights = require('../services/businessInsights');
 const { clientIpKey } = require('../utils/clientIpKey');
+const { readerKeyOf } = require('../utils/readerKey');
 const { publicServiceArea } = require('../utils/publicServiceArea');
 const insightSources = require('../services/businessInsights/sources');
+const ownerLetter = require('../services/businessInsights/ownerLetter');
 
 
 // ============ CONSTANTS ============
@@ -1337,7 +1340,7 @@ router.get('/discover', verifyToken, async (req, res) => {
       average_rating: b.average_rating || 0,
       review_count: b.review_count || 0,
       // The apps print this under the name as it is, so it is the kind of business in words, not the legal type's key.
-      business_type: b.categories?.[0] || LEGAL_TYPE_IN_WORDS[b.business_type] || null,
+      business_type: inWords(b.categories?.[0]) || LEGAL_TYPE_IN_WORDS[b.business_type] || null,
       categories: b.categories || [],
       description: b.description || null,
       public_phone: b.public_phone || null,
@@ -4203,11 +4206,11 @@ router.post('/:businessId/pages/:pageId/revisions/:rev/restore', verifyToken, as
 
 /**
  * One page view from an app's open (never who viewed: F-INV-2), unless the reader is on the business's team or opened
- * the same page from the same place a few seconds ago (counted once; `readerKey` is held in memory only).
+ * the same page from the same place a little while ago (one visit; `readerKey` is held in memory only).
  */
 async function logPublicView(businessId, viewerId, source, readerKey) {
   try {
-    if (require('../services/businessInsights/funnel').seenRecently(`view|${readerKey}|${businessId}|${source}`)) return;
+    if (require('../services/businessInsights/funnel').sameVisit(readerKey, businessId, source)) return;
     if (viewerId && await require('../services/businessMoney/shared').isBusinessInsider(businessId, viewerId)) return;
     const { error } = await supabaseAdmin.from('BusinessProfileView').insert({ business_user_id: businessId, viewer_user_id: null, source });
     if (error) throw error;
@@ -4258,8 +4261,7 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
     // An app opening the page says where from (?source=, allowlisted): that open is a page view (Wave F). Without a
     // source nothing is counted, as before; the business's own team never is.
     if (insightSources.VIEW_SOURCES.includes(String(req.query.source || ''))) {
-      void logPublicView(bizUser.id, req.user?.id || null, req.query.source,
-        req.user?.id ? `u:${req.user.id}` : `a:${clientIpKey(req)}:${req.get('user-agent') || ''}`);
+      void logPublicView(bizUser.id, req.user?.id || null, req.query.source, readerKeyOf(req));
     }
 
     // Get active locations, as anyone outside the business may see them
@@ -4803,8 +4805,7 @@ router.post('/:businessId/views', optionalAuth, profileViewLimiter, async (req, 
     if (!(await funnel.isCountableBusiness(businessId).catch(() => false))) {
       return res.json({ logged: false });
     }
-    const readerKey = userId || clientIpKey(req);
-    if (funnel.seenRecently(`view|${readerKey}|${businessId}|${source}`)) {
+    if (funnel.sameVisit(readerKeyOf(req), businessId, source)) {
       return res.json({ logged: false });
     }
 
@@ -5124,6 +5125,38 @@ router.get('/:businessId/local-potential', verifyToken, async (req, res) => {
 });
 
 /**
+ * GET and PATCH /:businessId/owner-letter — how often the letter about the business's week comes to its owner's Mail:
+ * { owner_letter: 'weekly' | 'monthly' | 'off', yours }. Anyone who may see Insights reads it; only the owner it comes to
+ * changes it.
+ */
+router.get('/:businessId/owner-letter', verifyToken, async (req, res) => {
+  try {
+    const businessId = String(req.params.businessId).toLowerCase();
+    if (!(await businessInsights.v2On(businessId))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    const access = await checkBusinessPermission(businessId, req.user.id, 'insights.view');
+    if (!access.hasAccess) return res.status(403).json({ error: 'You do not have permission to view insights' });
+    return res.json(await ownerLetter.settingOf(businessId, req.user.id));
+  } catch (err) {
+    logger.error('Owner letter setting unread', { error: err.message });
+    return res.status(500).json({ error: "We couldn't load this right now. Please try again." });
+  }
+});
+
+router.patch('/:businessId/owner-letter', verifyToken, validate(Joi.object({ owner_letter: Joi.string().valid(...ownerLetter.CHOICES).required() })), async (req, res) => {
+  try {
+    const businessId = String(req.params.businessId).toLowerCase();
+    if (!(await businessInsights.v2On(businessId))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    const { yours } = await ownerLetter.settingOf(businessId, req.user.id);
+    if (!yours) return res.status(403).json({ error: 'Only the owner this letter comes to can change it.' });
+    await ownerLetter.setLetter(businessId, req.body.owner_letter);
+    return res.json({ owner_letter: req.body.owner_letter, yours: true });
+  } catch (err) {
+    logger.error('Owner letter setting not saved', { error: err.message });
+    return res.status(500).json({ error: "We couldn't save this right now. Please try again." });
+  }
+});
+
+/**
  * Rate limiter for public events: 60 a minute per network address and signed-in person (they are fire-and-forget
  * taps; a real person never needs more).
  */
@@ -5154,7 +5187,7 @@ router.post('/:businessId/public-events', optionalAuth, publicEventLimiter, vali
   try {
     if (!(await businessInsights.v2On(businessId))) return;
     // Who tapped, only to tell a repeated tap apart, and only in this process's memory.
-    const viewerKey = req.user?.id ? `u:${req.user.id}` : `a:${clientIpKey(req)}:${req.get('user-agent') || ''}`;
+    const viewerKey = readerKeyOf(req);
     await require('../services/businessInsights/funnel').recordPublicEvent({
       businessId, event: req.body.event, source: req.body.source, viewerId: req.user?.id || null, viewerKey,
     });

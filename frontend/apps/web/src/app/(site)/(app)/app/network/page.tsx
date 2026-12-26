@@ -7,6 +7,7 @@ import { useSearchParams } from 'next/navigation';
 import * as api from '@pantopus/api';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
+import SearchElsewhere from '@/components/discover/SearchElsewhere';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
 import type { UserProfile, BusinessUser, Home } from '@pantopus/types';
 import { launchFeatures } from '@/lib/featureFlags';
@@ -371,7 +372,8 @@ function DiscoverPageContent() {
 
         {canRunSearch && !loading && searchedCurrent && !searchFailed && totalCount === 0 && (
           <div className="rounded-xl border border-app bg-surface p-8 text-center text-app-secondary">
-            No results found. Check the spelling, or try another word.
+            <p>No people, businesses or screens found. Check the spelling, or try another word.</p>
+            <SearchElsewhere className="mt-3" />
           </div>
         )}
       </main>

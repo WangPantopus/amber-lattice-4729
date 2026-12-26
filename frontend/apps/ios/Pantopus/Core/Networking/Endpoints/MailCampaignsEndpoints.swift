@@ -75,11 +75,23 @@ public enum MailCampaignsEndpoints {
         Endpoint(method: .post, path: "\(base(businessId))/\(campaignId)/\(action)")
     }
 
+    /// `POST …/mail-campaigns/:campaignId/draft-again` → `{ campaign, step }` — route `backend/routes/mailCampaigns.js`.
+    /// A new draft from a campaign that went out, with one thing changed. Nothing is sent.
+    public static func draftAgain(businessId: String, campaignId: String, change: String) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "\(base(businessId))/\(campaignId)/draft-again",
+            body: MailCampaignDraftAgainRequest(change: change)
+        )
+    }
+
     /// `GET …/mail-campaigns/:campaignId/metrics` — route `backend/routes/mailCampaignMoney.js`. Aggregate only.
-    public static func metrics(businessId: String, campaignId: String) -> Endpoint {
+    /// `compare`: the earlier campaigns to put beside it (empty: none); nil leaves the choice to the server.
+    public static func metrics(businessId: String, campaignId: String, compare: [String]? = nil) -> Endpoint {
         Endpoint(
             method: .get,
             path: "\(base(businessId))/\(campaignId)/metrics",
+            query: compare.map { ["compare": $0.joined(separator: ",")] } ?? [:],
             cachePolicy: .reloadIgnoringLocalCacheData
         )
     }

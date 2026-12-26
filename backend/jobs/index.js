@@ -17,6 +17,7 @@
 //   - propertyRecordsDaily       → daily at 00:20 UTC (county lookups, vendor calls)
 //   - recomputeUtilityScores     → every 15 minutes (Social Layer)
 //   - monthlyReceiptJob          → 1st of month at 9:00 AM PT (17:00 UTC)
+//   - ownerLetters               → every day at 10:20 and 11:20 UTC
 //   - propertyTaxWatch           → Fridays at 02:20 UTC (the Home Money Check's yearly watch)
 //   - authRegistryPrune          → hourly at :50 (persistent login)
 //   - nearbyNudges               → hourly at :27 (AI assistant phase 2)
@@ -126,6 +127,7 @@ const rateWatchEvaluate = require('./rateWatchEvaluate');
 const propertyTaxWatch = require('./propertyTaxWatch');
 // Monthly receipt
 const monthlyReceiptJob = require('./monthlyReceiptJob');
+const ownerLetters = require('./ownerLetters');
 // Neighborhood density
 const neighborhoodPreviewRefresh = require('./neighborhoodPreviewRefresh');
 // Assignment coordination jobs
@@ -517,6 +519,14 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Marketplace sales that wait for Stripe ───
+  // Every 2 minutes: a charge or a let-go hold whose answer was never clear, or that a restart left, is asked about again under the same key.
+  scheduleCron('*/2 * * * *', wrapJob('sale-endings', () => require('../services/marketplace/listingOfferService').settleEndings()), { scheduled: true, timezone: 'UTC' });
+
+  // ─── Marketplace handovers that wait for a person ───
+  // Every 10 minutes: said again when half of the time is over and nobody has begun, and when all of it is.
+  scheduleCron('7,17,27,37,47,57 * * * *', wrapJob('handover-problems', () => require('../services/marketplace/handoverProblems').remind()), { scheduled: true, timezone: 'UTC' });
+
   // ─── Compute Reputation Scores (Marketplace) ───
   // Runs every 30 minutes at :07/:37.
   // Recomputes reputation for users with recent reviews
@@ -863,6 +873,14 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Owner's letter ───
+  // Every day at 10:20 and 11:20 UTC: past midnight from Hawaii to the East Coast, and before the morning's mail. The second run
+  // is for a business the first one couldn't count.
+  scheduleCron('20 10,11 * * *', wrapJob('ownerLetters', ownerLetters), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
   // ─── Neighborhood Preview Refresh (Density) ───
   // Runs every 15 minutes at :02/:17/:32/:47.
   // Counts verified users per geohash-6 cell, upserts NeighborhoodPreview,
@@ -1159,6 +1177,14 @@ function startJobs(options = {}) {
     scheduled: true,
     timezone: 'UTC',
   });
+
+  // ─── Deals (docs/product/deal-agent) ───
+  // Every 10 minutes: searches and comparisons people turned on (services/deals/job.js). It looks and tells its owner; it never
+  // bids, hires or pays. Each is claimed first, so two servers never run one. Nothing is due while the switch is off.
+  scheduleCron('4-59/10 * * * *', wrapJob('deals', () => require('../services/deals/job').runDeals()), { scheduled: true, timezone: 'UTC' });
+  // Every 2 minutes: negotiations that ran out end, and people who said "Negotiate for me" are answered for (services/deals/talk/run.js),
+  // always the same time after an offer came. The database lets one answer through for each step, however many servers try.
+  scheduleCron('1-59/2 * * * *', wrapJob('deal-talks', () => require('../services/deals/talk/run').runTalks()), { scheduled: true, timezone: 'UTC' });
 
   // ─── Nearby nudges (AI assistant phase 2) ───
   // Hourly at :27: lost-and-found pairs judged by the model (a pair at most once in 7

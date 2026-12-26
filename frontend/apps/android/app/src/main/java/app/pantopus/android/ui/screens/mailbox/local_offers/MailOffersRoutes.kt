@@ -50,17 +50,24 @@ object MailOffersRoutes {
         businessName: String,
     ): String = "businesses/$businessId/mail-offers?$BUSINESS_NAME_KEY=${Uri.encode(businessName)}"
 
-    /** One campaign's page: budget, status, funnel, paper comparison. */
-    const val BUSINESS_CAMPAIGN = "businesses/{$BUSINESS_ID_KEY}/mail-offers/{$CAMPAIGN_ID_KEY}"
+    /** One campaign's page: its results, or how to pay for it. */
+    const val BUSINESS_CAMPAIGN =
+        "businesses/{$BUSINESS_ID_KEY}/mail-offers/{$CAMPAIGN_ID_KEY}?$BUSINESS_NAME_KEY={$BUSINESS_NAME_KEY}"
 
     val businessCampaignArguments: List<NamedNavArgument> =
         listOf(
             navArgument(BUSINESS_ID_KEY) { type = NavType.StringType },
             navArgument(CAMPAIGN_ID_KEY) { type = NavType.StringType },
+            navArgument(BUSINESS_NAME_KEY) {
+                type = NavType.StringType
+                nullable = true
+                defaultValue = null
+            },
         )
 
     fun businessCampaign(
         businessId: String,
         campaignId: String,
-    ): String = "businesses/$businessId/mail-offers/$campaignId"
+        businessName: String,
+    ): String = "businesses/$businessId/mail-offers/$campaignId?$BUSINESS_NAME_KEY=${Uri.encode(businessName)}"
 }

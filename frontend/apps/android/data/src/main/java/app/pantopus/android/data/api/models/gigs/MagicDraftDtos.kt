@@ -2,6 +2,7 @@
 
 package app.pantopus.android.data.api.models.gigs
 
+import app.pantopus.android.data.api.models.deals.RequirementPickDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -96,6 +97,8 @@ data class MagicDraftDto(
     @Json(name = "scope_description") val scopeDescription: String? = null,
     @Json(name = "deposit_required") val depositRequired: Boolean? = null,
     @Json(name = "deposit_amount") val depositAmount: Double? = null,
+    /** What the job must include (`gig_scope`); left out while the switch is off. */
+    val requirements: List<RequirementPickDto>? = null,
 )
 
 /** One delivery-errand list item. Fields are camelCase on the wire. */

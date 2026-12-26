@@ -190,6 +190,12 @@ export default function BusinessDashboardPage() {
     }
   }, [money, moneyHub.isLoading, loading, tab, businessId, router, searchParams]);
 
+  // A letter's "Update … stock": the item itself, over the catalog.
+  const askedItem = tab === 'catalog' ? searchParams.get('item') : null;
+  useEffect(() => {
+    if (askedItem && /^[0-9a-f-]{36}$/i.test(askedItem)) router.replace(`/app/business/${businessId}/catalog/${askedItem}/edit`);
+  }, [askedItem, businessId, router]);
+
   // A Mail & Offers link while the feature is off opens the overview: it isn't the person's role that keeps it shut.
   const mailOff = tab === 'mail' && mailCampaignsFlag.isFetched && !mailCampaigns;
   useEffect(() => {
@@ -467,9 +473,11 @@ export default function BusinessDashboardPage() {
         )}
         {tabAllowed && tab === 'reviews' && <ReviewsTab businessId={businessId} businessName={business?.name || 'Business'} canRespond={can('reviews.respond')} />}
         {tabAllowed && tab === 'payments' && <PaymentsTab businessId={businessId} />}
-        {tabAllowed && tab === 'insights' && <InsightsTab businessId={businessId} businessUsername={business?.username} can={can} />}
+        {tabAllowed && tab === 'insights' && <InsightsTab businessId={businessId} businessName={business?.name} businessUsername={business?.username} can={can} />}
         {tabAllowed && tab === 'mail' && business && (
-          <MailOffersTab businessId={businessId} business={business} profile={profile} locations={locations} canManage={can('ads.manage')} />
+          <MailOffersTab businessId={businessId} business={business} profile={profile} locations={locations} canManage={can('ads.manage')}
+            onScan={canScanCoupons ? () => setScanOpen(true) : null}
+            onOrderingSettings={opens('orders') && commerceSettings ? () => router.push(`${businessTabHref(businessId, 'orders')}&panel=settings`) : null} />
         )}
         {tabAllowed && tab === 'customers' && <CustomersTab businessId={businessId} access={customerAccess} />}
         {tabAllowed && tab === 'loyalty' && <LoyaltyTab businessId={businessId} canEdit={can('catalog.manage')} />}
@@ -483,7 +491,7 @@ export default function BusinessDashboardPage() {
         {tabAllowed && tab === 'inbox' && <InboxTab businessId={businessId} />}
         {tabAllowed && tab === 'orders' && (
           <OrdersTab businessId={businessId} username={profile?.is_published ? business?.username : null} settings={commerceSettings} onSettings={takeSettings} live={orders} isOwner={access.isOwner} canEditItems={can('catalog.edit')} payoutsHref={payoutsHref}
-            openOrderId={searchParams.get('order')} openRefunds={searchParams.get('view') === 'refunds'} onOrderClosed={() => router.replace(businessTabHref(businessId, 'orders'))} />
+            openOrderId={searchParams.get('order')} openRefunds={searchParams.get('view') === 'refunds'} openSettings={searchParams.get('panel') === 'settings'} onOrderClosed={() => router.replace(businessTabHref(businessId, 'orders'))} />
         )}
         {tabAllowed && tab === 'quotes' && <QuotesTab businessId={businessId} canReply={can('inbox.reply')} canQuote={can('quotes.manage')} />}
         {tab === 'settings' && !can('profile.edit') && <p className="text-sm text-app-secondary">Your role cannot edit business settings. Ask the business owner for access.</p>}

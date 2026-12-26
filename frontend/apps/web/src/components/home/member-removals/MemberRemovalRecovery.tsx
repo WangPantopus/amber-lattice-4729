@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { myHomesQuery } from '@/lib/myHomes';
 import * as api from '@pantopus/api';
+import StillThere from './StillThere';
 import { useRemoval } from './useRemoval';
 import { removalMessage, validRemovalInput, type RemovalSummary } from './removalModel';
 import { usernameHandle } from '@pantopus/utils';
@@ -22,6 +23,10 @@ export default function MemberRemovalRecovery({ homeId, targetId, self = false }
   const { data: listed } = useQuery(myHomesQuery());
   const asked = own ? own.is_self && ['pending_approval', 'pending_postcard', 'pending_doc', 'pending', 'unverified'].includes(own.verification_status ?? '')
     : self && listed?.homes?.find((home) => home.id === homeId)?.access_kind === 'verification';
+  // Kept from before they leave: afterwards the home isn't in their list any more.
+  const [leftAddress, setLeftAddress] = useState<string | null>(null);
+  const listedAddress = listed?.homes?.find((home) => home.id === (context?.home_id ?? draft?.home_id))?.address ?? null;
+  useEffect(() => { if (listedAddress) setLeftAddress(listedAddress); }, [listedAddress]);
   const reviewToken = context?.decision_token;
   const reviewHeading = useRef<HTMLHeadingElement>(null), cancelHeading = useRef<HTMLParagraphElement>(null);
   const reviewStart = useRef<HTMLButtonElement>(null), hadReview = useRef(false);
@@ -69,6 +74,7 @@ export default function MemberRemovalRecovery({ homeId, targetId, self = false }
             : outcome?.state === 'cancelled' ? <p role="status" className="text-sm">Nothing changed. This attempt was discarded before it took effect.</p>
               : outcome?.state === 'rejected' ? <p role="status" className="text-sm">{removalMessage(outcome.code)}</p>
                 : <p className="text-sm">We couldn’t confirm whether this went through. Check again, or try again.</p>}
+          {leftHome && <StillThere homeId={draft.home_id} address={leftAddress} />}
           {vm.canAcknowledge ? <button className={primary} disabled={vm.busy} onClick={() => void finish(draft.request_id)}>Done</button>
             : <div className="flex flex-wrap gap-2">
               <button className={button} disabled={vm.busy} onClick={() => void vm.recover('status', draft.request_id)}>Check again</button>

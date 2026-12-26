@@ -169,7 +169,7 @@ struct ClaimConfirmStep: View {
                             if chip.isOn { Icon(.check, size: 12, strokeWidth: 3, color: Theme.Color.business) }
                             Text(chip.name)
                                 .scaledFont(14, weight: .semibold)
-                                .foregroundStyle(chip.isOn ? Theme.Color.businessDark : Theme.Color.appTextStrong)
+                                .foregroundStyle(chip.isOn ? Theme.Color.businessInk : Theme.Color.appTextStrong)
                         }
                         .padding(.horizontal, Spacing.s3)
                         .frame(minHeight: 36)
@@ -425,7 +425,7 @@ private struct ClaimEditableField: View {
                         .accessibilityHidden(true)
                     Text(source.line)
                         .scaledFont(12)
-                        .foregroundStyle(source.isSuggestion ? Theme.Color.businessDark : Theme.Color.appTextSecondary)
+                        .foregroundStyle(source.isSuggestion ? Theme.Color.businessInk : Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
@@ -438,7 +438,7 @@ private struct ClaimEditableField: View {
                     } label: {
                         Text(useTitle(option))
                             .scaledFont(13, weight: .semibold)
-                            .foregroundStyle(Theme.Color.businessDark)
+                            .foregroundStyle(Theme.Color.businessInk)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
@@ -508,7 +508,7 @@ private struct ClaimHoursDayRow: View {
                 Button(action: onAdd) {
                     Text("Add a second time")
                         .scaledFont(14, weight: .semibold)
-                        .foregroundStyle(Theme.Color.businessDark)
+                        .foregroundStyle(Theme.Color.businessInk)
                         .frame(maxWidth: .infinity, minHeight: 32, alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
                         .contentShape(Rectangle())
                         .pointerRowHover(outset: Spacing.s2)
