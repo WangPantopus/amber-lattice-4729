@@ -12,6 +12,7 @@ import app.pantopus.android.data.api.models.deals.DealLevelThenDto
 import app.pantopus.android.data.api.models.deals.FactListDto
 import app.pantopus.android.data.api.models.deals.FactRowDto
 import app.pantopus.android.data.api.models.deals.HomeSearchThereDto
+import app.pantopus.android.data.api.models.deals.ItemGoalDto
 import app.pantopus.android.data.api.models.deals.ItemPreviewResponse
 import app.pantopus.android.data.api.models.listings.ItemSearchFiltersDto
 import app.pantopus.android.data.api.models.listings.SaveItemSearchBody
@@ -292,13 +293,17 @@ class FindItemViewModel
                 val known = own != null || handed != null
                 val start = FindItemDraft.from(terms, saved = known, category = saved[CATEGORY_KEY])
                 // Only a search that is there said what goes first; a new one follows what is remembered until they choose.
-                val draft = typed ?: start.copy(repeat = repeat, preferSaid = own != null)
+                val draft = typed ?: start.copy(repeat = repeat, preferSaid = own != null).leveledAs(own)
                 _ui.update { it.copy(loading = false, draft = draft, warning = warning, repeats = clock != null) }
                 // A must of a search that is changed waits for this list, and nothing else asks for it before something is typed.
                 readFacts()
                 readBack.anew(readable())
             }
         }
+
+        /** While a permission stands "Handle everything" is what they chose, whichever of the two others it is saved as. */
+        private fun FindItemDraft.leveledAs(own: ItemGoalDto?): FindItemDraft =
+            if (own?.chosenLevel == DealLevelDto.HANDLE) copy(level = DealLevelDto.HANDLE) else this
 
         /** What the marketplace was asked for goes along; everything else is the server's to fill in. */
         private fun opening(): RawJson = FindItemDraft.opening(saved[QUERY_KEY], saved[CATEGORY_KEY], saved[SEARCH_KEY], saved[WATCH_KEY])

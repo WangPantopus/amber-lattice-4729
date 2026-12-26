@@ -22,6 +22,8 @@ data class HoldPermissionDto(
     val title: String = "",
     val line: String? = null,
     @Json(name = "take_back") val takeBack: HoldTakeBackDto? = null,
+    /** On the permission's own page: the words they allowed, to be read again. */
+    val text: String? = null,
 ) {
     /** Something is allowed, and can be taken back. */
     val stands: Boolean get() = takeBack != null
@@ -228,6 +230,8 @@ data class HoldReceiptDto(
     /** "$215 + $15" */
     val parts: String? = null,
     val month: HoldTextOfMonthDto? = null,
+    /** Why nothing was held, or why it ended. */
+    val why: String? = null,
     val allowed: HoldAllowedDto = HoldAllowedDto(),
     val confirmed: List<HoldConfirmedDto> = emptyList(),
     val happened: List<HoldEventDto> = emptyList(),

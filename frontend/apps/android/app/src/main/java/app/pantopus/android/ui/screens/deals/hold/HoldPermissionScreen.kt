@@ -145,10 +145,18 @@ private fun Step(
 /** What the search can still say, and nothing else is in the way. */
 private val SAY_IT_FIRST = setOf("NOT_NEGOTIATING", "KIND_MISSING", "LIMIT_MISSING")
 
-/** What stands already, over the choice of a new one. */
+/** What stands already, over the choice of a new one, with the words they allowed. */
 @Composable
 private fun Given(given: HoldPermissionDto?) {
-    given?.takeIf { it.stands }?.let { DealCard(it.title, it.line, Modifier.testTag("hold.given"), tone = DealTone.Good) }
+    if (given?.stands != true) return
+    var reads by rememberSaveable { mutableStateOf(false) }
+    DealGroup {
+        DealCard(given.title, given.line, Modifier.testTag("hold.given"), tone = DealTone.Good)
+        given.text?.takeIf { it.isNotBlank() }?.let { words ->
+            CareTextAction(if (reads) "Close" else "Read what you allowed", { reads = !reads }, Modifier.testTag("hold.given.read"))
+            if (reads) AllowedWords(words)
+        }
+    }
 }
 
 @Composable
