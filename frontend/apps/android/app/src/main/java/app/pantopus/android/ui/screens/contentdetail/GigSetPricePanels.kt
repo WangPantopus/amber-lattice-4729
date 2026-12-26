@@ -39,6 +39,7 @@ import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.bid.BidPurpose
 import app.pantopus.android.ui.screens.deals.compare.ByPantopus
+import app.pantopus.android.ui.screens.deals.compare.EndedReservationCard
 import app.pantopus.android.ui.screens.deals.compare.ReservedForMe
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.gigs.gigMoney
@@ -256,6 +257,7 @@ internal fun GigMyOfferPanel(
     if (!mine.isWaiting && !passed) return
 
     PriceSection(title = "Your offer", testTag = "gigDetail.yourOffer") {
+        EndedReservationCard(mine.endedReservation.takeIf { mine.reservation == null }, "gigDetail.yourOffer.ended")
         PriceCard(testTag = "gigDetail.yourOffer.card") {
             val until = pickByLabel(mine.expiresAt)?.let { " They have until $it to pick." }.orEmpty()
             // "Pantopus, for you": then the yes is Pantopus's, as they allowed, and the words say so.
