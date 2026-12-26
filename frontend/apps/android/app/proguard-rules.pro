@@ -61,6 +61,12 @@
 -keep class com.github.nkzawa.** { *; }
 -dontwarn org.json.**
 
+# ─── WebRTC (voice calls) ─────────────────────────────────────────
+# Its native library finds these classes and their methods by name, and its
+# AAR brings no rules of its own: shrunk, the app dies as a call begins.
+-keep class org.webrtc.** { *; }
+-keep class org.jni_zero.** { *; }
+
 # ─── Stripe ───────────────────────────────────────────────────────
 -keep class com.stripe.android.** { *; }
 -keep class com.stripe.android.model.** { *; }
