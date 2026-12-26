@@ -389,7 +389,7 @@ extension NavigationDrawerViewModel {
     /// Every other row it had stays in the collapsed More group (`moreItems`, BRIEF R3), under its own gate.
     private var personalSections: [NavigationDrawerSection] {
         let orders = Self.item(.shoppingBag, "Orders, bookings & rewards", .activityHub)
-        var activity = [Self.item(.sparkles, "Taken care of", .takenCareOf), orders]
+        var activity = [Self.item(.sparkles, "Taken care of", .takenCareOf), orders, Self.item(.truck, "Crew Days", .crewDays)]
         if hasActiveSupportTrain { activity.append(Self.item(.utensils, "Support Trains", .supportTrains)) }
         let noHomes = homesLoaded && homes.isEmpty && !hasHomeInReview
         let noBusinesses = businessesLoaded && businesses.isEmpty

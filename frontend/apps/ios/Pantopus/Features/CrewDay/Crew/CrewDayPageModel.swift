@@ -1,0 +1,147 @@
+//
+//  CrewDayPageModel.swift
+//  Pantopus
+//
+//  One Crew Day for its crew: what the server says of it, and what the crew does about the whole day.
+//
+
+import Foundation
+import Observation
+
+@Observable
+@MainActor
+final class CrewDayPageModel {
+    enum Sheet: String, Identifiable {
+        case share, confirm, move, message, late, team, cancel
+
+        var id: String {
+            rawValue
+        }
+    }
+
+    let businessId: String
+    let dayId: String
+    private(set) var phase = CrewDayPhase<CrewDayDetailDTO>.loading
+    private(set) var busy: String?
+    var problem: String?
+    var toast: ToastMessage?
+    var sheet: Sheet?
+    /// The date of the route on screen, where there are several.
+    var routeDate: String?
+    /// The team, for who works this route; nil until it is read.
+    private(set) var team: [(id: String, name: String)]?
+
+    init(businessId: String, dayId: String) {
+        self.businessId = businessId
+        self.dayId = dayId
+    }
+
+    var day: CrewDayDetailDTO? {
+        phase.value
+    }
+
+    func load() async {
+        guard busy == nil else { return }
+        do {
+            let day: CrewDayDetailDTO = try await APIClient.shared.request(CrewDayCrewEndpoints.day(dayId))
+            if busy == nil { phase = .loaded(day) }
+        } catch is CancellationError {
+            return
+        } catch {
+            phase = .after(error, showing: phase)
+        }
+    }
+
+    func open(_ next: Sheet) {
+        problem = nil
+        sheet = next
+    }
+
+    /// Runs one step about the day; `said` gives its confirmation from how many homes it reached.
+    func run(
+        _ key: String,
+        _ endpoint: Endpoint,
+        said: (@MainActor (CrewDayDetailAnswer.Result?) -> String?)? = nil
+    ) async {
+        guard busy == nil else { return }
+        busy = key
+        problem = nil
+        defer { busy = nil }
+        do {
+            let answer: CrewDayDetailAnswer = try await APIClient.shared.request(endpoint)
+            phase = .loaded(answer.crewDay)
+            sheet = nil
+            if let words = said?(answer.result) { toast = ToastMessage(text: words, kind: .success) }
+        } catch {
+            problem = CrewDayErrors.message(error)
+        }
+    }
+
+    /// A step at the next stop, straight from the route.
+    func atStop(_ key: String, _ endpoint: Endpoint) async {
+        guard busy == nil else { return }
+        busy = key
+        problem = nil
+        do {
+            _ = try await APIClient.shared.request(endpoint, as: CrewDayHomeAnswer.self)
+            // The same home open beside the day reads again too.
+            NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
+        } catch {
+            problem = CrewDayErrors.message(error)
+        }
+        busy = nil
+        await load()
+    }
+
+    func readTeam() async {
+        guard team == nil else { return }
+        do {
+            let read: BusinessTeamMembersResponse = try await APIClient.shared
+                .request(BusinessTeamEndpoints.members(businessId: businessId))
+            team = read.members.compactMap { member in
+                member.user.map { ($0.id, $0.name ?? $0.username ?? "Team member") }
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            problem = "We couldn't read your team. Check your connection, close this and open it again."
+        }
+    }
+
+    // MARK: The route
+
+    /// The route on screen: the date picked, else the first with work left.
+    var route: CrewDayDetailDTO.Route? {
+        guard let day else { return nil }
+        return day.routes.first { $0.date == routeDate } ?? day.routes.first { $0.done < $0.total } ?? day.routes.first
+    }
+
+    /// The day is here: its route shows, with the addresses the server opened.
+    var isOnDay: Bool {
+        guard let day else { return false }
+        return day.status == "in_progress" || day.routes.contains { $0.stops.contains { $0.address != nil } }
+    }
+
+    /// The first home still to be worked on, on the day itself.
+    var nextStop: CrewDayHomeDTO? {
+        guard isOnDay else { return nil }
+        return route?.stops.first { $0.actions.contains { ["on_the_way", "start", "done"].contains($0.key) } }
+    }
+
+    /// The homes by what they need; on the day a stop is in the route above, listed once.
+    var groups: [CrewDayDetailDTO.Group] {
+        guard let day else { return [] }
+        let listed = isOnDay ? Set(((route?.stops ?? []) + (route?.offRoute ?? [])).map(\.id)) : []
+        return day.groups.compactMap { group in
+            var group = group
+            group.homes.removeAll { listed.contains($0.id) }
+            return group.homes.isEmpty ? nil : group
+        }
+    }
+
+    func move(_ home: CrewDayHomeDTO, by steps: Int) async {
+        guard var ids = route?.stops.map(\.id), let from = ids.firstIndex(of: home.id), ids.indices.contains(from + steps) else { return }
+        ids.swapAt(from, from + steps)
+        await run("order", CrewDayCrewEndpoints.order(day: dayId, homeIds: ids))
+    }
+}

@@ -1,0 +1,185 @@
+//
+//  CrewDayVisitModel.swift
+//  Pantopus
+//
+//  One household's visit: what the server says of it, and each step the household takes. Every step answers with the
+//  page as it stands after it.
+//
+
+import Foundation
+import Observation
+
+@Observable
+@MainActor
+final class CrewDayVisitModel {
+    enum Sheet: String, Identifiable {
+        case reserve, card, details, access, dates, report, leave, dropDates, calendar
+
+        var id: String {
+            rawValue
+        }
+    }
+
+    let id: String
+    private(set) var phase = CrewDayPhase<CrewDayVisitDTO>.loading
+    /// The step on its way.
+    private(set) var busy: String?
+    var problem: String?
+    var toast: ToastMessage?
+    var sheet: Sheet?
+    /// Counts the steps that changed where the visit stands: the page goes back to its top, which says so.
+    private(set) var stepped = 0
+    let card = CrewDayCardFlow()
+    /// The reservation opens by itself once, right after a price was asked for.
+    private var opensReview: Bool
+
+    init(id: String, reviews: Bool) {
+        self.id = id
+        opensReview = reviews
+    }
+
+    var visit: CrewDayVisitDTO? {
+        phase.value
+    }
+
+    /// A step is on its way, or the person is deciding on what the page said: it doesn't change under them.
+    private var isWorking: Bool {
+        busy != nil || card.isWorking || sheet == .reserve || sheet == .card
+    }
+
+    func load() async {
+        guard !isWorking else { return }
+        do {
+            let answer: CrewDayVisitAnswer = try await APIClient.shared.request(CrewDayEndpoints.read(visit: id))
+            // A step taken meanwhile knows better.
+            if !isWorking { show(answer.booking) }
+        } catch is CancellationError {
+            return
+        } catch {
+            phase = .after(error, showing: phase)
+        }
+        if opensReview, let visit {
+            opensReview = false
+            if visit.quote != nil, visit.actions.contains(where: { $0.key == "reserve" }) { open(.reserve) }
+        }
+    }
+
+    private func show(_ visit: CrewDayVisitDTO) {
+        phase = .loaded(visit)
+    }
+
+    func open(_ next: Sheet) {
+        problem = nil
+        card.problem = nil
+        // Another opening is for another card: one saved before is never used without asking.
+        card.forget()
+        sheet = next
+    }
+
+    func close() {
+        sheet = nil
+    }
+
+    /// Runs one step and shows what the server answered.
+    @discardableResult
+    func run(_ key: String, _ endpoint: Endpoint, done: String? = nil) async -> Bool {
+        guard busy == nil else { return false }
+        busy = key
+        problem = nil
+        defer { busy = nil }
+        do {
+            let answer: CrewDayVisitAnswer = try await APIClient.shared.request(endpoint)
+            if answer.booking.state != visit?.state { stepped += 1 }
+            took(answer.booking, done: done)
+            return true
+        } catch {
+            problem = CrewDayErrors.message(error)
+            if ["CHANGED", "QUOTE_CHANGED", "DEADLINE_PASSED", "QUOTE_EXPIRED"].contains(CrewDayErrors.code(error) ?? "") {
+                await readAgain()
+            }
+            return false
+        }
+    }
+
+    private func readAgain() async {
+        let answer: CrewDayVisitAnswer? = try? await APIClient.shared.request(CrewDayEndpoints.read(visit: id))
+        if let answer { show(answer.booking) }
+    }
+
+    private func took(_ visit: CrewDayVisitDTO, done: String?) {
+        show(visit)
+        sheet = nil
+        if let done { toast = ToastMessage(text: done, kind: .success) }
+        NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
+    }
+
+    /// Accepts the quote on the page, for the total it shows, with a card saved for it.
+    func reserve(_ quote: CrewDayVisitDTO.Quote) async {
+        let visitId = id
+        let booking = await card.run(visitId: visitId) { setupId in
+            try await APIClient.shared.request(CrewDayEndpoints.reserve(visit: visitId, CrewDayReserveBody(
+                quoteNo: quote.no,
+                totalCents: quote.totalCents,
+                consent: true,
+                setupIntentId: setupId
+            )))
+        }
+        if let booking {
+            stepped += 1
+            took(booking, done: nil)
+        } else if card.problem != nil {
+            await readAgain()
+            // Nothing is left to reserve (the last spot went, or the crew answered): the page says why.
+            if visit?.quote == nil {
+                sheet = nil
+                problem = card.problem
+            }
+        }
+        if booking != nil { problem = card.problem }
+    }
+
+    func changeCard() async {
+        let visitId = id
+        let booking = await card.run(visitId: visitId) { setupId in
+            try await APIClient.shared.request(CrewDayEndpoints.card(visit: visitId, setupIntentId: setupId))
+        }
+        if let booking { took(booking, done: nil) }
+        if booking != nil { problem = card.problem }
+    }
+
+    /// Answers what went wrong, or nil.
+    func send(_ text: String) async -> String? {
+        do {
+            let answer: CrewDayVisitAnswer = try await APIClient.shared.request(CrewDayEndpoints.message(visit: id, text: text))
+            show(answer.booking)
+            return nil
+        } catch {
+            return CrewDayErrors.message(error)
+        }
+    }
+
+    /// What an action of the server's does here; nil for one this app doesn't know, which is left out.
+    func step(for key: String) -> (@MainActor () -> Void)? {
+        let sheets: [String: Sheet] = [
+            "check_price": .details, "edit_details": .details, "reserve": .reserve, "fix_card": .card, "access": .access,
+            "pick_date": .dates, "report": .report, "add_to_report": .report, "leave": .leave, "cancel_dates": .dropDates
+        ]
+        if let sheet = sheets[key] { return { self.open(sheet) } }
+        guard let visit else { return nil }
+        switch key {
+        case "gate_ready":
+            return step(key, CrewDayEndpoints.gateReady(visit: id), done: "We told the crew.")
+        case "looks_good":
+            return step(key, CrewDayEndpoints.looksGood(visit: id))
+        case "approve_extra", "decline_extra":
+            guard let extra = visit.extra else { return nil }
+            return step(key, CrewDayEndpoints.answerExtra(visit: id, extra: extra, approve: key == "approve_extra"))
+        default:
+            return nil
+        }
+    }
+
+    private func step(_ key: String, _ endpoint: Endpoint, done: String? = nil) -> @MainActor () -> Void {
+        { Task { await self.run(key, endpoint, done: done) } }
+    }
+}

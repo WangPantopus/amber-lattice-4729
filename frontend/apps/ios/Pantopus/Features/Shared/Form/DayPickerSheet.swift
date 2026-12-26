@@ -16,6 +16,8 @@ struct DayPickerSheet: View {
     var spokenTitle: String?
     @Binding var date: Date
     var range: PartialRangeFrom<Date> = Date.distantPast...
+    /// The last day that can be picked; nil for no end.
+    var last: Date?
     let onDone: () -> Void
 
     /// How tall the title, the month and Done are together: measured, and about right until then.
@@ -33,12 +35,17 @@ struct DayPickerSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.top, Spacing.s5)
-            DatePicker(title, selection: $date, in: range, displayedComponents: .date)
-                .datePickerStyle(.graphical)
-                .tint(Theme.Color.primary600)
-                .labelsHidden()
-                .accessibilityLabel(spokenTitle ?? title)
-                .accessibilityIdentifier("dayPicker.month")
+            DatePicker(
+                title,
+                selection: $date,
+                in: range.lowerBound...max(last ?? .distantFuture, range.lowerBound),
+                displayedComponents: .date
+            )
+            .datePickerStyle(.graphical)
+            .tint(Theme.Color.primary600)
+            .labelsHidden()
+            .accessibilityLabel(spokenTitle ?? title)
+            .accessibilityIdentifier("dayPicker.month")
             PrimaryButton(title: "Done") { await MainActor.run { onDone() } }
                 .accessibilityIdentifier("dayPicker.done")
         }

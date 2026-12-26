@@ -1,0 +1,258 @@
+//
+//  CrewDaysTabView.swift
+//  Pantopus
+//
+//  Business Mode, Orders, Crew Days: what needs the crew first, then its days.
+//
+
+import SwiftUI
+
+@Observable
+@MainActor
+final class CrewDaysTabModel {
+    let businessId: String
+    private(set) var phase = CrewDayPhase<CrewDayListDTO>.loading
+    private(set) var isDeclining = false
+    var problem: String?
+    var toast: ToastMessage?
+
+    init(businessId: String) {
+        self.businessId = businessId
+    }
+
+    func load() async {
+        do {
+            phase = try await .loaded(APIClient.shared.request(CrewDayCrewEndpoints.list(businessId: businessId)))
+        } catch is CancellationError {
+            return
+        } catch {
+            phase = .after(error, showing: phase)
+        }
+    }
+
+    func decline(_ street: CrewDayListDTO.Street, note: String) async -> Bool {
+        isDeclining = true
+        problem = nil
+        defer { isDeclining = false }
+        do {
+            _ = try await APIClient.shared.request(CrewDayCrewEndpoints.decline(requestId: street.id, note: note))
+            toast = ToastMessage(text: "We told them.", kind: .success)
+            await load()
+            return true
+        } catch {
+            problem = CrewDayErrors.message(error)
+            return false
+        }
+    }
+}
+
+struct CrewDaysTabView: View {
+    @State private var model: CrewDaysTabModel
+    @State private var declining: CrewDayListDTO.Street?
+    private let open: CrewDayOpen
+
+    init(businessId: String, open: @escaping CrewDayOpen) {
+        _model = State(initialValue: CrewDaysTabModel(businessId: businessId))
+        self.open = open
+    }
+
+    var body: some View {
+        Group {
+            if let list = model.phase.value {
+                CrewDayColumns(onRefresh: model.load) { sections(list) }
+            } else {
+                CrewDayPhaseNote(phase: model.phase, gone: "Crew Days aren't available here") { await model.load() }
+            }
+        }
+        .readsAgain(every: .seconds(45)) { await model.load() }
+        .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
+        .crewDayToast($model.toast)
+        .sheet(item: $declining) { street in
+            CrewDayDeclineStreetSheet(street: street, model: model) { declining = nil }
+        }
+        .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("crewDay.crewList")
+    }
+
+    private func new(_ start: CrewDayStart) {
+        open(.crewDay(.newDay(businessId: model.businessId, start: start)))
+    }
+
+    // MARK: The sections
+
+    @ViewBuilder
+    private func sections(_ list: CrewDayListDTO) -> some View {
+        let isEmpty = list.needsYou.isEmpty && list.active.isEmpty && list.drafts.isEmpty && list.past.isEmpty
+        let canMake = list.canEdit && list.readiness.ready
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            CrewDayWords(
+                text: "Serve several homes on one trip. Pantopus keeps \(list.feePct.formatted())% of each price before tax, "
+                    + "card processing included.",
+                isQuiet: true
+            )
+            if canMake, !isEmpty {
+                PrimaryButton(title: "Create a Crew Day") { new(.blank) }.accessibilityIdentifier("crewDay.create")
+                CrewDayIconButton(title: "Fill my remaining schedule", icon: .clock) { new(.remaining) }
+                    .accessibilityIdentifier("crewDay.fill")
+            }
+        }
+        .crewDaySection(.leading, 0)
+        if !list.readiness.ready, list.canEdit { notReady(list.readiness).crewDaySection(.leading, 1) }
+        if !list.requests.isEmpty {
+            group("Streets asking for you") { ForEach(list.requests) { street($0, canMake: canMake) } }.crewDaySection(.leading, 2)
+        }
+        if !list.needsYou.isEmpty { days("Needs you", list.needsYou).crewDaySection(.leading, 3) }
+        if !list.active.isEmpty { days("Open", list.active).crewDaySection(.leading, 4) }
+        if !list.drafts.isEmpty { days("Drafts", list.drafts).crewDaySection(.trailing, 5) }
+        if !list.past.isEmpty { days("Past", list.past).crewDaySection(.trailing, 6) }
+        if isEmpty, canMake { firstTime }
+    }
+
+    private func group(_ title: String, @ViewBuilder _ rows: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            CrewDayHeading(text: title)
+            rows()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func days(_ title: String, _ days: [CrewDayCardDTO]) -> some View {
+        group(title) {
+            ForEach(days) { day in
+                CrewDayDayRow(day: day) { open(.crewDay(.crewDay(businessId: model.businessId, dayId: day.id))) }
+            }
+        }
+    }
+
+    private func notReady(_ readiness: CrewDayListDTO.Readiness) -> some View {
+        CrewDayStateCard(
+            tone: "warn",
+            title: "Before you open a Crew Day",
+            words: "Homes reserve with a card, so your page and payouts have to be ready first."
+        ) {
+            if readiness.missing.contains("publish_page") {
+                CrewDayIconButton(title: "Publish your page", icon: .globe) { open(.publishPage(businessId: model.businessId)) }
+            }
+            if readiness.missing.contains("set_up_payouts") {
+                CrewDayIconButton(title: "Set up payouts", icon: .landmark) { open(.payouts(businessId: model.businessId)) }
+            }
+        }
+    }
+
+    private func street(_ street: CrewDayListDTO.Street, canMake: Bool) -> some View {
+        CrewDayPanel(identifier: "crewDay.street") {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(street.serviceLabel) on \(street.streetLabel), \(street.city)")
+                    .scaledFont(15.5, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+                CrewDayWords(text: Self.months(street.months), isQuiet: true)
+            }
+            if let note = street.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
+            if canMake {
+                PrimaryButton(title: "Set up a day") { new(.request(id: street.id)) }.accessibilityIdentifier("crewDay.street.setUp")
+            }
+            CrewDayQuietButton(title: "Can't make it") {
+                model.problem = nil
+                declining = street
+            }
+            .accessibilityIdentifier("crewDay.street.decline")
+        }
+    }
+
+    /// "January, March"; "Any time".
+    static func months(_ list: [String]) -> String {
+        list.map { month in
+            guard month != "any", let date = CrewDayClock.date("\(month)-15") else { return "Any time" }
+            return date.formatted(.dateTime.month(.wide))
+        }
+        .joined(separator: ", ")
+    }
+
+    @ViewBuilder private var firstTime: some View {
+        CrewDayPanel {
+            Icon(.calendarPlus, size: 24, color: Theme.Color.business).accessibilityHidden(true)
+            CrewDayHeading(text: "Create a Crew Day")
+            CrewDayWords(text: "Pick a street and a date, set your prices, then share one link or a card with a QR code.", isQuiet: true)
+            PrimaryButton(title: "Create a Crew Day") { new(.blank) }.accessibilityIdentifier("crewDay.create")
+        }
+        .crewDaySection(.leading, 7)
+        CrewDayPanel {
+            Icon(.clock, size: 24, color: Theme.Color.business).accessibilityHidden(true)
+            CrewDayHeading(text: "Fill my remaining schedule")
+            CrewDayWords(
+                text: "Already have a job nearby? Offer only the time that's left. Your customer stays private.",
+                isQuiet: true
+            )
+            GhostButton(title: "Fill a day") { new(.remaining) }.accessibilityIdentifier("crewDay.fill")
+        }
+        .crewDaySection(.trailing, 8)
+    }
+}
+
+/// A day in the crew's list: when and where first, then how many homes.
+struct CrewDayDayRow: View {
+    let day: CrewDayCardDTO
+    let onOpen: @MainActor () -> Void
+
+    var body: some View {
+        CrewDayRowButton(identifier: "crewDay.dayRow", onOpen: onOpen) {
+            Text("\(day.dateText), \(day.streetLabel)")
+                .scaledFont(15.5, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+            Text("\(day.title), \(day.windowText)").scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary)
+            Text(count).scaledFont(14).foregroundStyle(Theme.Color.appTextStrong).padding(.top, 2)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Spacing.s2) { chips }
+                VStack(alignment: .leading, spacing: Spacing.s1) { chips }
+            }
+            .padding(.top, Spacing.s1)
+            if day.state.key == "forming", let needed = day.minHomes, needed > 0 {
+                CrewDayProgress(committed: min(day.committed, needed), needed: needed).padding(.top, Spacing.s2)
+            }
+        }
+    }
+
+    private var count: String {
+        guard day.state.key == "open", let capacity = day.capacity else { return day.state.title }
+        return "\(day.committed) of \(CrewDayCount.homes(capacity)) reserved"
+    }
+
+    @ViewBuilder private var chips: some View {
+        CrewDayChip(text: day.state.label, tone: day.state.tone)
+        if day.needsReply > 0 {
+            CrewDayChip(text: "\(day.needsReply) \(day.needsReply == 1 ? "needs" : "need") a reply", tone: "warn")
+        }
+    }
+}
+
+private struct CrewDayDeclineStreetSheet: View {
+    let street: CrewDayListDTO.Street
+    let model: CrewDaysTabModel
+    let onClose: @MainActor () -> Void
+    @State private var note = ""
+
+    var body: some View {
+        CrewDaySheet(
+            title: "Tell them you can't make it",
+            holdsWork: !note.isEmpty,
+            isBusy: model.isDeclining,
+            onClose: onClose
+        ) {
+            CrewDayTextBox(
+                label: "A short note (optional)",
+                text: $note,
+                placeholder: "We're full until April.",
+                limit: 300,
+                lines: 2...5,
+                identifier: "crewDay.street.note"
+            )
+            CrewDayProblemNote(text: model.problem)
+            PrimaryButton(title: "Send", isLoading: model.isDeclining) {
+                if await model.decline(street, note: note.trimmingCharacters(in: .whitespacesAndNewlines)) { onClose() }
+            }
+            .accessibilityIdentifier("crewDay.street.send")
+        }
+    }
+}
