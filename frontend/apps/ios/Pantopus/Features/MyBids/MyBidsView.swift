@@ -18,6 +18,8 @@ public struct MyBidsView: View {
     @State private var editBidFailure = EditBidFailure()
     @Environment(\.openBeside) private var openBeside
 
+    @State private var insights: InsightsPath?
+
     public init(viewModel: MyBidsViewModel) {
         _viewModel = State(initialValue: viewModel)
     }
@@ -28,63 +30,68 @@ public struct MyBidsView: View {
         // expose a `$`-binding for nested properties directly — this
         // is the canonical SwiftUI 5 pattern.
         @Bindable var bindable = viewModel
-        return ListOfRowsView(dataSource: viewModel)
-            .opensBeside(openBeside, placeholder: "Pick a bid to see its task here.", icon: .gavel) { row in
-                guard let gigId = viewModel.gigId(ofBid: row.id) else { return [] }
-                return [HubRoute.gigDetail(gigId: gigId), YouRoute.gigDetail(gigId: gigId)]
+        return ListOfRowsView(dataSource: viewModel) {
+            if LaunchFeatures.openGigs {
+                InsightsRow(line: "What you earned, and the offers people took") { insights = InsightsPath(path: "tasks?view=did") }
             }
-            .accessibilityIdentifier("my-bids")
-            .sheet(item: $bindable.withdrawTarget) { target in
-                WithdrawBidSheet(
-                    target: target,
-                    onCancel: { viewModel.cancelWithdraw() },
-                    onConfirm: { reason in
-                        Task { await viewModel.confirmWithdraw(reason: reason) }
-                    }
-                )
-                .presentationDetentsFittingContentOnIPad([.medium])
-            }
-            .sheet(item: $bindable.editBidTarget) { target in
-                EditBidSheetView(
-                    target: target,
-                    onSubmit: { draft in
-                        await viewModel.submitEditBid(draft, failure: editBidFailure)
-                    },
-                    onCancel: { viewModel.cancelEditBid() },
-                    failure: editBidFailure
-                )
-            }
-            .sheet(item: $bindable.formTarget) { target in
-                BidFormSheet(
-                    target: target,
-                    onSent: { viewModel.bidFormSent($0) },
-                    onSetUpPayouts: {
-                        viewModel.formTarget = nil
-                        DeepLinkRouter.shared.handle(path: "/settings/payments")
-                    }
-                )
-            }
-            .sheet(item: $bindable.leaveReviewTarget) { target in
-                LeaveReviewSheetView(
-                    target: target,
-                    onSubmit: { draft in
-                        await viewModel.submitLeaveReview(draft)
-                    },
-                    onCancel: { viewModel.cancelLeaveReview() }
-                )
-                .presentationDetentsFittingContentOnIPad([.medium, .large])
-            }
-            .sheet(isPresented: $bindable.isFilterPresented) {
-                ActivityFilterSheet(
-                    statusTitle: viewModel.statusFilterTitle,
-                    statusOptions: viewModel.statusFilterOptions,
-                    sortOptions: viewModel.sortFilterOptions,
-                    filter: viewModel.activityFilter,
-                    onApply: { viewModel.applyFilter($0) },
-                    onClose: { viewModel.isFilterPresented = false }
-                )
-            }
-            .overlay(alignment: .bottom) { toastOverlay }
+        }
+        .opensBeside(openBeside, placeholder: "Pick a bid to see its task here.", icon: .gavel) { row in
+            guard let gigId = viewModel.gigId(ofBid: row.id) else { return [] }
+            return [HubRoute.gigDetail(gigId: gigId), YouRoute.gigDetail(gigId: gigId)]
+        }
+        .opensInsights($insights)
+        .accessibilityIdentifier("my-bids")
+        .sheet(item: $bindable.withdrawTarget) { target in
+            WithdrawBidSheet(
+                target: target,
+                onCancel: { viewModel.cancelWithdraw() },
+                onConfirm: { reason in
+                    Task { await viewModel.confirmWithdraw(reason: reason) }
+                }
+            )
+            .presentationDetentsFittingContentOnIPad([.medium])
+        }
+        .sheet(item: $bindable.editBidTarget) { target in
+            EditBidSheetView(
+                target: target,
+                onSubmit: { draft in
+                    await viewModel.submitEditBid(draft, failure: editBidFailure)
+                },
+                onCancel: { viewModel.cancelEditBid() },
+                failure: editBidFailure
+            )
+        }
+        .sheet(item: $bindable.formTarget) { target in
+            BidFormSheet(
+                target: target,
+                onSent: { viewModel.bidFormSent($0) },
+                onSetUpPayouts: {
+                    viewModel.formTarget = nil
+                    DeepLinkRouter.shared.handle(path: "/settings/payments")
+                }
+            )
+        }
+        .sheet(item: $bindable.leaveReviewTarget) { target in
+            LeaveReviewSheetView(
+                target: target,
+                onSubmit: { draft in
+                    await viewModel.submitLeaveReview(draft)
+                },
+                onCancel: { viewModel.cancelLeaveReview() }
+            )
+            .presentationDetentsFittingContentOnIPad([.medium, .large])
+        }
+        .sheet(isPresented: $bindable.isFilterPresented) {
+            ActivityFilterSheet(
+                statusTitle: viewModel.statusFilterTitle,
+                statusOptions: viewModel.statusFilterOptions,
+                sortOptions: viewModel.sortFilterOptions,
+                filter: viewModel.activityFilter,
+                onApply: { viewModel.applyFilter($0) },
+                onClose: { viewModel.isFilterPresented = false }
+            )
+        }
+        .overlay(alignment: .bottom) { toastOverlay }
     }
 
     @ViewBuilder private var toastOverlay: some View {

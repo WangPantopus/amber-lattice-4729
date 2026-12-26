@@ -23,6 +23,8 @@ public enum MarketplaceRoute: Hashable {
     /// A post opened from a profile's Posts tab, and one of your own edited from its page.
     case post(postId: String)
     case editPost(postId: String)
+    /// "View insights" on something of your own (`opensInsights`).
+    case insights(InsightsPath)
 }
 
 /// NavigationStack wrapper for the Marketplace tab.
@@ -81,6 +83,7 @@ public struct MarketplaceTabRoot: View {
                 destination(for: route)
                     .readableColumn()
                     .environment(\.openBeside, openBeside(from: route))
+                    .environment(\.insightsStack, InsightsStack { path.append(.insights($0)) })
                     .modifier(OwnHeaderBar(drawsOwnHeader: !Self.usesSystemBar(route)))
             }
         }
@@ -152,8 +155,8 @@ public struct MarketplaceTabRoot: View {
         return false
     }
 
-    @ViewBuilder
-    private func destination(for route: MarketplaceRoute) -> some View {
+    // swiftlint:disable:next cyclomatic_complexity
+    @ViewBuilder private func destination(for route: MarketplaceRoute) -> some View {
         switch route {
         case let .listingDetail(listingId):
             ListingDetailView(
@@ -269,6 +272,8 @@ public struct MarketplaceTabRoot: View {
                 onOpenProfile: { path.append(.publicProfile(userId: $0)) },
                 onEdit: { path.append(.editPost(postId: $0)) }
             )
+        case let .insights(asked):
+            InsightsPage(asked: asked) { pop() }
         case let .editPost(postId):
             PulseComposeFlowView(editingPostId: postId, onCancel: { pop() }) { _ in pop() }
         case let .chatConversation(dest):

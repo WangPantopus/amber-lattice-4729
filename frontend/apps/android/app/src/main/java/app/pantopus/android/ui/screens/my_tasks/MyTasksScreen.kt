@@ -15,6 +15,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.gigs.MyGigDto
 import app.pantopus.android.ui.screens.gigs.GigsCategory
+import app.pantopus.android.ui.screens.insights.InsightsRow
 import app.pantopus.android.ui.screens.shared.activity_filter_sheet.ActivityFilterSheet
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsScreen
 
@@ -88,6 +89,7 @@ fun MyTasksScreen(
                 // Launch cut #4 (Open Gigs): "Rebook" opens the open-task composer, the
                 // rail's only action, so the rail is hidden (and not fetched) at launch.
                 if (LaunchFeatures.openGigs) {
+                    InsightsRow(line = "Who looked, and what they offered", path = "tasks")
                     RebookRail(
                         onRebook = { gig ->
                             onRebook(GigsCategory.fromBackendKey(gig.category).key)

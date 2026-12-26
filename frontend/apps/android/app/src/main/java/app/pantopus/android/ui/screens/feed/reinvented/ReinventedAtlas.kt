@@ -55,6 +55,7 @@ import app.pantopus.android.data.api.models.moments.MomentDto
 import app.pantopus.android.data.api.models.reinvented.ReinventedKeptDto
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.screens.feed.reinvented.after.keepsSheetStill
+import app.pantopus.android.ui.screens.insights.OwnInsights
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.Radii
@@ -224,6 +225,13 @@ internal fun ReinventedAtlasItem(
             state.note?.let { Text(it, fontSize = 13.sp, color = PantopusColors.error) }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = onClose, modifier = Modifier.testTag("reinventedPulse.atlasItem.close")) { Text("Close") }
+                TextButton(
+                    onClick = {
+                        onClose()
+                        OwnInsights.open("moment/${moment.id}")
+                    },
+                    modifier = Modifier.testTag("reinventedPulse.atlasItem.insights"),
+                ) { Text("View insights") }
                 TextButton(
                     onClick = onAskDelete,
                     enabled = !state.deleting,
