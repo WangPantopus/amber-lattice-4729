@@ -108,8 +108,8 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
   const levels = (back.read?.levels ?? []).filter((one) => !repeating || one.id !== 'handle');
   const level = repeating && draft.level === 'handle' ? 'negotiate' : draft.level;
   const ends = saved?.permission && saved.permission.state !== 'none' ? saved.permission : null;
-  /** "Handle everything" stands for both yeses on the next page; it needs a first offer to negotiate with. */
-  const allows = level === 'handle' ? levels.find((one) => one.id === 'handle')?.then ?? null : null;
+  /** "Handle everything" stands for both yeses on the next page; it needs a first offer to negotiate with. Once one is agreed on there is nothing left to allow. */
+  const allows = level === 'handle' && !saved?.agreed ? levels.find((one) => one.id === 'handle')?.then ?? null : null;
   // The first offer comes from what such things were sold for, or they say it: then it stands among the rules.
   const first = useFirstOffer(draft.aim, negotiating && back.read && back.settled ? back.read.suggested?.target_cents ?? null : undefined, false, (aim) => change({ aim }));
   const openOffer = negotiating && first.asked;
