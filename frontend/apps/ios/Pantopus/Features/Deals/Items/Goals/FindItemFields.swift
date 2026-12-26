@@ -26,7 +26,7 @@ struct FindItemGoalFields: View {
                         isOpen: model.open == .kind,
                         identifier: "findItem.kind"
                     ) { model.toggle(.kind) }
-                    .id("findItem.at.kind")
+                        .id("findItem.at.kind")
                     if model.open == .kind { kinds }
                 }
                 // A day and an end of its own belong to one search.
