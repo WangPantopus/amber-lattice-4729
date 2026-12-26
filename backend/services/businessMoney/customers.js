@@ -12,6 +12,7 @@
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
 const { cameBy } = require('./invoicePayments');
 const shared = require('./shared');
 
