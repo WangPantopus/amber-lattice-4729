@@ -110,6 +110,7 @@ public final class ListingDetailViewModel {
                     }
                     // Only the server says that there is one, whatever this app knows of the switch so far.
                     handover = HandoverModel.underWay(in: response.offers)
+                    if let handover { Task { await KeptHandoverCodes.bring(handover, listingId: listingId, api: api) } }
                     if let acceptedOffer {
                         checkout.reconcileListingConfirmation(userId: viewerId, listingId: listingId, offer: acceptedOffer)
                     }

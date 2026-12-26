@@ -14,15 +14,29 @@ struct DealBadgeLabel: View {
 
     var body: some View {
         if let badge {
-            Text(badge.label.dotsStay)
-                .scaledFont(12, weight: .semibold)
-                .foregroundStyle(ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 3)
-                .background(fill, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                .accessibilityIdentifier("deal.badge.\(badge.key)")
+            if let line = badge.line {
+                VStack(alignment: .leading, spacing: Spacing.s1) {
+                    pill(badge)
+                    Text(line)
+                        .scaledFont(14)
+                        .foregroundStyle(Theme.Color.appTextStrong)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                pill(badge)
+            }
         }
+    }
+
+    private func pill(_ badge: DealBadge) -> some View {
+        Text(badge.label.dotsStay)
+            .scaledFont(12, weight: .semibold)
+            .foregroundStyle(ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 3)
+            .background(fill, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .accessibilityIdentifier("deal.badge.\(badge.key)")
     }
 
     private var ink: Color {

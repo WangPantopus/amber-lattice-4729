@@ -43,12 +43,13 @@ struct HandoverActions: View {
         if let ask = now.dontHave { wayOut(ask, .dontHave) }
         PlaceGroupSurface(horizontalPadding: Spacing.s4) {
             if let code = now.code {
-                HandoverRow(
-                    title: code.label,
-                    why: why(code.why),
-                    rests: !code.enabled && !model.showsCode(at: Date()),
-                    identifier: "handover.code"
-                ) { model.openCode() }
+                // Its time comes without a connection, too.
+                TimelineView(.periodic(from: .now, by: 10)) { moment in
+                    let isTime = code.enabled || model.showsCode(at: moment.date)
+                    HandoverRow(title: code.label, why: isTime ? nil : why(code.why), rests: !isTime, identifier: "handover.code") {
+                        model.openCode()
+                    }
+                }
                 PlaceRowDivider()
             }
             if let problem = now.problem {

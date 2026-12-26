@@ -150,7 +150,8 @@ struct MyItemOfferSheet: View {
     private var notes: [String] {
         if outdated != nil {
             let kept = "Keep it, and you go on as agreed. Until then your card isn\u{2019}t charged."
-            let words = isAccepted
+            // With a card held the question before it says what becomes of the hold.
+            let words = offer.reservation?.now?.cancel != nil ? kept : isAccepted
                 ? "\(kept) Release it, and the item is on sale again."
                 : "Keep it, and it stays as it is, with this day and hour. Withdraw it, and it\u{2019}s gone; you can make a new one."
             return [words]
@@ -195,7 +196,7 @@ struct MyItemOfferSheet: View {
 
     private var takeBack: DealAct {
         let title = isCountered && outdated == nil ? "Say no to \(MyItemOfferModel.asked(offer))"
-            : isAccepted ? "Release reservation" : "Withdraw offer"
+            : isAccepted ? offer.reservation?.now?.cancel?.label ?? "Release reservation" : "Withdraw offer"
         return act(title, .takeBack, isDestructive: true) { model.asking = MyItemOfferModel.leaves(offer) }
     }
 

@@ -52,7 +52,9 @@ struct HandoverView: View {
                     if before != nil { withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(HandoverStanding.place, anchor: .top) } }
                 }
                 .onChange(of: model.said) { _, said in
-                    if said != nil { withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(HandoverSaid.place, anchor: .center) } }
+                    guard let said else { return }
+                    withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(HandoverSaid.place, anchor: .center) }
+                    AccessibilityNotification.Announcement(said.words).post()
                 }
             }
         }
@@ -171,15 +173,23 @@ struct HandoverSaid: View {
 /// The way to the page: on the listing, on the buyer's own offer and on the seller's.
 struct HandoverCard: View {
     let now: HandoverNow
+    let kept: ItemReservation?
     /// Nil where it stands on the page already.
     var badge: DealBadge?
     let isSeller: Bool
     let onOpen: () -> Void
 
+    /// A seller reads that it isn't paid, and not to hand it over, wherever this card stands.
+    private var line: String {
+        guard isSeller else { return now.line }
+        if now.state == "held", let line = kept?.line { return line }
+        return [now.line, now.warning].compactMap(\.self).joined(separator: " ")
+    }
+
     var body: some View {
         DealCard(
             title: now.title,
-            line: now.line,
+            line: line,
             tone: HandoverStanding.tone(now, isSeller: isSeller),
             badge: badge,
             opens: true,
@@ -205,13 +215,20 @@ private struct HandoverIsOver: View {
         }
         // In the server's words: "Not paid yet. Don't set off before this page says Card held."
         if let kept, let title = kept.pay?.line ?? kept.title { return (title, kept.pay == nil ? kept.line : kept.beforeHold) }
+        // The switch may have gone off under it; the hold hasn't.
+        if offer.status == "accepted", offer.checkout?.state == "authorized" || offer.badge?.key == "held" {
+            return model.isSeller
+                ? ("Their card is held for this.", "You haven\u{2019}t been paid yet. Don\u{2019}t hand it over until it says Paid.")
+                : ("Your card is held for this.", "You\u{2019}re charged only when you confirm that you have it. The listing has the button.")
+        }
         switch offer.status {
         case "accepted":
             return ("No card is held for this right now.", model.isSeller
                 ? "You haven\u{2019}t been paid in Pantopus. Don\u{2019}t hand it over unless you were paid another way."
                 : "Nothing was charged. Agree with the seller on how you pay before you take it.")
         case "completed":
-            return ("This sale is done.", nil)
+            let isDone = offer.badge.map { ["paid", "completed"].contains($0.key) } ?? true
+            return (isDone ? "This sale is done." : "This sale is over.", nil)
         default:
             return ("This was let go.", model.isSeller ? "Don\u{2019}t hand it over." : "Your card isn\u{2019}t charged for it.")
         }
