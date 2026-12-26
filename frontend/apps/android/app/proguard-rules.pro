@@ -63,7 +63,7 @@
 
 # ─── WebRTC (voice calls) ─────────────────────────────────────────
 # Its native library finds these classes and their methods by name, and its
-# AAR brings no rules of its own: shrunk, the app dies as a call begins.
+# AAR brings no rules of its own: shrunk, the app dies as a call is answered.
 -keep class org.webrtc.** { *; }
 -keep class org.jni_zero.** { *; }
 # Named in the AAR but not in it, in no build; nothing here calls it.
