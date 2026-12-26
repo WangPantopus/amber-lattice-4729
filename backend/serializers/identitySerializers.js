@@ -71,8 +71,11 @@ function displayNameFromLocalProfile(profile, user, handle) {
 
 // Whose whole name is shown to whom (utils/shownNames.js), here for everything that names a person through these
 // serializers. A name they wrote for themself stays; the copy of the account's name is shortened for a stranger. Where the
-// account's names weren't read it can't be told apart, and counts as the copy: read them with the profile.
-function nameForLooker(profile, user, displayName, because) {
+// account's names weren't read it can't be told apart, and counts as the copy: read them with the profile
+// (identityProfiles.withAccountNames). `toCompare` leaves the name whole for a search to compare what was typed with, and is
+// never sent.
+function nameForLooker(profile, user, displayName, { because = null, toCompare = false } = {}) {
+  if (toCompare) return displayName;
   if (user?.account_type === 'business' || profile.account_type === 'business') return displayName;
   const account = user && (cleanIdentityText(user.name) || fullNameFromUserParts(user) || cleanIdentityText(user.first_name));
   const chosen = Boolean(account) && displayName !== account;
@@ -177,7 +180,7 @@ function serializeLocalProfileForViewer(profile, options = {}) {
   if (!profile) return null;
   const user = profile.user || profile.owner || null;
   const handle = profile.handle || user?.username || '';
-  const displayName = nameForLooker(profile, user, displayNameFromLocalProfile(profile, user, handle), options.because);
+  const displayName = nameForLooker(profile, user, displayNameFromLocalProfile(profile, user, handle), options);
   const badges = [];
   // Only an explicit residency fact (identityProfiles.verifiedResidentUserIds) earns the badge. User.verified is an
   // email confirmation and must never read as "verified resident".

@@ -12,6 +12,7 @@ const {
   getLocalProfileByUserId,
   localProfileVisibilityFor,
   displayNameFromUser,
+  withAccountNames,
 } = require('../utils/identityProfiles');
 const {
   serializeAudienceProfileForViewer,
@@ -309,7 +310,7 @@ async function buildLinkedLocalProfile(persona) {
   if (!bridge?.show_local_on_persona) return null;
   const local = await getLocalProfileByUserId(persona.user_id);
   if (!local) return null;
-  const serialized = serializeLocalProfileForViewer(local);
+  const serialized = serializeLocalProfileForViewer(await withAccountNames(local));
   return serialized
     ? {
         type: 'local_profile',
@@ -320,7 +321,7 @@ async function buildLinkedLocalProfile(persona) {
 }
 
 async function localProfileResult(profile) {
-  const serialized = serializeLocalProfileForViewer(profile);
+  const serialized = serializeLocalProfileForViewer(await withAccountNames(profile));
   if (!serialized?.id || !serialized?.href) return null;
   const locality = serialized?.locality || {};
   return {
@@ -387,13 +388,14 @@ async function localResultsFromIndex(candidates, viewerId) {
   // Made side by side, in the candidates' order: one after another, sixty candidates were sixty reads in a row. (All of
   // them are wanted: the best are picked by score once every result is made.)
   const made = await Promise.all(people.map(async ({ account, profile, tier }) => {
-    const result = await localProfileResult(profile || {
+    const result = await localProfileResult(profile ? { ...profile, user: account } : {
       id: `legacy-local-${account.id}`,
       user_id: account.id,
       handle: account.username,
       display_name: displayNameFromUser(account),
       avatar_url: account.profile_picture_url || null,
       show_neighborhood: false,
+      user: account,
     });
     return result ? { ...result, score: INDEX_TIER_SCORES[tier] ?? 40 } : null;
   }));

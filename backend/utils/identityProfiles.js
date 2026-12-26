@@ -236,6 +236,15 @@ async function syncLocalProfileLocality(userId) {
   if (error) throw error;
 }
 
+// The profile with its account's names beside it (`user`), by which the serializers tell a name the person wrote from the
+// copy of the account's (utils/shownNames.js). Where they can't be read the name counts as the copy.
+async function withAccountNames(profile) {
+  if (!profile?.user_id || profile.user) return profile;
+  const { data: user } = await supabaseAdmin.from('User')
+    .select('id, username, name, first_name, middle_name, last_name, account_type').eq('id', profile.user_id).maybeSingle();
+  return user ? { ...profile, user } : profile;
+}
+
 async function getLocalProfileByUserId(userId) {
   const { data } = await supabaseAdmin
     .from('LocalProfile')
@@ -805,6 +814,7 @@ module.exports = {
   syncLocalProfileFromAccount,
   localProfileVisibilityFor,
   getLocalProfileByUserId,
+  withAccountNames,
   getLocalProfileByHandle,
   getActivePersonaForUser,
   getPersonaByHandle,

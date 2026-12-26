@@ -325,7 +325,7 @@ function serializeCompatibilitySearchUser(profile, user = {}) {
     id: profile.user_id,
     username: profile.handle,
     // A made-up username is never shown as the person's name (utils/personalUsername.js).
-    name: (isKnownMadeUpUsername(profile.display_name) ? null : profile.display_name)
+    name: (isKnownMadeUpUsername(profile.display_name) ? null : searchedName(profile, user))
       || chosenUsernameOrNull(profile.handle) || 'Pantopus member',
     profilePicture: profile.avatar_url || null,
     city: showLocality ? (profile.public_city || null) : null,
@@ -336,6 +336,11 @@ function serializeCompatibilitySearchUser(profile, user = {}) {
     localProfileId: profile.id,
     href: profile.handle ? `/${profile.handle}` : null,
   };
+}
+
+// The name by which the person searching reads this profile: whole, or "Lena H." (utils/shownNames.js).
+function searchedName(profile, user) {
+  return require('../serializers/identitySerializers').serializeLocalProfileForViewer({ ...profile, user }).displayName;
 }
 
 // The profile routes (GET /id/:id, /username/:username and /:username) refuse when a profile, block or privacy read
@@ -3678,6 +3683,7 @@ router.delete('/skills/:skillId', verifyToken, async (req, res) => {
 // People search (services/personSearch.js). Required here rather than at the top: scripts/ci/check-legacy-identity-aliases.js
 // allowlists line 312 by number.
 const { findPersonCandidates, checkedSearchPeople, recordSearch, recordFailure } = require('../services/personSearch');
+const { mayFind } = require('../utils/shownNames');
 
 // One person typing fires a search every pause; this is far above that and stops a script from reading the directory.
 const peopleSearchLimiter = rateLimit({
@@ -3832,7 +3838,7 @@ router.get('/search', verifyToken, peopleSearchLimiter, async (req, res) => {
     const profileUserIds = [...new Set(data.map((profile) => profile.user_id))];
     for (let offset = 0; offset < profileUserIds.length; offset += 100) {
       const { data: accounts, error: accountError } = await supabaseAdmin.from('User')
-        .select('id, account_type, profile_visibility').in('id', profileUserIds.slice(offset, offset + 100));
+        .select(SEARCH_ACCOUNT_SELECT).in('id', profileUserIds.slice(offset, offset + 100));
       if (accountError) throw accountError;
       for (const account of accounts || []) accountById.set(account.id, account);
     }
@@ -3885,6 +3891,7 @@ router.get('/search', verifyToken, peopleSearchLimiter, async (req, res) => {
       // The batched read covers every candidate's blocks and settings; one it didn't cover is left out.
       const access = accessById.get(profile.user_id);
       if (!access) continue;
+      if (!mayFind(profile.user_id, queryText, { account, profile })) continue;
       if (!(await canDiscoverLocalProfileForUserSearch(profile, userId, account, access))) continue;
       visibleCandidates.push({ profile, account, nameSearchText: candidate.nameSearchText || '' });
     }

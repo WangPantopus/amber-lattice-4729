@@ -336,7 +336,7 @@ async function searchRecipients(senderId, { query, homeId = null, peopleOnly = f
     const ids = await foundByName({ exclude: excludeIds, limit: remaining });
     // Someone who is neither a housemate nor a connection is matched by name only: their Home, address and photo stay
     // private. The people search's own rules say who may be found, in one round of reads for all of them.
-    const people = await checkedSearchPeople({ candidates: ids.map((userId) => ({ userId })), viewerId: senderId });
+    const people = await checkedSearchPeople({ candidates: ids.map((userId) => ({ userId, typed: query })), viewerId: senderId });
     for (const { account } of people) {
       if (peopleOnly && account.account_type === 'business') continue;
       results.push(buildRecipientResult(account, null, null, null, 2));

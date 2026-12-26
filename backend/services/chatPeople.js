@@ -31,17 +31,17 @@ const localProfilePeople = new WeakSet();
  * left out (a read error leaves them all out), and callers name them as before. With `required`, a read error is
  * thrown instead: a conversation is read again rather than showing the account names a Local Profile hides.
  * `because` names one of shownNames.WHOLE_ANYWAY, where somebody who is neither a connection nor household reads the
- * whole name all the same.
+ * whole name all the same. `toCompare` leaves every name whole, for a search to compare what was typed with: never sent.
  *
  * @param {string[]} userIds
  * @returns {Promise<Map<string, object>>} user id → identity
  */
-async function loadChatPeople(userIds, { required = false, because = null } = {}) {
+async function loadChatPeople(userIds, { required = false, because = null, toCompare = false } = {}) {
   const ids = [...new Set((userIds || []).filter(Boolean).map(String))];
   if (ids.length === 0) return new Map();
   try {
     const { users, profiles } = await readPeople(ids);
-    return chatPeopleFrom(users, profiles, { because });
+    return chatPeopleFrom(users, profiles, { because, toCompare });
   } catch (error) {
     logger.warn('chat.people_lookup_error', { error: error.message });
     if (required) throw error;
@@ -87,7 +87,7 @@ async function readPeople(ids) {
   return { users, profiles };
 }
 
-function chatPeopleFrom(users, profiles, { because = null } = {}) {
+function chatPeopleFrom(users, profiles, options = {}) {
   const profilesByUserId = new Map();
   for (const profile of profiles) profilesByUserId.set(String(profile.user_id), profile);
   const people = new Map();
@@ -101,8 +101,8 @@ function chatPeopleFrom(users, profiles, { because = null } = {}) {
         display_name: profile.display_name,
         avatar_url: profile.avatar_url,
         user,
-      }, { because })
-      : serializeUserAsLocalIdentity(user, { because });
+      }, options)
+      : serializeUserAsLocalIdentity(user, options);
     if (profile) localProfilePeople.add(person);
     people.set(String(user.id), person);
   }

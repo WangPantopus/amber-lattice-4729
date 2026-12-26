@@ -12,6 +12,7 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { loadUserSearchAccess, unpublishedBusinessIds } = require('../utils/visibilityPolicy');
 const { localProfileVisibilityFor } = require('../utils/identityProfiles');
+const { mayFind } = require('../utils/shownNames');
 
 const ACCOUNT_SELECT = 'id, username, account_type, profile_visibility, name, first_name, middle_name, last_name, profile_picture_url, verified';
 
@@ -41,7 +42,7 @@ function indexMissing(error) {
  * @param {'all'|'people'|'business'|'profiles'} [options.kind] - 'all' is people and businesses; 'profiles' adds the
  *   curator account, for the profile search
  * @param {number} options.limit - how many results the caller will show
- * @returns {Promise<Array<{userId: string, tier: number, connected: boolean}>|null>} null when this database has no
+ * @returns {Promise<Array<{userId: string, tier: number, connected: boolean, typed: string}>|null>} null when this database has no
  *   index yet. Throws when the read fails or takes too long, so the caller refuses the search rather than guess.
  */
 async function findPersonCandidates({ viewerId, query, kind = 'all', limit }) {
@@ -62,7 +63,7 @@ async function findPersonCandidates({ viewerId, query, kind = 'all', limit }) {
   if (!Array.isArray(data)) throw new Error('people search returned no list');
   return [...data]
     .sort((a, b) => a.ord - b.ord)
-    .map((row) => ({ userId: row.person_id, tier: row.tier, connected: row.is_connected === true }));
+    .map((row) => ({ userId: row.person_id, tier: row.tier, connected: row.is_connected === true, typed: query }));
 }
 
 /**
@@ -72,7 +73,8 @@ async function findPersonCandidates({ viewerId, query, kind = 'all', limit }) {
  *
  * - no system account, and no business that isn't published (or a closed one);
  * - no block either way, and the account's search visibility (loadUserSearchAccess);
- * - the Local Profile's own search visibility, and the stricter of the account's and the profile's visibility.
+ * - the Local Profile's own search visibility, and the stricter of the account's and the profile's visibility;
+ * - for a stranger, never by a part of the last name (shownNames.mayFind), where the candidate says what was `typed`.
  *
  * A failed read throws, so the route refuses the search rather than skip a check.
  *
@@ -109,6 +111,7 @@ async function checkedSearchPeople({ candidates, viewerId }) {
     const access = accessById.get(id);
     if (!access || !access.searchable) continue;
     const profile = profileByUserId.get(id) || null;
+    if (candidate.typed && !mayFind(id, candidate.typed, { account, profile })) continue;
     const searchVisibility = profile?.search_visibility || 'everyone';
     if (searchVisibility === 'nobody') continue;
     if (searchVisibility === 'mutuals' && !access.connected) continue;
@@ -120,6 +123,25 @@ async function checkedSearchPeople({ candidates, viewerId }) {
     people.push({ userId: id, tier: candidate.tier, account, profile });
   }
   return people;
+}
+
+/** Of these people, the ones that what was typed may find for whoever is looking (shownNames.mayFind). Throws on a failed read. */
+async function foundFairly(ids, typed) {
+  const wanted = [...new Set((ids || []).filter(Boolean).map(String))];
+  const fair = new Set();
+  for (let from = 0; from < wanted.length; from += 100) {
+    const batch = wanted.slice(from, from + 100);
+    const [accounts, profiles] = await Promise.all([
+      supabaseAdmin.from('User').select(ACCOUNT_SELECT).in('id', batch),
+      supabaseAdmin.from('LocalProfile').select('user_id, handle, display_name').in('user_id', batch),
+    ]);
+    if (accounts.error || profiles.error) throw accounts.error || profiles.error;
+    const profileOf = new Map((profiles.data || []).map((profile) => [String(profile.user_id), profile]));
+    for (const account of accounts.data || []) {
+      if (mayFind(account.id, typed, { account, profile: profileOf.get(String(account.id)) || null })) fair.add(String(account.id));
+    }
+  }
+  return fair;
 }
 
 /** Counts one finished search for GET /api/health/metrics. Never holds what was typed or who searched. */
@@ -144,4 +166,4 @@ function getSnapshot() {
   };
 }
 
-module.exports = { findPersonCandidates, checkedSearchPeople, recordSearch, recordFailure, getSnapshot };
+module.exports = { findPersonCandidates, checkedSearchPeople, foundFairly, recordSearch, recordFailure, getSnapshot };

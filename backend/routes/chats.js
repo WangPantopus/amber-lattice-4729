@@ -100,7 +100,8 @@ function readLocalProfiles(ids) {
   ]);
 }
 
-async function loadLocalIdentityMapForUsers(users, { requireProfiles = false, reads = null } = {}) {
+// `toCompare`: every name whole, for the search below to compare what was typed with, never sent (utils/shownNames.js).
+async function loadLocalIdentityMapForUsers(users, { requireProfiles = false, reads = null, toCompare = false } = {}) {
   const userRows = (users || []).filter(Boolean);
   const usersById = new Map();
   for (const user of userRows) {
@@ -128,14 +129,15 @@ async function loadLocalIdentityMapForUsers(users, { requireProfiles = false, re
     identitiesByUserId.set(
       userId,
       profile
-        ? serializeLocalProfileForViewer({ ...profile, user, verified_resident })
-        : serializeUserAsLocalIdentity({ ...user, verified_resident })
+        ? serializeLocalProfileForViewer({ ...profile, user, verified_resident }, { toCompare })
+        : serializeUserAsLocalIdentity({ ...user, verified_resident }, { toCompare })
     );
   }
   return identitiesByUserId;
 }
 
-// Search uses the exact public identity shown in the inbox. Candidate IDs can
+// Search uses the public identity shown in the inbox, a stranger's name whole: one's own chats are found by it.
+// Candidate IDs can
 // include a private account-name match, which is discarded when the public
 // alias differs. No candidate names are returned before this check.
 async function matchingInboxPeople(userId, query) {
@@ -151,7 +153,7 @@ async function matchingInboxPeople(userId, query) {
       .select('id, username, name, first_name, middle_name, last_name, profile_picture_url')
       .in('id', candidates.map((candidate) => candidate.user_id));
     if (usersError || !Array.isArray(users)) throw usersError || new Error('Inbox identity unavailable');
-    const identities = await loadLocalIdentityMapForUsers(users, { requireProfiles: true });
+    const identities = await loadLocalIdentityMapForUsers(users, { requireProfiles: true, toCompare: true });
     for (const [id, identity] of identities) {
       if (namesHold([identity.displayName, identity.handle && `@${identity.handle}`], query)) matching.push(id);
     }

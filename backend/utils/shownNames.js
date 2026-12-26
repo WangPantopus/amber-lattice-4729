@@ -18,6 +18,7 @@
 
 const { AsyncLocalStorage } = require('async_hooks');
 const logger = require('./logger');
+const { chosenUsernameOrNull } = require('./personalUsername');
 
 const WHOLE_ANYWAY = Object.freeze({
   // Whoever decides about somebody who asks to join, rent or manage a home reads who it is.
@@ -115,4 +116,42 @@ function shownName(personId, name, { chosen = false, because = null } = {}) {
   return shortName(name);
 }
 
-module.exports = { WHOLE_ANYWAY, shortName, shownName, seesWhole, everyoneSees, lookAs, peopleKnownTo, forgetKnown };
+/** "Zoë O'Neil" → ["zoe", "oneil"]. */
+const wordsOf = (value) => tidy(value).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/['’.]/g, '')
+  .split(/[^\p{L}\p{N}_]+/u).filter(Boolean);
+
+/** One letter wrong, missing, too many or two swapped. */
+function closeTo(a, b) {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i += 1;
+  const rest = (x, y) => a.slice(i + x) === b.slice(i + y);
+  return rest(1, 1) || rest(1, 0) || rest(0, 1) || (a[i] === b[i + 1] && a[i + 1] === b[i] && rest(2, 2));
+}
+
+/**
+ * Whether what was typed may find this person for whoever is looking. Their connections and household find them by any
+ * part of the name, as ever. A stranger finds them by what a stranger is shown: the first name, the last initial, a name
+ * they wrote for themself, a user name they chose. The last name counts only typed whole, together with the first name:
+ * found by "Lena Ha", "Lena H." could be read out letter by letter.
+ *
+ * @param {object} person - `account` (name, first_name, middle_name, last_name, username, account_type) and `profile`
+ *   (display_name, handle), as far as they were read
+ */
+function mayFind(personId, typed, { account = {}, profile = null } = {}) {
+  if (account.account_type === 'business' || seesWhole(personId)) return true;
+  const asked = wordsOf(typed);
+  if (!asked.length) return true;
+  const whole = tidy(account.name) || [account.first_name, account.middle_name, account.last_name].map(tidy).filter(Boolean).join(' ');
+  const parts = wordsOf(whole);
+  if (parts.length > 1 && asked.every((word) => parts.includes(word)) && asked.includes(parts[0]) && asked.includes(parts[parts.length - 1])) return true;
+  const written = tidy(profile?.display_name);
+  const shown = [
+    ...wordsOf(shortName(whole)),
+    ...(written && written !== whole ? wordsOf(written) : []),
+    ...[profile?.handle, account.username].map(chosenUsernameOrNull).filter(Boolean).map((name) => name.toLowerCase()),
+  ];
+  return asked.every((word) => shown.some((one) => one.includes(word) || (word.length >= 4 && one.length >= 4 && closeTo(word, one))));
+}
+
+module.exports = { WHOLE_ANYWAY, mayFind, shortName, shownName, seesWhole, everyoneSees, lookAs, peopleKnownTo, forgetKnown };
