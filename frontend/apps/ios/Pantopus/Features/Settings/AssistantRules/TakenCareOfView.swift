@@ -328,8 +328,7 @@ struct TakenCareOfView: View {
     /// once more before it starts again.
     private func press(_ control: AITakenCareRowDTO.Control) {
         if [.repeatResume, .repeatAgain].contains(control.known), let id = control.targetId {
-            // Its page has what it did, and the sheet with what is saved.
-            if let row = viewModel.row("deal:\(id)") { show(page(of: row), isBeside: false) }
+            if !viewModel.hasJustClosed { readAgain(id) }
         } else if [.open, .dealTalk].contains(control.known), let link = control.link {
             PagesOver.open(link, over: pages, tabs: tabs)
         } else if control.known == .dealResume, let id = control.targetId {
@@ -384,9 +383,20 @@ private extension TakenCareOfView {
         .padding(.top, Spacing.s5)
     }
 
+    /// The sheet of something that repeats, with what is saved. When that can't be read, its page says so.
+    func readAgain(_ id: String) {
+        Task {
+            if let sheet = await RepeatSheet.saved(id: id) {
+                repeating = sheet
+            } else if let row = viewModel.row("deal:\(id)") {
+                show(page(of: row), isBeside: false)
+            }
+        }
+    }
+
     /// A deal that can't be started again.
     func isOver(_ row: AITakenCareRowDTO) -> Bool {
-        row.dealId != nil && !row.buttons.contains { $0.known == .dealResume }
+        row.dealId != nil && !row.buttons.contains { $0.known == .dealResume || $0.known == .repeatResume }
     }
 
     func learning(_ page: AITakenCareOfResponse, _ part: LearningInCare.Part, isBeside: Bool) -> some View {

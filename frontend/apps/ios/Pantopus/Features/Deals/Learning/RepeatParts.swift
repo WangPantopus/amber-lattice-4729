@@ -88,6 +88,13 @@ enum RepeatSheet: Identifiable {
         }
     }
 
+    /// With what is saved now; nil where it can't be read.
+    @MainActor
+    static func saved(id: String) async -> RepeatSheet? {
+        let page: DealPageResponse? = try? await APIClient.shared.request(DealEndpoints.page(id: id))
+        return page.flatMap { RepeatSheet(changing: $0) }
+    }
+
     /// After something that went well: what kind of thing it was, never its price or its person.
     @MainActor
     init?(again: LearningAgain.Repeat) {
