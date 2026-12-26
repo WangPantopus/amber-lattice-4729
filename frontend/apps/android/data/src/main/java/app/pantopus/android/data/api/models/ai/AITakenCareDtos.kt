@@ -52,6 +52,8 @@ data class AICareRowDto(
     val line: String? = null,
     /** On a deal that is on: what was really done so far. Its owner's alone. */
     val progress: DealProgressDto? = null,
+    /** "Shared with your home": for its owner alone. */
+    @Json(name = "home_line") val homeLine: String? = null,
     /** Only on a deal that waits for this person's own decision: "Ready for approval". */
     val badge: DealBadgeDto? = null,
     /** `on`, `paused` (with everything else) or `off`. */
