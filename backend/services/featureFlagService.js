@@ -112,6 +112,12 @@ async function isFeatureEnabledOrThrow(flagName, user) {
   return _flagAllowsUser(await getFlag(flagName, { orThrow: true }), user);
 }
 
+/** Whether anybody at all has it: everyone, the internal team or a list of chosen people. For what is said to everybody (the privacy page). Throws when unread. */
+async function isOnForSomebody(flagName) {
+  const flag = await getFlag(flagName, { orThrow: true });
+  return Boolean(flag && (flag.enabled_globally || flag.enabled_for_internal_team || flag.beta_user_ids.length));
+}
+
 async function setFlag(flagName, updates = {}) {
   const allowed = ['enabled_globally', 'enabled_for_internal_team', 'beta_user_ids', 'description'];
   const payload = { updated_at: new Date().toISOString() };
@@ -142,6 +148,7 @@ async function setFlag(flagName, updates = {}) {
 module.exports = {
   isFeatureEnabled,
   isFeatureEnabledOrThrow,
+  isOnForSomebody,
   getFlag,
   setFlag,
   invalidateFlagCache,

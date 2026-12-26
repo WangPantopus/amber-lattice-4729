@@ -44,6 +44,13 @@ const cardState = require('../services/ai/cardState');
 const memory = require('../services/ai/memory');
 const { needsYou } = require('../services/ai/needsYou');
 const { needsYouToday } = require('../services/ai/needsYouToday');
+const deals = require('../services/deals/instructions');
+const { DealError, dealsOn, itemDealsOn, dealRoute, itemsOn, householdOn, OFF } = require('../services/deals/switches');
+const household = () => require('../services/deals/household');
+const homeRoute = (handler) => dealRoute(householdOn, OFF.household, handler);
+// Either side's switches open these; each asks for its own inside (services/deals/instructions.js).
+const dealsRoute = (handler) => dealRoute(async (user) => await dealsOn(user) || itemDealsOn(user), OFF.deals, handler);
+const itemFacts = require('../services/deals/items/facts');
 const takingCare = require('../services/ai/takingCare');
 const pauses = require('../services/ai/pauses');
 const { isFeatureEnabled } = require('../services/featureFlagService');
@@ -83,7 +90,8 @@ function aiErrorStatus(errorCode) {
 
 // The draft cards this app can show beyond the original ones (e.g. "pickup_schedule",
 // "action", "link"). Unknown names are ignored, so older servers and newer apps get along.
-const cardsSchema = Joi.array().items(Joi.string().max(40)).max(20);
+// A phone with every part switched on lists 21; one name too many refused the whole message.
+const cardsSchema = Joi.array().items(Joi.string().max(40)).max(40);
 
 /** The same list on a GET, comma-separated (`?cards=pickup_schedule,action,link`). */
 function cardsQuery(listed) {
@@ -266,6 +274,16 @@ router.post('/draft/gig', verifyToken, aiDraftLimiter, draftBudget, validate(dra
 
 // ─── Single-turn Draft: Listing ─────────────────────────────────────────────
 
+/**
+ * Behind `deal_items`: the list of facts for what the draft describes, with the answers its words suggest (docs/product/deal-agent/
+ * 07-items-contract.md, section 3). They are for the seller to check: nothing is a fact until they confirm it.
+ */
+async function withItem(user, result, from) {
+  if (!result.draft?.category || !(await itemsOn(user))) return result;
+  const text = [result.draft.title, result.draft.description].filter(Boolean).join('\n');
+  return { ...result, item: itemFacts.catalogue({ category: result.draft.category, text, from }) };
+}
+
 router.post('/draft/listing', verifyToken, aiDraftLimiter, draftBudget, validate(draftListingSchema), asyncHandler(async (req, res) => {
   const { text, coarseLocation } = req.body;
   const result = await agentService.draftListing({
@@ -278,7 +296,7 @@ router.post('/draft/listing', verifyToken, aiDraftLimiter, draftBudget, validate
     return res.status(aiErrorStatus(result.error)).json(result);
   }
 
-  res.json(result);
+  res.json(await withItem(req.user, result, 'words'));
 }));
 
 // ─── Single-turn Draft: Listing Vision (Snap & Sell) ────────────────────────
@@ -297,7 +315,7 @@ router.post('/draft/listing-vision', verifyToken, aiDraftLimiter, draftBudget, v
     return res.status(aiErrorStatus(result.error)).json(result);
   }
 
-  res.json(result);
+  res.json(await withItem(req.user, result, 'photos'));
 }));
 
 // ─── Single-turn Draft: Post ────────────────────────────────────────────────
@@ -731,7 +749,7 @@ router.delete('/notice', verifyToken, noticeRoute(async (userId) => {
 }));
 
 router.get('/memory', verifyToken, memoryRoute(async (req, res) => {
-  res.json(await memory.listMemory(req.user.id));
+  res.json(await memory.listMemory(req.user.id, { opens: String(req.query.opens || '').split(',') }));
 }));
 
 router.post('/memory', verifyToken, validate(Joi.object({ card_id: Joi.string().uuid().required() })), memoryRoute(async (req, res) => {
@@ -748,12 +766,16 @@ router.patch('/memory/:id', verifyToken, validate(Joi.object({ fact: Joi.string(
 }));
 
 router.delete('/memory/:id', verifyToken, memoryRoute(async (req, res) => {
-  await memory.forget(req.user.id, req.params.id);
-  res.status(204).end();
+  const { touched } = await memory.forget(req.user.id, req.params.id);
+  // Installed apps know the empty answer; one that asks is told which searches this changed.
+  if (req.query.touched === 'true') return res.json({ touched });
+  return res.status(204).end();
 }));
 
 router.delete('/memory', verifyToken, memoryRoute(async (req, res) => {
-  res.json(await memory.forgetAll(req.user.id));
+  const { deleted, touched } = await memory.forgetAll(req.user.id);
+  // As with one: installed apps know the answer without it.
+  res.json(req.query.touched === 'true' ? { deleted, touched } : { deleted });
 }));
 
 // ─── Needs you ──────────────────────────────────────────────────────────────
@@ -796,6 +818,8 @@ router.get('/taken-care-of', verifyToken, takenCareRoute((req, opts) => takingCa
 router.get('/taken-care-of/earlier', verifyToken, takenCareRoute((req, opts) => takingCare.earlier(req.user, {
   ...opts, before: req.query.before, limit: req.query.limit,
 })));
+
+router.get('/taken-care-of/pause-preview', verifyToken, takenCareRoute((req, opts) => takingCare.pausePreview(req.user, opts)));
 
 router.post('/taken-care-of/pause', verifyToken, takenCareRoute(async (req, opts) => {
   await pauses.pause(req.user.id);
@@ -858,6 +882,7 @@ function ruleRoute(handler) {
       await handler(req, res);
     } catch (err) {
       if (err instanceof rules.RuleError) return res.status(err.status).json({ error: err.message, code: err.code });
+      if (err instanceof DealError) return res.status(err.status).json({ error: err.message, code: err.code, ...err.more });
       throw err;
     }
   });
@@ -868,6 +893,11 @@ router.get('/rules', verifyToken, ruleRoute(async (req, res) => {
 }));
 
 router.post('/rules', verifyToken, validate(Joi.object({ card_id: Joi.string().uuid().required() })), ruleRoute(async (req, res) => {
+  const dealCard = await deals.cardOf(req.user.id, req.body.card_id);
+  if (dealCard) {
+    const { status, rule } = await deals.confirm(req.user, dealCard);
+    return res.status(status).json({ rule });
+  }
   const { status, rule } = await rules.saveFromCard(req.user.id, req.body.card_id);
   res.status(status).json({ rule, ...(await pauses.pausedNote(req.user)) });
 }));
@@ -875,13 +905,101 @@ router.post('/rules', verifyToken, validate(Joi.object({ card_id: Joi.string().u
 const ruleChangeSchema = Joi.object({ enabled: Joi.boolean(), extend: Joi.boolean().valid(true) }).or('enabled', 'extend');
 
 router.patch('/rules/:id', verifyToken, validate(ruleChangeSchema), ruleRoute(async (req, res) => {
+  const deal = await deals.findAny(req.user.id, req.params.id);
+  if (deal) return res.json(await deals.change(deal, req.body));
   const changed = await rules.changeRule({ id: req.user.id, role: req.user.role || null }, req.params.id, req.body);
   res.json({ ...changed, ...(req.body.enabled !== false && changed.rule.enabled ? await pauses.pausedNote(req.user) : {}) });
 }));
 
 router.delete('/rules/:id', verifyToken, ruleRoute(async (req, res) => {
+  const deal = await deals.findAny(req.user.id, req.params.id);
+  if (deal) {
+    await deals.remove(deal);
+    return res.status(204).end();
+  }
   await rules.deleteRule(req.user.id, req.params.id);
   res.status(204).end();
+}));
+
+// ─── Deals ──────────────────────────────────────────────────────────────────
+// "Let Pantopus handle it" and "Find work for me" (docs/product/deal-agent/02-pilot-contract.md, sections 8 to 10). A preview gives no
+// permission; the person turns it on through POST /rules with the card it stored. Stopping works with the switch off, too.
+
+const dealPreviewSchema = Joi.object({
+  role: Joi.string().valid('poster', 'helper', 'buyer', 'seller').required(),
+  // A posted task, or the one in the composer: then nothing is stored and nothing can be turned on.
+  subject: Joi.alternatives().try(
+    Joi.object({ type: Joi.string().valid('gig').required(), id: Joi.string().uuid().required() }),
+    Joi.object({
+      type: Joi.string().valid('draft').required(), title: Joi.string().max(255).allow('', null), category: Joi.string().max(100).required(),
+      requirements: Joi.array().max(6).items(Joi.object({ key: Joi.string().max(40).required(), by: Joi.string().valid('helper', 'poster').default('helper') })).allow(null),
+      estimated_duration: Joi.number().positive().max(240).allow(null), schedule_type: Joi.string().valid('asap', 'today', 'scheduled', 'flexible').allow(null),
+      scheduled_start: Joi.date().iso().allow(null), time_window_start: Joi.date().iso().allow(null), time_window_end: Joi.date().iso().allow(null), deadline: Joi.date().iso().allow(null),
+      engagement_mode: Joi.string().valid('instant_accept', 'curated_offers', 'quotes').allow(null), pay_type: Joi.string().valid('fixed', 'hourly', 'offers').allow(null), price: Joi.number().min(0).max(999999.99).allow(null),
+      location: Joi.object({ latitude: Joi.number().min(-90).max(90).required(), longitude: Joi.number().min(-180).max(180).required() }).allow(null),
+    }),
+    // Something for sale, for its seller (07-items-contract.md, section 8).
+    Joi.object({ type: Joi.string().valid('listing').required(), id: Joi.string().uuid().required() }),
+    // Something only people it fits can see (08-private-matches-contract.md, section 8).
+    Joi.object({ type: Joi.string().valid('private').required(), id: Joi.string().uuid().required() }),
+    // The one on the form, before it is posted: nothing is stored and nothing can be turned on.
+    Joi.object({
+      type: Joi.string().valid('listing_draft').required(), audience: Joi.string().valid('public', 'private'), title: Joi.string().max(255).allow('', null), category: Joi.string().max(100).required(), kind: Joi.string().max(40).allow(null), price: Joi.number().min(0).max(999999.99).required(),
+      handoff: Joi.object().unknown(true).allow(null), location: Joi.object({ latitude: Joi.number().min(-90).max(90).required(), longitude: Joi.number().min(-180).max(180).required() }).allow(null),
+    }),
+  ).allow(null).when('role', { is: Joi.valid('poster', 'seller'), then: Joi.when('/repeat', { is: Joi.object().required(), then: Joi.valid(null), otherwise: Joi.required().invalid(null) }), otherwise: Joi.valid(null) })
+    // A task for its poster, an item for its seller: never the one for the other.
+    .custom((value, helpers) => { const { role } = helpers.state.ancestors[0]; return !value || (value.type.startsWith('listing') || value.type === 'private') === (role === 'seller') ? value : helpers.error('any.invalid'); }),
+  terms: Joi.object().unknown(true).default({}),
+  // "Repeat this" (10-learning-contract.md, section 8): its clock and caps, checked where they are read.
+  repeat: Joi.object().unknown(true).allow(null),
+  // Which terms a request in words filled in ("You said so"): their names, never what was said.
+  said: Joi.array().max(20).items(Joi.string().max(40)),
+  // A buyer's search: "Just mine" or "Our home's" (11-household-search-contract.md, section 3). Not said, it stays as it is, and a new one is theirs alone.
+  share_home: Joi.boolean(),
+  device_time_zone: Joi.string().max(60).allow(null),
+  rule_id: Joi.string().uuid().allow(null),
+  revision: Joi.number().integer().min(1).allow(null),
+});
+
+// What somebody looks for, their limit and where their task is stay out of a refusal, and out of the log.
+router.post('/deals/preview', verifyToken, validate(dealPreviewSchema, { hide: ['subject', 'terms', 'repeat'] }), dealsRoute(async (req, res) => {
+  res.json(await deals.preview(req.user, req.body));
+}));
+
+// A private look back at a week or a month (services/deals/recap.js), by the clock where this person lives.
+router.get('/deals/recap', verifyToken, dealsRoute(async (req, res) => {
+  const zone = await require('../services/ai/chatContext').userTimeZone(req.user.id);
+  res.json(await require('../services/deals/recap').recapFor(req.user, { period: req.query.period, of: typeof req.query.of === 'string' ? req.query.of : null }, require('luxon').DateTime.now().setZone(zone || 'America/Los_Angeles')));
+}));
+
+// "Adjust preferences" on a card of the assistant's: the sheet, with what the card had.
+router.get('/deals/cards/:id', verifyToken, dealsRoute(async (req, res) => {
+  res.json(await deals.behindCard(req.user, req.params.id));
+}));
+
+router.get('/deals/:id', verifyToken, dealsRoute(async (req, res) => {
+  // `private=1`: this app draws private matches (08-private-matches-contract.md, section 3).
+  res.json(await deals.page(req.user, req.params.id, new Date(), { all: req.query.private === '1' }));
+}));
+
+// A search shared with the people one lives with (docs/product/deal-agent/11-household-search-contract.md).
+router.put('/deals/:id/home', verifyToken, validate(Joi.object({ shared: Joi.boolean().required() })), dealsRoute(async (req, res) => {
+  res.json(await household().setShared(req.user, req.params.id, req.body.shared));
+}));
+router.post('/home-searches/:id/join', verifyToken, homeRoute(async (req, res) => {
+  res.json(await household().join(req.user, req.params.id));
+}));
+router.get('/home-searches/:id', verifyToken, homeRoute(async (req, res) => {
+  res.json(await household().page(req.user, req.params.id));
+}));
+router.delete('/home-searches/:id', verifyToken, homeRoute(async (req, res) => {
+  await household().leave(req.user, req.params.id);
+  res.status(204).end();
+}));
+
+router.post('/deals/:id/end', verifyToken, ruleRoute(async (req, res) => {
+  res.json(await deals.end(req.user, req.params.id));
 }));
 
 // ─── Audio Transcription ─────────────────────────────────────────────────────

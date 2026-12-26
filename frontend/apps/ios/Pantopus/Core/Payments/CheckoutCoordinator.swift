@@ -70,6 +70,11 @@ public final class CheckoutCoordinator {
         self.init(api: .shared, presenter: StripePaymentSheetPresenter())
     }
 
+    /// A hold is no payment, and its button says so.
+    convenience init(buttonLabel: String) {
+        self.init(api: .shared, presenter: StripePaymentSheetPresenter(buttonLabel: buttonLabel))
+    }
+
     init(api: APIClient, presenter: any PaymentSheetPresenting) {
         self.api = api
         self.presenter = presenter

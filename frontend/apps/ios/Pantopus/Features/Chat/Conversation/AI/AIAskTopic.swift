@@ -25,12 +25,16 @@ public struct AIAskTopic: Identifiable, Hashable, Sendable {
         starters.enumerated().map { ChatPromptChip(id: "starter_\($0.offset)", label: $0.element, icon: .sparkles) }
     }
 
+    /// Not a question: it opens "Find work for me" (`deal_agent`).
+    static let findWork = "Find work for me"
+
     /// The box at the top of Today, about the home Today shows (none for a saved place).
-    static func today(homeId: String?, words: String? = nil, intro: IdeaAnswerDTO.Message? = nil) -> AIAskTopic {
+    @MainActor static func today(homeId: String?, words: String? = nil, intro: IdeaAnswerDTO.Message? = nil) -> AIAskTopic {
         AIAskTopic(
             context: AIChatContext(surface: "today", homeId: homeId),
             about: "Today",
-            starters: ["What do I need to know today?", "Is it a good day to\u{2026}", "Set my pickup days"],
+            starters: ["What do I need to know today?", "Is it a good day to\u{2026}", "Set my pickup days"]
+                + (DealAgentFlags.shared.isOn ? [findWork] : []),
             words: words,
             intro: intro
         )

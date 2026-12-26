@@ -5,7 +5,7 @@ import * as api from '@pantopus/api';
 import type { AIChatMessage, AIChatDraft, AIChatContext, AIHistoryItem, IdeaAnswer } from '@pantopus/types';
 import { ideaIsOver } from '@/lib/findingThings';
 import { launchFeatures } from '@/lib/featureFlags';
-import { findingThingsOn, takenCareOfOn } from '@/lib/takenCareOf';
+import { dealAgentOn, findingThingsOn, itemDealsOn, takenCareOfOn } from '@/lib/takenCareOf';
 
 // What this app shows beyond the original draft cards (AIDraftCard, AIMessageBubble); the server offers the matching
 // tools only to apps that list them.
@@ -21,6 +21,7 @@ import { findingThingsOn, takenCareOfOn } from '@/lib/takenCareOf';
 // pages open with the sign-in alone, so the sign-in is the check.
 // "ask_bar" (with `taken_care_of` on): Today has the one Ask bar in place of the four quick buttons, so directions name
 // the right place. "memory", "follow_up", "rules" come with it: the web then has the pages those cards' things live on.
+// "deals" (with `deal_agent` on as well): "Find work for me" is a page here (/app/deals/find-work).
 // "idea" (with `finding_things` on as well): one idea nearby, or the question of where they are (findingThings/IdeaCard).
 const BASE_CARDS = [
   'pickup_schedule',
@@ -35,7 +36,7 @@ const BASE_CARDS = [
   'identity',
   'dispatch',
 ];
-const aiCards = () => (takenCareOfOn() ? [...BASE_CARDS, 'ask_bar', 'memory', 'follow_up', 'rules', ...(findingThingsOn() ? ['idea', 'order'] : [])] : BASE_CARDS);
+const aiCards = () => (takenCareOfOn() ? [...BASE_CARDS, 'ask_bar', 'memory', 'follow_up', 'rules', ...(findingThingsOn() ? ['idea', 'order'] : []), ...(itemDealsOn() ? ['item_deals'] : []), ...(dealAgentOn() ? ['deals'] : []), ...(dealAgentOn() || itemDealsOn() ? ['deal_card'] : [])] : BASE_CARDS);
 
 /** A message of the person's from history: their words, or a line for photos or documents sent alone. */
 function sentText(item: AIHistoryItem): string {

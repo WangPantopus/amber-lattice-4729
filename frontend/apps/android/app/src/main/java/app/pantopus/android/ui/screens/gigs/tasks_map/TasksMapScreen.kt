@@ -824,7 +824,7 @@ internal fun TaskRailCard(
                                 .padding(horizontal = 6.dp, vertical = 1.dp),
                     ) {
                         Text(
-                            text = offerCount(item.priceStyle, item.bidCount),
+                            text = offerCount(item.priceStyle, item.bidCount, item.category.key),
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
                             color = PantopusColors.warning,

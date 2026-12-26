@@ -66,7 +66,7 @@ struct TakingCareList: View {
             identifier: paused ? "today.takingCare.resume" : "today.takingCare.pauseAll"
         ) {
             guard !viewModel.isTurning else { return }
-            if paused { Task { await viewModel.turn(paused: false) } } else { viewModel.asksToPause = true }
+            if paused { Task { await viewModel.turn(paused: false) } } else { viewModel.askToPause() }
         }
     }
 

@@ -43,7 +43,9 @@ extension GigDetailViewModel {
     var viewerOfferNote: String? {
         guard priceStyle == .setPrice, !viewerIsOwner, !viewerIsWorker, let bid = viewerBid, let amount = bid.bidAmount else { return nil }
         let mine = GigOwnerBidsPanel.amountLabel(amount)
-        let said = bid.isSuggestedPrice ? "You suggested \(mine)." : "You said yes to \(mine)."
+        // Under "Pantopus, for you" it is Pantopus that speaks.
+        let yes = bid.byLine == nil ? "You said yes to \(mine)." : "I said yes to \(mine)."
+        let said = bid.isSuggestedPrice ? "You suggested \(mine)." : yes
         switch (bid.status?.lowercased(), status) {
         case ("pending", "open"):
             return Self.weekdayTime(bid.expiresAt).map { "\(said) They have until \($0) to pick." } ?? said
@@ -62,7 +64,7 @@ extension GigDetailViewModel {
 
     /// "Do it for $40 instead": back from the price they suggested to the posted one.
     var canTakePostedPrice: Bool {
-        viewerCanEditBid && viewerBid?.isSuggestedPrice == true
+        viewerCanEditBid && viewerBid?.isSuggestedPrice == true && viewerReservation == nil
     }
 
     var canTakeBackOffer: Bool {

@@ -22,7 +22,7 @@ interface RepostChooserProps {
 /** How near the screen's edge the menu may stand: a card's own margin. */
 const EDGE = 20;
 
-const ITEM = 'w-full text-left px-3.5 py-2.5 text-sm font-medium text-app hover-bg-app';
+const ITEM = 'block w-full text-left px-3.5 py-2.5 text-sm font-medium text-app hover-bg-app';
 
 /**
  * Repost's small chooser (PULSEREPOST contract §2): Repost (or Undo repost) and Repost with your words, drawn as the

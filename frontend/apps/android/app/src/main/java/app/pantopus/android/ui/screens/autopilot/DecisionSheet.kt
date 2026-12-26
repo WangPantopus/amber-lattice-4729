@@ -132,6 +132,7 @@ data class DecisionUi(
  * nothing" all stand before the button, so nobody reaches it without passing them.
  */
 @Composable
+@Suppress("LongParameterList")
 fun DecisionSheet(
     ui: DecisionUi,
     onButton: (DecisionButton) -> Unit,
@@ -140,12 +141,14 @@ fun DecisionSheet(
     picture: (@Composable () -> Unit)? = null,
     /** [picture] has a box to type in. */
     takesKeyboard: Boolean = false,
+    /** After the buttons, for what may be long and never has to be read before them: stopping something waits for no list. */
+    below: (@Composable () -> Unit)? = null,
 ) = CompositionLocalProvider(LocalHostedInTab provides (ui.business || LocalHostedInTab.current)) {
     HoldsNotices()
     if (largestText) {
-        DecisionFullPage(ui.isBusy, onClose, takesKeyboard) { DecisionPage(ui, onButton, onClose, picture) }
+        DecisionFullPage(ui.isBusy, onClose, takesKeyboard) { DecisionPage(ui, onButton, onClose, picture, below) }
     } else {
-        DecisionBottomSheet(ui, onButton, onClose, picture, takesKeyboard)
+        DecisionBottomSheet(ui, onButton, onClose, picture, takesKeyboard, below)
     }
 }
 
@@ -188,12 +191,14 @@ private suspend fun SheetState.comesToRest() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+@Suppress("LongParameterList")
 private fun DecisionBottomSheet(
     ui: DecisionUi,
     onButton: (DecisionButton) -> Unit,
     onClose: () -> Unit,
     picture: (@Composable () -> Unit)?,
     takesKeyboard: Boolean,
+    below: (@Composable () -> Unit)?,
 ) {
     val sheet = rememberWaitingSheet(busy = ui.isBusy, onDismiss = onClose)
     var cutOff by remember { mutableStateOf(false) }
@@ -223,6 +228,7 @@ private fun DecisionBottomSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             DecisionContent(ui, onButton, picture)
+            below?.let { Column(Modifier.padding(bottom = 16.dp)) { it() } }
         }
     }
 }
@@ -286,6 +292,7 @@ private fun DecisionPage(
     onButton: (DecisionButton) -> Unit,
     onClose: () -> Unit,
     picture: (@Composable () -> Unit)?,
+    below: (@Composable () -> Unit)?,
 ) {
     Column(
         modifier =
@@ -327,6 +334,7 @@ private fun DecisionPage(
         Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             DecisionButtons(ui, onButton)
         }
+        below?.invoke()
     }
 }
 

@@ -432,8 +432,13 @@ const PAUSED_KINDS = new Set(['follow_up', 'plan_you_like']);
 async function pausedSince(row) {
   if (row.type !== RULE_TYPE) return PAUSED_KINDS.has(row.metadata?.kind) && pauses.isPaused(row.user_id);
   if (!isUuid(row.metadata?.rule_id)) return false;
-  const { data: rule, error } = await supabaseAdmin.from('AgentRule').select('user_id').eq('id', row.metadata.rule_id).maybeSingle();
+  const { data: rule, error } = await supabaseAdmin.from('AgentRule').select('user_id, enabled').eq('id', row.metadata.rule_id).maybeSingle();
   if (error) throw new Error(`Rule read failed: ${error.message}`);
+  // A deal that was paused, stopped or deleted meanwhile says nothing more.
+  if (String(row.metadata?.kind || '').startsWith('deal_') && !rule?.enabled) return true;
+  // About a search of their home: not once they moved out, it isn't shared any more, or what was reserved fell through.
+  // It is no work of the reader's, so their own "Pause all" doesn't stop it.
+  if (row.metadata?.kind === 'deal_home_reserved') return !(await require('../../deals/household').stillTrue(row.metadata.rule_id));
   return Boolean(rule) && pauses.isPaused(rule.user_id);
 }
 
@@ -455,7 +460,7 @@ async function heldPushDropped(row) {
  * inbox. A pickup reminder is found by its rule's owner: it waits on the phone of the member it is for.
  */
 async function dropHeldAfterPause(userId) {
-  const { data: rules, error: rulesError } = await supabaseAdmin.from('AgentRule').select('id, config').eq('user_id', userId).limit(50);
+  const { data: rules, error: rulesError } = await supabaseAdmin.from('AgentRule').select('id, config').eq('user_id', userId).neq('kind', 'deal_home').limit(50);
   if (rulesError) throw new Error(`Rules read failed: ${rulesError.message}`);
   const held = (query) => query.not('metadata->>push_deferred_until', 'is', null).is('metadata->>push_sent_at', null).limit(500);
   const rows = () => supabaseAdmin.from('Notification').select('id, user_id, type, metadata');
