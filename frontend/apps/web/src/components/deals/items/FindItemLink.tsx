@@ -11,6 +11,6 @@ export default function FindItemLink({ search }: { search: { query: string; filt
   if (!useItemDeals().on) return null;
   return (
     <Link href={FIND_ITEM_PATH} onClick={() => handOver({ query: search?.query.trim() ?? '', category: search?.filters.category ?? null })} data-testid="marketplace.findItem"
-      className="inline-flex flex-shrink-0 items-center gap-1.5 self-start whitespace-nowrap rounded-full border border-app-border bg-app-surface px-3 py-1.5 text-xs font-semibold text-primary-600 transition hover:bg-app-hover dark:text-primary-400"><Sparkles className="h-3.5 w-3.5" aria-hidden />Find it for me</Link>
+      className="inline-flex flex-shrink-0 items-center gap-1.5 self-start whitespace-nowrap rounded-full border border-app-border bg-app-surface px-3 py-1.5 text-xs font-semibold text-primary-600 transition hover:bg-app-hover dark:text-primary-400"><Sparkles className="h-3.5 w-3.5" aria-hidden />Buy with Pantopus</Link>
   );
 }

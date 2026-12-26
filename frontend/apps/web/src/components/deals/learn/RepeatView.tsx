@@ -6,11 +6,12 @@
 import type { dealLearning, deals } from '@pantopus/api';
 import AgeLine from '@/components/takenCareOf/AgeLine';
 import Link from '@/components/takenCareOf/OnlineLink';
-import { DANGER_BUTTON, Row, RowList, Section, TEXT_BUTTON } from '@/components/takenCareOf/parts';
+import { DANGER_BUTTON, Row, RowList, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { TAKEN_CARE_OF_PATH } from '@/lib/takenCareOf';
 import DealControls from '../DealControls';
 import { Caption, Lines, Note } from '../parts';
+import Trail from '../Trail';
 
 export interface Repeating {
   id: string; role: 'buyer' | 'helper' | 'poster'; repeats: true; state: string; revision: number; title: string; status_line: string; line: string; often: string; promise: string | null;
@@ -41,7 +42,7 @@ export default function RepeatView({ deal, titled, busy, readAt, updating, onGon
         <DealControls controls={deal.controls} dealId={deal.id} revision={deal.revision} about={deal.title} role={deal.role} skipOpen busy={busy} onGone={onGone} />
         {onForget && forgetting ? <button type="button" onClick={onForget} disabled={busy} className={`flex-1 basis-40 ${DANGER_BUTTON}`} data-testid="deal.delete">{forgetting.label}</button> : null}
       </div>
-      {deal.history.length ? <Section title="What I did"><RowList>{deal.history.map((run) => <Row key={run.at} title={run.day} line={run.line} />)}</RowList></Section> : null}
+      <Trail history={deal.history} />
     </div>
   );
 }

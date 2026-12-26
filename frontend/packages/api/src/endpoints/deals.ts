@@ -79,6 +79,8 @@ export interface ScopedBid extends GigBid {
   counter_include?: { key: string; label: string }[];
   /** Pantopus said yes, or sent it, for the helper. Gone once they rewrote it themselves. */
   by_pantopus?: boolean;
+  /** Only on a task that says what it includes. */
+  badge?: Badge | null;
 }
 
 export interface Trip { minutes: number; miles: number; cents_per_mile: number; other_minutes: number }
@@ -113,6 +115,7 @@ export async function getMyBid(gigId: string): Promise<{ bid: ScopedBid | null; 
 
 export interface ComparedBid {
   id: string;
+  badge?: Badge | null;
   user_id: string;
   updated_at: string;
   amount_cents: number;
@@ -137,16 +140,15 @@ export interface ComparedBid {
   /** With `deal_negotiation`: a first offer for discussion, in place of `counter`. `can_ask`: what this bid leaves open. */
   propose?: { label: string; form?: TalkForm | null; can_ask?: AskItem[] } | null;
   /** The discussion there is about this bid. */
-  talk?: { id: string; state: string; waiting_on: string | null; line: string; link: string } | null;
+  talk?: { id: string; badge?: Badge | null; state: string; waiting_on: string | null; line: string; link: string } | null;
   /** Who wrote it, where it wasn't the helper: "Pantopus, for Alex". */
   by_pantopus?: boolean;
   by_line?: string;
-  /** With `deal_reserve`: keep them for a while before paying. null: they can't be (any more). */
-  reserve?: { label: string; line: string; amount_cents: number; until: string } | null;
 }
-/** One bid the poster keeps before paying (contract 09, section 4). `state`: "reserved", or "paying" while the payment is open. */
+/** One bid Pantopus keeps for a poster who let it handle everything, until they pay (contract 09, section 4; 17-founder-review.md, 1.4). `state`: "reserved", or "paying" while the payment is open. */
 export interface Reservation {
   bid_id: string;
+  badge?: Badge | null;
   state: string;
   until: string;
   title: string;
@@ -185,15 +187,12 @@ export async function compareBids(gigId: string): Promise<Compare> {
 }
 
 const reserveOf = (gigId: string, bidId: string) => `/api/gigs/${encodeURIComponent(gigId)}/bids/${encodeURIComponent(bidId)}`;
-/** Keeps one offer until `reservation.until`. Nothing is paid and nobody is booked; the same `request_id` again changes nothing. */
-export async function reserveBid(gigId: string, bidId: string, body: { amount_cents: number; request_id: string }): Promise<Reservation> {
-  return (await post<{ reservation: Reservation }>(`${reserveOf(gigId, bidId)}/reserve`, body, QUIET)).reservation;
-}
+/** Lets go of one that Pantopus reserved. Nothing was charged. */
 export async function cancelReservation(gigId: string, bidId: string): Promise<void> {
   await post(`${reserveOf(gigId, bidId)}/reserve/cancel`, {}, QUIET);
 }
 /** `state`: "reserved", "paying", "booked" or "ended". For the poster alone, also once it is over. */
-export interface ReservationReceipt { bid_id: string; state: string; rows: { label: string; value: string }[] }
+export interface ReservationReceipt { badge?: Badge | null; bid_id: string; state: string; rows: { label: string; value: string }[] }
 export async function getReservationReceipt(gigId: string, bidId: string): Promise<ReservationReceipt> {
   return (await get<{ receipt: ReservationReceipt }>(`${reserveOf(gigId, bidId)}/reservation`, undefined, QUIET)).receipt;
 }
@@ -279,6 +278,7 @@ export interface TalkSend { bid_id: string | null; method: 'POST' | 'PUT'; path:
 export interface TalkPerson { name: string; handle: string | null; photo_url: string | null; initials: string; rating_line?: string; rating_short?: string; badges?: string[] }
 export interface Talk {
   id: string;
+  badge?: Badge | null;
   gig_id: string;
   title: string;
   you: 'poster' | 'helper';
@@ -305,7 +305,7 @@ export interface Talk {
   link: string;
   time_zone: string;
 }
-export interface TalkItem { id: string; gig_id: string; with: TalkPerson; state: string; revision: number; waiting_on: string | null; line: string; status_line: string; link: string; /** On a deal's page: the task. */ title?: string }
+export interface TalkItem { badge?: Badge | null; id: string; gig_id: string; with: TalkPerson; state: string; revision: number; waiting_on: string | null; line: string; status_line: string; link: string; /** On a deal's page: the task. */ title?: string }
 export interface TalkList { gig_id: string; you: string; talks: TalkItem[]; start: { label: string; line: string; form: TalkForm } | null }
 export interface TalkPreview { title: string; offer: TalkOffer; money: TalkMoney | null; note: string; turns_line: string; button: string }
 /** What an answer says: only what was asked, and "unsure" is one. */
@@ -359,6 +359,13 @@ export async function sendSettledBid(send: TalkSend): Promise<{ bid: ScopedBid }
 
 // ─── Instructions: a poster's task, or a helper's search ────────────────────
 
+/**
+ * Where a deal stands (18-badge-contract.md), from one place on the server: drawn as it is, never made up, never kept. null: there is no deal yet, or it has none. The two
+ * sides can have different ones. `line`: only where money went back.
+ */
+export interface Badge { key: string; label: string; tone: string; line?: string | null }
+/** What Pantopus is doing, from what is on record (19-short-sheet-contract.md, section 2). null: say nothing, never a zero. */
+export interface Progress { headline: string; facts: { key: string; text: string }[]; as_of: string | null }
 export type Priority = 'best_value' | 'lowest_cost' | 'soonest';
 /**
  * "negotiate": Pantopus also makes offers for discussion, inside these terms. "handle": it agrees to one thing by itself (17-founder-review.md, 1.3). That one is
@@ -526,9 +533,12 @@ export interface WeekendSchedule {
   breakdown: { title: string; jobs: { gig_id: string; title: string; state: string; rows: { label: string; value: string; strong?: boolean }[] }[] };
 }
 /** A job Pantopus said yes to for a helper. `state`: "waiting", "asked" (the poster wants a change) or "booked". */
-export interface DealYes { gig_id: string; bid_id: string; title: string; line: string; state: string; state_line: string; link: string }
+export interface DealYes { badge?: Badge | null; gig_id: string; bid_id: string; title: string; line: string; state: string; state_line: string; link: string }
 export interface Deal {
   id: string;
+  progress?: Progress | null;
+  /** "handle" where it also agrees to one thing by itself. */
+  chosen_level?: Level;
   role: 'helper' | 'poster';
   /** "on", "paused" or "over". */
   state: string;

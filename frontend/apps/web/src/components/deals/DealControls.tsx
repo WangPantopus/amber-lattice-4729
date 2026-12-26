@@ -21,7 +21,7 @@ import { TaskInstructions } from './Instructions';
 import SellSheet from './items/SellSheet';
 import type { Asked } from './JobIncludes';
 import { COMPARE_KEY, DEAL_KEY } from './keys';
-import { InfoCard, Lines, Note, SheetButtons } from './parts';
+import { InfoCard, Lines, SheetButtons } from './parts';
 import { dealPath } from './paths';
 import Permission from './Permission';
 import { WhatYouGet } from './sheet';

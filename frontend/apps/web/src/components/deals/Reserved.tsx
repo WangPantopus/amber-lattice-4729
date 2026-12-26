@@ -1,7 +1,7 @@
 'use client';
 
-// One helper kept for two hours before paying (drawings 54 to 56; contract 09, section 4). Every sentence and the end are the
-// server's. "Pay and book" is today's payment step; nothing here books anyone.
+// One helper Pantopus reserved for a poster who let it handle everything (drawing 81; 17-founder-review.md, 1.4): two hours to pay. Every sentence and
+// the end are the server's. "Pay and book" is today's payment step; nothing here books anyone, and nobody reserves by hand any more.
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
@@ -15,9 +15,10 @@ import Link from '@/components/takenCareOf/OnlineLink';
 import { FILLED_BUTTON, QUIET_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { askFirst } from '@/components/takenCareOf/useSettling';
 import { toast } from '@/components/ui/toast-store';
+import Badge from './Badge';
 import { COMPARE_KEY } from './keys';
 import { Caption, InfoCard, Lines, Note, SheetButtons } from './parts';
-import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf, statusOf } from './words';
+import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, isRefusal, reasonOf, statusOf } from './words';
 
 const STATES: Record<string, { title: string; tone: 'plain' | 'good' | 'info' }> = { reserved: { title: 'Reserved', tone: 'info' }, paying: { title: 'Being paid', tone: 'info' }, booked: { title: 'Booked', tone: 'good' }, ended: { title: 'It ended', tone: 'plain' } };
 export const nameOf = (title: string) => title.split(' · ')[0];
@@ -34,7 +35,7 @@ function ReceiptSheet({ gigId, bidId, name, open, onClose }: { gigId: string; bi
       kind: 'other', name: read.data ? 'receipt' : 'loading', body: (id) => (
         <div className="space-y-3.5" data-testid="receipt" data-state={read.data?.state}>
           <h2 id={id} tabIndex={-1} className="break-words pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">{name}, reservation</h2>
-          {read.data ? <>{state ? <InfoCard tone={state.tone} title={state.title} /> : null}<Lines rows={read.data.rows} testId="receipt.rows" /><Note>Only you see this.</Note></>
+          {read.data ? <>{read.data.badge ? <Badge badge={read.data.badge} /> : state ? <InfoCard tone={state.tone} title={state.title} /> : null}<Lines rows={read.data.rows} testId="receipt.rows" /><Note>Only you see this.</Note></>
             : read.isError ? <InfoCard tone="plain" title={isRefusal(read.error) ? reasonOf(read.error) : NOT_LOADED} status><button type="button" onClick={() => { void read.refetch(); }} className={TEXT_BUTTON}>Try again</button></InfoCard> : <p role="status" className="text-[15px] text-app-text-secondary">Loading…</p>}
           <SheetButtons><button type="button" onClick={onClose} className={`w-full justify-center ${TEXT_BUTTON}`}>Close</button></SheetButtons>
         </div>
@@ -57,7 +58,7 @@ export function ReservedCard({ gigId, reservation, bid, held, onChanged }: { /**
   const name = nameOf(reservation.title);
   const paying = reservation.state === 'paying';
   const cancel = async () => {
-    if (busy || held || !(await askFirst({ title: `Let ${name} go?`, description: 'Nothing is charged. You can still book them, but not reserve them a second time.', confirmLabel: reservation.cancel?.label ?? 'Cancel for free', cancelLabel: 'Keep it' }))) return;
+    if (busy || held || !(await askFirst({ title: 'Release this reservation?', description: `${name} is free again, and nothing is charged. You can still book them.`, confirmLabel: reservation.cancel?.label ?? 'Release reservation', cancelLabel: 'Keep it' }))) return;
     setBusy(true); setProblem(null);
     let words: string | null = null;
     try { await deals.cancelReservation(gigId, reservation.bid_id); } catch (error) { words = isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED; }
@@ -71,6 +72,7 @@ export function ReservedCard({ gigId, reservation, bid, held, onChanged }: { /**
   };
   return (
     <section aria-labelledby="reserved" className="space-y-3 rounded-2xl border-2 border-primary-600 bg-app-surface p-4" data-testid="reserved" data-state={reservation.state}>
+      <Badge badge={reservation.badge} />
       <h2 id="reserved" tabIndex={-1} className="break-words text-[21px] font-bold leading-7 text-app-text outline-none">{reservation.title}</h2>
       <InfoCard tone={paying ? 'info' : 'good'} title={reservation.lead} line={reservation.line} testId="reserved.lead" />
       <Lines rows={reservation.rows} testId="reserved.rows" />
@@ -85,45 +87,6 @@ export function ReservedCard({ gigId, reservation, bid, held, onChanged }: { /**
       <div><h3 className="text-[15px] font-bold leading-6 text-app-text">{reservation.others_see.title}</h3><p className="text-[15px] leading-6 text-app-text-secondary">{reservation.others_see.line}</p></div>
       <ReceiptLink gigId={gigId} bidId={reservation.bid_id} name={name} />
     </section>
-  );
-}
-
-/** "Reserve" beside one bid: a quiet button with its sentence, which is read before it is pressed. */
-export function ReserveButton({ gigId, bid, limitHref, onChanged }: { gigId: string; bid: deals.ComparedBid; /** Where their own limit is changed. */ limitHref: string | null; onChanged: () => Promise<deals.Compare | null> }) {
-  const client = useQueryClient();
-  const offline = !useOnlineStatus().isOnline;
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [overLimit, setOverLimit] = useState(false);
-  const { reserve } = bid;
-  const card = problem ? <InfoCard tone="warn" title={problem} status testId="reserve.problem">{overLimit && limitHref ? <Link href={limitHref} className={TEXT_BUTTON}>See your instructions</Link> : null}</InfoCard> : null;
-  if (!reserve) return card;
-  const press = async () => {
-    if (busy) return;
-    setBusy(true); setProblem(null); setOverLimit(false);
-    let words: string | null = null;
-    // One key for the press and its second try: it is one reservation, and its end doesn't move.
-    const requestId = crypto.randomUUID();
-    const send = () => deals.reserveBid(gigId, bid.id, { amount_cents: reserve.amount_cents, request_id: requestId });
-    try { await send().catch((error) => { if (isRefusal(error)) throw error; return send(); }); } catch (error) { words = isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED; setOverLimit(codeOf(error) === 'OVER_LIMIT'); }
-    const now = await onChanged();
-    if (words === NOT_CONFIRMED && now?.reservation?.bid_id === bid.id) words = null;
-    if (words) setProblem(words); else {
-      toast.success(`${bid.person.name.split(' ')[0]} is reserved. Nothing is held on your card.`);
-      // Its button is gone: the keyboard goes to what came instead.
-      let tries = 0;
-      const there = () => { const card = document.getElementById('reserved'); if (card) { if (document.activeElement === document.body) card.focus({ preventScroll: true }); } else if (tries++ < 40) setTimeout(there, 50); };
-      setTimeout(there, 50);
-    }
-    needsYouChanged(client);
-    setBusy(false);
-  };
-  return (
-    <div className="space-y-1.5">
-      <button type="button" onClick={() => { void press(); }} disabled={busy || offline} aria-describedby={`reserve-${bid.id}`} className={`w-full ${QUIET_BUTTON}`} data-testid="compare.reserve">{busy ? 'Saving…' : reserve.label}</button>
-      <p id={`reserve-${bid.id}`} className="px-1 text-[14px] leading-5 text-app-text-secondary">{reserve.line}</p>
-      {card}
-    </div>
   );
 }
 

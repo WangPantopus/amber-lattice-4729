@@ -8,11 +8,11 @@ import { useState } from 'react';
 import { dealItems, privateItems } from '@pantopus/api';
 import AgeLine from '@/components/takenCareOf/AgeLine';
 import Link from '@/components/takenCareOf/OnlineLink';
-import { FILLED_BUTTON, FOCUS, QUIET_BUTTON, Row, RowList, Section, TEXT_BUTTON } from '@/components/takenCareOf/parts';
+import { FILLED_BUTTON, FOCUS, QUIET_BUTTON, Row, RowList, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { useBeside } from '@/components/takenCareOf/useTwoColumns';
 import { toast } from '@/components/ui/toast-store';
-import { webPathForAppLink } from '@/lib/appLinks';
 import { TAKEN_CARE_OF_PATH } from '@/lib/takenCareOf';
+import Badge from '../Badge';
 import ClockNote from '../ClockNote';
 import DealControls, { useDealsChanged } from '../DealControls';
 import HomeShare from '../home/HomeShare';
@@ -24,6 +24,7 @@ import { Face } from '../TalkView';
 import { NOT_CONFIRMED, isRefusal, reasonOf } from '../words';
 import ItemOffer from './ItemOffer';
 import { itemTalkPath, listingPath, offerPath, offersPath } from './paths';
+import Trail, { ProgressLine } from '../Trail';
 
 interface Reviewing { listingId: string; terms: dealItems.ItemTerms; known: Record<string, string> }
 const BOX = 'rounded-xl border border-app-border bg-app-surface px-3.5 py-3';
@@ -76,7 +77,7 @@ export function ItemTalks({ talks, seller }: { talks: dealItems.ItemTalkItem[]; 
       <Caption>For discussion</Caption>
       <RowList>
         {talks.map((talk) => <Row key={talk.id} lead={<Face person={talk.with} size={40} />} title={seller ? talk.with.name : `${talk.title} · ${talk.with.name}`} href={itemTalkPath(talk.listing_id, talk.id)} testId="deal.talk"
-          line={<><span className="font-semibold text-app-text">{talk.line}</span><br />{talk.status_line}</>} />)}
+          line={<><span className="font-semibold text-app-text">{talk.line}</span><br />{talk.status_line}<Badge badge={talk.badge} className="mt-1 !flex" /></>} />)}
       </RowList>
     </section>
   );
@@ -193,7 +194,7 @@ export default function ItemDealView({ deal, titled, busy, readAt, updating, onG
       {deal.role === 'buyer' && deal.household && !over ? <HomeShare dealId={deal.id} household={deal.household} onChanged={changed} /> : null}
       <div className="flex flex-wrap gap-2.5">
         <DealControls controls={deal.controls} dealId={deal.id} revision={deal.revision} about={deal.title} role={deal.role} skipOpen first={buyer && deal.none ? 'deal_edit' : null} busy={busy} onGone={onGone} listingId={buyer ? null : deal.listing_id} />
-        {over && buyer ? <Link href={FIND_ITEM_PATH} className={`flex-1 basis-40 text-center ${FILLED_BUTTON}`} data-testid="deal.again">Find it for me</Link> : null}
+        {over && buyer ? <Link href={FIND_ITEM_PATH} className={`flex-1 basis-40 text-center ${FILLED_BUTTON}`} data-testid="deal.again">Buy with Pantopus</Link> : null}
         {onForget && forgetting ? <button type="button" onClick={onForget} disabled={busy} className={`flex-1 basis-40 ${QUIET_BUTTON} border-red-300 text-red-600`} data-testid="deal.delete">{forgetting.label}</button> : null}
       </div>
     </>
@@ -209,9 +210,10 @@ export default function ItemDealView({ deal, titled, busy, readAt, updating, onG
         {listing ? <Link href={listing} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="deal.listing">{deal.role === 'seller' && deal.ref ? 'See the private match' : 'See the listing'}</Link> : null}
         {withAll ? <Link href={TAKEN_CARE_OF_PATH} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="deal.resumeAll">Resume in Taken care of</Link> : null}
       </div>
+      <ProgressLine progress={deal.progress} />
       <ClockNote zone={deal.terms.zone} where={buyer ? 'at your home' : 'where it is'} />
       {wide && !buyer ? <>{terms}{now}</> : <>{now}{terms}</>}
-      {deal.history.length ? <Section title="What I did"><RowList>{deal.history.map((run) => <Row key={run.at} title={run.day} line={run.line} />)}</RowList></Section> : null}
+      <Trail history={deal.history} />
     </div>
   );
 }

@@ -7,7 +7,7 @@
 // ============================================================
 
 import type { RepeatTerms, Suggestion, Used } from './dealLearning';
-import type { Learned, Level, LevelChoice, SheetFill } from './deals';
+import type { Badge, Learned, Level, LevelChoice, Progress, SheetFill } from './deals';
 import { get, post, put } from '../client';
 import type { ListingOffer } from './listings';
 import type { HouseholdShare, HouseholdSheet } from './homeSearches';
@@ -202,6 +202,7 @@ export interface ItemReservation {
   now?: HandoverNow | null;
 }
 export interface SeenOffer extends ListingOffer {
+  badge?: Badge | null;
   view?: OfferView;
   /** With `deal_reserve`; absent without it. */
   reservation?: ItemReservation | null;
@@ -256,6 +257,7 @@ export interface Buyer { id?: string; userId?: string; displayName?: string; han
 export interface Evidence { basis: string; count: number; days: number | null; median_cents: number | null; low_cents: number | null; high_cents: number | null; line: string }
 export interface InboxOffer extends OfferView {
   id: string;
+  badge?: Badge | null;
   status: string;
   buyer: Buyer | null;
   message: string | null;
@@ -330,6 +332,7 @@ export interface ItemTalkStep { revision: number; kind: string; mine: boolean; b
 /** Settled terms as the buyer's offer. `review` is shown first, `body` is sent exactly as it is. */
 export interface ItemTalkSend { method: string; path: string; body: Record<string, unknown>; review: { title: string; rows: MoneyRow[]; note: string } }
 export interface ItemTalk {
+  badge?: Badge | null;
   id: string;
   listing_id: string;
   title: string;
@@ -352,7 +355,7 @@ export interface ItemTalk {
   link: string;
   time_zone: string;
 }
-export interface ItemTalkItem { id: string; listing_id: string; title: string; with: TalkPerson; state: string; revision: number; waiting_on: string | null; line: string; status_line: string; link: string }
+export interface ItemTalkItem { badge?: Badge | null; id: string; listing_id: string; title: string; with: TalkPerson; state: string; revision: number; waiting_on: string | null; line: string; status_line: string; link: string }
 export interface ItemTalkList { listing_id: string; you: string; talks: ItemTalkItem[]; start: { label: string; line: string; form: ItemTalkForm } | null }
 export interface ItemTalkPreview { title: string; offer: ItemTalkOffer; money: ItemTalk['money']; note: string; turns_line: string; button: string }
 
@@ -532,6 +535,8 @@ export interface Proposal {
 }
 interface ItemDealBase {
   id: string;
+  progress?: Progress | null;
+  chosen_level?: ItemLevel;
   state: string;
   revision: number;
   level: ItemLevel;
@@ -564,7 +569,7 @@ export interface BuyerDeal extends ItemDealBase {
   matches_note: string | null;
   /** Whose search it is, for its owner. */
   household?: HouseholdShare;
-  offers: { id: string; /** null: something private. */ listing_id: string | null; ref?: ItemRef; audience_line?: string | null; note?: string | null; title: string; status: string; line: string; link: string }[];
+  offers: { id: string; /** null: something private. */ listing_id: string | null; ref?: ItemRef; audience_line?: string | null; note?: string | null; title: string; status: string; badge?: Badge | null; line: string; link: string }[];
 }
 export interface SellerDeal extends ItemDealBase {
   role: 'seller';

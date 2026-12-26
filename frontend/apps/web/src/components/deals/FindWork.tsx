@@ -14,7 +14,7 @@ import DecisionSheet from '@/components/decision/DecisionSheet';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { needsYouChanged } from '@/components/takenCareOf/keys';
 import Link from '@/components/takenCareOf/OnlineLink';
-import { CouldNotLoad, FILLED_BUTTON, FOCUS, PageFrame, RowsWaiting, TEXT_BUTTON } from '@/components/takenCareOf/parts';
+import { CouldNotLoad, FILLED_BUTTON, PageFrame, RowsWaiting, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { toast } from '@/components/ui/toast-store';
 import { TAKEN_CARE_OF_PATH, useDealAgent, useLearning, useNegotiation } from '@/lib/takenCareOf';
 import { previewAsking } from './adult';

@@ -11,6 +11,7 @@ import Link from '@/components/takenCareOf/OnlineLink';
 import { FILLED_BUTTON, QUIET_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { askFirst } from '@/components/takenCareOf/useSettling';
 import { toast } from '@/components/ui/toast-store';
+import Badge from '../Badge';
 import ClockNote from '../ClockNote';
 import { Caption, FIELDS, InfoCard, Lines, Note, OpenRow, SheetButtons, dollarsOf } from '../parts';
 import { momentText } from '../times';
@@ -39,7 +40,7 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 export function endedWords(offer: dealItems.SeenOffer, forSale: boolean): string {
   const price = offer.view?.total_cents ? `${dollarsOf(offer.view.total_cents)} ` : '';
   if (offer.status === 'declined') return forSale ? `The seller passed on your ${price}offer.` : 'This one went to someone else.';
-  return offer.status === 'withdrawn' ? `Your ${price}offer was taken back.` : `Your ${price}offer ran out.`;
+  return offer.status === 'withdrawn' ? `Your ${price}offer was withdrawn.` : `Your ${price}offer ran out.`;
 }
 /** Over the listing, once their offer is over: a sale for good, the rest for a week. */
 export function EndedOffer({ offer, forSale, sellerId }: { offer: dealItems.SeenOffer; forSale: boolean; sellerId: string | null }) {
@@ -93,8 +94,8 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
   // At the door the seller is asked first whether they still have it, so nothing is promised before their answer.
   const asksFirst = accepted && offer.reservation?.now?.cancel?.asks_seller === true;
   const back = async () => {
-    if (!(await askFirst({ title: accepted ? 'Leave this sale?' : countered && !outdated ? `Say no to ${counter}?` : 'Take your offer back?', description: countered && !outdated && !accepted ? `Your own ${price ?? ''} offer is taken back with it. You can make a new one.` : asksFirst ? offer.reservation?.now?.cancel?.line ?? '' : accepted ? 'The item goes back on sale, and the seller is told.' : 'The seller can’t accept it any more. You can make a new one.', confirmLabel: countered && !outdated ? 'Say no' : 'Take it back', cancelLabel: countered && !outdated ? 'Not yet' : 'Keep it', variant: 'destructive' }))) return;
-    await act('back', () => (accepted ? dealItems.reviewItemOffer(listingId, offer.id, { facts_version: Number(outdated?.facts_version), keep: false }) : listings.withdrawOffer(listingId, offer.id)), asksFirst ? 'We asked the seller first. The listing says what happens next.' : 'Taken back.', { went: (now) => !!now && (!['pending', 'countered', 'accepted'].includes(now.status) || now.reservation?.now?.state === 'asked') });
+    if (!(await askFirst({ title: accepted ? 'Leave this sale?' : countered && !outdated ? `Say no to ${counter}?` : 'Withdraw your offer?', description: countered && !outdated && !accepted ? `Your own ${price ?? ''} offer is withdrawn with it. You can make a new one.` : asksFirst ? offer.reservation?.now?.cancel?.line ?? '' : accepted ? 'The item goes back on sale, and the seller is told.' : 'The seller can’t accept it any more. You can make a new one.', confirmLabel: countered && !outdated ? 'Say no' : accepted ? 'Leave this sale' : 'Withdraw offer', cancelLabel: countered && !outdated ? 'Not yet' : 'Keep it', variant: 'destructive' }))) return;
+    await act('back', () => (accepted ? dealItems.reviewItemOffer(listingId, offer.id, { facts_version: Number(outdated?.facts_version), keep: false }) : listings.withdrawOffer(listingId, offer.id)), asksFirst ? 'We asked the seller first. The listing says what happens next.' : 'Withdrawn.', { went: (now) => !!now && (!['pending', 'countered', 'accepted'].includes(now.status) || now.reservation?.now?.state === 'asked') });
   };
   /** Over what they told Pantopus they'd pay: it is their own limit, so it is asked once and goes through. */
   const yesTo = async () => {
@@ -133,6 +134,7 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
           <div>
             <p className="break-words pr-10 text-[14px] font-semibold text-app-text-secondary">{title}</p>
             <h2 id={id} tabIndex={-1} className="break-words pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">{heading}</h2>
+            <Badge badge={offer.badge} className="mt-1" />
           </div>
           {outdated ? (
             <>
@@ -145,7 +147,7 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
           {countered ? <InfoCard title={`The seller asks for ${counter}, all in.`} line={[offer.counter_message ? `“${offer.counter_message}”` : null, view?.terms?.delivery_cents ? `The delivery in it stays ${dollarsOf(view.terms.delivery_cents)}.` : null].filter(Boolean).join(' ') || undefined} testId="myOffer.counter" /> : null}
           {pay ? (
             <div className="space-y-2.5" data-testid="myOffer.payStep">
-              <p className="px-1 text-[16px] leading-6 text-app-text"><strong className="font-bold">{pay.title}</strong><br />{pay.line}</p>
+              <p className="px-1 text-[16px] leading-6 text-app-text">{offer.badge ? null : <><strong className="font-bold">{pay.title}</strong><br /></>}{pay.line}</p>
               {kept?.before_hold ? <Note testId="myOffer.beforeHold">{kept.before_hold}</Note> : null}
               {offer.checkout?.can_continue === false ? <InfoCard tone="plain" title={PAID[offer.checkout.state] ?? 'We can’t open the card form right now. Try again in a moment.'} status testId="myOffer.pay" />
                 : <button type="button" onClick={() => setHolding(true)} disabled={off} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="myOffer.hold">{pay.button}</button>}
@@ -172,7 +174,7 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
               {price && !handover ? <Note testId="myOffer.pay">{PAID[offer.checkout?.state ?? ''] ?? 'Payment is a separate step. You can pay by card in the Pantopus app, or agree on another way with the seller in Messages.'}</Note> : null}
             </>
           ) : null}
-          {outdated ? <Note>{accepted ? 'Keep it, and you go on as agreed. Until then your card isn’t charged. Take it back, and the item is on sale again.' : 'Keep it, and it stays as it is. Take it back, and it’s gone; you can make a new one.'}</Note> : null}
+          {outdated ? <Note>{accepted ? 'Keep it, and you go on as agreed. Until then your card isn’t charged. Leave the sale, and the item is on sale again.' : 'Keep it, and it stays as it is. Withdraw it, and it’s gone; you can make a new one.'}</Note> : null}
           <SheetButtons>
             {problem ? <InfoCard tone="warn" title={problem} status testId="myOffer.problem" /> : null}
             {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
@@ -187,7 +189,7 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
                     {kept?.others_see && !handover ? <div className="px-1 pt-1"><h3 className="text-[15px] font-bold leading-6 text-app-text">{kept.others_see.title}</h3><p className="text-[15px] leading-6 text-app-text-secondary">{kept.others_see.line}</p></div> : null}
                   </>
                 ) : null}
-            {outdated || !accepted ? <button type="button" onClick={() => { void back(); }} disabled={off} className={`w-full ${QUIET_BUTTON} ${RED}`} data-testid="myOffer.back">{busy === 'back' ? 'Saving…' : countered && !outdated ? `Say no to ${counter}` : 'Take it back'}</button> : null}
+            {outdated || !accepted ? <button type="button" onClick={() => { void back(); }} disabled={off} className={`w-full ${QUIET_BUTTON} ${RED}`} data-testid="myOffer.back">{busy === 'back' ? 'Saving…' : countered && !outdated ? `Say no to ${counter}` : accepted ? 'Leave this sale' : 'Withdraw offer'}</button> : null}
             <button type="button" onClick={onClose} disabled={busy !== null} className={`w-full justify-center ${TEXT_BUTTON}`}>Close</button>
           </SheetButtons>
         </div>
