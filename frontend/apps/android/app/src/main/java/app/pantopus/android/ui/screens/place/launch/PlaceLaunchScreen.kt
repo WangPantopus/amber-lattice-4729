@@ -425,7 +425,7 @@ private fun PrivacyProof() {
         )
         Text(
             buildAnnotatedString {
-                append("Others see a first name and a street. ")
+                append("Others see a first name, a last initial and a street. ")
                 withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)) {
                     append("Never your house number.")
                 }
