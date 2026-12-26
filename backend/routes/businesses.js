@@ -2368,6 +2368,11 @@ router.patch('/:businessId/locations/:locationId', verifyToken, validate(updateL
       location.location = parsePostGISPoint(location.location);
     }
 
+    // Customers with a booking there hear the new address; the answer doesn't wait for it.
+    if (['address', 'address2', 'city', 'state', 'zipcode'].some((field) => field in body)) {
+      void require('../services/scheduling/bookingPlace').tellOfNewAddress(businessId, existingLoc, location);
+    }
+
     // Which fields changed, never what they say.
     await writeAuditLog(businessId, userId, 'update_location', 'BusinessLocation', locationId, {
       label: location.label, fields: Object.keys(body),
