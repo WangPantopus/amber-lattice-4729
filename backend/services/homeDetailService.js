@@ -19,6 +19,7 @@ const householdDocuments = require('./householdDocuments');
 const logger = require('../utils/logger');
 const { SAFE_CREATOR_SELECT } = require('../serializers/identitySerializers');
 const { currentOccupancy, resolveHomeRole, ROLE_RANK } = require('../utils/homeAccessPolicy');
+const { newcomerUnanswered } = require('../utils/homePermissions');
 const parsePoint = require('../utils/parsePostGISPoint');
 const { loadChatPeopleAndNames } = require('./chatPeople');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
@@ -517,20 +518,39 @@ async function members(homeId, actorId, { history = false } = {}) {
 }
 // Home claims PR 3: a proof always beats a claim. For a viewer who proved the address, the rows of people whose access
 // is a claim say what the viewer may do about them: confirm them while their claim steps back for proof
-// (home_claim_set_aside), and remove them up to lease_resident (home_member_rank_ceiling). Nobody else sees this.
+// (home_claim_set_aside), and remove them up to lease_resident (home_member_rank_ceiling). Whoever proved the address, or
+// answers requests to join, also sees who was let in because nobody answered (home_newcomer_unanswered) and can say yes to
+// them, unless the viewer is waiting for that themselves. Nobody else sees any of this.
 async function withClaimReview(homeId, actorId, occupants) {
-  const claims = occupants.filter(member => member.verification_source === 'claim' && member.user_id !== actorId);
-  if (claims.length === 0) return occupants;
-  const proof = await checked(db.rpc('home_proof_holder', { p_home_id: homeId, p_user_id: actorId }));
-  if (typeof proof !== 'boolean') throw failure();
-  if (!proof) return occupants;
-  const review = new Map(await Promise.all(claims.map(async member => {
-    const setAside = await checked(db.rpc('home_claim_set_aside', { p_home_id: homeId, p_user_id: member.user_id }));
-    if (typeof setAside !== 'boolean') throw failure();
-    return [member.user_id, { set_aside: setAside, can_confirm: setAside,
+  const others = occupants.filter(member => member.user_id !== actorId);
+  const claims = others.filter(member => member.verification_source === 'claim');
+  const newcomers = others.some(member => member.verification_source === 'address') ? await unansweredNewcomers(homeId, actorId) : [];
+  if (claims.length === 0 && newcomers.length === 0) return occupants;
+  const asks = async (name, id = actorId) => {
+    const answer = await checked(db.rpc(name, { p_home_id: homeId, [name === 'home_residency_review_authority' ? 'p_actor_id' : 'p_user_id']: id }));
+    if (typeof answer !== 'boolean') throw failure();
+    return answer;
+  };
+  const [proof, waits] = await Promise.all([asks('home_proof_holder'), asks('home_newcomer_unanswered')]);
+  const review = new Map(proof ? await Promise.all(claims.map(async member => {
+    const setAside = await asks('home_claim_set_aside', member.user_id);
+    return [member.user_id, { set_aside: setAside, can_confirm: setAside && !waits,
       can_remove: (ROLE_RANK[member.role] || ROLE_RANK.owner) <= ROLE_RANK.lease_resident }];
-  })));
+  })) : []);
+  if (newcomers.length > 0 && !waits && (proof || await asks('home_residency_review_authority'))) {
+    // `reason`: the apps say who this is. Removing them stays with whoever manages members.
+    for (const id of newcomers) review.set(id, { set_aside: true, can_confirm: true, can_remove: false, reason: 'unanswered' });
+  }
   return occupants.map(member => (review.has(member.user_id) ? { ...member, claim_review: review.get(member.user_id) } : member));
+}
+// Who at this home was let in at the end of the seven days and still waits for a yes, the viewer left out.
+async function unansweredNewcomers(homeId, actorId) {
+  const people = await checked(db.from('HomeOccupancy').select('home_id, user_id, verification_source, verified_at, challenge_window_ends_at')
+    .eq('home_id', homeId).eq('is_active', true).eq('verification_status', 'verified').eq('verification_source', 'address')
+    .neq('user_id', actorId).not('challenge_window_ends_at', 'is', null));
+  if (!Array.isArray(people)) throw failure();
+  const waiting = await Promise.all(people.map(newcomerUnanswered));
+  return people.filter((_, index) => waiting[index]).map(person => person.user_id);
 }
 function sendError(res, error) {
   if (['HOME_DASHBOARD_DENIED', 'HOME_DASHBOARD_ACCESS_CHANGED', 'HOME_RESOURCE_DENIED'].includes(error?.code)) return authority.sendError(res, error);

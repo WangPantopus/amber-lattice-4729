@@ -2085,7 +2085,8 @@ router.post('/:id/request-household-from-owner', verifyToken, validate(requestHo
       action: 'request', payload: { requested_identity: req.body.requested_identity } });
     try {
       await require('../services/notificationService').notifyHouseholdAccessRequest({
-        ownerUserIds: result.notify_user_ids.filter((ownerId) => !blocked.has(ownerId)), requesterName: await homeInvitationService.personName(req.user.id, 'Someone'), homeLabel: result.home_label,
+        ownerUserIds: [...new Set([...result.notify_user_ids, ...await homeInvitationService.adminsOf(req.params.id)])]
+          .filter((id) => id !== req.user.id && !blocked.has(id)), requesterName: await homeInvitationService.personName(req.user.id, 'Someone'), homeLabel: result.home_label,
         homeId: req.params.id, requesterUserId: req.user.id, requestedIdentity: req.body.requested_identity,
         requestId: result.request_id,
       });

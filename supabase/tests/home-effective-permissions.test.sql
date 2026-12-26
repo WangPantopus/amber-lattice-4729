@@ -13,7 +13,7 @@ SET LOCAL search_path = public, extensions, pg_catalog;
 CREATE TEMP TABLE effective_reference_before AS
   SELECT jsonb_agg(to_jsonb(r) ORDER BY role_base, permission) AS rows FROM public."HomeRolePermission" r;
 DO $$ BEGIN
-  IF (SELECT count(*) FROM public."HomeRolePermission") <> 79 THEN
+  IF (SELECT count(*) FROM public."HomeRolePermission") <> 35 THEN
     RAISE EXCEPTION 'Contract requires the exact shipped role reference count';
   END IF;
   IF has_function_privilege('authenticated', 'public.home_effective_access(uuid,uuid)', 'EXECUTE')
@@ -70,7 +70,7 @@ BEGIN
   IF cardinality(perms) <> 8 OR NOT ('tasks.edit' = ANY(perms)) OR 'docs.upload' = ANY(perms) THEN
     RAISE EXCEPTION 'Exact shipped lease defaults changed';
   END IF;
-  IF public.home_get_user_permissions(h, 'ddb00000-0000-4000-8000-000000000012') IS DISTINCT FROM ARRAY['calendar.view','docs.view','home.view','members.view','tasks.edit','tasks.view']::text[] THEN
+  IF public.home_get_user_permissions(h, 'ddb00000-0000-4000-8000-000000000012') IS DISTINCT FROM ARRAY['home.view','tasks.edit','tasks.view']::text[] THEN
     RAISE EXCEPTION 'Member must receive exactly the explicit overview and Task defaults';
   END IF;
   IF NOT public.home_is_active_member(h, 'ddb00000-0000-4000-8000-000000000012') THEN

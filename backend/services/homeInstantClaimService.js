@@ -102,7 +102,7 @@ async function rpcBoolean(name, args) {
   return data;
 }
 
-/** Someone who proved the address says a person whose access is a claim lives here. Throws a status error. */
+/** Someone who lives here says that a person whose access is a claim, or whom nobody answered, lives here too. Throws a status error. */
 async function confirmMember({ homeId, actorId, targetId }) {
   if (![homeId, actorId, targetId].every(id => UUID.test(id || ''))) {
     throw statusError('CLAIM_CONFIRM_INVALID', ...CONFIRM_REFUSALS.CLAIM_CONFIRM_INVALID);
@@ -127,7 +127,9 @@ async function confirmMember({ homeId, actorId, targetId }) {
   if (!data.replayed) {
     // The person isn't told who confirmed them, as they aren't told who proved the address.
     await notify({ userId: ids.p_target_id, type: 'home_claim_confirmed', title: 'You\'re confirmed',
-      body: `A resident who verified the address confirmed you live at ${data.home_label}. The home's records are open to you again.`,
+      body: data.newcomer === true
+        ? `Somebody at ${data.home_label} confirmed you live there. You can open what everybody who lives there can.`
+        : `A resident who verified the address confirmed you live at ${data.home_label}. The home's records are open to you again.`,
       icon: '🏡', link: `/homes/${ids.p_home_id}/dashboard`, metadata: { home_id: ids.p_home_id } });
   }
   return { confirmed: true, replayed: data.replayed };

@@ -15,7 +15,7 @@ const logger = require('../utils/logger');
 const { userFacing } = require('./userFacingError');
 
 const {
-  HOME_PERMISSIONS, OLD_TO_NEW_PERM, ROLE_RANK, EMERGENCY_VIEW, seesEmergencyInfo, claimKeeps, resolveHomeRole,
+  HOME_PERMISSIONS, OLD_TO_NEW_PERM, ROLE_RANK, EMERGENCY_VIEW, seesEmergencyInfo, claimKeeps, stepsAside, resolveHomeRole,
   currentOccupancy, ageAllows, effectiveRole, UNPROVEN_SOURCES } = require('./homeAccessPolicy');
 
 function accessUnavailable() {
@@ -42,6 +42,17 @@ async function claimSetAside(homeId, userId) {
   const setAside = await checked(supabaseAdmin.rpc('home_claim_set_aside', { p_home_id: homeId, p_user_id: userId }));
   if (typeof setAside !== 'boolean') throw accessUnavailable();
   return setAside;
+}
+/**
+ * Somebody who proved the address and was let in because nobody at home answered in the seven days to object, while no one
+ * there has said yes to them since (SQL home_newcomer_unanswered). The row tells who can't be one, without another read.
+ */
+async function newcomerUnanswered(occupancy) {
+  if (occupancy?.verification_source !== 'address' || !occupancy.challenge_window_ends_at || !occupancy.verified_at
+    || !(Date.parse(occupancy.verified_at) >= Date.parse(occupancy.challenge_window_ends_at))) return false;
+  const waits = await checked(supabaseAdmin.rpc('home_newcomer_unanswered', { p_home_id: occupancy.home_id, p_user_id: occupancy.user_id }));
+  if (typeof waits !== 'boolean') throw accessUnavailable();
+  return waits;
 }
 // The Home row with this person's rows at it embedded (PostgREST resource embedding, one query): their occupancy,
 // their verified ownership, their permission overrides, whether anyone else there has access by a claim, and whether
@@ -163,7 +174,8 @@ function oneRow(rows) {
  * Every read the decision may need goes out at once, in one round trip
  * (readAccessRows): the Home with this person's rows embedded, and every
  * role's rows. Each answer is used exactly where the decision needs it.
- * A claim's set-aside check stays a second step; it applies to claims only.
+ * A claim's set-aside check stays a second step; it applies to claims only, and the one for a newcomer nobody answered
+ * only to somebody let in at the end of the seven days.
  */
 async function getUserAccess(homeId, userId) {
   const empty = { permissions: [], role_base: null, effective_role_base: null,
@@ -216,9 +228,14 @@ async function getUserAccess(homeId, userId) {
   // A claim keeps only the overview and Tasks of its role (claimKeeps) while someone who proved the address hasn't said
   // they live here too, and someone who proved the address at a Home with a claim sees who lives there (members.view) to decide about it.
   const setAside = !ownerEntitlement && occupancy?.verification_source === 'claim' && await claimSetAside(homeId, userId);
+  // A newcomer nobody at home said yes to keeps the same, and what somebody gave them by hand.
+  const waits = !ownerEntitlement && stepsAside(role) && await newcomerUnanswered(occupancy);
   if (setAside) {
     const defaults = new Set(roleRows.filter(row => row.allowed === true).map(row => row.permission));
     permissions = permissions.filter(permission => defaults.has(permission) && claimKeeps(role, permission));
+  } else if (waits) {
+    const given = new Set(overrides.filter(row => row.allowed === true).map(row => row.permission));
+    permissions = permissions.filter(permission => claimKeeps(role, permission) || given.has(permission));
   } else if (holdsProof(occupancy, role) && !permissions.includes('members.view')
     && !overrides.some(row => row.permission === 'members.view' && row.allowed === false)
     && used(otherClaimRead)) {
@@ -232,7 +249,7 @@ async function getUserAccess(homeId, userId) {
   // Last, because the database doesn't know this one: who may read the emergency information (homeAccessPolicy).
   const refused = [...roleRows, ...overrides].some(row => row.permission === 'sensitive.view' && row.allowed === false)
     && !permissions.includes('sensitive.view');
-  if (seesEmergencyInfo({ role: baseRole, age, permissions, refused, setAside })) permissions = [...permissions, EMERGENCY_VIEW];
+  if (seesEmergencyInfo({ role: baseRole, age, permissions, refused, setAside: setAside || waits })) permissions = [...permissions, EMERGENCY_VIEW];
   return {
     permissions, role_base: role || 'owner',
     effective_role_base: effectiveRole(ownerEntitlement ? 'owner' : role, age),
@@ -691,6 +708,7 @@ async function mailLevelRefusal(access, refusal) {
 
 module.exports = {
   claimSetAside,
+  newcomerUnanswered,
   isVerified,
   fastVerified,
   fastCheckStands,
