@@ -234,18 +234,31 @@ struct AgainCard: View {
     }
 }
 
-/// "What it touched": said once, by name.
+/// "What it touched": said once, by name. What waits to be read again comes first and stands out.
 struct TouchedList: View {
     let touched: [LearningTouched]
     let onOpen: (String) -> Void
 
+    private var goesOn: [LearningTouched] {
+        touched.filter { !$0.waits }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             DealOverline(text: "What it touched")
-            PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-                ForEach(touched) { one in
-                    if one.id != touched.first?.id { PlaceRowDivider() }
-                    LearningRow(title: one.title, line: one.line, identifier: "touched.row") { if let link = one.link { onOpen(link) } }
+            ForEach(touched.filter(\.waits)) { one in
+                DealCard(title: one.title, line: one.line, tone: .warning, opens: true, identifier: "touched.row") {
+                    if let link = one.link { onOpen(link) }
+                }
+            }
+            if !goesOn.isEmpty {
+                PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+                    ForEach(goesOn) { one in
+                        if one.id != goesOn.first?.id { PlaceRowDivider() }
+                        LearningRow(title: one.title, line: one.line, identifier: "touched.row") {
+                            if let link = one.link { onOpen(link) }
+                        }
+                    }
                 }
             }
         }
