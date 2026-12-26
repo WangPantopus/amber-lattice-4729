@@ -64,14 +64,14 @@ struct HandoverView: View {
                     if before != nil { withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(HandoverStanding.place, anchor: .top) } }
                 }
                 // So is another time that was suggested, or answered.
-                .onChange(of: model.now?.time?.open?.id) { _, open in
-                    guard model.said == nil else { return }
-                    let place = open == nil ? HandoverStanding.place : HandoverTimeOpen.place
-                    withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(place, anchor: .top) }
+                .onChange(of: model.now?.time?.open?.id) {
+                    withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(first, anchor: .top) }
                 }
                 .onChange(of: model.said) { _, said in
                     guard let said else { return }
-                    withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(HandoverSaid.place, anchor: .center) }
+                    // What is said about a time belongs to what stands above it.
+                    let (place, anchor) = said.step == .time ? (first, UnitPoint.top) : (HandoverSaid.place, .center)
+                    withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(place, anchor: anchor) }
                     AccessibilityNotification.Announcement(said.words).post()
                 }
             }
@@ -91,6 +91,11 @@ struct HandoverView: View {
         .modifier(AsksAtHandover(model: model))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("handover")
+    }
+
+    /// The first thing on the page.
+    private var first: String {
+        model.now?.time?.open == nil ? HandoverStanding.place : HandoverTimeOpen.place
     }
 
     @ViewBuilder private var content: some View {
