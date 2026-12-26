@@ -40,6 +40,8 @@
 }
 .plans-map-header > * { pointer-events: auto; }
 .plans-map-header > :first-child { max-width: min(22rem, 100%); }
+/* Very large text on a phone (rem here is the browser's own text size): the buttons go under the title, not over it. */
+@media (max-width: 20rem) { .plans-map-header { flex-wrap: wrap; } }
 .plans-calendar, .plans-filter-count, input:checked + .plans-time-option {
   color: var(--color-primary-800);
   background: var(--color-primary-50);

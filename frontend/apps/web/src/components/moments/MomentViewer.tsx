@@ -32,6 +32,7 @@ import {
   Volume2,
   VolumeX,
   X,
+  ChartNoAxesColumn,
 } from 'lucide-react';
 import MomentDialog from './MomentDialog';
 import { MomentFace } from './MomentFace';
@@ -709,6 +710,13 @@ export default function MomentViewer(props: Props) {
                     {props.studio?.menu(moment, () => setSheet(null))}
                     {own ? (
                       <>
+                        {/* A business's Moment is told about in its own Insights. */}
+                        {moment.author.kind !== 'business' && (
+                          <Action onClick={() => window.location.assign(`/app/insights/moment/${moment.id}`)}>
+                            <ChartNoAxesColumn />
+                            View insights
+                          </Action>
+                        )}
                         <Action
                           onClick={() =>
                             void act(async () => {

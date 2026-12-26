@@ -42,7 +42,7 @@ const FORMATS: Array<{ key: Format; title: string; line: string; tag?: string }>
 
 const SEGMENTS: Array<{ key: Segment; label: string }> = [
   { key: 'all', label: 'All verified homes' },
-  { key: 'new_movers_90d', label: 'New neighbors (under 90 days)' },
+  { key: 'new_movers_90d', label: 'Just moved in (under 90 days)' },
   { key: 'non_customers', label: "People who haven't visited yet" },
   { key: 'returning_customers', label: 'Past customers' },
 ];

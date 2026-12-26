@@ -119,6 +119,16 @@ final class GuidanceWindowPresenter {
     }
 }
 
+extension GuidanceCenter {
+    /// Today itself is on screen, past its first question, and nothing is open, being typed or moving: something may come
+    /// up by itself without lying over what the person is doing (`BriefingNoticeView`, the Pantopus AI notice).
+    var todayIsQuiet: Bool {
+        guard presentation == nil, let entry = currentScreen, entry.screen == .today, entry.ready, !entry.variants.withoutPlace
+        else { return false }
+        return GuidanceBlockers.reason(center: self) == nil
+    }
+}
+
 /// What keeps a card waiting (GUIDE spec §2 "Never covers something else").
 @MainActor
 enum GuidanceBlockers {

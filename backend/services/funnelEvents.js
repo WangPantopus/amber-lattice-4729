@@ -43,6 +43,8 @@ const FUNNEL_EVENT_TYPES = Object.freeze([
   'reminder_sent',
   'reminder_action',
   'suggestion_decision',
+  // Someone opened another person's task: once a person, written by record_gig_look (services/insights/taskPages).
+  'gig_viewed',
   // Nearby Plans, all recorded by the backend's Plans routes (meta: plan_id, kind).
   'plan_viewed',
   'plan_created',

@@ -114,6 +114,7 @@ private val AI_ERROR_TEXT =
     mapOf(
         "AI_BUDGET" to "Pantopus AI has done a lot today. Try again tomorrow.",
         "AI_DISABLED" to "Pantopus AI is paused right now.",
+        AiNoticeInterceptor.CODE to AiNoticeCopy.REFUSED,
     )
 
 /** The server's own words for [AI_ERROR_TEXT]'s errors; null for any other error. */

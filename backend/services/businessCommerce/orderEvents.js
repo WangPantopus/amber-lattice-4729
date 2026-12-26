@@ -112,17 +112,39 @@ const notify = (notice) => require('../notificationService').createNotification(
 /** The pickup time an order was placed for, in words ("Sun, Dec 20 · 9:00 AM – 9:15 AM"), or null for an order for now. */
 const pickupText = (order, timeZone) => views.scheduleKeys(order, timeZone).scheduled_pickup_text;
 
+/** Everyone on the team who runs the queue, and which of them to tell what of: people on several teams hear which business it is. */
+async function teamOf(order) {
+  const { getTeamMembersWithPermissions, onSeveralTeams } = require('../../utils/businessPermissions');
+  const staff = await getTeamMembersWithPermissions(order.business_user_id, ['orders.manage']);
+  const several = await onSeveralTeams(staff);
+  const { name } = several.size ? await businessOf(order) : {};
+  return staff.map((userId) => ({ userId, says: (body) => (several.has(String(userId)) ? [name, body].filter(Boolean).join('. ') : body) }));
+}
+
 /** A notice to everyone on the team who runs the queue. */
 async function toTeam(order, { type, title, body, key, extra = {} }) {
-  const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
-  const staff = await getTeamMembersWithPermissions(order.business_user_id, ['orders.manage']);
-  await Promise.all(staff.map((userId) => notify({
-    userId, type, title, body, icon: '🧾',
+  await Promise.all((await teamOf(order)).map(({ userId, says }) => notify({
+    userId, type, title, body: says(body), icon: '🧾',
     link: `/app/businesses/${order.business_user_id}/orders/${order.id}`,
     metadata: { order_id: order.id, business_id: order.business_user_id, order_number: order.order_number, total_cents: order.total_cents,
       payment_mode: order.payment_mode, deep_link: `pantopus://business/${order.business_user_id}/orders/${order.id}`, ...extra },
     idempotencyKey: `${key}:${order.id}:${userId}`,
   })));
+}
+
+/**
+ * Somebody answered the order, or it ended: "New order … Tap to accept" and its reminder say so and count as read, for
+ * everyone on the team. One that was accepted by itself never asked.
+ */
+async function settleAsked(order, words) {
+  try {
+    await Promise.all((await teamOf(order)).map(({ userId, says }) => supabaseAdmin.from('Notification')
+      .update({ body: says(words), is_read: true })
+      .in('idempotency_key', [`order-new:${order.id}:${userId}`, `order-reminder:${order.id}:${userId}`])
+      .or('body.ilike.%Tap to accept%,body.ilike.%Accept within%')));
+  } catch (err) {
+    logger.warn('businessCommerce.asked_unsettled', { orderId: order.id, error: err.message });
+  }
 }
 
 /** What a card and a gift card each pay of the order, in words (orderTender.partsOf). */
@@ -218,6 +240,7 @@ async function sendSms(to, text, orderId) {
 
 async function accepted(order) {
   const business = await businessOf(order);
+  await settleAsked(order, 'Accepted.');
   await toQueue(order);
   toBuyerSockets(order, business.name);
   const pickup = pickupText(order, business.timezone);
@@ -319,9 +342,12 @@ async function closed(order, { by }) {
   const { card, gift: giftPart, cardText, giftText, reward } = partsOf(order);
   const gift = giftPart > 0 && order.accepted_at && await require('./orderTender').cardVoided(order) ? 0 : giftPart;
   const rewardBack = reward ? ' Your reward is back on your punch card.' : '';
+  if (by === 'business' && order.status === 'declined') await settleAsked(order, 'Declined.');
+  if (by === 'timeout') await settleAsked(order, 'Nobody accepted it in time.');
   if (by === 'buyer') {
     if (order.placed_at) {
       const first = await customerFirstName(order);
+      await settleAsked(order, `Cancelled by ${first}.`);
       await toTeam(order, { type: 'business_order_cancelled', key: 'order-cancelled', title: `${first} cancelled order ${order.order_number}`, body: null })
         .catch(() => null);
     }

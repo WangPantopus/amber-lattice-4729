@@ -16,7 +16,7 @@ const homeRecordService = require('../services/homeRecordService');
 const notificationService = require('../services/notificationService');
 const taskMediaStorage = require('../services/homeTaskMediaStorage');
 const { checkHomePermission } = require('../utils/homePermissions');
-const { getAccessibleHomeIds, canAccessMail, readableMail, visibleMailFilter, onlyDelivered, householdHomeIds } = require('../utils/homeMailAccess');
+const { getAccessibleHomeIds, canAccessMail, readableMail, visibleMailFilter, onlyDelivered, householdHomeIds, MAIL_RESTORE_DAYS } = require('../utils/homeMailAccess');
 // A vacation hold that holds (Mail tab, SRV-5), and the delivery rule's clock.
 const mailVacation = require('../services/mailVacation');
 const mailDelivery = require('../services/mailDelivery');
@@ -289,6 +289,46 @@ async function presentPhotos(photos, homeOfAsset, viewHomes) {
 function photoError(res, status, message) {
   return res.status(status).json({ error: message });
 }
+
+// GET /pages — which of the Mailbox's other pages have something in them for this person. The website's menu leaves out
+// the empty ones. Each answer follows its page's own read; one that can't be read counts as "something", so a page is
+// never hidden by a failure.
+router.get('/pages', verifyToken, async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const homeIds = await getAccessibleHomeIds(userId);
+    const some = async (query) => {
+      const { data, error } = await query.limit(1);
+      if (error) throw error;
+      return (data || []).length > 0;
+    };
+    const inHomes = (table) => (homeIds.length ? some(supabaseAdmin.from(table).select('id').in('home_id', homeIds)) : false);
+    const since = new Date(Date.now() - MAIL_RESTORE_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    const pages = {
+      deleted: () => some(supabaseAdmin.from('Mail').select('id').gte('deleted_at', since).or(visibleMailFilter(userId, homeIds))),
+      map: () => (homeIds.length ? some(readableMapPins(userId, homeIds)) : false),
+      community: () => inHomes('CommunityMailItem'),
+      tasks: async () => (await Promise.all(homeIds.map((homeId) => homeRecordService.visibleRecords({
+        homeId, actorId: userId, kind: 'task', mailOnly: true })))).some((records) => records.length > 0),
+      records: () => inHomes('HomeAsset'),
+      // Memories and the year in mail are made of what others sent: the letters Pantopus writes a new person don't count.
+      memory: () => some(onlyDelivered(supabaseAdmin.from('Mail').select('id').eq('recipient_user_id', userId)
+        .is('deleted_at', null).is('mail_extracted->pantopus_letter', null))),
+      earn: () => some(supabaseAdmin.from('EarnTransaction').select('id').eq('user_id', userId)),
+    };
+    const answers = await Promise.all(Object.entries(pages).map(async ([page, read]) => {
+      try { return [page, await read()]; } catch (err) {
+        logger.warn('[P3] GET /pages: one page not read', { page, error: err.message });
+        return [page, true];
+      }
+    }));
+    res.set('Cache-Control', 'private, no-store');
+    res.json({ pages: Object.fromEntries(answers) });
+  } catch (err) {
+    logger.error('[P3] GET /pages failed', { error: err.message });
+    res.status(500).json({ error: 'Failed to read the Mailbox pages' });
+  }
+});
 
 // GET /records/assets — list home assets with mail link counts
 router.get('/records/assets', verifyToken, async (req, res) => {
@@ -1661,8 +1701,15 @@ router.get('/memory/year/:year', verifyToken, async (req, res) => {
     const start = DateTime.fromObject({ year, month: 1, day: 1 }, { zone: today.zoneName });
     // Read every page once so totals, breakdowns and senders describe one set.
     // MailPackage is linked by mail_id; it has no recipient_user_id column.
-    const items = await memoryMail(userId, start, start.plus({ years: 1 }),
-      `id, drawer, category, delivered_at, sender_name:sender_display, sender_trust, ${MAIL_SENDER_FIELDS}, package:MailPackage(id)`);
+    // What mail earned them and took off a price: Pay & Wallet's own sums, for the same year in the same time zone.
+    const span = { from: start.toUTC().toISO(), to: start.plus({ years: 1 }).toUTC().toISO() };
+    const { rewardsOf, discountsOf } = require('../services/insights/moneyFacts');
+    const [items, rewards, discounts] = await Promise.all([
+      memoryMail(userId, start, start.plus({ years: 1 }),
+        `id, drawer, category, delivered_at, sender_name:sender_display, sender_trust, ${MAIL_SENDER_FIELDS}, package:MailPackage(id)`),
+      rewardsOf(userId, span),
+      discountsOf(userId, span),
+    ]);
     const drawers = new Map(), types = new Map(), senders = new Map();
     let totalPackages = 0, firstMailDate = null;
     for (const mail of await nameMailSenders(items, userId, { field: 'sender_name' })) {
@@ -1684,7 +1731,8 @@ router.get('/memory/year/:year', verifyToken, async (req, res) => {
     logMailEvent(userId, 'year_in_mail_viewed', null, { year });
     res.json({
       year, total_items: items.length, by_drawer: Object.fromEntries(drawers), by_type: Object.fromEntries(types),
-      top_senders: topSenders, total_packages: totalPackages, total_earned: 0, total_saved: 0,
+      top_senders: topSenders, total_packages: totalPackages,
+      total_earned: rewards.reduce((sum, r) => sum + (Number(r.amount_cents) || 0), 0) / 100, total_saved: (discounts.kinds.mail_coupon || 0) / 100,
       first_mail_date: firstMailDate, most_active_month: null, share_card_url: null,
     });
   } catch (err) {
