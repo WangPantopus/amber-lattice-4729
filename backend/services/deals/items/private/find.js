@@ -18,6 +18,7 @@ const goodsViews = require('../../../dispatch/goods/views');
 const store = require('../../../dispatch/store');
 const { LIMITS, pickupDays } = require('../../../dispatch/goods/policy');
 const words = require('../../words');
+const badges = require('../../badge');
 const facts = require('../facts');
 const offers = require('../offers');
 const { privateOn, privateOnOrThrow } = require('../../switches');
@@ -96,6 +97,10 @@ function judge({ item: row, miles, place }, terms, { mustsOf, heard, now }) {
   const unsaid = said.filter((one) => one.answer === 'unsaid');
   const open = unsaid.map((one) => one.must.key);
   const full = { ...base, said, open, slot: slot ? { start: Date.parse(slot.start_at), end: Date.parse(slot.end_at) } : null };
+  // What having it today is worth to them (find.js): only for the order of their own list.
+  const { isToday, worthOf } = require('../find');
+  full.today = isToday(full.slot, place.zone, now);
+  full.worth = worthOf(full, terms);
   if (!slot) return { ...full, fit: 'no', why: 'late' };
   // Nobody can be asked what it is before its owner chose a kind: they look for themselves.
   if (kindFits(listing, terms) === 'unsaid') return { ...full, fit: 'ask', why: 'kind', asked: false };
@@ -126,7 +131,7 @@ async function matchesFor(row, { now, home, mustsOf, strict = true, others = fal
   const of = (fit) => judged.filter((one) => one.fit === fit);
   // The nearest first, and no more than a private search shows.
   const fits = of('yes').slice(0, SHOWN);
-  return { ...none, fits, ask: of('ask').slice(0, SHOWN - fits.length), outside: of('no') };
+  return { ...none, compared: judged.map((one) => one.listing.id), fits, ask: of('ask').slice(0, SHOWN - fits.length), outside: of('no') };
 }
 
 /**
@@ -260,7 +265,7 @@ function offerView({ id, ref: about, status, item, invite }, now) {
   const zone = item.scope_packet?.tz || now.zoneName;
   const packet = { total_cents: Number(invite.quote_cents) || 0, delivery_cents: 0, handoff: 'pickup', window: window?.start_at ? { start: window.start_at, end: window.end_at, zone } : null };
   const payBy = status === 'accepted' && invite.status === 'quoted' ? item.scope_packet.deal.pay_by : null;
-  return { id, ref: about, audience: 'private', audience_line: 'Private match', listing_id: null, title: item.scope_packet.item_specs.title, status, line: offers.buyerTitle(packet, now), note: payBy ? `Pay by ${words.shortWhen(words.at(payBy, now.zoneName), now)} to book the pickup.` : null, link: link(item.id) };
+  return { id, ref: about, audience: 'private', audience_line: 'Private match', listing_id: null, title: item.scope_packet.item_specs.title, status, badge: badges.forPrivate(invite.status === 'accepted' ? 'taken' : status === 'accepted' ? 'promised' : status === 'pending' ? 'waiting' : 'over', { owner: false, status: item.status, free: !packet.total_cents }), line: offers.buyerTitle(packet, now), note: payBy ? `Pay by ${words.shortWhen(words.at(payBy, now.zoneName), now)} to book the pickup.` : null, link: link(item.id) };
 }
 
 /** Which of these private things this person was told of already by a heads-up of their own: a Set of ids. */

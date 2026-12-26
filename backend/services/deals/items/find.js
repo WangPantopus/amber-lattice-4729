@@ -93,6 +93,16 @@ function waysOf(listing, home, terms, now) {
 /** The way they prefer first, or no difference. Only ever asked between two that are otherwise equal (services/deals/learn). */
 const preferred = (prefer) => (a, b) => (prefer ? Number(b.way === prefer) - Number(a.way === prefer) : 0);
 
+/**
+ * "Worth to you": what a delivered one, or one they can have today, counts as less in their own order of what fits. In cents, on every item; only a list
+ * that is made for its owner is put in order by it (`weigh`).
+ */
+const isToday = (slot, zone, now) => Boolean(slot) && words.at(slot.start, zone).hasSame(words.at(now, zone), 'day');
+const worthOf = ({ way, today }, terms) => ((way === 'delivery' && terms.worth_delivery_cents) || 0) + ((today && terms.worth_today_cents) || 0);
+const weighs = (terms) => Boolean(terms.worth_delivery_cents || terms.worth_today_cents);
+// "Up to $15 more": at exactly that much more it still comes first.
+const byWorth = (a, b) => (a.total - (a.worth || 0)) - (b.total - (b.worth || 0)) || (b.worth || 0) - (a.worth || 0);
+
 /** What they must have against what is confirmed, one by one. `heard`: what the seller told only this person. */
 const mustsOf = (listing, terms, heard) => terms.must.map((must) => {
   const stands = facts.meets(listing, must);
@@ -100,7 +110,7 @@ const mustsOf = (listing, terms, heard) => terms.must.map((must) => {
   return { must, answer: own?.state === 'answered' ? facts.meets({ item_facts: { kind: terms.kind, facts: { [must.key]: { value: own.value } } } }, must) : stands, own: Boolean(own?.state === 'answered'), asked: own?.state || null };
 });
 /** One item against the goal: { fit: 'yes' | 'ask' | 'no', why, … }. */
-function judge({ listing, miles }, home, terms, heard, now, prefer = null) {
+function judge({ listing, miles }, home, terms, heard, now, prefer = null, weigh = false) {
   const base = { listing, miles: places.wholeMiles(miles), unsaid: unsaidWords(listing, terms) };
   if (!facts.conditionReaches(listing, terms.condition)) return { ...base, fit: 'no', why: 'condition' };
   const said = mustsOf(listing, terms, heard);
@@ -110,13 +120,14 @@ function judge({ listing, miles }, home, terms, heard, now, prefer = null) {
   const price = free ? 0 : Math.round(Number(listing.price || 0) * 100);
   // Whichever way they asked for most: the soonest hour, or the lowest full price.
   const [byTotal, bySlot] = [(a, b) => a.total - b.total, (a, b) => (a.slot?.end || Infinity) - (b.slot?.end || Infinity)];
-  const all = ways.map((one) => ({ ...one, total: price + (free ? 0 : one.price) }));
+  const zone = handoff.zoneOf(listing);
+  const all = ways.map((one) => ({ ...one, today: isToday(one.slot, zone, now) })).map((one) => ({ ...one, total: price + (free ? 0 : one.price), worth: worthOf(one, terms) }));
   // A way inside their total comes before one over it, however soon that is.
   const inside = terms.limit_cents ? all.filter((one) => one.total <= terms.limit_cents) : all;
   const byWay = preferred(prefer);
-  const way = (inside.length ? inside : all).sort((a, b) => (terms.priority === 'soonest' ? bySlot(a, b) || byTotal(a, b) || byWay(a, b) : terms.priority === 'lowest_cost' ? byTotal(a, b) || bySlot(a, b) || byWay(a, b) : byTotal(a, b) || byWay(a, b) || bySlot(a, b)))[0] || null;
+  const way = (inside.length ? inside : all).sort((a, b) => (terms.priority === 'soonest' ? bySlot(a, b) || byTotal(a, b) || byWay(a, b) : terms.priority === 'lowest_cost' ? byTotal(a, b) || bySlot(a, b) || byWay(a, b) : (weigh ? byWorth(a, b) : byTotal(a, b)) || byWay(a, b) || bySlot(a, b)))[0] || null;
   // Without a price there is no total to show.
-  const full = { ...base, price, total: way && (price || free) ? way.total : null, way: way?.way || null, delivery: free ? 0 : way?.price || 0, slot: way?.slot || null, said };
+  const full = { ...base, price, total: way && (price || free) ? way.total : null, way: way?.way || null, delivery: free ? 0 : way?.price || 0, slot: way?.slot || null, today: Boolean(way?.today), worth: way?.worth || 0, said };
   // The price alone is over their total: no hour the seller could still name changes that.
   if (!way && terms.limit_cents && price > terms.limit_cents) return { ...full, fit: 'no', why: 'limit' };
   if (!way) return { ...full, fit: why === 'hours' ? 'ask' : 'no', why };
@@ -149,8 +160,9 @@ const ORDERS = {
   lowest_cost: (a, b) => a.total - b.total || byEnd(a, b) || cameFirst(a, b),
   soonest: (a, b) => byEnd(a, b) || a.total - b.total || cameFirst(a, b),
 };
-/** The same, with a preference where the priority they chose leaves a tie. */
-function orderFor(priority, prefer) {
+/** The same, with a preference where the priority they chose leaves a tie. `weigh`: "Best value" counts what a delivery or today is worth to them. */
+function orderFor(priority, prefer, weigh = false) {
+  if (weigh) { const [rest, byWay] = [ORDERS.best_value, preferred(prefer)]; return (a, b) => byWorth(a, b) || byWay(a, b) || rest(a, b); }
   const order = ORDERS[priority] || ORDERS.best_value;
   if (!prefer) return order;
   const byWay = preferred(prefer);
@@ -162,7 +174,7 @@ function orderFor(priority, prefer) {
 /**
  * Everything about a goal now: { fits, ask, outside, mine, noHome }, best first. `mine`: this person's own open offers on such items.
  * Rules alone: the same items and the same goal always give the same answer. `plain`: without what they let Pantopus remember, for whoever writes
- * to a seller: a preference never shapes an offer. `others`: for the people the owner lives with (../household.js), as if the owner had asked nobody and
+ * to a seller: a preference never shapes an offer, and nor does what something is worth to them, which `weighed` has for what only they read. `others`: for the people the owner lives with (../household.js), as if the owner had asked nobody and
  * offered nothing. All of it is public; what is private stands beside it in `private` (private/find.js), or null
  * without that switch. `strict`: a job stops when that can't be read; a page does without.
  */
@@ -174,20 +186,24 @@ async function matchesFor(row, { now = Date.now(), plain = false, strict = true,
     logger.warn('deals.private_matches_unread', { ruleId: row.id, error: err.message });
     return { unread: true, fits: [], ask: [], outside: [], mine: [], line: 'Private matches couldn’t be checked right now.' };
   });
-  if (!home) return { fits: [], ask: [], outside: [], mine: [], noHome: true, home: null, private: beside };
+  if (!home) return { compared: [], fits: [], ask: [], outside: [], mine: [], noHome: true, home: null, private: beside };
   const near = await nearby(row.user_id, home, terms, now);
   const ids = near.map(({ listing }) => listing.id);
   const [heard, own] = await Promise.all([others ? new Map() : questions.mineFor(row.user_id, ids), offersOf(row, terms)]);
   const offered = new Set(others ? [] : own.map((offer) => offer.listing_id));
   const prefer = plain ? null : await require('../learn/use').tieOf(row, 'item_way');
   const all = near.filter(({ listing }) => !offered.has(listing.id));
-  const judgeAll = (way) => all.map((one) => judge(one, home, terms, heard.get(one.listing.id), now, way));
-  const judged = judgeAll(prefer);
+  const judgeAll = (way, weigh) => all.map((one) => judge(one, home, terms, heard.get(one.listing.id), now, way, weigh));
+  const weigh = !plain && weighs(terms);
+  const judged = judgeAll(prefer, weigh);
+  const inOrder = (way, by) => judgeAll(way, by).filter((item) => item.fit === 'yes').sort(orderFor(terms.priority, way, by));
   const of = (fit) => judged.filter((item) => item.fit === fit);
-  const fits = of('yes').sort(orderFor(terms.priority, prefer));
+  const fits = of('yes').sort(orderFor(terms.priority, prefer, weigh));
   // The one that would have been first without their preference (decidedIn).
-  const [first = null] = prefer ? judgeAll(null).filter((item) => item.fit === 'yes').sort(orderFor(terms.priority, null)) : [];
-  return { first, fits: fits.slice(0, SHOWN), ask: of('ask').sort((a, b) => (a.total ?? Infinity) - (b.total ?? Infinity) || cameFirst(a, b)).slice(0, SHOWN), outside: of('no'), mine: own, home, tie: prefer, private: beside };
+  const [first = null] = prefer ? inOrder(null, weigh) : [];
+  // And without what something is worth to them (worthLine).
+  const [cheapest = null] = weigh ? inOrder(prefer, false) : [];
+  return { compared: all.map((one) => one.listing.id), first, weigh, cheapest, weighed: plain && !others && weighs(terms) ? inOrder(null, true) : null, fits: fits.slice(0, SHOWN), ask: of('ask').sort((a, b) => (a.total ?? Infinity) - (b.total ?? Infinity) || cameFirst(a, b)).slice(0, SHOWN), outside: of('no'), mine: own, home, tie: prefer, private: beside };
 }
 /** Whether this goal has what it looked for: an offer the seller said yes to, or one that is theirs already, public or private. */
 const AGREED = ['accepted', 'completed'];
@@ -195,7 +211,7 @@ const agreedIn = (found, statuses = AGREED) => [...found.mine, ...(found.private
 /** Public and private things in one list, by the goal's own order. Two that look alike stay two: nothing here compares them. */
 /** Whether an offer of their own waits for an answer. */
 const waitsIn = (found) => found.mine.some((offer) => ['pending', 'countered'].includes(offer.status)) || (found.private?.mine || []).some((offer) => offer.status === 'pending');
-const together = (found, terms) => (found.private?.fits.length ? [...found.fits, ...found.private.fits].sort(orderFor(terms.priority, found.tie)) : found.fits);
+const together = (found, terms) => (found.private?.fits.length ? [...found.fits, ...found.private.fits].sort(orderFor(terms.priority, found.tie, found.weigh)) : found.fits);
 /**
  * The way they prefer, where it made the difference in the list an app draws (`all`: with the private ones): the first one would have been another,
  * or come another way. Else null, and nothing is said of it.
@@ -203,13 +219,28 @@ const together = (found, terms) => (found.private?.fits.length ? [...found.fits,
 function decidedIn(found, terms, { all = false } = {}) {
   const [best] = all ? together(found, terms) : found.fits;
   if (!found.tie || !best) return null;
-  const [without] = [found.first, ...(all ? found.private?.fits || [] : [])].filter(Boolean).sort(orderFor(terms.priority, null));
+  const [without] = [found.first, ...(all ? found.private?.fits || [] : [])].filter(Boolean).sort(orderFor(terms.priority, null, found.weigh));
   return without.listing.id !== best.listing.id || without.way !== best.way ? found.tie : null;
 }
 const preferLine = (prefer) => (prefer ? `Another one costs the same. You prefer ${prefer}, so I put this one first.` : null);
+/**
+ * "$10 more, and it’s delivered. You said that’s worth $15.": why the first one costs more than another that fits, where what they said it is worth made the
+ * difference (`all`: with the private ones). Else null.
+ */
+function worthLine(found, terms, { all = false } = {}) {
+  const [best] = all ? together(found, terms) : found.fits;
+  if (!found.weigh || !best?.worth) return null;
+  const [without] = [found.cheapest, ...(all ? found.private?.fits || [] : [])].filter(Boolean).sort(orderFor(terms.priority, found.tie));
+  if (without.listing.id === best.listing.id && without.way === best.way) return null;
+  const brought = best.way === 'delivery';
+  const [delivery, today] = [brought && without.way !== 'delivery' && terms.worth_delivery_cents, best.today && !without.today && terms.worth_today_cents];
+  if (!delivery && !today) return null;
+  const more = best.total - without.total;
+  return `${more ? `${words.dollars(more)} more` : 'The same price'}, and ${brought ? `it’s delivered${today ? ' today' : ''}` : 'you can pick it up today'}. You said ${delivery && today ? `delivery is worth ${words.dollars(delivery)} and today ${words.dollars(today)}` : `that’s worth ${words.dollars(delivery || today)}`}.`;
+}
 /** What this person did by themself about such an item since the goal began: open offers, a yes, a purchase. */
 async function offersOf(row, terms) {
-  const { data, error } = await supabaseAdmin.from('ListingOffer').select(`id, listing_id, status, amount, terms, facts_version, expires_at, responded_at, created_at, updated_at, listing:listing_id!inner(${FIELDS})`).eq('buyer_id', row.user_id).in('status', [...OPEN, 'completed']).gte('updated_at', row.created_at).order('updated_at', { ascending: false }).limit(100);
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select(`id, listing_id, buyer_id, seller_id, status, amount, terms, facts_version, expires_at, responded_at, created_at, updated_at, ending, ending_at, ending_note, handover, reversal, listing:listing_id!inner(${FIELDS})`).eq('buyer_id', row.user_id).in('status', [...OPEN, 'completed']).gte('updated_at', row.created_at).order('updated_at', { ascending: false }).limit(100);
   if (error) throw new Error(`Own offers read failed: ${error.message}`);
   // One of several that repeat: what was agreed before its period belongs to the one before, also when it is collected now.
   const from = row.config?.period ? Date.parse(row.config.period.from) : 0;
@@ -252,13 +283,13 @@ function matchView(item, terms, now) {
 }
 
 /** The one Pantopus would look at first, as a proposal to review (03B): the seller's price, or terms they suggested. `prefer`: from decidedIn. */
-function proposalView(best, found, terms, now, { evidenceLine, prefer = null }) {
+function proposalView(best, found, terms, now, { evidenceLine, prefer = null, worth = null }) {
   const view = matchView(best, terms, now);
   const met = (best.said || []).filter((one) => one.answer === 'yes').map(({ must }) => words.lower(facts.mustText(terms.kind, must)));
   const needs = [met.length ? `${words.capital(words.listed(met))}, confirmed by the seller.` : null, view.when_line ? `${view.when_line}.` : null].filter(Boolean);
   return {
     kind: 'match', listing_id: best.listing.id, title: view.headline, name: best.listing.title, needs_title: 'Matches your requirements', needs_line: needs.join(' '), rows: view.rows.filter((row) => !['Pickup', 'Delivered'].includes(row.label)),
-    why_title: 'Why this one', why: [cheaperLine(best, found.outside, terms), preferLine(prefer), evidenceLine].filter(Boolean).join(' '), note: 'This is the seller’s own price. Nothing is sent until you send it.', button: 'Review offer', terms: view.terms, talk: null, link: view.link,
+    why_title: 'Why this one', why: [worth, cheaperLine(best, found.outside, terms), preferLine(prefer), evidenceLine].filter(Boolean).join(' '), note: 'This is the seller’s own price. Nothing is sent until you send it.', button: 'Review offer', terms: view.terms, talk: null, link: view.link,
   };
 }
 /**
@@ -272,11 +303,12 @@ function talkProposal(listing, thread, step, terms, now, { settled, until, link,
   const by = words.longWhen(words.at(until, terms.zone), now);
   const hours = packet.window && offers.localWindow(packet);
   return {
-    kind: settled ? 'settled' : 'suggested', listing_id: listing.id, title: offers.buyerTitle(packet, now), name: listing.title, needs_title: other ? 'Not all you asked for' : 'Matches your requirements',
+    // Either way it is theirs to send or to answer.
+    kind: settled ? 'settled' : 'suggested', badge: require('../badge').badge('approval'), listing_id: listing.id, title: offers.buyerTitle(packet, now), name: listing.title, needs_title: other ? 'Not all you asked for' : 'Matches your requirements',
     needs_line: [other ? DIFFERS[other] : null, met.length ? `${words.capital(words.listed(met))}, confirmed by the seller.` : null, hours ? `${packet.handoff === 'delivery' ? 'Delivery' : 'Pickup'} ${offers.dayIn(hours[0], now.setZone(packet.window.zone))} ${words.fromTo(hours[0], hours[1])}.` : null].filter(Boolean).join(' '),
     rows, why_title: 'Why this one', why: [listing.price && packet.item_cents < Math.round(Number(listing.price) * 100) ? `They ask ${words.dollars(Number(listing.price) * 100)} on the listing.` : null, evidenceLine].filter(Boolean).join(' '),
     note: `${step.side === 'seller' ? 'Seller proposed these terms.' : 'You both like these terms.'} Review by ${by}.`, button: 'Review agreement', terms: null, talk: { id: thread.id, revision: step.revision }, link,
   };
 }
 
-module.exports = { AGREED, differs, wouldTell, matchesFor, agreedIn, waitsIn, together, decidedIn, preferLine, mustsOf, cheaperLine, matchView, proposalView, talkProposal, judge, isIt, waysOf, offersOf, termsFor, FIELDS, ORDERS };
+module.exports = { AGREED, differs, wouldTell, matchesFor, agreedIn, waitsIn, together, decidedIn, preferLine, worthLine, worthOf, isToday, orderFor, mustsOf, cheaperLine, matchView, proposalView, talkProposal, judge, isIt, waysOf, offersOf, termsFor, FIELDS, ORDERS };

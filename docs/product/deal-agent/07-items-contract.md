@@ -8,6 +8,9 @@
 
 - **December 25, 2026, levels:** `handle` is the third entry of `levels[]` for a seller, and exactly one is `chosen`. The whole rule is in the changes of [contract 09](./09-commitment-contract.md). `automatic` stays beside it until every app draws the three.
 - **December 25, 2026, the card fee** ([the founder's review](./17-founder-review.md), 1.5): when a person sells a thing, publicly or privately, 5% of what is paid by card and $2.50, once for each sale. It was 15%. A business keeps its own rate, and so do tasks and renting. **No app works a fee out**, and none has a percent to do it with: `money` on an offer has `fee_cents` and `you_receive_cents` beside its `rows`. $230 leaves the seller $216. `gross_cents` is the least whole-dollar price that leaves the minimum: $319 for $300, $372 for $350. A payment that was begun keeps the fee it was begun with, also when the card is held again for the same offer. When the fee can't be read, the answer is `503 FEE_UNAVAILABLE`, never a guess.
+- **December 25, 2026, two things in the sheet of "Find it for me"** (section 7).
+  - **"Ask sellers what their listing doesn’t say" starts off on "Assist me"**, and on with "Negotiate for me" as before. **Leave `ask` out until the person moves the switch:** the level decides, and the preview's `terms.ask` says what the switch shows. Sent always, it would stay as it was when they change the level. On "Assist me" each question under `missing` has its own quiet button, "Ask the seller" (section 6), for one thing at a time.
+  - **"Worth to you"**, new: `worth_delivery_cents` and `worth_today_cents`, both empty at first. The words of a match's `why` come from the server.
 - **December 25, 2026, a yes counts for the offer that was read. Every app has to send this.** An offer that is open has `view.terms_key`. Put it in the body of the seller's `accept` (`{ "terms_key": "9f2c…" }`), and of the buyer's yes to a counter. A discussion can turn a waiting offer into the terms the two settled on; without the key, a page that was open since before sells at a price nobody read there. Another offer than the one shown answers **`409 OFFER_CHANGED`**, "This offer changed since you opened it. Look at it again.": read it again and show it. On a private offer it is `null`: that yes already goes with `terms_digest`.
 - **December 25, 2026, eleven more from playing it. Two fields are added:** `words_missing` on a match, and `accepted_by` on an offer in the inbox.
   - **"Find it for me":** once the kind is known, the words somebody typed no longer leave anything out. They only decide between two that are otherwise equal, and a match has `words_missing`: `["standing"]` for a "height-adjustable desk". Say it quietly beside the match ("Not in the listing: standing"), or not at all when it is empty. By itself Pantopus makes no offer for discussion on such a one.
@@ -25,7 +28,7 @@
   - An offer with delivery under the seller's minimum reads "Under your $300 minimum for the item, the delivery aside."
   - After a sale the seller's `money` says what it came to: "Buyer paid", "Pantopus fee" ("None, it wasn’t paid by card", or what it was) and what they received.
   - Something free reads "Price · Free" and "There’s nothing to pay."
-  - The seller's goal has the asking price as it is now, and `status_line` "OFFER ACCEPTED" while one is.
+  - The seller's goal has the asking price as it is now, and `status_line` "WAITING FOR THE SALE" while one is.
 - **December 25, 2026, from reading the server against the design ([14-checked-server.md](./14-checked-server.md)):**
   - **`proposal.needs_title`** of a suggestion can be "Not all you asked for", and `needs_line` begins with what differs ("It’s over your total."). Never write "Matches your requirements" yourself.
   - **While an offer of theirs waits,** `proposal` is `null` and `matches_note` reads "You’ve made an offer. I’ll suggest the next one if it isn’t accepted." Everything that fits stays in `matches`. When one is accepted and another still waits, the buyer gets a notice, "You have another offer out", that opens the other listing.
@@ -108,7 +111,7 @@ All off. Read like the others (contract 02, section 1); the server asks again on
 
 Every change of a fact, the handoff, the price or the condition raises `facts_version`. An answer that was **corrected**, a new one that is a drawback, or a worse condition puts open offers **up for review**:
 
-- The buyer gets a notice, and their offer has `view.outdated`: `{ line, changes: [{ key, line }], facts_version }`. Two buttons: "Keep my offer" (`offer_keep`) and "Take it back" (`offer_withdraw`, or `offer_leave` once it was accepted).
+- The buyer gets a notice, and their offer has `view.outdated`: `{ line, changes: [{ key, line }], facts_version }`. Two buttons: "Keep my offer" (`offer_keep`) and "Withdraw offer" (`offer_withdraw`, or `offer_leave` once it was accepted).
 - A correction stays one until the buyer has looked, whatever changes after it. `changes` names what it is now: "Now: Pickup · Sat · 10–11 AM". Show it beside what the screen had.
 - `POST /api/listings/{id}/offers/{offer}/review` with `{ facts_version, keep: true }` keeps it as it is; with `keep: false` an accepted one is left and the item is on sale again. A waiting one is taken back with today's `withdraw`.
 - Until then the seller's Accept is gray ("They have to look at what you corrected first."), and an accepted offer can't be paid (`409`, `code: "OFFER_OUTDATED"` on `POST /api/payments/intent`), nor can the seller mark it done while a card is held for it. `409 NOTHING_CHANGED`: an accepted offer can only be left after a correction.
@@ -197,12 +200,20 @@ The same four calls as in contract 02, section 8, with `role: "buyer"`: `POST /a
 
 ```json
 { "role": "buyer", "terms": { "saved_search_id": null, "query": "standing desk", "kind": "desk", "must": [ { "key": "electric", "value": "yes" }, { "key": "working", "value": "yes" } ],
-  "handoff": "delivery", "by": "2027-01-10T01:00:00.000Z", "radius_miles": 10, "limit_cents": 30000, "until": null, "priority": "best_value", "ask": true, "level": "assist" } }
+  "handoff": "delivery", "by": "2027-01-10T01:00:00.000Z", "radius_miles": 10, "limit_cents": 30000, "until": null, "priority": "best_value", "worth_delivery_cents": null, "worth_today_cents": null, "level": "assist" } }
 ```
 
 - Start from a saved search ("Let Pantopus handle it" on its row in Saved) with `saved_search_id`: its words, category, price limit and distance are filled in wherever the field is **left out**; `limit_cents: null` means no limit. Beside it always stands "Save search only": **a saved search is an alert until its owner says more.** While a goal looks for it, its alert is quiet.
 - `kind` is worked out from the words when it isn't sent, and only when they end with it ("standing desk", not "TV stand"); the summary's first row says it. A wrong one is changed in the sheet.
 - `must`: rows of the kind's list: `{ key, value }`, `{ key, min }` for a number, `{ key, max: { w, d, h } }` for a size. `priority`: `best_value`, `soonest`, `lowest_cost`. `handoff`: `delivery`, `pickup`, `either`. `condition`: the least that will do.
+- `ask`: whether Pantopus asks sellers by itself what their listing doesn't say. Left out, it is off for "Assist me", which contacts nobody, and on for "Negotiate for me". Send it only once the person has moved the switch.
+- **"Worth to you"**: `worth_delivery_cents`, "More for delivery", and `worth_today_cents`, "More for having it today", in dollars, each empty until somebody types in it ("Up to $15"). They only decide what comes first among the things that fit: with $15, a desk delivered for $225 stands before one to pick up for $215.
+  - Show both only while `priority` is `best_value`, and the first only while `handoff` is `either`. Anywhere else the server sets them to `null`, because they would change nothing.
+  - They never lift `limit_cents`: what is over the total stays outside, however much it would be worth.
+  - Under the two fields: "Only you see this. Nothing over your total is shown." No offer is made from it, no seller reads it, and neither does anybody at home when the search is shared. Don't put it in a share card, a log or an analytics event.
+  - It isn't "More for the same day" of "Negotiate for me", which **is** offered to a seller. Keep the two apart: that one stands with the first and the last offer.
+  - Where it decided, `proposal.why` begins with it: "$10 more, and it’s delivered. You said that’s worth $15." · "$15 more, and you can pick it up today. You said that’s worth $20." · "$20 more, and it’s delivered today. You said delivery is worth $15 and today $10." The summary has the row "Worth to you".
+  - In a discussion, where the price says one thing and this says another, Pantopus leaves the answer to the person ("Alex’s $220 costs more than another one that fits. You said what it brings is worth more to you, so this one is yours to answer."). The seller hears nothing of it.
 - For "Negotiate for me" also `target_cents`, `last_cents`, `same_day_cents` ("More for the same day"), `can_load`, `per_day`.
 - The preview has `summary`, `allowed`, `never`, `others_see`, `ends_line`, `levels` and `problems` as in the pilot. `levels[1].line`: "I can ask about delivery and propose terms. You approve before I buy."
 
@@ -239,7 +250,7 @@ Contract 05 with a seller for the poster and a buyer for the helper, and these d
 | To begin | A buyer from `start` in `GET …/talks` ("Suggest terms first"); a seller by answering a waiting offer that has terms, from its `propose` in the inbox: `{ request_id, offer_id, terms }`. `409 ONLY_A_PRICE` for one that only names a price: counter it |
 | The page | `you` is `buyer` or `seller`; `steps[].offer` has `price_line`, `rows` and `changes` ("$40 less", "You load it"); `form` has `terms`, and `ways`, `loading` and `time_zone` as in section 5. `with` has no stars or badges, and there is no `question` and no `can_ask`. To a seller who suggests a delivery nobody says whether it reaches the buyer; the buyer reads it (`OUT_OF_REACH`, `HOME_NEEDED`) when they say yes |
 | `send` | For the buyer once terms are settled: `{ method, path, body, review }`. Show `review` first, then send `body` as it is |
-| Controls | `talk_agree`, `talk_edit`, `talk_send_offer` ("Send $385 offer"), `talk_accept` for the seller (today's accept, with `offer_id`), `talk_take_over`, `talk_pass` |
+| Controls | `talk_agree`, `talk_edit`, `talk_send_offer` ("Send $385 to Maya"), `talk_accept` for the seller (today's accept, with `offer_id`), `talk_take_over`, `talk_pass` |
 | *Switch off, discussion open* | As in contract 05: `controls` has only `talk_pass`, `form` is `null`, `waiting_on` isn't `you`, and `turns.line` says why. What was settled can still be sent, while `deal_items` is on, and accepted |
 | `state: "committed"` | `status.label` is AGREED, then SOLD, or ENDED when the sale didn't stand |
 | Codes | Also `NOT_NOW` ("This can’t be settled right now.": the buyer has settled on another one; to the seller it says no more), `LISTING_UNAVAILABLE`, `SALE_BEGUN`, `OFFER_STANDS`, `OFFER_CHANGED`, `LISTING_CHANGED`, `UNSAID`, as written |
@@ -251,7 +262,7 @@ Always show who sent an offer ("Pantopus, for Jamie"). "For discussion. Nothing 
 Behind `deal_auto_accept`. In the seller's terms: `auto: { from_cents }`. **Off, and by hand, is what the sheet starts with.** `automatic.offered: false`: leave it out.
 
 - It covers one offer, once: at least that price for the item, a named hour in time and inside the seller's own hours, loaded as they asked. It comes at least five minutes after the offer, never at once. An offer of somebody who let an earlier one go (taken back, or run out), and any offer while terms are settled with someone else, waits for the seller. `summary` and `allowed` say it in one sentence; show that sentence before "Turn on".
-- When it happens, the seller gets a notice and a receipt on Taken care of ("Accepted Jamie’s $385 offer: Three-seat sofa", "As you set it up"), and `terms.auto` is `null` again. Another yes needs another permission, also when the sale falls through, and after the price, the hours or a confirmed fact changed (the seller is told: "I won’t say yes by myself").
+- When it happens, the seller gets a notice and a receipt on Taken care of ("Accepted Jamie’s $385 offer: Three-seat sofa", "As you set it up"), and `terms.auto` is `null` again. Another yes needs another permission, also when the sale falls through, and after the price, the hours or a confirmed fact changed (the seller is told: "Automatic acceptance is off").
 - The buyer reads today's "Offer accepted!" and pays by hand. Never tell the buyer the price from which a yes was allowed.
 - "I accept only what you allowed." stands where "You accept." stood while it is on.
 

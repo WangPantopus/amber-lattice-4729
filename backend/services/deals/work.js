@@ -146,11 +146,12 @@ async function matchesFor(row, { now = Date.now() } = {}) {
     if (refusal?.status === 503) throw new Error('Eligibility could not be checked');
     if (!refusal && !(await onBusinessSide(item.gig.user_id, row.user_id))) allowed.push(item);
   }
-  const found = { fits: allowed.filter((item) => item.fit === 'yes'), ask: allowed.filter((item) => item.fit === 'ask') };
+  // `compared`: every task that was held against these terms, for what the search says of itself (progress.js).
+  const found = { fits: allowed.filter((item) => item.fit === 'yes'), ask: allowed.filter((item) => item.fit === 'ask'), compared: near.map((gig) => gig.id) };
   if (!terms.plan) return found;
   // Enough is booked: nothing more is looked for, until something falls through.
   const schedule = await weekend().build(row, found, { now });
-  return { ...(schedule.stopped ? { fits: [], ask: [] } : found), schedule };
+  return { ...(schedule.stopped ? { fits: [], ask: [], compared: found.compared } : found), schedule };
 }
 
 /** A match as the page shows it. */

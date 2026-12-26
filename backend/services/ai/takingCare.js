@@ -548,7 +548,7 @@ async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
   const zone = await zoneFor(user.id, deviceZone);
   const now = clockIn(zone, at);
   const midnight = now.startOf('day').toUTC().toISO();
-  const [{ found, comingUp, off }, away, learning, done] = await Promise.all([
+  const [{ found, comingUp, off }, away, learning, done, recap] = await Promise.all([
     rowsNow(user, now),
     require('../away').isOn(user).catch(() => false),
     // A question about something finished and a preference to remember, for people with that switch (services/deals/learn).
@@ -558,6 +558,8 @@ async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
         logger.warn('taking_care.done_unread', { userId: user.id, error: err.message });
         return null;
       }),
+    // The month before, once something was completed in it (services/deals/recap.js).
+    require('../deals/recap').rowFor(user, now).catch((err) => { if (!err.status) logger.warn('taking_care.recap_unread', { userId: user.id, error: err.message }); return null; }),
   ]);
   const doneToday = done ? done[0].items : [];
   const hasEarlier = Boolean(done && done[1].items.length);
@@ -576,6 +578,7 @@ async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
     // Only for people with the deal switches: the app then asks for the question before Pause all (pausePreview).
     ...(found.deals.on ? { deals: true } : {}),
     ...(learning ? { learning } : {}),
+    ...(recap ? { recap } : {}),
   };
 }
 

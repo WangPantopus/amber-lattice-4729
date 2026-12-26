@@ -109,7 +109,7 @@ The checklist's "See searches using this" is `used_in`, on this page.
 - **Leave a field out the first time**: that is where a preference may stand in. `null` means "none" and stays none.
 - The summary has a row "At the same price · Delivery first". It is part of what they confirm.
 - A search that runs takes up a new preference only when it is read again.
-- Where one decided, the reason says so: "Another one costs the same. You prefer delivery, so I put this one first." Nothing is said where it made no difference. It never comes before a lower price, an earlier end that was asked for, or a must.
+- Where one decided, the reason says so: "Another one costs the same. You prefer delivery, so I put this one first." Nothing is said where it made no difference. It never comes before a lower price, an earlier end that was asked for, or a must, nor before what somebody said a delivery or today is worth to them (`worth_delivery_cents`, contract 07, section 7): that is their own word, in dollars. "Repeat this" takes both along, and `ask` as contract 07 has it.
 
 **On a task's rows** (`GET` and `POST /api/gigs/requirements`): `items[].from_memory` is `{ memory_id, line, link }` for a row it ticked, else `null`. Words in the task that decline it win ("no need to haul them away").
 
@@ -182,7 +182,24 @@ The one sheet of contracts 02 and 07 with a row more, **"Repeat this"**, off at 
 
 ## 10. Counts
 
-`GET /api/admin/deals/measure?days=30`, for admins: for each role how many instructions found something, came to terms and were finished, each `{ count, of, percent }`, beside tasks and items without one; discussions settled, passed and taken over; what was remembered, declined and forgotten; what repeats. No name, no limit. A middle value only from five on. Taps aren't measured, an instruction about a private match, or a search that came to terms on one, is left out, and nothing is called a saving. No app shows any of it.
+`GET /api/admin/deals/measure?days=30`, for admins: the numbers a trial is judged by (design, page 23). No app shows any of it. Every share is `{ count, of, percent }`. A middle value (`{ of, median }`) comes only from five on. No name and no limit is in it, and nothing is called a saving.
+
+| Field | What it says |
+|---|---|
+| `roles.{poster, helper, buyer, seller}` | How many instructions found something, came to terms and were finished, each as a part of the step before; what went wrong, by cancelled, refunded and disputed; `minutes_to_terms` from the start; `minutes_to_decide` from the first bid or offer to the yes (poster and seller); `received_cents`, what helpers and sellers were left with |
+| `without_an_instruction.{tasks, items}` | The same for people who did it by hand, in the same categories: this is what to compare with, and where the targets of a wider release come from |
+| `discussions` | How many Pantopus took part in; settled, and of those `went_on` to be booked or sold; passed, and by whom; taken over; turns |
+| `by_itself` | What it promised alone: `yes_to_jobs`, `yes_to_offers`, `reserved_tasks`, each on its own |
+| `model` | Calls and tokens, `calls_per_finished`, and what was finished without one. No part of a deal asks a model today, so this is zero |
+| `learning` | What was remembered, declined and forgotten, and what repeats |
+| **`must_be_zero`** | `acted_while_off`: Pantopus did something although the instruction or everything was paused. `over_a_limit`: an offer, a yes, a reservation or a number of jobs beyond what its owner allowed. `two_winners`: two booked for one task, or one thing sold twice. **Anything but zero stops the trial at once** (page 23). `null`: it couldn't be looked at, which isn't zero |
+
+- The limits are compared inside the database (`deal_breaches`), which answers with counts alone. An offer is only compared with the instruction it was made from: one that was changed since says nothing.
+- **What it can't say** is in `not_measured`:
+  - **It would need people's consent:** taps, how long somebody reads before deciding, which reasons they open, and where they give up in a sheet. Only an app sees that, and it would have to send it.
+  - **It would need a note that isn't kept:** whether the one Pantopus recommended was the one they took.
+  - **No count can see it:** something private that was told to the wrong person.
+  - An instruction about a private match, or a search that came to terms on one, is left out.
 
 ## 11. Links, and words the apps hold themselves
 

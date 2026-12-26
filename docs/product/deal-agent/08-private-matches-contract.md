@@ -66,7 +66,7 @@ On the page of a heads-up ("Pantopus is keeping an eye out"), with the switches 
 - `offers[]` has the fields of the inbox in contract 07, section 8, with three more: `audience`, `who_line` and `expires_at`. Show them in the order they come. `GET {inbox}` reads one thing alone, in the same fields.
 - **A private offer** has `buyer: null`. Show `who_line`: "A verified neighbor · about 2 mi", and once the pickup is booked "Jamie R." There is no profile to open, no message and no counter-offer, so `propose`, `accepted_until` and `held_line` are always `null`: `note` says until when they have to pay.
 - **Every button carries where its answer goes:** `controls[].send` is `{ method, path, body }`. Send it as it is, then read the inbox again. Never build that address yourself: the two kinds go to different services.
-- A yes to a private offer with a price is noted; the pickup is booked when they have paid, within a day, and only then is anyone else let go. `note` says so. "Take back your yes" (`offer_decline` on an accepted one) works until then.
+- A yes to a private offer with a price is noted; the pickup is booked when they have paid, within a day, and only then is anyone else let go. `note` says so. "Withdraw acceptance" (`offer_decline` on an accepted one) works until then.
 - A note for the pickup ("It's on the left of the porch") is added on the thing's own page, where today's "Approve" has it.
 - A seller is never told of offers under their lowest price. Don't say "others were turned away".
 - No new notice comes with this. Each offer tells once, from its own service, with the link it always had. Needs you keeps its items: `dispatch_item_offer` for a private thing, `deal_offers` for a listing.

@@ -12,6 +12,7 @@ const store = require('./store');
 const terms = require('./terms');
 const levels = require('./levels');
 const words = require('./words');
+const progress = require('./progress');
 const places = require('./places');
 const scope = require('./scope');
 const { dealsOn, itemDealsOn, scopeOn, learningOn } = require('./switches');
@@ -27,7 +28,7 @@ const control = (kind, label, more = {}) => ({ kind, label, style: 'plain', id: 
 const GIG_FIELDS = 'id, user_id, title, status, category, accepted_by, requirements, scope_version, price, pay_type, engagement_mode, schedule_type, scheduled_start, time_window_start, time_window_end, deadline, estimated_duration, approx_location';
 
 /** What the rows rest on, read once for all of them: the tasks, their waiting bids, and the helper's bookings. */
-async function readFor(rows, known = null) {
+async function readFor(rows, known = null, { telling = false } = {}) {
   const gigIds = [...new Set(rows.map((row) => row.config.gig_id).filter(isUuid))];
   const helperId = rows.find((row) => row.config.role === 'helper' && row.enabled)?.user_id;
   const plans = rows.filter((row) => row.config.plan && row.enabled && Date.parse(row.ends_at) > Date.now());
@@ -47,8 +48,11 @@ async function readFor(rows, known = null) {
     || await hasPermission(gig.user_id, owners.get(gig.id), 'gigs.manage').catch(() => false) ? gig : null)))).filter(Boolean);
   const names = await require('../../utils/identityProfiles').localDisplayNames([...new Set(seen.map((gig) => gig.accepted_by).filter(Boolean))]).catch(() => new Map());
   const live = (gigId) => (bids.data || []).filter((bid) => bid.gig_id === gigId && ['pending', 'countered'].includes(bid.status) && !(Date.parse(bid.expires_at) <= Date.now()));
+  const gigOf = new Map(seen.map((gig) => [gig.id, gig]));
+  // What stands on a row about what was done so far: read only where a row is drawn.
+  const far = telling ? await progress.posters(rows.filter((row) => row.config.role === 'poster'), gigOf) : new Map();
   return {
-    gigOf: new Map(seen.map((gig) => [gig.id, gig])),
+    gigOf, far,
     waiting: (gigId) => live(gigId).length,
     // When the first of them lapses, in ms, or null.
     firstLapse: (gigId) => live(gigId).map((bid) => Date.parse(bid.expires_at)).filter(Number.isFinite).sort((a, b) => a - b)[0] || null,
@@ -123,7 +127,7 @@ function view(row, read, { now: at, paused }) {
   ];
   return {
     id: `deal:${row.id}`, kind: helper ? 'deal_work' : 'deal_bids', title, line, state,
-    next_at: state === 'on' ? until.toUTC().toISO() : null, why: state === 'off' ? over || (row.paused_reason === 'review' ? 'review' : 'you') : null, level: config.level || 'assist', chosen_level: levels.chosenOf(config), deal_id: row.id, revision: row.revision, link: link(row),
+    next_at: state === 'on' ? until.toUTC().toISO() : null, progress: state !== 'on' ? null : helper ? progress.forHelper(row, { open: talking.open, yeses: yeses.length }) : read.far?.has(row.id) && gig ? progress.forPoster(gig, { ...read.far.get(row.id), open: talking.open, now: now.toMillis() }) : null, why: state === 'off' ? over || (row.paused_reason === 'review' ? 'review' : 'you') : null, level: config.level || 'assist', chosen_level: levels.chosenOf(config), deal_id: row.id, revision: row.revision, link: link(row),
     detail: {
       sentence: said ? said.sentence : 'The task this was about is gone.',
       next: state === 'on' ? `Ends ${words.shortWhen(until, now)}` : null,
@@ -134,7 +138,7 @@ function view(row, read, { now: at, paused }) {
 }
 
 async function rowFor(row, { now, paused, schedule = null }) {
-  return view(row, await readFor([row], schedule), { now, paused });
+  return view(row, await readFor([row], schedule, { telling: true }), { now, paused });
 }
 
 /** For Taken care of: { coming, off } rows of this person's deals. Nothing at all while the switches are off. */
@@ -145,7 +149,7 @@ async function rowsOf(user, { now, paused }) {
   const repeating = await learningOn(user) ? await require('./learn/repeatRows').rowsOf(user, { now, paused }) : null;
   const all = (await store.mine(user.id)).filter((row) => !repeating || !row.config.repeat_id);
   const rows = gigs ? all.filter((row) => !board.isItemRole(row)) : [];
-  const read = rows.length ? await readFor(rows) : null;
+  const read = rows.length ? await readFor(rows, null, { telling: true }) : null;
   const shown = new Map([...rows.map((row) => view(row, read, { now, paused: Boolean(paused) })), ...(items ? await board.rowsOf(user, all, { now, paused: Boolean(paused) }) : [])].map((one) => [one.deal_id, one]));
   // What others at home can see of it, and the searches of the home this person joined.
   // Unread, the page is as it is without it.
@@ -168,7 +172,7 @@ function receiptOf(run, time) {
   if (run.kind === 'deal_compared') return { kind: 'deal', title: `Compared ${words.numberWord(run.outcome?.count || 2).toLowerCase()} ${words.plural(run.outcome?.count || 2, run.outcome?.word === 'offer' ? 'offer' : 'bid')}: ${about}`, line: time, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}/bids` : to };
   const talk = isUuid(run.outcome?.talk_id) && isUuid(run.outcome?.listing_id) ? `pantopus://listings/${run.outcome.listing_id}/talks/${run.outcome.talk_id}` : isUuid(run.outcome?.talk_id) && isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}/talks/${run.outcome.talk_id}` : to;
   const name = clip(run.outcome?.name, 40) || 'someone';
-  if (run.kind === 'deal_took_back') return { kind: 'deal', title: `Took back a yes: ${about}`, line: `${{ FULL: 'You had as many jobs as you allowed', TASK_CHANGED: 'They changed the task' }[run.outcome?.reason] || 'That time was taken'} · ${time}`, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}` : to };
+  if (run.kind === 'deal_took_back') return { kind: 'deal', title: `Withdrew an offer: ${about}`, line: `${{ FULL: 'You had as many jobs as you allowed', TASK_CHANGED: 'They changed the task' }[run.outcome?.reason] || 'That time was taken'} · ${time}`, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}` : to };
   if (run.kind === 'deal_said_yes') return { kind: 'deal', title: `${run.outcome?.settled ? 'Sent your settled bid' : 'Said yes for you'}: ${about}`, line: `${[run.outcome?.price, run.outcome?.when].filter(Boolean).join(', ')} · ${time}`, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}` : to };
   const said = { deal_offered: `Made ${name} an offer`, deal_questioned: `Asked ${name} a question`, deal_settled: `Settled terms with ${name}`, deal_passed: `Passed on ${name}`, deal_left: `Left ${name} to you` }[run.kind];
   if (said) return { kind: 'deal', title: `${said}: ${about}`, line: run.kind === 'deal_settled' ? `Nothing is ${run.outcome?.listing_id ? 'sold' : 'booked'} · ${time}` : time, link: talk };
