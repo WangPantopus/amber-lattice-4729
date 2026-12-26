@@ -19,6 +19,7 @@ const facts = require('./facts');
 const offers = require('./offers');
 const goals = require('./goals');
 const find = require('./find');
+const result = require('./result');
 const inbox = require('./inbox');
 const evidence = require('./evidence');
 const places = require('../places');
@@ -257,12 +258,14 @@ async function buyerPart(row, { now, at, live, all }) {
   const waits = Boolean(found) && !agreed && find.waitsIn(found);
   const ask = found ? [...found.ask, ...(draws ? found.private.ask : [])] : [];
   const photos = draws ? await privately().picturesOf([...shown, ...ask].filter((item) => item.private)) : null;
+  const pictures = await result.picturesOf([...shown, ...ask].filter((item) => !item.private).map((item) => item.listing.id));
+  const photosOf = (item) => (item.private ? photos.get(item.row.id) : pictures.get(item.listing.id)) || [];
   // Which of the two a match is: only for an app that asked.
   const stands = new Map(await Promise.all((found?.mine || []).map(async (offer) => [offer.id, await badges.ofOffer(offer.listing, offer, { reader: 'buyer', now: at.getTime() })])));
-  const drawn = (item) => (item.private ? privately().matchView(item, config, now, { photos: photos.get(item.row.id) }) : { ...(draws ? { ref: { type: 'listing', id: item.listing.id }, audience: 'public', audience_line: null } : {}), ...find.matchView(item, config, now) });
+  const drawn = (item) => (item.private ? privately().matchView(item, config, now, { photos: photosOf(item) }) : { ...(draws ? { ref: { type: 'listing', id: item.listing.id }, audience: 'public', audience_line: null } : {}), ...find.matchView(item, config, now, { photos: photosOf(item) }) });
   const outside = found ? [...found.outside, ...(draws ? found.private.outside : [])] : [];
   const prefer = found ? find.decidedIn(found, config, { all: Boolean(draws) }) : null;
-  const proposed = () => (best.private ? privately().proposalView(best, config, now, { why: [find.cheaperLine(best, outside, config), find.preferLine(prefer), evidenceLine] }) : find.proposalView(best, { ...found, outside }, config, now, { evidenceLine, prefer }));
+  const proposed = () => (best.private ? privately().proposalView(best, config, now, { photos: photosOf(best), why: [find.cheaperLine(best, outside, config), find.preferLine(prefer), evidenceLine] }) : find.proposalView(best, { ...found, outside }, config, now, { evidenceLine, prefer, photos: photosOf(best) }));
   return {
     proposal: talked || (best && !waits ? proposed() : null), matches: shown.map(drawn), ask: ask.map(drawn),
     matches_line: shown.length ? `${words.numberWord(shown.length)} ${words.plural(shown.length, 'fits', 'fit')}` : null, matches_note: waits ? 'You’ve made an offer. I’ll suggest the next one if it isn’t accepted.' : best ? keep : null,
@@ -292,7 +295,7 @@ async function talkedAbout(row, now, evidenceLine) {
   // The seller changed the item since: those terms are off, and the discussion's own page shows both.
   if (talkView.moved(listing, step)) return null;
   const other = find.differs(listing, step.terms, await places.homeOf(row.user_id), row.config);
-  return find.talkProposal(listing, thread, step, row.config, now, { settled: Boolean(settled), until: settled ? thread.expires_at : step.expires_at, link: talkView.link(thread), evidenceLine, other });
+  return find.talkProposal(listing, thread, step, row.config, now, { settled: Boolean(settled), until: settled ? thread.expires_at : step.expires_at, link: talkView.link(thread), evidenceLine, other, photos: (await result.picturesOf([listing.id])).get(listing.id) || [] });
 }
 async function sellerPart(row, listing, { at, live }) {
   const board = live && listing ? await inbox.page(listing, { deal: { id: row.id, state: 'on', revision: row.revision, terms: row.config }, at }) : null;
