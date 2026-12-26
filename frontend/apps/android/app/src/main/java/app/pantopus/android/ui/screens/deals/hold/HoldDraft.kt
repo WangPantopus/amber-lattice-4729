@@ -41,7 +41,7 @@ data class HoldDraft(
 
     /** Everything is right for a hold; null until then. */
     fun choice(sheet: CardHoldSheetDto): HoldChoice? {
-        val card = sheet.cards.firstOrNull { it.id == cardId && it.can } ?: return null
+        val card = sheet.cards.firstOrNull { it.id == cardId && it.can }?.takeIf { sheet.blocked == null } ?: return null
         val problems = listOfNotNull(purchaseProblem(sheet), monthProblem(sheet), hoursProblem(week, weekend, sheet.hours.widest))
         return if (problems.isNotEmpty()) {
             null

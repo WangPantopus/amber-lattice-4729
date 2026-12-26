@@ -235,6 +235,7 @@ private fun CardStep(
             },
     )
     hours?.let { DealProblem(it) }
+    hold.used?.line?.let { DealCard(it, null, Modifier.testTag("hold.used.line"), tone = DealTone.Warn) }
     DealChoice(
         hold.option.title.orEmpty(),
         hold.option.line,
@@ -242,7 +243,7 @@ private fun CardStep(
         onChoose = { viewModel.change(draft.copy(holds = !draft.holds)) },
         modifier = Modifier.testTag("hold.holds"),
         kind = ChoiceKind.Toggle,
-        enabled = !ui.working,
+        enabled = !ui.working && hold.blocked == null,
         box = true,
     )
     hold.notes.filter { it.title != null }.forEach { DealCard(it.title.orEmpty(), it.line, tone = DealTone.Warn) }
@@ -283,7 +284,12 @@ private fun Cards(
                 )
             },
     )
-    hold.noCard?.let { DealCard(it, null, Modifier.testTag("hold.noCard"), tone = DealTone.Warn, onClick = onAddCard) }
+    // Another card doesn't help while they rest: only without one does this lead to a new one.
+    val (blocked, noCard) = (hold.blocked to hold.noCard)
+    when {
+        blocked != null -> DealCard(blocked.line, null, Modifier.testTag("hold.resting"), tone = DealTone.Warn)
+        noCard != null -> DealCard(noCard, null, Modifier.testTag("hold.noCard"), tone = DealTone.Warn, onClick = onAddCard)
+    }
     AnimatedVisibility(open) {
         DealGroup {
             hold.cards.forEach { card ->
@@ -373,6 +379,7 @@ private fun WordsStep(
     val words = ui.words ?: return
     DealHeading("Read this before you say yes")
     AllowedWords(words.text, Modifier.testTag("hold.words"))
+    words.line?.let { DealCard(it, null, Modifier.testTag("hold.words.line"), tone = DealTone.Warn) }
     DealNote("Next I ask you to prove that it’s you.")
     DealButtons(
         DealAction(words.button, viewModel::allow, enabled = online, busy = ui.working, tag = "hold.yes"),
