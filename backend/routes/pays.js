@@ -360,8 +360,10 @@ async function resolveGigCheckout({ payerId, gigId }) {
 
 const BEING_HELD = 'Your card is being held for this right now. Look again in a moment.';
 /** Pantopus is asking the bank for this very item right now, as its buyer allowed (services/deals/spend/hold.js): never a second hold beside it. */
-async function assertNotBeingHeld(offerId) {
-  const { data, error } = await supabaseAdmin.from('AgentAttempt').select('id').eq('provider_ref', offerId).or('dispatch_state.eq.claiming,processor_payment_state.in.(authorized,settled)').limit(1);
+async function assertNotBeingHeld(offer) {
+  // Nearly every one: Pantopus never sent it, and nothing more is asked. (One that its buyer touched while the bank is asked looks the same. That one the database refuses, guard_item_payment.)
+  if (!offer.sent_by_rule && offer.sent_by_revision == null && !offer.rule_told) return;
+  const { data, error } = await supabaseAdmin.from('AgentAttempt').select('id').eq('provider_ref', offer.id).or('dispatch_state.eq.claiming,processor_payment_state.in.(authorized,settled)').limit(1);
   if (error) throw paymentRouteError(503, 'Payment status is unavailable. Please check the status and try again.');
   if (data.length) throw paymentRouteError(409, BEING_HELD);
 }
@@ -369,7 +371,7 @@ async function assertNotBeingHeld(offerId) {
 async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
   const { data: offer, error: offerError } = await supabaseAdmin
     .from('ListingOffer')
-    .select('id, listing_id, buyer_id, seller_id, amount, status, terms, facts_version')
+    .select('*') // (Its newest columns are read only where they are there.)
     .eq('id', offerId)
     .single();
 
@@ -409,7 +411,7 @@ async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
     throw Object.assign(paymentRouteError(409, 'The seller corrected something about this item. Look at it before you pay.'), { offerCode: 'OFFER_OUTDATED' });
   }
 
-  await assertNotBeingHeld(offer.id);
+  await assertNotBeingHeld(offer);
 
   const amount = dollarsToCents(offer.amount);
   assertPayableAmount(amount);

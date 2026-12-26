@@ -172,11 +172,11 @@ async function sentBy(row, permission) {
   if (offer.status === 'accepted') {
     const said = ` The seller has said yes to ${price} for “${title}”`;
     // Taking it back cancels a yes only while Pantopus was to hold the card (take_back_rule_offers): at once, or when the bank has answered. In every other case it stands.
-    if ((await require('../../marketplace/listingOfferService').checkoutPayments(offer)).some((one) => !['canceled', 'failed'].includes(one.payment_status))) return { line: `${said}, and you’re paying for it yourself.`, back: ` “${title}” stays reserved for you: you’re paying for it yourself.` };
-    if (!permission.card) return { line: `${said}. Reserve it yourself, or release it.`, back: ` “${title}” stays reserved for you, as its seller has said yes. Reserve it yourself, or release it.` };
-    if ((await require('./hold').askedAmong([offer.id])).has(offer.id)) return { line: `${said}, and I’m asking your bank to hold it on your card.`, back: ` I’m asking your bank right now to hold your card for “${title}”. As soon as it has answered, I let go of that and cancel “${title}”.` };
+    if ((await require('../../marketplace/listingOfferService').checkoutPayments(offer)).some((one) => !['canceled', 'failed'].includes(one.payment_status))) return { yes: true, line: `${said}, and you’re paying for it yourself.`, back: ` “${title}” stays reserved for you: you’re paying for it yourself.` };
+    if (!permission.card) return { yes: true, line: `${said}. Reserve it yourself, or release it.`, back: ` “${title}” stays reserved for you, as its seller has said yes. Reserve it yourself, or release it.` };
+    if ((await require('./hold').askedAmong([offer.id])).has(offer.id)) return { yes: true, line: `${said}, and I’m asking your bank to hold it on your card.`, back: ` I’m asking your bank right now to hold your card for “${title}”. As soon as it has answered, I let go of that and cancel “${title}”.` };
     const waits = await require('./hold').pageLine(offer);
-    return { line: `${said}${waits?.waits ? `. ${waits.line} ${waits.also}` : ', and nothing is held on your card yet.'}`, back: ` “${title}” is canceled: its seller has said yes, and nothing is held for it yet.` };
+    return { yes: true, line: `${said}${waits?.waits ? `. ${waits.line} ${waits.also}` : ', and nothing is held on your card yet.'}`, back: ` “${title}” is canceled: its seller has said yes, and nothing is held for it yet.` };
   }
   return { line: ` The ${price} offer I sent for you is taken back then.`, back: ` The ${price} offer I sent for you is taken back.` };
 }
@@ -200,9 +200,11 @@ async function forPage(user, row) {
   }
   const { permission } = watch;
   const sent = await sentBy(row, watch.permission);
+  // Before an offer goes out: whoever says yes to it waits for a hold that can't come.
+  const month = permission.card && !sent.yes ? monthLine({ used: await monthOf(user.id, permission.zone), month: permission.month_cents, purchase: Math.min(permission.per_purchase_cents, row.config.limit_cents || permission.per_purchase_cents), at: words.at(Date.now(), permission.zone) }) : null;
   const until = words.near(words.at(watch.expires_at, permission.zone), words.at(Date.now(), permission.zone));
   return {
-    state: permission.card ? 'hold' : 'reserve', title: permission.card ? 'One automatic hold allowed' : 'I may reserve one', line: permission.card ? `Up to ${words.dollars(permission.per_purchase_cents)} on your ${BRANDS[String(permission.card.brand).toLowerCase()] || 'card'} ending in ${permission.card.last4}, until ${until}. Pausing or changing this search ends it.${sent.line}` : `Until ${until}. I ask before anything is held on your card. Pausing or changing this search ends it.${sent.line}`,
+    state: permission.card ? 'hold' : 'reserve', title: permission.card ? 'One automatic hold allowed' : 'I may reserve one', line: permission.card ? `Up to ${words.dollars(permission.per_purchase_cents)} on your ${BRANDS[String(permission.card.brand).toLowerCase()] || 'card'} ending in ${permission.card.last4}, until ${until}. Pausing or changing this search ends it.${sent.line}${month ? ` ${month}` : ''}` : `Until ${until}. I ask before anything is held on your card. Pausing or changing this search ends it.${sent.line}`,
     open: { method: 'GET', path: `/api/ai/deals/${row.id}/hold-permission` },
     take_back: { label: 'Take this back', method: 'DELETE', path: `/api/ai/deals/${row.id}/hold-permission`, confirm: { title: 'Take this back?', body: `I go on looking, and ask you before I agree to anything.${sent.back}`, yes: 'Take it back', no: 'Keep it' } },
   };
@@ -371,7 +373,7 @@ async function receipt(user, offerId) {
     why: data.terms_snapshot.why || null,
     confirmed: must.map((one) => ({ key: one.key, label: `As the seller confirmed: ${words.lower(facts.mustText(item.kind, one))}` })),
     // (What the seller was paid is on our record, and theirs.)
-    happened: data.events.filter((one) => one.did !== 'paid_out').map((one) => ({ at: one.at, when: when(one.at), text: (DID[one.did] || (() => one.did))(one) })),
+    happened: data.events.filter((one) => !['paid_out', 'month'].includes(one.did)).map((one) => ({ at: one.at, when: when(one.at), text: (DID[one.did] || (() => one.did))(one) })),
   };
 }
 

@@ -162,7 +162,13 @@ function faultsOf({ payment, attempt, watch, offer, limits, all, automatic, paus
 
 const PAYMENT = 'id, payer_id, payee_id, amount_total, refunded_amount, payment_status, payment_type, stripe_payment_intent_id, stripe_payment_method_id, stripe_customer_id, metadata, created_at, held_at, captured_at, payment_succeeded_at, authorization_expires_at';
 const readLimits = async () => (await rows(supabaseAdmin.from('FeatureFlag').select('limits').eq('flag_name', 'deal_auto_hold'), 'Limits'))[0]?.limits || {};
-const readTrial = async () => (await rows(supabaseAdmin.from('AgentAttempt').select('id, watch_id, user_id, provider_ref, payment_id, reservation_state, reserved_cents, reserved_at, events, customer:terms_snapshot->card->>customer_id, seller:terms_snapshot->>seller_id, watch:watch_id(rule:permission->>rule_id)').eq('provider_kind', 'pantopus_native').eq('spend_category', 'shopping').limit(1000), 'Holds')).map(({ watch, ...one }) => ({ ...one, rule: watch?.rule || null }));
+/** Every hold of the trial, the newest first. It is far from a thousand: more than that can't all be compared, and is said. */
+async function readTrial() {
+  const found = await rows(supabaseAdmin.from('AgentAttempt').select('id, watch_id, user_id, provider_ref, payment_id, reservation_state, reserved_cents, reserved_at, events, customer:terms_snapshot->card->>customer_id, seller:terms_snapshot->>seller_id, watch:watch_id(rule:permission->>rule_id)')
+    .eq('provider_kind', 'pantopus_native').eq('spend_category', 'shopping').order('created_at', { ascending: false }).limit(1000), 'Holds');
+  if (found.length === 1000) logger.error('marketplace.holds_not_all_compared', { read: found.length });
+  return found.map(({ watch, ...one }) => ({ ...one, rule: watch?.rule || null }));
+}
 
 /** Which hold a payment is: by the number it carries, or by the attempt that points to it when it has lost that (`lost`). */
 const numberOf = (payment) => payment.metadata?.agent_attempt_id || payment.lost || null;

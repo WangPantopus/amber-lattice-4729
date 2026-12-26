@@ -407,7 +407,7 @@ async function sellTo(offer, { paidAnotherWay = false, bySeller = false, byBuyer
 }
 /** Before the handover time nobody confirms, by whichever button: so that nobody can be talked into it in advance. */
 async function tooEarly(offer, from, { seller }) {
-  return Object.assign(refusal(409, 'TOO_EARLY', `That’s possible from ${await untilWords(seller ? offer.seller_id : offer.buyer_id, from)}.`), { details: { from } });
+  return Object.assign(refusal(409, 'TOO_EARLY', `That’s possible from ${await untilWords(seller ? offer.seller_id : offer.buyer_id, from, offer)}.`), { details: { from } });
 }
 const SALE_REFUSED = {
   NOT_FOUND: () => refusal(404, 'OFFER_NOT_FOUND', 'Offer not found'), NOT_FOR_SALE, NO_CARD: PAYMENT_NOT_READY, NOT_OPEN: PAYMENT_PENDING, CHARGED: PAYMENT_PENDING,
@@ -700,6 +700,7 @@ const ACCEPT_REFUSED = {
   OUTDATED: (_status, { byBuyer }) => refusal(409, 'OFFER_OUTDATED', byBuyer ? 'The seller corrected something about this item. Look at it first.' : 'You corrected something after this offer. They have to look at it first.'),
   CHANGED: () => refusal(409, 'LISTING_CHANGED', 'This listing changed a moment ago. Look at it again.'),
   OFFER_CHANGED: () => refusal(409, 'OFFER_CHANGED', 'This offer changed since you opened it. Look at it again.'),
+  BUSY: () => refusal(409, 'TRY_AGAIN', 'Something else was happening with this offer. Try again in a moment.'),
 };
 
 /** Whether the money of this sale is on its way back, and the bank hasn't said that it is there. */
@@ -724,6 +725,8 @@ async function isUnread(offer) {
  * now if it wasn't yet, and reads as any offer that is.
  */
 async function orTakenBack(answer, offer) {
+  // Its permission's row was taken for a whole second (guard_rule_offer): nothing was accepted.
+  if (answer.error?.message?.includes('RULE_OFFER_BUSY')) return { data: { error: 'BUSY' }, error: null };
   if (!answer.error?.message?.includes('RULE_OFFER_TAKEN_BACK')) return answer;
   const { error } = await supabaseAdmin.rpc('take_back_rule_offers', { p_rule_id: offer.sent_by_rule });
   if (error) logger.warn('deals.offer_not_taken_back', { offerId: offer.id, error: error.message });
@@ -813,10 +816,10 @@ function payBefore(offer) {
 /** What the buyer does next, in the notice of the yes: for an offer with terms the step that the page names too (deals/items/reserve.js), by the same time. */
 async function nextStep(offer) {
   const cents = Math.round(Number(offer.amount) * 100);
-  if (!offer.terms || !(cents > 0)) return ` It’s reserved for you until ${await untilWords(offer.buyer_id, offer.accepted_until)}.`;
+  if (!offer.terms || !(cents > 0)) return ` It’s reserved for you until ${await untilWords(offer.buyer_id, offer.accepted_until, offer)}.`;
   // No hold can come for so little (stripeService.cardPays): nobody is sent to a button that isn't there.
-  if (await stripeService.cardPays(offer.seller_id, cents).catch(() => null) === false) return ` It’s reserved for you until ${await untilWords(offer.buyer_id, offer.accepted_until)}. It’s too small to pay by card: agree with the seller on cash or another way.`;
-  return ` Payment needed: hold ${dollars(cents)} on your card before ${await untilWords(offer.buyer_id, payBefore(offer))}. You’re charged only when you confirm that you have it.`;
+  if (await stripeService.cardPays(offer.seller_id, cents).catch(() => null) === false) return ` It’s reserved for you until ${await untilWords(offer.buyer_id, offer.accepted_until, offer)}. It’s too small to pay by card: agree with the seller on cash or another way.`;
+  return ` Payment needed: hold ${dollars(cents)} on your card before ${await untilWords(offer.buyer_id, payBefore(offer), offer)}. You’re charged only when you confirm that you have it.`;
 }
 
 /** After a yes, whoever said it: everyone else is let go and told, and the other one hears it. */
@@ -988,13 +991,15 @@ async function tellProblem(offer, item, { again = false } = {}) {
   const title = item || 'the item';
   const { at = '', what = null } = offer.handover?.problem || {};
   const silent = what === 'no_answer';
+  // They said that they have it, and the charge didn't go through.
+  const uncharged = what === 'not_charged';
   // After the charge the money is there, and only waits: the page never says then that nothing was charged.
   const after = Boolean(offer.handover?.problem?.after);
   const checking = offer.ending === 'charging';
-  await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '⚠️', key: `listing-problem:${offer.id}:${at}:buyer`, title: silent ? `Do you have ${title}?` : `We’re looking at it: ${title}`, body: checking ? 'You said that you don’t have it. We’re still checking whether your card was charged, and somebody looks at it.' : silent ? 'The seller says you do, and you haven’t answered. If you have it, confirm. If not, or if something is wrong, tell us. Your card isn’t charged meanwhile.' : after ? 'The seller’s money waits until somebody has looked at it.' : 'Your card stays held and isn’t charged meanwhile. If it’s solved, you can still confirm.',
-    closed: checking || after ? null : { title: `We’re looking at it: ${title}`, body: `${silent ? 'The seller says that you have it. ' : ''}The Marketplace is closed for now, so you can’t answer there. Your card stays held and isn’t charged meanwhile.` } });
-  await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '⚠️', key: `listing-problem:${offer.id}:${at}:seller`, title: silent ? `${await getUserName(offer.buyer_id)} hasn’t answered: ${title}` : require('./handover').buyerSaysSo(offer.handover?.problem) ? `The buyer says something is wrong: ${title}` : `We’re looking at it: ${title}`, body: checking ? 'They say that they don’t have it. We’re still checking the payment, and somebody looks at it.' : after ? 'Your money for it waits until somebody has looked at it.' : 'You haven’t been paid. Their card stays held while we look at it. If you still have it, don’t hand it over.' });
-  await require('../alertingService').sendAlert({ severity: 'critical', title: 'A Marketplace handover needs a person', message: silent ? 'A seller says that an item was handed over, and its buyer hasn’t answered for a day. Their card is held.' : 'A buyer said that something is wrong while their card is held.', metadata: { offerId: offer.id, listingId: offer.listing_id, what }, dedup_key: `listing-problem:${offer.id}:${at}` }).catch((err) => logger.error('Nobody was told of a handover problem', { offerId: offer.id, error: err.message }));
+  await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '⚠️', key: `listing-problem:${offer.id}:${at}:buyer`, title: silent ? `Do you have ${title}?` : `We’re looking at it: ${title}`, body: checking ? 'You said that you don’t have it. We’re still checking whether your card was charged, and somebody looks at it.' : silent ? 'The seller says you do, and you haven’t answered. If you have it, confirm. If not, or if something is wrong, tell us. Your card isn’t charged meanwhile.' : after ? 'The seller’s money waits until somebody has looked at it.' : uncharged ? 'You said that you have it, and your card wasn’t charged. Your card stays held. You can still confirm it once more: it’s charged then.' : 'Your card stays held and isn’t charged meanwhile. If it’s solved, you can still confirm.',
+    closed: checking || after ? null : { title: `We’re looking at it: ${title}`, body: `${silent ? 'The seller says that you have it. ' : uncharged ? 'You said that you have it, and your card wasn’t charged. ' : ''}The Marketplace is closed for now, so you can’t answer there. Your card stays held and isn’t charged meanwhile.` } });
+  await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '⚠️', key: `listing-problem:${offer.id}:${at}:seller`, title: silent ? `${await getUserName(offer.buyer_id)} hasn’t answered: ${title}` : require('./handover').buyerSaysSo(offer.handover?.problem) ? `The buyer says something is wrong: ${title}` : `We’re looking at it: ${title}`, body: checking ? 'They say that they don’t have it. We’re still checking the payment, and somebody looks at it.' : after ? 'Your money for it waits until somebody has looked at it.' : uncharged ? 'You haven’t been paid. The buyer said that they have it, and the payment didn’t go through. Their card stays held while we look at it.' : 'You haven’t been paid. Their card stays held while we look at it. If you still have it, don’t hand it over.' });
+  await require('../alertingService').sendAlert({ severity: 'critical', title: 'A Marketplace handover needs a person', message: silent ? 'A seller says that an item was handed over, and its buyer hasn’t answered for a day. Their card is held.' : uncharged ? 'A buyer said that they have an item, and the charge didn’t go through. Their card is held, and the seller isn’t paid.' : 'A buyer said that something is wrong while their card is held.', metadata: { offerId: offer.id, listingId: offer.listing_id, what }, dedup_key: `listing-problem:${offer.id}:${at}` }).catch((err) => logger.error('Nobody was told of a handover problem', { offerId: offer.id, error: err.message }));
   // And whoever looks at it, with the page where they do (handoverProblems.js).
   await require('../adminAlerts').notifyHandoverProblem({ offerId: offer.id, stage: 'new' }).catch((err) => logger.error('No admin was told of a handover problem', { offerId: offer.id, error: err.message }));
 }
@@ -1708,14 +1713,26 @@ const tellAbout = async (offer, userId, { type, title, body, icon, key = null, m
   }
 };
 
-/** "Saturday at 3 PM", "Friday, January 1 at 8:43 AM", by this person's own clock. */
-async function untilWords(userId, until) {
+/**
+ * "Saturday at 3 PM", "Friday, January 1 at 8:43 AM", by this person's own clock. For an offer with terms, whose page has its times by the clock where the item is, by that one: "Saturday at
+ * 3 PM (PST)" for somebody whose own shows another hour then. `day: false`: the hour alone.
+ */
+async function untilWords(userId, until, offer = null, { day = true } = {}) {
   const at = new Date(until);
-  const timeZone = await require('../ai/chatContext').userTimeZone(userId);
+  const own = await require('../ai/chatContext').userTimeZone(userId);
+  let timeZone = own; let clock = '';
+  if (offer?.terms) {
+    const { data: listing, error } = await supabaseAdmin.from('Listing').select('handoff, latitude, longitude').eq('id', offer.listing_id).maybeSingle();
+    if (!error && listing) {
+      timeZone = require('../deals/items/handoff').zoneOf(listing);
+      const there = require('../deals/words').at(at, timeZone);
+      if (there.offset !== there.setZone(own).offset) clock = ` (${there.offsetNameShort})`;
+    }
+  }
   const time = at.toLocaleTimeString('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).replace(':00', '');
   // A week from now has today's name: then with its date.
   const far = at.getTime() - Date.now() > 6 * 24 * 60 * 60 * 1000;
-  return `${at.toLocaleDateString('en-US', { timeZone, weekday: 'long', ...(far ? { month: 'long', day: 'numeric' } : {}) })} at ${time}`;
+  return `${day ? `${at.toLocaleDateString('en-US', { timeZone, weekday: 'long', ...(far ? { month: 'long', day: 'numeric' } : {}) })} at ` : ''}${time}${clock}`;
 }
 
 /** A day before the end: both are asked, once. */
@@ -1734,9 +1751,9 @@ async function askIfSettled(now) {
       // Once a card was tried only their seller can mark it done without one (sellTo).
       const tried = (await checkoutPayments(offer)).length > 0;
       await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_accepted', icon: '⏳', title: `Did you get ${title}?`,
-        body: `It’s reserved for you until ${await untilWords(offer.buyer_id, offer.accepted_until)}. If you have it, ${tried ? 'ask the seller to mark it done' : 'mark it done'}. If not, ${free ? 'pick it up' : 'pay or pick it up'} before then.` });
+        body: `It’s reserved for you until ${await untilWords(offer.buyer_id, offer.accepted_until, offer)}. If you have it, ${tried ? 'ask the seller to mark it done' : 'mark it done'}. If not, ${free ? 'pick it up' : 'pay or pick it up'} before then.` });
       await tellAbout(offer, offer.seller_id, { type: 'listing_offer_accepted', icon: '⏳', title: `Did ${buyerName} get ${title}?`,
-        body: `If so, mark it done. If not, it goes back on sale ${await untilWords(offer.seller_id, offer.accepted_until)}.` });
+        body: `If so, mark it done. If not, it goes back on sale ${await untilWords(offer.seller_id, offer.accepted_until, offer)}.` });
       asked += 1;
     } catch (err) {
       logger.warn('An accepted offer was not asked about', { offerId: offer.id, error: err.message });
@@ -1760,9 +1777,9 @@ async function askBeforeHoldEnds(now) {
       // It is let go an hour before the bank's own end (end_item_offer).
       const title = listing?.title || 'your item'; const until = new Date(Date.parse(payment.authorization_expires_at) - 60 * 60 * 1000).toISOString();
       await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '⏳', key: `listing-hold-ends:${payment.id}:buyer`, title: `Do you have ${title}?`,
-        body: `If you do, confirm it: your card is charged ${dollars(payment.amount_total)}. The hold on your card ends ${await untilWords(offer.buyer_id, until)}.` });
+        body: `If you do, confirm it: your card is charged ${dollars(payment.amount_total)}. The hold on your card ends ${await untilWords(offer.buyer_id, until, offer)}.` });
       await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '⏳', key: `listing-hold-ends:${payment.id}:seller`, title: `You haven’t been paid for ${title}`,
-        body: `${await getUserName(offer.buyer_id)} hasn’t confirmed that they have it. The hold on their card ends ${await untilWords(offer.seller_id, until)}. Don’t hand it over before its page says Paid.` });
+        body: `${await getUserName(offer.buyer_id)} hasn’t confirmed that they have it. The hold on their card ends ${await untilWords(offer.seller_id, until, offer)}. Don’t hand it over before its page says Paid.` });
       asked += 1;
     } catch (err) {
       logger.warn('A held card was not asked about', { paymentId: payment.id, error: err.message });
@@ -1791,8 +1808,31 @@ async function endUnsettled(now) {
   return ended;
 }
 
+/** They have it, and the charge didn't go through (settle_item_ending): a person looks. Once, and not beside another problem. */
+async function lookAtUncharged(offer) {
+  const done = await end(offer.id, 'problem', { by: 'clock', why: 'not_charged', more: { has_it: true } });
+  if (done.problem) await tellProblem(done.offer, done.title, done);
+}
+/**
+ * The buyer said that they have it, and nothing was charged. It is never let go by itself then, since its seller is owed, so nobody reads that it will be. Once the agreed time is over
+ * both hear how it stands. A day later, or a day before the bank ends the hold, a person looks at it.
+ */
+async function askUncharged(offer, { endsAt, now }) {
+  if (offer.handover.problem) return;
+  const since = Math.max(Date.parse(offer.terms?.window?.end) || 0, Date.parse(offer.handover.received_at));
+  if (now >= Math.min(since + ASK_BEFORE_MS, (Date.parse(endsAt) || Infinity) - ASK_BEFORE_MS)) { await lookAtUncharged(offer); return; }
+  if (since > now) return;
+  const { data: listing } = await supabaseAdmin.from('Listing').select('title').eq('id', offer.listing_id).maybeSingle();
+  const title = listing?.title || 'your item'; const key = `listing-uncharged:${offer.id}:${offer.handover.received_at}`; const didnt = 'the payment didn’t go through'; const looks = 'Somebody at Pantopus looks at it.';
+  await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '💳', key: `${key}:buyer`, title: `Your payment for ${title} didn’t go through`, body: `You said that you have it, and your card wasn’t charged. Open it and confirm once more: your card is charged ${dollars(Math.round(Number(offer.amount) * 100))} then. If something is wrong, tell us there.`,
+    closed: { body: `You said that you have it, and your card wasn’t charged. The Marketplace is closed for now, so you can’t confirm it there. ${looks}` } });
+  await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '💳', key: `${key}:seller`, title: `You haven’t been paid for ${title}`, body: `${await getUserName(offer.buyer_id)} said that they have it, and ${didnt}. We’ve asked them to confirm once more. If they don’t, somebody at Pantopus looks at it.`,
+    closed: { body: `${await getUserName(offer.buyer_id)} said that they have it, and ${didnt}. ${looks}` } });
+}
+
 /** The agreed time is over and nothing was said: both are asked, once. Said to be handed over a day ago, and no word from the buyer: a person looks at it. */
-async function askAfterTime(offer, { heldAt = null, now = Date.now() } = {}) {
+async function askAfterTime(offer, { heldAt = null, endsAt = null, now = Date.now() } = {}) {
+  if (offer.handover?.received_at) { await askUncharged(offer, { endsAt, now }); return; }
   const given = offer.handover?.handed_over_at;
   if (given) {
     if (offer.handover.problem || Date.parse(given) > now - ASK_BEFORE_MS) return;
@@ -1806,10 +1846,10 @@ async function askAfterTime(offer, { heldAt = null, now = Date.now() } = {}) {
   const { data: listing } = await supabaseAdmin.from('Listing').select('title').eq('id', offer.listing_id).maybeSingle();
   // A card that was held after the agreed time has its whole day too, as the database counts it.
   const title = listing?.title || 'your item'; const until = new Date(Math.max(over, Date.parse(heldAt || 0) || 0) + ASK_BEFORE_MS).toISOString();
-  await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '⏳', key: `listing-time-asked:${offer.id}:${offer.terms.window.end}:buyer`, title: `Did you get ${title}?`, body: `The time you agreed on is over. If you did, confirm. If nobody says anything, we’ll release your card hold ${await untilWords(offer.buyer_id, until)}.`,
-    closed: { title: `The time for ${title} is over`, body: `The Marketplace is closed for now, so nothing can be confirmed there. If that stays so, we’ll release your card hold ${await untilWords(offer.buyer_id, until)}, and you pay nothing.` } });
-  await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '⏳', key: `listing-time-asked:${offer.id}:${offer.terms.window.end}:seller`, title: `Does ${await getUserName(offer.buyer_id)} have ${title}?`, body: `You haven’t been paid. If they have it, say so on its page. If nobody says anything, it’s over ${await untilWords(offer.seller_id, until)}.`,
-    closed: { title: `The time for ${title} is over`, body: `You haven’t been paid. The Marketplace is closed for now, so nothing can be confirmed there. If that stays so, the hold on their card ends ${await untilWords(offer.seller_id, until)}.` } });
+  await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '⏳', key: `listing-time-asked:${offer.id}:${offer.terms.window.end}:buyer`, title: `Did you get ${title}?`, body: `The time you agreed on is over. If you did, confirm. If nobody says anything, we’ll release your card hold ${await untilWords(offer.buyer_id, until, offer)}.`,
+    closed: { title: `The time for ${title} is over`, body: `The Marketplace is closed for now, so nothing can be confirmed there. If that stays so, we’ll release your card hold ${await untilWords(offer.buyer_id, until, offer)}, and you pay nothing.` } });
+  await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '⏳', key: `listing-time-asked:${offer.id}:${offer.terms.window.end}:seller`, title: `Does ${await getUserName(offer.buyer_id)} have ${title}?`, body: `You haven’t been paid. If they have it, say so on its page. If nobody says anything, it’s over ${await untilWords(offer.seller_id, until, offer)}.`,
+    closed: { title: `The time for ${title} is over`, body: `You haven’t been paid. The Marketplace is closed for now, so nothing can be confirmed there. If that stays so, the hold on their card ends ${await untilWords(offer.seller_id, until, offer)}.` } });
 }
 
 /**
@@ -1821,7 +1861,7 @@ async function endHeld({ marked = false } = {}) {
   let ended = 0;
   // By id: what is let go on the way leaves the list, and a page counted by position would skip as many.
   for (let after = null; ;) {
-    let query = supabaseAdmin.from('Payment').select('id, metadata, held_at').eq('payment_type', 'gig_payment').is('gig_id', null).eq('payment_status', PAYMENT_STATES.AUTHORIZED).contains('metadata', { type: 'listing_offer_checkout' })
+    let query = supabaseAdmin.from('Payment').select('id, metadata, held_at, authorization_expires_at').eq('payment_type', 'gig_payment').is('gig_id', null).eq('payment_status', PAYMENT_STATES.AUTHORIZED).contains('metadata', { type: 'listing_offer_checkout' })
       .order('id').limit(HELD_PAGE);
     if (after) query = query.gt('id', after);
     if (marked) query = query.not('held_at', 'is', null);
@@ -1837,12 +1877,12 @@ async function endHeld({ marked = false } = {}) {
         // The server may have stopped right after somebody canceled: the question is the same notice, so it is only ever read once.
         if (cancel && !cancel.answer) await askSeller({ offer, title: (await supabaseAdmin.from('Listing').select('title').eq('id', offer.listing_id).maybeSingle()).data?.title });
         const done = await end(offer.id, 'let_go', { by: 'clock', why: 'time_over' });
-        if (!done.won) { await askAfterTime(offer, { heldAt: payment.held_at }); continue; }
+        if (!done.won) { await askAfterTime(offer, { heldAt: payment.held_at, endsAt: payment.authorization_expires_at }); continue; }
         const released = await giveBack(done.offer);
         ended += 1;
-        const title = done.title || 'your item';
-        await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_expired', icon: '⏰', key: `listing-time-over:${offer.id}:buyer`, title: `The time for ${title} is over`, body: `Nobody confirmed that you have it, so your card isn’t charged.${HOLD_GOES(released)}` });
-        await tellAbout(offer, offer.seller_id, { type: 'listing_offer_expired', icon: '⏰', key: `listing-time-over:${offer.id}:seller`, title: `The time for ${title} is over`, body: `${await getUserName(offer.buyer_id)} didn’t confirm that they have it, so you haven’t been paid.${done.back ? ' It’s back on sale.' : ''}` });
+        const title = done.title || 'your item'; const had = Boolean(offer.handover?.received_at);
+        await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_expired', icon: '⏰', key: `listing-time-over:${offer.id}:buyer`, title: `The time for ${title} is over`, body: `${had ? 'You said that you have it, and your payment didn’t go through. Your card isn’t charged.' : 'Nobody confirmed that you have it, so your card isn’t charged.'}${HOLD_GOES(released)}` });
+        await tellAbout(offer, offer.seller_id, { type: 'listing_offer_expired', icon: '⏰', key: `listing-time-over:${offer.id}:seller`, title: `The time for ${title} is over`, body: `${await getUserName(offer.buyer_id)} ${had ? 'said that they have it, and the payment didn’t go through. You haven’t been paid.' : 'didn’t confirm that they have it, so you haven’t been paid.'}${done.back ? ' It’s back on sale.' : ''}` });
       } catch (err) {
         logger.warn('A held card was not looked at', { paymentId: payment.id, error: err.message });
       }
@@ -1947,7 +1987,7 @@ module.exports = {
   withdrawOffer,
   completeTransaction,
   // For the handover (handover.js), which stands on the same row.
-  fetchOffer, getUserName, untilWords, payBefore, checkoutPayments, chargeable, sellTo, isUnread, isGoingBack, end, termsKey, tellToConfirm, tellAbout, tellProblem, tellCanceled, tellOver, askSeller, tellLetGo, giveBack,
+  fetchOffer, getUserName, untilWords, payBefore, checkoutPayments, chargeable, sellTo, isUnread, isGoingBack, end, termsKey, tellToConfirm, tellAbout, tellProblem, lookAtUncharged, tellCanceled, tellOver, askSeller, tellLetGo, giveBack,
   sellToPayingBuyer,
   settleListingSale,
   soldByBuyer,
