@@ -620,7 +620,7 @@ export async function endDeal(id: string): Promise<void> {
 }
 
 /** What "Pause all" would stop, before it is asked. */
-export interface PausePreview { title: string; cards: { tone: string; title: string; line: string; link: string | null }[]; note: string; yes: string; no: string }
+export interface PausePreview { title: string; cards: { tone: string; title: string; line: string; link: string | null; button?: string | null }[]; note: string; yes: string; no: string }
 export async function getPausePreview(): Promise<PausePreview> {
   return get<PausePreview>('/api/ai/taken-care-of/pause-preview', deviceZone(), QUIET);
 }

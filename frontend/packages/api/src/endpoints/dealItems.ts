@@ -194,7 +194,7 @@ export interface ItemReservation {
   title?: string;
   lead?: string;
   line?: string;
-  what_happens?: { title: string; line: string };
+  what_happens?: { title: string; line: string } | null;
   cancel?: { label: string } | null;
   /** For the buyer while no card is held: the one step that is missing, and a quiet row for any other way. */
   pay?: { title: string; line: string; button: string; note: string; other: { label: string; line: string } } | null;

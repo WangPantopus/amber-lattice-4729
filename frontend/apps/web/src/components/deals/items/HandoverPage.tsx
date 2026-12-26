@@ -364,7 +364,8 @@ export function HandoverCard({ listingId, offer, seller, marked = false, classNa
   return (
     <div className={`space-y-2.5 ${className}`}>
       <InfoCard tone={toneFor(now.state, seller)} title={now.title} line={now.line} href={handoverPath(listingId, offer.id)} badge={marked ? offer.badge : null} testId="item.handover" />
-      {seller && now.warning ? <InfoCard tone="warn" title={now.warning} testId="item.handover.warning" /> : null}
+      {/* "Not paid yet. Their card is held, … Don’t hand it over until this page says Paid." */}
+      {seller && now.warning ? <Note testId="item.handover.warning">{offer.reservation?.line ?? now.warning}</Note> : null}
     </div>
   );
 }
