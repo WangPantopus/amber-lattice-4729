@@ -102,9 +102,11 @@ public struct DealPreviewBody<Terms: Encodable & Sendable>: Encodable, Sendable 
     /// The one being changed, as it was read.
     public let ruleId: String?
     public let revision: Int?
+    /// The names of the terms that a request in words filled in. Never the words.
+    public var said: [String]?
 
     private enum CodingKeys: String, CodingKey {
-        case role, subject, terms, revision
+        case role, subject, terms, revision, said
         case deviceTimeZone = "device_time_zone"
         case ruleId = "rule_id"
     }

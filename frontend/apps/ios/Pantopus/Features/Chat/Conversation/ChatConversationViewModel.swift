@@ -72,6 +72,7 @@ public struct AIChatStreamRequest: Encodable, Sendable {
             + (FindingThingsFlags.isOnAnywhere ? ["idea", "order"] : [])
             + (DealAgentFlags.isOnAnywhere ? ["deals"] : [])
             + (ItemDealsFlags.isOnAnywhere ? ["item_deals"] : [])
+            + (DealAgentFlags.isOnAnywhere || ItemDealsFlags.isOnAnywhere ? ["deal_card"] : [])
             + AIComposerDraft.cardNames
     }
 
@@ -2939,6 +2940,9 @@ public final class ChatConversationViewModel {
             switch outcome {
             case let .done(done): $0.done[key] = done
             case let .failed(message): $0.failures[itemId ?? ""] = message
+            case let .stale(message):
+                $0.failures[itemId ?? ""] = message
+                $0.needsNewReading = $0.envelope.deal != nil
             }
         }
         if case let .done(done) = outcome {

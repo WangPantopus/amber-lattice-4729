@@ -98,6 +98,8 @@ final class FindWorkModel: Identifiable {
     var isSaving = false
     let ruleId: String?
     @ObservationIgnored private var revision: Int?
+    @ObservationIgnored private var asked: HelperTerms?
+    @ObservationIgnored private var said: [String]?
     @ObservationIgnored private var opened: HelperTerms?
     @ObservationIgnored private let api: APIClient
 
@@ -120,6 +122,13 @@ final class FindWorkModel: Identifiable {
             fill(terms)
             stage = .ready
         }
+    }
+
+    /// What a request in words was understood as, for "Adjust preferences" on its card.
+    init(asked terms: HelperTerms, said: [String], api: APIClient = .shared) {
+        ruleId = nil
+        self.api = api
+        (asked, self.said) = (terms, said)
     }
 
     var isChange: Bool {
@@ -163,7 +172,7 @@ final class FindWorkModel: Identifiable {
                 revision = page.revision
                 if case let .helper(given)? = page.terms { fill(given) }
             } else {
-                let seen = try await preview(HelperTerms())
+                let seen = try await preview(asked ?? HelperTerms())
                 fill(seen.terms)
                 choices(in: seen)
                 // No home to search from is worth saying at once; nothing chosen yet isn't.
@@ -307,7 +316,8 @@ final class FindWorkModel: Identifiable {
             terms: terms,
             deviceTimeZone: TimeZone.current.identifier,
             ruleId: ruleId,
-            revision: revision
+            revision: revision,
+            said: said
         )))
     }
 

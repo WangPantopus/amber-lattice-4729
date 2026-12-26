@@ -117,6 +117,12 @@ public enum DealEndpoints {
         Endpoint(method: .post, path: "/api/ai/rules", body: DealConfirmBody(cardId: cardId))
     }
 
+    /// `GET /api/ai/deals/cards/:id` — the terms behind a card that wasn't tapped yet; 410 once it was used or is over.
+    /// Route `backend/routes/ai.js`.
+    public static func card(id: String) -> Endpoint {
+        Endpoint(method: .get, path: "/api/ai/deals/cards/\(id)")
+    }
+
     /// `GET /api/ai/deals/:id` — a deal's own page, with the jobs that fit. Route `backend/routes/ai.js:886`.
     public static func page(id: String) -> Endpoint {
         Endpoint(method: .get, path: "/api/ai/deals/\(id)")

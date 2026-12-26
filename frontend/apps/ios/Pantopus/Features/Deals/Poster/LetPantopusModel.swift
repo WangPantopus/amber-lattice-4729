@@ -110,6 +110,9 @@ final class LetPantopusModel: Identifiable {
     var zone = TimeZone.current
     /// Instructions of a later version, with more in them than this sheet has rows for: they are read as the server says them.
     var whole: DealReviewModel?
+    /// What a request in words was understood as, and which terms it filled in.
+    @ObservationIgnored var asked: PosterTerms?
+    @ObservationIgnored var said: [String]?
     /// The task in the composer, for what the server says of a draft.
     @ObservationIgnored let task: DealTaskDraft?
     /// The poster names the price, so people make offers.
@@ -158,8 +161,9 @@ final class LetPantopusModel: Identifiable {
     }
 
     /// For a task that is posted: read first, with every usual value filled in.
-    init(gigId: String, ruleId: String? = nil, api: APIClient = .shared) {
+    init(gigId: String, ruleId: String? = nil, asked: PosterTerms? = nil, said: [String]? = nil, api: APIClient = .shared) {
         self.api = api
+        (self.asked, self.said) = (asked, said)
         task = nil
         subject = .task(gigId: gigId, ruleId: ruleId)
         self.ruleId = ruleId

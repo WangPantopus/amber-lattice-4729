@@ -126,6 +126,12 @@ struct AIActionCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             header
+            if let lead = card.envelope.deal?.lead {
+                Text(lead)
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text(card.envelope.title)
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
@@ -139,7 +145,13 @@ struct AIActionCardView: View {
             ForEach(card.envelope.items) { item in
                 itemRow(item)
             }
-            footer
+            if let deal = card.envelope.deal {
+                DealAskPermission(deal: deal)
+                if dealIsOld { failure(itemId: nil) } else { footer }
+                if card.done(itemId: nil) == nil { DealAskWays(deal: deal, isOld: dealIsOld) }
+            } else {
+                footer
+            }
         }
         .padding(Spacing.s3)
         .background(Theme.Color.appSurface)
@@ -150,6 +162,11 @@ struct AIActionCardView: View {
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chatAIAction_\(card.envelope.card)")
+    }
+
+    /// Used elsewhere, over, or its terms changed: the server said so, or its time has passed.
+    private var dealIsOld: Bool {
+        card.done(itemId: nil) == nil && (card.isExpired || card.needsNewReading)
     }
 
     private var header: some View {
@@ -312,6 +329,8 @@ struct AIActionCardView: View {
         case "follow_up", "follow_up_cancel": ("Check back", .calendarClock)
         // Phase 3: something Pantopus does on its own, and switching it off or on.
         case "rule_save", "rule_change": ("Rule", .repeat2)
+        // The deal agent: a search, or bids and offers to compare.
+        case "deal_start": ("Pantopus for you", .sparkles)
         // A nudge with nothing to do but "Fewer like this" (phase 2 §3.6).
         case "suggestion": ("Suggestion", .sparkles)
         default: ("Action", .sparkles)

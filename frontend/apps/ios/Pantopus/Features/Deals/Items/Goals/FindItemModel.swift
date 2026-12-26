@@ -85,6 +85,8 @@ final class FindItemModel: Identifiable {
     private(set) var isSavingAlert = false
     let reader: ItemGoalReader<BuyerTerms>
     let start: FindItemStart
+    /// It opened with what a request in words was understood as.
+    @ObservationIgnored private var isAsked = false
     @ObservationIgnored private var opened: BuyerTerms?
     @ObservationIgnored private var listKey: String?
     @ObservationIgnored private let api: APIClient
@@ -99,6 +101,17 @@ final class FindItemModel: Identifiable {
         isGoalOpen = (start.query ?? "").isEmpty && start.category == nil && start.savedSearchId == nil
         terms = BuyerTerms(query: start.query, category: start.category, savedSearchId: start.savedSearchId)
         reader = ItemGoalReader(role: "buyer", api: api)
+    }
+
+    /// What a request in words was understood as, for "Adjust preferences" on its card.
+    init(asked terms: BuyerTerms, said: [String], api: APIClient = .shared) {
+        start = FindItemStart()
+        self.api = api
+        isGoalOpen = false
+        self.terms = terms
+        reader = ItemGoalReader(role: "buyer", api: api)
+        reader.said = said
+        isAsked = true
     }
 
     /// A search that runs already, opened for a change.
@@ -153,7 +166,7 @@ final class FindItemModel: Identifiable {
     private func fill(_ given: BuyerTerms) {
         var given = given
         // Until someone picks one, the server's own end moves with what they choose.
-        if !isChange { given.until = nil }
+        if !isChange, !isAsked { given.until = nil }
         if !isChange, start.savedSearchId == nil || given.kind == nil { given.kind = terms.kind }
         // The level decides whether sellers are asked, until the switch is moved.
         if !isChange { given.ask = nil }

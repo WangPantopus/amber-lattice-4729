@@ -29,6 +29,8 @@ final class ItemGoalReader<Terms: Codable & Sendable & Hashable> {
     /// The one being changed, as it was read.
     var rule: (id: String, revision: Int)?
     var subject: Subject?
+    /// What a request in words filled in, for the first reading.
+    @ObservationIgnored var said: [String]?
     /// What was read is about these terms.
     private var readTerms: Terms?
     @ObservationIgnored private let role: String
@@ -64,7 +66,8 @@ final class ItemGoalReader<Terms: Codable & Sendable & Hashable> {
             terms: terms,
             deviceTimeZone: TimeZone.current.identifier,
             ruleId: rule?.id,
-            revision: rule?.revision
+            revision: rule?.revision,
+            said: said
         ))
         let seen: Seen = try await api.request(endpoint)
         guard seen.needsAdultAnswer, try await GigAdultAsk.confirm(seen.problems?.first?.line, api: api) else { return seen }

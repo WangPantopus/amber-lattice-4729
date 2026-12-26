@@ -133,13 +133,14 @@ extension LetPantopusModel {
             terms: terms,
             deviceTimeZone: TimeZone.current.identifier,
             ruleId: ruleId,
-            revision: revision
+            revision: revision,
+            said: said
         )))
     }
 
     /// The instructions this task has now, with the revision they were read at.
     private func kept() async throws -> PosterTerms {
-        guard let ruleId else { return PosterTerms() }
+        guard let ruleId else { return asked ?? PosterTerms() }
         let page: DealPageResponse = try await api.request(DealEndpoints.page(id: ruleId))
         revision = page.revision
         if !page.isEditable { whole = DealReviewModel(page: page, onlyLooks: page.state != "paused") }
