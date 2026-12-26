@@ -85,7 +85,7 @@ async function view(row, { now: at, paused }) {
   const next = facts.period.to < until ? facts.period.to : null;
   const ended = over ? words.at(Date.parse(row.ends_at) <= now.toMillis() ? row.ends_at : row.updated_at, repeat.zone) : null;
   return {
-    id: `deal:${row.id}`, kind: 'deal_repeat', title: repeats.titleOf(config), line: lineOf(row, facts, { now, paused }), state, next_at: state === 'on' ? (next || until).toUTC().toISO() : null, why: state === 'off' ? (over ? row.paused_reason || 'ended' : row.paused_reason === 'review' ? 'review' : 'you') : null,
+    id: `deal:${row.id}`, kind: 'deal_repeat', title: repeats.titleOf(config), line: lineOf(row, facts, { now, paused }), state, badge: null, next_at: state === 'on' ? (next || until).toUTC().toISO() : null, why: state === 'off' ? (over ? row.paused_reason || 'ended' : row.paused_reason === 'review' ? 'review' : 'you') : null,
     level: config.level, deal_id: row.id, revision: row.revision, link: link(row.id), often: `${EVERY[repeat.every].title}, ${over ? `ended ${ended.toFormat('LLL d')}` : `until ${until.toFormat('LLL d')}`}`,
     detail: { sentence: over ? `${EVERY[repeat.every].title}, up to ${words.lower(repeats.count(config.role, repeat.most_each))} each time. Ended ${ended.toFormat('LLLL d')}.` : `${EVERY[repeat.every].title} until ${until.toFormat('LLLL d')}: up to ${words.lower(repeats.count(config.role, repeat.most_each))} each time.`, next: state === 'on' && next ? `Next: ${words.shortDay(next, now)}` : null, note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : `${PROMISE[config.role]} It never goes on by itself after ${until.toFormat('LLL d')}.` },
     lately: [], controls: controlsOf(row, facts.live, { withAll }),

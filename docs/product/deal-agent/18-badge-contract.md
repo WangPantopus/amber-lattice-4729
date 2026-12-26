@@ -49,6 +49,8 @@
 | `GET /api/ai/deals/{id}` | `offers[].badge`, `talks[].badge`, `yeses[].badge`, and `proposal.badge`, "Ready for approval": what it waits for is a decision, also at the seller's own price. A row of `matches[]` or `ask[]` has none |
 
 - **What a search or an instruction does** ("Looking", "Paused", "Ended") is no status of a deal and keeps its line, on its page and in Taken care of.
+- **A row of Taken care of has `badge` only when this person's decision is what is missing** (84A), else `null`: "Reserved · Payment needed" for a helper that Pantopus keeps for them or a purchase they haven't paid; "Ready for approval" for settled terms that are theirs to send or to accept, and for a bid or an offer that fits, unless Pantopus still discusses or chooses by itself. What only fits a buyer's or a helper's search has none. Those rows stand first in `coming_up` already, a reservation before the rest: keep the order. One that repeats carries the badge of the one it started.
+- **A bid that is reserved** is "Reserved · Payment needed" everywhere, for the helper (`my-bid`, `my-bids`) and in the poster's list, not only on the reservation.
 - **Whoever follows a search of the home** gets no badge: "Payment needed" would tell them where the owner's payment stands.
 - **On a discussion's page `status.label` is the badge's label** now. "FOR DISCUSSION", "TERMS SETTLED", "AGREED" and the others are gone; `status.line` goes on saying what to do.
 - `status`, `state` and `payment` stay in the answers for what an app has to do, not for what it says.

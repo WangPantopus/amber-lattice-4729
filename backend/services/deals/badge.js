@@ -30,8 +30,8 @@ function badge(key, { cents = null, way = null, free = false, line = null } = {}
 const PAID_BACK = ['refunded_full', 'refunded', 'refund_pending'];
 /** "Your $85 was given back." for whoever paid it, and the same fact for the other one. */
 const backLine = (cents, payer, pending = false) => (cents > 0 ? `${payer ? 'Your' : 'The'} ${words.dollars(cents)} ${pending ? 'is being' : 'was'} given back${payer ? '' : ' to them'}.` : null);
-/** A bid, or a yes to a posted price, for one of its two people. `gig`: its status, its payment's and whether the poster confirmed the work. */
-function forBid(gig, bid, { reader, outdated = false, now = Date.now() }) {
+/** A bid, or a yes to a posted price, for one of its two people. `reserved`: whether Pantopus keeps it for the poster now. `gig`: its status, its payment's and whether the poster confirmed the work. */
+function forBid(gig, bid, { reader, outdated = false, reserved = false, now = Date.now() }) {
   const poster = reader === 'poster';
   if (['accepted', 'assigned'].includes(bid.status)) {
     if (gig.payment_status === 'disputed') return badge('attention');
@@ -46,13 +46,15 @@ function forBid(gig, bid, { reader, outdated = false, now = Date.now() }) {
   // They have begun to pay: nobody else can have it, and no money is held yet.
   if (bid.status === 'pending_payment') return badge('reserved');
   if (!['pending', 'countered'].includes(bid.status) || (bid.expires_at && Date.parse(bid.expires_at) <= now) || (gig.status && gig.status !== 'open')) return badge('ended');
+  // Kept for the poster, who hasn't paid (./reserve.js): that is true before what the bid was sent for.
+  if (reserved) return badge('reserved');
   // Whoever is asked: for a change, or whether it still counts after the task changed. The poster books by hand afterwards, so asking for a change is no offer
   // that is out; the helper's own bid is one.
   const helpers = bid.status === 'countered' || outdated;
   return badge(helpers === !poster ? 'approval' : poster ? 'discussing' : 'sent');
 }
 /** `badge` for a bid that goes out by itself: only on a task that says what it includes. Any other keeps today's labels. */
-const onBid = (gig, bid, reader) => (Array.isArray(gig?.requirements) ? { badge: forBid(gig, bid, { reader, outdated: require('./scope').isOutdated(gig, bid) }) } : {});
+const onBid = (gig, bid, reader, { reserved = false } = {}) => (Array.isArray(gig?.requirements) ? { badge: forBid(gig, bid, { reader, reserved, outdated: require('./scope').isOutdated(gig, bid) }) } : {});
 /** A helper reserved for two hours. `state` as in the reservation's own answers: reserved, paying, booked or ended. */
 const forReservation = (state) => badge({ booked: 'booked', ended: 'ended' }[state] || 'reserved');
 
