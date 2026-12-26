@@ -165,6 +165,12 @@ async function whyOver(offer) {
   return !row || !row.enabled || row.revision !== offer.sent_by_revision ? 'SEARCH_CHANGED' : 'PERMISSION_OVER';
 }
 
+/** The yes stands, and the item is off sale for them meanwhile: by when they decide is the time that its page names (items/reserve.js). */
+async function keptWords(offer, seller) {
+  const before = offer.accepted_until && sales().payBefore(offer);
+  return `${seller} keeps it for you: reserve it yourself${before ? ` before ${await sales().untilWords(offer.buyer_id, before)}` : ''}, or release it if you don’t want it.`;
+}
+
 /** It isn't held by itself, and the buyer decides: reserve it, or release it. Asked once for an offer. */
 async function tellAsk(offer, why, more = {}) {
   // Its page is gone, and so is whatever anybody could have said there.
@@ -185,9 +191,7 @@ async function tellAsk(offer, why, more = {}) {
   const line = WHY[why]?.(more) || 'I couldn’t hold your card by myself.';
   await once(offer, 'ask', async () => {
     const seller = await nameOf(offer.seller_id);
-    // The yes stands: the item is off sale for them meanwhile.
-    const kept = now.accepted_until ? ` until ${await sales().untilWords(offer.buyer_id, now.accepted_until)}` : '';
-    await tell(offer, offer.buyer_id, { type: 'listing_offer_accepted', icon: '✅', key: `item-hold:${offer.id}:ask`, title: `${seller} said yes: ${await titleOf(offer)}`, body: `${line} So ${priceOf(offer)} isn’t held on your card. ${seller} keeps it for you${kept}: reserve it yourself, or release it if you don’t want it.` });
+    await tell(offer, offer.buyer_id, { type: 'listing_offer_accepted', icon: '✅', key: `item-hold:${offer.id}:ask`, title: `${seller} said yes: ${await titleOf(offer)}`, body: `${line} So ${priceOf(offer)} isn’t held on your card. ${await keptWords(now, seller)}` });
   }, { line });
 }
 
@@ -195,7 +199,7 @@ async function tellAsk(offer, why, more = {}) {
 const tellChanged = (offer, why = 'CHANGED') => once(offer, 'changed', () => (why === 'OVER_MONTH' ? sayOverMonth(offer) : sayChanged(offer)), why === 'OVER_MONTH' ? { line: 'With what you paid by hand it would pass your monthly cap.' } : null);
 async function sayOverMonth(offer) {
   const [title, seller] = await Promise.all([titleOf(offer), nameOf(offer.seller_id)]);
-  await tell(offer, offer.buyer_id, { type: 'listing_offer_review', icon: '💳', key: `item-hold:${offer.id}:changed:buyer`, title: `I let go of the hold: ${title}`, body: `With what you paid by hand it would pass your monthly cap. So ${priceOf(offer)} isn’t held on your card any more. ${seller} keeps it for you${offer.accepted_until ? ` until ${await sales().untilWords(offer.buyer_id, offer.accepted_until)}` : ''}: reserve it yourself, or release it if you don’t want it.` });
+  await tell(offer, offer.buyer_id, { type: 'listing_offer_review', icon: '💳', key: `item-hold:${offer.id}:changed:buyer`, title: `I let go of the hold: ${title}`, body: `With what you paid by hand it would pass your monthly cap. So ${priceOf(offer)} isn’t held on your card any more. ${await keptWords(offer, seller)}` });
   await tell(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '💳', key: `item-hold:${offer.id}:changed:seller`, title: `The card hold has ended: ${title}`, body: 'The buyer decides whether to reserve it again. Nothing was paid. Don’t prepare it or hand it over yet.' });
 }
 async function sayChanged(offer) {

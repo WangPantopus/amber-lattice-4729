@@ -84,10 +84,10 @@ async function tookOf(rows) {
   return out;
 }
 
-const NOT_ALLOWED = { allowed: false, offer: null, goes: false };
+const NOT_ALLOWED = { allowed: false, offer: null, offered: false, goes: false };
 /**
- * What Pantopus may agree to by itself in each search (../spend/permission.js), and the offer it sent there: Map(rule id → { allowed, offer, goes }). `goes`: that offer is
- * taken back when the search stops, as nobody holds a card for it (take_back_rule_offers).
+ * What Pantopus may agree to by itself in each search (../spend/permission.js), and the offer it sent there: Map(rule id → { allowed, offer, offered, goes }). `goes`: that
+ * offer is taken back when the search stops, as nobody holds a card for it (take_back_rule_offers). `offered`: it sent one, whatever became of it.
  */
 async function allowedFor(rows) {
   const out = new Map();
@@ -95,15 +95,16 @@ async function allowedFor(rows) {
   if (!ids.length) return out;
   const [watches_, sent] = await Promise.all([
     supabaseAdmin.from('AgentWatch').select('expires_at, rule:permission->>rule_id, card:permission->card').in('user_id', [...new Set(rows.map((row) => row.user_id))]).eq('status', 'active').not('permission', 'is', null),
-    supabaseAdmin.from('ListingOffer').select('id, sent_by_rule, status, amount, listing:listing_id(title)').in('sent_by_rule', ids).in('status', ['pending', 'countered', 'accepted']).is('ending', null),
+    supabaseAdmin.from('ListingOffer').select('id, sent_by_rule, status, amount, ending, listing:listing_id(title)').in('sent_by_rule', ids),
   ]);
   if (watches_.error || sent.error) throw new Error(`Permissions of searches read failed: ${(watches_.error || sent.error).message}`);
-  const yes = (sent.data || []).filter((offer) => offer.status === 'accepted').map((offer) => offer.id);
+  const open = (sent.data || []).filter((offer) => !offer.ending && ['pending', 'countered', 'accepted'].includes(offer.status));
+  const yes = open.filter((offer) => offer.status === 'accepted').map((offer) => offer.id);
   const held = yes.length ? await require('../spend/hold').heldAmong(yes) : new Set();
   for (const id of ids) {
     const watch = (watches_.data || []).find((one) => one.rule === id && Date.parse(one.expires_at) > Date.now());
-    const offer = (sent.data || []).find((one) => one.sent_by_rule === id) || null;
-    out.set(id, { allowed: Boolean(watch), offer, goes: Boolean(offer && (offer.status !== 'accepted' || (watch?.card && !held.has(offer.id)))) });
+    const offer = open.find((one) => one.sent_by_rule === id) || null;
+    out.set(id, { allowed: Boolean(watch), offer, offered: (sent.data || []).some((one) => one.sent_by_rule === id), goes: Boolean(offer && (offer.status !== 'accepted' || (watch?.card && !held.has(offer.id)))) });
   }
   return out;
 }
@@ -174,7 +175,7 @@ function view(row, read, { now: at, paused }) {
   const waiting = buyer ? [] : read.offersOf(thingId(config), 'pending');
   const held = buyer ? Boolean(config.agreed || read.took.has(row.id)) : read.offersOf(thingId(config), 'accepted').length > 0;
   const { open, settled, sent, name } = read.talking(row);
-  const { allowed, offer: mine } = read.may(row);
+  const { allowed, offer: mine, offered } = read.may(row);
   const ends = buyer ? endWords(read.may(row)) : null;
   const auto = !buyer && config.auto ? ` I say yes to ${words.dollars(config.auto.from_cents)} or more, once.` : buyer ? (allowed ? ' I may agree on one, as you allowed.' : ' You approve purchases.') : ' You accept.';
   const with_ = (n) => `Discussing terms with ${words.numberWord(n).toLowerCase()} ${buyer ? words.plural(n, 'seller') : words.plural(n, 'buyer')}. Ends ${words.shortWhen(until, now)}.${auto}`;
@@ -185,7 +186,7 @@ function view(row, read, { now: at, paused }) {
   let line;
   if (over === 'fulfilled') line = buyer ? `You bought one. I stopped looking${config.saved_search_id ? ', and its alert is off' : ''}.` : 'Sold.';
   else if (over === 'closed') line = 'It isn’t for sale any more.';
-  else if (over && buyer && !config.found && !row.run_count) line = 'Search ended. No matches.';
+  else if (over && buyer && !config.found && !row.run_count && !offered) line = 'Search ended. No matches.';
   else if (over) line = `${buyer ? 'Search ended' : 'Ended'} ${words.shortWhen(words.at(Date.parse(row.ends_at) <= now.toMillis() ? row.ends_at : row.updated_at, config.zone), now)}.`;
   else if (withAll) line = 'Paused with everything else';
   else if (!row.enabled) line = row.paused_reason !== 'review' ? 'You paused it.' : store.REVIEW_LINE[config.review_why] ? store.REVIEW_LINE[config.review_why] : 'Paused. Review it to start again.';
@@ -266,7 +267,7 @@ async function page(user, row, { at, history, all = false }) {
   const ended = words.at(Date.parse(row.ends_at) <= now.toMillis() ? row.ends_at : row.updated_at, config.zone);
   if (said && over) said.summary = said.summary.map((item) => (item.label === 'Stop looking' ? { label: 'Search ended', value: goals.whenText(ended, now) } : item));
   const state = over ? 'over' : shown.state === 'paused' ? 'paused' : store.stateOf(row);
-  const rest = buyer ? await buyerPart(row, { now, at, live, all, mine: read.may(row).offer }) : await (config.private_id ? privateSellerPart : sellerPart)(row, listing, { user, at, live });
+  const rest = buyer ? await buyerPart(user, row, { now, at, live, all, mine: read.may(row).offer, ended: over ? ended.toMillis() : null }) : await (config.private_id ? privateSellerPart : sellerPart)(row, listing, { user, at, live });
   // The line at the top counts what the list below it shows.
   const { settled } = rest;
   const bought = Boolean(settled?.bought);
@@ -306,10 +307,25 @@ async function talksOf(user, row, listing, at) {
 /** Something private they agreed on goes on when its switch goes off, or can't be read: until it is theirs or falls through, nothing else is looked for. */
 const keptBeside = (row, found) => ((!found.private || found.private.unread) && row.config.agreed_in ? privately().agreement(row) : null);
 
-async function buyerPart(row, { now, at, live, all, mine = null }) {
+/**
+ * What stands between this person and a seller while nothing is looked for: paused, their own offers as before; over, those that are still open. The question before both says
+ * that such a one stays, so its page keeps the way to it.
+ */
+async function stillStands(user, row, { all, ended }) {
+  const { config } = row;
+  const shows = all && await privateOn(user);
+  const [open, hidden] = await Promise.all([find.offersOf(row, config), shows ? privately().mineOf(row) : null]);
+  const stays = (at) => ended == null || Date.parse(at) <= ended;
+  const waits = (offer) => ended == null || offer.status !== 'completed';
+  return { mine: open.filter((offer) => waits(offer) && stays(offer.created_at)), private: hidden && { mine: hidden.filter((offer) => waits(offer) && stays(offer.invite.sent_at)) } };
+}
+
+async function buyerPart(user, row, { now, at, live, all, mine = null, ended = null }) {
   const { config } = row;
   const until = words.at(config.until, config.zone);
   const found = live ? await find.matchesFor(row, { now: at.getTime(), strict: false }) : null;
+  const own = found || await stillStands(user, row, { all, ended });
+  const beside = all && own.private;
   // An app that doesn't draw private matches gets the public ones, and is told that there is more.
   const draws = all && found?.private;
   const fits = found ? (draws ? find.together(found, config) : found.fits) : [];
@@ -336,7 +352,7 @@ async function buyerPart(row, { now, at, live, all, mine = null }) {
   const pictures = await result.picturesOf([...shown, ...ask].filter((item) => !item.private).map((item) => item.listing.id));
   const photosOf = (item) => (item.private ? photos.get(item.row.id) : pictures.get(item.listing.id)) || [];
   // Which of the two a match is: only for an app that asked.
-  const stands = new Map(await Promise.all((found?.mine || []).map(async (offer) => [offer.id, await badges.ofOffer(offer.listing, offer, { reader: 'buyer', now: at.getTime() })])));
+  const stands = new Map(await Promise.all(own.mine.map(async (offer) => [offer.id, await badges.ofOffer(offer.listing, offer, { reader: 'buyer', now: at.getTime() })])));
   const drawn = (item) => (item.private ? privately().matchView(item, config, now, { photos: photosOf(item) }) : { ...(draws ? { ref: { type: 'listing', id: item.listing.id }, audience: 'public', audience_line: null } : {}), ...find.matchView(item, config, now, { photos: photosOf(item) }) });
   const outside = found ? [...found.outside, ...(draws ? found.private.outside : [])] : [];
   const prefer = found ? find.decidedIn(found, config, { all: Boolean(draws) }) : null;
@@ -347,8 +363,8 @@ async function buyerPart(row, { now, at, live, all, mine = null }) {
     matches_line: shown.length ? `${words.numberWord(shown.length)} ${words.plural(shown.length, 'fits', 'fit')}` : null, matches_note: waits ? `${mine && mine.status !== 'accepted' ? 'I sent an offer for you' : 'You’ve made an offer'}. I’ll suggest the next one if it isn’t accepted.` : best ? keep : null,
     // (Not while an offer waits: something did fit, and changing the search would take that offer back.)
     none: found && !best && !agreed && !talked && !waits ? { title: found.noHome ? 'Add your home to search near it.' : unseen ? 'Nothing public fits yet.' : 'Nothing fits yet.', line: keep, actions: ['Change search', 'Stop'] } : null,
-    offers: [...(found?.mine || []).map((offer) => ({ ...(draws ? { ref: { type: 'listing', id: offer.listing_id }, audience: 'public', audience_line: null } : {}), id: offer.id, listing_id: offer.listing_id, title: offer.listing.title, status: offer.status, badge: stands.get(offer.id), line: offers.buyerTitle(offers.termsOf(offer), now), link: `pantopus://listings/${offer.listing_id}` })),
-      ...(draws ? found.private.mine.map((offer) => privately().offerView(offer, now)) : [])],
+    offers: [...own.mine.map((offer) => ({ ...(beside ? { ref: { type: 'listing', id: offer.listing_id }, audience: 'public', audience_line: null } : {}), id: offer.id, listing_id: offer.listing_id, title: offer.listing.title, status: offer.status, badge: stands.get(offer.id), line: offers.buyerTitle(offers.termsOf(offer), now), link: `pantopus://listings/${offer.listing_id}` })),
+      ...(beside ? beside.mine.map((offer) => privately().offerView(offer, now)) : [])],
     evidence: prices, link: null, settled: { agreed, bought: Boolean(found && find.agreedIn(found, ['completed'])) }, ...(all && found?.private ? { private_line: found.private.line } : {}),
   };
 }

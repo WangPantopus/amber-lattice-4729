@@ -802,15 +802,19 @@ async function acceptByRule({ offer, rule, factsVersion }) {
   return { offer: done.offer };
 }
 
+/** Until when the buyer reserves it with their card: the agreed time while that is ahead, and else the end of the reservation. */
+function payBefore(offer) {
+  const starts = Date.parse(offer.terms?.window?.start);
+  return starts > Date.now() && starts < Date.parse(offer.accepted_until) ? new Date(starts).toISOString() : offer.accepted_until;
+}
+
 /** What the buyer does next, in the notice of the yes: for an offer with terms the step that the page names too (deals/items/reserve.js), by the same time. */
 async function nextStep(offer) {
   const cents = Math.round(Number(offer.amount) * 100);
   if (!offer.terms || !(cents > 0)) return ` It’s reserved for you until ${await untilWords(offer.buyer_id, offer.accepted_until)}.`;
   // No hold can come for so little (stripeService.cardPays): nobody is sent to a button that isn't there.
   if (await stripeService.cardPays(offer.seller_id, cents).catch(() => null) === false) return ` It’s reserved for you until ${await untilWords(offer.buyer_id, offer.accepted_until)}. It’s too small to pay by card: agree with the seller on cash or another way.`;
-  const starts = Date.parse(offer.terms.window?.start);
-  const before = starts > Date.now() && starts < Date.parse(offer.accepted_until) ? new Date(starts).toISOString() : offer.accepted_until;
-  return ` Payment needed: hold ${dollars(cents)} on your card before ${await untilWords(offer.buyer_id, before)}. You’re charged only when you confirm that you have it.`;
+  return ` Payment needed: hold ${dollars(cents)} on your card before ${await untilWords(offer.buyer_id, payBefore(offer))}. You’re charged only when you confirm that you have it.`;
 }
 
 /** After a yes, whoever said it: everyone else is let go and told, and the other one hears it. */
@@ -1934,7 +1938,7 @@ module.exports = {
   withdrawOffer,
   completeTransaction,
   // For the handover (handover.js), which stands on the same row.
-  fetchOffer, untilWords, checkoutPayments, chargeable, sellTo, isUnread, isGoingBack, end, termsKey, tellToConfirm, tellAbout, tellProblem, tellCanceled, tellOver, askSeller, tellLetGo, giveBack,
+  fetchOffer, untilWords, payBefore, checkoutPayments, chargeable, sellTo, isUnread, isGoingBack, end, termsKey, tellToConfirm, tellAbout, tellProblem, tellCanceled, tellOver, askSeller, tellLetGo, giveBack,
   sellToPayingBuyer,
   settleListingSale,
   soldByBuyer,

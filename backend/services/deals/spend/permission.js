@@ -111,6 +111,14 @@ function whyNot(row) {
   if (config.agreed) return ['AGREED', 'You agreed on one already.'];
   return null;
 }
+/** The same with what a seller said yes to a moment ago: the search itself hears of that at its next look. */
+async function whyNotNow(row) {
+  const problem = whyNot(row);
+  if (problem) return problem;
+  const find = require('../items/find');
+  const [open, hidden] = await Promise.all([find.offersOf(row, row.config), require('../items/private/find').mineOf(row)]);
+  return [...open, ...hidden].some((offer) => find.AGREED.includes(offer.status)) ? ['AGREED', 'You agreed on one already.'] : null;
+}
 async function mine(user, id) {
   if (!(await autoHoldOn(user))) throw OFF.items();
   const row = await dealStore.find(user.id, id);
@@ -198,7 +206,7 @@ async function sheet(user, id, { now = Date.now() } = {}) {
   const row = await mine(user, id);
   const { config } = row;
   const at = words.at(now, config.zone);
-  const problem = whyNot(row);
+  const problem = await whyNotNow(row);
   const until = words.at(row.ends_at, config.zone);
   const thing = thingOf(config);
   const [cards, used, given, rests] = await Promise.all([cardsOf(user.id), monthOf(user.id, config.zone), forPage(user, row), restsUntil(user.id)]);
@@ -244,7 +252,7 @@ function textFor(row, hold, card, now) {
 /** Checks what they chose. Throws in words; answers the row, the card and the text. */
 async function chosen(user, id, body, now) {
   const row = await mine(user, id);
-  const problem = whyNot(row);
+  const problem = await whyNotNow(row);
   if (problem) throw new DealError(409, problem[0], problem[1]);
   if (row.revision !== body.revision) throw new DealError(409, 'SEARCH_CHANGED', 'Your search has changed. Read it again first.');
   const { hold } = body;
