@@ -65,7 +65,7 @@ function withTrainPerson(row, people) {
 const { isLaunchFeatureEnabled } = require('../utils/featureFlags');
 const { applyLocationPrecision } = require('../utils/locationPrivacy');
 const { householdHomeIds } = require('../utils/homeMailAccess');
-const { homesLivedInTogether } = require('../utils/visibilityPolicy');
+const { homesLivedInTogether, PLACE_FIELDS } = require('../utils/visibilityPolicy');
 const blockService = require('../services/blockService');
 
 const APP_URL = process.env.APP_URL || 'http://localhost:3000';
@@ -1627,7 +1627,7 @@ async function knownToOrganizer(organizerId, userId) {
   const shared = mine.filter((id) => theirs.includes(id));
   if (!shared.length) return false;
   // An owner doesn't share their home with the tenant they rent it to (visibilityPolicy.homesLivedInTogether).
-  const { data: places, error: placesError } = await supabaseAdmin.from('HomeOccupancy').select('home_id, user_id, role, role_base')
+  const { data: places, error: placesError } = await supabaseAdmin.from('HomeOccupancy').select(PLACE_FIELDS)
     .in('home_id', shared).in('user_id', [organizerId, userId]).eq('is_active', true);
   if (placesError) throw Object.assign(new Error('Could not check who you can add. Please try again.'), { status: 503 });
   return (await homesLivedInTogether(places || [], organizerId, userId)).length > 0;

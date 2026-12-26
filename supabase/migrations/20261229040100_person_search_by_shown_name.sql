@@ -290,6 +290,7 @@ BEGIN
        AND o.is_active AND o.end_at IS NULL AND (o.access_end_at IS NULL OR o.access_end_at > now())
        AND o.verification_status IN ('verified', 'provisional', 'provisional_bootstrap')
        AND o.verification_source <> 'probation'
+       AND NOT (o.verification_source = 'address' AND public.home_newcomer_unanswered(o.home_id, o.user_id))
        AND coalesce(o.role_base, public.home_invite_role(o.role)) IS DISTINCT FROM 'guest'
        AND coalesce(o.role_base, public.home_invite_role(o.role)) IS DISTINCT FROM 'service_provider'
   )
