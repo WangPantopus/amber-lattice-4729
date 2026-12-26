@@ -295,6 +295,8 @@ private fun TakenCareOrRules(
         TakenCareScreen(
             host.routes,
             onFindItem = findItem?.let { open -> { open("", null) } },
+            onPlanWeekend = rememberPlanOpener(nav),
+            onRepeat = rememberRepeatOpener(nav),
             onSelling = rememberSellingOpener(nav),
         )
     } else {

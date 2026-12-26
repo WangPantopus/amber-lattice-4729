@@ -128,6 +128,7 @@ data class PrivatePreviewDto(
     override val cardId: String? get() = null
     override val allowed: List<String> get() = emptyList()
     override val never: List<String> get() = emptyList()
+    override val summary: List<LabeledValueDto> get() = emptyList()
 
     override fun toString(): String = "PrivatePreview"
 }
