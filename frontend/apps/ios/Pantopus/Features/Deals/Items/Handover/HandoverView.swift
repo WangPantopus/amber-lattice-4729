@@ -9,6 +9,14 @@
 
 import SwiftUI
 
+extension HandoverModel {
+    /// How often its page is read again, and when a button's time comes.
+    struct Rhythm: Hashable {
+        let seconds: Double
+        let next: Date?
+    }
+}
+
 /// Where the page leads, given by whoever opened it.
 struct HandoverPlaces {
     let onBack: @MainActor () -> Void
@@ -108,6 +116,8 @@ struct HandoverView: View {
 
     private func top(_ offer: ListingOfferDTO, _ now: HandoverNow) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
+            // It waits for an answer: above everything else.
+            if let open = now.time?.open { HandoverTimeOpen(model: model, open: open) }
             HandoverStanding(now: now, badge: offer.badge, isSeller: model.isSeller).id(HandoverStanding.place)
             if let warning = now.warning { DealCard(title: warning, tone: .warning, identifier: "handover.warning") }
             // A wrong code is said at its field.

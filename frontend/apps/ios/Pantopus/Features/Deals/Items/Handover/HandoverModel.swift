@@ -18,7 +18,7 @@ final class HandoverModel {
     }
 
     enum Step: Equatable {
-        case hold, yes, cancel, problem, dontHave, stillHave, handedOver, code
+        case hold, yes, cancel, problem, dontHave, stillHave, handedOver, code, time
     }
 
     enum Sheet: String, Identifiable {
@@ -145,7 +145,7 @@ final class HandoverModel {
     }
 
     private static func key(_ now: HandoverNow?) -> String? {
-        now.map { "\($0.state)|\($0.title)" }
+        now.map { "\($0.state)|\($0.title)|\($0.time?.open?.id ?? "")" }
     }
 
     // MARK: Reading
@@ -203,13 +203,10 @@ final class HandoverModel {
 
     /// How often the page is read again, and when a button's time comes. While it stays the same, the same reading goes on.
     var rhythm: Rhythm {
-        let times = [confirm?.opensAt, now?.cancel?.freeUntil, now?.code?.showFrom, code?.showFrom].compactMap(DealTimes.date)
+        let times = [
+            confirm?.opensAt, now?.cancel?.freeUntil, now?.code?.showFrom, code?.showFrom, now?.time?.open?.expiresAt
+        ].compactMap(DealTimes.date)
         return Rhythm(seconds: seconds, next: times.filter { $0 > Date() }.min())
-    }
-
-    struct Rhythm: Hashable {
-        let seconds: Double
-        let next: Date?
     }
 
     private var seconds: Double {
@@ -293,7 +290,7 @@ final class HandoverModel {
         case .handedOver: await send(.handedOver, ListingOffersEndpoints.handedOver(listingId: listingId, offerId: id))
         case .yes: await pay(id)
         case .hold: await hold(id)
-        case .problem, .code: false
+        case .problem, .code, .time: false
         }
     }
 
@@ -361,7 +358,7 @@ final class HandoverModel {
 
     /// One step, then the page as the server has it. True when it went.
     @discardableResult
-    private func send(_ step: Step, _ endpoint: Endpoint) async -> Bool {
+    func send(_ step: Step, _ endpoint: Endpoint) async -> Bool {
         guard busy == nil, !isSettling else { return false }
         said = nil
         guard NetworkMonitor.shared.isOnline else {
@@ -470,6 +467,8 @@ extension HandoverModel {
             if now?.code?.fetch != true { forgetCode() }
             return
         }
+        // One for other terms, or another time, counts for nothing: never shown while the new one is on its way.
+        if KeptHandoverCodes.isForOther(terms: wanted.key, offerId: offerId) { forgetCode() }
         if codeKey != wanted.key { Task { await getCode() } }
     }
 
