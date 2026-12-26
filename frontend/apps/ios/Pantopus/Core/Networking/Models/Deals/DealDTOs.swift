@@ -196,9 +196,12 @@ public struct DealPreviewResponse<Terms: Decodable & Sendable & Hashable>: Decod
     public let suggested: [String: DealSuggestion?]?
     /// Whose search it is. Without it, nothing is said about the home.
     public let household: DealHousehold?
+    /// For a seller: what is left of each amount.
+    public let sums: SellerSums?
 
     private enum CodingKeys: String, CodingKey {
-        case revision, title, terms, summary, allowed, never, problems, levels, typical, strategies, automatic, get, suggested, household
+        case revision, title, terms, summary, allowed, never, problems, levels, typical, strategies, automatic, get, suggested
+        case household, sums
         case adjustLine = "adjust_line"
         case privateLine = "private_line"
         case linkedLine = "linked_line"

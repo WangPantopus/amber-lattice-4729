@@ -79,6 +79,11 @@ public enum ListingItemEndpoints {
         Endpoint(method: .put, path: "/api/listings/private/\(id)/item", body: body)
     }
 
+    /// `POST /api/listings/you-receive` — what is left of an amount for the person who asks. Route `backend/routes/listingItems.js`.
+    public static func youReceive(cents: [Int]) -> Endpoint {
+        Endpoint(method: .post, path: "/api/listings/you-receive", body: YouReceiveBody(cents: cents))
+    }
+
     /// `GET /api/listings/selling` — everything a person sells or gives away, both kinds in one list.
     /// Route `backend/routes/privateItems.js`.
     public static func selling() -> Endpoint {

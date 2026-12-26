@@ -352,6 +352,7 @@ private struct ItemCounterSheet: View {
                             identifier: "itemOffer.counter.amount"
                         )
                     }
+                    YouReceive(cents: DealMoney.cents(typed: amount), identifier: "itemOffer.counter.sum")
                     if let delivery = offer.view.terms?.deliveryCents, delivery > 0 {
                         DealNote(text: "The delivery in it stays \(DealMoney.text(cents: delivery)).")
                     }

@@ -136,6 +136,7 @@ struct ItemProposalCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
+            ItemPicture(card: proposal.card, isWide: true)
             PrivateLabel(words: proposal.audienceLine)
             Button { if let place = proposal.place { onOpen(place) } } label: {
                 HStack(spacing: Spacing.s1) {
@@ -152,11 +153,11 @@ struct ItemProposalCard: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("deal.proposal.listing")
-            DealPrice(text: proposal.title)
+            price
             DealBadgeLabel(badge: proposal.badge)
             if let charges { quiet(charges) }
             needs
-            if let why = proposal.why, !why.isEmpty { DealWhy(line: why, identifier: "deal.proposal.why") }
+            if let why = proposal.card?.why ?? proposal.why, !why.isEmpty { DealWhy(line: why, identifier: "deal.proposal.why") }
             if let note = proposal.note { DealNote(text: note) }
             if proposal.talk != nil || proposal.terms != nil || proposal.privateId != nil {
                 DecisionButton(act: Decision.Act(id: "go", title: proposal.button)) { onGo(proposal) }
@@ -167,6 +168,22 @@ struct ItemProposalCard: View {
         .dealResultFrame()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("deal.proposal")
+    }
+
+    /// "$230", "delivered", and "$45 below asking" where that is on record.
+    @ViewBuilder private var price: some View {
+        if let card = proposal.card, let price = card.price {
+            DealPrice(text: [price, card.priceNote.map(DealWords.capital)].compactMap(\.self).joined(separator: " · "))
+            if let difference = card.difference {
+                Text(difference)
+                    .scaledFont(15, weight: .semibold)
+                    .foregroundStyle(Theme.Color.primaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("deal.proposal.difference")
+            }
+        } else {
+            DealPrice(text: proposal.title)
+        }
     }
 
     /// "Electric, confirmed by the seller. Pickup today from 5 to 6 PM."
@@ -193,6 +210,7 @@ struct ItemProposalCard: View {
 
 /// One that fits, or might: everything it would cost, and why it is here.
 private struct ItemMatchCard: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let match: ItemMatch
     /// They need it brought.
     let wantsDelivery: Bool
@@ -203,6 +221,7 @@ private struct ItemMatchCard: View {
 
     /// The item's own price is never shown as if it were all of it.
     private var price: String {
+        if let price = match.card?.price { return [price, match.card?.priceNote].compactMap(\.self).joined(separator: " ") }
         if let total = match.totalCents { return total == 0 ? "Free" : "\(DealMoney.text(cents: total)) total" }
         guard let headline = match.headline else { return "No price yet" }
         return wantsDelivery ? "\(headline), before delivery" : headline
@@ -210,7 +229,8 @@ private struct ItemMatchCard: View {
 
     /// What the headline doesn't say: which item, or its price; and where.
     private var under: String {
-        [match.fits ? match.title : price, match.placeLine, match.ownerLine].compactMap(\.self).joined(separator: " \u{00B7} ")
+        let first = match.fits || match.card?.price != nil ? match.title : price
+        return [first, match.placeLine, match.ownerLine].compactMap(\.self).joined(separator: " \u{00B7} ")
     }
 
     private var lines: [String] {
@@ -224,12 +244,19 @@ private struct ItemMatchCard: View {
         VStack(alignment: .leading, spacing: 0) {
             Button { if let place = match.place { onOpen(place) } } label: {
                 HStack(alignment: .top, spacing: Spacing.s3) {
-                    PrivateThumbnail(photo: match.photos.first)
+                    if !typeSize.isAccessibilitySize { ItemPicture(card: match.card, url: match.photos.first?.url) }
                     VStack(alignment: .leading, spacing: 2) {
                         PrivateLabel(words: match.audienceLine)
-                        Text((match.fits ? match.headline ?? match.title : match.title).dotsStay)
-                            .scaledFont(16, weight: .semibold)
-                            .foregroundStyle(Theme.Color.appText)
+                        if match.card?.price != nil {
+                            Text(price)
+                                .scaledFont(19, weight: .bold)
+                                .monospacedDigit()
+                                .foregroundStyle(Theme.Color.appText)
+                        } else {
+                            Text((match.fits ? match.headline ?? match.title : match.title).dotsStay)
+                                .scaledFont(16, weight: .semibold)
+                                .foregroundStyle(Theme.Color.appText)
+                        }
                         Text(under.dotsStay)
                             .scaledFont(14, weight: .semibold)
                             .foregroundStyle(Theme.Color.appText)

@@ -42,6 +42,7 @@ struct ItemTermsFields: View {
                 )
             }
             if let asking = model.askingLine { DealNote(text: asking) }
+            if !model.isBuyer { YouReceive(cents: DealMoney.cents(typed: model.draft.price), identifier: "\(identifier).sum") }
         }
     }
 

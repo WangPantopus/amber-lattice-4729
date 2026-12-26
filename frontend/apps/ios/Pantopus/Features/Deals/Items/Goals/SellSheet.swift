@@ -68,6 +68,7 @@ struct SellSheet: View {
                 DealCard(title: changed, tone: .warning, identifier: "sell.changed").id(DealProblemPlace.changedElsewhere)
             }
             DealGoal(title: model.title.isEmpty ? "Your item" : model.title, line: model.askingLine, identifier: "sell.goal")
+            if let line = model.reader.seen?.sums?.ask?.line { DealNote(text: line).accessibilityIdentifier("sell.ask.sum") }
             if let photos = model.photos {
                 DealCard(title: "From your photos", line: "\(photos). Check the details before posting.", identifier: "sell.photos")
             }
@@ -168,7 +169,8 @@ private struct SellRules: View {
                         model: model,
                         label: "Accept from",
                         text: $model.yesFrom,
-                        hint: "For the item. Once, and only once.",
+                        hint: [model.sum(\.from), "For the item. Once, and only once."].compactMap(\.self).joined(separator: ". "),
+                        isFresh: isFresh,
                         field: "auto"
                     )
                 }
@@ -219,6 +221,7 @@ private struct SellRules: View {
 
     /// The server's sum for this seller and this sale, right under what it is about.
     private var least: String {
+        if let line = model.sum(\.least) { return "\(line) It stays private." }
         guard let net = model.terms.minNetCents, let price = model.reader.seen?.grossCents else { return "Your minimum stays private." }
         return "At least \(DealMoney.text(cents: price)), so that you receive \(DealMoney.text(cents: net)). It stays private."
     }
@@ -250,7 +253,8 @@ private struct SellPreferences: View {
                         model: model,
                         label: "Last offer",
                         text: $model.last,
-                        hint: "My second and last one. It can stay empty.",
+                        hint: model.sum(\.last) ?? "My second and last one. It can stay empty.",
+                        isFresh: model.reader.isRead(model.terms),
                         field: "last_cents"
                     )
                 }
@@ -282,7 +286,14 @@ private struct SellFirstOffer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SellAmount(model: model, label: "First offer", text: $model.target, hint: hint, field: "target_cents")
+            SellAmount(
+                model: model,
+                label: "First offer",
+                text: $model.target,
+                hint: model.sum(\.target) ?? hint,
+                isFresh: model.reader.isRead(model.terms),
+                field: "target_cents"
+            )
             if model.isTargetSuggested, let suggested = model.suggestedTarget { DealSuggested(suggestion: suggested) }
         }
     }

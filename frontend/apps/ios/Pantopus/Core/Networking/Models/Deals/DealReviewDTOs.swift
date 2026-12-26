@@ -14,11 +14,14 @@ public struct DealRowDTO: Decodable, Sendable, Hashable {
     public let label: String
     public let value: String
     public let strong: Bool?
+    /// Right under the value: "You receive $344.25 after the card fee".
+    public let note: String?
 
-    public init(label: String, value: String, strong: Bool? = nil) {
+    public init(label: String, value: String, strong: Bool? = nil, note: String? = nil) {
         self.label = label
         self.value = value
         self.strong = strong
+        self.note = note
     }
 }
 

@@ -60,7 +60,7 @@ struct ListingComposeSnapReviewStep: View {
             FoodBestByField(viewModel: viewModel)
         }
         SuggestedPriceField(viewModel: viewModel).id("listing.at.price")
-        ListingPrivateSum(viewModel: viewModel)
+        ListingPriceSum(viewModel: viewModel)
         SuggestedConditionControl(viewModel: viewModel)
         if viewModel.asksAudience { WhoCanSee(viewModel: viewModel).id("listing.at.audience") }
         if viewModel.asksItem { ListingFactFields(model: viewModel.item) }

@@ -274,6 +274,7 @@ public struct ItemMatch: Decodable, Sendable, Hashable, Identifiable {
     /// "From a verified neighbor". Who it is isn't said anywhere.
     public let ownerLine: String?
     public let offer: PrivateOfferStart?
+    public let card: ItemCard?
 
     public var id: String {
         ref?.id ?? listingId ?? title
@@ -289,7 +290,7 @@ public struct ItemMatch: Decodable, Sendable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case title, fit, headline, condition, has, missing, asked, why, terms, ref, photos, offer
+        case title, fit, headline, condition, has, missing, asked, why, terms, ref, photos, offer, card
         case audienceLine = "audience_line"
         case ownerLine = "owner_line"
         case listingId = "listing_id"
@@ -320,6 +321,7 @@ public struct ItemMatch: Decodable, Sendable, Hashable, Identifiable {
         photos = try box.decodeIfPresent([PrivatePhoto].self, forKey: .photos) ?? []
         ownerLine = try box.decodeIfPresent(String.self, forKey: .ownerLine)
         offer = try box.decodeIfPresent(PrivateOfferStart.self, forKey: .offer)
+        card = try box.decodeIfPresent(ItemCard.self, forKey: .card)
     }
 }
 
@@ -352,6 +354,7 @@ public struct ItemProposal: Decodable, Sendable, Hashable {
     /// "Private match", or nil.
     public let audienceLine: String?
     public let offer: PrivateOfferStart?
+    public let card: ItemCard?
 
     /// Only people it fits can see it: its page and its offers are its own.
     public var privateId: String? {
@@ -359,7 +362,7 @@ public struct ItemProposal: Decodable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, title, name, rows, why, note, button, terms, talk, badge, ref, offer
+        case kind, title, name, rows, why, note, button, terms, talk, badge, ref, offer, card
         case audienceLine = "audience_line"
         case listingId = "listing_id"
         case needsTitle = "needs_title"

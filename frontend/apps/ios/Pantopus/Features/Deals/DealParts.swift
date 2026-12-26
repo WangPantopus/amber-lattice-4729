@@ -73,6 +73,8 @@ struct DealRow: View {
     var isStrong = false
     /// It says so when a row can't be right as it is.
     var problem: String?
+    /// What the value comes to, right under it.
+    var note: String?
     var opens = false
     /// Its editor stands open under it.
     var isOpen = false
@@ -113,6 +115,13 @@ struct DealRow: View {
                     }
                     stacked
                 }
+            }
+            if let note {
+                Text(note)
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: typeSize.isAccessibilitySize ? .leading : .trailing)
             }
             if let problem {
                 Text(problem)
@@ -166,7 +175,7 @@ struct DealRowGroup: View {
         PlaceGroupSurface(horizontalPadding: Spacing.s4) {
             ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                 if index > 0 { PlaceRowDivider() }
-                DealRow(label: row.label, value: row.value, isStrong: row.strong == true)
+                DealRow(label: row.label, value: row.value, isStrong: row.strong == true, note: row.note)
             }
         }
         .accessibilityElement(children: .contain)

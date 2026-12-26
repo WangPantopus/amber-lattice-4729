@@ -311,15 +311,21 @@ struct PrivateReviewStep: View {
     }
 }
 
-/// Under the price of a private match.
-struct ListingPrivateSum: View {
+/// Under the price, for either kind: what is left of it after the card fee. In something free nothing is.
+struct ListingPriceSum: View {
     let viewModel: ListingComposeWizardViewModel
+
+    private var isSold: Bool {
+        viewModel.asksItem && viewModel.form.priceKind != .free && viewModel.form.category != .free
+    }
 
     var body: some View {
         if viewModel.isPrivate, viewModel.sumsBody != nil {
             PrivateSum(
                 words: viewModel.privately.sums?.price, isSettled: viewModel.privately.areSumsSettled, identifier: "listingCompose.sum"
             )
+        } else if !viewModel.isPrivate, isSold {
+            YouReceive(cents: DealMoney.cents(typed: viewModel.form.priceAmount), identifier: "listingCompose.sum")
         }
     }
 }

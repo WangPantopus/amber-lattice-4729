@@ -194,7 +194,7 @@ struct ListingComposePriceStep: View {
                     keyboardType: .decimalPad,
                     identifier: "listingCompose_priceAmount"
                 )
-                ListingPrivateSum(viewModel: viewModel)
+                ListingPriceSum(viewModel: viewModel)
             }
             .id("listing.at.price")
         }

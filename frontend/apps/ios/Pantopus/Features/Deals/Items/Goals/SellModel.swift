@@ -186,6 +186,11 @@ final class SellModel: Identifiable {
         target = DealMoney.typed(cents: cents)
     }
 
+    /// What is left of one of the amounts, once the server said so.
+    func sum(_ which: KeyPath<SellerSums, SellerSum?>) -> String? {
+        reader.seen?.sums?[keyPath: which]?.line
+    }
+
     /// "You ask $450".
     var askingLine: String? {
         reader.seen?.summary.first { $0.label == "Asking price" }.map { "You ask \($0.value)" }
