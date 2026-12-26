@@ -163,6 +163,10 @@ const PRIVATE_LOCATION_RECORD_FIELDS = [
 
 const FORBIDDEN_PUBLIC_METADATA_KEY = /(^|_)(user|author|actor|owner|email|phone|address|home|legal|private|token|session|ip)(_|$)/i;
 
+// What a task shows on a person's profile: named one by one, so that a new column on the table is never public by itself.
+const PROFILE_GIG_FIELDS = 'id, user_id, title, description, price, category, status, deadline, estimated_duration, created_at, attachments, is_urgent, tags, '
+  + 'engagement_mode, schedule_type, pay_type, task_archetype, starts_asap, requires_license, scope_description, location_precision';
+
 function parseLimit(value, fallback = 20, max = 50) {
   const parsed = Number(value);
   if (!Number.isSafeInteger(parsed) || parsed <= 0) return fallback;
@@ -505,7 +509,7 @@ router.get('/:handle/gigs', optionalAuth, async (req, res) => {
 
     const { data, error } = await supabaseAdmin
       .from('Gig')
-      .select('*')
+      .select(PROFILE_GIG_FIELDS)
       .eq('user_id', profile.user_id)
       .order('created_at', { ascending: false })
       .limit(parseLimit(req.query.limit));
