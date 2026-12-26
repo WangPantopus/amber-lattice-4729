@@ -1749,7 +1749,7 @@ export type InsightsBlock =
   | { kind: 'button' | 'link'; label: string; action: InsightsAction; item_id?: string }
   | { kind: 'rule' }
   /** The app's own pieces: page views by day, and verified homes nearby. */
-  | { kind: 'views' | 'homes' };
+  | { kind: 'views' | 'homes'; /** `homes`: whether this person may send mail, or only look at Mail & Offers. */ can_send?: boolean };
 export interface InsightsCard { key: string; title: string; wide: number; side: 'leading' | 'trailing'; unavailable: boolean; blocks: InsightsBlock[] }
 export interface InsightsTile { key: string; label: string; value: string; sub: string | null; trend: { text: string; tone: InsightsTone } | null; opens: InsightsAction | null }
 export interface InsightsPage { version: number; intro: string | null; tiles: InsightsTile[]; cards: InsightsCard[]; foot: string | null }

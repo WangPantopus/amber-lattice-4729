@@ -67,6 +67,8 @@ data class InsightsBlockDto(
     val label: String? = null,
     val action: String? = null,
     @Json(name = "item_id") val itemId: String? = null,
+    /** The verified homes: this person may send mail, not only look at Mail & Offers. */
+    @Json(name = "can_send") val canSend: Boolean = true,
 )
 
 /** A line of `rows` ([value], [sub], [private], [trend]), of a `table` ([values]) or of the busy-hours `grid` ([levels], [spoken]). */

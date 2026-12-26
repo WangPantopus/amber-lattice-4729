@@ -414,7 +414,7 @@ const at = (wide, side) => ({ wide, side });
 function pageOf({ value, period, capabilities: caps, held, finance }) {
   const days = DAYS[period] || 30;
   const w = value.window;
-  const homes = card('homes', 'Verified homes nearby', at(3, 'trailing'), [{ kind: 'homes' }]);
+  const homes = card('homes', 'Verified homes nearby', at(3, 'trailing'), [{ kind: 'homes', can_send: held.has('ads.manage') }]);
   const allowed = (x) => (!x.needs || held.has(x.needs)) && (!x.mail || caps.mail_campaigns_on);
   // What this reader can't open isn't offered to them.
   const offered = (blocks) => blocks.filter(allowed).map(({ needs, mail, ...b }) => b);

@@ -14,6 +14,8 @@ import SwiftUI
 struct BizInsightsNearbyHomes: View {
     let potential: BusinessLocalPotentialDTO?
     @Binding var radiusMiles: Int?
+    /// May send mail, not only look at Mail & Offers.
+    var canSend = true
     /// Opens Wave E's mailer; nil (this build has none) keeps the card's "Coming soon".
     var onSendMailer: (@MainActor () -> Void)?
 
@@ -134,7 +136,11 @@ struct BizInsightsNearbyHomes: View {
             if mail.available {
                 // Only for a member who may open Mail & Offers.
                 if let onSendMailer {
-                    BizInsightsWideButton(title: "Send local mail", identifier: "insights.sendMailer", action: onSendMailer)
+                    BizInsightsWideButton(
+                        title: canSend ? "Send local mail" : "Open Mail & Offers",
+                        identifier: "insights.sendMailer",
+                        action: onSendMailer
+                    )
                 }
             } else {
                 Text("Coming soon")

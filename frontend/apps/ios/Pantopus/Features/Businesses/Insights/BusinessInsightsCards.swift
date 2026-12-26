@@ -53,7 +53,7 @@ struct BizInsightsPageCard<Views: View, Homes: View>: View {
     let card: BusinessInsightsPageDTO.Card
     let run: @MainActor (BusinessInsightsPageDTO.Way) -> (@MainActor () -> Void)?
     @ViewBuilder let views: () -> Views
-    @ViewBuilder let homes: () -> Homes
+    @ViewBuilder let homes: (_ canSend: Bool) -> Homes
 
     var body: some View {
         BizInsightsCard(title: card.title, identifier: "insights.card.\(card.key)") {
@@ -77,7 +77,7 @@ struct BizInsightsPageCard<Views: View, Homes: View>: View {
         case let .grid(grid): BizInsightsGrid(grid: grid)
         case let .quote(quote): BizInsightsQuote(quote: quote)
         case .views: views()
-        case .homes: homes()
+        case let .homes(canSend): homes(canSend)
         default: words(block)
         }
     }

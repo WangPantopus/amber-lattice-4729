@@ -185,9 +185,13 @@ public struct BusinessInsightsPageDTO: Decodable, Sendable, Hashable {
         case link(Way)
         /// The app's own pieces: page views by day, and verified homes nearby.
         case views
-        case homes
+        /// `canSend`: this person may send mail, not only look at Mail & Offers.
+        case homes(canSend: Bool)
 
-        private enum CodingKeys: String, CodingKey { case kind, rows, text }
+        private enum CodingKeys: String, CodingKey {
+            case kind, rows, text
+            case canSend = "can_send"
+        }
 
         public init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -205,6 +209,7 @@ public struct BusinessInsightsPageDTO: Decodable, Sendable, Hashable {
             case "quote": self = try .quote(Quote(from: decoder))
             case "button": self = try .button(Way(from: decoder))
             case "link": self = try .link(Way(from: decoder))
+            case "homes": self = .homes(canSend: (try? container.decode(Bool.self, forKey: .canSend)) ?? true)
             default:
                 guard let own = Self.own[kind] else {
                     throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown block \(kind)")
@@ -224,6 +229,6 @@ public struct BusinessInsightsPageDTO: Decodable, Sendable, Hashable {
         }
 
         /// Blocks with nothing in them: a line across the card, and the app's own pieces.
-        private static let own: [String: Self] = ["rule": .rule, "views": .views, "homes": .homes]
+        private static let own: [String: Self] = ["rule": .rule, "views": .views]
     }
 }

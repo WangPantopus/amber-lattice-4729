@@ -242,7 +242,7 @@ private fun InsightsBody(
                 InsightsDailyBars(days = report.days)
                 report.dayCaption()?.let { InsightsNote(it) }
             },
-            homes = { NearbyHomes(response.localPotential, radius, onRadius, onOpenMailCampaigns) },
+            homes = { canSend -> NearbyHomes(response.localPotential, radius, onRadius, canSend, onOpenMailCampaigns) },
         )
     }
     page.foot?.let { InsightsNote(it) }
@@ -255,6 +255,7 @@ private fun NearbyHomes(
     potential: BusinessLocalPotentialDto?,
     radius: Int?,
     onRadius: (Int) -> Unit,
+    canSend: Boolean,
     onOpenMailCampaigns: (() -> Unit)?,
 ) {
     val palette = insightsPalette
@@ -319,7 +320,7 @@ private fun NearbyHomes(
         val words = demand.display?.takeIf { it.isNotBlank() } ?: "No local requests in your categories yet"
         StatLine("Requests in your categories · last 30 days", words)
     }
-    potential.mailCta?.let { cta -> MailCtaBox(cta.headline, cta.subcopy, cta.available, onOpenMailCampaigns) }
+    potential.mailCta?.let { cta -> MailCtaBox(cta.headline, cta.subcopy, cta.available, canSend, onOpenMailCampaigns) }
 }
 
 @Composable
@@ -327,6 +328,7 @@ private fun MailCtaBox(
     headline: String?,
     subcopy: String?,
     available: Boolean,
+    canSend: Boolean,
     onOpen: (() -> Unit)?,
 ) {
     val palette = insightsPalette
@@ -356,7 +358,7 @@ private fun MailCtaBox(
         // The button only for a member who may open Mail & Offers.
         if (available && onOpen != null) {
             InsightsButton(
-                "Send local mail",
+                if (canSend) "Send local mail" else "Open Mail & Offers",
                 onOpen,
                 tag = "businessInsights.mailCta.open",
                 modifier = Modifier.fillMaxWidth(),

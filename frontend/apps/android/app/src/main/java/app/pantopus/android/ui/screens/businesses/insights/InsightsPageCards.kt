@@ -64,7 +64,7 @@ internal fun InsightsPageCard(
     card: InsightsCardDto,
     run: InsightsRun,
     views: @Composable () -> Unit,
-    homes: @Composable () -> Unit,
+    homes: @Composable (canSend: Boolean) -> Unit,
 ) {
     InsightsCard(title = card.title, window = null, tag = "businessInsights.${card.key}") {
         if (card.unavailable) {
@@ -85,7 +85,7 @@ internal fun InsightsPageCard(
                 "rule" -> HorizontalDivider(color = insightsPalette.borderSubtle, modifier = Modifier.padding(vertical = Spacing.s1))
                 "button", "link" -> InsightsWay(block, run)
                 "views" -> views()
-                "homes" -> homes()
+                "homes" -> homes(block.canSend)
                 else -> Unit
             }
         }

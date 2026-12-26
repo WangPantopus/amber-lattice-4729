@@ -211,10 +211,11 @@ public struct BusinessInsightsView: View {
             if let views = response.views {
                 BizInsightsDailyBars(days: views.byDay, period: viewModel.period, timezone: response.timezone)
             }
-        } homes: {
+        } homes: { canSend in
             BizInsightsNearbyHomes(
                 potential: viewModel.localPotential,
                 radiusMiles: $viewModel.radiusMiles,
+                canSend: canSend,
                 onSendMailer: actions.sendMailer
             )
         }
