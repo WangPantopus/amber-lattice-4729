@@ -407,6 +407,10 @@ data class HostUi(
     val labels: List<HostAsLabelDto>
         get() = business?.kinds?.firstOrNull { it.kind == draft.kind?.wire }?.labels.orEmpty()
 
+    /** Why "My place" isn't open to them: no home yet, or only one they visit or whose confirmation still waits. */
+    val noHomeWords: String
+        get() = if (homePoints.isEmpty()) "Add your home to host there" else "You can host at home once your own is confirmed"
+
     /** The business location the draft meets at. */
     val location: HostAsLocationDto? get() = business?.locations?.firstOrNull { it.id == draft.locationId }
 }
@@ -558,8 +562,10 @@ class HostFlowViewModel
         private suspend fun loadContext(gameId: String?) {
             val generation = ++gamesGeneration
             val payload = (viewing.current() as? NetworkResult.Success)?.data ?: viewing.currentCopy()
-            // The server puts the home they live in first.
-            val homes = payload?.homes.orEmpty().map { HostHome(it.id, it.name, it.city, it.latitude, it.longitude) }
+            // The homes they live in, their own first; not one they only visit or asked to join.
+            val homes =
+                payload?.homes.orEmpty().filter { it.canHost != false }
+                    .map { HostHome(it.id, it.name, it.city, it.latitude, it.longitude) }
             val home = homes.firstOrNull { it.id == _ui.value.home?.id } ?: homes.firstOrNull()
             val homePoints = payload?.homes.orEmpty().mapNotNull { h -> h.latitude?.let { lat -> h.longitude?.let { lat to it } } }
             val reply = (repository.games("composer") as? NetworkResult.Success)?.data
@@ -1576,7 +1582,7 @@ class HostFlowViewModel
             when {
                 // Checked as the server checks it; an online plan has no place.
                 _ui.value.isOnline -> PlanOnlineLink.problem(draft.link)
-                draft.atHome && _ui.value.home == null -> "Add your home to host there, or choose a public place."
+                draft.atHome && _ui.value.home == null -> "${_ui.value.noHomeWords}, or choose a public place."
                 !draft.atHome && draft.place == null -> "Choose a place."
                 else -> null
             }

@@ -436,7 +436,7 @@ private extension PlanDetailsForm {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(model.kind == .walkCoffee ? "My porch" : "My place").planFont(.bodyStrong)
                         .foregroundStyle(Theme.Color.appText)
-                    Text(says ?? "Add your home to host there")
+                    Text(says ?? model.noHomeWords)
                         .planFont(.small)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .multilineTextAlignment(.leading)

@@ -581,7 +581,7 @@ private fun MyPlaceRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = homeLabel, style = semibold, color = PantopusColors.appText)
                 Text(
-                    text = ui.home?.let { if (several) it.saysWhich else it.saysCity } ?: "Add your home to host there",
+                    text = ui.home?.let { if (several) it.saysWhich else it.saysCity } ?: ui.noHomeWords,
                     style = PantopusTextStyle.small,
                     color = PantopusColors.appTextSecondary,
                 )
