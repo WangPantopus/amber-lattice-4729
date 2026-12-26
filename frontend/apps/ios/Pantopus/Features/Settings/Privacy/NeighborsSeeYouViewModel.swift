@@ -73,6 +73,15 @@ public final class NeighborsSeeYouViewModel {
             : "Only on your profile: changing your account name won't change it."
     }
 
+    /// Under "Name others see" in Edit profile: who reads the whole name, while it is the account's; else what may
+    /// stand here.
+    var nameHelp: String {
+        if let short = loaded?.shownToOthers, !isNameChanged {
+            return "Your connections and the people you live with see the whole name. Others see “\(short)”"
+        }
+        return "A first name or nickname is fine. Your account name stays private."
+    }
+
     var photoNote: String {
         guard let loaded else { return "" }
         if loaded.profile.avatarUrl == nil {

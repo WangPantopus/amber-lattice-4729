@@ -4,7 +4,7 @@ const logger = require('./logger');
 const verificationAge = require('./verificationAge');
 const { chosenUsernameOrNull, isKnownMadeUpUsername } = require('./personalUsername');
 const { serializeLocalProfileForViewer } = require('../serializers/identitySerializers');
-const { shownName, isWritten } = require('./shownNames');
+const { shownName, isWritten, seeingWhole } = require('./shownNames');
 
 /**
  * Which of these users are verified residents, for the public "verified_resident" badge: an ACTIVE HomeOccupancy
@@ -383,8 +383,13 @@ async function ownLocalProfileView(profile, userId) {
   if (error) throw error;
   const copy = localProfileCopyOfAccount(account);
   const follows = localProfileFollowsAccount(profile, account);
+  const named = { ...profile, user: account };
+  const shown = serializeLocalProfileForViewer(named, { includeLegacyUserId: true });
+  // "Lena H." for whoever they don't know, where that differs from the name on their profile (utils/shownNames.js).
+  const toStrangers = seeingWhole([], () => serializeLocalProfileForViewer(named).displayName);
   return {
-    profile: serializeLocalProfileForViewer(profile, { includeLegacyUserId: true }),
+    profile: shown,
+    shownToOthers: toStrangers === shown.displayName ? null : toStrangers,
     account: { displayName: copy.display_name, avatarUrl: copy.avatar_url },
     followsAccount: { displayName: follows.display_name, avatarUrl: follows.avatar_url },
   };
