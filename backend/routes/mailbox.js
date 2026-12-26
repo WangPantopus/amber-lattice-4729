@@ -14,6 +14,7 @@ const mailDelivery = require('../services/mailDelivery');
 // What the apps read about a piece (SRV-2), and its kept "Pantopus read this for you" note.
 const mailPiece = require('../services/mailPiece');
 const mailSummaries = require('../services/mailSummaries');
+const aiSetting = require('../services/pulse/aiSetting');
 // Private enclosures (SRV-4).
 const mailEnclosures = require('../services/mailEnclosures');
 // A bill's invoice, read live (SRV-7).
@@ -5159,7 +5160,7 @@ router.get('/:id', verifyToken, async (req, res) => {
     // "Pantopus read this for you": the kept note, or one made now on this first open (never for a removed piece;
     // a failure leaves no note).
     if (!mail.removed && !mailPiece.summaryOf(mail)) {
-      const note = await mailSummaries.ensureSummary(mail, userId);
+      const note = await mailSummaries.ensureSummary(mail, userId, { may: () => aiSetting.mayStartByItself(req) });
       if (note) mail.mail_extracted = { ...(mail.mail_extracted || {}), summary: note.text };
       if (note && !mailPiece.keyFacts(mail.key_facts).length) mail.key_facts = note.key_facts;
     }

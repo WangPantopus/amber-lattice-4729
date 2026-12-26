@@ -118,6 +118,7 @@ export default function MyListingsPage() {
             label: 'New listing',
             onClick: () => router.push('/app/marketplace?create=true'),
           }}
+          secondaryActions={allListings.length ? [{ label: 'Insights', onClick: () => router.push('/app/insights/listings') }] : undefined}
           tabs={STATUS_TABS.map((t) => ({
             key: t.key,
             label: t.label,

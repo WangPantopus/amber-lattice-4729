@@ -95,9 +95,15 @@ function PlansGate({ pathname, children }: { pathname: string; children: ReactNo
             <h1 className="text-xl font-semibold">
               {flag.error ? 'Couldn’t load Plans' : 'Plans is unavailable'}
             </h1>
-            <Link href="/app/place" className="text-primary-700">
-              Back to Place
-            </Link>
+            {flag.error ? (
+              <button type="button" className={secondaryClass} onClick={flag.retry}>
+                Try again
+              </button>
+            ) : (
+              <Link href="/app/place" className="text-primary-700">
+                Back to Place
+              </Link>
+            )}
           </>
         )}
       </div>

@@ -38,10 +38,10 @@ const ROUTES_WITH_PAGE_FAB = ['/app/homes/'];
  * the composer's Send button. The Mailbox has its own actions under each
  * letter, and the button sat on Shred. A story in Around you's Story Reader
  * has its own reply box and Repost with your words, and the button sat on its
- * text. A booking and a bill have their own buttons along the bottom, and the button
- * sat on them. A business's page has its bag there. No quick-actions button there at all.
+ * text. A booking, a bill and the steps of setting up booking have their own buttons along the
+ * bottom, and the button sat on them. A business's page has its bag there. No quick-actions button there at all.
  */
-const ROUTES_WITHOUT_FAB = ['/app/chat', '/app/mailbox', '/app/moments', '/app/plans', '/app/today/around', '/app/today/needs-you', '/app/at-home', '/app/tables', '/app/today/week', '/app/taken-care-of', '/app/settings/memory', '/app/scheduling/bookings', '/app/invoice', '/app/b'];
+const ROUTES_WITHOUT_FAB = ['/app/chat', '/app/mailbox', '/app/moments', '/app/plans', '/app/today/around', '/app/today/needs-you', '/app/at-home', '/app/tables', '/app/today/week', '/app/taken-care-of', '/app/settings/memory', '/app/scheduling/bookings', '/app/scheduling/setup', '/app/invoice', '/app/b'];
 
 /** A business's own chats (its inbox's conversations): chat, under the business's address, the older one too. */
 export const isBusinessChat = (pathname: string) => /^\/app\/business(?:es)?\/[^/]+\/(?:chat|inbox)(?:\/|$)/.test(pathname);

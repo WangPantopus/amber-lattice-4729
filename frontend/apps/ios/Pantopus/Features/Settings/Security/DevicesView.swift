@@ -5,7 +5,7 @@
 //  Settings → Security & devices. Trusted-device registry with the current
 //  device pinned, trust badges and last-seen; swipe / Remove on another
 //  device → step-up → `DELETE /api/auth/devices/:id`; "Sign out of all
-//  other devices"; "Lockdown" (sign out everywhere); security preferences
+//  other devices"; "Sign out everywhere"; security preferences
 //  (restore grants, new-device email) behind step-up; recent security
 //  events. Wrapped in `SensitiveScreenGuard` like the money surfaces so
 //  the list itself is behind Face ID / passcode (5-minute grace); each
@@ -105,7 +105,7 @@ public struct DevicesView: View {
             isPresented: place.isPresented(Bindable(viewModel).isLockdownConfirmPresented),
             titleVisibility: .visible
         ) {
-            Button("Lockdown — sign out everywhere", role: .destructive) {
+            Button("Sign out everywhere", role: .destructive) {
                 Task { await viewModel.lockdown() }
             }
             .accessibilityIdentifier("settings.devices.confirm.primary")
@@ -335,7 +335,7 @@ public struct DevicesView: View {
             } label: {
                 actionLabel(
                     icon: .shieldAlert,
-                    title: "Lockdown — sign out everywhere",
+                    title: "Sign out everywhere",
                     subtitle: "Signs out every device, including this one.",
                     isLoading: viewModel.isLockingDown,
                     tint: Theme.Color.error

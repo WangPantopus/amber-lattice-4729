@@ -919,7 +919,7 @@ private fun DoneForTheYear(onClose: () -> Unit) {
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = Spacing.s2),
         )
-        CardButton("Back to your mail", onClick = onClose, modifier = Modifier.padding(top = Spacing.s6))
+        CardButton("Done", onClick = onClose, modifier = Modifier.padding(top = Spacing.s6))
     }
 }
 
@@ -973,7 +973,7 @@ internal fun TakeBackDialog(
 
 /**
  * A sent card: just now ("On its way", with "See it in Sent") or today's card, with when it arrives, Take it back and
- * Back to your mail.
+ * Done.
  */
 @Composable
 internal fun SentCardSection(
@@ -1038,7 +1038,7 @@ internal fun SentCardSection(
                     modifier = Modifier.testTag("sendCardTakeBack"),
                 )
             }
-            CardButton("Back to your mail", onClick = onClose, modifier = Modifier.testTag("sendCardBackToMail"))
+            CardButton("Done", onClick = onClose, modifier = Modifier.testTag("sendCardBackToMail"))
             if (onSeeInSent != null) {
                 CardButton(
                     "See it in Sent",

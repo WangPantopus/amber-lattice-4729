@@ -238,7 +238,7 @@ private val Sections =
                         answer =
                             "Mail is asynchronous and ceremonial — it lands in your mailbox, can carry " +
                                 "attachments and trust signals, and you reply when you're ready. " +
-                                "Chats are real-time and live in the inbox tab.",
+                                "Chats are real-time and open from the speech bubble at the top right.",
                     ).takeIf { LaunchFeatures.mailbox },
                     Item(
                         question = "Why didn't my message send?",

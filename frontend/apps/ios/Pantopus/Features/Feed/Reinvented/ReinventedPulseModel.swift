@@ -49,6 +49,7 @@ final class ReinventedPulseModel {
     /// Around me's first page (2026-11-29): how many of the reader's people's posts and Moments have no place, for that row.
     private(set) var noPlaceCount = 0
     private(set) var noPlaceCountMore = false
+    private(set) var placeUnknown = false // no Home and no location: nothing is "around here"
     /// How many things the box holds (first page), and whether the map's cap was reached; nil without a box.
     private(set) var count: Int?
     private(set) var countMore = false
@@ -405,6 +406,7 @@ final class ReinventedPulseModel {
         moreFailed = false
         if !appending {
             bands = page.bands
+            placeUnknown = page.needsPlace
             if let chips = page.chips { self.chips = chips.isEmpty ? ["all"] : chips }
             if box == nil, reach == "around", page.holdsOwnArea { place.wholeShown = true }
             name(page)

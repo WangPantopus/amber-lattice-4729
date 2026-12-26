@@ -243,6 +243,12 @@ export async function getDrawers(): Promise<MailboxDrawers> {
   });
 }
 
+/** The Mailbox's other pages that can be empty, and whether this person has something in each (GET …/v2/p3/pages). */
+export type MailboxPageKey = 'deleted' | 'map' | 'community' | 'tasks' | 'records' | 'memory' | 'earn';
+export async function getMailboxPages(): Promise<Partial<Record<MailboxPageKey, boolean>>> {
+  return call(async () => (await get<{ pages?: Partial<Record<MailboxPageKey, boolean>> } | null>('/api/mailbox/v2/p3/pages'))?.pages ?? {});
+}
+
 /**
  * GET /api/mailbox/v2/search: everything the person can read (Me, Home after
  * proof, Biz), filed and archived included; at most 50 a page.
