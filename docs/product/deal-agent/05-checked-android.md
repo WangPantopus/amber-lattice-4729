@@ -190,7 +190,8 @@ person, then found and read as another person and signed out.
 
 Found there and repaired: the seller's public list gave strangers the approximate point of a `neighborhood_only` listing (on the server, for the
 website and both phones); after the camera the page said both "Use my saved address" and "Pickup location not specified"; the last page promised
-that people nearby find a listing that has no point.
+that people nearby find a listing that has no point; and the form promised that Pantopus shares the address, which nothing does: "You share your
+address yourself, after you say yes."
 
 The place search was a stand-in with two made-up places: there is no key for the real one here.
 
