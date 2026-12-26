@@ -101,6 +101,8 @@ fun UniversalSearchScreen(
     onOpenCard: ((CardSheetKind?, CardGoing) -> Unit)? = null,
     /** Screens of Pantopus the words ask for ("my receipts"), and asking Pantopus AI; null where neither is offered. */
     goTo: GoToRoutes? = null,
+    /** "Invite someone to Pantopus", where a person looked for isn't here. */
+    onInvite: (() -> Unit)? = null,
     viewModel: UniversalSearchViewModel = hiltViewModel(),
     cards: CardSheetViewModel = hiltViewModel(),
     goToFinder: GoToViewModel = hiltViewModel(),
@@ -114,7 +116,9 @@ fun UniversalSearchScreen(
     // The card these words ask for, matched on this phone; "gift card" and "birthday cake" ask for none.
     val card = remember(query, sheet) { cardAnswer(query, sheet) }?.takeIf { onOpenCard != null && activeTab == UniversalSearchTab.All }
     val goToHere = goTo?.takeIf { activeTab == UniversalSearchTab.All }
-    val found = rememberGoTo(query, goToHere, goToFinder)
+    // This is where people are found: "find people" asks for no other screen here.
+    val asked = rememberGoTo(query, goToHere, goToFinder)
+    val found = asked.copy(places = asked.places.filter { it.key != "find_people" })
     val hasAnswer = card != null || found.places.isNotEmpty()
     // Once the words are known to ask for no screen of ours.
     val asks = goToHere != null && !hasAnswer && found.answered == query.trim()
@@ -153,6 +157,7 @@ fun UniversalSearchScreen(
                 goToHere?.onAsk?.invoke()
                 Unit
             }.takeIf { asks },
+        onInvite = onInvite,
     )
 }
 
@@ -178,7 +183,9 @@ internal fun UniversalSearchContent(
     answers: @Composable () -> Unit = {},
     /** The last row, asking Pantopus AI the same words; null while there is none. */
     onAsk: (() -> Unit)? = null,
+    onInvite: (() -> Unit)? = null,
 ) {
+    val invites = onInvite.takeIf { activeTab == UniversalSearchTab.People }
     Column(
         modifier =
             Modifier
@@ -209,6 +216,7 @@ internal fun UniversalSearchContent(
                                 "try “my receipts” or “garbage day”.",
                         showBrowseNearby = activeTab == UniversalSearchTab.Businesses,
                         onBrowseNearbyBusinesses = onBrowseNearbyBusinesses,
+                        onInvite = invites,
                     )
                 UniversalSearchUiState.Loading -> ShimmerSection()
                 is UniversalSearchUiState.Empty ->
@@ -230,6 +238,7 @@ internal fun UniversalSearchContent(
                         onBrowseNearbyBusinesses = onBrowseNearbyBusinesses,
                         askWords = query.trim(),
                         onAsk = onAsk,
+                        onInvite = invites ?: onInvite.takeIf { activeTab == UniversalSearchTab.All && !hasAnswer },
                     )
                 is UniversalSearchUiState.Error ->
                     ErrorState(
@@ -480,6 +489,7 @@ private fun PromptSection(
     onBrowseNearbyBusinesses: () -> Unit,
     askWords: String = "",
     onAsk: (() -> Unit)? = null,
+    onInvite: (() -> Unit)? = null,
 ) {
     Column(modifier = Modifier.fillMaxSize().testTag(tag)) {
         if (showBrowseNearby) {
@@ -490,7 +500,13 @@ private fun PromptSection(
         }
         // Over the note, which takes the rest of the page.
         if (onAsk != null) SearchAsksPantopusRow(askWords, onAsk, Modifier.padding(horizontal = Spacing.s4, vertical = Spacing.s3))
-        EmptyState(icon = PantopusIcon.Search, headline = headline, subcopy = subcopy)
+        EmptyState(
+            icon = PantopusIcon.Search,
+            headline = headline,
+            subcopy = subcopy,
+            ctaTitle = onInvite?.let { "Invite someone to Pantopus" },
+            onCta = onInvite,
+        )
     }
 }
 

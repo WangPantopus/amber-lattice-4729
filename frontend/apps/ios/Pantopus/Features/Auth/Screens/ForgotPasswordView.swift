@@ -14,10 +14,14 @@ import SwiftUI
 
 struct ForgotPasswordView: View {
     @Environment(AuthManager.self) private var auth
-    @State private var viewModel = ForgotPasswordViewModel()
+    @State private var viewModel: ForgotPasswordViewModel
     let onBack: () -> Void
 
-    init(onBack: @escaping () -> Void = {}) {
+    /// `email`: the address already typed at sign-in.
+    init(email: String = "", onBack: @escaping () -> Void = {}) {
+        let form = ForgotPasswordViewModel()
+        form.email = email.trimmingCharacters(in: .whitespaces)
+        _viewModel = State(initialValue: form)
         self.onBack = onBack
     }
 

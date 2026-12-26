@@ -65,6 +65,7 @@ import app.pantopus.android.ui.components.CreateAskButton
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.MessagesButton
 import app.pantopus.android.ui.components.NavigationMenuButton
+import app.pantopus.android.ui.components.NotificationsButton
 import app.pantopus.android.ui.components.OfflineBanner
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.RefreshFailedLine
@@ -273,7 +274,14 @@ fun TodayTabScreen(
     }
     // The Today tab (the side menu marks it), for the guidance cards: card 3, its third line only with the switch.
     if (onOpenMenu != null) {
-        GuidanceSpot(GuidanceSpotFacts(GuidanceScreen.Today, ready = state != TodayTabUiState.Loading, showsAroundYou = aroundPage != null))
+        GuidanceSpot(
+            GuidanceSpotFacts(
+                GuidanceScreen.Today,
+                ready = state != TodayTabUiState.Loading,
+                showsAroundYou = aroundPage != null,
+                withoutPlace = state !is TodayTabUiState.Loaded,
+            ),
+        )
     }
     LaunchedEffect(scrollToTop, ideas?.today) {
         scrollToTop?.collect {
@@ -843,6 +851,7 @@ private fun TodayTitleRow(
         if (onOpenMenu != null) {
             ShopSearchButton(testTag = "today.shop", modifier = Modifier.offset(y = (-10).dp), size = 40.dp)
             CreateAskButton(testTag = "today.create", modifier = Modifier.offset(y = (-10).dp), size = 40.dp)
+            NotificationsButton(testTag = "today.notifications", modifier = Modifier.offset(y = (-10).dp))
         }
         if (onOpenMenu != null) MessagesButton(testTag = "today.chat", modifier = Modifier.offset(y = (-10).dp))
     }
