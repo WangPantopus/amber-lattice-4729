@@ -419,6 +419,8 @@ public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
     public let talk: Talk?
     /// "Pantopus, for Alex": it said yes for them.
     public let byLine: String?
+    /// When, and in one line whether everything asked for is part of it.
+    public let card: ItemCard?
 
     /// Its payment was begun and not finished: "Finish $85 booking".
     public var isBeingPaid: Bool {
@@ -431,7 +433,7 @@ public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, person, rows, extras, message, review, counter, status, badge, propose, talk
+        case id, person, rows, extras, message, review, counter, status, badge, propose, talk, card
         case userId = "user_id"
         case updatedAt = "updated_at"
         case amountCents = "amount_cents"
