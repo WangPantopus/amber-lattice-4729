@@ -280,7 +280,7 @@ private fun RepeatingControls(
 private fun Lately(page: RepeatPageResponse) {
     if (page.history.isEmpty()) return
     DealGroup {
-        DealLabel("What I did")
+        DealLabel("What happened")
         DealRowsCard(Modifier.testTag("deal.history"), page.history.map { run -> { DealRow(run.day, run.line.orEmpty()) } })
     }
 }

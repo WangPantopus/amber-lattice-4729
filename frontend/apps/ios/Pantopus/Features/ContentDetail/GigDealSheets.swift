@@ -120,7 +120,7 @@ private struct GigTalkPages: ViewModifier {
             .navigationDestination(item: $pages.talking) { page in
                 GigTalkPageView(
                     model: GigTalkModel(
-                        gigId: viewModel.gigId,
+                        about: .gig(viewModel.gigId),
                         talkId: page.talkId,
                         toast: page.toast.map { ToastMessage(text: $0, kind: .success) }
                     ),
@@ -176,11 +176,12 @@ struct GigHelperTalk: View {
                 isLive: talk.isLive,
                 lead: talk.isLive ? talk.line : nil,
                 line: talk.statusLine,
+                badge: talk.badge,
                 identifier: "gigDetail.talk",
                 action: onOpen
             )
             if talk.isLive, hasBid {
-                DealNote(text: "Changing your bid or taking it back ends the discussion.").accessibilityIdentifier("gigDetail.talk.note")
+                DealNote(text: "Changing your bid or withdrawing it ends the discussion.").accessibilityIdentifier("gigDetail.talk.note")
             }
         }
         .padding(.horizontal, Spacing.s5)

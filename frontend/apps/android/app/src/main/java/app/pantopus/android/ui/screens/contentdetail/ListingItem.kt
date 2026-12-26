@@ -22,6 +22,7 @@ import app.pantopus.android.ui.screens.compose.listing.ListingComposeStep
 import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealTone
+import app.pantopus.android.ui.screens.deals.handover.KeptHere
 import app.pantopus.android.ui.screens.deals.items.ItemAskPart
 import app.pantopus.android.ui.screens.deals.items.ItemFactsPart
 import app.pantopus.android.ui.screens.deals.items.ItemHandoffPart
@@ -46,6 +47,7 @@ import java.time.Instant
  */
 
 /** The ways from a listing to what the deal agent adds to it. */
+@Suppress("LongParameterList")
 class ListingItemRoutes(
     /** The listing's form, on one of its steps. */
     val onEditAt: (listingId: String, step: ListingComposeStep) -> Unit,
@@ -59,6 +61,8 @@ class ListingItemRoutes(
     val onSell: (listingId: String) -> Unit,
     val onDeal: (dealId: String) -> Unit,
     val onTalk: (listingId: String, talkId: String) -> Unit,
+    /** An item that is kept for its buyer: the handover. */
+    val onKept: (listingId: String, offerId: String) -> Unit,
     /** What the offer's form left to say once it closed: "Sent. Your $365 offer is with the seller." */
     val said: StateFlow<String?>,
     val onSaid: () -> Unit,
@@ -83,6 +87,7 @@ internal fun ListingItemNotice(
     ) {
         if (viewModel.isOwnedByMe()) {
             if (listing.status == "active") WaitingQuestions({ routes.onQuestion(listing.id, it) })
+            KeptHere(listing.id, { routes.onKept(listing.id, it) })
             SellCardHere(SellRoutes(onSell = { routes.onSell(listing.id) }, onDeal = routes.onDeal))
         } else if (mine != null) {
             OwnOfferCard(mine, forSale = item.canOffer) { routes.onMyOffer(listing.id) }
@@ -127,12 +132,16 @@ private fun OwnOfferCard(
                 Modifier.testTag("listingDetail.open"),
                 onClick = onOpen,
             ) { DealBadge(offer.badge) }
-        offer.isCanceled -> DealCard(CANCELED, null, Modifier.testTag("listingDetail.canceled")) { DealBadge(offer.badge) }
+        offer.isCanceled ->
+            DealCard(CANCELED, null, Modifier.testTag("listingDetail.canceled"), onClick = onOpen.takeIf { offer.hasMore }) {
+                DealBadge(offer.badge)
+            }
         offer.status == "completed" ->
             DealCard(
                 "It’s yours",
-                price?.let { "You agreed on $it. This sale is done." } ?: "This one is done.",
+                WRONG.takeIf { offer.hasMore } ?: price?.let { "You agreed on $it. This sale is done." } ?: "This one is done.",
                 Modifier.testTag("listingDetail.bought"),
+                onClick = onOpen.takeIf { offer.hasMore },
             ) { DealBadge(offer.badge) }
         !offer.stands && offer.status != "withdrawn" && offer.isRecent -> EndedOfferCard(offer, forSale)
     }
@@ -141,6 +150,10 @@ private fun OwnOfferCard(
 /** It was marked done, and a problem, a dispute or money that goes back is open still. */
 private val ListingOfferDto.isStillOpen: Boolean
     get() = status == "completed" && badge != null && badge?.key !in DONE && !isCanceled
+
+/** For two days after it ended its page still says what became of the money, and takes a problem. */
+private val ListingOfferDto.hasMore: Boolean get() = reservation?.now != null
+private const val WRONG = "If something is wrong with it, say so here within two days."
 
 /** What the badge of a sale says when nothing is open. */
 private val DONE = setOf("completed", "paid")

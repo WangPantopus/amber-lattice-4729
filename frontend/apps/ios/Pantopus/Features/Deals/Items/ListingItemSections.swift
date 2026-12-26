@@ -10,14 +10,20 @@ import SwiftUI
 
 struct ListingItemSections: View {
     let block: ListingItemBlock
+    let listingId: String
     let isMine: Bool
+    /// What a buyer ticks to ask about.
+    let asking: ItemAskModel
     /// The seller changes it; with a fact, that one comes into sight.
     let onChange: (String?) -> Void
+    /// A buyer asked: the listing says what became of it.
+    let onAsked: () async -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s5) {
             if !block.facts.isEmpty { facts }
             if isMine, !block.missing.isEmpty { missing }
+            if !isMine, asks { ItemAskSection(block: block, listingId: listingId, model: asking, onAsked: onAsked) }
             if isMine || block.handoff != nil { handoff }
         }
         .padding(.horizontal, Spacing.s5)
@@ -26,9 +32,14 @@ struct ListingItemSections: View {
         .accessibilityIdentifier("listingItem")
     }
 
+    /// There is something to ask, or something that was asked.
+    private var asks: Bool {
+        block.canAsk == true && !block.missing.isEmpty || block.missing.contains { $0.asked != nil }
+    }
+
     private var facts: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            DealOverline(text: isMine ? "What you confirmed" : "About this item")
+            DealOverline(text: "Confirmed details")
             ForEach(block.facts) { DealCheckLine(text: $0.text) }
             if !isMine, let note = block.factsNote { DealNote(text: note) }
         }
@@ -38,7 +49,7 @@ struct ListingItemSections: View {
 
     private var missing: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            DealOverline(text: "What it doesn\u{2019}t say")
+            DealOverline(text: "Unanswered questions")
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                 ForEach(Array(block.missing.enumerated()), id: \.element.id) { index, fact in
                     if index > 0 { PlaceRowDivider() }

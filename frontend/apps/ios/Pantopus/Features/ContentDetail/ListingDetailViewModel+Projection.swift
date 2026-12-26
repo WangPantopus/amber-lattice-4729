@@ -12,7 +12,8 @@ extension ListingDetailViewModel {
         _ listing: ListingDTO,
         viewerUserId: String? = nil,
         checkoutButton: ContentDetailDockButton? = nil,
-        myOffer: ListingOfferDTO? = nil
+        myOffer: ListingOfferDTO? = nil,
+        talkStart: ItemTalkList.Start? = nil
     ) -> ContentDetailContent {
         let isViewerOwner: Bool = {
             guard let owner = listing.userId, !owner.isEmpty,
@@ -42,7 +43,13 @@ extension ListingDetailViewModel {
             counterparty: counterparty(for: listing, isViewerOwner: isViewerOwner),
             modules: modules(for: listing),
             trustCapsules: [],
-            dock: dock(isViewerOwner: isViewerOwner, sold: sold, onHold: onHold, checkoutButton: checkoutButton, myOffer: myOffer)
+            dock: sold ? soldDock : dock(
+                isViewerOwner: isViewerOwner,
+                onHold: onHold,
+                checkoutButton: checkoutButton,
+                myOffer: myOffer,
+                talkStart: talkStart
+            )
         )
     }
 
@@ -135,19 +142,18 @@ extension ListingDetailViewModel {
         return modules
     }
 
+    private static let soldDock = ContentDetailDock(
+        secondary: ContentDetailDockButton(label: "Seller", icon: .shoppingBag),
+        primary: ContentDetailDockButton(label: "Find similar", icon: .search)
+    )
+
     private static func dock(
         isViewerOwner: Bool,
-        sold: Bool,
         onHold: Bool,
         checkoutButton: ContentDetailDockButton?,
-        myOffer: ListingOfferDTO?
+        myOffer: ListingOfferDTO?,
+        talkStart: ItemTalkList.Start?
     ) -> ContentDetailDock {
-        if sold {
-            return ContentDetailDock(
-                secondary: ContentDetailDockButton(label: "Seller", icon: .shoppingBag),
-                primary: ContentDetailDockButton(label: "Find similar", icon: .search)
-            )
-        }
         if !isViewerOwner, let checkoutButton {
             return ContentDetailDock(
                 secondary: ContentDetailDockButton(label: "Message", icon: .send),
@@ -173,7 +179,10 @@ extension ListingDetailViewModel {
         }
         return ContentDetailDock(
             secondary: ContentDetailDockButton(label: "Message", icon: .send),
-            primary: ContentDetailDockButton(label: primaryLabel, icon: nil)
+            primary: ContentDetailDockButton(label: primaryLabel, icon: nil),
+            // "Suggest terms first": a discussion before any offer.
+            quiet: isViewerOwner || myOffer != nil ? nil : talkStart.map { ContentDetailDockButton(label: $0.label, icon: nil) },
+            quietNote: isViewerOwner || myOffer != nil ? nil : talkStart?.line
         )
     }
 

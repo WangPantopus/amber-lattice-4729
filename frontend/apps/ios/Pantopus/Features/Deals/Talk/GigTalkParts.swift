@@ -108,12 +108,11 @@ struct GigTalkOfferCard: View {
             GigTalkWhy(lines: why)
             VStack(alignment: .leading, spacing: 0) {
                 Divider().background(Theme.Color.appBorderSubtle)
-                Text(offer.timeLine?.dotsStay ?? "No time said yet")
-                    .scaledFont(15)
-                    .foregroundStyle(offer.timeLine == nil ? Theme.Color.appTextSecondary : Theme.Color.appText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.vertical, 7)
-                    .accessibilityIdentifier("\(identifier).time")
+                ForEach(Array(offer.itemRows.enumerated()), id: \.offset) { index, row in
+                    if index > 0 { Divider().background(Theme.Color.appBorderSubtle) }
+                    DealRow(label: row.label, value: row.value, isStrong: row.strong == true).padding(.vertical, -5)
+                }
+                if offer.itemRows.isEmpty { time }
                 ForEach(offer.rows) { row in
                     Divider().background(Theme.Color.appBorderSubtle)
                     CompareBidRow(row: row, isTight: true)
@@ -136,6 +135,15 @@ struct GigTalkOfferCard: View {
         .overlay(shape.strokeBorder(isOpen ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: isOpen ? 2 : 1))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(identifier)
+    }
+
+    private var time: some View {
+        Text(offer.timeLine?.dotsStay ?? "No time said yet")
+            .scaledFont(15)
+            .foregroundStyle(offer.timeLine == nil ? Theme.Color.appTextSecondary : Theme.Color.appText)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 7)
+            .accessibilityIdentifier("\(identifier).time")
     }
 
     private var shape: RoundedRectangle {
@@ -210,7 +218,12 @@ struct GigTalkMoneyRows: View {
                 DealCard(title: said.title, line: said.line, tone: money.tone == "warn" ? .warning : .info, identifier: "talk.moneyLine")
             }
             ForEach(money.warnings ?? [], id: \.self) { warning in
-                DealCard(title: warning.line, tone: .warning, identifier: "talk.warning.\(warning.kind ?? "")")
+                DealCard(
+                    title: warning.title ?? warning.line,
+                    line: warning.title == nil ? nil : warning.line,
+                    tone: .warning,
+                    identifier: "talk.warning.\(warning.kind ?? "")"
+                )
             }
         }
     }
@@ -222,6 +235,8 @@ struct GigTalkCard: View {
     /// "$85 on the table", in bold before the rest.
     var lead: String?
     let line: String
+    /// Where it stands, in the server's word.
+    var badge: DealBadge?
     let identifier: String
     let action: () -> Void
 
@@ -238,9 +253,10 @@ struct GigTalkCard: View {
         Button(action: action) {
             HStack(alignment: .center, spacing: Spacing.s3) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(isLive ? "For discussion" : "Discussion ended")
+                    Text(isLive ? "Terms for discussion" : "Discussion ended")
                         .scaledFont(16, weight: .semibold)
                         .foregroundStyle(Theme.Color.primaryInkStrong)
+                    DealBadgeLabel(badge: badge).padding(.vertical, 1)
                     words
                         .scaledFont(14)
                         .foregroundStyle(Theme.Color.appTextSecondary)
@@ -293,6 +309,7 @@ struct GigTalkItemRow: View {
                         quiet(rating).accessibilityLabel(DealWords.spoken(rating: item.with.ratingLine ?? rating))
                     }
                     if !isBeside { price }
+                    DealBadgeLabel(badge: item.badge).padding(.vertical, 2)
                     quiet(item.statusLine)
                 }
                 .multilineTextAlignment(.leading)

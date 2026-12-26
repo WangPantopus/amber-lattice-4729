@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ModalBottomSheet
@@ -46,6 +48,7 @@ import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.components.toastDurationMillis
+import app.pantopus.android.ui.screens.deals.handover.CodeHere
 import app.pantopus.android.ui.screens.deals.items.inDollars
 import app.pantopus.android.ui.screens.deals.items.stands
 import app.pantopus.android.ui.screens.inbox.items.SendInChat
@@ -191,6 +194,8 @@ fun ListingDetailScreen(
         scrollFooter = { ListingItemParts(viewModel, items) },
     )
 
+    if (state is ContentDetailUiState.Error) CodeAtTheDoor(viewModel.listingId, items)
+
     if (sheetVisible) {
         ModalBottomSheet(
             modifier = Modifier.sheetKeyboardRules(),
@@ -294,10 +299,22 @@ private fun openedItemOffer(
 ): Boolean {
     val listing = viewModel.listingSnapshot()
     if (items == null || listing?.item == null) return false
-    val pays = viewModel.hasCheckoutAction() && !viewModel.mustLookAgain()
+    val pays = viewModel.hasCheckoutAction() && !viewModel.mustLookAgain() && !viewModel.isKept()
     if (viewModel.isOwnedByMe() || viewModel.isSold() || pays) return false
     if (viewModel.newestOfferSnapshot()?.stands == true) items.onMyOffer(listing.id) else items.onOffer(listing.id)
     return true
+}
+
+/** The listing couldn't be read: whoever stands at the door without a connection still gets to their code. */
+@Composable
+private fun CodeAtTheDoor(
+    listingId: String,
+    items: ListingItemRoutes?,
+) {
+    if (items == null) return
+    Box(modifier = Modifier.fillMaxSize().navigationBarsPadding().padding(Spacing.s5), contentAlignment = Alignment.BottomCenter) {
+        CodeHere(listingId, { items.onMyOffer(listingId) })
+    }
 }
 
 /** "Do you have it?", while the server asks: a yes goes for exactly what the question said. */

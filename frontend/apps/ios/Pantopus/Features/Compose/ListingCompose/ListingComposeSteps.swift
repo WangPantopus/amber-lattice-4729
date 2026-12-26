@@ -340,6 +340,8 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
     public var bestByDay: String?
     /// Comp-range suggestion returned with the AI vision draft.
     public var priceSuggestion: ListingComposePriceSuggestion?
+    /// Who can see it once it is up.
+    public var audience: ListingAudience
 
     public init(
         step: Int = ListingComposeStep.photos.rawValue,
@@ -358,7 +360,8 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
         backendCategory: String? = nil,
         ingredients: String = "",
         bestByDay: String? = nil,
-        priceSuggestion: ListingComposePriceSuggestion? = nil
+        priceSuggestion: ListingComposePriceSuggestion? = nil,
+        audience: ListingAudience = .everyone
     ) {
         self.step = step
         self.entryMode = entryMode
@@ -377,6 +380,7 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
         self.ingredients = ingredients
         self.bestByDay = bestByDay
         self.priceSuggestion = priceSuggestion
+        self.audience = audience
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -397,6 +401,7 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
         case ingredients
         case bestByDay
         case priceSuggestion
+        case audience
     }
 
     public init(from decoder: any Decoder) throws {
@@ -418,6 +423,7 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
         ingredients = try container.decodeIfPresent(String.self, forKey: .ingredients) ?? ""
         bestByDay = try container.decodeIfPresent(String.self, forKey: .bestByDay)
         priceSuggestion = try container.decodeIfPresent(ListingComposePriceSuggestion.self, forKey: .priceSuggestion)
+        audience = try container.decodeIfPresent(ListingAudience.self, forKey: .audience) ?? .everyone
     }
 
     public static let empty = ListingComposeFormState()
@@ -437,6 +443,8 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
     public static let titleMaxLength = 80
     public static let descriptionMinLength = 20
     public static let descriptionMaxLength = 2000
+    /// A private match keeps no more than this of it.
+    public static let privateDescriptionMaxLength = 1000
 
     /// The server's limits on `ingredients` (`backend/routes/listings.js`).
     public static let maxIngredients = 50

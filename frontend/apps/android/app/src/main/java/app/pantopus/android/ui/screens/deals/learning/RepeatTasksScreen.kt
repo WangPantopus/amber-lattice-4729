@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.deals.learning
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -176,7 +177,7 @@ private fun RepeatTasksForm(
         routes.onDeal,
         viewModel::load,
     )
-    CareTextAction("Not now", routes.onBack, Modifier.testTag("repeatTasks.notNow"), enabled = !ui.busy)
+    CareTextAction("Not now", routes.onBack, Modifier.fillMaxWidth().testTag("repeatTasks.notNow"), enabled = !ui.busy)
 }
 
 private const val MOST_WINDOWS = 7

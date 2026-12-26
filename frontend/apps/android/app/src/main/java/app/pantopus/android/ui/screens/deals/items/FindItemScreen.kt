@@ -124,7 +124,7 @@ fun FindItemScreen(
             ui.loading -> CareRowsPlaceholder(rows = 6)
             else -> {
                 FindFields(ui, viewModel, routes)
-                FindButtons(ui, online, viewModel)
+                FindButtons(ui, online, viewModel, routes)
             }
         }
     }
@@ -136,6 +136,7 @@ private fun FindButtons(
     ui: FindItemUi,
     online: Boolean,
     viewModel: FindItemViewModel,
+    routes: FindItemRoutes,
 ) = DealButtons(
     DealAction(
         when {
@@ -149,13 +150,19 @@ private fun FindButtons(
         tag = "findItem.start",
     ),
     quiet =
-        DealAction(
-            "Save search only",
-            viewModel::saveOnly,
-            enabled = online,
-            busy = ui.saving,
-            tag = "findItem.saveOnly",
-        ).takeIf { !ui.changes && !ui.draft.repeat.on },
+        when {
+            ui.changes -> null
+            // An alert doesn't repeat.
+            ui.draft.repeat.on -> DealAction("Not now", routes.onBack, enabled = !ui.working, tag = "findItem.notNow")
+            else ->
+                DealAction(
+                    "Save search only",
+                    viewModel::saveOnly,
+                    enabled = online,
+                    busy = ui.saving,
+                    tag = "findItem.saveOnly",
+                )
+        },
     why =
         when {
             !online -> DealWords.OFFLINE
@@ -207,15 +214,6 @@ private fun FindLearning(
     val draft = ui.draft
     val read = ui.read
     if (draft.way == FindItemDraft.EITHER) UsedHere(read?.uses.orEmpty(), "prefer", routes.onPreference)
-    if (!ui.changes || ui.repeats) {
-        RepeatFields(
-            RepeatRole.Buyer,
-            draft.repeat,
-            { viewModel.change(draft.copy(repeat = it)) },
-            read?.problems.orEmpty(),
-            always = ui.repeats,
-        )
-    }
     // What became of it stays in its place while the terms are read again without it.
     var answered by rememberSaveable { mutableStateOf<String?>(null) }
     SuggestionHere(
@@ -233,6 +231,15 @@ private fun FindLearning(
         },
         onStale = viewModel::readAgain,
     )
+    if (!ui.changes || ui.repeats) {
+        RepeatFields(
+            RepeatRole.Buyer,
+            draft.repeat,
+            { viewModel.change(draft.copy(repeat = it)) },
+            read?.problems.orEmpty(),
+            always = ui.repeats,
+        )
+    }
 }
 
 private const val AIM = "target_cents"

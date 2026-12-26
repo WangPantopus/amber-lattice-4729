@@ -130,7 +130,7 @@ struct ListingHandoffFields: View {
 }
 
 /// One or more stretches of hours in the same box.
-private struct ListingHours: View {
+struct ListingHours: View {
     @Binding var hours: [ListingItemDraft.Hours]
     let problem: String?
     let identifier: String

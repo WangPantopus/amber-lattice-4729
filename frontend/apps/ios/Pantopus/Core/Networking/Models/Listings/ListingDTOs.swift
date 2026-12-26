@@ -186,6 +186,8 @@ public struct CreateListingRequest: Encodable, Sendable {
     /// What the seller confirmed and how it changes hands; left out while `deal_items` is off.
     public let item: ItemFactsBody?
     public let handoff: ItemHandoff?
+    /// "Who can see it": the server never answers one that says `private` with a public listing. Left out while `deal_private` is off.
+    public let audience: String?
 
     public init(
         title: String,
@@ -207,7 +209,8 @@ public struct CreateListingRequest: Encodable, Sendable {
         ingredients: [String]? = nil,
         bestByDate: String? = nil,
         item: ItemFactsBody? = nil,
-        handoff: ItemHandoff? = nil
+        handoff: ItemHandoff? = nil,
+        audience: String? = nil
     ) {
         self.title = title
         self.description = description
@@ -229,6 +232,7 @@ public struct CreateListingRequest: Encodable, Sendable {
         self.bestByDate = bestByDate
         self.item = item
         self.handoff = handoff
+        self.audience = audience
     }
 
     private enum CodingKeys: String, CodingKey {

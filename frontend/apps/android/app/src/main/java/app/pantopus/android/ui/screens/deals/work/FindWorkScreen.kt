@@ -187,15 +187,6 @@ private fun WorkLearning(
 ) {
     val terms = ui.terms
     val read = ui.reading.read
-    if (ui.dealId == null || ui.repeats) {
-        RepeatFields(
-            RepeatRole.Helper,
-            terms.repeat,
-            { viewModel.change(terms.repeating(it)) },
-            read?.problems.orEmpty(),
-            always = ui.repeats,
-        )
-    }
     // What became of it stays in its place while the terms are read again without it.
     var answered by rememberSaveable { mutableStateOf<String?>(null) }
     SuggestionHere(
@@ -213,6 +204,15 @@ private fun WorkLearning(
         },
         onStale = viewModel::readAgain,
     )
+    if (ui.dealId == null || ui.repeats) {
+        RepeatFields(
+            RepeatRole.Helper,
+            terms.repeat,
+            { viewModel.change(terms.repeating(it)) },
+            read?.problems.orEmpty(),
+            always = ui.repeats,
+        )
+    }
 }
 
 private const val RADIUS = "radius_miles"
