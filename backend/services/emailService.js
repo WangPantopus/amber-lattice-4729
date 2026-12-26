@@ -618,7 +618,7 @@ Don’t send me invitations: ${unsubscribeLink}
  * docs/product/plans-holidays/06-screens.md, "The emails"): You're in, one reminder, and a change or cancellation;
  * and, to a guest a move to the host's home makes wait (contract 6.8), the move.
  * Never an address: the guest's own link opens the page that shows it.
- * @param {'in'|'reminder'|'changed'|'moved_home'|'cancelled'} kind
+ * @param {'in'|'reminder'|'changed'|'moved_home'|'removed'|'cancelled'} kind
  * @param {Object} words - { hostFirst, title, icon, when, people, day, openCount, changed, newPlace, cancelNote }
  *   people: "2 adults and 1 kid"; day: 'Today' | 'Tomorrow'; changed: 'time' | 'place' | 'both'.
  */
@@ -726,6 +726,18 @@ function planGuestEmailContent(kind, words) {
       lines: [`${title} is now at ${words.hostFirst}’s home. ${words.hostFirst} lets each guest in. When ${words.hostFirst} says yes, the address comes to this email.`],
       facts: [title, words.when].filter(Boolean),
       button: 'Open your invitation',
+      after: [],
+      footer,
+    };
+  }
+  if (kind === 'removed') {
+    // Taken off the plan, or not let in: the words somebody with an account reads, and no link to the plan.
+    return {
+      subject: `${title}: this one didn’t work out`,
+      heading: 'This one didn’t work out',
+      lines: [`${words.hostFirst} couldn’t fit you this time.`],
+      facts: [title, words.when].filter(Boolean),
+      button: null,
       after: [],
       footer,
     };
@@ -929,13 +941,14 @@ Pantopus — Your household, organized.
  * @param {string} opts.toEmail - recipient email
  * @param {string} opts.verifyLink - full URL the user taps to confirm their email
  * @param {boolean} [opts.isResend] - true if this is a resend (adjusts copy)
- * @param {string} [opts.linkExpiresIn] - human-readable link lifetime
+ * @param {string} [opts.linkExpiresIn] - human-readable link lifetime: Supabase Auth's for every emailed link
+ *   (otp_expiry in supabase/config.toml), a sign-up's too
  */
 async function sendVerificationEmail({
   toEmail,
   verifyLink,
   isResend = false,
-  linkExpiresIn = isResend ? '1 hour' : '24 hours',
+  linkExpiresIn = '1 hour',
 }) {
   const subject = isResend
     ? 'Your Pantopus verification link'
@@ -1227,7 +1240,8 @@ async function sendGuestReservationConfirmationEmail({
 
   const daySuffix = ['tomorrow', 'today'].includes(reminderDay) ? ` ${reminderDay}` : '';
   const subject = typed ? `Reminder: ${trainTitle}${daySuffix}`
-    : isReminder ? `Reminder: your Support Train sign-up${daySuffix}` : "You're signed up to help with a Support Train";
+    // The day tells two sign-ups apart: it is the slot's, nothing anybody typed.
+    : isReminder ? `Reminder: your Support Train sign-up${daySuffix}` : `You're signed up to help with a Support Train${slotDate ? ` on ${slotDate}` : ''}`;
   const contributionDetail = typed ? (contributionMode === 'takeout' ? restaurantName : dishTitle) : null;
   const greetingHtml = typed
     ? `Hi <strong>${escapeHtml(guestName)}</strong>, this is a reminder about your upcoming help with <strong>${escapeHtml(trainTitle)}</strong>.`
@@ -1842,12 +1856,25 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+/** An email's plain-text side, made from its HTML: a line per block, and every link with its address ("Manage booking: https://…"). */
 function stripHtml(html) {
   if (!html) return '';
-  return html
+  const words = (piece) => piece.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  // Bold and the like stand inside a sentence: no space where they end ("Repair, tomorrow").
+  return html.replace(/<\/?(?:strong|b|em|i|span)\b[^>]*>/gi, '')
+    .replace(/<head[^>]*>[\s\S]*?<\/head>/gi, '')
     .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
+    .replace(/<a\b[^>]*?\bhref="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_link, href, inside) => {
+      const label = words(inside);
+      return !label || label === href || /^mailto:/i.test(href) ? (label || href) : `${label}: ${href}`;
+    })
+    .replace(/\s+/g, ' ')
+    .replace(/<br\s*\/?>|<\/(?:p|div|h[1-6]|tr|li|table)>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
-    .replace(/\s{2,}/g, ' ')
+    .replace(/&nbsp;/gi, ' ').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#39;/g, "'")
+    .replace(/&amp;/gi, '&')
+    .split('\n').map((line) => line.replace(/\s+/g, ' ').trim()).join('\n')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
 

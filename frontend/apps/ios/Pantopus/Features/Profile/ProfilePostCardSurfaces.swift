@@ -4,7 +4,8 @@
 //
 //  The modals behind a profile's Pulse cards (`ProfilePostCardsModel`): the
 //  card's "Post options" menu (Open plan on your own plan's post, Share…,
-//  Pin to profile on your own posts, Report post), Pulse's report-reason
+//  Pin to profile on your own posts, Hide and Mute in the new Pulse, Report
+//  post), Pulse's report-reason
 //  picker, the Repost chooser and the composer its "Repost with your words"
 //  opens (PULSEREPOST contract §2, §8), and the system share sheet.
 //  Copy and ids follow the Pulse feed's (`FeedPostActionSurfaces`).
@@ -84,6 +85,21 @@ struct ProfilePostCardSurfaces: ViewModifier {
             } message: {
                 Text("Reports are reviewed by the Pantopus team. The author isn't told who reported.")
             }
+            .confirmationDialog(
+                "Mute \(model.mutingName)?",
+                isPresented: place.isPresented(model.mutingPostId) { model.mutingPostId = nil },
+                titleVisibility: .visible
+            ) {
+                Button("Mute", role: .destructive) {
+                    guard let id = model.mutingPostId else { return }
+                    model.mutingPostId = nil
+                    Task { await model.muteAuthor(postId: id) }
+                }
+                .accessibilityIdentifier("profilePostMuteConfirm")
+                Button("Cancel", role: .cancel) { model.mutingPostId = nil }
+            } message: {
+                Text("You won't see their posts in any feed. You can undo this in Settings → Blocked users.")
+            }
             // The Repost chooser is presented by each card's ↻ (PulseCardRepostChooser).
             .systemShareSheet(
                 isPresented: Binding(get: { shareTarget != nil }, set: { if !$0 { shareTarget = nil } }),
@@ -125,6 +141,20 @@ struct ProfilePostCardSurfaces: ViewModifier {
                     Task { await model.togglePin(postId: card.id) }
                 }
                 .accessibilityIdentifier("profilePostOptionsPin")
+            }
+            if model.canHide(card) {
+                Button("Hide this post") {
+                    model.overflowPostId = nil
+                    Task { await model.hide(postId: card.id) }
+                }
+                .accessibilityIdentifier("profilePostOptionsHide")
+            }
+            if model.canMute(card) {
+                Button("Mute \(card.actions.muteEntityName)") {
+                    model.overflowPostId = nil
+                    model.mutingPostId = card.id
+                }
+                .accessibilityIdentifier("profilePostOptionsMute")
             }
             if card.actions.canReport {
                 Button("Report post", role: .destructive) {

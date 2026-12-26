@@ -36,11 +36,11 @@ enum MailSentWords {
         case .emailWaiting:
             if let trouble = piece.emailStatus { return emailStatusLine(trouble) }
             if let sendAt = piece.emailSendAt { return "Email goes \(HolidayCardWords.dayAndTime(sendAt, calendar: calendar))" }
-            return piece.isLetter ? "Waiting for them to claim it" : "Waiting for them to open the email"
+            return piece.isLetter ? "Waiting for them to claim it" : "Waiting for them to save it to a mailbox"
         case .claimed:
             return piece.isLetter ? "They claimed your letter" : "They joined Pantopus and have it"
         case .expired:
-            return piece.isLetter ? "The claim link expired" : "They didn’t open the email in 90 days"
+            return piece.isLetter ? "The claim link expired" : "They didn’t save it to a mailbox in 90 days"
         case .notDelivered:
             // A block withdrew it (memories contract section 8): never why, nor when.
             return "Couldn’t be delivered"
@@ -69,8 +69,8 @@ enum MailSentWords {
     static func linkStatusLine(_ piece: MailSentPiece) -> String? {
         switch piece.status {
         case .claimed: "\(recipientFirst(piece)) opened your link and has your card"
-        case .expired: "Nobody opened your link in 90 days"
-        case .emailWaiting: "Waiting for someone to open your link"
+        case .expired: "Nobody saved it to a mailbox in 90 days"
+        case .emailWaiting: "Waiting for someone to save it to a mailbox"
         default: nil
         }
     }
@@ -101,11 +101,11 @@ enum MailSentWords {
 
     /// Until when it can be taken back.
     static func takeBackLine(_ piece: MailSentPiece, calendar: Calendar = .current) -> String {
-        if piece.byLink { return "You can take it back until someone opens it." }
+        if piece.byLink { return "You can take it back until someone saves it to a mailbox." }
         // A reply (experience plan Part 3) says until when in its own fields.
         let untilISO = piece.cardReply?.takeBackUntil ?? piece.takeBackUntil
         guard !piece.byEmail, let until = MailDates.parse(untilISO) else {
-            return "You can take it back until they open it."
+            return "You can take it back until they save it to a mailbox."
         }
         let when = "\(MailDates.time(until, calendar: calendar)) \(HolidayCardWords.shortDay(untilISO, calendar: calendar))"
         return "It waits for the carrier until \(when) (your clock)."
@@ -149,8 +149,8 @@ enum MailSentWords {
     private static func linkTrailTitle(_ step: MailSentPiece.TrailStep, piece: MailSentPiece) -> String? {
         switch step.step {
         case "emailed": "Your link was ready"
-        case "joined": step.done ? "\(recipientFirst(piece)) opened your link and has your card" : "Someone opens your link"
-        case "returned": "Nobody opened your link in 90 days"
+        case "joined": step.done ? "\(recipientFirst(piece)) opened your link and has your card" : "Someone saves it to a mailbox"
+        case "returned": "Nobody saved it to a mailbox in 90 days"
         default: nil
         }
     }
@@ -180,7 +180,7 @@ enum MailSentWords {
         // Not yet: the drawing's words, as on the web and Android.
         case "joined" where !step.done: piece.isLetter ? "They claim your letter" : "They join Pantopus and have it"
         case "joined": piece.isLetter ? "They claimed your letter" : "They joined Pantopus and have it"
-        case "returned": piece.isLetter ? "The claim link expired" : "They didn’t open the email in 90 days"
+        case "returned": piece.isLetter ? "The claim link expired" : "They didn’t save it to a mailbox in 90 days"
         default: step.step.replacingOccurrences(of: "_", with: " ").capitalized
         }
         return step.done ? title : "\(title) · not yet"

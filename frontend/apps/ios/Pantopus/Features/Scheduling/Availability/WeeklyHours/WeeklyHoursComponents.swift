@@ -340,6 +340,47 @@ struct NoHoursWarningCard: View {
     }
 }
 
+/// The hours were made in New York time and moved to the zone of this person's home. Said once.
+struct ZoneMovedCard: View {
+    let city: String
+    let onOK: () -> Void
+
+    /// "Pacific Time", or "Los Angeles time" where the phone has no name for the zone.
+    private var zone: String {
+        city.hasSuffix("Time") ? city : "\(city) time"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Text(
+                "Your hours are in \(zone) now, where your home is. They were in New York time. "
+                    + "Bookings you already have keep their times."
+            )
+            .pantopusTextStyle(.small)
+            .foregroundStyle(Theme.Color.appText)
+            Button(action: onOK) {
+                Text("OK")
+                    .pantopusTextStyle(.small)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Theme.Color.primary700)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+            }
+            .accessibilityIdentifier("scheduling.weeklyHours.zoneMovedOK")
+        }
+        .padding(.horizontal, Spacing.s3)
+        .padding(.top, Spacing.s3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Color.primary50)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .stroke(Theme.Color.primary200, lineWidth: 1)
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("scheduling.weeklyHours.zoneMoved")
+    }
+}
+
 /// Sky-tinted explainer card shown when the schedule is unset — these hours
 /// are the source the home & business pages compose on (JSX `CompositionGapCard`).
 struct CompositionGapCard: View {

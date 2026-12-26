@@ -97,6 +97,7 @@ final class ReinventedPulseModel {
         var viewer: String?
         if case let .signedIn(user) = AuthManager.shared.state { viewer = user.id }
         cards = ProfilePostCardsModel(viewerId: viewer, client: api, store: ScreenStore.store(for: api))
+        cards.takeOut = Self.takeOut
     }
 
     // MARK: - Reading

@@ -308,6 +308,10 @@ struct ReinventedPulseList: View {
             onOpenPost(postId)
         }
         let going: @MainActor () -> Void = { Task { await cards.tapReaction(postId: postId) } }
+        var options: (@MainActor () -> Void)?
+        if cards.hasOptions(card) {
+            options = { cards.overflowPostId = postId }
+        }
         return VStack(alignment: .leading, spacing: 0) {
             Text(Self.status(of: card))
                 .pulseFont(12.5, weight: .bold)
@@ -329,6 +333,8 @@ struct ReinventedPulseList: View {
                 onTap: open,
                 onPickReaction: { emoji in Task { await cards.pickReaction(postId: postId, emoji: emoji) } },
                 onRSVP: card.attendees == nil ? nil : going,
+                onOverflow: options,
+                optionsDialogs: ProfilePostCardSurfaces.behindOptions(of: postId, model: cards),
                 onToggleSave: { Task { await cards.toggleSave(postId: postId) } },
                 onToggleRepost: { cards.openRepostChooser(postId: postId) },
                 // The author's photo and name open their profile, as in today's Pulse.
@@ -352,15 +358,6 @@ struct ReinventedPulseList: View {
         .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
         .reinventedKeyRing(keys, row: "post-\(postId)")
         .padding(.horizontal, Spacing.s3)
-    }
-
-    /// The one line over a post that stays: its kind (`ReinventedPostKind`), or an Around you story's topic.
-    static func status(of card: PulsePostCardContent) -> String {
-        card.story?.topic ?? card.postKind.line(
-            answers: card.commentCount,
-            wantToGo: card.reaction.signals.map { PostSignalStore.shared.shown($0).count(of: .wantToGo) } ?? 0,
-            going: card.reaction.likeCount
-        )
     }
 }
 

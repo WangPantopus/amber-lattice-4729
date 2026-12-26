@@ -383,11 +383,11 @@ router.get('/user/:userId', optionalAuth, async (req, res) => {
  * GET /api/reviews/gig/:gigId
  * Get all reviews for a specific gig
  */
-router.get('/gig/:gigId', async (req, res) => {
+router.get('/gig/:gigId', optionalAuth, async (req, res) => {
   try {
     const { gigId } = req.params;
 
-    const { data: reviews, error } = await supabaseAdmin
+    const { data: rows, error } = await supabaseAdmin
       .from('Review')
       .select(REVIEW_COLUMNS)
       .eq('gig_id', gigId)
@@ -396,6 +396,12 @@ router.get('/gig/:gigId', async (req, res) => {
     if (error) {
       return res.status(500).json({ error: 'Failed to fetch reviews' });
     }
+    // Each goes to the people its subject chose, as on their profile, and always to the two it is between.
+    const viewerId = req.user?.id || null;
+    const mayRead = await Promise.all((rows || []).map((r) => (
+      viewerId && [r.reviewer_id, r.reviewee_id].includes(viewerId) ? true : reviewsShownTo(viewerId, r.reviewee_id)
+    )));
+    const reviews = (rows || []).filter((_, i) => mayRead[i]);
 
     // Hydrate reviewer info: a writer goes by their Local Profile, as on their posts and comments
     // (services/chatPeople.js).
