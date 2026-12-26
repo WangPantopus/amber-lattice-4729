@@ -1,6 +1,7 @@
 BEGIN;
 
--- Backwards compatible: yes. One new function; nothing existing changes.
+-- Backwards compatible: yes. Three things: a function that sets the day, an owner's access never carries one, and group
+-- chats no longer count somebody whose day has passed as household.
 --
 -- The day somebody's access to a home ends (HomeOccupancy.access_end_at) could only be given with their invitation:
 -- a role change refuses dates on purpose, and nothing else set them. Whoever may remove a person now may also say on
@@ -40,6 +41,12 @@ BEGIN
   -- Access that is over comes back only with a new invitation, which the person accepts.
   IF v_target.is_active IS NOT TRUE OR v_target.verification_status IS DISTINCT FROM 'verified' OR v_before <= v_now THEN
     RETURN jsonb_build_object('ok', false, 'code', 'MEMBER_ACCESS_NOT_CURRENT', 'status', 409); END IF;
+  -- A lease that let them in decides when their access ends; ending the lease finds them by this membership's version.
+  IF EXISTS (SELECT FROM public."HomeLease" l WHERE l.home_id = p_home_id AND l.state = 'active'
+    AND l.primary_resident_user_id = p_target_id AND l.metadata->'landlord_decision'->>'owns_membership' = 'true'
+    AND l.metadata->'landlord_decision'->>'occupancy_id' = v_target.id::text
+    AND l.metadata->'landlord_decision'->>'membership_version' = v_target.membership_version::text) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'LEASE_SETS_ACCESS_END', 'status', 409); END IF;
   IF p_ends_at IS NOT NULL AND (NOT isfinite(p_ends_at) OR p_ends_at <= v_now
     OR coalesce(p_ends_at <= greatest(v_target.start_at, v_target.access_start_at), false)) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'ACCESS_END_INVALID', 'status', 400); END IF;
@@ -52,8 +59,9 @@ BEGIN
     WHERE NOT (p = ANY(v_actor_perms))) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'LONGER_ACCESS_FORBIDDEN', 'status', 403); END IF;
 
-  -- On a current membership end_at is an older kind of end day: the new one takes its place.
-  UPDATE public."HomeOccupancy" SET access_end_at = p_ends_at, end_at = NULL, updated_at = v_now WHERE id = v_target.id;
+  -- end_at is an older kind of end day on some current memberships; where there is one, the two stay together.
+  UPDATE public."HomeOccupancy" SET access_end_at = p_ends_at,
+    end_at = CASE WHEN v_target.end_at IS NOT NULL THEN p_ends_at END, updated_at = v_now WHERE id = v_target.id;
   INSERT INTO public."HomeAuditLog"(home_id, actor_user_id, action, target_type, target_id, metadata)
     VALUES (p_home_id, p_actor_id, 'member_access_end', 'HomeOccupancy', v_target.id,
       jsonb_build_object('user_id', p_target_id, 'from', v_before, 'to', p_ends_at));
@@ -63,6 +71,51 @@ $$;
 
 REVOKE ALL ON FUNCTION public.set_home_member_access_end(uuid, uuid, uuid, timestamptz) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.set_home_member_access_end(uuid, uuid, uuid, timestamptz) TO service_role;
+
+-- An owner's access has no end day. Somebody whose access was to end and who is then confirmed as an owner keeps the
+-- home, whichever way they were confirmed (a claim, a merged claim, an invitation or a transfer all write this row).
+CREATE OR REPLACE FUNCTION public.clear_owner_access_end() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  UPDATE public."HomeOccupancy" SET access_end_at = NULL, end_at = NULL, updated_at = clock_timestamp()
+    WHERE home_id = NEW.home_id AND user_id = NEW.subject_id AND is_active
+      AND (access_end_at IS NOT NULL OR end_at IS NOT NULL);
+  RETURN NULL;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.clear_owner_access_end() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS clear_owner_access_end ON public."HomeOwner";
+CREATE TRIGGER clear_owner_access_end AFTER INSERT OR UPDATE OF owner_status ON public."HomeOwner"
+  FOR EACH ROW WHEN (NEW.owner_status = 'verified' AND NEW.subject_type = 'user')
+  EXECUTE FUNCTION public.clear_owner_access_end();
+
+-- As 20261226021500 left it, and nobody whose access has ended by its day (visibilityPolicy.isHomeMember says the same).
+CREATE OR REPLACE FUNCTION public.group_chat_people(p_user uuid, p_only uuid[] DEFAULT NULL) RETURNS uuid[]
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  WITH known AS (
+    SELECT CASE WHEN r.requester_id = p_user THEN r.addressee_id ELSE r.requester_id END AS id
+      FROM public."Relationship" r
+     WHERE r.status = 'accepted' AND (r.requester_id = p_user OR r.addressee_id = p_user)
+    UNION
+    SELECT theirs.user_id FROM public."HomeOccupancy" mine
+      JOIN public."HomeOccupancy" theirs ON theirs.home_id = mine.home_id AND theirs.is_active AND theirs.end_at IS NULL
+       AND (theirs.access_end_at IS NULL OR theirs.access_end_at > now())
+       AND theirs.verification_status IN ('verified', 'provisional', 'provisional_bootstrap')
+       AND theirs.verification_source <> 'probation'
+     WHERE mine.user_id = p_user AND mine.is_active AND mine.end_at IS NULL
+       AND (mine.access_end_at IS NULL OR mine.access_end_at > now())
+       AND mine.verification_status IN ('verified', 'provisional', 'provisional_bootstrap')
+       AND mine.verification_source <> 'probation'
+  )
+  SELECT coalesce(array_agg(u.id), '{}') FROM known JOIN public."User" u ON u.id = known.id
+   WHERE u.id <> p_user AND u.account_type = 'individual' AND (p_only IS NULL OR u.id = ANY(p_only))
+     AND NOT EXISTS (SELECT 1 FROM public."UserBlock" b
+       WHERE (b.blocker_user_id = p_user AND b.blocked_user_id = u.id)
+          OR (b.blocker_user_id = u.id AND b.blocked_user_id = p_user));
+$$;
+
+REVOKE ALL ON FUNCTION public.group_chat_people(uuid, uuid[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.group_chat_people(uuid, uuid[]) TO service_role;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

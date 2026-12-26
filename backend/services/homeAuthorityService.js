@@ -13,6 +13,7 @@ const MESSAGES = {
   OWN_ACCESS_END_FORBIDDEN: 'You cannot change when your own access ends. You can leave the home instead.',
   ACCESS_END_INVALID: 'Choose a day from today on. To end their access now, remove them.',
   LONGER_ACCESS_FORBIDDEN: 'They may do things here that you may not, so only an owner can give them longer access.',
+  LEASE_SETS_ACCESS_END: 'Their lease decides when their access ends. Whoever manages the lease can end it.',
   MEMBER_ACCESS_NOT_CURRENT: 'Their access has already ended or has not been approved. Invite them again instead.',
   HOME_NOT_FOUND: 'Home not found.', MEMBER_NOT_FOUND: 'Member not found.',
   MEMBER_ROLE_UNKNOWN: 'This member needs an authority review before their role can change.',
