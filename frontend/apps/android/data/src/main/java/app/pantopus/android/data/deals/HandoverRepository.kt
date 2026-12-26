@@ -54,8 +54,8 @@ sealed interface HandoverWent {
 
 /**
  * An item that is kept for its buyer, and how it changes hands (docs/product/deal-agent/09-commitment-contract.md, section 5).
- * Nothing is kept on the phone and nothing is sent later: at the door only the page as it is now counts, so whoever sends a
- * step reads the page again after it, whatever came of it.
+ * Nothing is sent later: at the door only the page as it is now counts, so whoever sends a step reads the page again after it,
+ * whatever came of it. Only the buyer's code is kept on the phone (HandoverCodeStore.kt).
  */
 @Singleton
 class HandoverRepository

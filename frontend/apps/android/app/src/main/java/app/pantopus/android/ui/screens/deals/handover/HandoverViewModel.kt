@@ -16,6 +16,7 @@ import app.pantopus.android.data.api.models.payments.PaymentIntentSheetParamsDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.deals.HandoverCodeStore
 import app.pantopus.android.data.deals.HandoverRepository
 import app.pantopus.android.data.deals.HandoverStep
 import app.pantopus.android.data.deals.HandoverWent
@@ -65,7 +66,7 @@ data class HandoverUi(
     val turns: Int = 0,
     /** "Pacific Time", when the phone is on another clock than the item. */
     val clock: String? = null,
-    /** The buyer's code that counts now. Never kept anywhere else. */
+    /** The buyer's code that counts now, or, while the page can't be read, the last one that did. */
     val code: HandoverCodeDto? = null,
     val looksForCode: Boolean = false,
     /** The card was given to the bank, and its answer isn't here yet. */
@@ -92,6 +93,7 @@ class HandoverViewModel
     @Inject
     constructor(
         private val handover: HandoverRepository,
+        private val codes: HandoverCodeStore,
         private val listings: ListingsRepository,
         private val payments: PaymentsRepository,
         private val auth: AuthRepository,
@@ -120,6 +122,9 @@ class HandoverViewModel
         /** The hold and terms the code in hand is for. A yes that didn't go through uses the code up. */
         private var codeFor: String? = null
         private var usedUp = 0
+
+        /** Whether the phone may still have one from before. */
+        private var mayKeepOne = true
 
         private val me: String? get() = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
 
@@ -150,7 +155,13 @@ class HandoverViewModel
                 is NetworkResult.Failure -> {
                     // Not theirs, or gone: that is an answer. Anything else leaves the page that is there.
                     val gone = result.error is NetworkError.Forbidden || result.error == NetworkError.NotFound
-                    if (gone) draw(null) else _ui.update { it.copy(loading = false, failed = !it.isRead) }
+                    if (gone) {
+                        draw(null)
+                    } else {
+                        // At a door without a connection the code is all that is needed, also when the app was closed meanwhile.
+                        val kept = if (_ui.value.isRead) null else codes.read(listingId)
+                        _ui.update { it.copy(loading = false, failed = !it.isRead, code = if (it.isRead) it.code else kept) }
+                    }
                     null
                 }
             }
@@ -179,7 +190,14 @@ class HandoverViewModel
                 )
             }
             if (before.isRead && before.offer.mark != offer.mark) turned()
-            fetchCodeIfNew()
+            if (offer.codeKey == null) forgetCode() else fetchCodeIfNew()
+        }
+
+        /** It is paid, called off or over, or somebody looks at it: no code counts then. */
+        private fun forgetCode() {
+            if (!mayKeepOne) return
+            mayKeepOne = false
+            viewModelScope.launch { codes.forget(listingId) }
         }
 
         /** The listing's own page remembers a card that was just given to the bank, too: once that is answered, neither waits. */
@@ -277,12 +295,15 @@ class HandoverViewModel
                 is NetworkResult.Success -> {
                     codeFor = key
                     _ui.update { it.copy(code = result.data) }
+                    mayKeepOne = true
+                    codes.keep(listingId, result.data)
                 }
                 // A refusal takes the old one away; without a connection it stays.
                 is NetworkResult.Failure ->
                     if (result.error.code in REFUSED) {
                         codeFor = null
                         _ui.update { it.copy(code = null) }
+                        codes.forget(listingId)
                     }
             }
         }
@@ -345,7 +366,9 @@ class HandoverViewModel
         private suspend fun waitForHold() {
             repeat(HOLD_LOOKS) {
                 val offer = read()
-                if (offer != null && (offer.reservation?.now != null || offer.status != KeptOfferDto.ACCEPTED)) return
+                // "The hold has ended" is about the one before.
+                val held = offer?.reservation?.now?.state.let { it != null && it != HandoverNowDto.HOLD_ENDED }
+                if (offer != null && (held || offer.status != KeptOfferDto.ACCEPTED)) return
                 delay(HOLD_LOOK_EVERY)
             }
         }

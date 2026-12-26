@@ -261,8 +261,8 @@ data class HasItDto(
 )
 
 /**
- * The buyer's six digits for a door without a connection. In memory alone: never on the phone's disk, in a log or in a picture
- * of the app switcher.
+ * The buyer's six digits for a door without a connection. Kept only encrypted (HandoverCodeStore.kt): never in a log or in a
+ * picture of the app switcher.
  */
 @JsonClass(generateAdapter = true)
 data class HandoverCodeDto(

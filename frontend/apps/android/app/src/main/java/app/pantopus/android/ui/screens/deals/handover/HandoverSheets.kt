@@ -173,7 +173,8 @@ private const val LOOK_EVERY = 2_000L
 @Composable
 internal fun CodePage(
     ui: HandoverUi,
-    way: HandoverCodeWayDto,
+    /** Null while the page itself can't be read. */
+    way: HandoverCodeWayDto?,
     online: Boolean,
     onBack: () -> Unit,
 ) {
@@ -186,10 +187,10 @@ internal fun CodePage(
         }
     }
     val code = ui.code
-    val isTime = gigInstant(code?.showFrom ?: way.showFrom)?.let { it <= at } != false
+    val isTime = gigInstant(code?.showFrom ?: way?.showFrom)?.let { it <= at } != false
     CarePage(title = "Your code", onBack = onBack, modifier = Modifier.testTag("handover.codePage")) {
         DealGroup {
-            val warning = code?.warning?.ifBlank { null } ?: way.warning.orEmpty()
+            val warning = code?.warning?.ifBlank { null } ?: way?.warning.orEmpty()
             DealCard(warning, null, Modifier.testTag("handover.codeWarning"), tone = DealTone.Warn)
             when {
                 ui.looksForCode -> DealNote("One moment…", Modifier.fillMaxWidth().padding(vertical = 28.dp), align = TextAlign.Center)
@@ -197,7 +198,7 @@ internal fun CodePage(
                 else -> {
                     val why =
                         when {
-                            code != null -> way.why ?: "It isn’t time yet."
+                            code != null -> way?.why ?: "It isn’t time yet."
                             ui.offer?.view?.outdated != null -> "The seller corrected something. Look at your offer again first."
                             online -> "We couldn’t load the code. Try again in a moment, or confirm on this phone."
                             else -> "The code isn’t on this phone yet. It comes as soon as you’re connected."
@@ -211,7 +212,7 @@ internal fun CodePage(
             )
         }
         CareButton(
-            "Confirm on this phone instead",
+            if (way == null) "Back" else "Confirm on this phone instead",
             onBack,
             Modifier.fillMaxWidth().testTag("handover.codeBack"),
             kind = CareButtonKind.Outlined,

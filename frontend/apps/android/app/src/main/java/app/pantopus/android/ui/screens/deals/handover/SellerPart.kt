@@ -59,7 +59,7 @@ internal fun SellerPart(
     val kept = ui.offer?.reservation ?: return
     val free = online && ui.busy == null && !ui.rests
     val now = kept.now
-    if (now == null) {
+    if (now == null || now.state == HandoverNowDto.HOLD_ENDED) {
         if (kept.state != "checking") NotPaidYet(ui, free, viewModel)
         return
     }

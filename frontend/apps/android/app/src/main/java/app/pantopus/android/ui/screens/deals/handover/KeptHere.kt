@@ -43,8 +43,8 @@ fun HandoverOr(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }
     when {
-        // One that ended while its page was open stays there and says so.
-        ui.offer?.reservation != null || ui.turns > 0 -> HandoverScreen(routes, viewModel)
+        // One that ended while its page was open stays there and says so. Without a connection the code is there.
+        ui.offer?.reservation != null || ui.turns > 0 || (ui.failed && ui.code != null) -> HandoverScreen(routes, viewModel)
         ui.isRead || ui.failed -> otherwise()
         else ->
             CarePage(title = "", onBack = routes.onBack, modifier = Modifier.testTag("handover.asking")) {

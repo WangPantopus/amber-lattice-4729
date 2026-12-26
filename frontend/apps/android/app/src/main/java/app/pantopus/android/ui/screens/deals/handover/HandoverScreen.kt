@@ -33,6 +33,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.deals.HandoverCodeDto
 import app.pantopus.android.data.api.models.deals.HandoverNowDto
 import app.pantopus.android.data.api.models.deals.KeptOfferDto
 import app.pantopus.android.data.api.models.deals.LabeledValueDto
@@ -47,11 +48,13 @@ import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealRows
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
 import app.pantopus.android.ui.theme.PantopusColors
 import com.stripe.android.paymentsheet.rememberPaymentSheet
+import java.time.Instant
 
 /** Where the page of an item that is kept leads. */
 class HandoverRoutes(
@@ -89,7 +92,7 @@ fun HandoverScreen(
     LaunchedEffect(ui.said) { if (ui.said != null && ui.said?.what != CODE) scroll.animateScrollTo(0) }
     CardForm(viewModel)
     val way = ui.now?.code
-    if (showsCode && !ui.isSeller && way != null) {
+    if (showsCode && !ui.isSeller && (way != null || ui.failed && ui.code != null)) {
         CodePage(ui, way, online, onBack = { showsCode = false })
         return
     }
@@ -102,7 +105,10 @@ fun HandoverScreen(
     ) {
         val offer = ui.offer
         when {
-            ui.failed -> DealCouldntLoad(viewModel::load, busy = ui.loading)
+            ui.failed -> {
+                DealCouldntLoad(viewModel::load, busy = ui.loading)
+                if (ui.code != null) KeptCode(ui.code) { showsCode = true }
+            }
             !ui.isRead -> CareRowsPlaceholder(rows = 4)
             offer?.reservation == null -> NothingHere(ui, routes.onListing)
             else -> {
@@ -133,6 +139,16 @@ fun HandoverScreen(
             }
         }
     }
+}
+
+/** The page can't be read, and the buyer may stand at the door: the last code is on this phone. */
+@Composable
+private fun KeptCode(
+    code: HandoverCodeDto?,
+    onOpen: () -> Unit,
+) = DealGroup {
+    val isTime = gigInstant(code?.showFrom)?.let { it <= Instant.now() } != false
+    WaitingButton("No connection at the door? Use a code", onOpen, "handover.code", isTime, why = "It isn’t time yet.".takeIf { !isTime })
 }
 
 internal const val CODE = "code"

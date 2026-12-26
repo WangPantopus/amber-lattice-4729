@@ -54,7 +54,8 @@ internal fun BuyerPart(
         DealCard("Look at your offer again", it.line, Modifier.testTag("handover.outdated"), tone = DealTone.Warn, onClick = onListing)
     }
     val now = kept.now
-    if (now == null) {
+    // The bank ended the hold, or the card couldn't be charged: it can be held again, as at first.
+    if (now == null || now.state == HandoverNowDto.HOLD_ENDED) {
         BeforeTheHold(ui, kept, free, viewModel)
     } else {
         offer.checkout?.confirm?.let { confirm ->
