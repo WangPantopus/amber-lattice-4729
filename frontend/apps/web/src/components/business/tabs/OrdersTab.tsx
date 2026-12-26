@@ -31,7 +31,7 @@ const VIEWS: { key: View; label: string; empty: [string, string] }[] = [
 const viewOf = (order: QueueOrder): View => (order.status === 'placed' ? 'new' : order.status === 'ready' ? 'ready' : order.scheduled_hold ? 'scheduled' : order.status === 'accepted' || order.status === 'preparing' ? 'progress' : 'completed');
 
 /** The counter: every order as it comes in, and what to do with it next (orders.manage). */
-export default function OrdersTab({ businessId, username, settings: seen, onSettings, live, isOwner, canEditItems, payoutsHref, openOrderId, openRefunds = false, onOrderClosed }: {
+export default function OrdersTab({ businessId, username, settings: seen, onSettings, live, isOwner, canEditItems, payoutsHref, openOrderId, openRefunds = false, openSettings = false, onOrderClosed }: {
   businessId: string;
   username?: string | null;
   settings: CommerceSettings | null;
@@ -47,6 +47,8 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
   openOrderId?: string | null;
   /** Opens on the refunds that are asked for. */
   openRefunds?: boolean;
+  /** Opens with the ordering settings on top (a mail campaign's suggestion). */
+  openSettings?: boolean;
   onOrderClosed?: () => void;
 }) {
   const queue = useActiveQueue(businessId, live.live);
@@ -61,7 +63,14 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
   const newest = changed ?? (queue.isSuccess && queue.isFetchedAfterMount ? queue.data.commerce_settings : null) ?? null;
   const settings = newest ?? seen;
   useEffect(() => { if (newest) onSettings?.(newest); }, [newest, onSettings]);
-  const [panel, setPanel] = useState<'stock' | 'settings' | 'items' | null>(null);
+  const [panel, setPanel] = useState<'stock' | 'settings' | 'items' | null>(openSettings ? 'settings' : null);
+  // The link said it once: closing the settings and reading the page again doesn't open them again.
+  useEffect(() => {
+    if (!openSettings) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('panel');
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}`);
+  }, [openSettings]);
   const [declining, setDeclining] = useState<QueueOrder | null>(null);
   const [refunding, setRefunding] = useState<{ order: QueueOrder; askId?: string } | null>(null);
   const [offerCards, setOfferCards] = useState(false);

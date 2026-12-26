@@ -206,7 +206,7 @@ struct FindATimeSetupView: View {
                     Circle().fill(Theme.Color.businessSolid).frame(width: 8, height: 8)
                     Text("Family")
                         .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Theme.Color.homeDark)
+                        .foregroundStyle(Theme.Color.home)
                 }
                 .padding(.horizontal, Spacing.s3)
                 .padding(.vertical, Spacing.s1)
@@ -233,11 +233,11 @@ struct FindATimeSetupView: View {
             if viewModel.noOverlapMessage != nil, let name = viewModel.requiredMembers.first?.displayName {
                 Button { viewModel.makeFirstRequiredOptional() } label: {
                     HStack(spacing: Spacing.s2) {
-                        Icon(.userMinus, size: 14, color: Theme.Color.homeDark)
+                        Icon(.userMinus, size: 14, color: Theme.Color.home)
                         Text("Make \(name) optional")
                     }
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Theme.Color.homeDark)
+                    .foregroundStyle(Theme.Color.home)
                     .frame(maxWidth: .infinity)
                     .frame(height: 38)
                     .background(Theme.Color.homeBg)
@@ -352,7 +352,7 @@ struct FindATimeSetupView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(tileMode.title)
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(isOn ? Theme.Color.homeDark : Theme.Color.appText)
+                        .foregroundStyle(isOn ? Theme.Color.home : Theme.Color.appText)
                     Text(tileMode.caption)
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.Color.appTextSecondary)

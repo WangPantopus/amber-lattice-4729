@@ -133,7 +133,7 @@ function allowsTemplate(request: AIActionCardRequest): boolean {
 
 export type ActionOutcome =
   | { kind: 'done'; link: string | null; note: string | null }
-  | { kind: 'failed'; message: string }
+  | { kind: 'failed'; message: string; code?: string }
   /** Off the list: nothing was sent. */
   | { kind: 'not_allowed' }
   /** 409 SESSION_SCOPE_CHANGED: the card came from an earlier sign-in. */
@@ -162,7 +162,7 @@ async function send(request: AIActionCardRequest): Promise<Sent> {
     const code = failure?.code || failure?.data?.code || failure?.data?.error;
     if (failure?.statusCode === 409 && code === 'SESSION_SCOPE_CHANGED') return { ok: false, outcome: { kind: 'session_changed' }, code };
     const message = failure?.message && !/^[A-Z][A-Z0-9_]*$/.test(failure.message) ? failure.message : "That didn't work. Try again.";
-    return { ok: false, outcome: { kind: 'failed', message }, code };
+    return { ok: false, outcome: { kind: 'failed', message, code }, code };
   }
 }
 

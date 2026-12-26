@@ -70,6 +70,8 @@ public final class GigDetailViewModel {
     /// `GET /api/gigs/:id/my-bid`. `nil` for the poster, for signed-out
     /// viewers, and for anyone who has not bid.
     public private(set) var viewerBid: BidDTO?
+    /// A helper's own discussion of the terms, and whether one can begin (`GigDetailViewModel+Scope`).
+    var talkList: GigTalkList?
 
     /// True while an update / withdraw / counter-response is in flight —
     /// debounces the "Your bid" panel buttons.
@@ -77,6 +79,10 @@ public final class GigDetailViewModel {
 
     /// The viewer already named another price on this task: one suggestion each.
     private var viewerHasSuggested = false
+    /// Pantopus reserved them for this task's poster, who hasn't paid yet.
+    private(set) var viewerReservation: GigReservedForYou?
+    /// The bid that was reserved while this page was open, and isn't any more.
+    private(set) var endedReservation: String?
 
     /// `paymentHeld` from the viewer's own Need now accept, for a refresh that
     /// didn't arrive.
@@ -268,6 +274,10 @@ public final class GigDetailViewModel {
                 primary: ContentDetailDockButton(label: "Start task", icon: .lock, enabled: false)
             )))
         }
+        if let waitingButton {
+            return .loaded(content.replacing(dock: ContentDetailDock(secondary: content.dock.secondary, primary: waitingButton)))
+        }
+        if let dock = reservedDock(content.dock) ?? talkDock(content.dock) { return .loaded(content.replacing(dock: dock)) }
         guard hasTipOriginal, content.dock.primary == Self.tipDock.primary else { return state }
         return .loaded(content.replacing(dock: ContentDetailDock(
             secondary: content.dock.secondary,
@@ -346,7 +356,7 @@ public final class GigDetailViewModel {
     }
 
     let gigId: String
-    private let api: APIClient
+    let api: APIClient
     private let uploader: MultipartUploader
     private let checkout: CheckoutCoordinator
     let stopRecovery: GigStopRecoveryEntry
@@ -372,9 +382,7 @@ public final class GigDetailViewModel {
         roomEvents: @escaping @MainActor (String) -> AsyncStream<GigRoomEvent> = { name in
             SocketClient.shared.events(named: name, as: GigRoomEvent.self)
         },
-        emitRoom: @escaping @MainActor (String, String) -> Void = { event, gigId in
-            SocketClient.shared.emit(event, payload: ["gigId": gigId])
-        },
+        emitRoom: @escaping @MainActor (String, String) -> Void = GigRoomPlace().say,
         roomConnection: @escaping @MainActor () -> AsyncStream<SocketClient.ConnectionState> = {
             SocketClient.shared.connectionStates()
         }
@@ -480,6 +488,7 @@ public final class GigDetailViewModel {
             // re-projects so the dock flips "Place bid" → "Update bid" and
             // the "Your bid" panel appears, and back once the poster passed.
             await loadViewerBid(whileCurrent: whileCurrent)
+            await loadTalks(whileCurrent: whileCurrent)
             guard whileCurrent() else { return }
             if !viewerIsOwner {
                 state = .loaded(projection(gig: detail.gig, bids: bids))
@@ -616,14 +625,17 @@ public final class GigDetailViewModel {
         guard currentUserId != nil, !viewerIsOwner else {
             viewerBid = nil
             viewerHasSuggested = false
+            viewerReservation = nil
             return
         }
         var bid: BidDTO?
         var suggested = false
+        var reservation: GigReservedForYou?
         var resolved = false
         do {
             let response: GigMyBidResponse = try await api.request(GigViewerBidEndpoints.myBid(gigId: gigId))
             bid = response.bid
+            reservation = response.reservation
             suggested = response.priceSuggested ?? (bid?.isSuggestedPrice == true)
             resolved = true
         } catch {
@@ -634,13 +646,18 @@ public final class GigDetailViewModel {
         if !resolved || needsCounterFields {
             if let mine: MyBidsResponse = try? await api.request(OffersEndpoints.myBids(limit: Self.myBidsLookupLimit)),
                let match = mine.bids.first(where: { $0.gigId == gigId }) {
-                bid = match
+                // The list doesn't say what the bid covers or what a counter also asks for: the first answer does.
+                bid = match.withScope(of: bid)
                 suggested = suggested || match.isSuggestedPrice
             }
         }
         guard whileCurrent() else { return }
         viewerBid = bid
         viewerHasSuggested = suggested
+        // Unread, what was said of it stays until the next answer.
+        guard resolved else { return }
+        if viewerReservation != nil, reservation == nil { endedReservation = bid?.id }
+        viewerReservation = reservation
     }
 
     /// Page size for the `/my-bids` enrichment fallback. Mirrors RN's
@@ -678,7 +695,7 @@ public final class GigDetailViewModel {
     /// the active-task panel owns that surface (mirrors RN's `!isWorker`
     /// guard, BidPanel.tsx:540).
     public var showViewerBidPanel: Bool {
-        !viewerIsOwner && !viewerIsWorker && viewerHasActiveBid
+        !viewerIsOwner && !viewerIsWorker && (viewerHasActiveBid || viewerIsBeingPaidFor)
     }
 
     /// Conditional follow-up fetches: either party's no-show eligibility
@@ -1535,7 +1552,7 @@ public final class GigDetailViewModel {
         proposedTime: String? = nil,
         failure: EditBidFailure? = nil
     ) async -> Bool {
-        guard rawGig?.status?.lowercased() == "open", !viewerIsOwner, !viewerHasActiveBid else { return false }
+        guard rawGig?.status?.lowercased() == "open", !viewerIsOwner, !viewerHasActiveBid, !viewerIsBeingPaidFor else { return false }
         do {
             let _: PlaceBidResponse = try await GigAdultAsk.send(
                 GigsEndpoints.placeBid(
@@ -1612,10 +1629,13 @@ public final class GigDetailViewModel {
     /// Accept the poster's counter-offer —
     /// `POST .../bids/:bidId/counter/accept` (gigs.js:5191). The bid amount
     /// becomes the counter amount and the bid reverts to `pending`.
+    /// A counter that also asks for more work is answered with that work named, as it was on the screen.
     @discardableResult
     public func acceptViewerCounter() async -> String? {
-        await respondToViewerCounter(
-            endpointFor: { GigsEndpoints.acceptCounter(gigId: self.gigId, bidId: $0) },
+        let asked = viewerBid?.counterInclude ?? []
+        let include = asked.isEmpty ? nil : asked.map(\.key)
+        return await respondToViewerCounter(
+            endpointFor: { GigsEndpoints.acceptCounter(gigId: self.gigId, bidId: $0, include: include) },
             failure: "Couldn't accept the counter-offer."
         )
     }
@@ -1845,7 +1865,7 @@ public extension GigDetailViewModel {
         guard bidActionInFlight == nil else { return .failed(message: "A payment action is already in progress.") }
         bidActionInFlight = bidId
         defer { bidActionInFlight = nil }
-        let result = await bidAcceptance.accept(gigId: gigId, bidId: bidId)
+        let result = await bidAcceptance.accept(gigId: gigId, bidId: bidId, expected: expectedBid(bidId))
         if bidAcceptance.isCurrentAccount { await refreshSilently() }
         guard bidAcceptance.isCurrentAccount else { return .failed(message: "Sign in to check this payment.") }
         switch result {
@@ -2017,7 +2037,7 @@ public extension GigDetailViewModel {
     /// with the reason. The server's refusal is kept in `failure`.
     func makeOffer(suggesting amount: Double? = nil, reason: String? = nil, failure: EditBidFailure) async -> Bool {
         guard priceStyle == .setPrice, rawGig?.status?.lowercased() == "open", let price = rawGig?.price,
-              !viewerIsOwner, !viewerHasActiveBid, !viewerBidActionInFlight else { return false }
+              !viewerIsOwner, !viewerHasActiveBid, !viewerIsBeingPaidFor, !viewerBidActionInFlight else { return false }
         viewerBidActionInFlight = true
         defer { viewerBidActionInFlight = false }
         let body = PlaceBidBody(bidAmount: amount ?? price, message: reason, atPostedPrice: amount == nil ? true : nil)
@@ -2526,7 +2546,8 @@ extension GigDetailViewModel {
         case .setPrice:
             if let offer {
                 let mine = GigOwnerBidsPanel.amountLabel(offer.bidAmount ?? 0)
-                let said = offer.isSuggestedPrice ? "You suggested \(mine)" : "You said yes to \(mine)"
+                let yes = offer.byLine == nil ? "You said yes to \(mine)" : "Yes to \(mine) sent"
+                let said = offer.isSuggestedPrice ? "You suggested \(mine)" : yes
                 return ContentDetailDock(
                     secondary: message,
                     primary: ContentDetailDockButton(label: said, icon: .check, enabled: false)
@@ -2545,7 +2566,8 @@ extension GigDetailViewModel {
             )
         case .quotes:
             guard offer == nil else { return nil }
-            return ContentDetailDock(secondary: message, primary: ContentDetailDockButton(label: "Send a quote"))
+            let label = getsBids(gig) ? "Send a bid" : "Send a quote"
+            return ContentDetailDock(secondary: message, primary: ContentDetailDockButton(label: label))
         case .openBids:
             return nil
         }
@@ -2756,11 +2778,14 @@ extension GigDetailViewModel {
         if let body = gig.description, !body.isEmpty {
             modules.append(.description(ContentDetailDescription(title: "What needs doing", icon: .clipboardList, body: body)))
         }
+        if let included = includedModule(gig) { modules.append(included) }
         modules.append(contentsOf: locationModules(gig))
         if let mapModule = locationMapModule(for: gig) {
             modules.append(mapModule)
         }
-        if let scheduledStart = gig.scheduledStart, !scheduledStart.isEmpty {
+        if let window = windowModule(gig) {
+            modules.append(window)
+        } else if let scheduledStart = gig.scheduledStart, !scheduledStart.isEmpty {
             modules.append(.captionedText(ContentDetailCaptionedText(
                 title: "When", icon: .calendar, label: formatScheduledStart(scheduledStart)
             )))
@@ -2965,6 +2990,7 @@ extension GigDetailViewModel {
         if let body = gig.description, !body.isEmpty {
             modules.append(.description(ContentDetailDescription(title: "Description", icon: nil, body: body)))
         }
+        if let included = includedModule(gig) { modules.append(included) }
         if let mapModule = locationMapModule(for: gig) {
             modules.append(mapModule)
         }
@@ -3038,6 +3064,7 @@ extension GigDetailViewModel {
             let mode = switch gig.priceStyle {
             case .setPrice: "Set price"
             case .needNow: "Need now"
+            case .quotes where getsBids(gig): "Bids"
             default: engagement.replacingOccurrences(of: "_", with: " ").capitalized
             }
             out.append(ContentDetailStat(top: mode, bottom: "mode"))

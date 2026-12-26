@@ -58,6 +58,8 @@ final class LocalOfferDetailViewModel {
     var open = LocalOfferOpenParts()
     private(set) var isClipping = false
     private(set) var isStopping = false
+    /// The others at home are being told ("Share with household").
+    var isSharing = false
     /// Set once the business is stopped or the piece dismissed: the screen closes.
     private(set) var closed = false
     var toast: ToastMessage?
@@ -77,7 +79,7 @@ final class LocalOfferDetailViewModel {
     }
 
     private let openedHomeId: String?
-    private let api: APIClient
+    let api: APIClient
 
     // The read session; the nonce is kept in memory only.
     private var sessionId: String?
@@ -284,11 +286,6 @@ final class LocalOfferDetailViewModel {
             return nil
         }
     }
-
-    /// "Share with household": a Home's saved coupon is in the Home's shared Vault, where everyone at home finds it.
-    func shareWithHousehold() async {
-        await clip(saveToVault: true, announce: "Shared: everyone at home can find it in the Home Vault, in Local Offers.")
-    }
 }
 
 // MARK: - Order on Pantopus
@@ -298,6 +295,7 @@ extension LocalOfferDetailViewModel {
     /// it attached: its counter payment, its booking flow, or (for a checkout the app doesn't have) its web page.
     func order() async {
         guard let offer else { return }
+        tapped(.order)
         var redemption = offer.redemption
         if redemption == nil { redemption = await clip(saveToVault: false) }
         guard let redemption else { return }

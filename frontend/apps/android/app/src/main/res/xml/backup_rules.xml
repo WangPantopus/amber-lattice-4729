@@ -25,6 +25,9 @@
     <exclude domain="sharedpref" path="device_identity.xml" />
     <!-- Payments started on this phone (PendingCheckoutStore.kt). -->
     <exclude domain="sharedpref" path="pending_checkouts_v1.xml" />
+    <!-- Unsent tasks and bids stay on this phone (GigDraftQueue.kt, BidDraftStore.kt). -->
+    <exclude domain="sharedpref" path="gig_draft_queue.xml" />
+    <exclude domain="sharedpref" path="deal_bid_drafts.xml" />
     <!-- App-lock preference (core/security/AppLockManager.kt) lives in an
          EncryptedSharedPreferences file whose Keystore master key never
          leaves this device; a restored copy would be undecryptable. -->
@@ -33,5 +36,7 @@
          kept in an EncryptedSharedPreferences file under the same device-only
          Keystore key; the plain DataStore it moved out of stays out too. -->
     <exclude domain="sharedpref" path="secure_calendarly_manage_tokens.xml" />
+    <!-- The code a buyer gives at a door without a connection (HandoverCodeStore.kt). -->
+    <exclude domain="sharedpref" path="secure_handover_codes.xml" />
     <exclude domain="file" path="datastore/calendarly_manage_tokens.preferences_pb" />
 </full-backup-content>

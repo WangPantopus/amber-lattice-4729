@@ -10,6 +10,7 @@
  *   GET  /:id/role-templates   — role template metadata
  *   POST /:id/members/:userId/role — update member role/preset
  *   POST /:id/members/:userId/permissions — toggle specific permissions
+ *   POST /:id/members/:userId/access-end — when a member's access ends
  *   DELETE /:id/members/:userId — revoke/remove a member
  *   GET  /:id/audit-log        — view audit log
  *   POST /:id/guest-passes     — create a guest pass (V2)
@@ -277,6 +278,24 @@ router.post('/:id/members/:userId/permissions', verifyToken, async (req, res) =>
     res.json({ message: 'Permission updated', permission: result.permission, allowed: result.allowed });
   } catch (err) {
     logger.error('Toggle permission error', { errorCode: err.code, homeId: req.params.id });
+    res.status(err.statusCode || 503).json({ error: err.message, code: err.code });
+  }
+});
+
+
+// ============================================================
+// POST /:id/members/:userId/access-end — When a member's access ends ({ ends_at: ISO instant | null })
+// ============================================================
+
+router.post('/:id/members/:userId/access-end', verifyToken, async (req, res) => {
+  try {
+    const result = await homeAuthorityService.setMemberAccessEnd({
+      homeId: req.params.id, actorId: req.user.id, targetId: req.params.userId, endsAt: req.body?.ends_at,
+    });
+    invalidateRoleCache?.(req.params.userId);
+    res.json({ message: result.access_end_at ? 'End day set' : 'No end day', access_end_at: result.access_end_at });
+  } catch (err) {
+    logger.error('Update member access end error', { errorCode: err.code, homeId: req.params.id });
     res.status(err.statusCode || 503).json({ error: err.message, code: err.code });
   }
 });

@@ -32,12 +32,12 @@ public struct EditBusinessIdentityStrip: View {
             }
             Text(name)
                 .font(.system(size: PantopusTextStyle.caption.size, weight: .semibold))
-                .foregroundStyle(Theme.Color.businessDark)
+                .foregroundStyle(Theme.Color.businessInk)
                 .lineLimit(WideLayout.isBigScreen ? 2 : 1)
             Spacer(minLength: Spacing.s2)
             Text(lastPublishedLabel)
                 .font(.system(size: PantopusTextStyle.caption.size - 1))
-                .foregroundStyle(Theme.Color.businessDark.opacity(0.7))
+                .foregroundStyle(Theme.Color.businessInk.opacity(0.7))
                 .lineLimit(1)
         }
         .padding(.horizontal, Spacing.s4)

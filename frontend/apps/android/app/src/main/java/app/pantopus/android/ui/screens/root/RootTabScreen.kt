@@ -80,6 +80,7 @@ import app.pantopus.android.data.api.models.universalsearch.GoToPlaceDto
 import app.pantopus.android.data.businesses.BusinessBeaconSource
 import app.pantopus.android.data.businesses.BusinessWaiting
 import app.pantopus.android.data.businesses.PosReturn
+import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.mailbox.HolidayCardsRepository
 import app.pantopus.android.data.mailbox.MailboxRepository
 import app.pantopus.android.data.pulse.MADE_FROM_KEY
@@ -179,6 +180,7 @@ import app.pantopus.android.ui.screens.businesses.locations.NEW_LOCATION_ID
 import app.pantopus.android.ui.screens.businesses.loyalty.BUSINESS_LOYALTY_ID_KEY
 import app.pantopus.android.ui.screens.businesses.loyalty.BusinessLoyaltyScreen
 import app.pantopus.android.ui.screens.businesses.mail_offers.CampaignDashboardScreen
+import app.pantopus.android.ui.screens.businesses.mail_offers.MailOffersAccess
 import app.pantopus.android.ui.screens.businesses.mail_offers.MailOffersScreen
 import app.pantopus.android.ui.screens.businesses.mail_offers.ScanCouponSheet
 import app.pantopus.android.ui.screens.businesses.mode.BusinessHeaderAction
@@ -230,6 +232,7 @@ import app.pantopus.android.ui.screens.compose.gig.GigComposeViewModel
 import app.pantopus.android.ui.screens.compose.gig.GigComposeWizardScreen
 import app.pantopus.android.ui.screens.compose.listing.ListingComposeStep
 import app.pantopus.android.ui.screens.compose.listing.ListingComposeWizardScreen
+import app.pantopus.android.ui.screens.compose.listing.PrivateHelp
 import app.pantopus.android.ui.screens.compose.pulse.PulseComposeDraftFields
 import app.pantopus.android.ui.screens.compose.pulse.PulseComposeFlowScreen
 import app.pantopus.android.ui.screens.compose.pulse.PulseComposePurpose
@@ -757,10 +760,59 @@ internal fun takenCareLinkRoute(to: DeepLinkRouter.Destination): String? =
                 to.conversationId,
             ).takeIf { to.starter == null && to.compose == null && to.surface == null }
         is DeepLinkRouter.Destination.Post -> ChildRoutes.pulsePost(to.id)
+        is DeepLinkRouter.Destination.Gig -> ChildRoutes.gigDetail(to.id).takeIf { DealSwitches.isScopeOn && to.id != "new" }
         DeepLinkRouter.Destination.NotificationSettings -> ChildRoutes.SETTINGS_NOTIFICATIONS
         DeepLinkRouter.Destination.VacationHold -> ChildRoutes.MAILBOX_VACATION_AWAY
         else -> null
     }
+
+/** A task's own page, for the deal agent's pages that lead back to it. */
+internal fun gigDetailPattern(): String = ChildRoutes.GIG_DETAIL
+
+internal fun gigDetailRoute(gigId: String): String = ChildRoutes.gigDetail(gigId)
+
+internal fun publicProfileRoute(userId: String): String = ChildRoutes.publicProfile(userId)
+
+internal fun settingsPaymentsRoute(): String = ChildRoutes.SETTINGS_PAYMENTS
+
+internal fun addHomeRoute(): String = ChildRoutes.ADD_HOME
+
+internal fun listingDetailPattern(): String = ChildRoutes.LISTING_DETAIL
+
+internal fun listingDetailRoute(listingId: String): String = ChildRoutes.listingDetail(listingId)
+
+/** A private match, or anything else on the dispatch engine that is an item. */
+internal fun privateItemRoute(itemId: String): String = ChildRoutes.item(itemId)
+
+/** The form for a new listing. */
+internal fun composeListingRoute(): String = ChildRoutes.COMPOSE_LISTING
+
+/** A seller's offers on an item. */
+internal fun listingOffersRoute(listingId: String): String = ChildRoutes.listingOffers(listingId)
+
+/** A listing's own form, on one of its steps. */
+internal fun editListingRoute(
+    listingId: String,
+    step: String,
+): String = ChildRoutes.editListing(listingId, step)
+
+/** The chat with a buyer or a seller; the listing is its topic. */
+internal fun listingChatRoute(
+    userId: String,
+    name: String,
+    listingId: String,
+    title: String,
+): String =
+    ChildRoutes.chatConversationFromPicker(
+        userId = userId,
+        displayName = name,
+        initials = initialsFromName(name),
+        verified = false,
+        locality = null,
+        topicType = "listing",
+        topicRefId = listingId,
+        topicTitle = title,
+    )
 
 /** A home's list of tasks. */
 internal fun homeTasksRoute(homeId: String): String = ChildRoutes.homeTasks(homeId)
@@ -1780,7 +1832,8 @@ private object ChildRoutes {
         "gigs/compose?$COMPOSE_GIG_CATEGORY_KEY={$COMPOSE_GIG_CATEGORY_KEY}" +
             "&$COMPOSE_GIG_CHECKLIST_HOME_KEY={$COMPOSE_GIG_CHECKLIST_HOME_KEY}" +
             "&$COMPOSE_GIG_CHECKLIST_ITEM_KEY={$COMPOSE_GIG_CHECKLIST_ITEM_KEY}" +
-            "&$COMPOSE_GIG_WORDS_KEY={$COMPOSE_GIG_WORDS_KEY}"
+            "&$COMPOSE_GIG_WORDS_KEY={$COMPOSE_GIG_WORDS_KEY}" +
+            "&${GigComposeViewModel.DRAFT_KEY}={${GigComposeViewModel.DRAFT_KEY}}"
 
     /** Quick-post V1 single-screen gig form. Hub action chip entry point.
      *  A13.8 P4 — an optional `editGigId` arg turns the same screen into
@@ -2190,6 +2243,9 @@ private object ChildRoutes {
 
     /** Build the compose-gig path with the active category pre-fill. */
     fun composeGig(category: String): String = "gigs/compose?$COMPOSE_GIG_CATEGORY_KEY=${java.net.URLEncoder.encode(category, "UTF-8")}"
+
+    /** The composer with a saved draft, where it was left. */
+    fun composeGigDraft(draftId: String): String = composeGig(GigsCategory.All.key) + "&${GigComposeViewModel.DRAFT_KEY}=$draftId"
 
     /** The composer with [words] to start from ("Post a task" on a request that found nobody). */
     fun composeGigFrom(words: String): String =
@@ -3908,6 +3964,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 navController.navigate(ChildRoutes.SETTINGS_NOTIFICATIONS)
                 DeepLinkRouter.consume()
             }
+            // What Pantopus may learn from, or one preference, over what it remembers; both are left by themselves with their switch off.
+            DeepLinkRouter.Destination.MemoryLearning, is DeepLinkRouter.Destination.MemoryPreference -> {
+                navController.navigate(ChildRoutes.SETTINGS_MEMORY)
+                pending.dealRoute()?.let(navController::openOnce)
+                DeepLinkRouter.consume()
+            }
             // A Remember card's Open, the assistant's link and the yearly review notification (phase 3 §5.7).
             DeepLinkRouter.Destination.MemorySettings -> {
                 navController.navigate(ChildRoutes.MENU)
@@ -4078,6 +4140,24 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 } else {
                     navController.navigate(ChildRoutes.gigDetail(pending.id))
                 }
+                DeepLinkRouter.consume()
+            }
+            // The deal agent's pages open over the tasks; each leaves by itself when its switch is off.
+            is DeepLinkRouter.Destination.GigBids, is DeepLinkRouter.Destination.GigBid, is DeepLinkRouter.Destination.GigTalk,
+            is DeepLinkRouter.Destination.Deal, DeepLinkRouter.Destination.FindWork, is DeepLinkRouter.Destination.HandleIt,
+            is DeepLinkRouter.Destination.DealRecap,
+            -> {
+                if (LaunchFeatures.openGigs) tabFirst(PantopusRoute.Tasks)
+                pending.dealRoute()?.let(navController::openOnce)
+                DeepLinkRouter.consume()
+            }
+            // About an item: each page leaves by itself when its switch is off.
+            is DeepLinkRouter.Destination.ListingOffers, is DeepLinkRouter.Destination.ListingQuestions,
+            is DeepLinkRouter.Destination.ListingTalk, DeepLinkRouter.Destination.FindItem, is DeepLinkRouter.Destination.HomeSearch,
+            is DeepLinkRouter.Destination.SellWith,
+            -> {
+                tabFirst(PantopusRoute.Marketplace)
+                pending.itemRoute()?.let(navController::openOnce)
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.Listing -> {
@@ -4271,7 +4351,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 val landing = inMode?.let { bizLanding(pending.section) }
                 if (inMode != null && landing != null && bizLinks.open != null) {
                     bizLinks.open?.invoke(inMode, landing.tab, landing.sub, null)
-                    landing.over?.let { over -> overRouteFor(pending.businessId, over)?.let { navController.navigate(it) } }
+                    landing.over?.let { over -> overRouteFor(pending.businessId, over, inMode.title)?.let { navController.navigate(it) } }
                     DeepLinkRouter.consume()
                     return@LaunchedEffect
                 }
@@ -5450,7 +5530,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 onOpenInvoice = { invoiceId, redemptionId, deliveryId ->
                                     navController.navigate(ChildRoutes.invoiceDetailWithCoupon(invoiceId, redemptionId, deliveryId))
                                 },
-                                onOpenBusiness = { businessId -> navController.navigate(ChildRoutes.businessProfile(businessId)) },
+                                onOpenBusiness = { businessId, fromNote ->
+                                    val from = if (fromNote) BusinessBeaconSource.MailNote else BusinessBeaconSource.MailOffer
+                                    navController.navigate(ChildRoutes.businessProfile(businessId, source = from.key))
+                                },
                                 onOpenVaultMail = { mailId -> navController.navigate(ChildRoutes.mailboxItemDetail(mailId)) },
                                 onOpenBooking = { page, service -> navController.navigate(SchedulingRoutes.publicBooking(page, service)) },
                                 onOpenPayment = { url -> navController.openPayment(url) },
@@ -5525,6 +5608,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         },
                         onOpenMyTasks = { navController.navigate(ChildRoutes.MY_TASKS) },
                         onOpenMySupportTrains = { navController.navigate(ChildRoutes.SUPPORT_TRAINS) },
+                        onFindWork = rememberFindWorkOpener(navController),
+                        onOpenDraft = rememberDraftOpener { id -> navController.openOnce(ChildRoutes.composeGigDraft(id)) },
                     )
                 }
                 composable(PantopusRoute.Marketplace.path) {
@@ -5533,6 +5618,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     MarketplaceScreen(
                         onOpenListing = { listingId -> navController.navigate(ChildRoutes.listingDetail(listingId)) },
                         onCompose = { navController.navigate(ChildRoutes.COMPOSE_LISTING) },
+                        onFindItem = rememberFindItemOpener(navController),
+                        onSelling = rememberSellingOpener(navController),
                     )
                 }
                 composable(PantopusRoute.Messages.path) {
@@ -5599,6 +5686,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenListing = { listingId -> navController.navigate(ChildRoutes.listingDetail(listingId)) },
                         onCompose = { navController.navigate(ChildRoutes.COMPOSE_LISTING) },
                         onBack = { navController.popBackStack() },
+                        onSelling = rememberSellingOpener(navController),
                     )
                 }
                 composable(ChildRoutes.MY_BUSINESSES) {
@@ -8487,6 +8575,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenListing = { listingId -> navController.navigate(ChildRoutes.listingDetail(listingId)) },
                         onCompose = { navController.navigate(ChildRoutes.COMPOSE_LISTING) },
                         onBack = { navController.popBackStack() },
+                        onFindItem = rememberFindItemOpener(navController),
+                        onSelling = rememberSellingOpener(navController),
                         opensOn = ItemSearchRoute.search(entry.arguments),
                     )
                 }
@@ -8497,6 +8587,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenListing = { listingId -> navController.navigate(ChildRoutes.listingDetail(listingId)) },
                         onCompose = { navController.navigate(ChildRoutes.COMPOSE_LISTING) },
                         onBack = { navController.popBackStack() },
+                        onFindItem = rememberFindItemOpener(navController),
+                        onSelling = rememberSellingOpener(navController),
                     )
                 }
                 composable(
@@ -8533,6 +8625,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onEditListing = { dto ->
                             navController.navigate(ChildRoutes.editListing(dto.id))
                         },
+                        items = rememberListingItemRoutes(navController),
                         onFindSimilar = {
                             // Back to the marketplace this listing was opened from, else open it.
                             if (!navController.popBackStack(ChildRoutes.MARKETPLACE, inclusive = false)) {
@@ -8556,42 +8649,46 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     if (!LaunchFeatures.marketplace) return@composable LaunchCutPlaceholder("Listing offers", navController)
                     val listingId = entry.arguments?.getString(ChildRoutes.LISTING_OFFERS_ID_KEY).orEmpty()
                     val listingTitle = entry.arguments?.getString(ChildRoutes.LISTING_OFFERS_TITLE_KEY).orEmpty()
-                    ListingOffersScreen(
-                        onBack = { navController.popBackStack() },
-                        onShareListing = {
-                            appContext.shareText(
-                                "Check out this listing on Pantopus — ${InviteLinks.publicPageUrl("/listing/${Uri.encode(listingId)}")}",
-                                "Share listing",
-                            )
-                        },
-                        onOpenBuyer = { buyer -> navController.navigate(ChildRoutes.publicProfile(buyer.id)) },
-                        onMessageBuyer = { offer ->
-                            offer.buyer?.let { buyer ->
-                                // The chat is with the buyer; the listing is its topic.
-                                val name = ListingOffersViewModel.displayName(buyer)
+                    OfferInboxOr(navController, listingId, listingTitle) {
+                        ListingOffersScreen(
+                            onBack = { navController.popBackStack() },
+                            onShareListing = {
+                                appContext.shareText(
+                                    "Check out this listing on Pantopus — ${InviteLinks.publicPageUrl(
+                                        "/listing/${Uri.encode(listingId)}",
+                                    )}",
+                                    "Share listing",
+                                )
+                            },
+                            onOpenBuyer = { buyer -> navController.navigate(ChildRoutes.publicProfile(buyer.id)) },
+                            onMessageBuyer = { offer ->
+                                offer.buyer?.let { buyer ->
+                                    // The chat is with the buyer; the listing is its topic.
+                                    val name = ListingOffersViewModel.displayName(buyer)
+                                    navController.navigate(
+                                        ChildRoutes.chatConversationFromPicker(
+                                            userId = buyer.id,
+                                            displayName = name,
+                                            initials = initialsFromName(name),
+                                            verified = false,
+                                            locality = null,
+                                            topicType = "listing",
+                                            topicRefId = listingId,
+                                            topicTitle = listingTitle.ifEmpty { "Listing" },
+                                        ),
+                                    )
+                                }
+                            },
+                            onEditPrice = {
                                 navController.navigate(
-                                    ChildRoutes.chatConversationFromPicker(
-                                        userId = buyer.id,
-                                        displayName = name,
-                                        initials = initialsFromName(name),
-                                        verified = false,
-                                        locality = null,
-                                        topicType = "listing",
-                                        topicRefId = listingId,
-                                        topicTitle = listingTitle.ifEmpty { "Listing" },
+                                    ChildRoutes.editListing(
+                                        listingId = listingId,
+                                        jumpToStep = ListingComposeStep.Price.name,
                                     ),
                                 )
-                            }
-                        },
-                        onEditPrice = {
-                            navController.navigate(
-                                ChildRoutes.editListing(
-                                    listingId = listingId,
-                                    jumpToStep = ListingComposeStep.Price.name,
-                                ),
-                            )
-                        },
-                    )
+                            },
+                        )
+                    }
                 }
                 composable(
                     route = ChildRoutes.INVOICE_DETAIL,
@@ -8624,6 +8721,15 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             navController.popBackStack()
                             navController.navigate(ChildRoutes.listingDetail(listingId))
                         },
+                        onOpenPrivate = { id ->
+                            navController.popBackStack()
+                            navController.navigate(ChildRoutes.item(id))
+                        },
+                        privateHelp =
+                            PrivateHelp(
+                                onVerifyHome = { navController.navigate(ChildRoutes.SETTINGS_VERIFICATION) },
+                                onPayouts = { navController.navigate(ChildRoutes.SETTINGS_PAYMENTS) },
+                            ),
                     )
                 }
                 composable(
@@ -8663,6 +8769,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         },
                         onOpenMyTasks = { navController.navigate(ChildRoutes.MY_TASKS) },
                         onOpenMySupportTrains = { navController.navigate(ChildRoutes.SUPPORT_TRAINS) },
+                        onFindWork = rememberFindWorkOpener(navController),
+                        onOpenDraft = rememberDraftOpener { id -> navController.openOnce(ChildRoutes.composeGigDraft(id)) },
                     )
                 }
                 composable(ChildRoutes.GIG_SEARCH_ROUTE, arguments = searchWordsArgument) { entry ->
@@ -8722,8 +8830,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 composable(
                     route = ChildRoutes.GIG_DETAIL,
                     arguments = listOf(navArgument(ChildRoutes.GIG_DETAIL_ID_KEY) { type = NavType.StringType }),
-                ) {
+                ) { entry ->
                     GigDetailScreen(
+                        deals = rememberGigDealRoutes(navController, entry.arguments?.getString(ChildRoutes.GIG_DETAIL_ID_KEY).orEmpty()),
                         onBack = { navController.popBackStack() },
                         onOpenPayouts = { navController.navigate(ChildRoutes.SETTINGS_PAYMENTS) },
                         onOpenProfile = { userId -> navController.navigate(ChildRoutes.publicProfile(userId)) },
@@ -8810,6 +8919,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 defaultValue = null
                             },
                             optionalStringNavArg(ChildRoutes.COMPOSE_GIG_WORDS_KEY),
+                            optionalStringNavArg(GigComposeViewModel.DRAFT_KEY),
                         ),
                 ) { entry ->
                     // Launch cut #4 (Open Gigs): hidden for the first launch.
@@ -9097,6 +9207,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             }
                         },
                         onBrowseTasks = { navController.navigate(ChildRoutes.GIGS_FEED) },
+                        onEditInForm = rememberBidFormOpener(navController),
                         onMessageClient = { dto ->
                             // Push to gig detail; "Message poster" is wired there.
                             val gigId = dto.gigId ?: dto.gig?.id
@@ -9241,9 +9352,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     BlockedUsersScreen(onBack = { navController.popBackStack() })
                 }
                 composable(ChildRoutes.SETTINGS_MEMORY) {
-                    MemorySettingsScreen(onBack = { navController.popBackStack() })
+                    MemorySettingsScreen(onBack = { navController.popBackStack() }, onOpen = navController::openMemory)
                 }
                 takenCarePages(navController, takenCare)
+                dealPages(navController)
+                learningPages(navController)
                 tablePages(navController)
                 composable(
                     route = ChildRoutes.SELL_ITEM,
@@ -9270,11 +9383,14 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 composable(
                     route = ChildRoutes.ITEM,
                     arguments = listOf(navArgument(ItemViewModel.ITEM_ID_KEY) { type = NavType.StringType }),
-                ) {
+                ) { entry ->
+                    val itemId = entry.arguments?.getString(ItemViewModel.ITEM_ID_KEY).orEmpty()
                     ItemScreen(
                         onBack = { navController.popBackStack() },
                         onOpenItem = { id -> navController.navigate(ChildRoutes.item(id)) },
                         onAskPeople = { words -> navController.navigate(ChildRoutes.dispatchAsk(null, words)) },
+                        privates = rememberPrivateThingRoutes(navController, itemId),
+                        onHandle = rememberHeadsUpHandler(navController, itemId),
                     )
                 }
                 composable(
@@ -10581,7 +10697,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             onBack = { navController.popBackStack() },
                             onOpenCampaign = {
                                     campaignId ->
-                                navController.navigate(MailOffersRoutes.businessCampaign(businessId, campaignId))
+                                navController.navigate(MailOffersRoutes.businessCampaign(businessId, campaignId, businessName))
                             },
                         )
                     }
@@ -10593,7 +10709,20 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         allows = { access -> access.allows("ads.view") },
                         onBack = { navController.popBackStack() },
                     ) { access ->
-                        CampaignDashboardScreen(canManage = access.allows("ads.manage"), onBack = { navController.popBackStack() })
+                        val businessId = it.arguments?.getString(MailOffersRoutes.BUSINESS_ID_KEY).orEmpty()
+                        val name = it.arguments?.getString(MailOffersRoutes.BUSINESS_NAME_KEY).orEmpty().ifBlank { "Your business" }
+                        CampaignDashboardScreen(
+                            businessName = name,
+                            access =
+                                MailOffersAccess(
+                                    manages = access.allows("ads.manage"),
+                                    // `ads.view` is one of the three that may scan, and it opened this page.
+                                    scans = true,
+                                    setsOrdering = access.allows("orders.manage"),
+                                ),
+                            onBack = { navController.popBackStack() },
+                            onOpenCampaign = { made -> navController.navigate(MailOffersRoutes.businessCampaign(businessId, made, name)) },
+                        )
                     }
                 }
                 composable(
@@ -11652,7 +11781,7 @@ private fun businessSectionRoute(
         "insights" -> ChildRoutes.businessOwnerSection(businessId, OwnerSection.Insights)
         "reviews" -> ChildRoutes.businessOwnerSection(businessId, OwnerSection.Reviews)
         "customers" -> ChildRoutes.businessCustomers(businessId)
-        "mail-offers" -> MailOffersRoutes.businessMailOffers(businessId, "")
+        "mail-offers", "mail", "mail_offers" -> MailOffersRoutes.businessMailOffers(businessId, "")
         "money" -> ChildRoutes.businessMoney(businessId)
         "statement" -> ChildRoutes.businessStatement(businessId)
         "quotes" -> ChildRoutes.businessQuotes(businessId)
@@ -11772,7 +11901,9 @@ private fun routeForDrawer(
         NavigationDrawerDestination.MyTasks -> ChildRoutes.MY_TASKS
         NavigationDrawerDestination.MyBids -> ChildRoutes.MY_BIDS
         NavigationDrawerDestination.OffersAndBids -> ChildRoutes.OFFERS
-        NavigationDrawerDestination.PostTask -> ChildRoutes.quickPostGig(GigsCategory.All.key)
+        // The steps say what a job includes and can let Pantopus handle it; the quick form stays for edits and businesses.
+        NavigationDrawerDestination.PostTask ->
+            if (DealSwitches.isScopeOn) ChildRoutes.composeGig(GigsCategory.All.key) else ChildRoutes.quickPostGig(GigsCategory.All.key)
         NavigationDrawerDestination.WalletAndPayments -> ChildRoutes.WALLET
         NavigationDrawerDestination.Settings -> ChildRoutes.MENU
         NavigationDrawerDestination.HelpSupport -> ChildRoutes.SETTINGS_HELP
@@ -12159,7 +12290,9 @@ private fun bizLanding(section: String?): BizLanding =
         "statement" -> BizLanding(BusinessTab.Money, BusinessSub.Money, over = "statement")
         "customers" -> BizLanding(BusinessTab.Customers, BusinessSub.Customers)
         "reviews" -> BizLanding(BusinessTab.Customers, BusinessSub.Reviews)
-        "loyalty", "mail-offers", "mail", "mail_offers" -> BizLanding(BusinessTab.Customers, BusinessSub.Loyalty)
+        // Mail & Offers is a screen over Loyalty & Offers.
+        "loyalty", "mail-offers", "mail", "mail_offers" ->
+            BizLanding(BusinessTab.Customers, BusinessSub.Loyalty, over = "mail".takeIf { section != "loyalty" })
         "insights" -> BizLanding(BusinessTab.Customers, BusinessSub.Insights)
         "legal", "file", "team", "pages", "activity", "settings", "profile" -> BizLanding(BusinessTab.Home, over = section)
         else -> BizLanding(BusinessTab.Home)
@@ -12169,9 +12302,11 @@ private fun bizLanding(section: String?): BizLanding =
 private fun overRouteFor(
     businessId: String,
     over: String,
+    name: String,
 ): String? =
     when (over) {
         "statement" -> ChildRoutes.businessStatement(businessId)
+        "mail" -> MailOffersRoutes.businessMailOffers(businessId, name)
         "legal" -> ChildRoutes.businessLegal(businessId)
         "file" -> ChildRoutes.businessFile(businessId)
         "team" -> ChildRoutes.businessTeam(businessId)
@@ -12414,7 +12549,13 @@ private fun BusinessModeTab(
             BusinessSub.Insights -> BusinessOwnerRoute(navController, businessId, OwnerSection.Insights, onBack = home, tabs = onOpenTab)
             BusinessSub.Loyalty -> {
                 var scanningCoupon by rememberSaveable { mutableStateOf(false) }
-                if (scanningCoupon) ScanCouponSheet(viewModel = hiltViewModel(), onDismiss = { scanningCoupon = false })
+                if (scanningCoupon) {
+                    ScanCouponSheet(
+                        viewModel = hiltViewModel(),
+                        businessName = business?.title.orEmpty(),
+                        onDismiss = { scanningCoupon = false },
+                    )
+                }
                 Column(modifier = Modifier.fillMaxSize()) {
                     if (NavigationDrawerDestination.BusinessMailOffers.showsIn(access)) {
                         BusinessLinkRow("Mail & Offers", "Campaigns and the offers people saved", "businessTab.mailOffers") {

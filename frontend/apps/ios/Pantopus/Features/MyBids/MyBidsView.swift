@@ -61,6 +61,16 @@ public struct MyBidsView: View {
                 failure: editBidFailure
             )
         }
+        .sheet(item: $bindable.formTarget) { target in
+            BidFormSheet(
+                target: target,
+                onSent: { viewModel.bidFormSent($0) },
+                onSetUpPayouts: {
+                    viewModel.formTarget = nil
+                    DeepLinkRouter.shared.handle(path: "/settings/payments")
+                }
+            )
+        }
         .sheet(item: $bindable.leaveReviewTarget) { target in
             LeaveReviewSheetView(
                 target: target,
@@ -110,6 +120,14 @@ private struct WithdrawBidSheet: View {
     @State private var selected: WithdrawBidReason?
     @Environment(\.dismiss) private var dismiss
 
+    private var what: String {
+        target.isOffer ? "offer" : "bid"
+    }
+
+    private var withdrawing: String {
+        target.isOffer && !target.isDeal ? "Take it back" : "Withdraw \(what)"
+    }
+
     /// Nobody underprices the poster's own price.
     private var reasons: [WithdrawBidReason] {
         WithdrawBidReason.allCases.filter { !target.isOffer || $0 != .underpriced }
@@ -118,16 +136,12 @@ private struct WithdrawBidSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             VStack(alignment: .leading, spacing: Spacing.s2) {
-                Text(target.isOffer ? "Take it back" : "Withdraw bid")
+                Text(withdrawing)
                     .pantopusTextStyle(.h3)
                     .foregroundStyle(Theme.Color.appText)
-                Text(
-                    target.isOffer
-                        ? "Why are you taking back your offer on \(target.gigTitle)?"
-                        : "Why are you withdrawing your bid on \(target.gigTitle)?"
-                )
-                .pantopusTextStyle(.small)
-                .foregroundStyle(Theme.Color.appTextSecondary)
+                Text("Why are you \(target.isOffer && !target.isDeal ? "taking back" : "withdrawing") your \(what) on \(target.gigTitle)?")
+                    .pantopusTextStyle(.small)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
             }
 
             VStack(spacing: Spacing.s2) {
@@ -191,7 +205,7 @@ private struct WithdrawBidSheet: View {
                     onConfirm(selected)
                     dismiss()
                 } label: {
-                    Text(target.isOffer ? "Take it back" : "Withdraw bid")
+                    Text(withdrawing)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(.vertical, Spacing.s3)

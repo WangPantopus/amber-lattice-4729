@@ -1,0 +1,234 @@
+//
+//  ListingDetailViewModel+Projection.swift
+//  Pantopus
+//
+//  A listing as `ContentDetailShell` draws it: its cover, price, facts and the dock for whoever reads it.
+//
+
+import Foundation
+
+extension ListingDetailViewModel {
+    static func project(
+        _ listing: ListingDTO,
+        viewerUserId: String? = nil,
+        checkoutButton: ContentDetailDockButton? = nil,
+        myOffer: ListingOfferDTO? = nil,
+        talkStart: ItemTalkList.Start? = nil
+    ) -> ContentDetailContent {
+        let isViewerOwner: Bool = {
+            guard let owner = listing.userId, !owner.isEmpty,
+                  let viewer = viewerUserId, !viewer.isEmpty
+            else { return false }
+            return owner == viewer
+        }()
+        let sold = isSold(listing)
+        // An accepted offer or trade holds the listing for that buyer until the handoff.
+        let onHold = !sold && listing.status == "pending_pickup"
+        return ContentDetailContent(
+            kind: .listing,
+            cover: cover(for: listing, sold: sold),
+            statusPill: sold
+                ? ContentDetailPill(label: "Sold", icon: .alertCircle, tone: .error)
+                : onHold ? ContentDetailPill(label: "Pickup pending", icon: .clock, tone: .warning) : nil,
+            hero: ContentDetailHero(
+                title: listing.title ?? "Listing",
+                categoryChip: nil,
+                meta: nil,
+                priceLine: priceLine(for: listing),
+                priceCaption: listing.layer == "rentals" ? "per week" : nil,
+                priceStrikethrough: sold,
+                inlinePills: inlinePills(for: listing)
+            ),
+            statStrip: [],
+            counterparty: counterparty(for: listing, isViewerOwner: isViewerOwner),
+            modules: modules(for: listing),
+            trustCapsules: [],
+            dock: sold ? soldDock : dock(
+                isViewerOwner: isViewerOwner,
+                onHold: onHold,
+                checkoutButton: checkoutButton,
+                myOffer: myOffer,
+                talkStart: talkStart
+            )
+        )
+    }
+
+    static func isSold(_ listing: ListingDTO) -> Bool {
+        (listing.soldAt != nil) || listing.status == "sold"
+    }
+
+    /// Condition · pickup · distance pill row rendered directly under the
+    /// price (replaces the old bottom trust-capsule row for listings).
+    private static func inlinePills(for listing: ListingDTO) -> [ContentDetailPill] {
+        var pills: [ContentDetailPill] = []
+        if let condition = conditionLabel(listing.condition) {
+            pills.append(ContentDetailPill(label: condition, icon: .sparkles, tone: .success))
+        }
+        if listing.layer == "rentals" {
+            pills.append(ContentDetailPill(label: "Rental", icon: .calendar, tone: .business))
+        } else if listing.isFree ?? false {
+            pills.append(ContentDetailPill(label: "Free", icon: .heart, tone: .success))
+        } else {
+            pills.append(ContentDetailPill(label: "Pickup", icon: .hand, tone: .neutral))
+        }
+        if let distance = distanceLabel(listing.distanceMeters) {
+            pills.append(ContentDetailPill(label: distance, icon: nil, tone: .neutral))
+        }
+        return pills
+    }
+
+    private static func priceLine(for listing: ListingDTO) -> String {
+        if listing.isFree ?? false { return "Free" }
+        guard let price = listing.price else { return "—" }
+        return usd(price)
+    }
+
+    /// "$20" or "$20.50", as the price line shows amounts.
+    static func usd(_ amount: Double) -> String {
+        amount.truncatingRemainder(dividingBy: 1) == 0
+            ? "$\(Int(amount))"
+            : String(format: "$%.2f", amount)
+    }
+
+    private static func cover(for listing: ListingDTO, sold: Bool) -> ContentDetailCover {
+        ContentDetailCover(
+            imageUrl: (listing.firstImage ?? listing.mediaUrls?.first).flatMap(URL.init(string:)),
+            gradient: ListingGradient.from(id: listing.id),
+            placeholderIcon: placeholderIcon(category: listing.category, layer: listing.layer),
+            pageCount: max(listing.mediaUrls?.count ?? 1, 1),
+            activePage: 0,
+            sold: sold,
+            glassActions: [.share, .bookmark]
+        )
+    }
+
+    /// The real seller (name, photo, verification) from the listing's creator
+    /// identity. The seller viewing their own listing has no one to message here.
+    private static func counterparty(for listing: ListingDTO, isViewerOwner: Bool) -> ContentDetailCounterparty {
+        let seller = listing.creator
+        let name = seller?.resolvedDisplayName ?? "Seller"
+        return ContentDetailCounterparty(
+            displayName: name,
+            initials: GigDetailViewModel.initialsFromName(name),
+            avatarUrl: seller?.resolvedAvatarURL,
+            identityKind: "personal",
+            verified: seller?.resolvedVerified ?? false,
+            rating: nil,
+            trailing: listing.locationName,
+            showsMessageButton: !isViewerOwner
+        )
+    }
+
+    private static func modules(for listing: ListingDTO) -> [ContentDetailModule] {
+        var modules: [ContentDetailModule] = []
+        if let body = listing.description, !body.isEmpty {
+            modules.append(.description(ContentDetailDescription(
+                title: "Description",
+                icon: nil,
+                body: body
+            )))
+        }
+        var detailRows: [ContentDetailDetailsGrid.Row] = []
+        if let condition = conditionLabel(listing.condition) {
+            detailRows.append(ContentDetailDetailsGrid.Row(key: "Condition", value: condition))
+        }
+        detailRows += foodRows(for: listing)
+        if let where_ = listing.locationName, !where_.isEmpty {
+            detailRows.append(ContentDetailDetailsGrid.Row(key: "Location", value: where_))
+        }
+        if !detailRows.isEmpty {
+            modules.append(.detailsGrid(ContentDetailDetailsGrid(title: "Details", icon: .info, rows: detailRows)))
+        }
+        return modules
+    }
+
+    private static let soldDock = ContentDetailDock(
+        secondary: ContentDetailDockButton(label: "Seller", icon: .shoppingBag),
+        primary: ContentDetailDockButton(label: "Find similar", icon: .search)
+    )
+
+    private static func dock(
+        isViewerOwner: Bool,
+        onHold: Bool,
+        checkoutButton: ContentDetailDockButton?,
+        myOffer: ListingOfferDTO?,
+        talkStart: ItemTalkList.Start?
+    ) -> ContentDetailDock {
+        if !isViewerOwner, let checkoutButton {
+            return ContentDetailDock(
+                secondary: ContentDetailDockButton(label: "Message", icon: .send),
+                primary: checkoutButton
+            )
+        }
+        // A held listing takes no new offers (the server refuses them); its seller still reaches the offers.
+        if onHold, !isViewerOwner {
+            return ContentDetailDock(
+                secondary: ContentDetailDockButton(label: "Message", icon: .send),
+                primary: ContentDetailDockButton(label: "Pickup pending", icon: .clock, enabled: false)
+            )
+        }
+        // The buyer's open offer replaces "Make offer": "Your offer $20" (free-listing interest has no amount).
+        let primaryLabel: String = if isViewerOwner {
+            "View offers"
+        } else if let amount = myOffer?.amount, amount > 0 {
+            "Your offer \(usd(amount))"
+        } else if myOffer != nil {
+            "Your offer"
+        } else {
+            "Make offer"
+        }
+        return ContentDetailDock(
+            secondary: ContentDetailDockButton(label: "Message", icon: .send),
+            primary: ContentDetailDockButton(label: primaryLabel, icon: nil),
+            // "Suggest terms first": a discussion before any offer.
+            quiet: isViewerOwner || myOffer != nil ? nil : talkStart.map { ContentDetailDockButton(label: $0.label, icon: nil) },
+            quietNote: isViewerOwner || myOffer != nil ? nil : talkStart?.line
+        )
+    }
+
+    private static func placeholderIcon(category: String?, layer: String?) -> PantopusIcon {
+        if layer == "vehicles" { return .send }
+        if layer == "rentals" { return .calendar }
+        switch category ?? "" {
+        case "furniture": return .home
+        case "electronics": return .lightbulb
+        case "clothing": return .shoppingBag
+        case "tools": return .hammer
+        case "books_media": return .file
+        case "free_stuff": return .heart
+        default: return .shoppingBag
+        }
+    }
+
+    private static func conditionLabel(_ condition: String?) -> String? {
+        guard let condition else { return nil }
+        switch condition {
+        case "new": return "New"
+        case "like_new": return "Like new"
+        case "good": return "Good"
+        case "fair": return "Fair"
+        case "for_parts": return "For parts"
+        default: return condition.replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
+
+    private static func distanceLabel(_ meters: Double?) -> String? {
+        guard let meters else { return nil }
+        let miles = meters / 1609.344
+        if miles < 0.1 { return "< 0.1 mi" }
+        if miles < 10 { return String(format: "%.1f mi", miles) }
+        return "\(Int(miles)) mi"
+    }
+
+    /// What the seller of food has to say about it: the server sends both for Food & Baked Goods only.
+    private static func foodRows(for listing: ListingDTO) -> [ContentDetailDetailsGrid.Row] {
+        var rows: [ContentDetailDetailsGrid.Row] = []
+        if let ingredients = listing.ingredients, !ingredients.isEmpty {
+            rows.append(ContentDetailDetailsGrid.Row(key: "Ingredients", value: ingredients.joined(separator: ", ")))
+        }
+        if let bestBy = ListingBestByDay.label(listing.bestByDate) {
+            rows.append(ContentDetailDetailsGrid.Row(key: "Best by", value: bestBy))
+        }
+        return rows
+    }
+}

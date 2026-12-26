@@ -1,5 +1,6 @@
 package app.pantopus.android.data.api.net
 
+import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.store.ScreenStore
 import app.pantopus.android.data.store.StoreTopics
 import okhttp3.Interceptor
@@ -32,7 +33,10 @@ class OwnChangesInterceptor(
         private val CHANGES_NOTHING = Regex("/(preview|quote|estimate-reach|heartbeat|start|draft|draft-from-photos|event|translate)$")
         private val MONEY = Regex("^/api/(businesses/(.+/)?(invoices|quotes|counter-pay|pay-links|payments)|money|payments|wallet)(/|$)")
         private val ORDERS = Regex("^/api/((businesses/[^/]+/)?(orders|table-requests)|scheduling|dispatch|me/transactions)(/|$)")
-        private val TAKEN_CARE = Regex("^/api/ai/(rules|follow-ups|memory|taken-care-of|week|away)(/|$)|^/api/chat/items/act$")
+        private val TAKEN_CARE = Regex("^/api/ai/(rules|deals|follow-ups|memory|taken-care-of|week|away)(/|$)|^/api/chat/items/act$")
+
+        /** A task or a bid on it: a comparison, a search and "Check your bid" follow from them. */
+        private val TASKS = Regex("^/api/gigs/(?!requirements$)[^/]+(/undo|/bids(/.*)?)?$")
         private val MAIL = Regex("^/api/mailbox(/|$)")
 
         /** The topic a write to [path] changes, or null when no list depends on it. */
@@ -41,7 +45,7 @@ class OwnChangesInterceptor(
                 CHANGES_NOTHING.containsMatchIn(path) -> null
                 MONEY.containsMatchIn(path) -> StoreTopics.MONEY
                 ORDERS.containsMatchIn(path) -> StoreTopics.ORDERS
-                TAKEN_CARE.containsMatchIn(path) -> StoreTopics.TAKEN_CARE
+                TAKEN_CARE.containsMatchIn(path) || (DealSwitches.isScopeOn && TASKS.containsMatchIn(path)) -> StoreTopics.TAKEN_CARE
                 MAIL.containsMatchIn(path) -> StoreTopics.MAIL
                 else -> null
             }

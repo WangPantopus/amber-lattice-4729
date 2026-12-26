@@ -54,6 +54,7 @@ import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.components.toastDurationMillis
+import app.pantopus.android.ui.screens.deals.bid.BidPurpose
 import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutHost
 import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.screens.gigs.offerWord
@@ -91,6 +92,8 @@ fun GigDetailScreen(
     onOpenProfile: ((String) -> Unit)? = null,
     /** Wave 4 (Step 6b): opens Create Business from the post-Gig 60-second worker prompt. */
     onCreateBusiness: () -> Unit = {},
+    /** What a job includes, Compare bids and the one sheet (`gig_scope`); null while it is off. */
+    deals: GigDealRoutes? = null,
     viewModel: GigDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -117,6 +120,13 @@ fun GigDetailScreen(
     val showToast: (String, Boolean) -> Unit = { text, isError ->
         toastText = text
         toastIsError = isError
+    }
+    val formSaid = deals?.said?.collectAsStateWithLifecycle()?.value
+    LaunchedEffect(formSaid) {
+        formSaid?.let {
+            showToast(it, false)
+            deals.onSaid()
+        }
     }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val deliverySheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -325,8 +335,11 @@ fun GigDetailScreen(
         return
     }
 
+    val asked = viewModel.gigSnapshot()?.askedOfHelpers ?: 0
     // Retained originals keep the existing tip action reachable even if task terms changed.
-    val detailState = tipRecoveryDetailState(state, tipState)
+    val myTalks = deals?.let { hiltViewModel<MyTalkViewModel>() }
+    val myTalk = myTalks?.let { MyTalkOf(it, state, viewModel.canDiscuss(), deals, showToast) }
+    val detailState = tipRecoveryDetailState(state, tipState).withTerms(myTalk?.start)
     ContentDetailShell(
         state = detailState,
         onBack = onBack,
@@ -352,8 +365,11 @@ fun GigDetailScreen(
                 viewModel.canStartTask() -> viewModel.startTask()
                 // Phase 5 work item 3 — instant accept claims the task directly.
                 viewModel.canInstantAccept() -> viewModel.instantAccept()
+                // The bid form asks what they provide; a yes to a price does too, once the task asks for something.
+                deals != null && viewModel.canSayYes() && asked > 0 -> deals.onBid(BidPurpose.Yes)
                 // A set price: one tap says yes to it.
                 viewModel.canSayYes() -> viewModel.sayYesToPrice()
+                deals != null -> deals.onBid(BidPurpose.Bid)
                 // The viewer already bid → the same sheet in edit mode,
                 // pre-filled; `bidId != null` flips submit to a PUT update.
                 viewModel.viewerCanEditBid() ->
@@ -365,12 +381,18 @@ fun GigDetailScreen(
                             gigId = viewModel.currentGigId(),
                             gigTitle = gig?.title ?: "this task",
                             bidId = null,
-                            word = offerWord(viewModel.gigSnapshot()?.priceStyle),
+                            word = offerWord(viewModel.gigSnapshot()?.priceStyle, category = viewModel.gigSnapshot()?.category),
                         )
             }
         },
         onSecondaryAction = openChat,
-        onQuietAction = { showSuggestSheet = true },
+        onQuietAction = {
+            when {
+                myTalk?.start != null -> myTalks?.suggest()
+                deals != null && asked > 0 -> deals.onBid(BidPurpose.Suggest)
+                else -> showSuggestSheet = true
+            }
+        },
         onRetry = { viewModel.load() },
         onMessageCounterparty = openChat,
         onOpenCounterparty = onOpenProfile,
@@ -386,9 +408,19 @@ fun GigDetailScreen(
                 )
             }
         },
+        notice =
+            deals?.let { ways ->
+                {
+                    if (state is ContentDetailUiState.Loaded) {
+                        // The discussion first, then their bid.
+                        myTalk?.item?.let { MyTalkNotice(it, ways) }
+                        BidOutdated(viewModel, ways)
+                    }
+                }
+            },
         scrollFooter = {
             if (state is ContentDetailUiState.Loaded) {
-                GigLifecycleSections(viewModel)
+                GigLifecycleSections(viewModel, deals)
                 if (viewModel.isCompletedWorker()) {
                     app.pantopus.android.ui.components.GigWorkerBusinessPromptCard(
                         onCreateBusiness = onCreateBusiness,
@@ -405,12 +437,14 @@ fun GigDetailScreen(
                 // while a counter-offer is live, Accept / Decline.
                 // Launch cut #4 (Open Gigs): bids and task Q&A are hidden.
                 if (viewModel.isSetPrice()) {
-                    if (LaunchFeatures.openGigs && !viewModel.viewerIsPartOfTask()) GigMyOfferPanel(viewModel)
+                    if (LaunchFeatures.openGigs && !viewModel.viewerIsPartOfTask()) GigMyOfferPanel(viewModel, deals)
                 } else if (viewModel.showViewerBidPanel() && LaunchFeatures.openGigs) {
                     val heroTitle = (state as? ContentDetailUiState.Loaded)?.content?.hero?.title
                     GigViewerBidPanel(
                         viewModel = viewModel,
-                        onEditBid = { sheetTarget = editBidTarget(viewModel, viewerBid, heroTitle) },
+                        onEditBid = {
+                            if (deals != null) deals.onBid(BidPurpose.Bid) else sheetTarget = editBidTarget(viewModel, viewerBid, heroTitle)
+                        },
                     )
                 }
                 if (LaunchFeatures.openGigs) {
@@ -659,7 +693,7 @@ private fun editBidTarget(
         initialAmount = bid.bidAmount,
         initialMessage = bid.message,
         initialProposedTime = bid.proposedTime,
-        word = offerWord(viewModel.gigSnapshot()?.priceStyle),
+        word = offerWord(viewModel.gigSnapshot()?.priceStyle, category = viewModel.gigSnapshot()?.category),
     )
 }
 

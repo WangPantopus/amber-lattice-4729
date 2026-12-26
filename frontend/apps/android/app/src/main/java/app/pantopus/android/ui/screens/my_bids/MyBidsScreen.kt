@@ -36,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.offers.BidDto
 import app.pantopus.android.data.api.models.offers.WithdrawBidReason
+import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.sheetKeyboardRules
@@ -70,6 +71,8 @@ fun MyBidsScreen(
     onOpenBid: (BidDto) -> Unit,
     onBrowseTasks: () -> Unit = {},
     onMessageClient: (BidDto) -> Unit = {},
+    /** The bid form with what the task asks for (`gig_scope`), in place of the small sheet; null while it is off. */
+    onEditInForm: ((gigId: String) -> Unit)? = null,
     viewModel: MyBidsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -128,8 +131,15 @@ fun MyBidsScreen(
         onConfirm = { reason -> viewModel.confirmWithdraw(reason) },
     )
 
+    LaunchedEffect(editBidTarget, onEditInForm) {
+        val target = editBidTarget ?: return@LaunchedEffect
+        if (onEditInForm != null) {
+            viewModel.cancelEditBid()
+            onEditInForm(target.gigId)
+        }
+    }
     EditBidSheet(
-        target = editBidTarget,
+        target = editBidTarget.takeIf { onEditInForm == null },
         onCancel = { viewModel.cancelEditBid() },
         onSubmit = { draft, failure -> viewModel.submitEditBid(draft, onFailure = failure::record) },
     )
@@ -258,7 +268,7 @@ private fun WithdrawBidSheetContent(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             Text(
-                text = if (target.isOffer) "Take your offer back" else "Withdraw bid",
+                text = if (target.isOffer) withdrawsOffer("Take your offer back") else "Withdraw bid",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = PantopusColors.appText,
@@ -266,7 +276,7 @@ private fun WithdrawBidSheetContent(
             Text(
                 text =
                     if (target.isOffer) {
-                        "Why are you taking back your offer on ${target.gigTitle}?"
+                        "Why are you ${if (DealSwitches.isScopeOn) "withdrawing" else "taking back"} your offer on ${target.gigTitle}?"
                     } else {
                         "Why are you withdrawing your bid on ${target.gigTitle}?"
                     },
@@ -293,7 +303,7 @@ private fun WithdrawBidSheetContent(
                 onClick = onCancel,
             )
             DestructiveButton(
-                text = if (target.isOffer) "Take it back" else "Withdraw bid",
+                text = if (target.isOffer) withdrawsOffer("Take it back") else "Withdraw bid",
                 modifier = Modifier.weight(1f).testTag("withdraw-confirm"),
                 onClick = { onConfirm(selected) },
             )
@@ -394,3 +404,6 @@ private fun DestructiveButton(
         }
     }
 }
+
+/** The deal agent's one word for it; [today] without it. */
+private fun withdrawsOffer(today: String): String = if (DealSwitches.isScopeOn) "Withdraw offer" else today

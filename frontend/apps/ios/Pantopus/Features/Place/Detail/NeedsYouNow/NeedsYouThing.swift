@@ -363,10 +363,27 @@ struct NeedsYouLook: Equatable {
         "table_request": business(.store),
         "dispatch_done": NeedsYouLook(.checkCircle, Theme.Color.success, Theme.Color.successBg),
         "dispatch_changed": amber(.alertCircle),
-        "dispatch_invite": business(.wrench)
+        "dispatch_invite": business(.wrench),
+        "deal_work": sky(.wrench),
+        "deal_matches": sky(.wrench),
+        "deal_bids": sky(.copy),
+        "deal_talk": sky(.messageSquare),
+        "deal_buy": sky(.search),
+        "deal_home": sky(.home),
+        "deal_items": sky(.search),
+        "deal_sell": sky(.tag),
+        "deal_offers": sky(.handCoins),
+        "listing_ask": sky(.helpCircle),
+        "listing_talk": sky(.messageSquare),
+        "offer_outdated": amber(.alertCircle),
+        // A receipt doesn't say whether it was a search or a comparison.
+        "deal": sky(.sparkles),
+        "bid_outdated": amber(.alertCircle)
     ]
 
     static let off = NeedsYouLook(.pause, Theme.Color.appTextSecondary, Theme.Color.appHover)
+    /// A search or comparison that ended: there is nothing to turn on again.
+    static let over = NeedsYouLook(.check, Theme.Color.appTextSecondary, Theme.Color.appHover)
 }
 
 extension NeedsYouNowModel {
@@ -394,9 +411,23 @@ extension NeedsYouNowModel {
         ]
         let plans = PlansFlags.shared.plans ? ["plan", "plan_requests", "plan_tell"] : []
         let week = YourWeekFlags.shared.isOn ? ["week"] : []
+        // Compare bids, one bid, a task's own page, terms two people discuss, and a deal's page
+        // (docs/product/deal-agent/02-pilot-contract.md, section 11, and 05-negotiation-contract.md, section 8).
+        let scope = GigScopeFlags.shared.isOn ? ["bids", "bid", "gig", "talk"] : []
+        let deals = DealAgentFlags.shared.isOn || ItemDealsFlags.shared.isOn ? ["deal"] : []
+        // An item's page and its parts (07-items-contract.md, section 11).
+        let items = DealItemsFlags.shared.isOn ? ["listing", "listing_ask", "listing_offers", "listing_talk"] : []
+        let linked = links.filter { DeepLinkRouter.shared.canResolve(path: "pantopus://\($0.link)") }.map(\.name)
+        // One after the other: as a single sum the compiler gave up on it.
+        var kinds: [String] = plans
+        kinds += week
         // Also with its switch off: what was paused for a trip is asked about once more.
-        return plans + week + ["away"]
-            + links.filter { DeepLinkRouter.shared.canResolve(path: "pantopus://\($0.link)") }.map(\.name)
-            + (homeId == nil ? [] : ["pickup_days"])
+        kinds += ["away"]
+        kinds += scope
+        kinds += deals
+        kinds += items
+        kinds += linked
+        if homeId != nil { kinds += ["pickup_days"] }
+        return kinds
     }
 }

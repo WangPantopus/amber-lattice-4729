@@ -136,6 +136,7 @@ struct ReinventedPulseList: View {
 
     /// What the list shows above its rows, each part only where it has something to say.
     @ViewBuilder private var aboveRows: some View {
+        MomentsUnsentCard().padding(.horizontal, Spacing.s3)
         // "See what's near me" (2026-11-30): no Home and no location shared yet; the location is asked on a tap.
         if let nearMeMap, ReinventedNearMeChip.offered(reach: model.reach, searched: nearMeMap.searched.place) {
             ReinventedNearMeChip(map: nearMeMap, onFound: onNearMe).padding(.horizontal, Spacing.s3)

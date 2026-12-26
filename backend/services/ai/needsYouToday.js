@@ -26,6 +26,7 @@ const { unopenedMail } = require('../mailUnread');
 const { isUuid, clip, homesOf, firstNameOf, zoneOr } = require('./assistantKit');
 const { sources: old, withinTime } = require('./needsYou');
 const { dispatchSources, myRequests, businessSeats } = require('./needsYouDispatch');
+const dealWords = require('../deals/words');
 const takingCare = require('./takingCare');
 const { todaysIdea, ideasOn } = require('../ideas');
 const week = require('../week');
@@ -65,6 +66,10 @@ const LINKS = [
   ['chat', /^pantopus:\/\/chat\/[^/?]+$/], ['mailbox', /^pantopus:\/\/mailbox/], ['week', /^pantopus:\/\/week$/],
   ['table', /^pantopus:\/\/tables\/[^/]+$/], ['business_tables', /^pantopus:\/\/business\/[^/]+\/tables(?:\/[^/]+)?$/],
   ['away', /^pantopus:\/\/away(?:\?id=[0-9a-f-]{36})?$/],
+  ['talk', /^pantopus:\/\/gigs\/[^/?]+\/talks\/[^/?]+$/], ['bid', /^pantopus:\/\/gigs\/[^/?]+\/bids\/[^/?]+$/],
+  ['listing_talk', /^pantopus:\/\/listings\/[^/?]+\/talks\/[^/?]+$/], ['listing_offers', /^pantopus:\/\/listings\/[^/?]+\/offers$/], ['listing', /^pantopus:\/\/listings\/[^/?]+$/],
+  ['listing_ask', /^pantopus:\/\/listings\/[^/?]+\/ask\/[^/?]+$/],
+  ['bids', /^pantopus:\/\/gigs\/[^/?]+\/bids$/], ['deal', /^pantopus:\/\/deals\/[^/?]+$/], ['gig', /^pantopus:\/\/gigs\/[^/?]+$/],
 ];
 const linkKind = (link) => LINKS.find(([, pattern]) => pattern.test(link))?.[0] || null;
 
@@ -570,6 +575,89 @@ async function homeClock(read, deviceZone) {
   return away.homeClock({ homeId: read.homeId || (await read.homes()).defaultHomeId, deviceZone, zone: read.timeZone, now: read.now });
 }
 
+/**
+ * Bids to compare, jobs that fit, and the person's own bids on tasks that changed (docs/product/deal-agent/02-pilot-contract.md, section 11).
+ * Nothing for people without those switches. A limit or a minimum is never in here.
+ */
+async function dealItems(read) {
+  const found = await require('../deals/rows').waitingFor(read.account, { now: read.now.toMillis() });
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  return [
+    ...found.compare.map((item) => {
+      const until = inZone(item.until, read.timeZone);
+      const link = `pantopus://gigs/${item.gig_id}/bids`;
+      return {
+        id: `deal_bids:${item.deal_id}`, type: 'deal_bids', step: STEP.waiting, closes: true, title: `${dealWords.numberWord(item.count)} ${dealWords.plural(item.count, item.word)}: ${item.title}`, subtitle: null,
+        line: `Review by ${dealWords.dueWhen(until, read.now)}`, deadline: until, hideAfter: until, link, subject: { type: 'gig', id: item.gig_id }, actions: [open(item.count === 1 ? `See the ${item.word}` : `Compare ${item.word}s`, link)],
+      };
+    }),
+    ...found.talks.map((item) => {
+      const until = inZone(item.until, read.timeZone);
+      const [title, line, button] = {
+        offer: [`${item.name} suggests terms: ${item.title}`, 'For discussion. Nothing is booked', 'See the offer'], question: [`${item.name} has a question: ${item.title}`, 'Your answer completes your offer', 'Answer it'],
+        send: [`Send your ${item.price} bid: ${item.title}`, `${item.name} likes these terms. Nothing is booked yet`, 'See the terms'], book: [`Review the ${item.price} booking: ${item.title}`, `${item.name} sent the bid you settled on`, 'Review it'],
+      }[item.kind];
+      return {
+        id: `deal_talk:${item.talk_id}:${item.kind}`, type: 'deal_talk', step: STEP.waiting, closes: true, title, subtitle: null, line, deadline: until, hideAfter: until, link: item.link, subject: { type: 'gig', id: item.gig_id }, actions: [open(button, item.link)],
+      };
+    }),
+    ...found.outdated.map((item) => {
+      const until = inZone(item.until, read.timeZone);
+      const link = `pantopus://gigs/${item.gig_id}`;
+      return {
+        id: `bid_outdated:${item.bid_id}`, type: 'bid_outdated', step: STEP.waiting, closes: true, title: `Check your ${item.word}: ${item.title}`, subtitle: null, line: 'The task changed', deadline: until, hideAfter: until,
+        link, subject: { type: 'gig', id: item.gig_id }, actions: [open('Check it', link)],
+      };
+    }),
+    // Reserved for two hours at most, and nobody is booked before it is paid.
+    ...(found.reserved || []).map((item) => {
+      const until = inZone(item.until, read.timeZone);
+      return {
+        id: `bid_reserved:${item.bid_id}`, type: 'bid_reserved', step: STEP.closing, closes: true, title: `Pay to book ${item.name}: ${item.title}`, subtitle: null, line: `Reserved until ${dealWords.near(until, read.now)}`, deadline: until, hideAfter: until,
+        link: item.link, subject: { type: 'gig', id: item.gig_id }, actions: [open('See it', item.link)],
+      };
+    }),
+    ...found.matches.map((item) => {
+      const link = `pantopus://deals/${item.deal_id}`;
+      return {
+        id: `deal_matches:${item.deal_id}`, type: 'deal_matches', step: STEP.optional, closes: false, title: `${count(item.count, 'job fits', 'jobs fit')} your ${['Weekend work', 'Weekend plan'].includes(item.title) ? 'weekend' : 'search'}`, subtitle: null, line: null,
+        deadline: null, hideAfter: null, link, subject: { type: 'deal', id: item.deal_id }, actions: [open('See them', link)],
+      };
+    }),
+  ];
+}
+
+/**
+ * Things bought and sold (docs/product/deal-agent/07-items-contract.md, section 10): offers to compare, new items that fit, this person's own offers
+ * on items that changed, and what people want to know about something they sell: how many, never who. Nothing for people without that switch.
+ */
+async function itemItems(read) {
+  const [asked, privately, found] = await Promise.all([require('../deals/items/questions').waitingFor(read.account), require('../deals/items/private/asks').waitingFor(read.account), require('../deals/items/board').waitingFor(read.account, read.now.toMillis())]);
+  const at = (value) => inZone(value, read.timeZone);
+  return [...found.talks.map((item) => {
+    const [title, line, button] = {
+      offer: [`${item.name} suggests terms: ${item.title}`, 'For discussion. Nothing is sold', 'See the offer'], send: [`Send your ${item.price} offer: ${item.title}`, `${item.name} likes these terms. Nothing is bought yet`, 'See the terms'], accept: [`Review the ${item.price} offer: ${item.title}`, `${item.name} sent the offer you settled on`, 'Review it'],
+    }[item.kind];
+    return { id: `listing_talk:${item.talk_id}:${item.kind}`, type: 'listing_talk', step: STEP.waiting, closes: true, title, subtitle: null, line, deadline: at(item.until), hideAfter: at(item.until), link: item.link, subject: { type: 'listing', id: item.listing_id }, actions: [open(button, item.link)] };
+  }), ...found.outdated.map((item) => ({
+    id: `offer_outdated:${item.offer_id}`, type: 'offer_outdated', step: STEP.waiting, closes: true, title: `Look at your offer again: ${item.title}`, subtitle: null, line: 'The seller corrected something', deadline: at(item.until), hideAfter: at(item.until),
+    link: item.link, subject: { type: 'listing', id: item.listing_id }, actions: [open('Look at it', item.link)],
+  })), ...found.offers.map((item) => ({
+    id: `deal_offers:${item.deal_id}`, type: 'deal_offers', step: STEP.waiting, closes: true, title: `${dealWords.numberWord(item.count)} ${dealWords.plural(item.count, 'offer')}: ${item.title}`, subtitle: null, line: `Review by ${dealWords.dueWhen(at(item.until), read.now)}`, deadline: at(item.until), hideAfter: at(item.until),
+    link: item.link, subject: { type: 'listing', id: item.listing_id }, actions: [open(item.count === 1 ? 'See the offer' : 'See the offers', item.link)],
+  })), ...found.matches.map((item) => ({
+    id: `deal_items:${item.deal_id}`, type: 'deal_items', step: STEP.timely, closes: false, title: `${dealWords.numberWord(item.count)} ${dealWords.plural(item.count, 'fits', 'fit')}: ${dealWords.lower(item.title)}`, subtitle: null, line: null, deadline: null, hideAfter: null,
+    link: item.link, subject: { type: 'deal', id: item.deal_id }, actions: [open('See what fits', item.link)],
+  })), ...asked.map((item) => ({
+    id: `listing_ask:${item.listing_id}:${item.key}`, type: 'listing_ask', step: STEP.waiting, closes: false, title: item.question, subtitle: item.title, line: item.line, deadline: null, hideAfter: null,
+    link: item.link, subject: { type: 'listing', id: item.listing_id }, actions: [open('Answer it', item.link)],
+  })), ...privately.map((item) => ({
+    // About something only people it fits can see (08-private-matches-contract.md, section 6).
+    id: `private_ask:${item.id}:${item.key}`, type: 'listing_ask', step: STEP.waiting, closes: false, title: item.question, subtitle: item.title, line: item.line, deadline: null, hideAfter: null,
+    link: item.link, subject: { type: 'dispatch', id: item.id }, actions: [open('Answer it', item.link)],
+  }))];
+}
+
 // ─── The order and the words ───────────────────────────────────────────────
 
 /** A suggestion about a plan, post or task that already has its own item says nothing new. */
@@ -689,6 +777,8 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
     ['household_request', carried(old.householdRequestItems)],
     ['connection_request', carried(old.connectionItems)],
     ...(dispatch ? dispatchSources.map(([name, run]) => [name, carried(run)]) : []),
+    ['deals', isLaunchFeatureEnabled('open_gigs') ? dealItems : null],
+    ['items', isLaunchFeatureEnabled('marketplace') ? itemItems : null],
     ['mail', mail ? mailItems : null],
     ['question_answered', carried(old.questionItems)],
     ['nudges', nudgeItems],
@@ -697,7 +787,7 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
   // the list partial. What waits at home does.
   const [results, taking, idea, weekFound, home, clockAtHome] = await Promise.all([
     Promise.allSettled(sources.map(([, run]) => withinTime(run(read)))),
-    withinTime(takingCare.summary(user.id, at)).catch((err) => {
+    withinTime(takingCare.summary(user.id, at, user)).catch((err) => {
       logger.warn('needs_you.taking_care_failed', { userId: user.id, error: err.message });
       return null;
     }),
