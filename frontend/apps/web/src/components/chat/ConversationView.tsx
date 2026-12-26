@@ -431,6 +431,7 @@ export default function ConversationView({
           onReply={chat.directChatError || chat.sendRefusal ? undefined : chat.beginReply}
           onRefresh={() => { void chat.refresh(); }}
           onOpenMessage={openMessage}
+          closedText={chat.directChatError ? 'You can’t message this person.' : undefined}
         />
       </div>
 
@@ -458,7 +459,7 @@ export default function ConversationView({
         typingPeerCount={chat.typingPeerCount}
         onTypingChange={chat.onTypingChange}
         disabled={!!chat.directChatError}
-        placeholder={chat.directChatError ? "You can't send messages in this conversation." : 'Message'}
+        placeholder={chat.directChatError ? 'You can’t message this person.' : 'Message'}
         attachments={attach.entries}
         replyingTo={chat.replyingTo}
         onCancelReply={chat.cancelReply}
