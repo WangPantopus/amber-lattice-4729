@@ -37,6 +37,7 @@ const schedulingNotifyPrefs = require('../services/scheduling/schedulingNotifyPr
 const packages = require('../services/scheduling/packageService');
 const invoicePayments = require('../services/businessMoney/invoicePayments');
 const { NOT_AN_UNPAID_COUNTER_ROW } = require('../services/businessMoney/invoices');
+const { readAllRows } = require('../services/businessMoney/shared');
 const notificationService = require('../services/notificationService');
 const emailService = require('../services/emailService');
 const { isBlocked } = require('../services/blockService');
@@ -703,40 +704,46 @@ router.delete('/availability/blocks/:blockId', asyncHandler(async (req, res) => 
 // BOOKINGS — inbox + detail + lifecycle
 // ============================================================
 
+// What the reports count of a booking: when, what and how it ended (`GET /bookings?report=1`).
+const REPORT_COLUMNS = 'id, event_type_id, resource_id, status, start_at, end_at';
 router.get('/bookings', withOwner('view'), asyncHandler(async (req, res) => {
   const { ownerType, ownerId } = req.scheduling;
-  // Collective co-host reservation shadows (cohost_of_booking_id) mirror a primary row that is
-  // already in this owner-scoped list — including them would show one meeting N times.
-  let q = supabaseAdmin.from('Booking').select('*').eq('owner_type', ownerType).eq('owner_id', ownerId).is('cohost_of_booking_id', null);
   const status = req.query.status;
   const nowIso = new Date().toISOString();
-  if (status === 'upcoming') q = q.in('status', ['confirmed']).gte('start_at', nowIso).order('start_at', { ascending: true });
-  else if (status === 'pending') q = q.eq('status', 'pending').order('start_at', { ascending: true });
-  else if (status === 'past') q = q.in('status', ['confirmed', 'completed', 'no_show']).lt('start_at', nowIso).order('start_at', { ascending: false });
-  else if (status === 'cancelled') q = q.in('status', ['cancelled', 'declined']).order('start_at', { ascending: false });
-  else q = q.order('start_at', { ascending: false });
   // Optional filters (Booking Search & Filter screen). Malformed values 400 instead of
   // reaching PostgREST, where a bad uuid/timestamp becomes an opaque 500.
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  if (req.query.event_type_id) {
-    if (!UUID_RE.test(String(req.query.event_type_id))) return res.status(400).json({ error: 'BAD_FILTER', message: 'event_type_id must be a UUID.' });
-    q = q.eq('event_type_id', req.query.event_type_id);
+  if (req.query.event_type_id && !UUID_RE.test(String(req.query.event_type_id))) {
+    return res.status(400).json({ error: 'BAD_FILTER', message: 'event_type_id must be a UUID.' });
   }
-  // A date with no time is its midnight, and not that whole day as it is for open times: the iPhone app in the store ends
-  // a filter with the day after its last.
-  if (req.query.from) {
-    if (!Number.isFinite(Date.parse(req.query.from))) return res.status(400).json({ error: 'BAD_FILTER', message: 'from must be an ISO datetime.' });
-    q = q.gte('start_at', req.query.from);
-  }
-  if (req.query.to) {
-    if (!Number.isFinite(Date.parse(req.query.to))) return res.status(400).json({ error: 'BAD_FILTER', message: 'to must be an ISO datetime.' });
-    q = q.lte('start_at', req.query.to);
-  }
-  for (const word of String(req.query.q || '').trim().slice(0, 200).split(/\s+/).filter(Boolean).slice(0, 6)) {
-    q = q.or(`invitee_name.ilike.${ilikeContains(word)},invitee_email.ilike.${ilikeContains(word)}`);
+  if (req.query.from && !Number.isFinite(Date.parse(req.query.from))) return res.status(400).json({ error: 'BAD_FILTER', message: 'from must be an ISO datetime.' });
+  if (req.query.to && !Number.isFinite(Date.parse(req.query.to))) return res.status(400).json({ error: 'BAD_FILTER', message: 'to must be an ISO datetime.' });
+  const asked = (columns, options) => {
+    // Collective co-host reservation shadows (cohost_of_booking_id) mirror a primary row that is
+    // already in this owner-scoped list — including them would show one meeting N times.
+    let q = supabaseAdmin.from('Booking').select(columns, options).eq('owner_type', ownerType).eq('owner_id', ownerId).is('cohost_of_booking_id', null);
+    if (status === 'upcoming') q = q.in('status', ['confirmed']).gte('start_at', nowIso).order('start_at', { ascending: true });
+    else if (status === 'pending') q = q.eq('status', 'pending').order('start_at', { ascending: true });
+    else if (status === 'past') q = q.in('status', ['confirmed', 'completed', 'no_show']).lt('start_at', nowIso).order('start_at', { ascending: false });
+    else if (status === 'cancelled') q = q.in('status', ['cancelled', 'declined']).order('start_at', { ascending: false });
+    else q = q.order('start_at', { ascending: false });
+    if (req.query.event_type_id) q = q.eq('event_type_id', req.query.event_type_id);
+    // A date with no time is its midnight, and not that whole day as it is for open times: the iPhone app in the store ends
+    // a filter with the day after its last.
+    if (req.query.from) q = q.gte('start_at', req.query.from);
+    if (req.query.to) q = q.lte('start_at', req.query.to);
+    for (const word of String(req.query.q || '').trim().slice(0, 200).split(/\s+/).filter(Boolean).slice(0, 6)) {
+      q = q.or(`invitee_name.ilike.${ilikeContains(word)},invitee_email.ilike.${ilikeContains(word)}`);
+    }
+    return q;
+  };
+  // A report counts what it is given: every booking of the window, never the newest 200 of them.
+  if (req.query.report === '1') {
+    const rows = await readAllRows((from, to) => asked(REPORT_COLUMNS, { count: 'exact' }).order('id').range(from, to));
+    return res.json({ bookings: rows });
   }
   const [{ data, error }, runsBookings] = await Promise.all([
-    q.limit(200),
+    asked('*').limit(200),
     ownerType === 'business' ? canManageOwner('business', ownerId, req.user.id, 'edit') : false,
   ]);
   if (error) throw error;
