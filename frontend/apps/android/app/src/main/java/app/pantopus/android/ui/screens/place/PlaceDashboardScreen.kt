@@ -137,7 +137,6 @@ fun PlaceDashboardScreen(
     onOpenVerifiedHomes: () -> Unit = {},
     /** "Invite homes near you": the share sheet with the person's own invite link. */
     onInviteNeighbors: () -> Unit = {},
-    onOpenMailDay: () -> Unit = {},
     onOpenPrivacyMirror: () -> Unit = {},
     onOpenHomeTools: () -> Unit = {},
     /** A household shortcut under Home tools (Tasks, Members, Documents, Emergency). */
@@ -256,7 +255,6 @@ fun PlaceDashboardScreen(
                     moveInDate = current.moveInDate,
                     claim = current.claim,
                     onOpenClaimStatus = onOpenVerificationStatus,
-                    onOpenMailDay = onOpenMailDay,
                     onOpenPrivacyMirror = onOpenPrivacyMirror,
                     onOpenHomeTools = {
                         viewModel.reloadOnReturn()
@@ -379,7 +377,6 @@ internal fun PlaceDashboardContent(
     onOpenVerifiedHomes: () -> Unit = {},
     onInviteNeighbors: () -> Unit = {},
     moveInDate: String? = null,
-    onOpenMailDay: () -> Unit = {},
     onOpenPrivacyMirror: () -> Unit = {},
     onOpenHomeTools: () -> Unit = {},
     /** The household shortcuts under Home tools that the person's access allows. */
@@ -551,7 +548,6 @@ internal fun PlaceDashboardContent(
                         moveInDate = moveInDate,
                         // Its one step on Today is "Set your pickup day".
                         onOpenDetail = { if (it == PlaceDetailGroup.TODAY && setPickupDay != null) setPickupDay() else onOpenDetail(it) },
-                        onOpenMailDay = onOpenMailDay,
                         modifier = Modifier.placeColumn().padding(horizontal = 16.dp).padding(top = 12.dp),
                         // Ticks "Set your pickup day" itself once the calendar runs on the household's own day.
                         needsPickupDay = needsPickupDay,
@@ -699,8 +695,8 @@ private fun PlaceNeighborsEntry(
                     PlaceHairline()
                     PlaceMessagesActionRow(
                         icon = PantopusIcon.Inbox,
-                        title = "Your inbox",
-                        subtitle = "Heads-ups from verified homes nearby.",
+                        title = "Notes from homes near you",
+                        subtitle = "What verified homes sent you. Never who.",
                         onTap = onOpenInbox,
                     )
                 }

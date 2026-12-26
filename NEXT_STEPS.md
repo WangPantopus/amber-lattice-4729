@@ -1584,3 +1584,10 @@ Yours, before the switch goes on. Nothing in the build waits for them:
 
 Not checked: real Twilio, Stripe, RentCast or Realie answers, real IDs and phones, and production.
 
+## Every feature's ways in, words, search and Back (added December 26)
+
+The review listed 46 things that were hidden, doubled, confusing or out of reach on iPhone, Android and the web. You said yes to the first 25, four of them after seeing drawings. They are built and in `dev`: search ([#7398](https://github.com/WangPantopus/amber-lattice-4729/pull/7398)), the web ([#7400](https://github.com/WangPantopus/amber-lattice-4729/pull/7400)), Android ([#7416](https://github.com/WangPantopus/amber-lattice-4729/pull/7416)) and iPhone and iPad ([#7419](https://github.com/WangPantopus/amber-lattice-4729/pull/7419)). No switch and no database step. The rules that changed are in [the navigation decisions](docs/product/navigation-decisions.md).
+
+- [ ] **Points 26 to 46** wait for the test with ten people: they are smaller, and the test may reorder them.
+- [ ] Automatic booking messages and their templates stay hidden: nothing sends them yet. Build the sending before giving them a way in.
+- [ ] **Real phones:** a note from another home actually arriving, and Face ID on Pay & Wallet and on a card opened from another tab.

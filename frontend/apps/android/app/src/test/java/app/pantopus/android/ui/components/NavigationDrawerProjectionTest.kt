@@ -62,8 +62,8 @@ class NavigationDrawerProjectionTest {
                 "orders-bookings-and-rewards",
                 "my-homes", "my-businesses", "connections",
                 "beacon-updates", "search", "discover-people",
-                "my-beacon", "my-listings", "my-pulse", "support-trains", "my-tasks", "my-bids",
-                "offers-and-bids", "post-task",
+                "my-beacon", "my-listings", "scheduling", "my-pulse", "support-trains", "my-tasks",
+                "my-bids", "offers-and-bids", "post-task",
             ),
             slugs,
         )
