@@ -1679,9 +1679,10 @@ async function isBeingPaid(offer) {
   return false;
 }
 
-const tellAbout = (offer, userId, { type, title, body, icon, key = null }) => notificationService.createNotification({
-  userId, type, title, body, icon, ...(key ? { idempotencyKey: key } : {}), link: `/listing/${offer.listing_id}`, metadata: { listingId: offer.listing_id, offerId: offer.id },
-}).catch((err) => logger.warn('Accepted-offer notification failed (non-blocking)', { error: err.message }));
+/** `orThrow`: for a caller that notes that it was said, and says it again when it wasn't. */
+const tellAbout = (offer, userId, { type, title, body, icon, key = null, orThrow = false }) => notificationService.createNotification({
+  userId, type, title, body, icon, ...(orThrow ? { orThrow } : {}), ...(key ? { idempotencyKey: key } : {}), link: `/listing/${offer.listing_id}`, metadata: { listingId: offer.listing_id, offerId: offer.id },
+}).catch((err) => { if (orThrow) throw err; logger.warn('Accepted-offer notification failed (non-blocking)', { error: err.message }); });
 
 /** "Saturday at 3 PM", "Friday, January 1 at 8:43 AM", by this person's own clock. */
 async function untilWords(userId, until) {

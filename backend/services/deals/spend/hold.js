@@ -22,6 +22,8 @@ const words = require('../words');
 const { autoHoldOnOrThrow } = require('../switches');
 
 const sales = () => require('../../marketplace/listingOfferService');
+/** A notice about an offer. Throws when it couldn't be written: it isn't noted as said then (`once`), and the next round says it. */
+const tell = (offer, userId, note) => sales().tellAbout(offer, userId, { ...note, orThrow: true });
 const FREE_MS = 30 * 60 * 1000;
 // Longer than Stripe's client waits for an answer with its own retries (getStripeClient): whoever began this attempt is done with it by then, or stopped.
 const STALE_MS = 90 * 1000;
@@ -108,14 +110,14 @@ async function sayHeld(offer, attempt) {
   const held = attempt.events.find((one) => one.did === 'held');
   const until = new Date(Date.parse(held.at) + FREE_MS);
   const price = priceOf(offer);
-  await sales().tellAbout(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '💳', key: `item-hold:${attempt.id}:held`, title: `${title} · ${price} held`, body: `Cancel free until ${await clockFor(offer.buyer_id, until)}. You haven’t been charged. You’re charged only when you confirm that you have it.` });
-  await sales().tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '💳', key: `item-hold:${attempt.id}:seller`, title: `${title} is reserved for ${buyer}`, body: `${buyer}’s card is held for ${price}. Nothing is paid yet. They can cancel freely until ${await clockFor(offer.seller_id, until)}, so wait before you prepare or leave.` });
+  await tell(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '💳', key: `item-hold:${attempt.id}:held`, title: `${title} · ${price} held`, body: `Cancel free until ${await clockFor(offer.buyer_id, until)}. You haven’t been charged. You’re charged only when you confirm that you have it.` });
+  await tell(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '💳', key: `item-hold:${attempt.id}:seller`, title: `${title} is reserved for ${buyer}`, body: `${buyer}’s card is held for ${price}. Nothing is paid yet. They can cancel freely until ${await clockFor(offer.seller_id, until)}, so wait before you prepare or leave.` });
 }
 /** The seller said yes, and it waits: said once, with the time. */
 const tellWaiting = (offer, watch, more) => once(offer, `waits:${more.code}`, () => sayWaiting(offer, watch, more));
 async function sayWaiting(offer, watch, { code, at }) {
   const line = code === 'HOURS' ? `I can reserve it from ${when(watch.permission.zone, at)}, in your hours.` : `With this card I can reserve it from ${when(watch.permission.zone, at)}.`;
-  await sales().tellAbout(offer, offer.buyer_id, { type: 'listing_offer_accepted', icon: '✅', key: `item-hold:${offer.id}:waits:${code}`, title: `${await nameOf(offer.seller_id)} said yes: ${await titleOf(offer)}`, body: `${line} Nothing is held yet. You can also reserve it yourself.` });
+  await tell(offer, offer.buyer_id, { type: 'listing_offer_accepted', icon: '✅', key: `item-hold:${offer.id}:waits:${code}`, title: `${await nameOf(offer.seller_id)} said yes: ${await titleOf(offer)}`, body: `${line} Nothing is held yet. You can also reserve it yourself.` });
 }
 /**
  * Sold another way, or a block, before a card was held for it or in the seconds in which the bank was asked. A block ends the sale, and both read what they always read
@@ -133,7 +135,7 @@ async function overWithoutCard(offer) {
     return;
   }
   const title = await titleOf(offer);
-  await sales().tellAbout(offer, offer.buyer_id, { type: 'listing_offer_declined', icon: '🏷️', key: `item-hold:${offer.id}:ask`, title: `${title} was marked as sold`, body: 'The seller had said yes to your offer, and then marked it as sold. Nothing is held on your card. If you didn’t get it, write to them.' });
+  await tell(offer, offer.buyer_id, { type: 'listing_offer_declined', icon: '🏷️', key: `item-hold:${offer.id}:ask`, title: `${title} was marked as sold`, body: 'The seller had said yes to your offer, and then marked it as sold. Nothing is held on your card. If you didn’t get it, write to them.' });
 }
 
 /** Its buyer had ended the permission after this seller's yes, with nothing held yet: the seller hears that it was canceled, and no more than that. */
@@ -166,7 +168,7 @@ async function whyOver(offer) {
 async function tellAsk(offer, why, more = {}) {
   // Its page is gone, and so is whatever anybody could have said there.
   if (offer.gone) {
-    await sales().tellAbout(offer, offer.buyer_id, { type: 'listing_offer_declined', icon: '↩️', key: `item-hold:${offer.id}:ask`, title: `${await titleOf(offer)} isn’t there any more`, body: 'The seller took it down while I was asking your bank. Nothing is held on your card.' });
+    await tell(offer, offer.buyer_id, { type: 'listing_offer_declined', icon: '↩️', key: `item-hold:${offer.id}:ask`, title: `${await titleOf(offer)} isn’t there any more`, body: 'The seller took it down while I was asking your bank. Nothing is held on your card.' });
     return;
   }
   if (SAID_ELSEWHERE.has(why) || await isTakenBack(offer) || await sales().isBeingPaid(offer)) return; // (They are paying it by hand, or have.)
@@ -179,7 +181,7 @@ async function tellAsk(offer, why, more = {}) {
     const seller = await nameOf(offer.seller_id);
     // The yes stands: the item is off sale for them meanwhile.
     const kept = now.accepted_until ? ` until ${await sales().untilWords(offer.buyer_id, now.accepted_until)}` : '';
-    await sales().tellAbout(offer, offer.buyer_id, { type: 'listing_offer_accepted', icon: '✅', key: `item-hold:${offer.id}:ask`, title: `${seller} said yes: ${await titleOf(offer)}`, body: `${line ? `${line} ` : ''}So ${priceOf(offer)} isn’t held on your card. ${seller} keeps it for you${kept}: reserve it yourself, or release it if you don’t want it.` });
+    await tell(offer, offer.buyer_id, { type: 'listing_offer_accepted', icon: '✅', key: `item-hold:${offer.id}:ask`, title: `${seller} said yes: ${await titleOf(offer)}`, body: `${line ? `${line} ` : ''}So ${priceOf(offer)} isn’t held on your card. ${seller} keeps it for you${kept}: reserve it yourself, or release it if you don’t want it.` });
   });
 }
 
@@ -187,15 +189,15 @@ async function tellAsk(offer, why, more = {}) {
 const tellChanged = (offer) => once(offer, 'changed', () => sayChanged(offer));
 async function sayChanged(offer) {
   const title = await titleOf(offer);
-  await sales().tellAbout(offer, offer.buyer_id, { type: 'listing_offer_review', icon: '🔎', key: `item-hold:${offer.id}:changed:buyer`, title: `I let go of the hold: ${title}`, body: `The seller changed something about it, so ${priceOf(offer)} isn’t held on your card any more. Look at your offer again, and reserve it yourself if it still fits.` });
-  await sales().tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '💳', key: `item-hold:${offer.id}:changed:seller`, title: `The card hold has ended: ${title}`, body: 'The buyer looks at what you changed first. Nothing was paid. Don’t prepare it or hand it over yet.' });
+  await tell(offer, offer.buyer_id, { type: 'listing_offer_review', icon: '🔎', key: `item-hold:${offer.id}:changed:buyer`, title: `I let go of the hold: ${title}`, body: `The seller changed something about it, so ${priceOf(offer)} isn’t held on your card any more. Look at your offer again, and reserve it yourself if it still fits.` });
+  await tell(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '💳', key: `item-hold:${offer.id}:changed:seller`, title: `The card hold has ended: ${title}`, body: 'The buyer looks at what you changed first. Nothing was paid. Don’t prepare it or hand it over yet.' });
 }
 
 /** One that is let go, by the one sentence that is true for it: whether they had been told that it was held. */
 const tellGone = (offer, attempt, why) => (attempt.events.some((one) => one.did === 'letting_go' && one.after) ? tellChanged(offer) : tellAsk(offer, why));
 
 /** Stripe hasn't said for a while. Said once: they can't pay it by hand meanwhile either. */
-const tellUnknown = (offer) => once(offer, 'unknown', async () => sales().tellAbout(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '💳', key: `item-hold:${offer.id}:unknown`, title: `${await nameOf(offer.seller_id)} said yes: ${await titleOf(offer)}`, body: `I’ve asked your bank to hold ${priceOf(offer)}, and it hasn’t answered yet. You haven’t been charged. I’ll tell you as soon as I know.` }));
+const tellUnknown = (offer) => once(offer, 'unknown', async () => tell(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '💳', key: `item-hold:${offer.id}:unknown`, title: `${await nameOf(offer.seller_id)} said yes: ${await titleOf(offer)}`, body: `I’ve asked your bank to hold ${priceOf(offer)}, and it hasn’t answered yet. You haven’t been charged. I’ll tell you as soon as I know.` }));
 
 const OURS = (query) => query.eq('provider_kind', 'pantopus_native').eq('spend_category', 'shopping');
 
@@ -434,7 +436,7 @@ async function tellRest(attempt) {
   if (!(await rests(ended.at)) || await rests(new Date(Date.parse(ended.at) - 1).toISOString())) return;
   const offer = await offerOf(attempt);
   if (ended.by === 'seller') {
-    await once(offer, 'rest', async () => sales().tellAbout(offer, who, { type: 'listing_offer_confirm', icon: '⏸️', key: `item-hold:${attempt.id}:rest:seller`, title: 'Nothing of yours is reserved automatically for 30 days', body: 'That was your second late cancellation in 30 days. People can still buy from you and reserve it themselves.' }));
+    await once(offer, 'rest', async () => tell(offer, who, { type: 'listing_offer_confirm', icon: '⏸️', key: `item-hold:${attempt.id}:rest:seller`, title: 'Nothing of yours is reserved automatically for 30 days', body: 'That was your second late cancellation in 30 days. People can still buy from you and reserve it themselves.' }));
     return;
   }
   const { data: watch, error } = await supabaseAdmin.from('AgentWatch').select('permission->>rule_id').eq('id', attempt.watch_id).maybeSingle();
