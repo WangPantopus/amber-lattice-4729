@@ -253,43 +253,25 @@ final class ChatListViewModelTests: XCTestCase {
         }
     }
 
-    func testHiddenConversationAutoUnhidesWhenUnreadArrives() async {
-        let hiddenDirect = """
-        {
-          "_type": "conversation",
-          "other_participant_id": "u1",
-          "other_participant_name": "Marcus R.",
-          "other_participant_identity": {
-            "id": "u1",
-            "display_name": "Marcus R.",
-            "identity_kind": "personal",
-            "verified": true
-          },
-          "room_ids": ["r1"],
-          "total_unread": 4,
-          "last_message_at": "2026-04-20T10:00:00Z",
-          "last_message_preview": "New ping",
-          "topics": []
-        }
-        """
+    func testChatTheServerCouldNotHideStaysInTheListAndSaysSo() async {
         URLProtocolStub.stub(
             path: "/api/chat/unified-conversations",
-            responses: [
-                .json(Self.listJSON(Self.directConversationJSON, Self.businessConversationJSON, Self.groupRoomJSON)),
-                .json(Self.listJSON(hiddenDirect, Self.businessConversationJSON, Self.groupRoomJSON))
-            ]
+            response: .json(Self.listJSON(Self.directConversationJSON, Self.businessConversationJSON, Self.groupRoomJSON))
         )
         URLProtocolStub.stub(path: "/api/chat/stats", response: .json(Self.statsJSON))
+        URLProtocolStub.stub(path: "/api/chat/conversations/u1/hidden", response: .json("{}", status: 400))
         let prefs = ChatConversationPreferences(defaults: makeDefaults())
         let vm = ChatListViewModel(api: makeAPI(), socket: .shared, preferences: prefs)
         await vm.load()
         vm.hideConversation(storageKey: "person:u1")
-        await vm.refresh()
+        await waitFor { vm.refreshFailureMessage != nil }
+        XCTAssertEqual(vm.refreshFailureMessage, "Couldn't hide this chat. Please try again.")
         guard case let .loaded(rows) = vm.state else {
-            XCTFail("Expected loaded after refresh")
+            XCTFail("Expected loaded after the refusal")
             return
         }
         XCTAssertTrue(rows.contains { $0.id == "u1" })
+        XCTAssertTrue(prefs.hiddenKeys().isEmpty)
     }
 
     private func makeDefaults() -> UserDefaults {

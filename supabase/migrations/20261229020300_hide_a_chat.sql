@@ -62,8 +62,10 @@ WITH rooms AS MATERIALIZED (
     coalesce(sum(unread_count) FILTER (WHERE notifications_enabled),0) AS unmuted_unread,
     bool_or(notifications_enabled IS DISTINCT FROM false) AS notifications_enabled,
     max(message_at) AS last_message_at, max(sort_at) AS sort_at, max(changed_at) AS changed_at,
-    -- Hidden by this person, and nothing came since.
-    coalesce(max(hidden_at) >= coalesce(max(message_at), 'epoch'::timestamptz), false) AS hidden
+    -- Hidden by this person, and nothing came since. Never one with something unread in it: a message that came in just as
+    -- it was hidden is counted, so its chat shows.
+    coalesce(max(hidden_at) >= coalesce(max(message_at), 'epoch'::timestamptz), false)
+      AND coalesce(sum(unread_count), 0) = 0 AS hidden
   FROM previews GROUP BY entry_key
 ), matching AS (
   -- A search still finds a hidden chat, and a list that asks what changed is told that it was hidden.
