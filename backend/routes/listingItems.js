@@ -36,15 +36,14 @@ router.get('/item-facts', verifyToken, itemsRoute(async (req, res) => {
   return res.json(facts.catalogue({ category, kind: String(kind || ''), text: String(text || '') }));
 }));
 
-// What a price would leave its seller, while they type one: the server's own sum for this person, because no app has a fee of its own. Nothing is stored.
-const CENTS = /^\d{1,9}$/;
-router.get('/you-receive', verifyToken, dealQuestionLimiter, itemsRoute(async (req, res) => {
-  const amounts = String(req.query.cents || '').split(',').filter(Boolean);
-  const least = String(req.query.least || '');
-  if ((!amounts.length && !least) || amounts.length > 6 || ![...amounts, ...(least ? [least] : [])].every((one) => CENTS.test(one) && Number(one) <= offers.MOST_CENTS)) return res.status(400).json({ error: 'Use dollars and cents, like $40.50.', code: 'MONEY_INVALID' });
+// What a price would leave its seller, while they type one: the server's own sum for this person, because no app has a fee of its own. Nothing is stored. In the
+// body and never in the address, which a log or a browser's history can keep: the least somebody would take is theirs alone.
+const cents = Joi.number().integer().min(1).max(offers.MOST_CENTS);
+router.post('/you-receive', verifyToken, dealQuestionLimiter, validate(Joi.object({ cents: Joi.array().max(6).items(cents).default([]), least: cents.allow(null).default(null) }), { hide: ['cents', 'least'] }), itemsRoute(async (req, res) => {
+  const { cents: amounts, least } = req.body;
   const rate = await stripeService.itemRate(req.user.id);
-  const gross = Number(least) ? offers.grossFor(Number(least), rate) : null;
-  return res.json({ sums: amounts.map((one) => offers.sumFor(Number(one), rate)), least: gross ? { amount_cents: gross, line: offers.leastLine(gross, Number(least)) } : null });
+  const gross = least ? offers.grossFor(least, rate) : null;
+  return res.json({ sums: amounts.map((one) => offers.sumFor(one, rate)), least: gross ? { amount_cents: gross, line: offers.leastLine(gross, least) } : null });
 }));
 
 router.get('/:id/item', verifyToken, itemsRoute(async (req, res) => {
