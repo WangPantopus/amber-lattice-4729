@@ -4806,6 +4806,7 @@ public struct HubTabRoot: View {
                 businessName: rootTabs.businessMode?.name ?? "",
                 access: MailOffersAccess { rootTabs.businessMode?.access?.business($0) == true },
                 isVerified: rootTabs.businessMode?.isVerified == true,
+                onPunchCard: { push(.businessPunchCard(businessId: businessId)) },
                 onBack: pop
             )
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)

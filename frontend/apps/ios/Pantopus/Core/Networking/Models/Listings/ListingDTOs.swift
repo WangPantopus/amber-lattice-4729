@@ -48,6 +48,20 @@ public struct ListingDTO: Decodable, Sendable, Hashable, Identifiable {
     public var bestByDate: String?
     /// What its seller confirmed, and when it changes hands; only while `deal_items` is on.
     public var item: ListingItemBlock?
+    /// How others are shown its place (`approx_area`, `neighborhood_only`, …), and whether this reader gets the point as it is: its
+    /// seller, and a buyer it was shared with.
+    public var locationPrecision: String?
+    public var locationUnlocked: Bool?
+
+    /// The point that came was moved by the server, as it is for everybody else: it is somewhere near, so it is drawn as an area.
+    public var isNearPoint: Bool {
+        locationUnlocked != true
+    }
+
+    /// Others get a point near it. Without a word about it the server gives them one.
+    public var isOnMapForOthers: Bool {
+        latitude != nil && longitude != nil && !["neighborhood_only", "none"].contains(locationPrecision ?? "")
+    }
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -74,6 +88,8 @@ public struct ListingDTO: Decodable, Sendable, Hashable, Identifiable {
         case ingredients
         case bestByDate = "best_by_date"
         case item
+        case locationPrecision = "location_precision"
+        case locationUnlocked
     }
 }
 
@@ -177,7 +193,7 @@ public struct CreateListingRequest: Encodable, Sendable {
     public let longitude: Double?
     public let locationName: String?
     public let locationAddress: String?
-    /// `neighborhood_only`: a search nearby finds it, and nobody but its seller gets the point.
+    /// `neighborhood_only`: a search nearby finds it, and nobody but its seller gets the point. `approx_area`: others get one near it.
     public let locationPrecision: String?
     public let meetupPreference: String?
     public let deliveryAvailable: Bool

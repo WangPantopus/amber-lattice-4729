@@ -6,6 +6,32 @@
 
 ## Changes
 
+- **December 26, 2026, section 10 from building it on the three apps.** Nothing was renamed.
+  - **The receipt has a way to it.** The buyer's own offer in `GET /api/listings/{id}/offers` has `receipt: { label, method, path, month: { text, line } }`, or `null` for a card they held themself. It stands on the offer, not in `reservation`, and stays after canceling and paying. The seller's answer doesn't have the field, and neither has anybody's while items are switched off. Draw nothing where it is missing (10.5).
+  - **`verified_by: "biometric"`** is new, for a phone that doesn't say whether it was a face or a finger (10.3).
+  - **An ended permission takes its offer back, in the same step** (10.1). A pause never cancels what a seller has said yes to; stopping and "Take this back" do, while no card is held for it. Each tap says so before: draw `confirm` of the control, also of **`deal_pause`, which has one now** while something is allowed or waits (else `null`), and `permission.line`.
+  - **"Take this back" stays after the seller's yes,** as long as no card is held: `permission` is on the page then too, beside `status_line` "AGREED FOR YOU".
+  - "What happened" has "Took back the $230 offer".
+  - **Why nothing is held stands on the page.** `reservation.before_hold` says when Pantopus holds the card ("I can reserve it from 8 AM, in your hours. Nothing is held yet.") or why it doesn't ("Your card was declined. So I don’t hold your card for it. …"), and `pay.line` goes on: "You can also hold it on your card yourself, before …". The buyer's alone.
+  - **Said before they allow a hold:** `hold.used.line` when less of the month is left than one purchase may cost, and `hold.blocked` `{ code: "RESTING", line }` after two late cancellations. `hold.no_card` has that line too, so an app that draws only that one shows it. "Reserve one match for me" alone stays possible. The preview has `line`, the month's sentence for the numbers they chose.
+  - **`receipt.month` is `null`** when nothing is held or was charged for it, on the offer and in the receipt itself: draw no row then.
+  - **A paused search keeps `offers`,** and one that is over has those that are still open: the way to what stays reserved.
+  - **`blocked` is `AGREED`** as soon as a seller has said yes.
+  - **What is held keeps its page:** `view`, `badge`, `reservation` and `receipt` of such an offer are there for both sides, and its buttons work, also after items were switched off.
+  - **`409 TRY_AGAIN`** for a stop, a pause or "Take this back" that couldn't be done: "Nothing was stopped. Try again in a moment." Show the sentence, whatever it says: after "Stop looking" it can also be "What I sent for you is canceled, and the search still runs. Try again in a moment.", and `DELETE /api/ai/rules/:id` answers it as well: "Nothing was deleted. …"
+  - While the Marketplace is closed a notice about somebody's own money comes as type `payment` and leads to `/app/wallet`.
+  - **Problems at their fields.** A buyer's `level: "handle"` without a first offer, a kind or a limit has ordinary problems in the preview, at `target_cents`, `kind` and `limit_cents`.
+  - **The words of the permission are version 3**, in paragraphs with an empty line between them. Send the `text_version` that the sheet gave you. Older ones are refused (`TEXT_CHANGED`).
+  - `given.text` in `GET …/hold-permission`: what they allowed, to be read again.
+  - **Who did it.** While an offer waits that Pantopus sent, `line` is "I sent an offer of $230, as you allowed. …", `matches_note` "I sent an offer for you. …" and `none` is `null`. After the yes `status_line` is "AGREED FOR YOU". `sentence` no longer says "You approve before anything is bought" while a permission stands.
+  - `now.line` of the seller says until when the buyer can cancel freely, also for a card held by hand.
+- **December 26, 2026, section 10 after three independent readings.** No field was renamed.
+  - The permission is over as soon as a seller has said yes to one, also when that falls through: `permission.state` is `none` again, and they allow it anew.
+  - A correction by the seller lets the hold go by itself, before the handover begins. The offer stands, without money. The buyer gets `listing_offer_review`, "I let go of the hold: …", the seller "The card hold has ended: …".
+  - `GET /api/ai/hold-receipts/{offer}` has `why`, a sentence or `null`, and `happened` has three more kinds of line: who canceled, that a person was asked to look, and that they settled it. Draw the lines as they come.
+  - The words of the permission say "by the clock at your home" after the hours. They come from the server.
+  - `POST …/hold-permission` answers `404` before it asks who they are when the switch is off.
+- **December 25, 2026: section 10, one automatic hold.** New: `permission` on a buyer's search, the two sheets, the proof, and a receipt. The handover's `late_line` is filled for it. Nothing changes for anybody without the switch.
 - **December 26, 2026, section 11 is new:** a new time for a handover that both agree on (`reservation.now.time`), and the late fee of a task, waived for a safety concern and once in 12 months for an emergency. Both are off. Since its first version only words changed, and one refusal is new:
   - `ask.line` says that the fee can still come: "… decides whether the $5 fee stays. If it does, it’s charged then. If nobody has by then, there’s no fee." Draw it before the tap; the server keeps it with the request.
   - The seller's `suggest.line` and refusal end after the time. That it is a day before the bank's hold ends is the buyer's alone to read.
@@ -256,10 +282,98 @@ Drawn in [15-promise-screens.html](./15-promise-screens.html): 1 is 52, 2 is 53,
 8. The handover, for each side: the buyer's confirmation with what to look at, "Something is wrong", the code; the seller's "Do you still have it?" with its two answers, "They have it and haven’t confirmed", the code's field, and the bold line. "Checking payment" with its way out, "Paid" and "This was canceled" for both.
 9. For admins on the website: the list of problems, one of them with its log, and what can be done (section 5.2). The drawings of [13-spending-design.html](./13-spending-design.html) show them.
 
-**07A as far as this goes:** its first card is the sheet of "Find it for me" with a total, what it must have, the way and the end, as contract 07 has it. "Reserve one match for me" and "Review payment choice" aren't built: they lead to a hold without a tap, which waits for the founder's spending design. Don't draw them as working.
+10. The two sheets, the card list, the hours, the exact words before the proof, "One automatic hold allowed" on the search's page, and the receipt (section 10).
 
 ## 9. What can be built now
 
+Sections 3 to 7 and 11, each behind its switch, and section 10 behind a switch that only the people on its list have. Not on the server, and without a switch or an address: a hold for hiring (5D).
+
+## 10. One automatic hold
+
+**The third level.** For a person of the trial a buyer's sheet has "Handle everything" with `then: { kind: "hold_permission", line }`. Choosing it saves the search as one of the two others, and nothing is allowed by that. The app then opens the permission's own page. `chosen_level` on the search's page is `handle` while a permission stands. Everybody else has two levels, and no gray third one.
+
+The rules are in [13](./13-spending-rules.md); this is what the apps read and send. Switch `deal_auto_hold`, off, for the people on its list alone. Without it every address here answers `404`, and no page has `permission`.
+
+### 10.1 On the page of a search
+
+`GET /api/ai/deals/:id`, a buyer's, has `permission`, or not at all:
+
+```json
+{ "state": "hold", "title": "One automatic hold allowed", "line": "Up to $250 on your Visa ending in 4242, until Tuesday at 6 PM. Pausing or changing this search ends it.",
+  "open": { "method": "GET", "path": "/api/ai/deals/…/hold-permission" },
+  "take_back": { "label": "Take this back", "method": "DELETE", "path": "…", "confirm": { "title": "Take this back?", "body": "…", "yes": "Take it back", "no": "Keep it" } } }
+```
+
+- `state`: `none` (nothing is allowed: `title` "Reserve one match for me" opens the sheets, `take_back` is null), `reserve` (it may agree on one, and asks before any hold) or `hold`.
+- It is gone once a card is held or the buyer was asked, and when the search is paused, changed or over: each of these ends the permission for good.
+- **What it sent and nobody has said yes to goes with it, in the same step:** withdrawn. That is so for a stop, a pause, "Pause all", a change, "Take this back", a switch that goes off and a permission that ran out. An offer that they made by hand stays, and so does one whose card is held. The seller reads "Withdrawn", and never why.
+- **A yes that no card is held for yet:** only the buyer's own ending cancels it: "Take this back", "Stop looking" and deleting the search. The seller reads "Canceled: …". (Only where Pantopus was to hold the card. With "Ask me before any hold", or while the buyer pays it by hand, the yes stands, and the question before says so. While the bank is being asked, it goes as soon as that has answered, and the question says that.) After a pause, a change and whatever Pantopus ends, the yes stands (drawing 83B), nothing is held by itself, and the buyer is asked once: "Maya said yes: Standing desk" · "Your search is over, paused or changed. So $230 isn’t held on your card. Maya keeps it for you: reserve it yourself before Tuesday at 6 PM, or release it if you don’t want it." That is the time its page names: the agreed one while it is ahead, else the end of the reservation. On its page `reservation.pay` and `reservation.cancel` are the two buttons. The search's own page keeps the way there: `offers` holds their own offers also while it is paused, and once it is over those that are still open. A seller's yes that comes a moment too late answers `409 OFFER_OVER`, "This offer isn’t open any more."
+- `promise` then reads "I agree only to what you allowed."
+
+### 10.2 The two sheets
+
+`GET /api/ai/deals/:id/hold-permission` answers both, in the server's words:
+
+| Field | What it is |
+|---|---|
+| `blocked` | `{ code, line }` when this search can't have one, else null: `NOT_NEGOTIATING`, `KIND_MISSING`, `LIMIT_MISSING`, `REPEATS` (a search that a repeating one started), `AGREED`, `SEARCH_PAUSED`, `SEARCH_OVER`. Show the line instead of the buttons |
+| `chosen` | Always `ask`. **Nothing is chosen for them, each time it opens** |
+| `reserve` | 07A: `title`, `rows` of `{ label, value }`, `option` and `note` of `{ title, line }`, `footer`, `next` and `ask` for the two buttons |
+| `hold.cards` | `{ id, label, can, why, line }`. One with `can: false` is shown, can't be chosen, and says `why`. `line` belongs under the chosen card: from when it can reserve |
+| `hold.blocked` | `{ code, line }` when no hold can be allowed now, else null: `RESTING` until a day that the line names. The buttons for the hold are off then, and reserving without one is not |
+| `hold.no_card` | A line when there is no credit card, or the line of `hold.blocked`, else null |
+| `hold.per_purchase`, `hold.month` | `{ cents, most_cents, text }`: they can choose less, never more |
+| `hold.used` | What they paid or have held by card this month, by hand too. `line`: a sentence when less is left than one purchase may cost, else null. Draw it above the buttons |
+| `hold.hours` | `week` and `weekend` of `{ from, to, text }`, `widest`, and the texts of the hours' sheet. In steps of a quarter of an hour, an hour at least |
+| `given` | The permission that stands, as on the page, with `text`: the words they allowed. Else null |
+| `hold.option`, `notes`, `allow`, `ask`, `text_version` | 07B's words |
+
+**The exact words come before the proof:** `POST …/hold-permission/preview` with the body below answers `{ text, text_key, text_version, button, line }` (`line`: what is left of the month they chose, or null). Show `text` in full, then ask who they are, and send `text_key` back with the yes: what is kept is what they read.
+
+### 10.3 Allowing it
+
+`POST /api/ai/deals/:id/hold-permission`, with `X-Step-Up` for the purpose `allow_item_hold`, good once:
+
+```json
+{ "revision": 3, "reserve": true, "verified_by": "face", "text_key": "…",
+  "hold": { "card_id": "…", "per_purchase_cents": 25000, "month_cents": 50000, "text_version": 3,
+            "hours": { "week": { "from": "09:00", "to": "19:00" }, "weekend": { "from": "10:00", "to": "20:00" } } } }
+```
+
+- `hold: null` is "Ask me before any hold": it may agree on one, and holds nothing.
+- `verified_by`: `face`, `fingerprint`, `biometric`, `passcode` or null. **Say what it really was.** `biometric` is "by one of the first two, and the phone doesn't say which"; it counts only with the phone's own key (`device_key`), and the receipt says "By your face or fingerprint". Anything less answers `403 STEP_UP_REQUIRED` with `methods: ["password"]`: they sign in again. `methods` is empty for somebody without a password: show the line.
+- A proof that was given for something else (`generic`) doesn't count here.
+- `201 { permission }`. Refused in words: `SEARCH_CHANGED`, `HOLD_OPEN`, `PAUSED`, `TRIAL_OVER`, `CARD_NOT_CREDIT`, `CARD_NOT_FOUND`, `HOURS_INVALID`, `OVER_SEARCH`, `MONTH_INVALID`, `MANDATE_OFF`, `RESTING`, `REPEATS`, `TEXT_CHANGED` (read the words again). A new try needs a new proof.
+- `DELETE` takes it back at once, also while the switch is off, also while the bank is being asked. What it sent goes with it (10.1).
+
+### 10.4 What happens then
+
+1. Settled terms, or one that fits at no more than they aim for, become an offer in their name. "I sent Maya your $230 offer".
+2. The seller says yes, as to any offer. What a seller reads never names a search, a limit or the buyer's hours. That a card is held they read, as in the drawing.
+3. The card is held, usually within seconds. Both hear it. From there on everything is as for a card held by hand: section 5.1, with the same buttons and the same thirty minutes. What is different: `reservation.now.cancel.late_line` is set for whoever cancels late. Show it before the tap.
+4. Outside the hours: "I can reserve it from 9 AM, in your hours. Nothing is held yet. You can also reserve it yourself."
+5. An offer that the buyer made or changed by hand never leads to an automatic hold, also when the search would have sent the same one: they reserve it themselves, as always.
+6. Anything else that isn't certain ends the permission and asks, once: "Your card was declined. So $230 isn’t held on your card. Maya keeps it for you: reserve it yourself before Tuesday at 6 PM, or release it if you don’t want it." The offer stands, and paying by hand is as always. Nothing is said while they pay it by hand, or have.
+7. Something that the bank had approved by hand before the hold reaches us only after it: for an hour the month is asked again, and the hold is let go. What they buy by hand after the hold never does that. They read: "I let go of the hold: Standing desk" · "With what you paid by hand it would pass your monthly cap. So $230 isn’t held on your card any more. …" The seller reads "The card hold has ended: …".
+8. When the bank hasn't answered after ten minutes: "I’ve asked your bank to hold $230, and it hasn’t answered yet. You haven’t been charged. I’ll tell you as soon as I know."
+
+While the bank is being asked, `POST /api/payments/intent` for the same item answers `409`: "Your card is being held for this right now. Look again in a moment."
+
+### 10.5 "See permission and receipt"
+
+**The way there** is `receipt` on the buyer's own offer in `GET /api/listings/{id}/offers`:
+
+```json
+{ "label": "See permission and receipt", "method": "GET", "path": "/api/ai/hold-receipts/…", "month": { "text": "$410 of $500", "line": "This month, with this one" } }
+```
+
+Draw the button and the month's row where it is there, right under "Cancel for free" (06B), and nothing where it is `null` or missing. Asking the address without it would only get a `404`.
+
+`GET /api/ai/hold-receipts/:offerId`, the buyer's own: `title`, `price`, `parts` ("$215 + $15"), `free_until`, `card_until`, `month` (`text` "$410 of $500", or null when nothing is held or was charged), `allowed` (`text`: the words they saw, `given`, `verified`, `card`), `confirmed`: what the seller had confirmed, and `happened`: `{ at, when, text }` in order. `404` for everybody else.
+
+### 10.6 When it was our mistake
+
+A second piece of code compares every automatic hold with its permission, right after it and once an hour. If nobody allowed one, automatic holds stop for everybody at that moment. The buyer reads "Our mistake: …" with what became of their money; the search itself goes on. It comes as a notice about the item, and the permission is gone from the page.
 Sections 3 to 7, each behind its switch. Not on the server, and without a switch or an address: a hold on a card without its owner's tap, for a buyer (5C) or for hiring (5D), and any monthly cap.
 
 ## 11. A new time both agree on, and the late fee of a task

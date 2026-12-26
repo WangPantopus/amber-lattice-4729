@@ -84,6 +84,8 @@ public struct ItemInboxOffer: Decodable, Sendable, Hashable, Identifiable {
 
     public let id: String
     public let status: String
+    /// The thing itself is on it, too.
+    public let card: ItemCard?
     public let buyer: Buyer?
     public let message: String?
     /// What the seller asked for instead, all in.
@@ -110,7 +112,7 @@ public struct ItemInboxOffer: Decodable, Sendable, Hashable, Identifiable {
     public let view: ItemOfferView
 
     private enum CodingKeys: String, CodingKey {
-        case id, status, buyer, message, why, talk, propose, badge, audience
+        case id, status, card, buyer, message, why, talk, propose, badge, audience
         case whoLine = "who_line"
         case counterCents = "counter_cents"
         case updatedAt = "updated_at"
@@ -124,6 +126,7 @@ public struct ItemInboxOffer: Decodable, Sendable, Hashable, Identifiable {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         id = try box.decode(String.self, forKey: .id)
         status = try box.decode(String.self, forKey: .status)
+        card = try box.decodeIfPresent(ItemCard.self, forKey: .card)
         buyer = try box.decodeIfPresent(Buyer.self, forKey: .buyer)
         message = try box.decodeIfPresent(String.self, forKey: .message)
         counterCents = try box.decodeIfPresent(Int.self, forKey: .counterCents)

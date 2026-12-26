@@ -20,7 +20,7 @@ const offers = require('./offers');
 // Lazily, as in find.js.
 const privately = () => require('./private/find');
 const watches = () => require('./private/watches');
-const { DealError, privateOn, OFF } = require('../switches');
+const { DealError, privateOn, autoHoldOn, OFF } = require('../switches');
 const use = () => require('../learn/use');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -28,7 +28,8 @@ const MONEY = Joi.number().integer().min(100).max(offers.MOST_CENTS);
 const LEVELS = ['assist', 'negotiate'];
 const PRIORITIES = ['best_value', 'soonest', 'lowest_cost'];
 const buyerSchema = Joi.object({
-  level: Joi.string().valid(...LEVELS).default('assist'),
+  // `handle` is stored as one of the two others: the permission to hold a card is given on a page of its own (../spend/permission.js).
+  level: Joi.string().valid(...LEVELS, levels.HANDLE).default('assist'),
   saved_search_id: Joi.string().uuid().allow(null).default(null),
   // A quiet heads-up of their own for private things, given to this goal (08-private-matches-contract.md, section 4).
   watch_id: Joi.string().uuid().allow(null).default(null),
@@ -46,7 +47,7 @@ const buyerSchema = Joi.object({
   // "Negotiate for me": the first offer, the last one, what the same day is worth, and whether they can load it.
   target_cents: MONEY.allow(null).default(null), last_cents: MONEY.allow(null).default(null), same_day_cents: Joi.number().integer().min(100).max(offers.MOST_CENTS).allow(null).default(null), can_load: Joi.boolean().default(false),
   per_day: Joi.number().integer().min(1).max(5).default(3),
-});
+}).custom((value) => (value.level === levels.HANDLE ? { ...value, level: value.target_cents ? 'negotiate' : 'assist', handle: true } : value));
 const sellerSchema = Joi.object({
   // `handle` is stored as a level and `auto` (../levels.js); the price from which it may accept is theirs to say.
   level: Joi.string().valid(...LEVELS, levels.HANDLE).default('assist'),
@@ -64,6 +65,7 @@ const STRATEGY = {
   fast: { title: 'Sell fast', line: 'The offer that takes it away first, above your minimum.' }, balanced: { title: 'Balanced', line: 'The most money from someone who collects in time and loads as you asked.' }, top: { title: 'Top price', line: 'The most money, as long as it’s gone in time.' },
 };
 const { OFF_LINE } = levels;
+const HOLD_NEXT = { kind: 'hold_permission', line: 'Next you choose how much, and which card. Nothing is held before you allow it there.' };
 
 // ─── Buying ────────────────────────────────────────────────────────────────
 
@@ -81,7 +83,7 @@ const kindText = (terms) => terms.query?.toLowerCase() || KINDS[terms.kind]?.lab
 const buyerTitle = (terms) => (!terms.query && !terms.kind && terms.category ? words.capital(kindText(terms)) : `One ${kindText(terms)}`);
 
 /** The buyer's goal: { terms, problems, summary, … }. */
-function forBuyer(home, given, now, { negotiation = false, saved = null, live = null } = {}) {
+function forBuyer(home, given, now, { negotiation = false, saved = null, live = null, holding = false } = {}) {
   const problems = [];
   const zone = home?.zone || 'America/Los_Angeles';
   const local = words.at(now, zone);
@@ -107,8 +109,12 @@ function forBuyer(home, given, now, { negotiation = false, saved = null, live = 
   if (!kind && given.must.length) problems.push({ field: 'must', line: 'Say what kind of thing it is first.' });
   const { level, target_cents: target, last_cents: last, same_day_cents: sameDay } = given;
   const limit = given.limit_cents === undefined ? saved?.limit_cents ?? null : given.limit_cents;
-  if (level === 'negotiate' && !negotiation) problems.push({ field: 'level', line: OFF_LINE });
-  if (level === 'negotiate' && !target) problems.push({ field: 'target_cents', line: 'Choose a first offer. I start there.' });
+  if ((level === 'negotiate' && !negotiation) || (given.handle && !holding)) problems.push({ field: 'level', line: OFF_LINE });
+  // "Handle everything" goes on to a page of its own, which needs all three of these: said here, at their fields.
+  const handles = Boolean(given.handle && holding);
+  if ((level === 'negotiate' || handles) && !target) problems.push({ field: 'target_cents', line: 'Choose a first offer. I start there.' });
+  if (handles && !kind) problems.push({ field: 'kind', line: 'Say what kind of thing it is. I only reserve what I can check.' });
+  if (handles && !limit) problems.push({ field: 'limit_cents', line: 'Say the most you’d pay. I never go over it.' });
   if (target && limit && target > limit) problems.push({ field: 'target_cents', line: `That’s over your ${words.dollars(limit)} limit.` });
   else if (last && target && last < target) problems.push({ field: 'last_cents', line: 'Your last offer can’t be less than your first offer.' });
   else if (last && !target) problems.push({ field: 'target_cents', line: 'Choose a first offer as well.' });
@@ -119,7 +125,9 @@ function forBuyer(home, given, now, { negotiation = false, saved = null, live = 
     // What they let Pantopus remember (services/deals/learn), for this search only as far as it is read here.
     ...(live ? use().way({ kind, handoff: given.handoff }, given, live) : {}),
   };
-  return { terms, problems, title: buyerTitle(terms), ends: until, local, levels: levels.list('buyer', terms, { negotiate: negotiation ? null : OFF_LINE }), ...buyerWords(terms, local) };
+  // Without its switch there is no trace of the third one, also when an app that was open sends it: the problem at `level` is all.
+  return { terms, problems, title: buyerTitle(terms), ends: until, local, levels: levels.list('buyer', { ...terms, handle: handles }, { negotiate: negotiation ? null : OFF_LINE, handle: holding ? null : OFF_LINE,
+    also: level === 'negotiate' && target ? `I also negotiate, starting at ${words.dollars(target)}.` : null, then: HOLD_NEXT }), ...buyerWords(terms, local) };
 }
 
 /** It counts for "Best value" alone, and for a delivery only where a pickup would do as well: anywhere else it could change nothing. */
@@ -279,7 +287,7 @@ async function understood(user, { role, subject, given, raw = null }, now, { neg
   }
   // Saved around another place: a goal looks around the home, so that alert goes on by itself.
   if (saved?.point && home && places.milesBetween(home, saved.point) > saved.radius_miles) given = { ...given, saved_search_id: null };
-  const read = forBuyer(home, given, now, { negotiation, saved: saved || linked, live });
+  const read = forBuyer(home, given, now, { negotiation, saved: saved || linked, live, holding: await autoHoldOn(user) });
   const line = await privately().lineOf(user, home?.id || null, read.terms.radius_miles);
   return { ...read, home, private: { line, linked_line: linked ? `Your quiet heads-up for “${linked.query}” doesn’t repeat what I tell you, and ends when you’ve found one.` : null } };
 }

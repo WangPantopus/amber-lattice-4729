@@ -28,6 +28,8 @@ data class CompareBidsResponse(
     @Json(name = "profiles_label") val profilesLabel: String? = null,
     /** Pantopus reserved one helper, for a poster who lets it: it stands above the list, and nothing is recommended meanwhile. */
     val reservation: ReservationDto? = null,
+    /** One that is over: somebody who missed the notice still reads it here. */
+    @Json(name = "ended_reservation") val endedReservation: EndedReservationDto? = null,
     /** Somebody is booked: it stands where the recommendation stood. */
     val booked: BookedBidDto? = null,
     /** Nobody has bid yet. */
@@ -86,6 +88,13 @@ data class ReservationReceiptDto(
 
 @JsonClass(generateAdapter = true)
 data class TitledLineDto(
+    val title: String = "",
+    val line: String? = null,
+)
+
+/** "Your time for Alex ran out", "You’re free again": that a reservation is over, in the server's words, for either side. */
+@JsonClass(generateAdapter = true)
+data class EndedReservationDto(
     val title: String = "",
     val line: String? = null,
 )

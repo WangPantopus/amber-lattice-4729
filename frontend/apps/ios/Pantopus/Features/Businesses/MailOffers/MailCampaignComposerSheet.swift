@@ -80,8 +80,10 @@ struct MailCampaignComposerSheet: View {
             Task { await viewModel.uploadPhoto(photo.data) }
         }
         .task {
+            async let help: Void = viewModel.loadHelp()
             await viewModel.loadSavedCampaign()
             await viewModel.loadLocations()
+            await help
         }
         .onChange(of: typedWords) { _, _ in viewModel.tidyFields() }
         .onChange(of: audienceKey) { _, _ in

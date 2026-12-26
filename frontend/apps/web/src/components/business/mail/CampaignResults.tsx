@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowRightLeft, ChevronDown, CircleDollarSign, Clock, Info, Lightbulb, Lock, Mail, Pointer, type LucideIcon } from 'lucide-react';
+import { ArrowRightLeft, ChartColumn, ChevronDown, CircleDollarSign, Clock, Info, Lightbulb, Lock, Mail, Pointer, Users, type LucideIcon } from 'lucide-react';
 import type { mailCampaignMoney } from '@pantopus/api';
 import ComparePicker from './ComparePicker';
+import MarginAsk from './MarginAsk';
 
 type Page = mailCampaignMoney.CampaignResultsPage;
 type Section = mailCampaignMoney.ResultsSection;
@@ -11,7 +12,7 @@ type Row = mailCampaignMoney.ResultsRow;
 type Tile = mailCampaignMoney.ResultsTile;
 type Tone = mailCampaignMoney.ResultsTone;
 
-const ICONS: Record<string, LucideIcon> = { mail: Mail, tap: Pointer, dollar: CircleDollarSign, clock: Clock, compare: ArrowRightLeft, lock: Lock, info: Info };
+const ICONS: Record<string, LucideIcon> = { mail: Mail, tap: Pointer, dollar: CircleDollarSign, clock: Clock, compare: ArrowRightLeft, chart: ChartColumn, people: Users, lock: Lock, info: Info };
 
 const PILLS: Record<string, string> = {
   success: 'bg-app-success-bg text-app-success', info: 'bg-app-info-bg text-app-info', warning: 'bg-app-warning-bg text-app-warning', error: 'bg-app-error-bg text-app-error',
@@ -19,7 +20,7 @@ const PILLS: Record<string, string> = {
 const pillOf = (tone: Tone) => PILLS[tone] ?? 'bg-app-surface-sunken text-app-text-secondary';
 
 /** Which of the three columns a section stands in on a wide screen; one this app doesn't know joins the first. */
-const COLUMN: Record<string, number> = { mailbox: 0, interest: 1, compare: 1, sales: 2, paid: 2 };
+const COLUMN: Record<string, number> = { mailbox: 0, interest: 1, compare: 1, people: 1, sales: 2, paid: 2, profit: 0 };
 
 function inColumns(sections: Section[]): Section[][] {
   const columns: Section[][] = [[], [], []];
@@ -29,8 +30,8 @@ function inColumns(sections: Section[]): Section[][] {
   return columns.filter((column) => column.length);
 }
 
-const card = 'rounded-xl border border-app-border bg-app-surface';
-const quiet = 'inline-flex min-h-[44px] items-center justify-center rounded-lg border border-app-border-strong bg-app-surface px-4 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50';
+export const card = 'rounded-xl border border-app-border bg-app-surface';
+export const quiet = 'inline-flex min-h-[44px] items-center justify-center rounded-lg border border-app-border-strong bg-app-surface px-4 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50';
 
 /** Wide enough for the sections to stand side by side, all of them open. Below it, each is a row that opens in place, as in the apps. */
 function useSideBySide(): boolean {
@@ -59,7 +60,8 @@ export interface ResultsControls {
  * was worth it, what to try next, then the detail. Every number, sentence and "Kept private" is the server's, the same on
  * the web, iPhone and Android; nothing here is worked out.
  */
-export default function CampaignResults({ page, title, back, controls, onAction, actionBusy, canAct, onCompare, comparing }: {
+export default function CampaignResults({ businessId, page, title, back, controls, onAction, actionBusy, canAct, onCompare, comparing, onMargin }: {
+  businessId: string;
   page: Page;
   /** What a phone's bar says: "Campaign", or "Note". */
   title: string;
@@ -73,6 +75,8 @@ export default function CampaignResults({ page, title, back, controls, onAction,
   /** Puts these earlier campaigns beside this one. Answers whether it worked. */
   onCompare: (ids: string[]) => Promise<boolean>;
   comparing: boolean;
+  /** What the business keeps of a sale was saved: read the page again. Null for someone who can't say. */
+  onMargin: (() => void) | null;
 }) {
   const wide = useSideBySide();
   const [picking, setPicking] = useState(false);
@@ -81,7 +85,11 @@ export default function CampaignResults({ page, title, back, controls, onAction,
   const compare = page.sections.find((section) => section.choices?.length);
   // A page with one section (a note's, or one that hasn't arrived) keeps it beside the answer, not in a column of its own.
   const only = page.sections.length === 1 && !head.meter ? page.sections[0] : null;
-  const draw = (section: Section) => <SectionCard key={section.key} section={section} wide={wide} beside={section === only} onChoose={() => setPicking(true)} />;
+  const draw = (section: Section) => (
+    <SectionCard key={section.key} section={section} wide={wide} beside={section === only} onChoose={() => setPicking(true)}
+      ask={section.ask?.kind === 'margin' && onMargin ? <MarginAsk key={section.ask.value ?? 'none'} businessId={businessId} ask={section.ask} onSaved={onMargin} /> : null}
+      button={section.action && canAct(section.action) ? <button type="button" onClick={() => onAction(section.action!)} className={`${quiet} w-full`}>{section.action.label}</button> : null} />
+  );
 
   const answers = [
     happened ? (
@@ -177,7 +185,7 @@ export default function CampaignResults({ page, title, back, controls, onAction,
   );
 }
 
-function Over({ id, children }: { id?: string; children: ReactNode }) {
+export function Over({ id, children }: { id?: string; children: ReactNode }) {
   return <h3 id={id} className="text-[11px] font-bold uppercase tracking-[0.06em] text-app-text-secondary">{children}</h3>;
 }
 
@@ -232,20 +240,21 @@ function Controls({ busy, onPause, onResume, onEnd, endLabel, stretched = false 
   );
 }
 
-function Tiles({ tiles }: { tiles: Tile[] }) {
+export function Tiles({ tiles }: { tiles: Tile[] }) {
   return (
     <dl className="grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.min(3, tiles.length)}, minmax(0, 1fr))` }}>
       {tiles.map((tile) => (
         <div key={tile.label} className="flex flex-col gap-0.5 rounded-lg bg-app-surface-sunken px-3 py-2.5">
           <dt className="text-[11.5px] font-semibold leading-tight text-app-text-secondary">{tile.label}</dt>
-          <dd className={tile.private ? 'text-sm font-semibold text-app-text-muted' : `text-[19px] font-extrabold leading-tight tabular-nums ${tile.tone === 'success' ? 'text-app-success' : 'text-app-text'}`}>{tile.value}</dd>
+          <dd className={tile.private ? 'text-sm font-semibold text-app-text-muted' : `text-[19px] font-extrabold leading-tight tabular-nums ${tile.tone === 'success' ? 'text-app-success' : tile.tone === 'error' ? 'text-app-error' : tile.tone === 'warning' ? 'text-app-warning' : 'text-app-text'}`}>{tile.value}</dd>
+          {tile.sub ? <dd className="text-xs leading-4 text-app-text-secondary">{tile.sub}</dd> : null}
         </div>
       ))}
     </dl>
   );
 }
 
-function Aside({ icon, children }: { icon: string; children: ReactNode }) {
+export function Aside({ icon, children }: { icon: string; children: ReactNode }) {
   const Icon = ICONS[icon];
   return (
     <p className="flex items-start gap-2 text-[13px] leading-5 text-app-text-secondary">
@@ -256,11 +265,13 @@ function Aside({ icon, children }: { icon: string; children: ReactNode }) {
 }
 
 /** One section: a card that is always open on a wide screen, and a row that opens in place on a phone. */
-function SectionCard({ section, wide, beside, onChoose }: {
+function SectionCard({ section, wide, beside, onChoose, ask, button }: {
   section: Section; wide: boolean;
   /** Among the answers, with their margins. */
   beside: boolean;
   onChoose: () => void;
+  ask: ReactNode;
+  button: ReactNode;
 }) {
   const [open, setOpen] = useState(section.open === true);
   const Icon = ICONS[section.icon];
@@ -269,7 +280,7 @@ function SectionCard({ section, wide, beside, onChoose }: {
     return (
       <section className={`${card} space-y-3 ${beside ? 'p-4' : 'p-5'}`} aria-labelledby={id} data-testid={`results-section-${section.key}`}>
         <Over id={id}>{section.title}</Over>
-        <SectionBody section={section} wide onChoose={onChoose} />
+        <SectionBody section={section} wide onChoose={onChoose} ask={ask} button={button} />
       </section>
     );
   }
@@ -285,15 +296,17 @@ function SectionCard({ section, wide, beside, onChoose }: {
           <ChevronDown className={`h-4 w-4 flex-shrink-0 text-app-text-secondary transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
         </button>
       </h3>
-      {open ? <div id={`${id}-body`} className="space-y-3 px-4 pb-4 pt-0.5"><SectionBody section={section} onChoose={onChoose} /></div> : null}
+      {open ? <div id={`${id}-body`} className="space-y-3 px-4 pb-4 pt-0.5"><SectionBody section={section} onChoose={onChoose} ask={ask} button={button} /></div> : null}
     </section>
   );
 }
 
-function SectionBody({ section, wide = false, onChoose }: { section: Section; wide?: boolean; onChoose: () => void }) {
+function SectionBody({ section, wide = false, onChoose, ask, button }: { section: Section; wide?: boolean; onChoose: () => void; ask: ReactNode; button: ReactNode }) {
   return (
     <>
       {section.intro ? <p className="text-[13px] leading-5 text-app-text-secondary">{section.intro}</p> : null}
+      {ask}
+      {ask && section.rows.length ? <hr className="border-app-border" /> : null}
       {section.rows.length ? <div className="space-y-3">{section.rows.map((row, index) => <RowView key={index} row={row} />)}</div> : null}
       {section.table ? <CompareTable table={section.table} /> : null}
       {wide && !section.table && section.choices?.length ? <p className="text-sm text-app-text-secondary">{section.summary}</p> : null}
@@ -305,11 +318,12 @@ function SectionBody({ section, wide = false, onChoose }: { section: Section; wi
       ) : null}
       {section.note ? (section.table ? <p className="text-[13px] leading-5 text-app-text-secondary">{section.note.text}</p> : <Aside icon={section.note.icon}>{section.note.text}</Aside>) : null}
       {section.choices?.length ? <button type="button" onClick={onChoose} className={`${quiet} w-full`} data-testid="choose-campaigns">Choose campaigns</button> : null}
+      {button}
     </>
   );
 }
 
-function RowView({ row }: { row: Row }) {
+export function RowView({ row }: { row: Row }) {
   if (row.kind === 'rule') return <hr className="border-app-border" />;
   if (row.kind === 'heading') return <p className="text-[13px] font-bold text-app-text">{row.label}</p>;
   if (row.kind !== 'line' && row.kind !== 'bar') return null;
@@ -320,7 +334,7 @@ function RowView({ row }: { row: Row }) {
           <p className={`text-sm leading-5 text-app-text ${row.strong ? 'font-semibold' : ''}`}>{row.label}</p>
           {row.sub ? <p className="text-[12.5px] leading-[18px] text-app-text-secondary">{row.sub}</p> : null}
         </div>
-        <p className={`flex-shrink-0 whitespace-nowrap text-[15px] leading-5 tabular-nums ${row.private ? 'font-medium text-app-text-muted' : row.strong ? 'font-bold text-app-text' : 'font-semibold text-app-text'}`}>{row.value}</p>
+        <p className={`flex-shrink-0 whitespace-nowrap text-[15px] leading-5 tabular-nums ${row.private ? 'font-medium text-app-text-muted' : `${row.strong ? 'font-bold' : 'font-semibold'} ${row.kind === 'line' && row.tone === 'success' ? 'text-app-success' : row.kind === 'line' && row.tone === 'error' ? 'text-app-error' : 'text-app-text'}`}`}>{row.value}</p>
       </div>
       {row.kind === 'bar' && !row.private ? (
         <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-app-surface-sunken" aria-hidden="true">

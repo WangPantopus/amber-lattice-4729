@@ -90,6 +90,11 @@ function payeePayment(payment) {
   const visible = publicPayment(payment);
   if (!visible) return visible;
   for (const field of PAYER_PRIVATE_FIELDS) delete visible[field];
+  // That Pantopus held it by itself is between the buyer and Pantopus.
+  if (visible.metadata?.agent_attempt_id) {
+    const { agent_attempt_id: _attempt, hold_stopped_at: _stopped, hold_stop_told_at: _told, leaving_until: _leaving, ...metadata } = visible.metadata;
+    visible.metadata = metadata;
+  }
   visible.payment_status = statusForPayee(payment);
   if (isFeeOpen(payment)) {
     if (visible.payee_release_status) visible.payee_release_status = 'held';

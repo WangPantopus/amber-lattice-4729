@@ -284,7 +284,8 @@ public final class ExploreMapViewModel {
         let task = Task { @MainActor in
             async let posts: Void = fetchLayer(.posts, center: center, generation: generation, cache: cache)
             async let homes: Void = fetchLayer(.homes, center: center, generation: generation, cache: cache)
-            _ = await (posts, homes)
+            async let items: Void = fetchItems(center: center, generation: generation, cache: cache)
+            _ = await (posts, homes, items)
         }
         fetchTask = task
         await task.value
@@ -340,6 +341,41 @@ public final class ExploreMapViewModel {
             }
             rebuild(selectedId: keptSelection())
         }
+    }
+
+    /// What is for sale here and whose seller lets others see about where it is. Its point is the server's moved one. One's own
+    /// isn't among them: its seller gets the spot itself, and a mark on their own home would look as if everybody saw it there.
+    private func fetchItems(center: UserCoordinate, generation: Int, cache: Int) async {
+        guard ExploreKind.item.isAvailableAtLaunch else { return }
+        let route = ListingsEndpoints.inBounds(
+            south: center.latitude - 0.012,
+            west: center.longitude - 0.016,
+            north: center.latitude + 0.012,
+            east: center.longitude + 0.016
+        )
+        let endpoint = Endpoint(
+            method: route.method,
+            path: route.path,
+            query: route.query,
+            headers: ["Cache-Control": "no-store"],
+            cachePolicy: .reloadIgnoringLocalAndRemoteCacheData
+        ) { [weak self] in
+            guard let self else { throw CancellationError() }
+            try requireCurrentRead(generation, cache: cache)
+        }
+        do {
+            let result: ListingsInBoundsResponse = try await api.request(endpoint)
+            try requireCurrentRead(generation, cache: cache)
+            let me: String? = if case let .signedIn(user) = AuthManager.shared.state { user.id } else { nil }
+            let others = result.listings.filter { $0.userId == nil || $0.userId != me }
+            allEntities.removeAll { $0.kind == .item }
+            allEntities += Self.project(gigs: [], listings: others, anchor: center)
+        } catch {
+            // Posts and homes say for themselves that they couldn't be read; without this one the map is still right.
+            guard isCurrentRead(generation, cache: cache), !(error is CancellationError) else { return }
+            lastReadFailed = true
+        }
+        rebuild(selectedId: keptSelection())
     }
 
     private func isCurrentRead(_ generation: Int, cache: Int) -> Bool {
@@ -496,7 +532,8 @@ public final class ExploreMapViewModel {
                 city: listing.locationName ?? listing.approxLocation?.label,
                 sourceId: listing.id,
                 verified: false,
-                openNow: true
+                openNow: true,
+                isArea: listing.isNearPoint
             ))
         }
         out.append(contentsOf: projectMarkers(markers, anchor: anchor))

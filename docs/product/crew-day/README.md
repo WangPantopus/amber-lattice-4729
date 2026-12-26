@@ -17,6 +17,9 @@ street arranged by hand (`backend/services/businessMoney/crewDayLinks.js`).
 | Server | `backend/services/crewDay/` (each file says what it does), `backend/routes/crewDays.js`, `backend/routes/adminCrewDays.js`, `backend/jobs/crewDayJobs.js` |
 | Words | `backend/services/crewDay/words.js` writes every state, who acts next and the deadline once. The web, iPhone and Android show them as they come and never write their own |
 | Web | the invitation `/crew-day/<code>`, a guest's private link `/crew-day/visit/<token>`, Your Crew Days `/app/crew-days`, the crew's days under Orders, Pantopus's page `/app/admin/crew-days` |
+| iPhone and iPad | `frontend/apps/ios/Pantopus/Features/CrewDay/` (`Household`, `Crew`, `Shared`) |
+| Android | `frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/crewday/` |
+| Search | "crew days" in the app's own search: `crew_days` and `biz_crew_days` in `backend/services/goTo/destinations.js` |
 
 There is no switch: once merged and released it is available, and it does nothing until a crew opens a day.
 

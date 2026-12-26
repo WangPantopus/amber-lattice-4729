@@ -24,6 +24,8 @@ final class MailCampaignDashboardViewModel {
     private(set) var acting: String?
     /// After End: "About $36.00 goes back to your card after Tue, Dec 15".
     private(set) var refundLine: String?
+    /// "We'll remind you" and when, once asked for.
+    private(set) var reminderLine: String?
     var actionError: String?
     /// A refresh that failed while numbers were on screen: they stay, with this line.
     var refreshError: String?
@@ -119,6 +121,23 @@ final class MailCampaignDashboardViewModel {
         } catch {
             refreshError = MailOffersFailure(error, fallback: "Couldn't make that draft just now. Please try again.").message
             return nil
+        }
+    }
+
+    /// "Remind me in 3 weeks", instead of sending again now. Says when, under the campaign's buttons.
+    func remind() async {
+        guard !isDrafting else { return }
+        isDrafting = true
+        actionError = nil
+        defer { isDrafting = false }
+        do {
+            let answer: MailReminderDTO = try await api.request(
+                MailCampaignsEndpoints.remind(businessId: businessId, campaignId: campaignId)
+            )
+            reminderLine = answer.text
+            await fetch(quietly: true)
+        } catch {
+            refreshError = MailOffersFailure(error, fallback: "Couldn't set that reminder just now. Please try again.").message
         }
     }
 
