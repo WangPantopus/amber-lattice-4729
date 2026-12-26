@@ -7,6 +7,8 @@ import app.pantopus.android.data.api.models.mailoffers.CampaignMetricsDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignOrderTargetOptionDto
 import app.pantopus.android.data.api.models.mailoffers.CouponRedeemedDto
 import app.pantopus.android.data.api.models.mailoffers.CouponScanRequest
+import app.pantopus.android.data.api.models.mailoffers.DraftAgainRequest
+import app.pantopus.android.data.api.models.mailoffers.DraftAgainResponse
 import app.pantopus.android.data.api.models.mailoffers.EarnPreferenceDto
 import app.pantopus.android.data.api.models.mailoffers.EarnSummaryDto
 import app.pantopus.android.data.api.models.mailoffers.EstimateReachRequest
@@ -29,6 +31,9 @@ import app.pantopus.android.data.api.models.mailoffers.OfferReadHeartbeatDto
 import app.pantopus.android.data.api.models.mailoffers.OfferReadStartDto
 import app.pantopus.android.data.api.models.mailoffers.OfferReadStartRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferReleaseDto
+import app.pantopus.android.data.api.models.mailoffers.OfferShareDto
+import app.pantopus.android.data.api.models.mailoffers.OfferTapRequest
+import app.pantopus.android.data.api.models.mailoffers.OffersSeenRequest
 import app.pantopus.android.data.api.models.mailoffers.ReachEstimateDto
 import app.pantopus.android.data.api.models.mailoffers.ScannedCouponDto
 import app.pantopus.android.data.api.net.NetworkResult
@@ -41,6 +46,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -155,6 +161,42 @@ class MailOffersRepository
         ): NetworkResult<OfferDismissDto> =
             safeApiCall { api.dismiss(deliveryId, OfferDismissRequest(stopBusiness = stopBusiness.takeIf { it })) }
                 .also { noteShelfChanged() }
+
+        // What a home did with a piece, for the business's totals (never who). Nothing waits for these, and a failure is
+        // never shown.
+        private val saidOnScreen = HashSet<String>()
+        private val onScreen = LinkedHashSet<String>()
+        private var gathering: Job? = null
+
+        /** At least half of a piece was on screen for a second, on the open shelf: said once for each, a few together. */
+        fun noteOnScreen(deliveryId: String) {
+            synchronized(onScreen) {
+                if (!saidOnScreen.add(deliveryId)) return
+                onScreen += deliveryId
+                if (gathering?.isActive == true) return
+                gathering =
+                    detached.launch {
+                        delay(GATHER_MS)
+                        val all = synchronized(onScreen) { onScreen.toList().also { onScreen.clear() } }
+                        all.chunked(SEEN_AT_ONCE).forEach { ids ->
+                            val heard = runCatching { api.offersSeen(OffersSeenRequest(ids)).isSuccessful }.getOrDefault(false)
+                            // Not heard: said again the next time it is on screen.
+                            if (!heard) synchronized(onScreen) { saidOnScreen -= ids.toSet() }
+                        }
+                    }
+            }
+        }
+
+        /** [what]: `directions`, `profile`, `website` or `order`, tapped on an opened offer. */
+        fun noteTap(
+            deliveryId: String,
+            what: String,
+        ) {
+            detached.launch { runCatching { api.offerTapped(deliveryId, OfferTapRequest(what)) } }
+        }
+
+        /** Tells the others at home about an offer, once for each; the answer says who heard. */
+        suspend fun share(deliveryId: String): NetworkResult<OfferShareDto> = safeApiCall { api.share(deliveryId) }
 
         suspend fun homePreferences(homeId: String): NetworkResult<HomeMailPreferencesResponse> =
             safeApiCall { api.homePreferences(homeId) }
@@ -298,10 +340,19 @@ class MailOffersRepository
             action: String,
         ): NetworkResult<CampaignLifecycleResultDto> = safeApiCall { api.lifecycle(businessId, campaignId, action) }
 
+        /** [compare]: the earlier campaigns to put beside it (empty: none); null leaves the choice to the server. */
         suspend fun metrics(
             businessId: String,
             campaignId: String,
-        ): NetworkResult<CampaignMetricsDto> = safeApiCall { api.metrics(businessId, campaignId) }
+            compare: List<String>? = null,
+        ): NetworkResult<CampaignMetricsDto> = safeApiCall { api.metrics(businessId, campaignId, compare?.joinToString(",")) }
+
+        /** The draft a results page's button makes, and the composer's step it opens on. */
+        suspend fun draftAgain(
+            businessId: String,
+            campaignId: String,
+            change: String,
+        ): NetworkResult<DraftAgainResponse> = safeApiCall { api.draftAgain(businessId, campaignId, DraftAgainRequest(change)) }
 
         suspend fun verifyCoupon(
             businessId: String,
@@ -315,5 +366,11 @@ class MailOffersRepository
 
         private companion object {
             const val CAMPAIGNS_FLAG = "business_mail_campaigns"
+
+            /** Pieces that came on screen together go in one call. */
+            const val GATHER_MS = 1_200L
+
+            /** The most the server takes at once. */
+            const val SEEN_AT_ONCE = 40
         }
     }

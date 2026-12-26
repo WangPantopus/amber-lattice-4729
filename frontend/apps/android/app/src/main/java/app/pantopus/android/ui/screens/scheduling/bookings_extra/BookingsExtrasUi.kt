@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingStatusPill
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -292,6 +293,7 @@ internal fun ExtrasChannelRow(
                     uncheckedTrackColor = PantopusColors.appSurfaceSunken,
                     uncheckedBorderColor = PantopusColors.appBorderStrong,
                 ),
+            modifier = Modifier.switchName(label),
         )
     }
 }
@@ -395,15 +397,13 @@ internal fun ExtrasInputField(
 /**
  * Roster/waitlist avatar. The design fills every roster avatar with the owner
  * identity accent (JSX `AV.business` gradient → flat accent here, matching iOS
- * `RosterRow`) and stamps a lucide `badge-check` tinted in that same accent for
- * verified members — not a per-name hashed palette / green check.
+ * `RosterRow`), not a per-name hashed palette. It has no mark of its own: whoever books may be a guest.
  */
 @Composable
 internal fun InitialsAvatar(
     name: String?,
     modifier: Modifier = Modifier,
     diameter: androidx.compose.ui.unit.Dp = 40.dp,
-    verified: Boolean = false,
     accent: Color = PantopusColors.business,
 ) {
     Box(modifier = modifier.size(diameter), contentAlignment = Alignment.Center) {
@@ -417,19 +417,6 @@ internal fun InitialsAvatar(
                 fontWeight = FontWeight.Bold,
                 color = PantopusColors.appTextInverse,
             )
-        }
-        if (verified) {
-            Box(
-                modifier =
-                    Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(15.dp)
-                        .clip(CircleShape)
-                        .background(PantopusColors.appSurface),
-                contentAlignment = Alignment.Center,
-            ) {
-                PantopusIconImage(icon = PantopusIcon.BadgeCheck, contentDescription = null, size = 14.dp, tint = accent)
-            }
         }
     }
 }

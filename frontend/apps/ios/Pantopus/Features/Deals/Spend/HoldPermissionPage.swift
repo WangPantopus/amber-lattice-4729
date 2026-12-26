@@ -191,21 +191,26 @@ private struct HoldPaymentStep: View {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 DealHeading(text: hold.title)
                 rows
-                if let none = hold.noCard { addCard(none) }
+                if hold.blocked == nil, let none = hold.noCard { addCard(none) }
             }
             .padding(.bottom, Spacing.s3)
             .placeColumn(.leading, order: 0)
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                DealCard(
-                    title: hold.option.title ?? "",
-                    line: hold.option.line,
-                    isChosen: model.holds,
-                    isChoice: true,
-                    identifier: "hold.allowOne"
-                ) { model.holds.toggle() }
+                if let blocked = hold.blocked {
+                    DealCard(title: blocked.line, tone: .warning, identifier: "hold.resting")
+                } else {
+                    DealCard(
+                        title: hold.option.title ?? "",
+                        line: hold.option.line,
+                        isChosen: model.holds,
+                        isChoice: true,
+                        identifier: "hold.allowOne"
+                    ) { model.holds.toggle() }
+                }
                 ForEach(hold.notes.filter { $0.title != nil }, id: \.self) { HoldNote(words: $0) }
                 if let line = model.card?.line { DealNote(text: line).accessibilityIdentifier("hold.card.line") }
                 ForEach(hold.notes.filter { $0.title == nil }, id: \.self) { DealNote(text: $0.line) }
+                if hold.blocked == nil, let line = model.monthLine { HoldMonthNote(line: line) }
                 HoldRefusal(model: model)
                 DealBottomBar(
                     primary: DealAct(
@@ -231,6 +236,8 @@ private struct HoldPaymentStep: View {
 
     private var why: String? {
         if !NetworkMonitor.shared.isOnline { return DealWords.offline }
+        // Said in place of the choice, right above.
+        if hold.blocked != nil { return nil }
         return model.waitsFor ?? (model.holds ? nil : "Tap \u{201C}\(hold.option.title ?? "")\u{201D} first.")
     }
 
@@ -324,6 +331,7 @@ private struct HoldWordsStep: View {
                 .padding(.bottom, Spacing.s3)
                 .placeColumn(.leading, order: 0)
             VStack(alignment: .leading, spacing: Spacing.s3) {
+                if let line = words.line { HoldMonthNote(line: line) }
                 DealNote(text: "Next you confirm that it\u{2019}s you: with your face, your finger, or your password.")
                 HoldRefusal(model: model)
                 DealBottomBar(
@@ -342,6 +350,15 @@ private struct HoldWordsStep: View {
             }
             .placeColumn(.trailing, order: 1)
         }
+    }
+}
+
+/// "$120 of your $500 is left this month. I hold nothing by myself that would pass it, before January 1."
+private struct HoldMonthNote: View {
+    let line: String
+
+    var body: some View {
+        DealCard(title: line, tone: .warning, identifier: "hold.monthLine")
     }
 }
 

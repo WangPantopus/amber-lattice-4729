@@ -17,6 +17,9 @@ export interface GigStopOptions {
   recoveryRequest?: GigStopRequest;
 }
 
+/** A second press of the same tap must not confirm what nobody has read yet. */
+const READ_FIRST_MS = 900;
+
 function sessionMarker(): string | null | undefined {
   try { return localStorage.getItem(api.AUTH_SESSION_CHANGE_KEY); } catch { return undefined; }
 }
@@ -28,6 +31,8 @@ export function useGigStopRequest({ gigId, actorId, action, onCompleted, recover
   const [busy, setBusy] = useState(false);
   const [canRetry, setCanRetry] = useState(false);
   const [error, setError] = useState('');
+  /** The saved request this screen was opened for is gone: it has nothing more to say. */
+  const [over, setOver] = useState(false);
   const [retired, setRetired] = useState(false);
   const opening = useRef({ gigId, actorId, action, token: api.getAuthToken(), origin: api.getApiBaseUrl(), marker: sessionMarker() });
   const latest = useRef({ gigId, actorId, action }); latest.current = { gigId, actorId, action };
@@ -92,6 +97,38 @@ export function useGigStopRequest({ gigId, actorId, action, onCompleted, recover
     return verified;
   }
 
+  /**
+   * The task changed between reading and confirming, so from now on the server can only refuse the request. It says so of one that it has, too:
+   * that one stays, and how it stands is shown. Only one that it doesn't know is forgotten; without that the task couldn't be canceled from
+   * this browser any more. Asked after the change was seen, since a request that was still on its way can be there by then.
+   */
+  async function settleUnknown(original: GigStopRequest) {
+    let known: GigStopProgress | null = null;
+    try { known = await api.gigs.getGigStopRequest(gigId, original.requestId); } catch (cause) {
+      if ((cause as { statusCode?: number })?.statusCode !== 404) throw cause;
+    }
+    if (!current()) return;
+    if (known) await accept(known, original.requestId, original); else await forget(original);
+  }
+
+  /** What the task says now is read for this screen's own action, and nothing goes out without another tap. */
+  async function forget(original: GigStopRequest) {
+    await clearStopExplanation(key, original, current);
+    if (!current()) return;
+    const saved = readStopRequest(key, actorId, gigId);
+    if (saved && !sameStopRequest(saved, original)) {
+      throw new Error('Another task action is saved. Close and reopen its status before continuing.');
+    }
+    if (saved) clearStopRequest(key);
+    remember(null); setProgress(null); setPreview(null); setCanRetry(false);
+    const done = 'This changed before it went through, so nothing was done.';
+    if (openingRecovery.current) { setOver(true); setError(`${done} Open the task’s actions again to continue.`); return; }
+    setError(`${done} Read it again before you confirm.`);
+    // Forgotten either way: "Check status" reads what applies now again.
+    try { await fetchPreview(action); } catch { return; }
+    await new Promise((resolve) => { setTimeout(resolve, READ_FIRST_MS); });
+  }
+
   async function check() {
     if (!current()) { if (mounted.current) setRetired(true); return; }
     if (working.current) return;
@@ -112,6 +149,10 @@ export function useGigStopRequest({ gigId, actorId, action, onCompleted, recover
           // A missing receipt never permits a new UUID or silently changed terms.
           const next = await fetchPreview(saved.action);
           if (!next || !current()) return;
+          if (saved.actorId === actorId && next.activeRequestId === null && !sameStopTerms(saved.terms, next.terms)) {
+            await settleUnknown(saved);
+            return;
+          }
           // A conflicting preview never replaces the original request. An
           // explicit retry can obtain STOP_ACTIVE under the server lock and
           // then read that exact active receipt before adopting it.
@@ -194,7 +235,11 @@ export function useGigStopRequest({ gigId, actorId, action, onCompleted, recover
     } catch (cause) {
       if (!current()) return;
       if (sent && request) {
-        try { if (await recoverConflict(cause, request)) return; } catch { /* Keep original recovery until the active receipt is verified. */ }
+        try {
+          if (await recoverConflict(cause, request)) return;
+          const refused = cause as { statusCode?: number; data?: { code?: string } };
+          if (refused?.statusCode === 409 && refused.data?.code === 'STOP_TERMS_CHANGED') { await settleUnknown(request); return; }
+        } catch { /* Keep original recovery until the active receipt is verified. */ }
       }
       if (current()) setError(sent
         ? 'The result is not confirmed. Check status to recover this request before trying another action.'
@@ -221,6 +266,6 @@ export function useGigStopRequest({ gigId, actorId, action, onCompleted, recover
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return { preview, attempt, progress, busy, canRetry, error,
+  return { preview, attempt, progress, busy, canRetry, error, over,
     retired: retired || (!current() && mounted.current), check, submit };
 }

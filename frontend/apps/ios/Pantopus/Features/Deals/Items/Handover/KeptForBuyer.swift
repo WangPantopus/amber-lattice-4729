@@ -19,13 +19,14 @@ struct KeptForBuyerLead: View {
         if let now = kept.now {
             HandoverCard(now: now, kept: kept, isSeller: false, onOpen: onHandover)
         } else if let pay = kept.pay {
+            // When Pantopus holds the card by itself, or why it doesn't. The step that is theirs fits to it, and comes after it.
+            if let words = kept.beforeHold { DealNote(text: words).accessibilityIdentifier("myOffer.beforeHold") }
             Text(pay.line)
                 .scaledFont(16)
                 .foregroundStyle(Theme.Color.appText)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 2)
                 .accessibilityIdentifier("myOffer.payStep")
-            if let words = kept.beforeHold { DealNote(text: words).accessibilityIdentifier("myOffer.beforeHold") }
             if !canPay {
                 DealCard(
                     title: "We can\u{2019}t open the card form right now. Try again in a moment.",

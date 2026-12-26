@@ -467,7 +467,7 @@ private extension BusinessOwnerView {
         MailCampaignsView(
             businessId: payload.businessId,
             businessName: payload.publicProfile.header.displayName,
-            canManage: payload.allows("ads.manage"),
+            access: MailOffersAccess(allows: payload.allows),
             isVerified: payload.isVerified
         ) { mode = .owner }
     }

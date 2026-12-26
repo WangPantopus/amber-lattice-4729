@@ -222,7 +222,7 @@ enum EarnCategoryPalette {
 
     static func foreground(for category: EarnCategory?) -> Color {
         switch category {
-        case .cleaning: Theme.Color.homeDark
+        case .cleaning: Theme.Color.home
         case .childCare: Theme.Color.warmAmber
         case .handyman: Theme.Color.handyman
         case .petCare: Theme.Color.error

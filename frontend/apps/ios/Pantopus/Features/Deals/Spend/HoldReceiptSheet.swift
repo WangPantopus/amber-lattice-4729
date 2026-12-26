@@ -140,7 +140,7 @@ struct HoldReceiptSheet: View {
         let price = isHeld ? "Held, not charged" : offer.badge?.key == "paid" ? "Paid" : "Agreed total"
         var rows = [DealRowDTO(label: price, value: receipt.price)]
         if let parts = receipt.parts { rows.append(DealRowDTO(label: "Item + delivery", value: parts)) }
-        rows.append(DealRowDTO(label: receipt.month.line, value: receipt.month.text))
+        if let month = receipt.month { rows.append(DealRowDTO(label: month.line, value: month.text)) }
         guard isHeld else { return rows }
         for (label, time) in [("Free to cancel until", receipt.freeUntil), ("The bank holds it until", receipt.cardUntil)] {
             guard let date = DealTimes.date(time) else { continue }

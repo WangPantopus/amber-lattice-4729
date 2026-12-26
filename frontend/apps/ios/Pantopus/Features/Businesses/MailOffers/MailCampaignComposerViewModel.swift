@@ -54,7 +54,7 @@ final class MailCampaignComposerViewModel {
     static let sublineLimit = 72
     static let bodyLimit = 600
     static let finePrintLimit = 400
-    static let ctaLabelLimit = 30
+    static let ctaLabelLimit = 32
     /// The server's presets for a coupon's last day, in days after delivery.
     static let expiryPresets = [7, 14, 30]
     /// A custom last day is at most this many days after the delivery morning.
@@ -141,6 +141,8 @@ final class MailCampaignComposerViewModel {
     var savedCanLaunch = true
     /// The payment sheet was opened for this campaign: what was approved is locked.
     var fundingStarted = false
+    /// For a draft a results page made: what is different from the campaign it came from, or what to change in it.
+    var madeFrom: (said: String, step: MailComposerStep)?
     var isWorking = false
     var errorMessage: String?
     /// A calm line that isn't an error ("No payment was taken").
@@ -171,6 +173,7 @@ final class MailCampaignComposerViewModel {
         businessName: String,
         isVerified: Bool,
         draft: MailCampaignDTO? = nil,
+        opensOn: MailComposerStep? = nil,
         api: APIClient = .shared,
         checkout: CheckoutCoordinator = CheckoutCoordinator()
     ) {
@@ -182,6 +185,7 @@ final class MailCampaignComposerViewModel {
         deliverDate = Self.tomorrow()
         expiresOnDate = Calendar.current.date(byAdding: .day, value: 15, to: Calendar.current.startOfDay(for: Date())) ?? Date()
         if let draft { startReopening(draft) }
+        if let opensOn, !fundingStarted { step = opensOn }
         keepAnswers()
     }
 
