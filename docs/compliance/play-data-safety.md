@@ -97,8 +97,8 @@ purpose is **App functionality / Account management**; analytics where noted.
 
 > **Voice calls (2026-12-24) change no answer here.** The sound passes through a relay in real time, encrypted between the
 > two devices, and is never recorded. The line a call leaves (who, when, how long) is an in-app message, already declared.
-> They do need the console's App content page: the foreground service types `phoneCall` and `microphone` (each with a short
-> video) and the full-screen intent declaration for calls.
+> A build with calls (`voiceCalls` in `app/build.gradle.kts`) needs the console's App content page: the foreground
+> service types `phoneCall` and `microphone` (each with a short video) and the full-screen intent declaration.
 
 ### Messages
 | Play data type | Collected | Shared | Purpose | Notes |

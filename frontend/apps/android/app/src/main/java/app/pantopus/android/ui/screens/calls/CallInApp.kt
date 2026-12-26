@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.BuildConfig
 import app.pantopus.android.data.api.models.calls.CallPersonDto
 import app.pantopus.android.data.calls.CallsRepository
 import app.pantopus.android.ui.theme.PantopusColors
@@ -53,7 +54,8 @@ class CallInAppViewModel
         private val repository: CallsRepository,
         val manager: CallManager,
     ) : ViewModel() {
-        suspend fun callable(userId: String): CallPersonDto? = repository.callable(userId)
+        /** Null in a build without calls too, whatever the server says. */
+        suspend fun callable(userId: String): CallPersonDto? = if (BuildConfig.VOICE_CALLS) repository.callable(userId) else null
     }
 
 @Composable

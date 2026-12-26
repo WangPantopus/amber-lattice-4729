@@ -15,6 +15,7 @@ enum CallAvailability {
     private static var kept: [String: (person: CallPersonDTO?, until: Date)] = [:]
 
     static func person(userId: String) async -> CallPersonDTO? {
+        guard CallsInBuild.isOn else { return nil }
         let key = "\(CallCenter.shared.signedInUserId ?? "")|\(userId)"
         if let known = kept[key], known.until > Date() { return known.person }
         guard let answer = try? await APIClient.shared.request(

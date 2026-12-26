@@ -1,0 +1,9 @@
+# A build without voice calls (chosen in project.yml, "include"). It declares nothing that only calls need, never registers
+# for call pushes and never shows a phone button, whatever the server says. See NEXT_STEPS.md, "Voice calls".
+targets:
+  Pantopus:
+    info:
+      properties:
+        NSMicrophoneUsageDescription: "Pantopus uses the microphone for voice messages in chat, a spoken greeting on a Christmas card, and the sound of videos you post."
+        UIBackgroundModes:
+          - remote-notification

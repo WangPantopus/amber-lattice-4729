@@ -3,6 +3,10 @@
 Added December 24, 2026. Two people who are connected call each other from their one-to-one chat, on the web, iPhone and
 Android. Voice only, two people only. The founder's steps are in [NEXT_STEPS.md](../../NEXT_STEPS.md), "Voice calls".
 
+**In the phone apps, one line each decides whether a build has calls** (on): the `include` in `frontend/apps/ios/project.yml` and
+ `voiceCalls` in `frontend/apps/android/app/build.gradle.kts`. Off, the app declares nothing that
+only calls need, doesn't register for call pushes, offers no call and tells the server of no device. The website isn't affected.
+
 ## How a call works
 
 1. **Start.** The phone button asks the server (`GET /api/calls/availability`) and shows only when these two may call each
@@ -33,8 +37,8 @@ Android. Voice only, two people only. The founder's steps are in [NEXT_STEPS.md]
 | --- | --- |
 | Server | `backend/routes/calls.js`, `backend/services/calls/`, `supabase/migrations/*_voice_calls.sql` |
 | Web | `frontend/apps/web/src/components/calls/` |
-| iPhone | `Features/Calls/`, `Core/Networking/Endpoints/CallsEndpoints.swift` |
-| Android | `ui/screens/calls/`, `data/calls/`, `data/api/services/CallsApi.kt` |
+| iPhone | `Features/Calls/`, `Core/Networking/Endpoints/CallsEndpoints.swift`, `Config/voice-calls-on.yml` and `-off.yml` |
+| Android | `ui/screens/calls/`, `data/calls/`, `data/api/services/CallsApi.kt`, `app/src/calls/AndroidManifest.xml` |
 
 The state of a call lives in the message's `metadata` (`kind: 'voice_call'`), changed only by the database functions
 `voice_call_start`, `voice_call_answer` and `voice_call_finish`, which hold both people while they decide. Clients read it and
