@@ -1,12 +1,14 @@
 package app.pantopus.android.data.deals
 
 import app.pantopus.android.data.api.models.deals.DealFields
+import app.pantopus.android.data.api.models.deals.DealTermsDto
 import app.pantopus.android.data.api.models.deals.FieldsPreviewResponse
 import app.pantopus.android.data.api.models.deals.RepeatPageResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.LearningApi
 import app.pantopus.android.data.gigs.GigAdultAsk
+import com.squareup.moshi.Moshi
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
@@ -38,7 +40,13 @@ class RepeatsRepository
     constructor(
         private val api: LearningApi,
         private val adultAsk: GigAdultAsk,
+        moshi: Moshi,
     ) {
+        private val terms = moshi.adapter(DealTermsDto::class.java)
+
+        /** What was handed over for a search for work, as that form keeps it. */
+        fun asTerms(fields: DealFields): DealTermsDto? = runCatching { terms.fromJsonValue(fields.toMap()) }.getOrNull()
+
         /** [asksAge]: after a tap on the form's button; a form that only reads its terms back never asks. */
         suspend fun preview(
             ask: FieldsAsk,

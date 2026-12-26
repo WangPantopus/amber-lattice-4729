@@ -190,6 +190,12 @@ export default function BusinessDashboardPage() {
     }
   }, [money, moneyHub.isLoading, loading, tab, businessId, router, searchParams]);
 
+  // A letter's "Update … stock": the item itself, over the catalog.
+  const askedItem = tab === 'catalog' ? searchParams.get('item') : null;
+  useEffect(() => {
+    if (askedItem && /^[0-9a-f-]{36}$/i.test(askedItem)) router.replace(`/app/business/${businessId}/catalog/${askedItem}/edit`);
+  }, [askedItem, businessId, router]);
+
   // A Mail & Offers link while the feature is off opens the overview: it isn't the person's role that keeps it shut.
   const mailOff = tab === 'mail' && mailCampaignsFlag.isFetched && !mailCampaigns;
   useEffect(() => {
@@ -467,7 +473,7 @@ export default function BusinessDashboardPage() {
         )}
         {tabAllowed && tab === 'reviews' && <ReviewsTab businessId={businessId} businessName={business?.name || 'Business'} canRespond={can('reviews.respond')} />}
         {tabAllowed && tab === 'payments' && <PaymentsTab businessId={businessId} />}
-        {tabAllowed && tab === 'insights' && <InsightsTab businessId={businessId} businessUsername={business?.username} can={can} />}
+        {tabAllowed && tab === 'insights' && <InsightsTab businessId={businessId} businessName={business?.name} businessUsername={business?.username} can={can} />}
         {tabAllowed && tab === 'mail' && business && (
           <MailOffersTab businessId={businessId} business={business} profile={profile} locations={locations} canManage={can('ads.manage')}
             onScan={canScanCoupons ? () => setScanOpen(true) : null}

@@ -59,6 +59,13 @@ export const ACCOUNT_DELETED_NOTICE_KEY = 'pantopus:account-deleted';
 export const ACCOUNT_DELETED_NOTICE_MAX_AGE_MS = 120_000;
 
 /**
+ * True while this page's own "Delete account" waits for its answer. The server
+ * ends the session first and says so over the live connection: the page that
+ * asked stays until it knows what came of it.
+ */
+export const accountDeletion = { pending: false };
+
+/**
  * sessionStorage key that tells /login why the session ended while the page
  * was open: `revoked:<ms>` (signed out from another device, Sign out
  * everywhere, this device removed) or `password:<ms>` (a password change or

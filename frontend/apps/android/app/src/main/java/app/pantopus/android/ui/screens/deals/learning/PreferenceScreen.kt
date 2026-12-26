@@ -10,6 +10,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -57,7 +60,7 @@ fun PreferenceScreen(
             forgotten != null -> {
                 DealGroup(Modifier.testTag("preference.forgotten")) {
                     DealHeading("Forgotten")
-                    page?.let { DealCard(it.title, null, live = true) }
+                    page?.let { DealNote(it.title, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
                     if (forgotten.isEmpty()) DealNote("Nothing else changed.")
                 }
                 TouchedDeals(forgotten, routes.onOpenLink)
@@ -119,7 +122,7 @@ private fun PreferenceBody(
     }
     val edit = page.edit
     if (ui.editing != null && edit != null) {
-        PreferenceEditor(edit, ui, online, viewModel)
+        PreferenceEditor(edit, page.forget.note, ui, online, viewModel)
     } else {
         PreferenceButtons(page, ui, online, viewModel, onForget)
     }
@@ -172,6 +175,8 @@ private fun PreferenceButtons(
 @Composable
 private fun PreferenceEditor(
     edit: PreferenceEditDto,
+    /** "This won’t change an existing deal." */
+    note: String,
     ui: PreferenceUi,
     online: Boolean,
     viewModel: PreferenceViewModel,
@@ -187,7 +192,7 @@ private fun PreferenceEditor(
             enabled = ui.busy == null,
         )
     }
-    DealNote("Searches that use it follow.")
+    DealNote(note)
     CareButton(
         "Save",
         viewModel::saveEdit,

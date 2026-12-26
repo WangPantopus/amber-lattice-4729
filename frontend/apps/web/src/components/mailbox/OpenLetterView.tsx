@@ -1051,8 +1051,9 @@ export default function OpenLetterView({ mailId, token, isCard = false, day = nu
           return;
         }
       }
-      // "Save to my mailbox" says it was kept; somebody whose account a code just made hears how to get back to it.
-      if (intent === 'save') {
+      // "Save to my mailbox" says it was kept, on the card's own page (no intent) as in the opened card; somebody whose
+      // account a code just made hears how to get back to it.
+      if (intent === 'save' || (!intent && state.phase === 'ready' && state.improved && state.letter.card)) {
         toast.success(justNamed.current
           ? 'Kept in your mailbox. On another device, sign in with the same email: “Forgot password?” lets you choose a password.'
           : 'Kept in your mailbox.', justNamed.current ? 9000 : undefined);

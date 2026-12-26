@@ -271,7 +271,7 @@ const quietButton = 'inline-flex min-h-[44px] items-center justify-center gap-2 
  * phone). The draft is the server's: it is saved as the owner goes, the reach, the paper comparison, the fine print
  * and every amount come back from it, and nothing is charged until the card step. The creative locks once funded.
  */
-export default function CampaignComposer({ businessId, business, verified, locations, draft, openOn = null, madeFrom = null, startWith = null, onOrderingSettings = null, onClose, onDone }: {
+export default function CampaignComposer({ businessId, business, verified, locations, draft, openOn = null, startAs = null, madeFrom = null, startWith = null, onOrderingSettings = null, onClose, onDone }: {
   businessId: string;
   business: BusinessUser;
   verified: boolean;
@@ -280,6 +280,8 @@ export default function CampaignComposer({ businessId, business, verified, locat
   draft?: MailCampaign | null;
   /** The step a draft opens on, when a results page made it for one change; otherwise the first that wants an answer. */
   openOn?: mailCampaigns.CampaignDraftStep | null;
+  /** What a new one starts as, when the button that opened it was for that ("Write them a free note"). */
+  startAs?: Form['format'] | null;
   /** What is different from the campaign a results page made this draft from, said on the step it opens on. */
   madeFrom?: string | null;
   /** The kind of coupon a new draft starts with, when the totals page suggested one. */
@@ -291,7 +293,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
   onDone: (campaignId: string) => void;
 }) {
   const base = useMemo(() => blankForm(business, locations), [business, locations]);
-  const [form, setForm] = useState<Form>(() => (draft ? formFromDraft(draft, base) : withKind(base, startWith)));
+  const [form, setForm] = useState<Form>(() => (draft ? formFromDraft(draft, base) : withKind(startAs ? { ...base, format: startAs } : base, startWith)));
   // A campaign whose card step was opened is locked by the server (waiting for payment): only paying is left.
   const [locked, setLocked] = useState(draft?.status === 'funding_pending');
   const [step, setStep] = useState(!draft ? 0 : openOn && draft.status === 'draft' ? (openOn === 'offer' ? 1 : 2) : draftStep(draft));

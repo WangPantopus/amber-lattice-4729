@@ -72,7 +72,7 @@ fun LearningScreen(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
     var asksOff by rememberSaveable { mutableStateOf<String?>(null) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.returned() }
     val page = ui.page
     CarePage(
         title = page?.title ?: LearningWords.LEARN_FROM,
@@ -128,6 +128,7 @@ private fun LearningBody(
     if (!online) DealCard(LearningWords.OFFLINE, null, tone = DealTone.Warn, live = true)
     DealGroup { page.sources.forEach { source -> SourceCard(source, enabled = !waits) { onToggle(source) } } }
     DealNote(page.never, Modifier.testTag("learning.never"))
+    if (page.sources.none { it.on }) DealNote("Everything stays off until you turn it on.")
     if (ui.held.isNotEmpty()) {
         DealGroup(Modifier.testTag("learning.held")) {
             DealLabel("Not used any more")
@@ -241,7 +242,10 @@ private fun SourceCard(
     }
 }
 
-/** What a change of what is remembered did to searches that rested on it. Nothing bought, booked or paid is ever in it. */
+/**
+ * What a change of what is remembered did to searches that rested on it: what waits to be read again first. Nothing bought, booked or
+ * paid is ever in it.
+ */
 @Composable
 fun TouchedDeals(
     touched: List<TouchedDealDto>,
@@ -250,6 +254,9 @@ fun TouchedDeals(
     if (touched.isEmpty()) return
     DealGroup(Modifier.testTag("touched")) {
         DealLabel("What it touched")
-        CareRows(touched, startsAtWords = false) { one -> WordsRow(one.title, one.line, one.link?.let { link -> { onOpenLink(link) } }) }
+        val opens: (TouchedDealDto) -> (() -> Unit)? = { one -> one.link?.let { link -> { onOpenLink(link) } } }
+        val (waits, goesOn) = touched.partition { it.waits }
+        waits.forEach { DealCard(it.title, it.line, tone = DealTone.Warn, onClick = opens(it)) }
+        if (goesOn.isNotEmpty()) CareRows(goesOn, startsAtWords = false) { one -> WordsRow(one.title, one.line, opens(one)) }
     }
 }

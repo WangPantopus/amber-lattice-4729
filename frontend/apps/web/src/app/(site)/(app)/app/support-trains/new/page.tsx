@@ -50,7 +50,7 @@ const SHARING_MODES = [
   // The same choices and words as the iOS and Android Start wizards. "Nearby neighbors" is
   // listed in Nearby (~25 mi), so "Private link" undersold who could find it.
   { key: 'private_link', label: 'People near you', desc: 'Anyone within 25 mi can find and sign up.' },
-  { key: 'invited_only', label: 'My connections', desc: "Only people you're connected to can find this." },
+  { key: 'invited_only', label: 'My connections', desc: "Your connections and people you invite can see it and sign up. It isn't listed, so send them the link." },
   { key: 'direct_share_only', label: 'Link only', desc: 'Hidden — share the link with people you trust.' },
 ] as const;
 

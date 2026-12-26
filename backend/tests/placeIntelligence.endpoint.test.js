@@ -557,7 +557,7 @@ describe('GET /api/homes/:id/intelligence', () => {
     const s = sectionsById(res.body);
     expect(s.your_home.band).toBe('B');
     expect(s.your_home.status).toBe('ready');
-    expect(s.your_home.source).toBe('Details you entered');
+    expect(s.your_home.source).toBe('Details your household entered');
     expect(s.your_home.data.bedrooms).toBe(3);
     expect(s.your_home.data.estimated_value).toBeNull();
     // Handed the Home row Place already read, so it isn't read again.
