@@ -15,7 +15,10 @@ import { CLOSED_STATUSES, dispatchKeys, dispatchPath, putRefusalDispatch, window
 import { CARD, FIELD, ItemSummary, PRIMARY, QUIET, usePhotoPicker } from './itemParts';
 import { askFirst } from '@/components/takenCareOf/useSettling';
 import { takeOffer } from '@/components/deals/private/handOffer';
+import ChangeAudience from '@/components/deals/private/ChangeAudience';
 import PrivateFacts from '@/components/deals/private/PrivateFacts';
+import PrivateSell from '@/components/deals/private/PrivateSell';
+import { useDealPrivate } from '@/lib/takenCareOf';
 
 const PayWithStripe = dynamic(() => import('@/components/money/PayWithStripe'), { ssr: false });
 
@@ -30,9 +33,15 @@ function paidAmount(offer: { amount_cents?: number | null; amount_text?: string 
 const freeWords = (mode?: string | null) => (mode === 'item_borrow' ? 'Free to borrow' : 'Free');
 
 /** One sentence for the goods refusals whose server words aren't meant for this screen. */
-function goodsErrorText(error: unknown): string {
+/** `theirs`: an offer on a private match, whose two refusals are read in the server's own words (contract 08, section 7). */
+function goodsErrorText(error: unknown, theirs = false): string {
   const e = apiError(error);
   const details = (error as { data?: { details?: { retry_at?: string; need?: string } } } | null)?.data?.details;
+  if (theirs && e.message && (e.code === 'OFFER_TOO_SOON' || e.code === 'TERMS_CHANGED')) {
+    const from = e.code === 'OFFER_TOO_SOON' && details?.retry_at ? new Date(details.retry_at) : null;
+    // One that is over in seconds is said in the sentence itself.
+    return from && from.getTime() - Date.now() > 60_000 ? `${e.message} From ${from.toLocaleString('en-US', { weekday: from.toDateString() === new Date().toDateString() ? undefined : 'short', hour: 'numeric', minute: '2-digit' })}.` : e.message;
+  }
   switch (e.code) {
     case 'OFFER_TOO_SOON': {
       const at = details?.retry_at ? new Date(details.retry_at) : null;
@@ -62,7 +71,8 @@ export default function ItemView({ value }: { value: Item }) {
       {value.status_text ? <p data-testid="item.statusText" className="text-[15px] font-medium text-app-text">{value.status_text}</p> : null}
       <ItemSummary value={value} />
       {/* What its owner confirmed and what it doesn't say (docs/product/deal-agent/08-private-matches-contract.md, section 6): nothing without `deal_private`. */}
-      {value.route_mode === 'item_sale' || value.route_mode === 'item_free' ? <PrivateFacts id={value.id} own={role === 'requester'} category={value.scope?.item_specs?.category ?? null} changeable={['drafting', 'routing', 'offers_ready'].includes(value.status ?? '')} /> : null}
+      {value.route_mode === 'item_sale' || value.route_mode === 'item_free' ? <PrivateFacts key={value.id} id={value.id} own={role === 'requester'} category={value.scope?.item_specs?.category ?? null} changeable={['drafting', 'routing', 'offers_ready'].includes(value.status ?? '')} /> : null}
+      {role === 'requester' && ['routing', 'offers_ready'].includes(value.status ?? '') && (value.route_mode === 'item_sale' || value.route_mode === 'item_free') ? <><PrivateSell id={value.id} /><ChangeAudience from={{ type: 'private', id: value.id }} /></> : null}
       {role === 'requester' ? <OwnerPart value={value} /> : role === 'fulfiller' ? <AcceptedPart value={value} /> : <ProspectPart value={value} />}
     </div>
   );
@@ -71,6 +81,7 @@ export default function ItemView({ value }: { value: Item }) {
 function useItemRun(value: Item) {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
+  const privateOn = useDealPrivate().on;
   const run = async (kind: string, call: () => Promise<{ dispatch?: Item } | unknown>, done?: string) => {
     setBusy(kind);
     try {
@@ -82,7 +93,7 @@ function useItemRun(value: Item) {
       return true;
     } catch (error) {
       putRefusalDispatch(queryClient, error);
-      toast.error(goodsErrorText(error));
+      toast.error(goodsErrorText(error, privateOn && kind === 'offer' && (value.route_mode === 'item_sale' || value.route_mode === 'item_free')));
       void queryClient.invalidateQueries({ queryKey: dispatchKeys.one(value.id) });
       return false;
     } finally {

@@ -46,6 +46,7 @@ function Fact({ fact, typed, onChange, sees }: { sees?: string; fact: dealItems.
           </label>
         ))}
       </div>
+      {emptySize(typed) && fact.suggested && typeof fact.suggested === 'object' ? <p className="pt-1.5 text-[14px] font-semibold leading-5 text-primary-700" data-testid={`facts.${fact.key}.suggested`}>Suggested: {fact.suggested.w} wide, {fact.suggested.d} deep, {fact.suggested.h} tall <button type="button" onClick={() => { const said = fact.suggested as { w: number; d: number; h: number }; onChange({ w: String(said.w), d: String(said.d), h: String(said.h) }); }} className={SMALL} data-testid={`facts.${fact.key}.use`}>Use it</button></p> : null}
       {wrong ? <p className="pt-1.5 text-[14px] leading-5 text-app-warning">{wrong}</p> : null}
     </fieldset>
   );
