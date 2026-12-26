@@ -4611,6 +4611,7 @@ public struct HubTabRoot: View {
                         draft: draft
                     )
                 },
+                asksForSent: mode != .mailbox,
                 onSeeInSent: { cardId in Task { @MainActor in seeInSent(cardId) } },
                 onDone: {
                     Task { @MainActor in

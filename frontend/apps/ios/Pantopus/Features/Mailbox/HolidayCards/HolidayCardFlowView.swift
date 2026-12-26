@@ -24,6 +24,8 @@ struct HolidayCardFlowView: View {
     private let onClose: () -> Void
     /// Done once it's sent ("Back to your mail", step 5's Done); `onClose` when nil.
     private let onDone: (() -> Void)?
+    /// Outside the Mail tab writing a card doesn't ask who's holding the phone; a card already sent does.
+    private let asksForSent: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -62,11 +64,13 @@ struct HolidayCardFlowView: View {
 
     init(
         viewModel: HolidayCardFlowViewModel,
+        asksForSent: Bool = false,
         onSeeInSent: ((String?) -> Void)? = nil,
         onDone: (() -> Void)? = nil,
         onClose: @escaping () -> Void
     ) {
         _viewModel = State(initialValue: viewModel)
+        self.asksForSent = asksForSent
         self.onSeeInSent = onSeeInSent
         self.onDone = onDone
         self.onClose = onClose
@@ -504,7 +508,13 @@ struct HolidayCardFlowView: View {
                 sendAnother: padRoom == .twoColumns ? sendAnother : nil
             )
         } else if let today = viewModel.today {
-            HolidayCardSentView(viewModel: viewModel, card: today, cards: cards, title: "Today’s card", onDone: onClose)
+            if asksForSent {
+                SensitiveScreenGuard(reason: HubRoute.mailGuardReason, onRejected: onClose) {
+                    HolidayCardSentView(viewModel: viewModel, card: today, cards: cards, title: "Today’s card", onDone: onClose)
+                }
+            } else {
+                HolidayCardSentView(viewModel: viewModel, card: today, cards: cards, title: "Today’s card", onDone: onClose)
+            }
         } else if !cards.open {
             HolidayCardsClosedView(onDone: onClose)
         } else {

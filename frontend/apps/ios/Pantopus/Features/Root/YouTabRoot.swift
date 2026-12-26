@@ -1177,6 +1177,7 @@ public struct YouTabRoot: View {
         case .christmasCards:
             HolidayCardFlowView(
                 viewModel: HolidayCardFlowViewModel(fromName: MailPieceRecipient.personName),
+                asksForSent: true,
                 onSeeInSent: { cardId in
                     // Back to the Mailbox, which shows Sent and the card.
                     Task { @MainActor in
