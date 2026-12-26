@@ -36,9 +36,9 @@ enum class HomeAssignableRole(
     val summary: String,
 ) {
     Owner(wire = "owner", rank = 60, summary = "Full control, including deleting the home."),
-    Admin(wire = "admin", rank = 50, summary = "Manages members, access, bills, and tasks."),
-    Manager(wire = "manager", rank = 40, summary = "Runs day-to-day tasks and access for the home."),
-    Member(wire = "member", rank = 30, summary = "A regular household member."),
+    Admin(wire = "admin", rank = 50, summary = "Everything except ownership: settings, members, door codes, bills, repairs."),
+    Manager(wire = "manager", rank = 40, summary = "Repairs, bills and the calendar, and what a member sees."),
+    Member(wire = "member", rank = 30, summary = "Tasks. Sees members, documents, emergency info and the calendar."),
     RestrictedMember(
         wire = "restricted_member",
         rank = 20,

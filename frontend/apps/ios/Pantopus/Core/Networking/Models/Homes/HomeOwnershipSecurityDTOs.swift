@@ -84,6 +84,8 @@ public struct HomeOwnershipSecurityDTO: Decodable, Sendable, Hashable {
     public let tenureMode: String?
     public let claimWindowActive: Bool?
     public let ownerCount: Int?
+    /// Whether this person may change `ownerClaimPolicy` (owners only). Nil from a server before it.
+    public let canChangeOwnerClaims: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case securityState = "security_state"
@@ -94,6 +96,7 @@ public struct HomeOwnershipSecurityDTO: Decodable, Sendable, Hashable {
         case tenureMode = "tenure_mode"
         case claimWindowActive = "claim_window_active"
         case ownerCount = "owner_count"
+        case canChangeOwnerClaims = "can_change_owner_claims"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -107,6 +110,7 @@ public struct HomeOwnershipSecurityDTO: Decodable, Sendable, Hashable {
         tenureMode = try container.decodeIfPresent(String.self, forKey: .tenureMode)
         claimWindowActive = try container.decodeIfPresent(Bool.self, forKey: .claimWindowActive)
         ownerCount = try container.decodeIfPresent(Int.self, forKey: .ownerCount)
+        canChangeOwnerClaims = try container.decodeIfPresent(Bool.self, forKey: .canChangeOwnerClaims)
     }
 
     public init(
@@ -117,7 +121,8 @@ public struct HomeOwnershipSecurityDTO: Decodable, Sendable, Hashable {
         privacyMaskLevel: HomePrivacyMaskLevel = .normal,
         tenureMode: String? = nil,
         claimWindowActive: Bool? = nil,
-        ownerCount: Int? = nil
+        ownerCount: Int? = nil,
+        canChangeOwnerClaims: Bool? = nil
     ) {
         self.securityState = securityState
         self.claimWindowEndsAt = claimWindowEndsAt
@@ -127,6 +132,7 @@ public struct HomeOwnershipSecurityDTO: Decodable, Sendable, Hashable {
         self.tenureMode = tenureMode
         self.claimWindowActive = claimWindowActive
         self.ownerCount = ownerCount
+        self.canChangeOwnerClaims = canChangeOwnerClaims
     }
 }
 

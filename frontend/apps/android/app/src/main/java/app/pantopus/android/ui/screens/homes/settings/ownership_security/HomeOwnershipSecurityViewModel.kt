@@ -255,6 +255,7 @@ class HomeOwnershipSecurityViewModel
                                     claimWindowActive =
                                         body.security.claimWindowActive ?: current.claimWindowActive,
                                     ownerCount = body.security.ownerCount ?: current.ownerCount,
+                                    canChangeOwnerClaims = body.security.canChangeOwnerClaims ?: current.canChangeOwnerClaims,
                                 )
                             policy = merged
                             _footerCaption.value = footerFor(merged)
@@ -307,7 +308,7 @@ class HomeOwnershipSecurityViewModel
         // Group projection — mirror of iOS `groups(_:)`.
 
         private fun groups(dto: HomeOwnershipSecurityDto): List<GroupedListGroup> =
-            listOf(
+            listOfNotNull(
                 GroupedListGroup(
                     id = GROUP_MASK,
                     overline = "Privacy & Discoverability",
@@ -348,7 +349,8 @@ class HomeOwnershipSecurityViewModel
                                     ),
                             )
                         },
-                ),
+                    // Who may claim to own the home is the owners' to decide; an admin has the rest of this screen.
+                ).takeIf { dto.canChangeOwnerClaims != false },
             )
 
         /**

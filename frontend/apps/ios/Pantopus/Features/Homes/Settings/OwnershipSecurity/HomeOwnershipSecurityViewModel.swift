@@ -165,7 +165,8 @@ public final class HomeOwnershipSecurityViewModel: GroupedListDataSource {
                     privacyMaskLevel: updated.privacyMaskLevel,
                     tenureMode: updated.tenureMode ?? current.tenureMode,
                     claimWindowActive: updated.claimWindowActive ?? current.claimWindowActive,
-                    ownerCount: updated.ownerCount ?? current.ownerCount
+                    ownerCount: updated.ownerCount ?? current.ownerCount,
+                    canChangeOwnerClaims: updated.canChangeOwnerClaims ?? current.canChangeOwnerClaims
                 )
                 policy = merged
                 footerCaption = Self.footer(for: merged)
@@ -265,41 +266,47 @@ public final class HomeOwnershipSecurityViewModel: GroupedListDataSource {
     // MARK: - Group projection
 
     private func groups(_ policy: HomeOwnershipSecurityDTO) -> [GroupedListGroup] {
-        [
-            GroupedListGroup(
-                id: "privacyMask",
-                overline: "Privacy & Discoverability",
-                helper: helper(
-                    for: "privacyMask",
-                    fallback: "Controls whether this home can be found by search. "
-                        + "High and Invite-only reduce risk of unwanted discovery."
-                ),
-                rows: HomePrivacyMaskLevel.allCases.map { option in
-                    GroupedListRow(
-                        id: Row.maskPrefix + option.rawValue,
-                        label: option.label,
-                        control: .radio(isSelected: option == policy.privacyMaskLevel)
-                    )
-                }
+        // Who may claim to own the home is the owners' to decide; an admin has the rest of this screen.
+        [privacyGroup(policy)] + (policy.canChangeOwnerClaims == false ? [] : [ownerClaimGroup(policy)])
+    }
+
+    private func privacyGroup(_ policy: HomeOwnershipSecurityDTO) -> GroupedListGroup {
+        GroupedListGroup(
+            id: "privacyMask",
+            overline: "Privacy & Discoverability",
+            helper: helper(
+                for: "privacyMask",
+                fallback: "Controls whether this home can be found by search. "
+                    + "High and Invite-only reduce risk of unwanted discovery."
             ),
-            GroupedListGroup(
-                id: "ownerClaim",
-                overline: "Owner claims",
-                helper: helper(
-                    for: "ownerClaim",
-                    fallback: claimWindowActive
-                        ? "You can't restrict owner claims during the claim window."
-                        : nil
-                ),
-                rows: HomeOwnerClaimPolicy.allCases.map { option in
-                    GroupedListRow(
-                        id: Row.claimPrefix + option.rawValue,
-                        label: option.label,
-                        control: .radio(isSelected: option == policy.ownerClaimPolicy)
-                    )
-                }
-            )
-        ]
+            rows: HomePrivacyMaskLevel.allCases.map { option in
+                GroupedListRow(
+                    id: Row.maskPrefix + option.rawValue,
+                    label: option.label,
+                    control: .radio(isSelected: option == policy.privacyMaskLevel)
+                )
+            }
+        )
+    }
+
+    private func ownerClaimGroup(_ policy: HomeOwnershipSecurityDTO) -> GroupedListGroup {
+        GroupedListGroup(
+            id: "ownerClaim",
+            overline: "Owner claims",
+            helper: helper(
+                for: "ownerClaim",
+                fallback: claimWindowActive
+                    ? "You can't restrict owner claims during the claim window."
+                    : nil
+            ),
+            rows: HomeOwnerClaimPolicy.allCases.map { option in
+                GroupedListRow(
+                    id: Row.claimPrefix + option.rawValue,
+                    label: option.label,
+                    control: .radio(isSelected: option == policy.ownerClaimPolicy)
+                )
+            }
+        )
     }
 
     /// The inline save error replaces the helper caption of whichever

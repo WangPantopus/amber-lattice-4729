@@ -150,6 +150,8 @@ export interface SecuritySettings {
   tenure_mode: TenureMode;
   claim_window_active: boolean;
   owner_count: number;
+  /** Whether this person may change `owner_claim_policy`: owners only. Not in answers from before it. */
+  can_change_owner_claims?: boolean;
 }
 
 export interface QuorumAction {

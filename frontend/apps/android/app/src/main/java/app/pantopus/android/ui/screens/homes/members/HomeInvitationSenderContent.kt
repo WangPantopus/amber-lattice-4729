@@ -61,7 +61,8 @@ internal fun SenderCreateForm(
         )
     }
     Text(
-        "Members can see and help with household tasks. Guests get limited, view-only access. " +
+        "Members help with tasks and see who lives here, documents, emergency info and the calendar. " +
+            "Guests get limited, view-only access. " +
             "For a short visit, send a guest pass from the Guests tab instead.",
         color = PantopusColors.appTextSecondary,
     )

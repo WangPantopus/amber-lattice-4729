@@ -1352,6 +1352,8 @@ router.get('/:id/security', verifyToken, async (req, res) => {
         ...home,
         claim_window_active: claimWindowActive,
         owner_count: owners?.length || 0,
+        // Who may claim to own the home is the owners' to decide (PATCH below): the apps show it to them alone.
+        can_change_owner_claims: access.permissions.includes('ownership.manage'),
       },
     });
   } catch (err) {
@@ -1391,6 +1393,10 @@ router.patch('/:id/security', verifyToken, validate(updateSecuritySchema), async
     const beforeData = {};
 
     if (req.body.owner_claim_policy && req.body.owner_claim_policy !== home.owner_claim_policy) {
+      // Who may claim to own the home is the owners' to decide; an admin has the rest of these settings.
+      if (!access.permissions.includes('ownership.manage')) {
+        return res.status(403).json({ error: 'Only an owner can change who may claim ownership of this home.', code: 'OWNERSHIP_MANAGE_REQUIRED' });
+      }
       const policyCheck = policy.canChangeOwnerClaimPolicy(home, req.body.owner_claim_policy);
       if (!policyCheck.allowed) {
         return res.status(400).json({ error: policyCheck.reason });
@@ -1450,7 +1456,8 @@ router.patch('/:id/security', verifyToken, validate(updateSecuritySchema), async
       before: beforeData, after: updates,
     });
 
-    res.json({ message: 'Settings updated', security: updated });
+    res.json({ message: 'Settings updated',
+      security: { ...updated, can_change_owner_claims: access.permissions.includes('ownership.manage') } });
   } catch (err) {
     if (sendUnavailable(res, err)) return;
     logger.error('Failed to update security settings', { error: err.message });

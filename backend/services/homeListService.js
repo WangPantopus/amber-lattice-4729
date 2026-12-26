@@ -2,7 +2,7 @@ const db = require('../config/supabaseAdmin');
 const directDb = require('../config/directDb');
 const logger = require('../utils/logger');
 const { getUserAccess } = require('../utils/homePermissions');
-const { currentOccupancy, resolveHomeRole } = require('../utils/homeAccessPolicy');
+const { currentOccupancy, permissionsKey, resolveHomeRole } = require('../utils/homeAccessPolicy');
 const { deleteEligibility, eligibilityAnswer } = require('./homeAuthorityService');
 const claimsConfig = require('../config/householdClaims');
 const claimsPolicy = require('./homeClaimRoutingService');
@@ -17,7 +17,6 @@ const OWN_OCCUPANCY_COLUMNS = ['id', 'role', 'role_base', 'is_active', 'verifica
 const OWNER_STATUSES = ['pending', 'verified', 'disputed', 'revoked'];
 const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
-const permissionsKey = value => JSON.stringify([...value].sort());
 function failure(changed = false, cause = null) {
   return Object.assign(new Error(changed ? 'Home access changed while loading. Please retry.' : 'Could not load your Homes. Please retry.'), {
     code: changed ? 'HOME_LIST_ACCESS_CHANGED' : 'HOME_LIST_UNAVAILABLE', statusCode: 503, cause,

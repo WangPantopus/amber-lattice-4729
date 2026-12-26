@@ -64,9 +64,9 @@ public enum HomeAssignableRole: String, CaseIterable, Sendable, Hashable {
     public var summary: String {
         switch self {
         case .owner: "Full control, including deleting the home."
-        case .admin: "Manages members, access, bills, and tasks."
-        case .manager: "Runs day-to-day tasks and access for the home."
-        case .member: "A regular household member."
+        case .admin: "Everything except ownership: settings, members, door codes, bills, repairs."
+        case .manager: "Repairs, bills and the calendar, and what a member sees."
+        case .member: "Tasks. Sees members, documents, emergency info and the calendar."
         case .restrictedMember: "Limited view — no finance or sensitive info."
         case .guest: "Short-term, time-boxed access only."
         }

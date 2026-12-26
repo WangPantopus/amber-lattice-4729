@@ -2,7 +2,7 @@ const db = require('../config/supabaseAdmin');
 const { createHash } = require('node:crypto');
 const { SAFE_CREATOR_SELECT, serializeUserAsLocalIdentity } = require('../serializers/identitySerializers');
 const { getUserAccess } = require('../utils/homePermissions');
-const { ROLE_RANK, currentOccupancy, homeAccessExpiresAt, resolveHomeRole } = require('../utils/homeAccessPolicy');
+const { ROLE_RANK, currentOccupancy, homeAccessExpiresAt, permissionsKey, resolveHomeRole } = require('../utils/homeAccessPolicy');
 const { staleAffectsTrust } = require('../utils/verificationAge');
 const { homeMailVisibilityClauses, MAIL_PROVEN_SOURCES } = require('../utils/homeMailAccess');
 const { HOME_LIST, HOME_BILL_LIST, HOME_ISSUE_LIST, HOME_PACKAGE_LIST } = require('../utils/columns');
@@ -42,7 +42,6 @@ async function count(query) {
   if (!Number.isSafeInteger(total) || total < 0) throw failure();
   return total;
 }
-const permissionKey = permissions => JSON.stringify([...permissions].sort());
 const settled = read => read.then(value => ({ status: 'fulfilled', value }), reason => ({ status: 'rejected', reason }));
 const contextFor = (homeId, actorId) => checked(db.rpc('home_record_context', { p_home_id: homeId, p_user_id: actorId }));
 // `reads`, when given, are the access check and the SQL context already made or under way (settled, in that order).
@@ -66,13 +65,13 @@ async function readAccess(homeId, actorId, permission = 'home.view', reads = nul
   if (!context || typeof context.allowed !== 'boolean' || typeof context.private !== 'boolean'
     || !Array.isArray(context.permissions)) throw failure();
   if (!context.allowed || context.private || !context.permissions.includes(permission)) throw failure(denied, 403);
-  if (permissionKey(context.permissions) !== permissionKey(access.permissions)
+  if (permissionsKey(context.permissions) !== permissionsKey(access.permissions)
     || context.role !== access.effective_role_base || context.user_id !== actorId) throw failure('HOME_DASHBOARD_ACCESS_CHANGED');
   return access;
 }
 function fingerprint(access) {
   const o = access.occupancy;
-  return JSON.stringify([permissionKey(access.permissions), access.role_base, access.effective_role_base, access.isOwner,
+  return JSON.stringify([[...access.permissions].sort(), access.role_base, access.effective_role_base, access.isOwner,
     o && ['id', 'is_active', 'role', 'role_base', 'age_band', 'verification_status', 'verified_at',
       'start_at', 'end_at', 'access_start_at', 'access_end_at'].map(key => o[key] ?? null)]);
 }

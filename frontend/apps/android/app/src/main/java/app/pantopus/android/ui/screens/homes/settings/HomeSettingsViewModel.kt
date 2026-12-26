@@ -529,7 +529,7 @@ class HomeSettingsViewModel
                         GroupedListRow(
                             "ownershipSecurity",
                             "Ownership & Security",
-                            subtext = "Discoverability and owner claims",
+                            subtext = if (allows("ownership.manage")) "Discoverability and owner claims" else "Discoverability",
                             control = RowControl.Chevron,
                         ).takeIf { allows("security.manage") },
                     ),

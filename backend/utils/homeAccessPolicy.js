@@ -22,6 +22,8 @@ const OLD_TO_NEW_PERM = Object.freeze({
   can_manage_home: ['home.edit'], can_manage_finance: ['finance.manage'],
   can_manage_access: ['access.manage', 'members.manage'],
   can_manage_tasks: ['tasks.edit', 'tasks.manage'], can_view_sensitive: ['sensitive.view'],
+  // Repairs and upkeep: whoever edits the home, and a manager, who has the repairs without the home's details.
+  can_manage_maintenance: ['home.edit', 'maintenance.manage'],
 });
 const HOME_PERMISSIONS = Object.freeze([
   'home.view', 'home.edit', 'members.view', 'members.manage', 'access.view_wifi',
@@ -41,6 +43,28 @@ const CHILD_PERMISSIONS = new Set([
 const TEEN_PERMISSIONS = new Set([
   ...CHILD_PERMISSIONS, 'tasks.edit', 'calendar.edit', 'docs.upload', 'maintenance.edit', 'packages.edit',
 ]);
+
+// Emergency information (shutoffs, contacts, medical and legal details) is a right of its own, worked out from the role.
+// It isn't a database permission: `sensitive.view` also opens the tasks, documents and calendar entries marked
+// "sensitive", which living somewhere doesn't. Everybody who lives in the home reads it, and whoever has
+// `sensitive.view`; never somebody that right was taken from, a child, or a claim that stepped back for a proof.
+const EMERGENCY_VIEW = 'emergency.view';
+const EMERGENCY_ROLES = new Set(['owner', 'admin', 'manager', 'member', 'lease_resident']);
+function seesEmergencyInfo({ role, age, permissions, refused = false, setAside = false }) {
+  if (refused) return false;
+  if (permissions.includes('sensitive.view')) return true;
+  return !setAside && EMERGENCY_ROLES.has(role) && age !== 'child' && permissions.includes('home.view');
+}
+
+// What a claim keeps of its role while it steps back for somebody who proved the address (homePermissions
+// claimSetAside): the home's overview and Tasks, never the names, documents or calendar of the people who live there.
+// Keep it aligned with home_effective_access in SQL. The other roles keep their defaults.
+const SET_ASIDE_ROLES = new Set(['admin', 'manager', 'member']);
+const SET_ASIDE_PERMISSIONS = new Set(['home.view', 'tasks.view', 'tasks.edit', 'ownership.view', 'dispute.view', 'quorum.vote', 'quorum.propose']);
+const claimKeeps = (role, permission) => !SET_ASIDE_ROLES.has(role) || SET_ASIDE_PERMISSIONS.has(permission);
+
+/** A permission list as the database knows it (home_effective_access), for comparing the two readings. */
+const permissionsKey = permissions => JSON.stringify(permissions.filter(permission => permission !== EMERGENCY_VIEW).sort());
 
 function resolveHomeRole(occupancy) {
   if (!occupancy) return null;
@@ -94,5 +118,5 @@ function withoutVerifyChecks(row) {
 }
 
 module.exports = {
-  withoutVerifyChecks, ROLE_RANK, OLD_TO_NEW_PERM, HOME_PERMISSIONS, resolveHomeRole,
+  withoutVerifyChecks, ROLE_RANK, OLD_TO_NEW_PERM, HOME_PERMISSIONS, EMERGENCY_VIEW, seesEmergencyInfo, claimKeeps, permissionsKey, resolveHomeRole,
   currentOccupancy, homeAccessExpiresAt, ageAllows, effectiveRole, NON_RESIDENT_ROLES, UNPROVEN_SOURCES };

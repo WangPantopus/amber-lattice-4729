@@ -10,6 +10,8 @@ import UserAvatarLink from '@/components/user/UserAvatarLink';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
 import ErrorState from '@/components/ui/ErrorState';
 import { failureMessage } from '../share/shareFailure';
+import { useHomePermissions } from '../useHomePermissions';
+import { assignableRolesFor, mayRemoveMember } from './memberRoles';
 import { chosenUsername, usernameHandle } from '@pantopus/utils';
 
 // ---- Permission display groups ----
@@ -83,10 +85,11 @@ const ROLE_CONFIG: Record<string, { color: string; icon: string; label: string }
   service_provider:  { color: 'bg-app-surface-raised text-app-text-secondary border-app-border', icon: '🔧', label: 'Service provider' },
 };
 
+// What each role gives (supabase/migrations/20261227210000_household_roles.sql).
 const ROLE_OPTIONS = [
-  { value: 'admin', label: 'Admin', description: 'Full control over home settings and members' },
-  { value: 'manager', label: 'Manager', description: 'Manage tasks, issues, bills. No member control' },
-  { value: 'member', label: 'Member', description: 'View and contribute to home life' },
+  { value: 'admin', label: 'Admin', description: 'Everything except ownership: settings, members, door codes, bills, repairs' },
+  { value: 'manager', label: 'Manager', description: 'Repairs, bills and the calendar, and what a member sees. No member control' },
+  { value: 'member', label: 'Member', description: 'Tasks, and sees members, documents, emergency info and the calendar' },
   { value: 'restricted_member', label: 'Restricted', description: 'Basic home information; additional access by permission' },
   { value: 'guest', label: 'Guest', description: 'Read-only access to shared info' },
 ];
@@ -124,12 +127,14 @@ export default function MemberDetail({
   onClose: () => void;
   member: MemberData | null;
   homeId: string;
+  /** Owners also see the date access ends and the handover of the home. */
   isOwner: boolean;
   members: MemberData[];
   onUpdate: () => void;
   onRemoved: () => void;
 }) {
   const router = useRouter();
+  const { access, can } = useHomePermissions();
   const [permissions, setPermissions] = useState<string[]>([]);
   const [roleBase, setRoleBase] = useState('member');
   const [loading, setLoading] = useState(true);
@@ -150,6 +155,10 @@ export default function MemberDetail({
   const profilePic = member?.user?.avatarUrl || member?.user?.profile_picture_url || member?.user?.avatar_url;
   const isTargetOwner = member?.role === 'owner' || member?.role_base === 'owner';
   const joinedDate = member?.start_at || member?.created_at;
+  // Whoever manages members may change somebody below their own role, as on the Members page.
+  const assignable = member && can('members.manage') ? assignableRolesFor(access, member) : [];
+  const canChange = assignable.length > 0;
+  const canRemove = !!member && can('members.manage') && mayRemoveMember(access, member);
 
   const loadPermissions = useCallback(async (revision: number) => {
     if (!member) return;
@@ -269,13 +278,14 @@ export default function MemberDetail({
     }
   };
 
-  // Human-readable permission summary
+  // Human-readable permission summary. Emergency info comes with living here, so it has no switch of its own.
   const permSummary = PERMISSION_GROUPS
-    .filter((g) => g.permissions.some((p) => permissions.includes(p.key)))
     .map((g) => ({
       label: g.label,
-      perms: g.permissions.filter((p) => permissions.includes(p.key)).map((p) => p.label),
-    }));
+      perms: [...g.permissions, ...(g.label === 'Finance & Sensitive' ? [{ key: 'emergency.view', label: 'View emergency info' }] : [])]
+        .filter((p) => permissions.includes(p.key)).map((p) => p.label),
+    }))
+    .filter((g) => g.perms.length > 0);
 
   const roleCfg = ROLE_CONFIG[roleBase] || ROLE_CONFIG.member;
 
@@ -355,15 +365,15 @@ export default function MemberDetail({
             </div>
 
             {/* ===== Admin Actions ===== */}
-            {isOwner && !isTargetOwner && (
+            {!isTargetOwner && (canChange || canRemove) && (
               <div className="border-t border-app-border-subtle pt-4 space-y-4">
                 <h4 className="text-xs font-semibold text-app-text-secondary uppercase tracking-wider">Admin Actions</h4>
 
                 {/* Role Change */}
-                <div>
+                {canChange && <div>
                   <label className="block text-xs font-medium text-app-text-secondary mb-1.5">Change Role</label>
                   <div className="space-y-1.5">
-                    {ROLE_OPTIONS.map((r) => (
+                    {ROLE_OPTIONS.filter((r) => r.value === roleBase || assignable.includes(r.value)).map((r) => (
                       <button
                         key={r.value}
                         onClick={() => handleRoleChange(r.value)}
@@ -381,10 +391,10 @@ export default function MemberDetail({
                       </button>
                     ))}
                   </div>
-                </div>
+                </div>}
 
                 {/* Access Expiry */}
-                <div>
+                {isOwner && <div>
                   <label htmlFor={expiryInputId} className="block text-xs font-medium text-app-text-secondary mb-1">Access Expiry Date</label>
                   <div className="flex items-center gap-2">
                     <input
@@ -405,10 +415,10 @@ export default function MemberDetail({
                   <p className="text-[10px] text-app-text-muted mt-0.5">
                     {expiryDate ? `Expires ${new Date(expiryDate + 'T00:00:00').toLocaleDateString()}` : 'No expiry set — permanent access'}
                   </p>
-                </div>
+                </div>}
 
                 {/* Advanced Permissions */}
-                <div>
+                {canChange && <div>
                   <button
                     onClick={() => setShowAdvanced(!showAdvanced)}
                     className="text-xs font-medium text-blue-600 hover:text-blue-700"
@@ -447,17 +457,17 @@ export default function MemberDetail({
                       ))}
                     </div>
                   )}
-                </div>
+                </div>}
 
                 {/* Remove Member */}
-                <div className="border-t border-app-border-subtle pt-3">
+                {canRemove && <div className="border-t border-app-border-subtle pt-3">
                   <button onClick={handleRemove} className="text-sm text-red-600 hover:text-red-700 font-medium">
                     Review removal from home
                   </button>
-                </div>
+                </div>}
 
                 {/* Transfer Ownership */}
-                <div className="border-t border-app-border-subtle pt-3">
+                {isOwner && <div className="border-t border-app-border-subtle pt-3">
                   {!showTransfer ? (
                     <button
                       onClick={() => setShowTransfer(true)}
@@ -498,7 +508,7 @@ export default function MemberDetail({
                       </div>
                     </div>
                   )}
-                </div>
+                </div>}
               </div>
             )}
           </>

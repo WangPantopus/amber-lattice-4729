@@ -7,6 +7,7 @@ import { homeInviteDates } from '@/lib/homeInviteDates';
 import { useSender } from './useSender';
 import { deliveryMessage, senderMessage, type SenderInput, type SenderPayload, type SenderInvitation } from './senderModel';
 import { chosenUsername } from '@pantopus/utils';
+import { useHomePermissions } from '../useHomePermissions';
 const button='rounded-lg border border-app-border px-4 py-2 text-sm font-medium disabled:opacity-50';
 const primary=button+' bg-slate-900 text-white';
 const field='w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-sm';
@@ -104,6 +105,11 @@ function PayloadSummary({payload:p}:{payload:SenderPayload}){return <dl classNam
 function CreateInvitationForm({homeId,disabled,prepare}:{homeId:string;disabled:boolean;prepare:(input:SenderInput)=>Promise<unknown>}){
   const [mode,setMode]=useState('email'),[email,setEmail]=useState(''),[query,setQuery]=useState(''),[selected,setSelected]=useState<{id:string;username:string}|null>(null);
   const [results,setResults]=useState<{id:string;username:string;name?:string}[]>([]),[searching,setSearching]=useState(false),[searchError,setSearchError]=useState('');
+  // Only an owner brings in an admin: the server refuses it from anybody else. Until their access is known, all are offered.
+  const {access}=useHomePermissions(),known=access?.isOwner,[owns,setOwns]=useState<boolean|undefined>(known);
+  useEffect(()=>{if(known!==undefined){setOwns(known);return;}let current=true;
+    api.homeIam.getMyHomeAccess(homeId).then(a=>{if(current)setOwns(a.isOwner);}).catch(()=>{});return()=>{current=false;};},[known,homeId]);
+  const offered=owns===false?roles.filter(r=>r[2]!=='admin'):roles;
   const [preset,setPreset]=useState('tenant'),[start,setStart]=useState(''),[end,setEnd]=useState(''),[message,setMessage]=useState(''),[error,setError]=useState('');
   useEffect(()=>{let current=true;setResults([]);setSearchError('');if(mode!=='username'||query.trim().length<2||selected){setSearching(false);return;}
     setSearching(true);const timer=setTimeout(async()=>{try{const res=await api.get<{users:{id:string;username:string;name?:string}[]}>(`/api/users/search?q=${encodeURIComponent(query.trim())}&limit=5`);
@@ -127,7 +133,7 @@ function CreateInvitationForm({homeId,disabled,prepare}:{homeId:string;disabled:
           {searching&&<p role="status" className="text-sm">Searching…</p>}{searchError&&<p role="alert" className="text-sm text-red-700">{searchError}</p>}
           {selected?<p className="text-sm">Selected @{selected.username}</p>:results.map(u=><button type="button" key={u.id} className={button+' block w-full text-left'} onClick={()=>{setSelected(u);setQuery(u.username);}}>{u.name||u.username} (@{u.username})</button>)}
           {!selected&&!searching&&!searchError&&query.trim().length>=2&&results.length===0&&<p className="text-sm">{exactUsername?`No profiles match. If @${exactUsername} is their exact username, you can still invite them.`:'No profiles match.'}</p>}</div>:<p className="text-sm">Anyone with the link can accept this invitation. Share it only with the person you’re inviting.</p>}
-      <label className="block space-y-1 text-sm"><span>Role in household</span><select value={preset} onChange={e=>setPreset(e.target.value)} className={field}>{roles.map(r=><option key={r[0]} value={r[0]}>{r[1]}</option>)}</select></label>
+      <label className="block space-y-1 text-sm"><span>Role in household</span><select value={preset} onChange={e=>setPreset(e.target.value)} className={field}>{offered.map(r=><option key={r[0]} value={r[0]}>{r[1]}</option>)}</select></label>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><label className="space-y-1 text-sm"><span>Start date (optional)</span><input type="date" value={start} onChange={e=>setStart(e.target.value)} className={field}/></label>
         <label className="space-y-1 text-sm"><span>End date (inclusive, optional)</span><input type="date" value={end} onChange={e=>setEnd(e.target.value)} className={field}/></label></div>
       <p className="text-xs text-app-text-secondary">Dates use this device&apos;s time zone.</p>
