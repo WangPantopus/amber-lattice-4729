@@ -93,7 +93,15 @@ export interface LocalOffer {
   creative: OfferCreative;
   /** Null until someone in the home clips it. */
   redemption: OfferRedemptionView | null;
+  /** "Why am I seeing this?", in the server's words. Absent from a server from before it. */
+  why?: { text: string; privacy: string } | null;
+  /** What this home said about it; the business never sees it. */
+  feedback?: OfferSay | null;
+  /** What it may say ("Is this useful?"); empty for a note. */
+  feedback_choices?: Array<{ key: OfferSay; label: string }>;
 }
+
+export type OfferSay = 'useful' | 'not_for_me' | 'already_customer' | 'fewer' | (string & {});
 
 /** An error body from these routes. */
 export interface CouponError {
@@ -118,6 +126,29 @@ export interface CounterRefusal {
 }
 
 // ---- The resident ----
+
+/** A line of "Your savings". */
+export interface SavingsRow { label: string; value: string; sub: string | null; username?: string | null }
+
+/** "Your savings", written by the server; the person's own, never the household's or a business's. */
+export interface SavingsPage {
+  version: number;
+  /** The one row on the shelf that leads here ("You saved $86.40 this year"); null until something was saved. */
+  line: string | null;
+  year: { label: string; text: string; good: boolean; tiles: Array<{ label: string; value: string; tone: string }> } | null;
+  empty: { title: string; body: string; button: string | null } | null;
+  ready: Array<{ delivery_id: string; title: string; business: string; ends_text: string; soon: boolean }>;
+  sources: SavingsRow[];
+  places: SavingsRow[];
+  get: { home_id: string; rows: SavingsRow[]; button: string } | null;
+  off: { home_id: string; title: string; body: string; button: string } | null;
+}
+
+export const getSavings = () => get<{ page: SavingsPage }>('/api/mailbox/v2/offers/savings');
+
+/** What this home thinks of an offer. `removed`: it left the shelf. Show `text`. */
+export const sayAboutOffer = (deliveryId: string, what: OfferSay) =>
+  post<{ feedback: OfferSay; text: string; removed: boolean }>(`/api/mailbox/v2/offers/${deliveryId}/feedback`, { what });
 
 /** 410 OFFER_EXPIRED is not raised here: an expired offer is answered with status 'expired'. */
 export const getOffer = (deliveryId: string) => get<{ offer: LocalOffer }>(`/api/mailbox/v2/offers/${deliveryId}`);

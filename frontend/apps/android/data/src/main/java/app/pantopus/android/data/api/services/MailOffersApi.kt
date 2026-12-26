@@ -1,12 +1,14 @@
 package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.businesses.BusinessFeatureFlagResponse
+import app.pantopus.android.data.api.models.mailoffers.CampaignForecastDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignFundingResultDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignFundingSheetDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignLifecycleResultDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignMetricsDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignOrderTargetsResponse
 import app.pantopus.android.data.api.models.mailoffers.CampaignPhotoDto
+import app.pantopus.android.data.api.models.mailoffers.ComposerHelpDto
 import app.pantopus.android.data.api.models.mailoffers.CouponRedeemedDto
 import app.pantopus.android.data.api.models.mailoffers.CouponScanRequest
 import app.pantopus.android.data.api.models.mailoffers.DraftAgainRequest
@@ -21,10 +23,15 @@ import app.pantopus.android.data.api.models.mailoffers.HomeMailPreferencesRespon
 import app.pantopus.android.data.api.models.mailoffers.LocalOfferResponse
 import app.pantopus.android.data.api.models.mailoffers.MailCampaignResponse
 import app.pantopus.android.data.api.models.mailoffers.MailCampaignsResponse
+import app.pantopus.android.data.api.models.mailoffers.MailMarginDto
+import app.pantopus.android.data.api.models.mailoffers.MailRemindDto
+import app.pantopus.android.data.api.models.mailoffers.MailTotalsResponse
 import app.pantopus.android.data.api.models.mailoffers.OfferClipDto
 import app.pantopus.android.data.api.models.mailoffers.OfferClipRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferDismissDto
 import app.pantopus.android.data.api.models.mailoffers.OfferDismissRequest
+import app.pantopus.android.data.api.models.mailoffers.OfferFeedbackDto
+import app.pantopus.android.data.api.models.mailoffers.OfferFeedbackRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferPreviewDto
 import app.pantopus.android.data.api.models.mailoffers.OfferPreviewRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferQrDto
@@ -37,6 +44,7 @@ import app.pantopus.android.data.api.models.mailoffers.OfferReleaseDto
 import app.pantopus.android.data.api.models.mailoffers.OfferShareDto
 import app.pantopus.android.data.api.models.mailoffers.OfferTapRequest
 import app.pantopus.android.data.api.models.mailoffers.OffersSeenRequest
+import app.pantopus.android.data.api.models.mailoffers.SavingsResponse
 import app.pantopus.android.data.api.models.mailoffers.VerifyCouponResponse
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
@@ -147,6 +155,18 @@ interface MailOffersApi {
         @Body body: OfferDismissRequest,
     ): OfferDismissDto
 
+    /** `GET /api/mailbox/v2/offers/savings`: "Your savings", the person's own. */
+    @Headers("Cache-Control: no-cache, no-store")
+    @GET("api/mailbox/v2/offers/savings")
+    suspend fun savings(): SavingsResponse
+
+    /** `POST …/feedback`: what this home thinks of an offer; the business never sees it. */
+    @POST("api/mailbox/v2/offers/{deliveryId}/feedback")
+    suspend fun sayAboutOffer(
+        @Path("deliveryId") deliveryId: String,
+        @Body body: OfferFeedbackRequest,
+    ): OfferFeedbackDto
+
     /** `GET /api/homes/:homeId/mail-preferences` (`backend/routes/homeMailPreferences.js`). */
     @Headers("Cache-Control: no-cache, no-store")
     @GET("api/homes/{homeId}/mail-preferences")
@@ -174,12 +194,49 @@ interface MailOffersApi {
 
     // ---- the business (`backend/routes/mailCampaigns.js`, `mailCampaignMoney.js`, `businessCoupons.js`) ----
 
-    /** `GET /api/businesses/:businessId/mail-campaigns` (ads.view), newest first. */
+    /** `GET /api/businesses/:businessId/mail-campaigns` (ads.view), newest first, with the last 90 days on top. */
     @Headers("Cache-Control: no-cache, no-store")
     @GET("api/businesses/{businessId}/mail-campaigns")
     suspend fun campaigns(
         @Path("businessId") businessId: String,
     ): MailCampaignsResponse
+
+    /** `GET …/mail-campaigns/totals` (ads.view): [period] is `90` or `all`. */
+    @Headers("Cache-Control: no-cache, no-store")
+    @GET("api/businesses/{businessId}/mail-campaigns/totals")
+    suspend fun mailTotals(
+        @Path("businessId") businessId: String,
+        @Query("period") period: String,
+    ): MailTotalsResponse
+
+    /** `PATCH …/mail-campaigns/margin` (ads.manage): `margin_pct`, what it keeps of a $100 full-price sale; null forgets it. */
+    @PATCH("api/businesses/{businessId}/mail-campaigns/margin")
+    suspend fun saveMargin(
+        @Path("businessId") businessId: String,
+        @Body body: RequestBody,
+    ): MailMarginDto
+
+    /** `GET …/mail-campaigns/composer-help` (ads.view): goals, notices to start from, and where a button can lead. */
+    @Headers("Cache-Control: no-cache, no-store")
+    @GET("api/businesses/{businessId}/mail-campaigns/composer-help")
+    suspend fun composerHelp(
+        @Path("businessId") businessId: String,
+    ): ComposerHelpDto
+
+    /** `GET …/mail-campaigns/:campaignId/forecast` (ads.view): what a saved draft is likely to do, as it stands. */
+    @Headers("Cache-Control: no-cache, no-store")
+    @GET("api/businesses/{businessId}/mail-campaigns/{campaignId}/forecast")
+    suspend fun forecast(
+        @Path("businessId") businessId: String,
+        @Path("campaignId") campaignId: String,
+    ): CampaignForecastDto
+
+    /** `POST …/mail-campaigns/:campaignId/remind` (ads.manage): a reminder in three weeks, instead of sending again now. */
+    @POST("api/businesses/{businessId}/mail-campaigns/{campaignId}/remind")
+    suspend fun remindLater(
+        @Path("businessId") businessId: String,
+        @Path("campaignId") campaignId: String,
+    ): MailRemindDto
 
     /** `POST …/mail-campaigns/estimate-reach` (ads.view). */
     @POST("api/businesses/{businessId}/mail-campaigns/estimate-reach")

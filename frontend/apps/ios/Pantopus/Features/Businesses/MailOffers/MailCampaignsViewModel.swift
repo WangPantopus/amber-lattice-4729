@@ -20,6 +20,8 @@ final class MailCampaignsViewModel {
     }
 
     private(set) var state: State = .loading
+    /// The last 90 days, on top; nil until something arrived in them.
+    private(set) var summary: MailSummaryCardDTO?
     /// A refresh that failed while campaigns were on screen: they stay, with this line.
     var refreshError: String?
     /// The switch went off: the host goes back to the dashboard.
@@ -46,6 +48,7 @@ final class MailCampaignsViewModel {
         do {
             let response: MailCampaignListResponse = try await api.request(MailCampaignsEndpoints.list(businessId: businessId))
             refreshError = nil
+            summary = response.card
             state = response.campaigns.isEmpty ? .empty : .loaded(response.campaigns)
         } catch {
             let failure = MailOffersFailure(error, fallback: "Couldn't load your mail. Please try again.")
