@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -180,30 +181,49 @@ private fun LoadedRows(
         state = listState,
         modifier = modifier.fillMaxSize().testTag("reinventedPulse.list").raisesReinventedSheet(),
         contentPadding = PaddingValues(bottom = LIST_END + more),
-        verticalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
-        state.sections().forEach { section -> item(key = section.key) { SectionRow(section, state, actions, top) } }
-        items(lines, key = { it.key }) { line ->
-            when (line) {
-                is ReinventedLine.Whole -> WholeRow(line.row, hooks, actions)
-                is ReinventedLine.Two ->
-                    TileRow {
-                        ReinventedMomentTile(line.first, hooks, Modifier.weight(1f))
-                        ReinventedMomentTile(line.second, hooks, Modifier.weight(1f))
-                    }
-                is ReinventedLine.Lead -> ReinventedMomentLead(line.cell, hooks, Modifier.padding(horizontal = Spacing.s3))
-                is ReinventedLine.Waiting ->
-                    TileRow {
-                        ReinventedMomentTile(line.cell, hooks, Modifier.weight(1f))
-                        ReinventedTilePlaceholder(Modifier.weight(1f))
-                    }
-            }
+        state.sections().forEach { section ->
+            item(key = section.key) { Box(Modifier.gapUnlessEmpty()) { SectionRow(section, state, actions, top) } }
         }
+        items(lines, key = { it.key }) { line -> Box(Modifier.gapUnlessEmpty()) { LineRow(line, hooks, actions) } }
         // After the last placed item: the reader's people's posts and Moments without a place (2026-11-29).
         if (state.noPlaceRowAtEnd) {
-            item(key = "noPlace") { ReinventedNoPlaceRow(state, actions.onOpenNoPlace, Modifier.padding(horizontal = Spacing.s3)) }
+            item(key = "noPlace") {
+                Box(Modifier.gapUnlessEmpty()) {
+                    ReinventedNoPlaceRow(state, actions.onOpenNoPlace, Modifier.padding(horizontal = Spacing.s3))
+                }
+            }
         }
         item(key = "end") { EndLine(state, actions) }
+    }
+}
+
+/** The room under a row; none under a part that draws nothing just now, so that no hole is left above the posts. */
+private fun Modifier.gapUnlessEmpty(): Modifier =
+    layout { measurable, constraints ->
+        val row = measurable.measure(constraints)
+        layout(row.width, if (row.height > 0) row.height + Spacing.s3.roundToPx() else 0) { row.place(0, 0) }
+    }
+
+@Composable
+private fun LineRow(
+    line: ReinventedLine,
+    hooks: ReinventedTileHooks,
+    actions: ReinventedListActions,
+) {
+    when (line) {
+        is ReinventedLine.Whole -> WholeRow(line.row, hooks, actions)
+        is ReinventedLine.Two ->
+            TileRow {
+                ReinventedMomentTile(line.first, hooks, Modifier.weight(1f))
+                ReinventedMomentTile(line.second, hooks, Modifier.weight(1f))
+            }
+        is ReinventedLine.Lead -> ReinventedMomentLead(line.cell, hooks, Modifier.padding(horizontal = Spacing.s3))
+        is ReinventedLine.Waiting ->
+            TileRow {
+                ReinventedMomentTile(line.cell, hooks, Modifier.weight(1f))
+                ReinventedTilePlaceholder(Modifier.weight(1f))
+            }
     }
 }
 
