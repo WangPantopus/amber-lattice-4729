@@ -677,11 +677,28 @@ class HostFlowViewModel
             return now?.takeIf { it.planId != null }?.alreadyMade
         }
 
+        /**
+         * The card in the chat leads to the plan just posted. If that isn't kept, the plan stands all the same. When both
+         * posted at the same moment and the other's came first, this one is taken back: one time makes one plan. Then what
+         * to say instead.
+         */
+        private suspend fun madeFirstByTheOther(planId: String): String? {
+            val kept = fromAgreed?.let { repository.agreedPlanMade(it.id, planId) as? NetworkResult.Success }?.data
+            if (kept?.planId == null || kept.planId == planId) return null
+            return kept.alreadyMade.takeIf { repository.cancel(planId, note = null) is NetworkResult.Success }
+        }
+
         /** The time they agreed on, read as the kinds show; a kind chosen meanwhile is filled as it arrives. */
         private suspend fun readAgreed(messageId: String) {
-            val agreed = (repository.agreedTime(messageId) as? NetworkResult.Success)?.data
+            val read = repository.agreedTime(messageId)
+            val agreed = (read as? NetworkResult.Success)?.data
             if (agreed == null || agreed.planId != null) {
-                val why = if (agreed == null) "This time can't be made into a plan any more." else agreed.alreadyMade
+                val why =
+                    when {
+                        agreed != null -> agreed.alreadyMade
+                        (read as? NetworkResult.Failure)?.error == NetworkError.NotFound -> "This time can't be made into a plan any more."
+                        else -> "Couldn't load the time you agreed on. Please try again."
+                    }
                 _ui.update { it.copy(error = why) }
                 return
             }
@@ -1297,9 +1314,12 @@ class HostFlowViewModel
                     }
                 when (val result = fromMoment?.let { reinvented.startPlan(it.momentId, body) } ?: repository.create(body)) {
                     is NetworkResult.Success -> {
+                        madeFirstByTheOther(result.data.id)?.let { made ->
+                            _ui.update { it.copy(posting = false, error = made) }
+                            return@launch
+                        }
                         // The holidays' board 29: the new plan's page opens, with its invite sheet on the past plan's people.
                         val same = samePeopleFrom?.takeIf { ui.isPrivate }
-                        fromAgreed?.let { repository.agreedPlanMade(it.id, result.data.id) }
                         events.posted(result.data.id, then.takeIf { ui.isPrivate }, inviteNote(result.data), samePeopleFrom = same)
                         _ui.update { it.copy(posting = false, postedId = result.data.id, postedOpensPlan = same != null) }
                     }

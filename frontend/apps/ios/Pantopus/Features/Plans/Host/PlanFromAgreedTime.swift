@@ -74,8 +74,10 @@ enum PlanAgreedStart {
             } else {
                 PlansNavigator.shared.pendingHost = PlansHostRequest(start: PlansHostStart(kind: .walkCoffee, agreed: agreed))
             }
-        } catch {
+        } catch APIError.notFound {
             PlansNavigator.shared.notice = "This time can't be made into a plan any more."
+        } catch {
+            PlansNavigator.shared.notice = "Couldn't load the time you agreed on. Please try again."
         }
         DeepLinkRouter.shared.handle(path: "/plans")
     }
@@ -86,9 +88,15 @@ enum PlanAgreedStart {
         return now?.planId == nil ? nil : now?.alreadyMade
     }
 
-    /// The card in the chat leads to the plan from now on. If that isn't kept, the plan stands all the same.
-    static func made(_ agreed: PlanAgreedTime, planId: String, api: APIClient) async {
-        _ = try? await api.request(PlanAgreedTimeEndpoints.made(messageId: agreed.id, planId: planId), as: EmptyResponse.self)
+    /// The card in the chat leads to the plan from now on. If that isn't kept, the plan stands all the same. When both
+    /// posted at the same moment and the other's came first, this one is taken back: one time makes one plan. Then what to
+    /// say instead.
+    static func made(_ agreed: PlanAgreedTime, planId: String, api: APIClient) async -> String? {
+        let endpoint = PlanAgreedTimeEndpoints.made(messageId: agreed.id, planId: planId)
+        guard let kept = try? await api.request(endpoint, as: PlanAgreedTimeResponse.self).agreed,
+              let first = kept.planId, first != planId,
+              await (try? api.request(PlansEndpoints.cancel(id: planId, note: nil), as: EmptyResponse.self)) != nil else { return nil }
+        return kept.alreadyMade
     }
 }
 
