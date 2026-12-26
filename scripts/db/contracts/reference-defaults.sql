@@ -18,7 +18,7 @@ DO $$ BEGIN
     WHERE role_base = 'admin' AND permission = 'ownership.manage' AND allowed) THEN
     RAISE EXCEPTION 'Baseline introduced new permission grants';
   END IF;
-  -- Household roles (20261227230000): an admin has everything except deciding about owners, and nobody gets the home's
+  -- Household roles (20261227234000): an admin has everything except deciding about owners, and nobody gets the home's
   -- sensitive records with living there.
   IF (SELECT array_agg(p::text ORDER BY p::text) FROM unnest(enum_range(NULL::public.home_permission)) p
       WHERE NOT EXISTS (SELECT FROM public."HomeRolePermission" r WHERE r.role_base = 'admin' AND r.permission = p AND r.allowed))

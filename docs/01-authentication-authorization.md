@@ -421,7 +421,7 @@ req.businessUserId      // The business account's user ID
 2. HomeRolePermission (defaults for role_base)
 ```
 
-#### What each role holds (`20261227230000_household_roles.sql`)
+#### What each role holds (`20261227234000_household_roles.sql`)
 
 | Role | Holds |
 |------|-------|
