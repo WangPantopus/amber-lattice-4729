@@ -697,18 +697,7 @@ public struct RootTabView: View {
                 GuidanceCenter.shared.noteLinkOpening()
                 consumeInviteDeepLinkIfNeeded(pending: pending)
             }
-            // A Home's menu lasts while its pages are open: Back past them, or another tab, and it is Personal again.
-            .onChange(of: drawerModel.context, initial: true) { _, context in
-                if case let .home(id, _, _) = context { model.menuHomeId = id } else { model.menuHomeId = nil }
-            }
-            // Not `placeAtRoot`: that also turns true as Place comes up for the first time, with the Home about to open on it.
-            .onChange(of: model.openRoutes[.place]?.isEmpty ?? true) { _, atRoot in if atRoot { drawerModel.leaveHome() } }
-            .onChange(of: model.selected) { _, tab in if tab != .place, tab != .messages { drawerModel.leaveHome() } }
-            .onChange(of: model.businessModeAsked) { _, id in
-                guard let id else { return }
-                model.businessModeAsked = nil
-                Task { await openBusinessMode(id) }
-            }
+            .modifier(MenuFollowsPages(model: model, drawer: drawerModel, openBusiness: openBusinessMode))
             .onChange(of: model.profileCoverDestination) { _, destination in
                 guard let destination else { return }
                 model.profileCoverDestination = nil
@@ -1908,6 +1897,37 @@ private struct InviteSheetToken: Identifiable, Equatable {
     var leaseInvitation = false
     var id: String {
         "\(leaseInvitation):\(token)"
+    }
+}
+
+/// A Home's menu lasts while its pages are open: Back past them, or another tab, and it is Personal again. And a business
+/// asked for from a page opens in Business Mode. (A part of its own: `RootTabView`'s body is as long as the compiler takes.)
+private struct MenuFollowsPages: ViewModifier {
+    let model: RootTabModel
+    let drawer: NavigationDrawerViewModel
+    let openBusiness: @MainActor (String) async -> Void
+
+    /// Not `placeAtRoot`: that also turns true as Place comes up for the first time, with the Home about to open on it.
+    private var noPageOpen: Bool {
+        model.openRoutes[.place]?.isEmpty ?? true
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: drawer.context, initial: true) { _, context in
+                if case let .home(id, _, _) = context { model.menuHomeId = id } else { model.menuHomeId = nil }
+            }
+            .onChange(of: noPageOpen) { _, atRoot in
+                if atRoot { drawer.leaveHome() }
+            }
+            .onChange(of: model.selected) { _, tab in
+                if tab != .place, tab != .messages { drawer.leaveHome() }
+            }
+            .onChange(of: model.businessModeAsked) { _, id in
+                guard let id else { return }
+                model.businessModeAsked = nil
+                Task { await openBusiness(id) }
+            }
     }
 }
 
