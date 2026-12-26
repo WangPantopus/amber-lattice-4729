@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,6 +51,7 @@ import app.pantopus.android.ui.components.RefreshOnStoreChange
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.ToastMessage
+import app.pantopus.android.ui.screens.deals.learning.asExtras
 import app.pantopus.android.ui.screens.deals.work.DealControls
 import app.pantopus.android.ui.screens.place.today.AfterAQuestion
 import app.pantopus.android.ui.screens.place.today.TellAsk
@@ -159,6 +162,7 @@ fun TakenCareScreen(
                             onEarlier = routes.onEarlier,
                             onMemory = routes.onMemory,
                         ),
+                        data.learning?.asExtras(routes.onOpenLink, viewModel::load) ?: CareExtras(),
                     )
             }
             if (data != null) onFindItem?.let { FindItemEntry(it) }
@@ -419,7 +423,8 @@ fun CareQuestion(
         onDismissRequest = { answered(onDismiss) },
         containerColor = PantopusColors.appSurface,
         title = { Text(words.title) },
-        text = words.body?.let { { Text(it) } },
+        // At the largest text a long one is read to its end before the answer.
+        text = words.body?.let { { Text(it, Modifier.verticalScroll(rememberScrollState())) } },
         confirmButton = {
             TextButton(
                 onClick = { if (SystemClock.uptimeMillis() - askedAt >= QUESTION_REST_MS) answered(onYes) },

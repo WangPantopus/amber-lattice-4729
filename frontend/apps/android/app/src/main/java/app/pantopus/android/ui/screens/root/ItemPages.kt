@@ -19,6 +19,7 @@ import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.deals.DealSwitches.Need
 import app.pantopus.android.ui.screens.contentdetail.ListingItemRoutes
+import app.pantopus.android.ui.screens.deals.handover.HandoverOr
 import app.pantopus.android.ui.screens.deals.items.FindItemRoutes
 import app.pantopus.android.ui.screens.deals.items.FindItemScreen
 import app.pantopus.android.ui.screens.deals.items.FindItemViewModel
@@ -129,6 +130,7 @@ internal fun rememberListingItemRoutes(nav: NavHostController): ListingItemRoute
             onSell = { id -> nav.openOnce(ItemPages.sell(id)) },
             onDeal = { id -> nav.openOnce(DealPages.deal(id)) },
             onTalk = { id, talkId -> nav.openOnce(ItemPages.talk(id, talkId)) },
+            onKept = { id, offerId -> nav.openOnce(HandoverPages.handover(id, offerId)) },
             said = page?.savedStateHandle?.getStateFlow<String?>(SAID, null) ?: MutableStateFlow(null),
             onSaid = { page?.savedStateHandle?.set<String?>(SAID, null) },
         )
@@ -215,7 +217,7 @@ private fun rememberInboxRoutes(
     }
 
 /** The listing: the one underneath, or a new one. */
-private fun NavHostController.toListing(listingId: String) {
+internal fun NavHostController.toListing(listingId: String) {
     val under = previousBackStackEntry
     val isListing =
         under?.destination?.route == listingDetailPattern() && under.arguments?.getString(ItemOfferViewModel.LISTING_KEY) == listingId
@@ -269,7 +271,9 @@ internal fun NavGraphBuilder.itemPages(nav: NavHostController) {
                     },
                 )
             }
-        WhileDealing(Need.Items, onOff = { nav.popBackStack(ItemPages.MY_OFFER, inclusive = true) }) { MyItemOfferScreen(routes) }
+        WhileDealing(Need.Items, onOff = { nav.popBackStack(ItemPages.MY_OFFER, inclusive = true) }) {
+            HandoverOr(rememberHandoverRoutes(nav, listingId)) { looked -> MyItemOfferScreen(routes, looked) }
+        }
     }
     composable(
         ItemPages.OFFER_PAGE,
@@ -277,7 +281,7 @@ internal fun NavGraphBuilder.itemPages(nav: NavHostController) {
     ) { entry ->
         val listingId = entry.arguments?.getString(ItemOfferViewModel.LISTING_KEY).orEmpty()
         WhileDealing(Need.Items, onOff = { nav.popBackStack(ItemPages.OFFER_PAGE, inclusive = true) }) {
-            OfferPageScreen(rememberInboxRoutes(nav, listingId, title = ""))
+            HandoverOr(rememberHandoverRoutes(nav, listingId)) { OfferPageScreen(rememberInboxRoutes(nav, listingId, title = "")) }
         }
     }
     composable(

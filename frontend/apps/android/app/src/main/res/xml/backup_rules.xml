@@ -36,5 +36,7 @@
          kept in an EncryptedSharedPreferences file under the same device-only
          Keystore key; the plain DataStore it moved out of stays out too. -->
     <exclude domain="sharedpref" path="secure_calendarly_manage_tokens.xml" />
+    <!-- The code a buyer gives at a door without a connection (HandoverCodeStore.kt). -->
+    <exclude domain="sharedpref" path="secure_handover_codes.xml" />
     <exclude domain="file" path="datastore/calendarly_manage_tokens.preferences_pb" />
 </full-backup-content>
