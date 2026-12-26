@@ -827,7 +827,8 @@ open class ListingComposeWizardViewModel
                 primaryCtaLabel =
                     when {
                         state.isPrivate && step == ListingComposeStep.Review -> state.privately.button
-                        state.isPrivate && isSnapReviewStep -> "Continue"
+                        // Nothing goes up before its review (38).
+                        state.isPrivate && (isSnapReviewStep || step == ListingComposeStep.Price) -> "Review it"
                         else -> primaryCtaLabel(step)
                     },
                 primaryCtaEnabled =
