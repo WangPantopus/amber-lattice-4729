@@ -411,6 +411,10 @@ async function refundForBooking({ booking, initiatedBy, reason = 'booking_cancel
   }
   try {
     const result = await stripeService.createSmartRefund(payment.id, amount, reason, initiatedBy || 'system');
+    // The business's share for what is left, at once: its Money page and statement show it before the payout does. The
+    // payout job does it before any payout when this can't (the card fee isn't reported yet).
+    await require('../businessMoney/refunds').repriceAfterPartialRefund(payment.id)
+      .catch((err) => logger.warn('[schedulingPaymentsService] share re-priced later', { paymentId: payment.id, error: err.message }));
     return { refunded: result.success === true, amount, pending: ['pending', 'requires_action'].includes(result.refundRequest?.status),
       refundRequest: result.refundRequest || null };
   } catch (err) {
