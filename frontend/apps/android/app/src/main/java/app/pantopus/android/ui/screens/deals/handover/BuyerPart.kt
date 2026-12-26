@@ -213,9 +213,10 @@ private fun BeforeTheHold(
     if (kept.state != "checking") OtherWays(ui, kept, free) { asks = it }
     when (asks) {
         RECEIVED ->
-            Ask(AICareConfirmDto("Do you have it?", "This ends the sale. Nothing is charged in Pantopus.", "I have it", "Not yet"), { asks = null }) {
-                viewModel.send(RECEIVED, HandoverStep.Received)
-            }
+            Ask(
+                AICareConfirmDto("Do you have it?", "This ends the sale. Nothing is charged in Pantopus.", "I have it", "Not yet"),
+                { asks = null },
+            ) { viewModel.send(RECEIVED, HandoverStep.Received) }
         CANCEL ->
             Ask(
                 AICareConfirmDto(
@@ -245,7 +246,12 @@ private fun HoldStep(
     when {
         ui.waitsForBank -> DealCard(STILL_CHECKING, null, Modifier.testTag("handover.waits"), tone = DealTone.Info, live = true)
         !can && ui.offer?.checkout != null ->
-            DealCard("We can’t open the card form right now. Try again in a moment.", null, Modifier.testTag("handover.cant"), live = true)
+            DealCard(
+                "We can’t open the card form right now. Try again in a moment.",
+                null,
+                Modifier.testTag("handover.cant"),
+                live = true,
+            )
         else ->
             CareButton(
                 pay.button,
@@ -272,7 +278,13 @@ private fun OtherWays(
         DealRowsCard(
             rows =
                 listOf {
-                    DealRow(other.label, "", Modifier.testTag("handover.other"), onClick = { open = !open }, does = if (open) "Close" else "Open")
+                    DealRow(
+                        other.label,
+                        "",
+                        Modifier.testTag("handover.other"),
+                        onClick = { open = !open },
+                        does = if (open) "Close" else "Open",
+                    )
                 },
         )
         if (open) DealNote(other.line, Modifier.testTag("handover.other.line"))

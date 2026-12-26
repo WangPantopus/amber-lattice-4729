@@ -55,6 +55,15 @@ private const val BACK = "back"
 /** These answer "Do you have it?" by themselves. */
 private val WITHOUT_IT = setOf("no_show", "not_received")
 
+@Composable
+private fun ReasonChoice(
+    label: String,
+    chosen: Boolean,
+    tag: String,
+    enabled: Boolean,
+    onChoose: () -> Unit,
+) = DealChoice(label, null, chosen, onChoose, Modifier.testTag(tag), enabled = enabled)
+
 /** What is wrong, and whether they took it (82A). What follows is read before it is sent. */
 @Composable
 internal fun ProblemSheet(
@@ -85,12 +94,12 @@ internal fun ProblemSheet(
             DealGroup(Modifier.testTag("handover.problemSheet")) {
                 problem.warning?.let { DealCard(it, null, Modifier.testTag("handover.doorWarning"), tone = DealTone.Warn) }
                 problem.choices.forEach {
-                    DealChoice(it.label, null, what == it.key, { what = it.key }, Modifier.testTag("handover.wrong.${it.key}"), enabled = !busy)
+                    ReasonChoice(it.label, what == it.key, "handover.wrong.${it.key}", !busy) { what = it.key }
                 }
                 if (asks && question != null) {
                     DealLabel(question.question, Modifier.padding(top = 6.dp))
-                    DealChoice(question.yes, null, has == true, { has = true }, Modifier.testTag("handover.has.yes"), enabled = !busy)
-                    DealChoice(question.no, null, has == false, { has = false }, Modifier.testTag("handover.has.no"), enabled = !busy)
+                    ReasonChoice(question.yes, has == true, "handover.has.yes", !busy) { has = true }
+                    ReasonChoice(question.no, has == false, "handover.has.no", !busy) { has = false }
                 }
                 if (ready) {
                     val follows = (if (hasIt) question?.yesLine else question?.noLine) ?: problem.line
@@ -134,16 +143,17 @@ internal fun CancelSheet(
             DealGroup(Modifier.testTag("handover.cancelSheet")) {
                 DealLabel("The $them reads this")
                 cancel.reasons.orEmpty().forEach {
-                    DealChoice(it.label, null, reason == it.key, { reason = it.key }, Modifier.testTag("handover.why.${it.key}"), enabled = !busy)
+                    ReasonChoice(it.label, reason == it.key, "handover.why.${it.key}", !busy) { reason = it.key }
                 }
                 if (own != null) {
                     DealLabel(own.line.removeSuffix("."), Modifier.padding(top = 6.dp))
                     own.choices.filter { it.key != null }.forEach {
-                        DealChoice(it.label, null, reason == it.key, { reason = it.key }, Modifier.testTag("handover.why.${it.key}"), enabled = !busy)
+                        ReasonChoice(it.label, reason == it.key, "handover.why.${it.key}", !busy) { reason = it.key }
                     }
                 }
                 if (told != null || hidden != null) {
-                    DealNote("The $them reads: “${told?.let { "${it.label}." } ?: "This was canceled."}”", Modifier.testTag("handover.reads"))
+                    val reads = told?.let { "${it.label}." } ?: "This was canceled."
+                    DealNote("The $them reads: “$reads”", Modifier.testTag("handover.reads"))
                 }
                 hidden?.safety?.let { SafetyWays(it, ui.otherId, ui.other) }
                 DealCard(cancel.line, null, Modifier.testTag("handover.cancelLine"), tone = DealTone.Info)
@@ -179,7 +189,8 @@ internal fun CodePage(
     val isTime = gigInstant(code?.showFrom ?: way.showFrom)?.let { it <= at } != false
     CarePage(title = "Your code", onBack = onBack, modifier = Modifier.testTag("handover.codePage")) {
         DealGroup {
-            DealCard(code?.warning?.ifBlank { null } ?: way.warning.orEmpty(), null, Modifier.testTag("handover.codeWarning"), tone = DealTone.Warn)
+            val warning = code?.warning?.ifBlank { null } ?: way.warning.orEmpty()
+            DealCard(warning, null, Modifier.testTag("handover.codeWarning"), tone = DealTone.Warn)
             when {
                 ui.looksForCode -> DealNote("One moment…", Modifier.fillMaxWidth().padding(vertical = 28.dp), align = TextAlign.Center)
                 code != null && isTime -> Digits(code.code)
@@ -194,7 +205,10 @@ internal fun CodePage(
                     DealCard(why, null, Modifier.testTag("handover.noCode"), live = true)
                 }
             }
-            DealNote("It works once. Nobody from Pantopus ever asks for it. If someone asks before you have it in front of you, don’t give it.")
+            DealNote(
+                "It works once. Nobody from Pantopus ever asks for it. If someone asks before you have it in front of you, " +
+                    "don’t give it.",
+            )
         }
         CareButton(
             "Confirm on this phone instead",

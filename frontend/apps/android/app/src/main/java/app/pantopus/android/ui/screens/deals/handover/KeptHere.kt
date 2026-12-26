@@ -46,7 +46,10 @@ fun HandoverOr(
         // One that ended while its page was open stays there and says so.
         ui.offer?.reservation != null || ui.turns > 0 -> HandoverScreen(routes, viewModel)
         ui.isRead || ui.failed -> otherwise()
-        else -> CarePage(title = "", onBack = routes.onBack, modifier = Modifier.testTag("handover.asking")) { CareRowsPlaceholder(rows = 4) }
+        else ->
+            CarePage(title = "", onBack = routes.onBack, modifier = Modifier.testTag("handover.asking")) {
+                CareRowsPlaceholder(rows = 4)
+            }
     }
 }
 

@@ -388,7 +388,8 @@ internal fun HandoverUi.nextLook(at: Instant = Instant.now()): Long {
     // From the handover time on, whatever was said meanwhile: somebody waits at the door for "Paid".
     val atDoor =
         now != null && now.state != HandoverNowDto.PAID &&
-            listOf(now.handedOver?.enabled, now.handedOver?.done, now.code?.enabled, now.problem?.enabled, confirm?.enabled).any { it == true }
+            listOf(now.handedOver?.enabled, now.handedOver?.done, now.code?.enabled, now.problem?.enabled, confirm?.enabled)
+                .any { it == true }
     val every =
         when {
             now?.state == HandoverNowDto.CHECKING || waitsForBank -> SECONDS_CHECKING

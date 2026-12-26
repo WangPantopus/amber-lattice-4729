@@ -78,7 +78,14 @@ internal fun SellerPart(
             )
         }
         now.handedOver?.let {
-            WaitingButton(it.label, { opened = HANDED }, "handover.handed", enabled = free && it.enabled, busy = ui.busy == HANDED, why = it.why)
+            WaitingButton(
+                it.label,
+                { opened = HANDED },
+                "handover.handed",
+                enabled = free && it.enabled,
+                busy = ui.busy == HANDED,
+                why = it.why,
+            )
         }
         now.code?.let { CodeField(ui, it, free) { digits -> viewModel.send(CODE, HandoverStep.Code(digits)) } }
         now.cancel?.let {
