@@ -42,8 +42,14 @@ object DeepLinkRouter {
         setOf(
             "payments", "invoices", "legal", "file", "insights", "customers", "mail-offers", "money", "statement", "quotes",
             "catalog", "team", "reviews", "locations", "bookings", "inbox", "pages", "activity",
-            "orders", "loyalty", "registers",
+            "orders", "loyalty", "registers", "crew-days",
         )
+
+    /** A Crew Day's share code (backend/services/crewDay/rules.js, `SHARE_CODE_PATTERN`). */
+    private val CREW_DAY_CODE = Regex("[a-hjkmnp-z2-9]{8}")
+
+    /** `businesses/:id/crew-days/d/:dayId`: where the day's id is. */
+    private const val CREW_DAY_ID_AT = 4
 
     /** Other names a link uses for those: the web's tab keys and paths. */
     private val BUSINESS_SECTION_ALIASES = mapOf("mail" to "mail-offers", "mail_offers" to "mail-offers", "settings" to "profile")
@@ -469,6 +475,21 @@ object DeepLinkRouter {
          */
         data class Dispatch(val dispatchId: String, val businessId: String? = null) : Destination
 
+        /** `/crew-day/:code`: one street invitation. `/crew-day/visit/:token` is a guest's private link, and stays the web's. */
+        data class CrewDayInvitation(val code: String) : Destination
+
+        /** `/app/crew-days/bookings/:id`: one of the person's own Crew Day visits. */
+        data class CrewDayVisit(val bookingId: String) : Destination
+
+        /** `/app/crew-days`: Your Crew Days. */
+        data object MyCrewDays : Destination
+
+        /** `/app/crew-days/ask`: asking a crew ([crewId]), or any, for a day. */
+        data class AskForCrewDay(val crewId: String? = null) : Destination
+
+        /** `/app/businesses/:id/crew-days/d/:dayId?home=:bookingId`: a day for its crew, and one of its homes over it. */
+        data class CrewDayBoard(val businessId: String, val dayId: String, val homeId: String? = null) : Destination
+
         /**
          * `pantopus://pos-connected?business_id=&provider=&result=&ticket=&code=` — Square's or Shopify's page came back
          * (Wave D). The ticket works once, only for the person who began it, and never goes to a log. Any page can open
@@ -792,6 +813,8 @@ object DeepLinkRouter {
             is Destination.Plan -> (destination.open ?: destination.spot) != null
             is Destination.PostcardVerification -> destination.code != null
             is Destination.AroundStory -> uri.pathSegments.firstOrNull() == "news"
+            // A door hanger's invitation needs no account: signed out, the web's page answers a question or a price.
+            is Destination.CrewDayInvitation -> true
             // Signed out, the web takes a payment or a booking without an account.
             else -> isPaymentOrBookingPage(destination)
         }
@@ -1239,7 +1262,36 @@ object DeepLinkRouter {
     private fun businessThing(
         segments: List<String>,
         query: String,
-    ): Destination? = businessOrder(segments, query) ?: businessTables(segments) ?: businessDispatch(segments)
+    ): Destination? =
+        businessOrder(segments, query) ?: businessTables(segments) ?: businessDispatch(segments) ?: businessCrewDay(segments, query)
+
+    /** `business(es)/:id/crew-days/d/:dayId[?home=:bookingId]`; null for any other page of a business. */
+    private fun businessCrewDay(
+        segments: List<String>,
+        query: String,
+    ): Destination? {
+        val businessId = segments.getOrNull(1)?.takeIf(MAIL_UUID::matches)
+        val dayId = segments.getOrNull(CREW_DAY_ID_AT)?.takeIf(MAIL_UUID::matches)
+        val isDay = segments.size == CREW_DAY_ID_AT + 1 && segments[2] == "crew-days" && segments[CREW_DAY_ID_AT - 1] == "d"
+        if (!isDay || businessId == null || dayId == null) return null
+        val homeId = Paths.queryParam(query, "home")?.takeIf(MAIL_UUID::matches)?.lowercase()
+        return Destination.CrewDayBoard(businessId.lowercase(), dayId.lowercase(), homeId)
+    }
+
+    /** `/crew-days`, `/crew-days/bookings/:id` and `/crew-days/ask[?crew=:id]`; null for any other. */
+    private fun crewDays(
+        segments: List<String>,
+        query: String,
+    ): Destination? {
+        val id = segments.getOrNull(2)?.takeIf(MAIL_UUID::matches)?.lowercase()
+        return when {
+            segments.size == 1 -> Destination.MyCrewDays
+            segments.size == 2 && segments[1] == "ask" ->
+                Destination.AskForCrewDay(Paths.queryParam(query, "crew")?.takeIf(MAIL_UUID::matches)?.lowercase())
+            segments.size == 3 && segments[1] == "bookings" -> id?.let(Destination::CrewDayVisit)
+            else -> null
+        }
+    }
 
     /** `business(es)/:id/tables[/:requestId]`; null for any other page of a business. */
     private fun businessTables(segments: List<String>): Destination? {
@@ -1485,6 +1537,10 @@ object DeepLinkRouter {
                         val business = Paths.queryParam(queryPart, "business_id")?.takeIf(MAIL_UUID::matches)
                         Destination.Dispatch(id.lowercase(), business?.lowercase())
                     } ?: Destination.Unknown(raw)
+            "crew-day" ->
+                segments.getOrNull(1)?.takeIf { segments.size == 2 && CREW_DAY_CODE.matches(it) }?.let(Destination::CrewDayInvitation)
+                    ?: Destination.Unknown(raw)
+            "crew-days" -> crewDays(segments, queryPart) ?: Destination.Unknown(raw)
             "pos-connected" -> posConnected(queryPart) ?: Destination.Unknown(raw)
             "connections" -> Destination.Connections(Paths.queryParam(queryPart, "tab"))
             "beacons", "beacon-updates", "beacon_updates" -> Destination.Beacons

@@ -1,0 +1,21 @@
+package app.pantopus.android.di
+
+import app.pantopus.android.data.api.services.CrewDayCrewApi
+import app.pantopus.android.data.api.services.CrewDaysApi
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
+import retrofit2.Retrofit
+import javax.inject.Singleton
+
+/** Crew Day's APIs: a household's, and the crew's. */
+@Module
+@InstallIn(SingletonComponent::class)
+object CrewDayNetworkModule {
+    @Provides @Singleton
+    fun provideCrewDaysApi(retrofit: Retrofit): CrewDaysApi = retrofit.create(CrewDaysApi::class.java)
+
+    @Provides @Singleton
+    fun provideCrewDayCrewApi(retrofit: Retrofit): CrewDayCrewApi = retrofit.create(CrewDayCrewApi::class.java)
+}

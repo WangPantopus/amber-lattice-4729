@@ -1,0 +1,184 @@
+@file:Suppress("TooManyFunctions")
+
+package app.pantopus.android.data.crewday
+
+import app.pantopus.android.data.api.models.crewday.CrewDayAskBody
+import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
+import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
+import app.pantopus.android.data.api.models.crewday.CrewDayDetailsBody
+import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
+import app.pantopus.android.data.api.models.crewday.CrewDayNewDateBody
+import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
+import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPhotosBody
+import app.pantopus.android.data.api.models.crewday.CrewDayPublicDto
+import app.pantopus.android.data.api.models.crewday.CrewDayQuoteBody
+import app.pantopus.android.data.api.models.crewday.CrewDayQuoteResponse
+import app.pantopus.android.data.api.models.crewday.CrewDayRemindBody
+import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
+import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
+import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
+import app.pantopus.android.data.api.models.crewday.CrewDayVisitResponse
+import app.pantopus.android.data.api.models.crewday.CrewDaysTodayResponse
+import app.pantopus.android.data.api.models.crewday.MyCrewDaysResponse
+import app.pantopus.android.data.api.net.NetworkError
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.api.net.safeApiCall
+import app.pantopus.android.data.api.services.CrewDaysApi
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * A household's side of Crew Day (docs/product/crew-day/README.md): the invitation, its visits, Your Crew Days, Today and
+ * asking for a day. Each step answers the visit as the server has it now; nothing here decides a state or adds up money.
+ */
+@Singleton
+open class CrewDaysRepository
+    @Inject
+    constructor(
+        private val api: CrewDaysApi,
+    ) {
+        open suspend fun invitation(code: String): NetworkResult<CrewDayOfferDto> = crewDayCall { api.invitation(code) }
+
+        /** Never fails the page: only a count for the crew. */
+        open suspend fun opened(code: String) {
+            crewDayCall { api.opened(code) }
+        }
+
+        open suspend fun quote(
+            code: String,
+            body: CrewDayQuoteBody,
+        ): NetworkResult<CrewDayQuoteResponse> = crewDayCall { api.quote(code, body) }
+
+        open suspend fun forBusiness(businessId: String): NetworkResult<List<CrewDayPublicDto>> =
+            crewDayCall { api.forBusiness(businessId).days }
+
+        open suspend fun start(
+            code: String,
+            body: CrewDayDetailsBody,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.start(code, body) }
+
+        open suspend fun mine(): NetworkResult<MyCrewDaysResponse> = crewDayCall { api.mine() }
+
+        open suspend fun today(): NetworkResult<CrewDaysTodayResponse> = crewDayCall { api.today() }
+
+        open suspend fun dismiss(dayId: String): NetworkResult<Unit> = crewDayCall { api.dismiss(dayId).close() }
+
+        open suspend fun askForDay(body: CrewDayAskBody): NetworkResult<Unit> = crewDayCall { api.askForDay(body).close() }
+
+        open suspend fun withdrawRequest(requestId: String): NetworkResult<Unit> = crewDayCall { api.withdrawRequest(requestId).close() }
+
+        // ── One visit ──
+
+        open suspend fun visit(id: String): NetworkResult<CrewDayVisitDto> = visitOf { api.visit(id) }
+
+        open suspend fun setDetails(
+            id: String,
+            body: CrewDayDetailsBody,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.setDetails(id, body) }
+
+        open suspend fun sendMessage(
+            id: String,
+            text: String,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.sendMessage(id, CrewDayTextBody(text)) }
+
+        open suspend fun cardSetup(id: String): NetworkResult<CrewDayCardSetupDto> = crewDayCall { api.cardSetup(id) }
+
+        /** Reserves with the card just saved, for exactly the total that was shown. */
+        open suspend fun reserve(
+            id: String,
+            body: CrewDayCardBody,
+        ): NetworkResult<CrewDayVisitResponse> = crewDayCall { api.reserve(id, body) }
+
+        open suspend fun changeCard(
+            id: String,
+            body: CrewDayCardBody,
+        ): NetworkResult<CrewDayVisitResponse> = crewDayCall { api.changeCard(id, body) }
+
+        open suspend fun checkCard(id: String): NetworkResult<CrewDayVisitDto> = visitOf { api.checkCard(id) }
+
+        open suspend fun leave(id: String): NetworkResult<CrewDayVisitDto> = visitOf { api.leave(id) }
+
+        open suspend fun setAccess(
+            id: String,
+            note: String,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.setAccess(id, CrewDayNoteBody(note)) }
+
+        open suspend fun gateReady(id: String): NetworkResult<CrewDayVisitDto> = visitOf { api.gateReady(id) }
+
+        /** [choice]: one of the dates offered, or `cancel`. */
+        open suspend fun pickDate(
+            id: String,
+            proposalId: String,
+            choice: String,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.pickDate(id, CrewDayNewDateBody(proposalId, choice)) }
+
+        open suspend fun answerExtra(
+            id: String,
+            body: CrewDayExtraAnswerBody,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.answerExtra(id, body) }
+
+        open suspend fun looksGood(id: String): NetworkResult<CrewDayVisitDto> = visitOf { api.looksGood(id) }
+
+        open suspend fun reportProblem(
+            id: String,
+            body: CrewDayReportBody,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.reportProblem(id, body) }
+
+        open suspend fun setPhotos(
+            id: String,
+            paths: List<String>,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.setPhotos(id, CrewDayPhotosBody(paths)) }
+
+        open suspend fun remindNextSeason(
+            id: String,
+            on: Boolean,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.remind(id, CrewDayRemindBody(on)) }
+
+        /** Sends one JPEG for a price ([forProblem] false) or a report; answers the path a write names it by. */
+        open suspend fun uploadPhoto(
+            id: String,
+            jpeg: ByteArray,
+            forProblem: Boolean,
+        ): NetworkResult<String> =
+            crewDayCall {
+                val purpose = (if (forProblem) "problem" else "request").toRequestBody("text/plain".toMediaType())
+                api.uploadVisitPhoto(id, purpose, crewDayPhotoPart(jpeg)).path
+            }
+
+        private suspend inline fun visitOf(crossinline call: suspend () -> CrewDayVisitResponse): NetworkResult<CrewDayVisitDto> =
+            crewDayCall { requireNotNull(call().booking) { "no booking in the answer" } }
+    }
+
+/** A call whose refusals keep the server's own sentence, a 403's and a 404's too. */
+internal suspend inline fun <T> crewDayCall(crossinline block: suspend () -> T): NetworkResult<T> =
+    try {
+        safeApiCall(surfaceForbiddenBody = true, surfaceNotFoundBody = true, block = block)
+    } catch (error: IllegalArgumentException) {
+        NetworkResult.Failure(NetworkError.Decoding(error))
+    }
+
+internal fun crewDayPhotoPart(jpeg: ByteArray): MultipartBody.Part =
+    MultipartBody.Part.createFormData("photo", "photo.jpg", jpeg.toRequestBody("image/jpeg".toMediaType()))
+
+/** The body of a refusal: `{ "error": "<words for people>", "code": "<CODE>" }`. */
+private fun NetworkError.crewDayBody(): JSONObject? =
+    when (this) {
+        is NetworkError.ClientError -> body
+        is NetworkError.Forbidden -> body
+        is NetworkError.Server -> body
+        else -> null
+    }?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+/** What was refused, for the app: `QUOTE_CHANGED`, `CARD_DECLINED`, `BOOKING_CLOSED`… */
+val NetworkError.crewDayCode: String?
+    get() = crewDayBody()?.optString("code")?.takeIf { it.isNotBlank() }
+
+/** The server's own sentence, else this error's plain words. */
+val NetworkError.crewDayMessage: String
+    get() =
+        crewDayBody()?.optString("error")?.takeIf { it.isNotBlank() && !NetworkError.ClientError.isMachineCode(it) } ?: message

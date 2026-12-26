@@ -1,0 +1,162 @@
+package app.pantopus.android.data.crewday
+
+import app.pantopus.android.data.api.models.crewday.CrewDayBusyDto
+import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
+import app.pantopus.android.data.api.models.crewday.CrewDayListDto
+import app.pantopus.android.data.api.models.crewday.CrewDayOptionDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPointDto
+import app.pantopus.android.data.api.models.crewday.CrewDayRequestDto
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * The form a day is made and changed with. Dates are the day's own ("2027-01-14"), hours "08:00". It is sent as JSON with
+ * its nulls, since an empty field and one left out aren't the same to the server ("no minutes for a home" clears them).
+ */
+data class CrewDayForm(
+    val service: String = "",
+    val streetLabel: String = "",
+    val city: String = "",
+    val state: String = "",
+    val center: CrewDayPointDto? = null,
+    val radiusM: Int = 400,
+    val serviceDate: String = "",
+    val windowStart: String = "08:00",
+    val windowEnd: String = "14:00",
+    val capacity: Int = 5,
+    val bookingClosesAt: String? = null,
+    val conditional: Boolean = false,
+    val minHomes: Int = 3,
+    val decideBy: String? = null,
+    val showCount: Boolean = true,
+    val discoverable: Boolean = false,
+    val minutesPerHome: Int? = null,
+    val busy: List<CrewDayBusyDto> = emptyList(),
+    val replyHours: Int = 24,
+    val taxRateBp: Int = 0,
+    val included: List<String> = emptyList(),
+    val excluded: List<String> = listOf("Repairs need separate approval"),
+    val outsideOnly: Boolean = true,
+    val prepNote: String = "",
+    val priceOptions: List<CrewDayOptionDto> =
+        listOf(CrewDayOptionDto(label = "One story"), CrewDayOptionDto(label = "Two stories", needsLook = true)),
+    val addOns: List<CrewDayOptionDto> = emptyList(),
+) {
+    /** The whole form, or only the [fields] an open day may still change. */
+    fun json(fields: List<String>? = null): JSONObject {
+        val all =
+            linkedMapOf<String, Any?>(
+                "service" to service,
+                "street_label" to streetLabel.trim(),
+                "city" to city,
+                "state" to state,
+                "center" to center?.let { JSONObject().put("latitude", it.latitude).put("longitude", it.longitude) },
+                "radius_m" to radiusM,
+                "service_date" to serviceDate,
+                "window_start" to windowStart,
+                "window_end" to windowEnd,
+                "capacity" to capacity,
+                "booking_closes_at" to bookingClosesAt,
+                "commitment" to if (conditional) "conditional" else "guaranteed",
+                "min_homes" to minHomes,
+                "decide_by" to decideBy.takeIf { conditional },
+                "show_count" to (conditional && showCount),
+                "discoverable" to discoverable,
+                "minutes_per_home" to minutesPerHome,
+                "busy" to JSONArray(busy.map { JSONObject().put("start", it.start).put("end", it.end) }),
+                "reply_hours" to replyHours,
+                "tax_rate_bp" to taxRateBp,
+                "included" to JSONArray(included.map(String::trim).filter(String::isNotEmpty)),
+                "excluded" to JSONArray(excluded.map(String::trim).filter(String::isNotEmpty)),
+                "outside_only" to outsideOnly,
+                "prep_note" to prepNote.trim(),
+                "price_options" to JSONArray(priceOptions.map(::optionJson)),
+                "add_ons" to JSONArray(addOns.map(::optionJson)),
+            )
+        return JSONObject().also { body ->
+            all.filterKeys { fields == null || it in fields }.forEach { (key, value) -> body.put(key, value ?: JSONObject.NULL) }
+        }
+    }
+
+    private fun optionJson(option: CrewDayOptionDto): JSONObject =
+        JSONObject()
+            .put("label", option.label.trim())
+            .put("needs_look", option.needsLook)
+            .put("price_cents", option.priceCents.takeUnless { option.needsLook } ?: JSONObject.NULL)
+            .also { json ->
+                option.id?.let { json.put("id", it) }
+                option.usualItemId?.takeUnless { option.needsLook }?.let { json.put("usual_item_id", it) }
+            }
+
+    companion object {
+        /** A blank form for the crew's first service, or for a street that asked ([request]). */
+        fun blank(
+            list: CrewDayListDto,
+            request: CrewDayRequestDto?,
+        ): CrewDayForm {
+            val service = list.services.firstOrNull { it.key == request?.service } ?: list.services.firstOrNull()
+            val blank = CrewDayForm(service = service?.key.orEmpty(), included = service?.included.orEmpty())
+            return request?.let {
+                blank.copy(streetLabel = it.streetLabel, city = it.city, state = it.state, center = it.center)
+            } ?: blank
+        }
+
+        /** A saved day, to change it or ([repeat]) to start another like it: a new date and its hours, not its old jobs. */
+        fun of(
+            day: CrewDayDetailDto,
+            repeat: Boolean,
+        ): CrewDayForm {
+            val conditional = day.commitment == "conditional"
+
+            fun options(list: List<CrewDayOptionDto>?) = list.orEmpty().map { if (repeat) it.copy(id = null) else it }
+            return CrewDayForm(
+                service = day.service,
+                streetLabel = day.streetLabel,
+                city = day.city,
+                state = day.region,
+                center = day.center,
+                radiusM = day.radiusM,
+                serviceDate = if (repeat) "" else day.serviceDate,
+                windowStart = day.windowStart,
+                windowEnd = day.windowEnd,
+                capacity = day.capacity,
+                bookingClosesAt = day.bookingClosesAt.takeUnless { repeat },
+                conditional = conditional,
+                minHomes = day.minHomes ?: DEFAULT_MINIMUM,
+                decideBy = day.decideBy.takeUnless { repeat },
+                showCount = day.showCount || !conditional,
+                discoverable = day.discoverable,
+                minutesPerHome = day.minutesPerHome,
+                busy = if (repeat) emptyList() else day.busy.orEmpty(),
+                replyHours = day.replyHours,
+                taxRateBp = day.taxRateBp,
+                included = day.included,
+                excluded = day.excluded,
+                outsideOnly = day.outsideOnly,
+                prepNote = day.prepNote.orEmpty(),
+                priceOptions = options(day.priceOptions),
+                addOns = options(day.addOns),
+            )
+        }
+
+        private const val DEFAULT_MINIMUM = 3
+    }
+}
+
+/**
+ * What the crew keeps of a price it types, said beside it while it is only a form: the server's own way (rules.js
+ * `taxInside`, stripeService.js `percentOfCents`, which rounds Pantopus's fee down). A saved home's share comes from the
+ * server ([app.pantopus.android.data.api.models.crewday.CrewDayHomeDto.netCents]).
+ */
+fun crewKeepsCents(
+    totalCents: Int,
+    taxRateBp: Int,
+    feePct: Double,
+): Int {
+    val beforeTax = if (taxRateBp > 0) Math.round(totalCents * WHOLE_BP / (WHOLE_BP + taxRateBp)) else totalCents.toLong()
+    val fee = Math.floorDiv(beforeTax * Math.round(feePct * PERCENT_BP), WHOLE_BP.toLong())
+    return (totalCents - fee).toInt()
+}
+
+private const val WHOLE_BP = 10_000.0
+private const val PERCENT_BP = 100
