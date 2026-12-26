@@ -292,12 +292,14 @@ internal fun HoldFirst(
 ) {
     val offer = ui.offer ?: return
     val pay = offer.reservation?.pay ?: return
+    // What Pantopus does, or why it doesn't, comes first: "You can also hold it on your card yourself, …" goes on from it.
+    val said = listOfNotNull(offer.reservation?.beforeHold, pay.line, pay.note).filter { it.isNotBlank() }
     ResultCard(
-        card = cardFrom(offer.view?.title ?: dollars(offer.cents), pay.line),
+        card = cardFrom(offer.view?.title ?: dollars(offer.cents), said.firstOrNull()),
         badge = offer.badge,
         modifier = Modifier.testTag("handover.first"),
-        // Both are read before the hold (17-founder-review.md, 1.2).
-        lines = listOfNotNull(offer.reservation?.beforeHold, pay.note.ifBlank { null }),
+        // All of it is read before the hold (17-founder-review.md, 1.2).
+        lines = said.drop(1),
         photo = { ThingPhoto(ui.photo, Modifier.fillMaxWidth().height(PHOTO.dp), ui.category) },
         action =
             DealAction(

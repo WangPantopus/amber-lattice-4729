@@ -44,6 +44,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.ui.screens.place.taxappeal.TAX_APPEAL_TAGLINE
+import app.pantopus.android.ui.screens.place.taxappeal.TAX_APPEAL_TITLE
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -126,6 +128,9 @@ enum class NavigationDrawerDestination {
     OffersAndBids,
     PostTask,
     WalletAndPayments,
+
+    /** Whether the county values a home too high, and what its owner can do (founder, 2026-12-26). */
+    TaxAppeal,
     Settings,
     HelpSupport,
 
@@ -384,6 +389,8 @@ data class NavigationDrawerItem(
      * gate. With one left it opens directly; with none the row isn't drawn.
      */
     val children: List<NavigationDrawerItem> = emptyList(),
+    /** What the row is for, on a line under its name. */
+    val hint: String? = null,
 )
 
 /**
@@ -556,6 +563,7 @@ private val personalSections: List<NavigationDrawerSection> =
                     item(PantopusIcon.Store, "Order, book & shop", NavigationDrawerDestination.OrderBookShop),
                     item(PantopusIcon.PlusCircle, "Post or ask", NavigationDrawerDestination.PostOrAsk),
                     item(PantopusIcon.Wallet, "Pay & Wallet", NavigationDrawerDestination.WalletAndPayments),
+                    item(PantopusIcon.Scale, TAX_APPEAL_TITLE, NavigationDrawerDestination.TaxAppeal).copy(hint = TAX_APPEAL_TAGLINE),
                 ),
         ),
         NavigationDrawerSection(
@@ -1034,7 +1042,7 @@ private fun DrawerRow(
                 .background(if (item.isActive) PantopusColors.primary50 else Color.Transparent)
                 .clickable { onSelect(item.destination) }
                 .defaultMinSize(minHeight = 46.dp)
-                .padding(horizontal = Spacing.s3)
+                .padding(horizontal = Spacing.s3, vertical = if (item.hint == null) 0.dp else 6.dp)
                 .testTag("navDrawer.item.${item.slug}"),
     ) {
         PantopusIconImage(
@@ -1044,13 +1052,17 @@ private fun DrawerRow(
             strokeWidth = 2f,
             tint = iconTint,
         )
-        Text(
-            text = item.label,
-            fontSize = 14.5.sp,
-            fontWeight = if (item.isActive) FontWeight.Bold else FontWeight.Medium,
-            color = labelColor,
-            modifier = Modifier.weight(1f),
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.label,
+                fontSize = 14.5.sp,
+                fontWeight = if (item.isActive) FontWeight.Bold else FontWeight.Medium,
+                color = labelColor,
+            )
+            item.hint?.let { hint ->
+                Text(text = hint, fontSize = 12.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, color = PantopusColors.home)
+            }
+        }
         if (item.count > 0) {
             DrawerCount(
                 count = item.count,

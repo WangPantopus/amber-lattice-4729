@@ -187,6 +187,8 @@ final class DeepLinkRouter {
         /// `pantopus://settings/rules` — Settings → What Pantopus does for you
         /// (phase 3 contract §18.5): a rule card's done link and the rule notices.
         case assistantRules
+        /// `pantopus://tax-appeal[?home=<id>]` — Tax appeal, also where the payment page for its packet comes back to.
+        case taxAppeal(homeId: String?)
         /// `pantopus://assistant` — the Pantopus AI thread (AI assistant
         /// phase 2 contract §8.2). `?nudge=<notificationId>` opens it at the
         /// brief or nudge that notification carried; `&conversation=<id>`,
@@ -1075,6 +1077,10 @@ final class DeepLinkRouter {
                     surface: queryValue("surface", in: comps)
                 )
             )
+        case "tax-appeal":
+            // The website's address by that name is its own free check: only the app's own link opens here.
+            guard url.scheme?.lowercased() == "pantopus" else { return .unknown(url) }
+            return .taxAppeal(homeId: queryValue("home", in: comps).flatMap { UUID(uuidString: $0) == nil ? nil : $0 })
         case "settings":
             // `pantopus://settings/payments` — A14.6,
             // `pantopus://settings/security` — Devices & sessions,

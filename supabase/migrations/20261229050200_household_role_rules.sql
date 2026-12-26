@@ -1,7 +1,7 @@
 BEGIN;
 
 -- Backwards compatible: yes. One function is new, four keep their signature. The rules that come before a home's roles hold
--- more (20261229030100_household_roles): who keeps only the overview and Tasks, whatever their role holds. With today's rows
+-- more (household_roles, in a later release): who keeps only the overview and Tasks, whatever their role holds. With today's rows
 -- they change next to nothing, so this goes in with the server that knows them, and the rows follow in a release of their own.
 SET LOCAL lock_timeout = '5s';
 

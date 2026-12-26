@@ -298,9 +298,19 @@ struct NavigationDrawerView: View {
                     strokeWidth: 2,
                     color: isLit ? Theme.Color.primaryInk : Theme.Color.appTextSecondary
                 )
-                Text(item.label)
-                    .font(.system(size: 14.5, weight: isLit ? .bold : .medium))
-                    .foregroundStyle(isLit ? Theme.Color.primaryInkStrong : Theme.Color.appText)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.label)
+                        .font(.system(size: 14.5, weight: isLit ? .bold : .medium))
+                        .foregroundStyle(isLit ? Theme.Color.primaryInkStrong : Theme.Color.appText)
+                    if let hint = item.hint {
+                        Text(hint)
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(Theme.Color.home)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.vertical, item.hint == nil ? 0 : 6)
                 Spacer(minLength: Spacing.s2)
                 NavigationDrawerCountPill(number: item.count ?? 0, slug: item.slug, isQuiet: item.destination == .takenCareOf)
                 if isLit {

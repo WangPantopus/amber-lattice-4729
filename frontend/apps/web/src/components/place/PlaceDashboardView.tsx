@@ -30,6 +30,7 @@ import { IdentityGroup } from './PlaceIdentitySection';
 import { GROUP_TO_SLUG } from './detail/sections';
 import { claimWaitingLabel } from '@/components/homes/ClaimApprovalChecklist';
 import type { MyClaim } from '@/lib/myHomes';
+import TaxAppealButton from '@/components/taxAppeal/TaxAppealButton';
 import SaleQuestionCard from './fastVerify/SaleQuestionCard';
 import { claimHasDocument, claimOwnerCheck, ownerLabel } from './fastVerify/ownerCheck';
 
@@ -216,6 +217,8 @@ export default function PlaceDashboardView({
           nudge={pulse.nudge}
           onOpen={onOpenPulse}
         />
+        {/* Property tax is the owner's to question: whoever rents, or only visits, isn't sent there. */}
+        {intelligence.viewer?.role === 'renter' || intelligence.viewer?.role === 'nonresident' ? null : <TaxAppealButton homeId={linkHomeId} className="mt-3" />}
       </div>
 
       <div className="mt-6">

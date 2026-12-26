@@ -566,6 +566,9 @@ import app.pantopus.android.ui.screens.place.privacy.PRIVACY_MIRROR_HOME_ID_KEY
 import app.pantopus.android.ui.screens.place.privacy.PlacePrivacyMirrorScreen
 import app.pantopus.android.ui.screens.place.pulse.PLACE_PULSE_HOME_ID_KEY
 import app.pantopus.android.ui.screens.place.pulse.PlacePulseScreen
+import app.pantopus.android.ui.screens.place.taxappeal.TaxAppealRoutes
+import app.pantopus.android.ui.screens.place.taxappeal.TaxAppealScreen
+import app.pantopus.android.ui.screens.place.taxappeal.TaxAppealViewModel
 import app.pantopus.android.ui.screens.place.today.TodayQuickActions
 import app.pantopus.android.ui.screens.place.today.TodayTabScreen
 import app.pantopus.android.ui.screens.place.today.TodayTabViewModel
@@ -934,6 +937,11 @@ private object ChildRoutes {
     const val HOME_RECORD = "homes/{${HomeRecordViewModel.HOME_ID_KEY}}/record"
 
     fun homeRecord(homeId: String): String = "homes/$homeId/record"
+
+    /** "Tax appeal" for one of the person's homes; their default one without it. */
+    const val TAX_APPEAL = "tax-appeal?${TaxAppealViewModel.HOME_KEY}={${TaxAppealViewModel.HOME_KEY}}"
+
+    fun taxAppeal(homeId: String?): String = if (homeId == null) "tax-appeal" else "tax-appeal?${TaxAppealViewModel.HOME_KEY}=$homeId"
 
     /**
      * W3 — Place Intelligence dashboard for a home. The Home tab
@@ -3356,7 +3364,7 @@ private val SAVED_PAGE_OFFLINE_STRIP_ROUTES =
     setOf(
         PantopusRoute.Place.path, PantopusRoute.Today.path, PantopusRoute.Nearby.path, PantopusRoute.Mail.path,
         PantopusRoute.Messages.path, PantopusRoute.Pulse.path, PantopusRoute.Profile.path, ChildRoutes.PLACE_DASHBOARD,
-        ChildRoutes.PLACE_DETAIL, ChildRoutes.SAVED_PLACE_DETAIL,
+        ChildRoutes.PLACE_DETAIL, ChildRoutes.SAVED_PLACE_DETAIL, ChildRoutes.TAX_APPEAL,
         ChildRoutes.PULSE_FEED, ChildRoutes.PULSE_POST, ChildRoutes.CHAT_CONVERSATION, ChildRoutes.PROFILE,
         ChildRoutes.PUBLIC_PROFILE, ChildRoutes.NOTIFICATIONS_ROUTE, ChildRoutes.CONNECTIONS_ROUTE, ChildRoutes.MY_POSTS_ROUTE,
         ChildRoutes.SAVED_PLACES, ChildRoutes.MENU, ChildRoutes.EXPLORE_ROUTE,
@@ -4185,6 +4193,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             }
             is DeepLinkRouter.Destination.HomeRecord -> {
                 navController.navigate(ChildRoutes.homeRecord(pending.id))
+                DeepLinkRouter.consume()
+            }
+            is DeepLinkRouter.Destination.TaxAppeal -> {
+                navController.navigate(ChildRoutes.taxAppeal(pending.homeId))
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.ClaimOwnership -> {
@@ -5878,6 +5890,32 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     todayPickupHomeId = homeId
                                     navController.navigateToRootTab(PantopusRoute.Today)
                                 },
+                            ),
+                        onOpenTaxAppeal = { navController.navigate(ChildRoutes.taxAppeal(homeId)) },
+                    )
+                }
+                composable(
+                    route = ChildRoutes.TAX_APPEAL,
+                    arguments =
+                        listOf(
+                            navArgument(TaxAppealViewModel.HOME_KEY) {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
+                        ),
+                ) {
+                    TaxAppealScreen(
+                        onBack = { navController.popBackStack() },
+                        routes =
+                            TaxAppealRoutes(
+                                onAddHome = { navController.navigate(ChildRoutes.ADD_HOME) },
+                                onConfirmOwner = { homeId -> navController.navigate(ChildRoutes.claimOwnership(homeId)) },
+                                onClaimStatus = { homeId -> navController.navigate(ChildRoutes.waitingRoom(homeId)) },
+                                onOpenMoney = { homeId ->
+                                    navController.navigate(ChildRoutes.placeDetail(homeId, PlaceDetailGroup.MONEY.slug))
+                                },
+                                onOpenRecord = { homeId -> navController.navigate(ChildRoutes.homeRecord(homeId)) },
                             ),
                     )
                 }
@@ -11624,6 +11662,7 @@ private fun PlaceDashboardDestination(
             onBallotOpened = onBallotOpened,
             onAsk = { context -> navController.navigate(ChildRoutes.askPantopus(context)) },
             onOpenTodayRadon = onOpenTodayRadon,
+            onOpenTaxAppeal = { navController.navigate(ChildRoutes.taxAppeal(homeId)) },
             openVerify = openVerify,
             onVerifyOpened = onVerifyOpened,
         )
@@ -11903,6 +11942,7 @@ private fun routeForDrawer(
         NavigationDrawerDestination.PostTask ->
             if (DealSwitches.isScopeOn) ChildRoutes.composeGig(GigsCategory.All.key) else ChildRoutes.quickPostGig(GigsCategory.All.key)
         NavigationDrawerDestination.WalletAndPayments -> ChildRoutes.WALLET
+        NavigationDrawerDestination.TaxAppeal -> ChildRoutes.taxAppeal(null)
         NavigationDrawerDestination.Settings -> ChildRoutes.MENU
         NavigationDrawerDestination.HelpSupport -> ChildRoutes.SETTINGS_HELP
         // Home rows: each opens its screen for the Home picked in the switcher.
@@ -12122,6 +12162,7 @@ private fun otherRouteForGoTo(key: String): String? =
         "my_posts" -> ChildRoutes.MY_POSTS
         "homes" -> ChildRoutes.MY_HOMES
         "add_home" -> ChildRoutes.ADD_HOME
+        "tax_appeal" -> ChildRoutes.taxAppeal(null)
         "businesses" -> ChildRoutes.MY_BUSINESSES
         "add_business" -> ChildRoutes.CREATE_BUSINESS
         else -> null
