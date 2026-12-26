@@ -21,11 +21,21 @@ struct PlanAgreedTime: Decodable, Hashable {
     let startsAt: String
     let with: Person
     let planId: String?
+    /// Whether this person can open that plan: whoever made it, and the other once they are invited.
+    let canOpen: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case id, title, with
         case startsAt = "starts_at"
         case planId = "plan_id"
+        case canOpen = "can_open"
+    }
+
+    /// One of the two made the plan already, in words for this person.
+    var alreadyMade: String {
+        canOpen == false
+            ? "\(with.name) already made a plan for this time. You can open it once they invite you."
+            : "This time already has a plan. Open it from your chat."
     }
 
     var startsAtDate: Date? {
@@ -55,15 +65,25 @@ enum PlanAgreedStart {
         guard UUID(uuidString: messageId) != nil else { return }
         do {
             let agreed = try await api.request(PlanAgreedTimeEndpoints.read(messageId: messageId), as: PlanAgreedTimeResponse.self).agreed
-            if let planId = agreed.planId {
+            if let planId = agreed.planId, agreed.canOpen != false {
                 DeepLinkRouter.shared.handle(path: "/plans/\(planId)")
                 return
             }
-            PlansNavigator.shared.pendingHost = PlansHostRequest(start: PlansHostStart(kind: .walkCoffee, agreed: agreed))
+            if agreed.planId != nil {
+                PlansNavigator.shared.notice = agreed.alreadyMade
+            } else {
+                PlansNavigator.shared.pendingHost = PlansHostRequest(start: PlansHostStart(kind: .walkCoffee, agreed: agreed))
+            }
         } catch {
             PlansNavigator.shared.notice = "This time can't be made into a plan any more."
         }
         DeepLinkRouter.shared.handle(path: "/plans")
+    }
+
+    /// What to say instead of posting when the other made the plan while this one was being filled in; nil when nobody did.
+    static func madeMeanwhile(_ agreed: PlanAgreedTime, api: APIClient) async -> String? {
+        let now = try? await api.request(PlanAgreedTimeEndpoints.read(messageId: agreed.id), as: PlanAgreedTimeResponse.self).agreed
+        return now?.planId == nil ? nil : now?.alreadyMade
     }
 
     /// The card in the chat leads to the plan from now on. If that isn't kept, the plan stands all the same.

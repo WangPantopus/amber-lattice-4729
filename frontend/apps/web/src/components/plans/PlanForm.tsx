@@ -104,7 +104,8 @@ export default function PlanForm({
   if (agreed.data?.plan_id) {
     return (
       <p role="status">
-        This time already has a plan. <Link href={detailPath(agreed.data.plan_id)} className="font-semibold text-primary-700">Open the plan</Link>
+        {agreed.data.can_open === false ? `${agreed.data.with.name} already made a plan for this time. You can open it once they invite you.`
+          : <>This time already has a plan. <Link href={detailPath(agreed.data.plan_id)} className="font-semibold text-primary-700">Open the plan</Link></>}
       </p>
     );
   }
@@ -313,6 +314,14 @@ function PlanEditor({
     mutationFn: async (input: { changes: Changes } | { check: Changes } | { create: plans.NewPlan | plans.NewBusinessPlan }) => {
       if ('check' in input) return lookAfter(initial!, input.check);
       if ('create' in input && 'host_as' in input.create) return plans.create(input.create);
+      if ('create' in input && agreed) {
+        // The other may have made it while this form was open: one time, one plan. PlanForm then says so.
+        const now = await chatItems.getAgreedTime(agreed.id).catch(() => null);
+        if (now?.plan_id) {
+          client.setQueryData(['plans', 'agreed', agreed.id], now);
+          throw new Error('This time already has a plan.');
+        }
+      }
       if ('changes' in input && isBusiness) return changeOf(initial!, input.changes, () => plans.edit(initial!.id, input.changes));
       const needsLocation =
         'create' in input

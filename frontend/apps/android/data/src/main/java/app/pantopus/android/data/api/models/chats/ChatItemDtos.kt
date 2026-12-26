@@ -137,6 +137,8 @@ data class AgreedTimeDto(
     val with: AgreedPersonDto,
     /** The plan one of the two already made of it. */
     @Json(name = "plan_id") val planId: String? = null,
+    /** Whether this person can open that plan: whoever made it, and the other once they are invited. */
+    @Json(name = "can_open") val canOpen: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)

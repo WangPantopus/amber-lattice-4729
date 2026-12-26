@@ -245,6 +245,10 @@ final class PlanComposerModel {
             postError = problem ?? "Choose a place."
             return false
         }
+        if let fromAgreed, let made = await PlanAgreedStart.madeMeanwhile(fromAgreed, api: api) {
+            postError = made
+            return false
+        }
         do {
             let reply: PlanCreatedResponse = if let fromMoment {
                 try await api.request(MomentPlanEndpoints.start(momentId: fromMoment, body), as: MomentPlanStartedResponse.self).plan

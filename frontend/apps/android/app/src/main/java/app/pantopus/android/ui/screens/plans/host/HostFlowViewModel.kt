@@ -634,11 +634,17 @@ class HostFlowViewModel
             fromAgreed?.let { seed -> _ui.update { it.copy(draft = it.draft.filledFrom(seed, it.zone, it.privateOn)) } }
         }
 
+        /** What to say instead of posting when the other made the plan while this one was being filled in. */
+        private suspend fun madeMeanwhile(): String? {
+            val now = fromAgreed?.let { repository.agreedTime(it.id) as? NetworkResult.Success }?.data
+            return now?.takeIf { it.planId != null }?.alreadyMade
+        }
+
         /** The time they agreed on, read as the kinds show; a kind chosen meanwhile is filled as it arrives. */
         private suspend fun readAgreed(messageId: String) {
             val agreed = (repository.agreedTime(messageId) as? NetworkResult.Success)?.data
             if (agreed == null || agreed.planId != null) {
-                val why = if (agreed == null) "This time can't be made into a plan any more." else "This time already has a plan."
+                val why = if (agreed == null) "This time can't be made into a plan any more." else agreed.alreadyMade
                 _ui.update { it.copy(error = why) }
                 return
             }
@@ -1223,6 +1229,10 @@ class HostFlowViewModel
             }
             _ui.update { it.copy(posting = true, error = null) }
             viewModelScope.launch {
+                madeMeanwhile()?.let { made ->
+                    _ui.update { it.copy(posting = false, error = made) }
+                    return@launch
+                }
                 val business = ui.business
                 val body =
                     if (business != null) {
