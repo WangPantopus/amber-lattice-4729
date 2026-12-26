@@ -6,6 +6,8 @@ import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.DealTermsDto
 import app.pantopus.android.data.api.models.deals.DealTradeDto
 import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.FirstOffer
+import app.pantopus.android.ui.screens.deals.Reading
 import app.pantopus.android.ui.screens.deals.bid.dollarsToCents
 import app.pantopus.android.ui.screens.deals.bid.typedDollars
 import org.json.JSONArray
@@ -30,7 +32,7 @@ enum class AskAbout(
 data class NegotiateTerms(
     val on: Boolean = false,
     /** The first offer, and the second and last one; whole dollars or with cents. */
-    val aim: String = "",
+    val aim: FirstOffer = FirstOffer(),
     val last: String = "",
     /** What some more is worth, by requirement: only for one that isn't a must. */
     val more: Map<String, String> = emptyMap(),
@@ -38,7 +40,7 @@ data class NegotiateTerms(
     val provide: Set<String> = emptySet(),
     val questions: Set<String> = AskAbout.entries.map { it.wire }.toSet(),
 ) {
-    val aimCents: Int? get() = dollarsToCents(aim)?.takeIf { it > 0 }
+    val aimCents: Int? get() = dollarsToCents(aim.typed)?.takeIf { it > 0 }
     val lastCents: Int? get() = dollarsToCents(last)?.takeIf { it > 0 }
 
     private fun moreCents(key: String): Int? = dollarsToCents(more[key].orEmpty())?.takeIf { it > 0 }
@@ -77,9 +79,9 @@ data class NegotiateTerms(
         val limit = limitCents?.let { "$${typedDollars(it / CENTS)}" }
         val wrong =
             when {
-                aims == null -> AIM to "Say what to aim for. That’s the first offer I’d make."
+                aims == null -> AIM to "Say your first offer. It’s what I’d start with."
                 limitCents != null && aims > limitCents -> AIM to "That’s over your $limit limit."
-                lasts != null && lasts < aims -> LAST to "Your last offer can’t be less than what you aim for."
+                lasts != null && lasts < aims -> LAST to "Your last offer can’t be less than your first."
                 lasts != null && limitCents != null && lasts > limitCents -> LAST to "That’s over your $limit limit."
                 limitCents != null && extra > 0 && (lasts ?: aims) + extra > limitCents ->
                     TRADES to "With everything extra that could pass your $limit limit. Lower one of them."
@@ -87,6 +89,10 @@ data class NegotiateTerms(
             }
         return listOfNotNull(wrong?.let { TermsProblem(it.first, it.second) })
     }
+
+    /** With the first offer the server suggests, while they haven't typed their own. */
+    fun withFirst(now: Reading): NegotiateTerms =
+        if (on && now.settled && now.read != null) copy(aim = aim.following(now.read.suggested[AIM])) else this
 
     // ---- What its rows say ----
 
@@ -110,7 +116,7 @@ data class NegotiateTerms(
     fun toJson(): String =
         JSONObject()
             .put("on", on)
-            .put("aim", aim)
+            .put("aim", aim.toJson())
             .put("last", last)
             .put("more", JSONObject(more))
             .put("provide", JSONArray(provide.toList()))
@@ -132,7 +138,7 @@ data class NegotiateTerms(
                     val more = json.getJSONObject("more")
                     NegotiateTerms(
                         on = json.getBoolean("on"),
-                        aim = json.getString("aim"),
+                        aim = FirstOffer.fromJson(json.getJSONObject("aim")),
                         last = json.getString("last"),
                         more = more.keys().asSequence().map { key -> key.toString() }.associateWith(more::getString),
                         provide = json.getJSONArray("provide").strings(),
@@ -146,7 +152,7 @@ data class NegotiateTerms(
         fun from(terms: DealTermsDto): NegotiateTerms =
             NegotiateTerms(
                 on = terms.level == DealLevelDto.NEGOTIATE,
-                aim = terms.targetCents.typed(),
+                aim = FirstOffer.saved(terms.targetCents),
                 last = terms.lastCents.typed(),
                 more =
                     terms.trades.orEmpty().filter { it.kind == DealTradeDto.INCLUDE }.associate { it.key to it.upToCents.typed() },

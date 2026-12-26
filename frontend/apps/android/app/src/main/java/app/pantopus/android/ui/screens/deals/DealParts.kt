@@ -89,13 +89,12 @@ object DealWords {
     const val UNHEARD = "I couldn’t confirm that. Check before you try again."
     const val NOT_SENT = "We couldn’t send this. Try again."
     const val NOT_CHECKED = "We couldn’t check this. Try again."
-    const val FOR_DISCUSSION = "For discussion"
     const val ONLY_YOU = "Only you see this"
     const val HANDLE_IT = "Let Pantopus handle it"
     const val HANDLE_IT_LINE = "Set a limit and choose when to ask you."
     const val ASSIST = "Assist me"
     const val NEGOTIATE = "Negotiate for me"
-    private const val ASSIST_LINE = "Compare bids and draft replies."
+    private const val ASSIST_LINE = "I compare bids and draft replies."
     const val PROMISE = "I’ll look for the best fit within your rules. You can see what I did and stop new actions at any time."
 
     private val NUMBERS = listOf("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
@@ -104,7 +103,7 @@ object DealWords {
     fun atTheTask(clock: String): String = "Times are at the task: $clock."
 
     /** On a posted price there are no bids, and nothing to counter. */
-    fun assistLine(offers: Boolean): String = if (offers) "Compare the people who say yes." else ASSIST_LINE
+    fun assistLine(offers: Boolean): String = if (offers) "I compare the people who say yes." else ASSIST_LINE
 
     /** Numbers to ten as words. */
     fun number(count: Int): String = NUMBERS.getOrNull(count) ?: count.toString()

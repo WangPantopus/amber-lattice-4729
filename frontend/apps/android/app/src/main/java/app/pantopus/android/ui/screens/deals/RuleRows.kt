@@ -144,9 +144,10 @@ internal fun FirstOfferRow(
     tag: String,
     /** With "Handle everything" it may stay empty: then nothing is negotiated. */
     optional: Boolean = false,
+    label: String = "First offer",
     onChange: (FirstOffer) -> Unit,
 ) = DollarsRow(
-    "First offer",
+    label,
     offer.typed,
     problem,
     tag,

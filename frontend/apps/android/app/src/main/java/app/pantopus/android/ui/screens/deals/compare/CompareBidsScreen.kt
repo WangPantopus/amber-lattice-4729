@@ -2,8 +2,6 @@
 
 package app.pantopus.android.ui.screens.deals.compare
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,8 +57,12 @@ import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealHeading
 import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
+import app.pantopus.android.ui.screens.deals.DealNoteAction
+import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.ResultCard
+import app.pantopus.android.ui.screens.deals.ResultRow
 import app.pantopus.android.ui.screens.deals.talk.TalkLink
 import app.pantopus.android.ui.screens.deals.talk.TalkPersonCard
 import app.pantopus.android.ui.screens.deals.talk.TalkWriterSheets
@@ -69,8 +71,6 @@ import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutPhase
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
 import app.pantopus.android.ui.theme.PantopusColors
-import app.pantopus.android.ui.theme.PantopusIcon
-import app.pantopus.android.ui.theme.PantopusIconImage
 
 /** On a posted price people say yes or offer another one, and nobody bids: the server counts people there. */
 internal val CompareBidsResponse.isOffers: Boolean get() = countLine?.let { "people" in it || "person" in it } == true
@@ -114,17 +114,9 @@ fun CompareBidsScreen(
             pull = rememberCarePull(ui.loading, viewModel::load),
             footer = {
                 DealFooter(
-                    primary =
-                        best?.let {
-                            DealAction(
-                                it.review.label,
-                                { viewModel.review(it) },
-                                enabled = it.review.enabled && online,
-                                tag = "compare.review",
-                            )
-                        },
+                    primary = null,
                     quiet = page?.profilesLabel?.let { DealAction(it, openProfiles, tag = "compare.profiles") },
-                    why = best?.review?.why ?: DealWords.OFFLINE.takeIf { !online && best != null },
+                    why = DealWords.OFFLINE.takeIf { !online && best != null },
                 )
             },
         ) {
@@ -136,7 +128,18 @@ fun CompareBidsScreen(
                     TalksWithoutBid(page, routes)
                     routes.onHandleIt?.let { InstructionsCard(page.deal.runs, it) }
                 }
-                else -> ComparedBids(page, best, ui.clock, routes)
+                else -> {
+                    val review =
+                        best?.let {
+                            DealAction(
+                                it.review.label,
+                                { viewModel.review(it) },
+                                enabled = it.review.enabled && online,
+                                tag = "compare.review",
+                            )
+                        }
+                    ComparedBids(page, best, review, ui.clock, routes)
+                }
             }
         }
     }
@@ -145,23 +148,30 @@ fun CompareBidsScreen(
     }
 }
 
+/** The best one first (80B): who, the whole price, when and what it covers, why it was chosen, and its button. The others are rows that open. */
 @Composable
 private fun ComparedBids(
     page: CompareBidsResponse,
     best: ComparedBidDto?,
+    review: DealAction?,
     clock: String?,
     routes: CompareRoutes,
 ) {
     DealHeading(page.title, Modifier.testTag("compare.title"))
-    page.bids.forEach { bid ->
-        DealGroup(Modifier.testTag("compare.bid")) {
-            BidPerson(bid.person, onClick = bid.userId?.let { id -> { routes.onProfile(id) } })
-            BidCard(bid, isPick = bid.id == best?.id) { routes.onBid(bid.id) }
-            bid.talk?.let { TalkLink(it.isLive, it.line, { routes.onTalk(it.id) }, Modifier.testTag("compare.talk")) }
+    best?.let { BestBid(it, page, review, routes) }
+    val others = page.bids.filter { it.id != best?.id }
+    if (others.isNotEmpty()) {
+        DealGroup {
+            if (best != null) DealLabel("Also here")
+            DealRowsCard(rows = others.map { bid -> { OtherBid(bid, routes) } })
+            others.forEach { bid ->
+                bid.talk?.let { talk ->
+                    TalkLink(talk.line, talk.badge, { routes.onTalk(talk.id) }, Modifier.testTag("compare.talk"), who = bid.person.name)
+                }
+            }
         }
     }
     DealGroup {
-        page.recommendation?.let { DealCard(it.title, it.line, Modifier.testTag("compare.why"), tone = DealTone.Info) }
         page.noPick?.let { DealCard(it, null, Modifier.testTag("compare.noPick"), tone = DealTone.Info) }
         page.reviewLine?.let { DealNote(it, Modifier.testTag("compare.reviewBy")) }
         clock?.let { DealNote(DealWords.atTheTask(it), Modifier.testTag("compare.clock")) }
@@ -169,6 +179,49 @@ private fun ComparedBids(
     }
     TalksWithoutBid(page, routes)
 }
+
+@Composable
+private fun BestBid(
+    bid: ComparedBidDto,
+    page: CompareBidsResponse,
+    review: DealAction?,
+    routes: CompareRoutes,
+) = DealGroup(Modifier.testTag("compare.bid")) {
+    ResultCard(
+        price = bid.totalLine,
+        badge = bid.badge,
+        lines = listOfNotNull(bid.timeLine, bid.scopeLine, bid.counterLine, bid.review.why?.takeUnless { bid.review.enabled }),
+        modifier = Modifier.testTag("compare.best"),
+        who = { BidPerson(bid.person, onClick = bid.userId?.let { id -> { routes.onProfile(id) } }, large = true) },
+        action = review,
+        why = {
+            page.recommendation?.line?.let { DealNote(it, Modifier.testTag("compare.why")) }
+            DealNoteAction(null, "Everything it includes", { routes.onBid(bid.id) }, Modifier.testTag("compare.bidCard"))
+        },
+    )
+    bid.talk?.let { TalkLink(it.line, it.badge, { routes.onTalk(it.id) }, Modifier.testTag("compare.talk")) }
+}
+
+@Composable
+private fun OtherBid(
+    bid: ComparedBidDto,
+    routes: CompareRoutes,
+) = ResultRow(
+    price = bid.totalLine,
+    lines =
+        listOfNotNull(
+            listOfNotNull(bid.person.name, bid.person.ratingShort).joinToString(" · "),
+            listOfNotNull(bid.timeLine, bid.scopeLine).joinToString(" · "),
+            bid.counterLine,
+            // What stands in its way is said here too, not only on its own page; a task that changed is in the line above.
+            bid.review.why?.takeUnless { bid.review.enabled || TASK_CHANGED in bid.scopeLine.orEmpty() },
+        ),
+    onOpen = { routes.onBid(bid.id) },
+    modifier = Modifier.testTag("compare.bidCard"),
+    badge = bid.badge,
+) { DealFace(bid.person.initials, bid.person.photoUrl, size = FACE) }
+
+private const val FACE = 56
 
 /** People who suggested terms and have no bid yet, under the bids. */
 @Composable
@@ -178,7 +231,7 @@ private fun TalksWithoutBid(
 ) {
     if (page.talks.isEmpty()) return
     DealGroup(Modifier.testTag("compare.talks")) {
-        DealLabel(DealWords.FOR_DISCUSSION)
+        DealLabel("Discussions")
         page.talks.forEach { item -> TalkPersonCard(item, { routes.onTalk(item.id) }) }
     }
 }
@@ -248,57 +301,6 @@ internal fun BidPerson(
 /** "★ 4.9 (28 reviews) · 1 mi", as a screen reader says it. */
 private fun String.spoken(): String =
     replace("★", "Rated").replace(Regex("""\b1 mi\b"""), "1 mile away").replace(Regex(""" mi\b"""), " miles away")
-
-/** The bid itself: its whole price and what it covers. The one that fits best is outlined in blue; a tick covers everything. */
-@Composable
-private fun BidCard(
-    bid: ComparedBidDto,
-    isPick: Boolean,
-    onOpen: () -> Unit,
-) {
-    val shape = RoundedCornerShape(14.dp)
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(if (isPick) PantopusColors.primary50 else PantopusColors.appSurface)
-                .border(if (isPick) 2.dp else 1.dp, if (isPick) PantopusColors.primary600 else PantopusColors.appBorder, shape)
-                .clickable(role = Role.Button, onClickLabel = "See everything it includes", onClick = onOpen)
-                .semantics(mergeDescendants = true) {}
-                .heightIn(min = 56.dp)
-                .padding(horizontal = 14.dp, vertical = 11.dp)
-                .testTag("compare.bidCard"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
-                bid.totalLine,
-                fontSize = 16.sp,
-                lineHeight = 21.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (isPick) PantopusColors.primary700 else PantopusColors.appText,
-            )
-            bid.scopeLine?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary) }
-            bid.counterLine?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary) }
-            // What stands in its way is said here too, not only on its own page; a task that changed is in the line above.
-            bid.review.why?.takeUnless { bid.review.enabled || TASK_CHANGED in bid.scopeLine.orEmpty() }?.let {
-                Text(it, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = PantopusColors.warning)
-            }
-        }
-        if (bid.isComplete) {
-            PantopusIconImage(
-                PantopusIcon.Check,
-                "Everything is included",
-                size = 20.dp,
-                strokeWidth = 2.6f,
-                tint = if (isPick) PantopusColors.primary600 else PantopusColors.success,
-            )
-        }
-        PantopusIconImage(PantopusIcon.ChevronRight, null, size = 18.dp, tint = PantopusColors.appTextMuted)
-    }
-}
 
 /** "See both profiles": who they are, each a way to their profile. */
 @OptIn(ExperimentalMaterial3Api::class)

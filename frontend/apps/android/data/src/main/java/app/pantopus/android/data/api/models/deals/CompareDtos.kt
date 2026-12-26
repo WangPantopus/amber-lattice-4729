@@ -30,7 +30,7 @@ data class CompareBidsResponse(
     val empty: CompareEmptyDto? = null,
     /** The poster's own instructions for this task, or null: none yet. */
     val deal: DealRefDto? = null,
-    /** People who suggested terms and have no bid yet: "For discussion", under the bids. */
+    /** People who suggested terms and have no bid yet, under the bids. */
     val talks: List<TalkItemDto> = emptyList(),
 )
 
@@ -64,6 +64,7 @@ data class ComparedBidDto(
     @Json(name = "user_id") val userId: String? = null,
     /** `pending`, `countered` or `pending_payment`. */
     val status: String? = null,
+    val badge: DealBadgeDto? = null,
     @Json(name = "updated_at") val updatedAt: String? = null,
     @Json(name = "amount_cents") val amountCents: Int = 0,
     val person: ComparedPersonDto = ComparedPersonDto(),

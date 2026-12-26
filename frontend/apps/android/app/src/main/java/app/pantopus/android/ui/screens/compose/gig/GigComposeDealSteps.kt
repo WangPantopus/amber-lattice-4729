@@ -354,7 +354,7 @@ private fun negotiateLines(
     val negotiate = terms.negotiate
     val more = asked.tradeable(terms.must)
     return listOf(
-        "Aim for" to "$${negotiate.aim}",
+        "First offer" to "$${negotiate.aim.typed}",
         "Last offer" to if (negotiate.last.isEmpty()) "None" else "$${negotiate.last}",
         ("Worth more to me" to negotiate.moreWords(more)).takeIf { (_, said) -> said != "None" },
         ("I can provide" to negotiate.provideWords(asked)).takeIf { negotiate.provide.isNotEmpty() },

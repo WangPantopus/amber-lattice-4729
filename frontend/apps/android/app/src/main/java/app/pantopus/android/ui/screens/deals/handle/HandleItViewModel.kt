@@ -31,6 +31,7 @@ import app.pantopus.android.ui.screens.deals.DealSaved
 import app.pantopus.android.ui.screens.deals.DealSaver
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.ReadBack
+import app.pantopus.android.ui.screens.deals.asksOnlyAge
 import app.pantopus.android.ui.screens.deals.bid.zone
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -82,11 +83,19 @@ class HandleItViewModel
 
         init {
             load(warning = null)
-            viewModelScope.launch { readBack.reading.collect { now -> _ui.update { it.copy(sheet = it.sheet?.copy(reading = now)) } } }
+            viewModelScope.launch {
+                readBack.reading.collect { now ->
+                    _ui.update { it.copy(sheet = it.sheet?.copy(reading = now)) }
+                    val terms = _ui.value.sheet?.takeIf { it.negotiates }?.terms ?: return@collect
+                    val filled = terms.copy(negotiate = terms.negotiate.withFirst(now))
+                    if (filled != terms) change(filled)
+                }
+            }
+            viewModelScope.launch { online.collect { if (it) readBack.afterOffline() } }
         }
 
-        /** With "Negotiate for me" the permission is read again a moment after every change. */
-        private fun follow(sheet: HandleItUi?) = readBack.follow(sheet?.takeIf { it.negotiates }?.let(::dto))
+        /** The permission is read again a moment after every change. */
+        private fun follow(sheet: HandleItUi?) = readBack.follow(sheet?.let(::dto))
 
         private fun dto(sheet: HandleItUi) =
             sheet.terms.toDto(
@@ -134,7 +143,8 @@ class HandleItViewModel
                 // A way that isn't offered may be the switch, gone off since the phone last read it: then there is only the first
                 // way, as before. A reason that lies in the task stays, in gray.
                 if (opening.levels.any { !it.offered }) switches.checkAgain(DealSwitches.Need.Deals)
-                val levels = opening.levels.takeIf { switches.talksOn.value }.orEmpty()
+                // Reserving one helper by itself isn't built on Android yet: the web has it, and here it isn't offered.
+                val levels = opening.levels.takeIf { switches.talksOn.value }.orEmpty().filter { it.id != DealLevelDto.HANDLE }
                 val terms = HandleItTerms.fromWords(saved.get<ArrayList<String>>(TYPED)) ?: startingFrom(running, opening.terms)
                 _ui.update {
                     HandleItTaskUi(
@@ -176,8 +186,8 @@ class HandleItViewModel
         fun use() {
             val sheet = _ui.value.sheet ?: return
             if (sheet.busy) return
-            val card = sheet.reading.read?.cardId.takeIf { sheet.reading.settled }
-            if (sheet.negotiates && (sheet.wrong.isNotEmpty() || card == null)) {
+            val now = sheet.reading.read?.takeIf { sheet.reading.settled && (it.cardId != null || it.asksOnlyAge) }
+            if (sheet.wrong.isNotEmpty() || now == null) {
                 _ui.update { it.copy(sheet = sheet.copy(tried = true)) }
                 return
             }
@@ -186,16 +196,7 @@ class HandleItViewModel
                 withContext(NonCancellable) {
                     val terms = dto(sheet)
                     // What was read is what is turned on, and nothing else.
-                    val result =
-                        if (sheet.negotiates && card != null) {
-                            saver.turnOn(
-                                card,
-                                terms,
-                            )
-                        } else {
-                            saver.save(DealRole.Poster, terms, gigId, ruleId, revision)
-                        }
-                    when (result) {
+                    when (val result = saver.turnOn(DealRole.Poster, now, terms, gigId, ruleId, revision)) {
                         is DealSaved.Done -> _ui.update { it.copy(done = true) }
                         is DealSaved.Problems -> still { it.copy(problems = result.list) }
                         is DealSaved.Exists -> still { it.copy(warning = result.words) }

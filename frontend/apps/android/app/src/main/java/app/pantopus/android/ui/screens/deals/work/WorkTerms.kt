@@ -5,6 +5,8 @@ package app.pantopus.android.ui.screens.deals.work
 import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.DealTermsDto
 import app.pantopus.android.data.api.models.deals.DealWindowDto
+import app.pantopus.android.ui.screens.deals.FirstOffer
+import app.pantopus.android.ui.screens.deals.Reading
 import app.pantopus.android.ui.screens.deals.bid.dollarsToCents
 import app.pantopus.android.ui.screens.deals.bid.rangeWords
 import app.pantopus.android.ui.screens.deals.bid.typedDollars
@@ -35,7 +37,7 @@ data class WorkTerms(
     /** "Negotiate for me", never chosen at first; what follows counts only with it. */
     val negotiates: Boolean = false,
     /** By the hour, after the fee, travel and costs: the first offer and the last one. */
-    val aim: String = "",
+    val aim: FirstOffer = FirstOffer(),
     val last: String = "",
     /** What they do and bring: nothing else is ever promised. */
     val covers: Set<String> = emptySet(),
@@ -61,7 +63,7 @@ data class WorkTerms(
     private fun DealTermsDto.negotiating(): DealTermsDto =
         copy(
             level = DealLevelDto.NEGOTIATE,
-            targetCentsPerHour = dollarsToCents(aim)?.takeIf { it > 0 },
+            targetCentsPerHour = dollarsToCents(aim.typed)?.takeIf { it > 0 },
             lastCentsPerHour = dollarsToCents(last)?.takeIf { it > 0 },
             covers = this@WorkTerms.covers.toList(),
             otherMinutes = setup.toIntOrNull() ?: 0,
@@ -81,6 +83,10 @@ data class WorkTerms(
             until = until,
         )
 
+    /** With the first offer the server suggests, while they haven't typed their own. */
+    fun withFirst(now: Reading): WorkTerms =
+        if (negotiates && now.settled && now.read != null) copy(aim = aim.following(now.read.suggested[AIM])) else this
+
     override fun toString(): String = "WorkTerms"
 
     fun toJson(): String =
@@ -97,7 +103,7 @@ data class WorkTerms(
             .put("buffer", buffer)
             .put("until", until ?: JSONObject.NULL)
             .put("negotiates", negotiates)
-            .put("aim", aim)
+            .put("aim", aim.toJson())
             .put("last", last)
             .put("covers", JSONArray(covers.toList()))
             .put("setup", setup)
@@ -106,6 +112,7 @@ data class WorkTerms(
             .toString()
 
     companion object {
+        const val AIM = "target_cents_per_hour"
         private const val TRIP = "30"
 
         fun from(terms: DealTermsDto): WorkTerms =
@@ -120,7 +127,7 @@ data class WorkTerms(
                 buffer = "${terms.bufferMinutes ?: 0}",
                 until = terms.until,
                 negotiates = terms.level == DealLevelDto.NEGOTIATE,
-                aim = terms.targetCentsPerHour?.takeIf { it > 0 }?.let { typedDollars(it / 100.0) }.orEmpty(),
+                aim = FirstOffer.saved(terms.targetCentsPerHour?.takeIf { it > 0 }),
                 last = terms.lastCentsPerHour?.takeIf { it > 0 }?.let { typedDollars(it / 100.0) }.orEmpty(),
                 covers = terms.covers.orEmpty().toSet(),
                 setup = "${terms.otherMinutes ?: 0}",
@@ -150,7 +157,7 @@ data class WorkTerms(
                         buffer = json.getString("buffer"),
                         until = json.optString("until").takeUnless { json.isNull("until") },
                         negotiates = json.optBoolean("negotiates"),
-                        aim = json.optString("aim"),
+                        aim = json.optJSONObject("aim")?.let(FirstOffer::fromJson) ?: FirstOffer(),
                         last = json.optString("last"),
                         covers = json.optJSONArray("covers")?.strings().orEmpty().toSet(),
                         setup = json.optString("setup", "0"),

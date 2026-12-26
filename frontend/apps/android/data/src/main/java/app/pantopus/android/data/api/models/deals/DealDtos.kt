@@ -149,6 +149,12 @@ data class DealPreviewResponse(
     val typical: DealTypicalDto? = null,
     /** A helper's: what they can say they do and bring, by category. */
     @Json(name = "covers_options") val coversOptions: List<DealCoversDto> = emptyList(),
+    /** By the name of a term; null for one the sheet has to ask. */
+    val suggested: Map<String, SuggestedDto?> = emptyMap(),
+    /** What is in the closed row "Adjust negotiation preferences"; null: nothing to adjust on this level. */
+    @Json(name = "adjust_line") val adjustLine: String? = null,
+    /** "What you get": a summary, never the permission. */
+    val get: List<String> = emptyList(),
 ) : ReadPermission {
     override fun toString(): String = "DealPreviewAnswer"
 }

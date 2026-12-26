@@ -281,7 +281,14 @@ open class GigComposeViewModel
             }
             viewModelScope.launch { now.dealsOn.collect { on -> _state.update { it.copy(offersHandleIt = on) } } }
             viewModelScope.launch { now.talksOn.collect { on -> _state.update { it.copy(canNegotiate = on) } } }
-            viewModelScope.launch { readBack?.reading?.collect { read -> _state.update { it.copy(reading = read) } } }
+            viewModelScope.launch {
+                readBack?.reading?.collect { read ->
+                    _state.update { it.copy(reading = read) }
+                    val terms = _state.value.handleItSheet ?: return@collect
+                    val filled = terms.copy(negotiate = terms.negotiate.withFirst(read))
+                    if (filled != terms) showHandleIt(filled)
+                }
+            }
         }
 
         /** The category's list, with the rows the task's words name. What the person tapped themself stays. */
@@ -340,7 +347,7 @@ open class GigComposeViewModel
             savedStateHandle[KEY_SHEET] = terms?.toWords()
             _state.update { it.copy(handleItSheet = terms, handleItTried = it.handleItTried && terms != null) }
             val state = _state.value
-            readBack?.follow(terms?.takeIf { it.negotiate.on && state.offersToNegotiate }?.toDto(state.askedOfHelpers()))
+            readBack?.follow(terms?.takeIf { state.offersToNegotiate }?.toDto(state.askedOfHelpers()))
         }
 
         fun readInstructionsAgain() {

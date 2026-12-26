@@ -12,6 +12,7 @@ import app.pantopus.android.data.deals.DealsRepository
 import app.pantopus.android.data.deals.dealCode
 import app.pantopus.android.data.deals.dealId
 import app.pantopus.android.data.deals.isUnheard
+import app.pantopus.android.data.gigs.GigAdultAsk
 import app.pantopus.android.ui.screens.deals.handle.TermsProblem
 
 /** What became of saving somebody's instructions. */
@@ -63,6 +64,19 @@ class DealSaver(
         return turnOn(card, terms)
     }
 
+    /** Exactly what was read on the screen: by its card, or after they said that they are 18. */
+    suspend fun turnOn(
+        role: DealRole,
+        read: DealPreviewResponse,
+        terms: DealTermsDto,
+        gigId: String? = null,
+        ruleId: String? = null,
+        revision: Int? = null,
+    ): DealSaved {
+        val card = read.cardId ?: return save(role, terms, gigId, ruleId, revision, agreed = read.permission)
+        return turnOn(card, terms)
+    }
+
     suspend fun turnOn(
         card: String,
         terms: DealTermsDto = DealTermsDto(),
@@ -103,5 +117,9 @@ private const val PERMISSION_CHANGED = "What I may do has changed. Read it once 
 
 /** What Pantopus may do, never does and shows others, word for word. */
 internal val ReadPermission.permission: List<String> get() = allowed + never + listOfNotNull(othersSee)
+
+/** Everything is right but that they haven't said yet that they are 18: that is asked with the tap that turns it on. */
+internal val DealPreviewResponse.asksOnlyAge: Boolean
+    get() = problems.isNotEmpty() && problems.all { it.code == GigAdultAsk.ADULT_CONFIRM_NEEDED }
 
 internal fun DealPreviewResponse.found(): List<TermsProblem> = problems.map { TermsProblem(it.field, it.line) }

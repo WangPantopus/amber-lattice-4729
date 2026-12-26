@@ -45,6 +45,7 @@ import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
+import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealCouldntLoad
 import app.pantopus.android.ui.screens.deals.DealGroup
@@ -162,7 +163,7 @@ private fun TalkBody(
             modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("talk.status"),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            DealLabel(talk.status.label.lowercase().replaceFirstChar { it.uppercase() })
+            DealBadge(talk.badge, Modifier.padding(bottom = 3.dp))
             Text(
                 talk.status.line,
                 fontSize = 16.sp,

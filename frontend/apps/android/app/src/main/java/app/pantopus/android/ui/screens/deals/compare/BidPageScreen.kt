@@ -16,6 +16,7 @@ import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.screens.autopilot.SentWords
 import app.pantopus.android.ui.screens.deals.DealAction
+import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealCouldntLoad
 import app.pantopus.android.ui.screens.deals.DealFooter
@@ -58,7 +59,7 @@ fun BidPageScreen(
                 // Taken back, or it lapsed, since the list was drawn.
                 else ->
                     DealGroup {
-                        DealCard("This is no longer here", "It was taken back, or it expired.", Modifier.testTag("bid.gone"))
+                        DealCard("This is no longer here", "It was withdrawn, or it expired.", Modifier.testTag("bid.gone"))
                         CareButton("See the others", routes.onBack, Modifier.fillMaxWidth(), kind = CareButtonKind.Outlined)
                     }
             }
@@ -94,6 +95,7 @@ private fun BidBody(
 ) {
     DealGroup {
         BidPerson(bid.person, large = true)
+        DealBadge(bid.badge)
         bid.userId?.let { id ->
             CareButton(
                 "View profile",
@@ -124,7 +126,7 @@ private fun BidBody(
     DealGroup {
         bid.feeLine?.let { fee -> DealRowsCard(Modifier.testTag("bid.total"), listOf({ DealRow(fee.label, fee.value, strong = true) })) }
         bid.counterLine?.let { DealNote(it, Modifier.testTag("bid.counterLine")) }
-        bid.talk?.let { TalkLink(it.isLive, it.line, { routes.onTalk(it.id) }, Modifier.testTag("bid.talk")) }
+        bid.talk?.let { TalkLink(it.line, it.badge, { routes.onTalk(it.id) }, Modifier.testTag("bid.talk")) }
         if (bid.propose?.form != null && bid.propose?.canAsk.orEmpty().isNotEmpty()) {
             CareTextAction("Ask what’s missing", { viewModel.askMissing(bid) }, Modifier.testTag("bid.ask"))
         }

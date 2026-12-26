@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.deals.DealBadgeDto
+import app.pantopus.android.ui.components.StatusChipVariant
 import app.pantopus.android.ui.theme.PantopusColors
 
 private enum class BadgeTone(
@@ -33,6 +34,16 @@ private enum class BadgeTone(
         fun of(tone: String): BadgeTone = entries.firstOrNull { it.name.equals(tone, ignoreCase = true) } ?: Gray
     }
 }
+
+/** The same tones for the chip of a row that isn't one of the deal agent's own. */
+internal val DealBadgeDto.variant: StatusChipVariant
+    get() =
+        when (BadgeTone.of(tone)) {
+            BadgeTone.Gray -> StatusChipVariant.Neutral
+            BadgeTone.Blue -> StatusChipVariant.Info
+            BadgeTone.Amber -> StatusChipVariant.Warning
+            BadgeTone.Green -> StatusChipVariant.Success
+        }
 
 /**
  * Where a deal stands, in the server's one word for it (docs/product/deal-agent/18-badge-contract.md): "Card held · $230". No
