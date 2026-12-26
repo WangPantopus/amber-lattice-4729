@@ -16,8 +16,8 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
-const { localDisplayNamesFrom, localProfileFollowsAccount } = require('../utils/identityProfiles');
-const { shownName, seesWhole } = require('../utils/shownNames');
+const { localDisplayNamesFrom } = require('../utils/identityProfiles');
+const { seesWhole } = require('../utils/shownNames');
 const {
   serializeLocalProfileForViewer,
   serializeUserAsLocalIdentity,
@@ -101,15 +101,9 @@ function chatPeopleFrom(users, profiles, { because = null } = {}) {
         display_name: profile.display_name,
         avatar_url: profile.avatar_url,
         user,
-      })
-      : serializeUserAsLocalIdentity(user);
+      }, { because })
+      : serializeUserAsLocalIdentity(user, { because });
     if (profile) localProfilePeople.add(person);
-    // Whole for their connections, their household and themself; "Lena H." for anybody else (utils/shownNames.js).
-    if (user.account_type !== 'business') {
-      person.displayName = shownName(user.id, person.displayName, {
-        chosen: Boolean(profile) && !localProfileFollowsAccount(profile, user).display_name, because,
-      });
-    }
     people.set(String(user.id), person);
   }
   return people;

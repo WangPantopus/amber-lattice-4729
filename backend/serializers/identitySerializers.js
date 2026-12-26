@@ -2,6 +2,7 @@
 
 const { computeQuotaRemaining } = require('../utils/personaQuotas');
 const { chosenUsernameOrNull, isKnownMadeUpUsername } = require('../utils/personalUsername');
+const { shownName } = require('../utils/shownNames');
 
 // Phase 0 / P0.3 — replace raw `creator:user_id (name, city, state, ...)`
 // nested-select patterns with a safe column set. Audience Profile design v2
@@ -66,6 +67,16 @@ function displayNameFromLocalProfile(profile, user, handle) {
     || (user ? displayNameFromUser(user) : null)
     || chosenUsernameOrNull(handle)
     || 'Pantopus member';
+}
+
+// Whose whole name is shown to whom (utils/shownNames.js), here for everything that names a person through these
+// serializers. A name they wrote for themself stays; the copy of the account's name is shortened for a stranger. Where the
+// account's names weren't read it can't be told apart, and counts as the copy: read them with the profile.
+function nameForLooker(profile, user, displayName, because) {
+  if (user?.account_type === 'business' || profile.account_type === 'business') return displayName;
+  const account = user && (cleanIdentityText(user.name) || fullNameFromUserParts(user) || cleanIdentityText(user.first_name));
+  const chosen = Boolean(account) && displayName !== account;
+  return shownName(profile.user_id || user?.id, displayName, { chosen, because });
 }
 
 // Whole-month difference between two Dates, never negative. Used by
@@ -166,7 +177,7 @@ function serializeLocalProfileForViewer(profile, options = {}) {
   if (!profile) return null;
   const user = profile.user || profile.owner || null;
   const handle = profile.handle || user?.username || '';
-  const displayName = displayNameFromLocalProfile(profile, user, handle);
+  const displayName = nameForLooker(profile, user, displayNameFromLocalProfile(profile, user, handle), options.because);
   const badges = [];
   // Only an explicit residency fact (identityProfiles.verifiedResidentUserIds) earns the badge. User.verified is an
   // email confirmation and must never read as "verified resident".
