@@ -69,8 +69,11 @@ object ForgotPasswordScreenTags {
 fun ForgotPasswordScreen(
     viewModel: ForgotPasswordViewModel = hiltViewModel(),
     onBack: () -> Unit = {},
+    // The address already typed at sign-in.
+    typedEmail: String = "",
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.startWith(typedEmail) }
 
     Column(
         modifier =

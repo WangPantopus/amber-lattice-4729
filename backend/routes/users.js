@@ -1758,6 +1758,37 @@ const sendSignupVerification = async (req, email, hashedToken, userId) => {
   }
 };
 
+/**
+ * Emails a new confirmation link to an account that waits to be confirmed; true when it went out. A magiclink token: it
+ * needs no password, and confirms the address when it is opened.
+ */
+const sendNewConfirmation = async (req, email, userId) => {
+  const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
+    type: 'magiclink',
+    email,
+    options: { redirectTo: `${getAuthRedirectBaseUrl(req)}/verify-email` },
+  });
+  if (linkError) {
+    // Most common causes: no such user, or user already confirmed.
+    logger.warn('New verification link: generateLink failed', { userId, error: linkError.message });
+    return false;
+  }
+  const hashedToken = linkData?.properties?.hashed_token;
+  if (!hashedToken) {
+    logger.error('New verification link: generateLink returned no hashed_token', { userId });
+    return false;
+  }
+  const sendResult = await emailService.sendVerificationEmail({
+    toEmail: email,
+    verifyLink: buildVerifyEmailUrl(req, hashedToken, email, 'magiclink'),
+    isResend: true,
+    linkExpiresIn: '1 hour',
+  });
+  if (sendResult?.success) logger.info('Verification email resent via app SMTP', { userId });
+  else logger.error('New verification link: email send failed', { userId, error: sendResult?.error });
+  return sendResult?.success === true;
+};
+
 const VERIFICATION_EMAIL_UNAVAILABLE_REPLY = {
   code: 'VERIFICATION_EMAIL_UNAVAILABLE',
   accountCreated: true,
@@ -1855,6 +1886,11 @@ router.post(
       if (!emailAvailable) {
         const repeat = await findRepeatSignup(email, password, res);
         if (repeat) {
+          // The page they land on says a link was sent. A retry within moments has the first one; anybody later gets a
+          // new one, since the first may have run out.
+          if (!(await authLinkSentRecently(email, { signUp: true })) && !(await sendNewConfirmation(req, email, repeat.id))) {
+            return res.status(503).json(VERIFICATION_EMAIL_UNAVAILABLE_REPLY);
+          }
           logger.info('Registration repeated - answering as the first', { userId: repeat.id });
           return res.status(201).json(registrationReply(req.body, repeat));
         }
@@ -4682,6 +4718,24 @@ router.get('/:username', optionalAuth, async (req, res) => {
   }
 });
 
+// The same words whether or not the address has an account, or is confirmed already.
+const RESEND_VERIFICATION_REPLY = {
+  message: 'If this address still needs confirming, a new link is on its way. Already confirmed? Just sign in.',
+};
+
+/** A confirmation link as its account's record keeps it once used: enough to know it again, never the link itself. */
+const usedLinkMark = (tokenHash) => crypto.createHash('sha256').update(`email-link:${tokenHash}`).digest('hex').slice(0, 32);
+
+/** True when this very link already confirmed this address: pressed twice, or opened by a mail program first. */
+async function linkAlreadyConfirmed(email, tokenHash) {
+  if (!email || !tokenHash) return false;
+  const { data: account } = await supabaseAdmin.from('User').select('id').eq('email', email).eq('verified', true).maybeSingle();
+  if (!account) return false;
+  const { data } = await supabaseAdmin.from('AuthSecurityEvent').select('id')
+    .eq('user_id', account.id).eq('type', 'email_link_used').eq('meta->>link', usedLinkMark(tokenHash)).limit(1);
+  return Boolean(data?.length);
+}
+
 /**
  * POST /api/users/resend-verification
  * Resend an email-verification link via our own SMTP. Uses a magiclink token
@@ -4705,7 +4759,7 @@ router.post('/resend-verification', resendVerificationLimiters.network, validate
 
     if (lookupError) {
       logger.warn('Resend verification: user lookup failed', { email, error: lookupError.message });
-      return res.json({ message: 'If that email needs verification, we will attempt to send a new link.' });
+      return res.json(RESEND_VERIFICATION_REPLY);
     }
 
     if (!existingUser || existingUser.verified === true) {
@@ -4714,49 +4768,21 @@ router.post('/resend-verification', resendVerificationLimiters.network, validate
         found: Boolean(existingUser),
         verified: existingUser?.verified === true,
       });
-      return res.json({ message: 'If that email needs verification, we will attempt to send a new link.' });
+      return res.json(RESEND_VERIFICATION_REPLY);
     }
 
     if (await authLinkSentRecently(email)) {
       logger.info('Resend verification: a link was just sent; not sending another', { userId: existingUser.id });
-      return res.json({ message: 'If that email needs verification, we will attempt to send a new link.' });
+      return res.json(RESEND_VERIFICATION_REPLY);
     }
 
-    const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
-      type: 'magiclink',
-      email,
-      options: {
-        redirectTo: `${getAuthRedirectBaseUrl(req)}/verify-email`,
-      },
-    });
+    // Stays quiet either way: the answer never says whether the address has an account.
+    await sendNewConfirmation(req, email, existingUser.id);
 
-    if (linkError) {
-      // Most common causes: no such user, or user already confirmed. Stay quiet.
-      logger.warn('Resend verification: generateLink failed', { userId: existingUser.id, error: linkError.message });
-    } else {
-      const hashedToken = linkData?.properties?.hashed_token;
-      if (hashedToken) {
-        const verifyLink = buildVerifyEmailUrl(req, hashedToken, email, 'magiclink');
-        const sendResult = await emailService.sendVerificationEmail({
-          toEmail: email,
-          verifyLink,
-          isResend: true,
-          linkExpiresIn: '1 hour',
-        });
-        if (sendResult?.success) {
-          logger.info('Verification email resent via app SMTP', { userId: existingUser.id });
-        } else {
-          logger.error('Resend verification: email send failed', { userId: existingUser.id, error: sendResult?.error });
-        }
-      } else {
-        logger.error('Resend verification: generateLink returned no hashed_token', { userId: existingUser.id });
-      }
-    }
-
-    res.json({ message: 'If that email needs verification, we will attempt to send a new link.' });
+    res.json(RESEND_VERIFICATION_REPLY);
   } catch (err) {
     logger.error('Resend verification error', { error: err.message, email });
-    res.json({ message: 'If that email needs verification, we will attempt to send a new link.' });
+    res.json(RESEND_VERIFICATION_REPLY);
   }
 });
 
@@ -4824,6 +4850,10 @@ router.post('/verify-email', verifyEmailNetworkLimiter, validate(verifyEmailSche
         code: 'AUTH_BUSY',
       });
     }
+    // Pressed a second time: the address is confirmed, so nothing went wrong.
+    if (error && tokenHash && await linkAlreadyConfirmed(email, tokenHash)) {
+      return res.json({ message: 'Your email is already confirmed. You can sign in.', verified: true, alreadyVerified: true });
+    }
     if (error) {
       logger.warn('Email verification failed', {
         error: error.message,
@@ -4833,7 +4863,12 @@ router.post('/verify-email', verifyEmailNetworkLimiter, validate(verifyEmailSche
       });
       // Only a refused link or code counts toward the limits above.
       res.locals.verifyEmailRefused = true;
-      return res.status(400).json({ error: 'Invalid or expired verification link/code' });
+      return res.status(400).json({
+        error: tokenHash
+          ? "This link was used already, is too old, or a newer one took its place. If you've confirmed your address, just sign in."
+          : "That code isn't right, or it is too old. Ask for a new one.",
+        code: tokenHash ? 'LINK_NOT_GOOD' : 'CODE_NOT_GOOD',
+      });
     }
 
     const verifiedUserId = data?.user?.id || null;
@@ -4851,6 +4886,9 @@ router.post('/verify-email', verifyEmailNetworkLimiter, validate(verifyEmailSche
           userId: verifiedUserId,
           error: syncErr.message,
         });
+      }
+      if (tokenHash) {
+        await authSessionService.recordSecurityEvent({ userId: verifiedUserId, type: 'email_link_used', req, meta: { link: usedLinkMark(tokenHash) } });
       }
     }
 
@@ -5006,17 +5044,29 @@ const AUTH_LINK_RESEND_COOLDOWN_MS = 60 * 1000;
  * would replace that one (GoTrue keeps one link token), so the email just sent would stop
  * working; a repeat (a re-sent request or a second tap) sends nothing new instead.
  */
-async function authLinkSentRecently(email) {
+async function authLinkSentRecently(email, { signUp = false } = {}) {
   try {
     const { data: account } = await supabaseAdmin.from('User').select('id').eq('email', email).maybeSingle();
     if (!account?.id) return false;
     const { data } = await supabaseAdmin.auth.admin.getUserById(account.id);
-    const sentAt = Date.parse(data?.user?.recovery_sent_at || '');
-    return Number.isFinite(sentAt) && Date.now() - sentAt < AUTH_LINK_RESEND_COOLDOWN_MS;
+    // signUp: the link the sign-up itself sent counts too.
+    return [data?.user?.recovery_sent_at, signUp ? data?.user?.confirmation_sent_at : null].some((at) => {
+      const sentAt = Date.parse(at || '');
+      return Number.isFinite(sentAt) && Date.now() - sentAt < AUTH_LINK_RESEND_COOLDOWN_MS;
+    });
   } catch {
     return false;
   }
 }
+
+// The same words whether or not the address has an account.
+const FORGOT_PASSWORD_REPLY = {
+  message: 'Check your email. If this address has an account, a link to set a new password is on its way.',
+};
+const RESET_LINK_NOT_GOOD_REPLY = {
+  error: 'This link was used already, or is too old. Ask for a new one.',
+  code: 'RESET_LINK_NOT_GOOD',
+};
 
 /**
  * POST /api/users/forgot-password
@@ -5041,9 +5091,7 @@ router.post('/forgot-password', forgotPasswordLimiters.network, validate(forgotP
 
     if (await authLinkSentRecently(email)) {
       logger.info('Forgot password: a reset link was just sent; not sending another', { email });
-      return res.json({
-        message: 'If that email is eligible, we will attempt to send a password reset link.',
-      });
+      return res.json(FORGOT_PASSWORD_REPLY);
     }
 
     const redirectTo = `${getAuthRedirectBaseUrl(req)}/reset-password`;
@@ -5073,14 +5121,10 @@ router.post('/forgot-password', forgotPasswordLimiters.network, validate(forgotP
     }
 
     // Always return same message to prevent email enumeration
-    res.json({
-      message: 'If that email is eligible, we will attempt to send a password reset link.',
-    });
+    res.json(FORGOT_PASSWORD_REPLY);
   } catch (err) {
     logger.error('Password reset error', { error: err.message });
-    res.json({
-      message: 'If that email is eligible, we will attempt to send a password reset link.',
-    });
+    res.json(FORGOT_PASSWORD_REPLY);
   }
 });
 
@@ -5110,7 +5154,7 @@ router.post('/reset-password', resetPasswordLimiter, validate(resetPasswordSchem
       }
       if (userError || !userData?.user?.id) {
         logger.warn('Reset password failed - invalid access token', { error: userError?.message });
-        return res.status(400).json({ error: 'Invalid or expired reset token' });
+        return res.status(400).json(RESET_LINK_NOT_GOOD_REPLY);
       }
 
       // SECURITY: this branch exists for the JWT a recovery link mints. It must
@@ -5126,7 +5170,7 @@ router.post('/reset-password', resetPasswordLimiter, validate(resetPasswordSchem
           reason: recovery.reason,
           ip: req.ip,
         });
-        return res.status(400).json({ error: 'Invalid or expired reset token' });
+        return res.status(400).json(RESET_LINK_NOT_GOOD_REPLY);
       }
 
       const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(
@@ -5171,7 +5215,7 @@ router.post('/reset-password', resetPasswordLimiter, validate(resetPasswordSchem
       }
       if (verifyError || !session?.access_token || !session?.refresh_token) {
         logger.warn('Reset password failed - verify otp failed', { error: verifyError?.message });
-        return res.status(400).json({ error: 'Invalid or expired reset token' });
+        return res.status(400).json(RESET_LINK_NOT_GOOD_REPLY);
       }
 
       const scopedClient = createAuthClient();

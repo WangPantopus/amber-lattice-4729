@@ -182,7 +182,7 @@ function AccountRow({ icon, label, value, onClick }: { icon: ReactNode; label: s
 
 /**
  * Your account: the places the old profile dashboard opened, as one short list (Connections with a count, Support
- * Trains, My tasks, Wallet, Saved places, My homes, Invite neighbors, Settings & privacy, Help), then Log out.
+ * Trains, My tasks, Wallet, Saved places, My homes, Invite neighbors, Settings & privacy, Help), then Sign out.
  */
 export function AccountSection({ saved = false }: { saved?: boolean } = {}) {
   const router = useRouter();
@@ -225,9 +225,9 @@ export function AccountSection({ saved = false }: { saved?: boolean } = {}) {
 
   const logOut = async () => {
     const yes = await confirmStore.open({
-      title: 'Log out of Pantopus?',
+      title: 'Sign out of Pantopus?',
       description: 'You can sign in again any time.',
-      confirmLabel: 'Log out',
+      confirmLabel: 'Sign out',
       variant: 'destructive',
     });
     if (yes) await signOut();
@@ -272,7 +272,7 @@ export function AccountSection({ saved = false }: { saved?: boolean } = {}) {
         className="mt-4 w-full min-h-[3.25rem] px-4 rounded-2xl border border-app bg-surface flex items-center gap-3 text-left text-base font-semibold text-red-700 hover-bg-app"
       >
         <LogOut aria-hidden="true" className="w-5 h-5" />
-        Log out
+        Sign out
       </button>
     </section>
   );

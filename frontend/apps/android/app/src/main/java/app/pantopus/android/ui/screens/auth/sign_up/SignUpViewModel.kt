@@ -449,6 +449,16 @@ class SignUpViewModel
                 }
         }
 
+        /** "Change email" opens the form as it was sent, for a new address. Never over anything typed since. */
+        fun startFrom(form: UiState) =
+            _uiState.update { now ->
+                if (now.hasInput) {
+                    now
+                } else {
+                    form.copy(fieldErrors = emptyMap(), hasAttemptedSubmit = false, isSubmitting = false, topLevelError = null, didSucceed = false)
+                }
+            }
+
         /**
          * Runs validation, then submits to `AuthRepository.signUp`. On
          * success flips `didSucceed = true` so the screen can route to the

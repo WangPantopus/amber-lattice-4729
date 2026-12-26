@@ -435,7 +435,7 @@ class SettingsIndexViewModel
                                 listOf(
                                     GroupedListRow(
                                         id = "signOut",
-                                        label = "Log out",
+                                        label = "Sign out",
                                         control = RowControl.Chevron,
                                         destructive = true,
                                     ),

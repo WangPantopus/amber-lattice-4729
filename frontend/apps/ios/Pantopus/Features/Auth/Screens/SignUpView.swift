@@ -11,7 +11,7 @@ import SwiftUI
 
 struct SignUpView: View {
     @Environment(AuthManager.self) private var auth
-    @State private var viewModel = SignUpViewModel()
+    @State private var viewModel: SignUpViewModel
     /// Return moves to the next field, which scrolls into view above the keyboard and the Create account bar.
     @FocusState private var focusedField: SignUpField?
 
@@ -28,12 +28,29 @@ struct SignUpView: View {
     /// **not** toggle the acceptance checkbox — mirrors RN
     /// (`src/app/(auth)/register.tsx:303-341`).
     var onOpenLegal: (LegalDocument) -> Void = { _ in }
-    /// "Already have an account? Log in" — back to Log in.
+    /// "Already have an account? Sign in" — back to Log in.
     var onLogIn: (() -> Void)?
     /// Invoked when signUp returns 201, with the email that was registered
     /// so the host can push `AuthRoute.verifyEmail(email:)` onto the auth
     /// stack and the verify-email surface can render + resend correctly.
-    let onSuccess: (String) -> Void
+    /// The form comes along, for "Change email" to open again as it was filled in.
+    let onSuccess: (String, SignUpViewModel) -> Void
+
+    init(
+        form: SignUpViewModel? = nil,
+        inviteCode: String? = nil,
+        onClose: @escaping () -> Void,
+        onOpenLegal: @escaping (LegalDocument) -> Void = { _ in },
+        onLogIn: (() -> Void)? = nil,
+        onSuccess: @escaping (String, SignUpViewModel) -> Void
+    ) {
+        _viewModel = State(initialValue: form ?? SignUpViewModel())
+        self.inviteCode = inviteCode
+        self.onClose = onClose
+        self.onOpenLegal = onOpenLegal
+        self.onLogIn = onLogIn
+        self.onSuccess = onSuccess
+    }
 
     var body: some View {
         FormShell(
@@ -78,7 +95,7 @@ struct SignUpView: View {
                         .pantopusTextStyle(.small)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                     Button(action: onLogIn) {
-                        Text("Log in")
+                        Text("Sign in")
                             .pantopusTextStyle(.small)
                             .fontWeight(.semibold)
                             .foregroundStyle(Theme.Color.primaryInk)
@@ -131,7 +148,7 @@ struct SignUpView: View {
             guard succeeded else { return }
             let email = viewModel.email.trimmingCharacters(in: .whitespaces).lowercased()
             viewModel.acknowledgeSuccess()
-            onSuccess(email)
+            onSuccess(email, viewModel)
         }
     }
 
@@ -495,6 +512,6 @@ struct ErrorBanner: View {
 }
 
 #Preview {
-    SignUpView(onClose: {}, onSuccess: { _ in })
+    SignUpView(onClose: {}, onSuccess: { _, _ in })
         .environment(AuthManager.previewSignedOut)
 }

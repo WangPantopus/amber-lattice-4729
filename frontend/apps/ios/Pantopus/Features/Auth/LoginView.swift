@@ -30,6 +30,8 @@ struct LoginView: View {
     @State private var viewModel = LoginViewModel()
     @State private var path: [AuthRoute] = []
     @State private var showPassword: Bool = false
+    /// The form Create account just sent, in memory only: "Change email" opens it again.
+    @State private var signedUpForm: SignUpViewModel?
     @State private var showRemoveConfirmation = false
     @State private var deepLink = DeepLinkRouter.shared
     /// The window this is in: signed out in two windows, an email's link opens in the one in use.
@@ -166,7 +168,7 @@ struct LoginView: View {
                                     .tint(Theme.Color.appTextInverse)
                             } else {
                                 HStack(spacing: Spacing.s1) {
-                                    Text("Log in")
+                                    Text("Sign in")
                                         .pantopusTextStyle(.body)
                                         .fontWeight(.semibold)
                                     Icon(.arrowRight, size: 16, color: Theme.Color.appTextInverse)
@@ -185,7 +187,7 @@ struct LoginView: View {
                     .padding(.top, Spacing.s5)
                     .disabled(!viewModel.canSubmit)
                     .accessibilityIdentifier("loginSubmitButton")
-                    .accessibilityLabel(viewModel.isLoading ? "Signing in" : "Log in")
+                    .accessibilityLabel(viewModel.isLoading ? "Signing in" : "Sign in")
                     .id(LoginKeyboardReveal.submitID)
 
                     // Unverified sign-in is a dead end without this: the
@@ -310,7 +312,8 @@ struct LoginView: View {
                     case let .signUp(inviteCode):
                         signUpScreen(inviteCode: inviteCode)
                     case .forgotPassword:
-                        ForgotPasswordView {
+                        // Starts with the address typed at sign-in.
+                        ForgotPasswordView(email: viewModel.email) {
                             if !path.isEmpty { path.removeLast() }
                         }
                     case let .resetPassword(token):
@@ -440,11 +443,14 @@ private extension LoginView {
     /// the new link, as Android does.
     func signUpScreen(inviteCode: String?) -> some View {
         SignUpView(
+            form: signedUpForm,
             inviteCode: inviteCode,
             onClose: closeSignUp,
             onOpenLegal: { document in path.append(.legal(document)) },
             onLogIn: { path = [] },
-            onSuccess: { email in
+            onSuccess: { email, form in
+                // "Change email" comes back to this form with everything but the address as it was.
+                signedUpForm = form
                 // Backend hard-gates login on email_confirmed_at
                 // today (see docs/mobile/auth-backend-contracts.md
                 // §"Backend gap discovered"). Route through the
@@ -463,7 +469,7 @@ private extension LoginView {
     }
 
     var headerTitle: String {
-        viewModel.arrivedConfirmed ? "Log in to finish" : "Log in to Pantopus"
+        viewModel.arrivedConfirmed ? "Sign in to finish" : "Sign in to Pantopus"
     }
 
     var headerSubtitle: String {
@@ -511,7 +517,7 @@ extension LoginView {
         case .unknown, .resetPassword, .verifyEmail, .joinInvite: return nil
         default: thing = "open the link you were sent"
         }
-        return "Log in or create an account to \(thing)."
+        return "Sign in or create an account to \(thing)."
     }
 }
 

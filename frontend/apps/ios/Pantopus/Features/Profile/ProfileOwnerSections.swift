@@ -247,7 +247,7 @@ struct ProfileAccountSection: View {
             Button(action: onLogOut) {
                 HStack(spacing: Spacing.s3) {
                     Icon(.power, size: 20, color: Theme.Color.error)
-                    Text("Log out")
+                    Text("Sign out")
                         .scaledFont(16, weight: .semibold)
                         .foregroundStyle(Theme.Color.error)
                     Spacer(minLength: Spacing.s0)
