@@ -242,7 +242,7 @@ const DESTINATIONS = [
     say: ['home', 'homes', 'my home', 'my house', 'change address', 'new address', 'update address', 'edit address', 'moved', 'moving', 'switch home', 'default home', 'set default home', 'manage home', 'remove home',
       'delete home', 'wrong address', 'claim status', 'check claim', 'my claim', 'residency status', 'ownership claim'] },
   { key: 'rentals', icon: 'home', title: 'Rental properties', detail: 'Homes you rent out', path: '/app/landlord/properties',
-    say: ['landlord', 'rental property', 'rental properties', 'tenant request', 'my tenants', 'rent out'] },
+    say: ['landlord', 'rental property', 'rental properties', 'my rental', 'my rentals', 'tenant request', 'my tenants', 'rent out'] },
   { key: 'other_address', icon: 'pin', title: 'Look up another address', detail: 'Before you rent or buy', path: '/app/place/scout',
     say: ['=look up an address', '=look up address', 'check address', 'other address', 'another address', 'check another address', 'different address', 'scout', 'scout address', 'before sign', 'before you sign'] },
   { key: 'add_home', icon: 'home', title: 'Add a home', detail: 'By its address', path: '/app/homes/new',
