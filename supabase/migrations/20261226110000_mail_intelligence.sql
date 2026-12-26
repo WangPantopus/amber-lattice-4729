@@ -40,7 +40,7 @@ REVOKE ALL ON FUNCTION public.mail_campaign_billed_reads(uuid[]) FROM PUBLIC, an
 GRANT EXECUTE ON FUNCTION public.mail_campaign_billed_reads(uuid[]) TO service_role;
 
 /*
- * The people behind a business's mail coupons since a day (null: ever), added up: never who.
+ * The people behind a business's mail coupons that arrived since a day (null: ever), added up: never who.
  *   online / in_store   uses by an account that ordered, booked or paid on Pantopus; uses scanned at the counter. A scan
  *                       names the account that clipped the coupon, not who came in, so those people are counted no further
  *   new_uses            online uses that were the account's first purchase from this business; known_uses are the rest
@@ -57,8 +57,9 @@ AS $$
   WITH uses AS (
     SELECT r.id, r.user_id, r.redeemed_at AS at, r.payment_id, r.booking_id, r.verified_by_user_id IS NOT NULL AS in_store
     FROM public."OfferRedemption" r
-    WHERE r.merchant_id = p_business_user_id AND r.campaign_id IS NOT NULL AND r.status = 'redeemed'
-      AND r.redeemed_at IS NOT NULL AND (p_since IS NULL OR r.redeemed_at >= p_since)
+    JOIN public."AdCampaign" c ON c.id = r.campaign_id AND c.business_user_id = p_business_user_id
+    WHERE r.merchant_id = p_business_user_id AND r.status = 'redeemed' AND r.redeemed_at IS NOT NULL
+      AND (p_since IS NULL OR c.starts_at >= p_since)
   ),
   online AS (SELECT * FROM uses WHERE NOT in_store AND user_id IS NOT NULL),
   people AS (SELECT DISTINCT user_id FROM online),

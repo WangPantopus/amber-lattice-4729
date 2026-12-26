@@ -22,6 +22,7 @@ const reach = require('./reach');
 const orderTargets = require('./orderTargets');
 const { K_ANON_MIN } = require('../place/densityReader');
 const C = require('./constants');
+const { smallerDiscount } = require('../campaignMoney/resultsPage');
 
 class CampaignError extends Error {
   constructor(statusCode, code, message, field = null) {
@@ -542,6 +543,9 @@ const AGAIN = {
       ? `The ring was ${ring(before.radius_miles)}. Now it’s ${ring(after.radius_miles)}${homes ? `, about ${homes.toLocaleString('en-US')} homes` : ''}.`
       : 'Choose who gets it this time.') },
   '30_days': { step: 'offer', change: (input) => ({ ...input, expires_in_days: 30 }), said: () => 'A copy that runs for 30 days.' },
+  smaller_discount: { step: 'offer', change: (input) => ({ ...input, offer: { ...input.offer, discount_value: smallerDiscount(input.offer) || input.offer?.discount_value } }),
+    said: ({ from, after }) => (after.offer?.discount_type === 'percentage' ? `A copy of “${from.name}” with ${after.offer.discount_value}% off.`
+      : `A copy of “${from.name}” with $${(after.offer.discount_value / 100).toFixed(2).replace(/\.00$/, '')} off.`) },
   words: { step: 'offer', change: (input) => input, said: ({ from }) => `A copy of “${from.name}”. Give it a new headline or photo.` },
   offer: { step: 'offer', change: (input) => input, said: ({ from }) => `A copy of “${from.name}”. Make the offer simpler, or its minimum lower.` },
 };
@@ -568,6 +572,42 @@ async function draftAgain(business, actorUserId, campaignId, change) {
   if (unread) throw new Error(unread.message);
   await supabaseAdmin.from('AdCampaign').update({ creative_payload: { ...(row.creative_payload || {}), again_of: tag } }).eq('id', made.id).eq('status', 'draft');
   return { campaign: made, step, said: words(row) };
+}
+
+const REMIND_DAYS = 21;
+
+/** "Remind me in 3 weeks", on "Don't send again yet": kept on the campaign, and told once by the hourly sweep (remindDue). */
+async function remindLater(businessUserId, campaignId) {
+  const row = await loadCampaign(businessUserId, campaignId);
+  const at = row.creative_payload?.remind_at || new Date(Date.now() + REMIND_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  if (!row.creative_payload?.remind_at) {
+    const { error } = await supabaseAdmin.from('AdCampaign').update({ creative_payload: { ...(row.creative_payload || {}), remind_at: at } }).eq('id', row.id);
+    if (error) throw new Error(error.message);
+  }
+  const zone = row.creative_payload?.time_zone || FALLBACK_TIME_ZONE;
+  return { remind_at: at, text: `We’ll remind you on ${DateTime.fromISO(at, { zone: 'utc' }).setZone(zone).toFormat('cccc, LLLL d')}.` };
+}
+
+/** Tells each owner whose reminder has come, once. */
+async function remindDue(now = new Date()) {
+  const { data, error } = await supabaseAdmin.from('AdCampaign').select('id, name, business_user_id, creative_payload')
+    .lte('creative_payload->>remind_at', now.toISOString()).is('creative_payload->>reminded_at', null).limit(100);
+  if (error) throw new Error(error.message);
+  let told = 0;
+  for (const row of data || []) {
+    const { data: mine } = await supabaseAdmin.from('AdCampaign').update({ creative_payload: { ...row.creative_payload, reminded_at: now.toISOString() } })
+      .eq('id', row.id).is('creative_payload->>reminded_at', null).select('id').maybeSingle();
+    if (!mine) continue;
+    const ownerId = await require('../../utils/businessPermissions').getBusinessPrimaryOwnerId(row.business_user_id);
+    if (!ownerId) continue;
+    await require('../notificationService').createNotification({
+      userId: ownerId, type: 'business_mail_campaign', title: 'Time for your next mailing?',
+      body: `It’s been 3 weeks since “${row.name}”. The homes nearby have had a rest from your offers.`,
+      link: `/app/businesses/${row.business_user_id}/dashboard?tab=mail`, metadata: { campaign_id: row.id, business_id: row.business_user_id },
+    });
+    told += 1;
+  }
+  return told;
 }
 
 async function listCampaigns(businessUserId, { limit = 50, offset = 0 } = {}) {
@@ -597,5 +637,5 @@ async function targetFor(businessUserId, input) {
     radius_meters: Math.round(input.radius_miles * C.METERS_PER_MILE), ...shared };
 }
 
-module.exports = { CampaignError, CAMPAIGN_COLUMNS, AGAIN: Object.keys(AGAIN), getCampaign, createDraft, updateDraft, draftAgain, listCampaigns, loadCampaign, loadLocation,
+module.exports = { CampaignError, CAMPAIGN_COLUMNS, AGAIN: Object.keys(AGAIN), getCampaign, createDraft, updateDraft, draftAgain, remindLater, remindDue, listCampaigns, loadCampaign, loadLocation,
   targetFor, view, offerPill };

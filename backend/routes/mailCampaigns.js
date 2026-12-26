@@ -15,6 +15,9 @@
  *   PATCH /:businessId/mail-campaigns/:campaignId      ads.manage  change a draft; 409 CAMPAIGN_LOCKED once funded
  *   POST  /:businessId/mail-campaigns/:campaignId/draft-again
  *                                                      ads.manage  { change }: a new draft from one that went out
+ *   POST  /:businessId/mail-campaigns/:campaignId/remind
+ *                                                      ads.manage  a reminder in 3 weeks, instead of sending again now
+ *   PATCH /:businessId/mail-campaigns/margin           ads.manage  { margin_pct }: what it keeps of a $100 sale; null forgets
  *   POST  /:businessId/mail-campaigns/:campaignId/send-note
  *                                                      ads.manage  send a free customer note (2 per 30 days)
  *
@@ -24,6 +27,7 @@
 
 const express = require('express');
 const Joi = require('joi');
+const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const requireFeatureFlag = require('../middleware/requireFeatureFlag');
@@ -202,6 +206,22 @@ router.post('/:businessId/mail-campaigns', verifyToken, flagged, validate(create
   }
 });
 
+// Before the campaign's own PATCH, whose address it would match.
+const marginSchema = Joi.object({ margin_pct: Joi.number().integer().min(1).max(100).allow(null).required() });
+
+router.patch('/:businessId/mail-campaigns/margin', verifyToken, flagged, validate(marginSchema), async (req, res) => {
+  try {
+    const acting = await actingFor(req, res, 'ads.manage');
+    if (!acting) return undefined;
+    const { error } = await supabaseAdmin.from('BusinessProfile').update({ default_margin_pct: req.body.margin_pct }).eq('business_user_id', acting.business.id);
+    if (error) throw new Error(error.message);
+    audit({ businessUserId: acting.business.id, actorUserId: req.user.id, action: 'mail_campaign.margin', targetType: 'BusinessProfile', targetId: acting.business.id });
+    return res.json({ margin_pct: req.body.margin_pct });
+  } catch (err) {
+    return sendError(res, err, 'mailCampaigns.margin_failed');
+  }
+});
+
 router.patch('/:businessId/mail-campaigns/:campaignId', verifyToken, flagged, validate(updateSchema), async (req, res) => {
   try {
     if (!UUID.test(req.params.campaignId)) return res.status(404).json({ error: "That campaign isn't one of this business's.", code: 'CAMPAIGN_NOT_FOUND' });
@@ -229,6 +249,17 @@ router.post('/:businessId/mail-campaigns/:campaignId/draft-again', verifyToken, 
     return res.status(201).json(made);
   } catch (err) {
     return sendError(res, err, 'mailCampaigns.draft_again_failed');
+  }
+});
+
+router.post('/:businessId/mail-campaigns/:campaignId/remind', verifyToken, flagged, async (req, res) => {
+  try {
+    if (!UUID.test(req.params.campaignId)) return res.status(404).json({ error: "That campaign isn't one of this business's.", code: 'CAMPAIGN_NOT_FOUND' });
+    const acting = await actingFor(req, res, 'ads.manage');
+    if (!acting) return undefined;
+    return res.json(await campaigns.remindLater(acting.business.id, req.params.campaignId));
+  } catch (err) {
+    return sendError(res, err, 'mailCampaigns.remind_failed');
   }
 });
 
