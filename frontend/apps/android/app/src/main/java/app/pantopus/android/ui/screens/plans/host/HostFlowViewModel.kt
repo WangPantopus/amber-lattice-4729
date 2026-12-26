@@ -107,7 +107,13 @@ data class HostHome(
     val city: String?,
     val latitude: Double?,
     val longitude: Double?,
-)
+) {
+    /** "Your home in Camas". */
+    val saysCity: String get() = listOfNotNull("Your home", city?.let { "in $it" }).joinToString(" ")
+
+    /** "Maya's home, Camas", for someone with more than one. */
+    val saysWhich: String get() = listOfNotNull(name, city).filter(String::isNotBlank).joinToString(", ").ifEmpty { "Your home" }
+}
 
 /** Everything the host is filling in. */
 data class HostDraft(
@@ -216,7 +222,9 @@ data class HostUi(
     val zone: ZoneId = ZoneId.systemDefault(),
     val games: List<PlanGameDto> = emptyList(),
     val sports: PlansSportsDto? = null,
+    /** "My place", and the homes to choose from. */
     val home: HostHome? = null,
+    val homes: List<HostHome> = emptyList(),
     val places: List<PlanNearbyPlaceDto> = emptyList(),
     val placesLoading: Boolean = false,
     /** The server is still gathering the area's places (a first look can take up to a minute). */
@@ -550,7 +558,9 @@ class HostFlowViewModel
         private suspend fun loadContext(gameId: String?) {
             val generation = ++gamesGeneration
             val payload = (viewing.current() as? NetworkResult.Success)?.data ?: viewing.currentCopy()
-            val home = payload?.homes?.firstOrNull()?.let { HostHome(it.id, it.name, it.city, it.latitude, it.longitude) }
+            // The server puts the home they live in first.
+            val homes = payload?.homes.orEmpty().map { HostHome(it.id, it.name, it.city, it.latitude, it.longitude) }
+            val home = homes.firstOrNull { it.id == _ui.value.home?.id } ?: homes.firstOrNull()
             val homePoints = payload?.homes.orEmpty().mapNotNull { h -> h.latitude?.let { lat -> h.longitude?.let { lat to it } } }
             val reply = (repository.games("composer") as? NetworkResult.Success)?.data
             val games = reply?.games.orEmpty()
@@ -561,6 +571,7 @@ class HostFlowViewModel
             _ui.update {
                 it.copy(
                     home = home,
+                    homes = homes,
                     homePoints = homePoints,
                     hostVerified = verified,
                     businesses = businesses,
@@ -758,6 +769,9 @@ class HostFlowViewModel
                     draft.copy(atHome = false, online = false)
                 }
             }
+
+        /** Another of the host's homes, for someone with more than one. */
+        fun chooseHome(id: String) = _ui.update { ui -> ui.copy(home = ui.homes.firstOrNull { it.id == id } ?: ui.home) }
 
         /** Where (Plans step 3): "A place", "My place" / "My porch", or "Online" ([HostWhere]). */
         fun setWhere(choice: String) {

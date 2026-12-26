@@ -138,7 +138,8 @@ class HouseholdAvailabilityViewModel
             return when (val result = homes.myHomes()) {
                 is NetworkResult.Success -> {
                     val home =
-                        result.data.sharedHomes.firstOrNull { it.occupancy?.isActive == true }
+                        result.data.livingIn?.takeIf { it.hasSharedAccess }
+                            ?: result.data.sharedHomes.firstOrNull { it.occupancy?.isActive == true }
                             ?: result.data.sharedHomes.firstOrNull()
                     if (home != null) {
                         homeId = home.id
