@@ -22,7 +22,7 @@ struct HolidayCardFlowView: View {
     private let onSeeInSent: ((String?) -> Void)?
     /// Back out of the flow (before anything is sent).
     private let onClose: () -> Void
-    /// Done once it's sent ("Back to your mail", step 5's Done); `onClose` when nil.
+    /// Done once it's sent (step 5's Done); `onClose` when nil.
     private let onDone: (() -> Void)?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var phase

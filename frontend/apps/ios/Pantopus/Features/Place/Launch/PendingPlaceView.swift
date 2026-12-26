@@ -26,7 +26,7 @@ struct PendingPlaceView: View {
                 } else {
                     VStack(alignment: .leading, spacing: Spacing.s4) {
                         title
-                        Text("This preview expired or was cleared. You can look up the address again from Explore.")
+                        Text("This preview expired or was cleared. You can look up the address again in Place.")
                         Button("Continue", action: onDone)
                     }
                     // One column: the larger page, not across the fold.

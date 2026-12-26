@@ -12,7 +12,7 @@ extension HubTabRoot {
     /// Whether this build has a way to the place: one it doesn't know, or a feature it was built without, never shows.
     static func opens(_ place: GoToPlace) -> Bool {
         switch place.key {
-        case "messages", "new_message", "new_group", "profile", "invite_people": true
+        case "messages", "new_message", "new_group", "profile", "invite_people", "share_profile": true
         case "new_post", "new_moment", "new_plan": true
         case "saved", "saved_posts": true
         default: route(forGoTo: place) != nil || link(forGoTo: place).map(DeepLinkRouter.shared.canResolve(path:)) == true
@@ -29,9 +29,11 @@ extension HubTabRoot {
     /// The features a build can be without (`LaunchFeatures`).
     private static func isInThisBuild(_ key: String) -> Bool {
         switch key {
-        case "bookings": LaunchFeatures.publicScheduling
+        case "bookings", "booking_page", "session_packages": LaunchFeatures.publicScheduling
         case "sell", "my_listings", "marketplace": LaunchFeatures.marketplace
         case "post_task", "my_tasks": LaunchFeatures.openGigs
+        case "mail_search", "hold_mail", "stamps", "stamp_book", "mail_tasks", "mail_records": LaunchFeatures.mailbox
+        case "write_letter", "mail_community": LaunchFeatures.mailbox && LaunchFeatures.mailExtras
         case "home_calendar", "home_bills", "home_packages", "home_pets", "home_polls": LaunchFeatures.householdExtras
         default: true
         }
@@ -48,6 +50,8 @@ extension HubTabRoot {
         "receipts": .activityHub(segment: .receipts),
         "orders": .activityHub(segment: .orders),
         "bookings": .activityHub(segment: .bookings),
+        "session_packages": .scheduling(.myPackages),
+        "booking_page": .scheduling(.hub(owner: .personal)),
         "rewards": .activityHub(segment: .rewards),
         "activity": .activityHub(segment: nil),
         "shop": .orderBookShop,
@@ -63,6 +67,24 @@ extension HubTabRoot {
         "memory": .assistantMemory,
         "taken_care_of": .assistantRules,
         "help": .helpCenter,
+        "tips": .guidanceTips,
+        "legal": .settingsAt(.legal),
+        "data_export": .dataExport,
+        "known_businesses": .knownBusinesses,
+        // Both are cards of the Privacy page.
+        "app_lock": .privacySettings,
+        "made_up_name": .privacySettings,
+        // "Games and teams" there.
+        "teams": .notificationSettings,
+        // What Mail holds.
+        "mail_search": .mailboxSearch,
+        "hold_mail": .vacationHold,
+        "stamps": .stamps,
+        "stamp_book": .stamps,
+        "mail_tasks": .mailTaskList(mailId: nil, mailSubject: nil, mailSender: nil),
+        "mail_records": .homeRecords,
+        "write_letter": .ceremonialMail(),
+        "mail_community": .communityMail,
         // Everything else.
         "support_trains": .supportTrains,
         "support_train_new": .startSupportTrain,
@@ -72,6 +94,11 @@ extension HubTabRoot {
         "post_task": .quickPostGig(category: GigsCategory.all.rawValue),
         "my_tasks": .myTasks,
         "connections": .connections(initialTab: nil),
+        "find_people": .universalSearch,
+        "verified_homes": .verifiedHomesNearby,
+        "other_address": .savePlace,
+        // My homes ends with "Rental properties on the web".
+        "rentals": .myHomes,
         "notifications": .notifications,
         "my_posts": .myPosts(initialTab: nil),
         "homes": .myHomes,
@@ -103,6 +130,11 @@ extension HubTabRoot {
         "home_record": { .homeRecord(homeId: $0) },
         "verify_address": { .verifyResidency(homeId: $0) },
         "home_settings": { .homeSettings(homeId: $0) },
+        "home_tools": { .homeDashboard(homeId: $0) },
+        "home_block": { .placeDetail(homeId: $0, group: .block) },
+        "home_seen": { .privacyMirror(homeId: $0) },
+        "home_notes": { _ in .neighborInbox },
+        "message_homes": { .neighborCompose(homeId: $0, address: "", recipient: nil) },
         "home_transfer": { .homeOwners(homeId: $0) }
     ]
 
@@ -130,7 +162,8 @@ extension HubTabRoot {
             NewMessageView.groupAsked = place.key == "new_group"
             tabs.messagesRequest = .newMessage
             tabs.openMessages()
-        case "profile", "invite_people": tabs.selected = .profile
+        // Its share button is at the top right.
+        case "profile", "invite_people", "share_profile": tabs.selected = .profile
         case "new_post": tabs.createAsked = .post
         case "new_moment": tabs.createAsked = .moment
         case "new_plan": tabs.createAsked = .plan

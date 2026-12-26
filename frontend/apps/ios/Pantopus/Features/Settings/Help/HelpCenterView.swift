@@ -221,7 +221,7 @@ public struct HelpCenterView: View {
             Item(
                 question: "What's the difference between mail and a chat?",
                 answer: "Mail is asynchronous and ceremonial — it lands in your mailbox, can carry attachments and trust signals, " +
-                    "and you reply when you're ready. Chats are real-time and live in the inbox tab."
+                    "and you reply when you're ready. Chats are real-time and open from the speech bubble at the top right."
             ),
             Item(
                 question: "Why didn't my message send?",

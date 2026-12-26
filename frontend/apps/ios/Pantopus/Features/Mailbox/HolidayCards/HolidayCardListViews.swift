@@ -294,10 +294,10 @@ struct HolidayCardListSentView: View {
                             Task { await viewModel.sendList() }
                         }
                         .accessibilityIdentifier("sendCardSendRest")
-                        HolidayCardPaperButton(title: "Back to your mail", fullWidth: true, action: onDone)
+                        HolidayCardPaperButton(title: "Done", fullWidth: true, action: onDone)
                             .accessibilityIdentifier("sendCardBackToMail")
                     } else {
-                        HolidayCardWaxButton(title: "Back to your mail", action: onDone)
+                        HolidayCardWaxButton(title: "Done", action: onDone)
                             .accessibilityIdentifier("sendCardBackToMail")
                     }
                     if let onSeeInSent {

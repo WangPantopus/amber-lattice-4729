@@ -339,3 +339,34 @@ struct UniversalSearchShimmer<Top: View>: View {
         }
     }
 }
+
+// MARK: - Somebody who isn't here yet
+
+/// "Invite someone to Pantopus", under a search for people that found nobody: the person's own invite link, from their
+/// phone's share sheet.
+struct UniversalSearchInviteButton: View {
+    @State private var isInviting = false
+
+    var body: some View {
+        Button { isInviting = true } label: {
+            HStack(spacing: Spacing.s2) {
+                Icon(.userPlus, size: 16, color: Theme.Color.primaryInk)
+                Text("Invite someone to Pantopus")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.Color.primaryInk)
+            }
+            .padding(.horizontal, Spacing.s5)
+            .frame(minHeight: 44)
+            .background(Theme.Color.appSurface)
+            .overlay(
+                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                    .stroke(Theme.Color.appBorder, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift(cornerRadius: Radii.lg)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("universalSearchInvite")
+        .systemShareSheet(isPresented: $isInviting) { InviteLinks.shareItems }
+    }
+}
