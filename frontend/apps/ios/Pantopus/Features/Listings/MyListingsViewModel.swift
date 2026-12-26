@@ -83,11 +83,12 @@ final class MyListingsViewModel: ListOfRowsDataSource {
     /// With private matches on, both kinds and every offer stand in one place of their own.
     var banner: BannerConfig? {
         guard DealPrivateFlags.shared.isOn else { return nil }
+        let opens: @Sendable () -> Void = { [weak self] in Task { @MainActor in self?.showsSelling = true } }
         return BannerConfig(
             icon: .handCoins,
             title: "Everything you sell, in one place",
             subtitle: "Public listings, private matches and every offer",
-            onTap: { [weak self] in Task { @MainActor in self?.showsSelling = true } }
+            onTap: opens
         )
     }
 

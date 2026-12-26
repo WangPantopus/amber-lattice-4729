@@ -199,15 +199,6 @@ struct GoodsItemSection: View {
         .onAppear(perform: startOffer)
     }
 
-    /// The price and the hour the search that found it showed, where the owner still has that hour.
-    private func startOffer() {
-        guard can?.offer == true, goods?.myOffer == nil, offerText.isEmpty,
-              let start = PrivateOfferHandover.take(for: dispatch.id) else { return }
-        offerText = DealMoney.typed(cents: start.amountCents)
-        let from = DealTimes.date(start.window?.startAt)
-        window = from.flatMap { from in goods?.slots.first { DealTimes.date($0.startAt) == from } }
-    }
-
     private var offerForm: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             DispatchHeading(text: dispatch.routeMode == "item_sale" ? "Make an offer" : "Ask for it")
@@ -346,6 +337,17 @@ struct GoodsItemSection: View {
     private func returned() async {
         await actions.handoff("returned", photos: photos.fileIds)
         if actions.problem == nil { photos = DispatchPhotoTray() }
+    }
+}
+
+private extension GoodsItemSection {
+    /// The price and the hour the search that found it showed, where the owner still has that hour.
+    func startOffer() {
+        guard can?.offer == true, goods?.myOffer == nil, offerText.isEmpty,
+              let start = PrivateOfferHandover.take(for: dispatch.id) else { return }
+        offerText = DealMoney.typed(cents: start.amountCents)
+        let from = DealTimes.date(start.window?.startAt)
+        window = from.flatMap { from in goods?.slots.first { DealTimes.date($0.startAt) == from } }
     }
 }
 
