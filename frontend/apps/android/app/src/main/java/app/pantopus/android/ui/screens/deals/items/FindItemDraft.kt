@@ -8,6 +8,7 @@ import app.pantopus.android.data.api.models.deals.FactRowDto
 import app.pantopus.android.data.api.models.deals.ItemGoalTermsDto
 import app.pantopus.android.data.api.models.deals.ItemMustDto
 import app.pantopus.android.ui.screens.deals.FirstOffer
+import app.pantopus.android.ui.screens.deals.bid.asTyped
 import org.json.JSONArray
 import org.json.JSONObject
 

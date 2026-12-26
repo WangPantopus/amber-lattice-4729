@@ -8,15 +8,12 @@ import app.pantopus.android.data.api.models.deals.ItemGoalTermsDto
 import app.pantopus.android.data.api.models.deals.ItemPreviewResponse
 import app.pantopus.android.ui.screens.deals.FirstOffer
 import app.pantopus.android.ui.screens.deals.ReadingOf
+import app.pantopus.android.ui.screens.deals.bid.asTyped
 import app.pantopus.android.ui.screens.deals.bid.dollarsToCents
-import app.pantopus.android.ui.screens.deals.bid.typedDollars
 import org.json.JSONObject
 
 private const val LEAST_CENTS = 100
 private const val CHECK = "Check this amount."
-
-/** An amount from the server as somebody would have typed it. */
-internal fun Int?.asTyped(): String = this?.takeIf { it > 0 }?.let { typedDollars(it / 100.0) }.orEmpty()
 
 /** What an amount can't be, or null; none is fine. */
 internal fun amountProblem(typed: String): String? = CHECK.takeIf { typed.isNotBlank() && (dollarsToCents(typed) ?: 0) < LEAST_CENTS }

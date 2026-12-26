@@ -8,9 +8,9 @@ import app.pantopus.android.data.api.models.deals.DealTermsDto
 import app.pantopus.android.data.api.models.deals.DealWindowDto
 import app.pantopus.android.ui.screens.deals.FirstOffer
 import app.pantopus.android.ui.screens.deals.Reading
+import app.pantopus.android.ui.screens.deals.bid.asTyped
 import app.pantopus.android.ui.screens.deals.bid.dollarsToCents
 import app.pantopus.android.ui.screens.deals.bid.rangeWords
-import app.pantopus.android.ui.screens.deals.items.asTyped
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.DayOfWeek

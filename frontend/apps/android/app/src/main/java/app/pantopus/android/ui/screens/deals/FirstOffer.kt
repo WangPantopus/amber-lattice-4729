@@ -3,7 +3,7 @@
 package app.pantopus.android.ui.screens.deals
 
 import app.pantopus.android.data.api.models.deals.SuggestedDto
-import app.pantopus.android.ui.screens.deals.items.asTyped
+import app.pantopus.android.ui.screens.deals.bid.asTyped
 import org.json.JSONObject
 
 /**
