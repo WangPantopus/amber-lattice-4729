@@ -1013,7 +1013,9 @@ router.post('/map/ask', searchLimiter, async (req, res) => {
     if (box.south >= box.north || box.west >= box.east) {
       return res.status(400).json({ error: 'Send a map area with south < north and west < east.', code: 'SEARCH_INVALID' });
     }
-    res.json(await mapAsk.askMapEnhanced(req.user, { q, box, time, center: await hereIn(box, req.user.id) }));
+    res.json(await mapAsk.askMapEnhanced(req.user, {
+      q, box, time, center: await hereIn(box, req.user.id), withoutAi: aiSetting.withoutAi(req),
+    }));
   } catch (error) {
     sendError(res, error, 'map_ask');
   }
