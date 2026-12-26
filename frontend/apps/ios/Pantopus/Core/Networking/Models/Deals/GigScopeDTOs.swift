@@ -278,6 +278,7 @@ public struct GigCompareResponse: Decodable, Sendable, Hashable {
     public let talks: [GigTalkItem]?
     /// The one Pantopus reserved for a poster who let it handle everything.
     public let reservation: GigReservation?
+    public let endedReservation: GigEndedReservation?
     /// Somebody is booked: that stands where the recommendation stood.
     public let booked: Booked?
 
@@ -290,6 +291,7 @@ public struct GigCompareResponse: Decodable, Sendable, Hashable {
         case reviewLine = "review_line"
         case reviewBy = "review_by"
         case profilesLabel = "profiles_label"
+        case endedReservation = "ended_reservation"
     }
 }
 
@@ -419,6 +421,8 @@ public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
     public let talk: Talk?
     /// "Pantopus, for Alex": it said yes for them.
     public let byLine: String?
+    /// When, and in one line whether everything asked for is part of it.
+    public let card: ItemCard?
 
     /// Its payment was begun and not finished: "Finish $85 booking".
     public var isBeingPaid: Bool {
@@ -431,7 +435,7 @@ public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, person, rows, extras, message, review, counter, status, badge, propose, talk
+        case id, person, rows, extras, message, review, counter, status, badge, propose, talk, card
         case userId = "user_id"
         case updatedAt = "updated_at"
         case amountCents = "amount_cents"

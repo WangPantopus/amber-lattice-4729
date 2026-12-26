@@ -18,7 +18,7 @@ final class HandoverModel {
     }
 
     enum Step: Equatable {
-        case hold, yes, cancel, problem, dontHave, stillHave, handedOver, code
+        case hold, yes, cancel, problem, dontHave, stillHave, handedOver, code, time
     }
 
     enum Sheet: String, Identifiable {
@@ -51,11 +51,13 @@ final class HandoverModel {
     let listingId: String
     /// Nil: whichever is under way. Once one was found the page stays with it, wherever it stands.
     private var offerId: String?
-    private(set) var title: String?
+    /// What changes hands, for its name and its photo.
+    private(set) var listing: ListingDTO?
+    @ObservationIgnored let named: String?
     private(set) var stage = Stage.reading
     private(set) var offer: ListingOfferDTO?
     private(set) var busy: Step?
-    private(set) var said: Said?
+    var said: Said?
     /// For a moment after the page changed none of its buttons takes a tap that was meant for the one before.
     private(set) var isSettling = false
     var sheet: Sheet?
@@ -73,7 +75,7 @@ final class HandoverModel {
     init(listingId: String, offerId: String?, title: String? = nil, api: APIClient = .shared) {
         self.listingId = listingId
         self.offerId = offerId
-        self.title = title
+        named = title
         self.api = api
         // At a door without a connection the page may never load, and the code is on this phone.
         code = KeptHandoverCodes.code(listingId: listingId, offerId: offerId)
@@ -145,7 +147,7 @@ final class HandoverModel {
     }
 
     private static func key(_ now: HandoverNow?) -> String? {
-        now.map { "\($0.state)|\($0.title)" }
+        now.map { "\($0.state)|\($0.title)|\($0.time?.open?.id ?? "")" }
     }
 
     // MARK: Reading
@@ -162,8 +164,8 @@ final class HandoverModel {
             // What was there stays; its buttons ask the server anyway.
             if offer == nil { stage = .unread(DealWords.reading(error)) }
         }
-        if title == nil, let detail: ListingDetailResponse = try? await api.request(ListingsEndpoints.detail(id: listingId)) {
-            title = detail.listing.title
+        if listing == nil, let detail: ListingDetailResponse = try? await api.request(ListingsEndpoints.detail(id: listingId)) {
+            listing = detail.listing
         }
     }
 
@@ -203,13 +205,10 @@ final class HandoverModel {
 
     /// How often the page is read again, and when a button's time comes. While it stays the same, the same reading goes on.
     var rhythm: Rhythm {
-        let times = [confirm?.opensAt, now?.cancel?.freeUntil, now?.code?.showFrom, code?.showFrom].compactMap(DealTimes.date)
+        let times = [
+            confirm?.opensAt, now?.cancel?.freeUntil, now?.code?.showFrom, code?.showFrom, now?.time?.open?.expiresAt
+        ].compactMap(DealTimes.date)
         return Rhythm(seconds: seconds, next: times.filter { $0 > Date() }.min())
-    }
-
-    struct Rhythm: Hashable {
-        let seconds: Double
-        let next: Date?
     }
 
     private var seconds: Double {
@@ -293,7 +292,7 @@ final class HandoverModel {
         case .handedOver: await send(.handedOver, ListingOffersEndpoints.handedOver(listingId: listingId, offerId: id))
         case .yes: await pay(id)
         case .hold: await hold(id)
-        case .problem, .code: false
+        case .problem, .code, .time: false
         }
     }
 
@@ -361,7 +360,7 @@ final class HandoverModel {
 
     /// One step, then the page as the server has it. True when it went.
     @discardableResult
-    private func send(_ step: Step, _ endpoint: Endpoint) async -> Bool {
+    func send(_ step: Step, _ endpoint: Endpoint) async -> Bool {
         guard busy == nil, !isSettling else { return false }
         said = nil
         guard NetworkMonitor.shared.isOnline else {
@@ -470,6 +469,8 @@ extension HandoverModel {
             if now?.code?.fetch != true { forgetCode() }
             return
         }
+        // One for other terms, or another time, counts for nothing: never shown while the new one is on its way.
+        if KeptHandoverCodes.isForOther(terms: wanted.key, offerId: offerId) { forgetCode() }
         if codeKey != wanted.key { Task { await getCode() } }
     }
 

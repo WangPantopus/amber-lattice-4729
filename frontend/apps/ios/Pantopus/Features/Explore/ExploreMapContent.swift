@@ -173,6 +173,8 @@ public struct ExploreEntity: Identifiable, Sendable, Hashable {
     public let verified: Bool
     /// Honoured by the "Open now" filter toggle.
     public let openNow: Bool
+    /// Its point was moved by the server: it is somewhere near, and drawn with the area around it.
+    public let isArea: Bool
 
     public init(
         id: String,
@@ -190,7 +192,8 @@ public struct ExploreEntity: Identifiable, Sendable, Hashable {
         geocodePlaceId: String? = nil,
         sourceId: String? = nil,
         verified: Bool,
-        openNow: Bool
+        openNow: Bool,
+        isArea: Bool = false
     ) {
         self.id = id
         self.kind = kind
@@ -208,6 +211,7 @@ public struct ExploreEntity: Identifiable, Sendable, Hashable {
         self.sourceId = sourceId
         self.verified = verified
         self.openNow = openNow
+        self.isArea = isArea
     }
 
     public var coordinate: CLLocationCoordinate2D {

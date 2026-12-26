@@ -46,7 +46,8 @@ Top to bottom, the same on all three apps (web: the desktop sidebar's lower part
   still in Mail.
 - **`Active now`**, only when something needs the person: for example "1 pickup order ready · 1 bill to pay · 1 quote
   waiting". It opens Orders, bookings & rewards on Active. A new person never sees it.
-- **DO:** Order, book & shop · Post or ask · Pay & Wallet (badge for bills to pay).
+- **DO:** Order, book & shop · Post or ask · Pay & Wallet (badge for bills to pay) · Tax appeal, with a line under it saying what it is
+  for (December 26, 2026).
 - **ACTIVITY:** Orders, bookings & rewards.
 - **MY PLACES:** My Homes (`Add your home` with none) · My Businesses (`List your business` with none) · Connections.
 - **More** (collapsed): every older row the spec did not name, under its own gate. On the phones Search, My Pulse and

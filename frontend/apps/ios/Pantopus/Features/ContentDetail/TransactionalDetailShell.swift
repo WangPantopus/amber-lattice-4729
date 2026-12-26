@@ -1022,6 +1022,9 @@ public struct TransactionalDetailShell: View {
             }
         case let .locationMap(m):
             ContentDetailLocationMapView(map: m)
+        case let .standing(m):
+            DealCard(title: m.title, line: m.line, tone: m.waits ? .warning : .plain, identifier: "gigDetail.reserved")
+                .padding(.horizontal, Spacing.s5)
         case .fromTo, .lineItems, .summary:
             invoiceModuleView(module)
         }

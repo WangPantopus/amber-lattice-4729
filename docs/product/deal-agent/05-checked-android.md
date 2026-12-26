@@ -288,13 +288,15 @@ December 26, 2026, in an emulator against local servers, with a stand-in for Str
 - What stands against it is said before: a month that is nearly used up, beside the numbers and beside the words, and the thirty days after two late
   cancellations. Then only "Ask me before any hold" can be chosen, and nothing leads to a new card.
 - Why nothing is held stands on the purchase: the hours, too late for the handover, a declined card. The hold, its receipt, a free and a late cancellation.
-- A take-back, a pause and a stop that the server couldn't do: its sentence stands on the page, the permission and the search go on, and the next try works.
+- A take-back, a pause, a stop and a deletion that the server couldn't do: its sentence stands on the page, and nothing else has changed. A stop that
+  only canceled the offer says that. A search that is paused or over keeps the way to what is still reserved.
 - With the switch off, and with a server that doesn't know it, there is no trace.
 
 **A new handover time** (09, section 11.1; `deal_reserve`)
 
 - Suggest, yes, no and take back, from both sides, three of them with a lost answer: it happened once, and the other one heard it once.
 - The other one was first: "Jamie said yes first. Tue · 9–10 AM counts now.", and "suggested another time first. Answer that one."
+- For an item that Pantopus holds by itself, too, from both sides: the hold stays.
 - After two changes the reason stands where the button was. The buyer's code for the old hour leaves the phone, also without a connection.
 
 **Too much text for a private match:** "Review as a public listing" stands at the counter, and the text stays. Seen at 1,078 characters.

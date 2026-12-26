@@ -109,6 +109,10 @@ final class ListingComposeWizardViewModel: WizardModel {
     @ObservationIgnored var homeReading: Task<Void, Never>?
     /// The place was chosen here: editing leaves it alone otherwise.
     var hasChangedPlace = false
+    /// The place of the one that is being changed, as it is up.
+    var listed = ListingListedPlace()
+    /// Whether it is shown on the map was chosen here.
+    var hasChosenPin = false
 
     // MARK: - Init
 
@@ -169,6 +173,7 @@ final class ListingComposeWizardViewModel: WizardModel {
                 ListingsEndpoints.detail(id: listingId)
             )
             if let block = response.listing.item { item.open(block, category: response.listing.category ?? "") }
+            listed = ListingListedPlace(response.listing)
             form = Self.project(from: response.listing, jumpToStep: jumpToStep)
         } catch {
             errorMessage = (error as? APIError)?.errorDescription
@@ -470,8 +475,11 @@ final class ListingComposeWizardViewModel: WizardModel {
     }
 
     func setLocationKind(_ kind: ListingComposeLocationKind) {
-        if kind != form.locationKind { hasChangedPlace = true }
+        guard kind != form.locationKind else { return }
+        hasChangedPlace = true
         form.locationKind = kind
+        // Chosen for the other place, not for this one.
+        form.showsOnMap = false
     }
 
     func setLocationLabel(_ value: String) {
@@ -489,8 +497,16 @@ final class ListingComposeWizardViewModel: WizardModel {
         hasChangedPlace = true
     }
 
+    func setShowsOnMap(_ value: Bool) {
+        guard value != form.showsOnMap else { return }
+        form.showsOnMap = value
+        hasChosenPin = true
+    }
+
     func setAudience(_ audience: ListingAudience) {
         form.audience = audience
+        // A private match never has a pin, and a public one gets it only from its seller's own tap.
+        form.showsOnMap = false
     }
 
     /// The last page speaks of what went up, not of what the form says.

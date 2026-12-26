@@ -163,6 +163,8 @@ struct StepUpPasswordSheet: View {
             "Enter your password to sign out your devices."
         case .changeSecurityPrefs:
             "Enter your password to change your security settings."
+        case .allowItemHold:
+            "Enter your password to allow this once."
         case .generic:
             "Enter your password to continue."
         }

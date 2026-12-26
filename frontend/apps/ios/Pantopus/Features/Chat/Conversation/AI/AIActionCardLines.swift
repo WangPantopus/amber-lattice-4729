@@ -20,6 +20,7 @@ struct AIActionLines: View {
                     Text(line.label)
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                         .frame(width: 76, alignment: .leading)
                     Text(line.value)
                         .font(.system(size: 12))

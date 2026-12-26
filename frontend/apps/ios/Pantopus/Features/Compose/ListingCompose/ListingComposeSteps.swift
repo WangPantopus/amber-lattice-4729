@@ -331,6 +331,8 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
     public var locationLabel: String
     /// Where the meet point is, once it was picked from the list.
     public var meetPoint: ListingComposePoint?
+    /// "Show about where it is on the map": off until the seller turns it on (`ListingComposePlace.swift`).
+    public var showsOnMap: Bool
     /// Backend product category (`furniture`, `electronics`, …): the
     /// "Kind of item" picked, AI-derived for snap drafts, hydrated from
     /// the listing in edit mode. Falls back to
@@ -360,6 +362,7 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
         locationKind: ListingComposeLocationKind? = nil,
         locationLabel: String = "",
         meetPoint: ListingComposePoint? = nil,
+        showsOnMap: Bool = false,
         backendCategory: String? = nil,
         ingredients: String = "",
         bestByDay: String? = nil,
@@ -380,6 +383,7 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
         self.locationKind = locationKind
         self.locationLabel = locationLabel
         self.meetPoint = meetPoint
+        self.showsOnMap = showsOnMap
         self.backendCategory = backendCategory
         self.ingredients = ingredients
         self.bestByDay = bestByDay
@@ -402,6 +406,7 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
         case locationKind
         case locationLabel
         // Not `meetPoint`: a point stays off the disk, where a sign-out wouldn't clear it. Picked again, it is back.
+        case showsOnMap
         case backendCategory
         case ingredients
         case bestByDay
@@ -425,6 +430,7 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
         locationKind = try container.decodeIfPresent(ListingComposeLocationKind.self, forKey: .locationKind)
         locationLabel = try container.decodeIfPresent(String.self, forKey: .locationLabel) ?? ""
         meetPoint = nil
+        showsOnMap = try container.decodeIfPresent(Bool.self, forKey: .showsOnMap) ?? false
         backendCategory = try container.decodeIfPresent(String.self, forKey: .backendCategory)
         ingredients = try container.decodeIfPresent(String.self, forKey: .ingredients) ?? ""
         bestByDay = try container.decodeIfPresent(String.self, forKey: .bestByDay)
