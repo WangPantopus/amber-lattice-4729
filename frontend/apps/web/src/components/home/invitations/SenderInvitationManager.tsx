@@ -17,9 +17,10 @@ const roles=[['roommate','Roommate','member'],['renter','Tenant','lease_resident
   ['child','Child','restricted_member'],['airbnb_guest','Short Stay Guest','guest'],['cleaner_vendor','Cleaner / Vendor','guest']];
 const unnamedPresets=['roommate','renter'];
 const roleNames:Record<string,string>={member:'Member',admin:'Administrator',manager:'Manager',guest:'Guest',restricted_member:'Restricted member',lease_resident:'Tenant',owner:'Owner'};
-const roleHints:Record<string,string>={member:'Sees who lives here, the household’s documents and the emergency information.',
-  lease_resident:'Sees who lives here and the emergency information, not the household’s documents.',
-  admin:'Can do everything here except what is about owning the home.'};
+// What each role holds today; the agreed rights, and their words, come with the roles' rows (claude/household-roles-rows).
+const roleHints:Record<string,string>={member:'Sees the home’s overview and helps with tasks.',
+  lease_resident:'Sees who lives here, and helps with tasks.',
+  admin:'Sees the home’s overview and who owns it, and helps with tasks.'};
 function recipient(i:SenderInvitation){
   // A made-up username (user_…) is never shown: the name alone, or the email.
   const handle=chosenUsername(i.invitee?.username);

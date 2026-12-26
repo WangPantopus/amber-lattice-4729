@@ -15,7 +15,6 @@ import { assignableRolesFor, mayRemoveMember } from './memberRoles';
 import { toast } from '@/components/ui/toast-store';
 import { accessEndLabel, homeInviteDates, lastAccessDay } from '@/lib/homeInviteDates';
 import { chosenUsername, usernameHandle } from '@pantopus/utils';
-import { launchFeatures } from '@/lib/featureFlags';
 
 // ---- Permission display groups ----
 
@@ -88,13 +87,11 @@ const ROLE_CONFIG: Record<string, { color: string; icon: string; label: string }
   service_provider:  { color: 'bg-app-surface-raised text-app-text-secondary border-app-border', icon: '🔧', label: 'Service provider' },
 };
 
-// What each role gives (supabase/migrations/20261227234000_household_roles.sql). Bills and the calendar are named only where
-// the website shows them (launch cut #7, Household extras).
-const extras = launchFeatures.householdExtras;
+// What each role gives. The agreed rights, and their words, come with the roles' rows (claude/household-roles-rows).
 const ROLE_OPTIONS = [
-  { value: 'admin', label: 'Admin', description: `Everything except ownership: settings, members, door codes, repairs${extras ? ', bills' : ''}` },
-  { value: 'manager', label: 'Manager', description: `Repairs${extras ? ', bills and the calendar' : ''}, and what a member sees. No member control` },
-  { value: 'member', label: 'Member', description: `Tasks, and sees members, documents${extras ? ', emergency info and the calendar' : ' and emergency info'}` },
+  { value: 'admin', label: 'Admin', description: 'Helps with tasks, and sees who owns the home' },
+  { value: 'manager', label: 'Manager', description: 'Helps with tasks. No member control' },
+  { value: 'member', label: 'Member', description: 'Helps with tasks' },
   { value: 'restricted_member', label: 'Restricted', description: 'Basic home information; additional access by permission' },
   { value: 'guest', label: 'Guest', description: 'Read-only access to shared info' },
 ];
