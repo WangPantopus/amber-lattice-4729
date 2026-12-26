@@ -467,8 +467,10 @@ fun PulsePostDetailScreen(
                     viewModel.dismissOverflowMenu()
                     viewModel.toggleSave()
                 }
-                val isRemoved = (state as? PulsePostDetailUiState.Loaded)?.content?.post?.isRemovedByModerator == true
-                if (!isRemoved) {
+                val loaded = (state as? PulsePostDetailUiState.Loaded)?.content
+                val isRemoved = loaded?.post?.isRemovedByModerator == true
+                // Not on their own post under a made-up name, as on its card (PulsePostCardContent.canRepost).
+                if (!isRemoved && (isReposted || loaded?.madeUp?.isYou != true)) {
                     // Opens the Repost chooser (contract §2).
                     OverflowAction(
                         label = if (isReposted) PulsePostCopy.UNDO_REPOST else PulsePostCopy.REPOST,

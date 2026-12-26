@@ -93,6 +93,11 @@ final class CallKitBridge: NSObject {
         provider.reportCall(with: id, endedAt: nil, reason: reason)
     }
 
+    /// Other words where the phone's own screen shows the name.
+    func say(_ id: UUID, _ words: String) {
+        provider.reportCall(with: id, updated: Self.update(name: words))
+    }
+
     func mute(_ id: UUID, _ isMuted: Bool) {
         controller.request(CXTransaction(action: CXSetMutedCallAction(call: id, muted: isMuted))) { _ in }
     }

@@ -32,6 +32,16 @@ public enum GigScopeEndpoints {
         Endpoint(method: .get, path: "/api/gigs/\(gigId)/compare")
     }
 
+    /// `POST /api/gigs/:gigId/bids/:bidId/reserve/cancel`: the helper Pantopus reserved is free again.
+    public static func releaseReservation(gigId: String, bidId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/gigs/\(gigId)/bids/\(bidId)/reserve/cancel")
+    }
+
+    /// `GET /api/gigs/:gigId/bids/:bidId/reservation`: what became of it, for its poster alone.
+    public static func reservationReceipt(gigId: String, bidId: String) -> Endpoint {
+        Endpoint(method: .get, path: "/api/gigs/\(gigId)/bids/\(bidId)/reservation")
+    }
+
     /// `GET /api/gigs/:gigId/bids/:bidId/counter-draft` — a change to ask for; nothing is sent.
     /// Route `backend/routes/gigs.js:4223`.
     public static func counterDraft(gigId: String, bidId: String) -> Endpoint {

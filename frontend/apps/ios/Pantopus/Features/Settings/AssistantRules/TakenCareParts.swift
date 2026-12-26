@@ -64,6 +64,8 @@ struct TakenCareRow: View {
     var isMuted = false
     /// Tapped, and being asked about: the chevron makes way for that.
     var isWorking = false
+    /// A decision is missing, in the word its deal has everywhere.
+    var mark: DealBadge?
     let identifier: String
     let onOpen: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -185,6 +187,7 @@ struct TakenCareRow: View {
                     .scaledFont(14)
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
+            if mark != nil { DealBadgeLabel(badge: mark).padding(.top, 3) }
         }
         .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)
@@ -264,5 +267,32 @@ extension View {
                     .accessibilityHidden(true)
             }
         }
+    }
+}
+
+/// Last on the page: a look back in the month after, and what Pantopus remembers. Both are quiet.
+struct TakenCareLast: View {
+    let recap: DealRecapRow?
+    let onRecap: (String) -> Void
+    let onMemory: () -> Void
+
+    var body: some View {
+        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+            if let recap {
+                TakenCareRow(
+                    look: NeedsYouLook(.calendar, Theme.Color.appTextSecondary, Color.clear),
+                    title: recap.title,
+                    identifier: "takenCare.recap"
+                ) { onRecap(recap.link) }
+                TakenCareDivider()
+            }
+            TakenCareRow(
+                look: NeedsYouLook(.bookmark, Theme.Color.appTextSecondary, Color.clear),
+                title: TakenCareSentences.remembers,
+                identifier: "takenCare.memory",
+                onOpen: onMemory
+            )
+        }
+        .padding(.top, Spacing.s5)
     }
 }

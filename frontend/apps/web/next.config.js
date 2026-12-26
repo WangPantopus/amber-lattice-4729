@@ -379,6 +379,8 @@ const createNextConfig = (phase) => ({
       // (?home=) still opens Place's page, which sends your main home's on to Today and keeps another home's.
       { source: '/app/place/today', missing: [{ type: 'query', key: 'home' }], destination: '/app/today', permanent: false },
       { source: '/app/neighborhood', destination: '/app/nearby', permanent: false },
+      { source: '/app/settings', destination: '/app/profile/settings', permanent: false },
+      { source: '/app/settings/privacy', destination: '/app/profile/settings/privacy', permanent: false },
       { source: '/app/businesses/new', destination: '/app/business/new', permanent: false },
       { source: '/app/chat/new', destination: '/app/chat', permanent: false },
       { source: '/invite/lease/:token', destination: '/app/homes/invite?type=lease&code=:token', permanent: false },

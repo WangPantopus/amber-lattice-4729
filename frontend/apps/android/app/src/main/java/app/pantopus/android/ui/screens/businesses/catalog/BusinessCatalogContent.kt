@@ -151,6 +151,10 @@ data class BusinessCatalogItemDraft(
     val categoryId: String? = null,
     /** "Order for pickup" (Wave D); null leaves it out of the form and of what is sent. */
     val orderable: Boolean? = null,
+    /** An item being added, not one that is there or a copy of it. */
+    val isNew: Boolean = false,
+    /** "Order for pickup" was switched on by the owner, not by itself. */
+    val orderableByHand: Boolean = false,
     /** How many are left; blank doesn't count them. */
     val stockLeft: String = "",
     /** What the form opened with: a count nobody touched isn't sent, so it never undoes what sold meanwhile. */
@@ -172,11 +176,22 @@ data class BusinessCatalogItemDraft(
     fun soldAmong(places: List<StorefrontPlace>): BusinessCatalogItemDraft =
         if (places.isEmpty()) this else copy(soldAt = soldAt?.filter { id -> places.any { it.id == id } })
 
+    /** Something people put in a bag, not a service or an event. */
+    val isBought: Boolean get() = kind == BusinessCatalogKind.Product || kind == BusinessCatalogKind.MenuItem
+
     /** Only a product or a menu item with one price can go in a bag. */
     val canBeOrdered: Boolean
+        get() = isBought && (centsOf(price) ?: 0) >= LEAST_ORDER_CENTS && priceMax.isBlank()
+
+    /** A count, minutes or choices were filled in, which only something people order keeps. */
+    private val hasOrderingDetails: Boolean
+        get() = stockLeft.isNotBlank() || prepMinutes.isNotBlank() || options.any { it.asGroup() != null }
+
+    /** Without one price a new item is saved as one people can't order; what its owner chose or typed for it isn't dropped. */
+    val orderingError: String?
         get() =
-            (kind == BusinessCatalogKind.Product || kind == BusinessCatalogKind.MenuItem) &&
-                (centsOf(price) ?: 0) >= LEAST_ORDER_CENTS && priceMax.isBlank()
+            "To order it for pickup, give it one price of at least $0.50."
+                .takeIf { isNew && orderable == true && isBought && !canBeOrdered && (orderableByHand || hasOrderingDetails) }
 
     val stockError: String?
         get() = if (orderable == true && canBeOrdered) wholeNumberError(stockLeft) else null
@@ -215,7 +230,7 @@ data class BusinessCatalogItemDraft(
             if (name.isBlank()) {
                 "Name is required"
             } else {
-                priceError ?: maxPriceError ?: durationError ?: stockError ?: prepError ?: optionsError ?: soldAtError
+                priceError ?: maxPriceError ?: durationError ?: orderingError ?: stockError ?: prepError ?: optionsError ?: soldAtError
             }
 
     val isValid: Boolean get() = validationError == null

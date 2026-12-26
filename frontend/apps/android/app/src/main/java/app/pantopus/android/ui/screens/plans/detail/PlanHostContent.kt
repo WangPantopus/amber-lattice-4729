@@ -63,6 +63,7 @@ import app.pantopus.android.ui.screens.plans.components.PlanAvatarStack
 import app.pantopus.android.ui.screens.plans.components.PlanBanner
 import app.pantopus.android.ui.screens.plans.components.PlanBannerTone
 import app.pantopus.android.ui.screens.plans.components.PlanDivider
+import app.pantopus.android.ui.screens.plans.components.PlanGuestWords
 import app.pantopus.android.ui.screens.plans.components.PlanIconTile
 import app.pantopus.android.ui.screens.plans.components.PlanOverline
 import app.pantopus.android.ui.screens.plans.components.PlanPrivateChip
@@ -532,6 +533,17 @@ private fun GoingSection(
     }
 }
 
+/** What someone who is in loses when the host removes them; "Who's coming" says the same. */
+internal fun planRemovalWords(
+    firstName: String,
+    atHome: Boolean,
+): String =
+    if (atHome) {
+        "$firstName has already seen the address. They lose the plan, the note and the chat from now on."
+    } else {
+        "They lose the plan, the exact place, the note and the chat from now on."
+    }
+
 @Composable
 private fun GuestRow(
     person: PlanPersonDto,
@@ -553,15 +565,17 @@ private fun GuestRow(
     val subtitle = guestSubtitle(person, name, kids, deal)
     Column(modifier = Modifier.fillMaxWidth()) {
         if (!first) PlanDivider()
+        // Under words of any length, the photo and the options stay level with the name.
+        val level = if (person.note.isNullOrBlank()) Alignment.CenterVertically else Alignment.Top
         Row(
             modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = level,
             horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
             // The guest's photo and name open their profile; the options stay on the button beside them.
             Row(
                 modifier = Modifier.weight(1f).opensPlanProfile(person.userId, LocalPlanOpenProfile.current),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = level,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
             ) {
                 PlanAvatar(name = name, seed = person.userId, avatarUrl = person.avatarUrl, userId = person.userId)
@@ -571,7 +585,9 @@ private fun GuestRow(
                         style = PantopusTextStyle.body.copy(fontWeight = FontWeight.SemiBold),
                         color = PantopusColors.appText,
                     )
-                    Text(text = subtitle, style = PantopusTextStyle.small.copy(fontSize = 13.sp), color = PantopusColors.appTextSecondary)
+                    val second = PantopusTextStyle.small.copy(fontSize = 13.sp)
+                    Text(text = subtitle, style = second, color = PantopusColors.appTextSecondary)
+                    PlanGuestWords(person.note, second)
                 }
             }
             if (deal != null && person.requestId != null) PlanMarkUsed(person, deal, busy)
@@ -600,15 +616,7 @@ private fun GuestRow(
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Remove ${PlanFormat.firstName(name)}?") },
-            text = {
-                Text(
-                    if (atHome) {
-                        "${PlanFormat.firstName(name)} has already seen the address. They lose the plan, the note and the chat from now on."
-                    } else {
-                        "They lose the plan, the exact place, the note and the chat from now on."
-                    },
-                )
-            },
+            text = { Text(planRemovalWords(PlanFormat.firstName(name), atHome)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = false

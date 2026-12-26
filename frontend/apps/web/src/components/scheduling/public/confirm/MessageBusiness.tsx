@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { chatFromHere } from '@/lib/chatReturn';
 import { ChevronRight, MessageCircle } from "lucide-react";
 import clsx from "clsx";
 import { chat } from "@pantopus/api";
@@ -19,7 +20,7 @@ export default function MessageBusiness({ business, pillar }: { business: { id: 
     setBusy(true);
     try {
       await chat.createDirectChat(business.id);
-      router.push(`/app/chat/conversation/${encodeURIComponent(business.id)}`);
+      router.push(chatFromHere(`/app/chat/conversation/${encodeURIComponent(business.id)}`));
     } catch (err) {
       toast.error(apiError(err).message);
       setBusy(false);

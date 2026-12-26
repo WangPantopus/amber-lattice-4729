@@ -50,6 +50,44 @@ async function householdName(userId) {
 const MAIL_TRUSTED_VERIFICATION_STATUSES = ['verified', 'provisional', 'provisional_bootstrap'];
 
 /**
+ * Whether an active occupancy makes somebody part of the household. A request to join keeps an active row
+ * (pending_approval) while it waits and after it was turned down, so `is_active` alone doesn't.
+ */
+function inHousehold(occupancy) {
+  return Boolean(occupancy) && MAIL_TRUSTED_VERIFICATION_STATUSES.includes(occupancy.verification_status)
+    && occupancy.verification_source !== 'probation';
+}
+
+/**
+ * A HomeOccupancy read narrowed to people who belong to the household (inHousehold). `is_active` alone also finds
+ * somebody whose request to join waits or was turned down: they get nothing of the home, and the household nothing of
+ * theirs.
+ */
+function onlyHousehold(query) {
+  return query.eq('is_active', true).in('verification_status', MAIL_TRUSTED_VERIFICATION_STATUSES)
+    .neq('verification_source', 'probation');
+}
+
+/**
+ * A HomeOccupancy read narrowed to people who live there, for "does somebody already live at this address?". A claim that
+ * settles by itself (probation) counts: only somebody whose request waits, or was turned down, doesn't. As in SQL
+ * confirm_mail_verification.
+ */
+function onlyResidents(query) {
+  return query.eq('is_active', true).in('verification_status', MAIL_TRUSTED_VERIFICATION_STATUSES);
+}
+
+/**
+ * A home's own name ("Maya's home") as this person may read it: for its household and whoever added the home. Anybody
+ * else gets null; the address, which they gave themselves, can stand in for it.
+ */
+function homeNameFor(userId, home, occupancy) {
+  if (!home) return null;
+  const addedIt = Boolean(userId) && String(home.created_by_user_id || '') === String(userId);
+  return inHousehold(occupancy) || addedIt ? home.name || null : null;
+}
+
+/**
  * Home mail opens only once the address is proven (founder decision D1,
  * 2026-10-27: "they cannot get until proven"). A reader's occupancy is
  * 'verified', and its trust rests on proof of the address (a postcard code, an
@@ -648,7 +686,8 @@ async function canSendToMailHome(homeId, userId) {
   return true;
 }
 
-module.exports = { householdOccupancies, availableMailHome, hasVerifiedSenderHome, canSendToMailHome, MAIL_TRUSTED_VERIFICATION_STATUSES, MAIL_PROVEN_SOURCES, getAccessibleHomeIds, trustedHomeIdsOrThrow,
+module.exports = { hasVerifiedSenderHome, canSendToMailHome, inHousehold, onlyHousehold,
+  onlyResidents, homeNameFor, MAIL_TRUSTED_VERIFICATION_STATUSES, MAIL_PROVEN_SOURCES, getAccessibleHomeIds, trustedHomeIdsOrThrow,
   mailReaderIdsOrThrow, householdHomeIds, householdHomeIdsOrThrow, mailHomesOrThrow, mailboxHomesDirect, homeMailNeedsProof, sendMailUnavailable,
   onlyDelivered,
   isDeliveredMail,
@@ -656,3 +695,6 @@ module.exports = { householdOccupancies, availableMailHome, hasVerifiedSenderHom
   isDeletedMail, removedMailInfo, homeMailAudience, sendHomeMailRemovedNotice, MAIL_RESTORE_DAYS, restoreWindowOver,
   homeMailVisibilityClauses, homeMailFilter, homesMailFilter, visibleMailFilter, visibleMailIds,
 };
+
+// The deal agent's (services/deals/household.js), on a line of their own.
+Object.assign(module.exports, { householdOccupancies, availableMailHome });

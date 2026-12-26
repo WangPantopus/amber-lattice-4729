@@ -51,6 +51,7 @@ struct BusinessCatalogItemEditorView: View {
         errorMessage: String? = nil,
         businessId: String? = nil,
         offersOrdering: Bool = false,
+        takesOrders: Bool = false,
         isUploadingPhoto: Bool = false,
         onUploadPhoto: @escaping @MainActor (Data?) async -> CatalogItemPhotoDTO? = { _ in nil },
         onCancel: @escaping @MainActor () -> Void,
@@ -73,6 +74,11 @@ struct BusinessCatalogItemEditorView: View {
         case let .edit(row): BusinessCatalogItemDraft(row: row)
         }
         seed.offersOrdering = offersOrdering
+        // Where people order, a new thing to buy can be ordered unless the owner says no.
+        if case .create = target, takesOrders {
+            seed.isOrderable = true
+            seed.orderableByDefault = true
+        }
         let opened = Self.opened(seed, among: places)
         _draft = State(initialValue: opened.draft)
         _original = State(initialValue: opened.original)
@@ -278,8 +284,16 @@ struct BusinessCatalogItemEditorView: View {
         FormFieldGroup("Ordering") {
             toggleRow(
                 title: "Order for pickup",
-                subtitle: "People can add it to their bag on your page while you take orders.",
-                isOn: $draft.isOrderable,
+                subtitle: draft.waitsForPrice
+                    ? "Give it one price of at least $0.50 and people can order it."
+                    : "People can add it to their bag on your page while you take orders.",
+                isOn: Binding(
+                    get: { draft.isOrderable },
+                    set: { on in
+                        draft.isOrderable = on
+                        draft.orderableByDefault = false
+                    }
+                ),
                 identifier: "businessCatalog.editor.orderable"
             )
             if draft.isOrderable {

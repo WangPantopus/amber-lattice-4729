@@ -227,13 +227,12 @@ struct MyOrdersView: View {
     private func list(beside: Bool) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s3) {
-                if !viewModel.active.isEmpty {
-                    header("On their way")
-                    ForEach(viewModel.active) { row($0, beside: beside).listKeyHighlight($0.id) }
-                }
-                if !viewModel.past.isEmpty {
-                    header("Past orders")
-                    ForEach(viewModel.past) { order in
+                // One list for both parts: an order cancelled or picked up moves from the first to the second, and a lazy
+                // stack with a list for each kept drawing it as it was.
+                ForEach(lines) { line in
+                    switch line {
+                    case let .header(text): header(text)
+                    case let .order(order):
                         row(order, beside: beside)
                             .listKeyHighlight(order.id)
                             // As the last one shows, so ↓ goes on into the next page.
@@ -255,6 +254,23 @@ struct MyOrdersView: View {
         .refreshable { await viewModel.load() }
         .accessibilityIdentifier("myOrders.list")
         .listKeys(viewModel.active + viewModel.past, opened: opened) { open($0.id, beside: beside) }
+    }
+
+    private enum Line: Identifiable {
+        case header(String)
+        case order(StorefrontOrderDTO)
+
+        var id: String {
+            switch self {
+            case let .header(text): text
+            case let .order(order): order.id
+            }
+        }
+    }
+
+    private var lines: [Line] {
+        let parts = [("On their way", viewModel.active), ("Past orders", viewModel.past)]
+        return parts.filter { !$0.1.isEmpty }.flatMap { title, orders in [.header(title)] + orders.map(Line.order) }
     }
 
     private func header(_ text: String) -> some View {
@@ -282,7 +298,7 @@ struct MyOrdersView: View {
                             .lineLimit(2)
                         HStack(spacing: Spacing.s2) {
                             StatusChip(Self.words(order), variant: Self.variant(order.status))
-                            Text("\(order.orderNumber) \u{00B7} \(order.totalText)")
+                            Text("\(order.orderNumber) \u{00B7} \(order.amountText)")
                                 .scaledFont(12.5)
                                 .monospacedDigit()
                                 .foregroundStyle(Theme.Color.appTextSecondary)

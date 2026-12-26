@@ -17,9 +17,11 @@ public struct GigRequirementsResponse: Decodable, Sendable, Hashable {
     /// Empty for a kind of work without a list: the step is left out.
     public let items: [GigRequirementOption]
     public let extras: [GigExtraOption]
+    /// A row that could be remembered for this kind of work (contract 10, section 4).
+    public let suggestion: LearningSuggestion?
 
     private enum CodingKeys: String, CodingKey {
-        case category, max, items, extras
+        case category, max, items, extras, suggestion
     }
 
     public init(from decoder: any Decoder) throws {
@@ -28,6 +30,7 @@ public struct GigRequirementsResponse: Decodable, Sendable, Hashable {
         max = try container.decodeIfPresent(Int.self, forKey: .max) ?? 6
         items = try container.decodeIfPresent([GigRequirementOption].self, forKey: .items) ?? []
         extras = try container.decodeIfPresent([GigExtraOption].self, forKey: .extras) ?? []
+        suggestion = try container.decodeIfPresent(LearningSuggestion.self, forKey: .suggestion)
     }
 }
 
@@ -48,6 +51,8 @@ public struct GigRequirementOption: Decodable, Sendable, Hashable, Identifiable 
     public let core: Bool?
     /// What a helper who leaves it out is told: "The poster sees \u{201C}No haul-away\u{201D}."
     public let excludedLine: String?
+    /// It was ticked from what the person let Pantopus remember.
+    public let fromMemory: LearningTicked?
 
     public var id: String {
         key
@@ -61,6 +66,7 @@ public struct GigRequirementOption: Decodable, Sendable, Hashable, Identifiable 
         case key, label, kind, picked, short, noun, core
         case posterLabel = "poster_label"
         case excludedLine = "excluded_line"
+        case fromMemory = "from_memory"
     }
 }
 
@@ -248,16 +254,6 @@ public struct GigCompareResponse: Decodable, Sendable, Hashable {
         public let line: String?
     }
 
-    /// The poster's own instruction for this task.
-    public struct Deal: Decodable, Sendable, Hashable {
-        public let id: String
-        /// `on`, `paused` or `over`.
-        public let state: String?
-        public let revision: Int?
-        /// `assist` or `negotiate`.
-        public let level: String?
-    }
-
     /// On a price the poster set people make offers: the server counts "2 people" there, "2 bids" elsewhere.
     public var speaksOfOffers: Bool {
         countLine?.contains("bid") == false
@@ -280,9 +276,13 @@ public struct GigCompareResponse: Decodable, Sendable, Hashable {
     public let deal: Deal?
     /// People who suggested terms and have no bid yet.
     public let talks: [GigTalkItem]?
+    /// The one Pantopus reserved for a poster who let it handle everything.
+    public let reservation: GigReservation?
+    /// Somebody is booked: that stands where the recommendation stood.
+    public let booked: Booked?
 
     private enum CodingKeys: String, CodingKey {
-        case title, bids, recommendation, empty, deal, talks
+        case title, bids, recommendation, empty, deal, talks, reservation, booked
         case gigId = "gig_id"
         case countLine = "count_line"
         case subjectLine = "subject_line"
@@ -417,6 +417,8 @@ public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
     public let badge: DealBadge?
     public let propose: Propose?
     public let talk: Talk?
+    /// "Pantopus, for Alex": it said yes for them.
+    public let byLine: String?
 
     /// Its payment was begun and not finished: "Finish $85 booking".
     public var isBeingPaid: Bool {
@@ -442,6 +444,7 @@ public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
         case feeLine = "fee_line"
         case takeBack = "take_back"
         case counterLine = "counter_line"
+        case byLine = "by_line"
     }
 }
 

@@ -642,7 +642,8 @@ router.post('/magic-post', verifyToken, validate(magicPostSchema), async (req, r
     // P6 — saved-search alerts. Fire-and-forget: a fan-out failure must
     // never fail the post.
     if (locationCoords) {
-      alertMatchingSavedSearches(gig, locationCoords).catch(() => {});
+      const shownAs = { location_precision: gigData.location_precision, reveal_policy: gigData.reveal_policy };
+      alertMatchingSavedSearches({ ...gig, ...shownAs }, locationCoords).catch(() => {});
     }
 
     let nearbyHelpers = null;

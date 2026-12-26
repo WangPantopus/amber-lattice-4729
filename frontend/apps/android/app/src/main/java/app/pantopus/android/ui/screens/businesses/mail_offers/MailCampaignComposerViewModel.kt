@@ -165,7 +165,14 @@ data class ComposerUiState(
     val photoError: String? = null,
     /** The campaign is waiting for its payment: it is shown as it was saved and can only be paid. */
     val locked: Boolean = false,
-)
+) {
+    /** The least this area can be funded with: what its homes can cost, from $5 and never more than $25. */
+    val budgetMin: Int get() = reach?.pantopus?.minBudgetCents ?: MailCampaignComposerViewModel.BUDGET_MIN
+
+    /** The budgets offered for this area, smallest first. */
+    val budgetChoices: List<Int>
+        get() = reach?.pantopus?.budgetChoicesCents.orEmpty().ifEmpty { MailCampaignComposerViewModel.BUDGET_PRESETS }
+}
 
 data class ComposerDone(
     val headline: String,
@@ -214,6 +221,9 @@ class MailCampaignComposerViewModel
 
         private var reachJob: Job? = null
 
+        /** They chose a budget (or opened a campaign that has one): it is never changed for them. */
+        private var budgetPicked = false
+
         /** Saving, then funding or sending, the mailer on the sheet. */
         private var finishing: Job? = null
 
@@ -256,6 +266,7 @@ class MailCampaignComposerViewModel
                 when (val result = offers.campaign(businessId, campaignId)) {
                     is NetworkResult.Success -> {
                         val campaign = result.data
+                        budgetPicked = (campaign.composer?.budgetTotalCents ?: campaign.budgetTotalCents) >= BUDGET_FLOOR
                         _state.update {
                             it.copy(
                                 form = formOf(campaign, it.orderTargets),
@@ -315,7 +326,22 @@ class MailCampaignComposerViewModel
 
         fun setCustomBudget(text: String) {
             val cents = MoneyText.centsFromDollars(text)
-            edit { it.copy(customBudget = text, budgetCents = cents?.coerceIn(BUDGET_MIN, BUDGET_MAX) ?: it.budgetCents) }
+            budgetPicked = true
+            edit { it.copy(customBudget = text, budgetCents = cents?.coerceIn(_state.value.budgetMin, BUDGET_MAX) ?: it.budgetCents) }
+        }
+
+        fun pickBudget(cents: Int) {
+            budgetPicked = true
+            edit { it.copy(budgetCents = cents, customBudget = "") }
+        }
+
+        /** Until they choose one, the budget follows the area: what covers every home in a small one, $100 in any other. */
+        private fun offerAreaBudget() {
+            val area = _state.value.reach?.pantopus ?: return
+            if (budgetPicked || area.budgetChoicesCents.isEmpty()) return
+            val small = area.maxBudgetCents < BUDGET_PRESETS.first()
+            val cents = if (small) maxOf(area.maxBudgetCents, _state.value.budgetMin) else USUAL_BUDGET
+            if (_state.value.form.budgetCents != cents) edit { it.copy(budgetCents = cents, customBudget = "") }
         }
 
         fun back() {
@@ -423,6 +449,7 @@ class MailCampaignComposerViewModel
                                 )
                         }
                     }
+                    offerAreaBudget()
                 }
         }
 
@@ -649,6 +676,9 @@ class MailCampaignComposerViewModel
             const val OFFER_STEP = 1
             const val AUDIENCE_STEP = 2
             const val BUDGET_STEP = 3
+
+            /** The least anywhere; the area's own least is the server's ([ComposerUiState.budgetMin]). */
+            const val BUDGET_FLOOR = 500
             const val BUDGET_MIN = 2_500
             const val BUDGET_MAX = 500_000
             const val HEADLINE_MAX = 48
@@ -663,7 +693,10 @@ class MailCampaignComposerViewModel
             private val ZIP = Regex("^\\d{5}$")
             private val CODE_PREFIX = Regex("^[A-Za-z0-9]{2,8}$")
             val RADII = listOf(0.5, 1.0, 2.0, 3.0, 5.0)
-            val BUDGET_PRESETS = listOf(5_000, 10_000, 20_000)
+
+            /** What a campaign starts at, but for a small area. */
+            const val USUAL_BUDGET = 10_000
+            val BUDGET_PRESETS = listOf(5_000, USUAL_BUDGET, 20_000)
 
             private const val ISO_DAY = 10
 
@@ -708,8 +741,8 @@ class MailCampaignComposerViewModel
                     radiusMiles = saved?.radiusMiles ?: campaign.radiusMiles ?: 2.0,
                     zipcodes = (saved?.zipcodes ?: campaign.zipcodes).joinToString(", "),
                     segment = AudienceSegment.entries.firstOrNull { it.key == segment } ?: AudienceSegment.All,
-                    budgetCents = budget.takeIf { it >= BUDGET_MIN } ?: 10_000,
-                    customBudget = budget.takeIf { it >= BUDGET_MIN && it !in BUDGET_PRESETS }?.let { dollars(it) }.orEmpty(),
+                    budgetCents = budget.takeIf { it >= BUDGET_FLOOR } ?: USUAL_BUDGET,
+                    customBudget = budget.takeIf { it >= BUDGET_FLOOR && it !in BUDGET_PRESETS }?.let { dollars(it) }.orEmpty(),
                     deliverOn = day(saved?.deliverOn)?.takeIf { it.isAfter(LocalDate.now()) },
                     expiresOn = day(saved?.expiresOn),
                     heroImageUrl = creative.heroImageUrl,

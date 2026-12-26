@@ -39,27 +39,6 @@ import java.util.UUID
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
 
-/** Two-segment Personal / Business picker choice. */
-enum class SignUpAccountTypeChoice {
-    Personal,
-    Business,
-    ;
-
-    val label: String
-        get() =
-            when (this) {
-                Personal -> "Personal"
-                Business -> "Business"
-            }
-
-    val asAccountType: AccountType
-        get() =
-            when (this) {
-                Personal -> AccountType.Personal
-                Business -> AccountType.Business
-            }
-}
-
 /** Fields tracked by the signup form. */
 enum class SignUpField {
     Email,
@@ -120,7 +99,6 @@ class SignUpViewModel
             val city: String = "",
             val state: String = "",
             val zipcode: String = "",
-            val accountType: SignUpAccountTypeChoice = SignUpAccountTypeChoice.Personal,
             val inviteCode: String = "",
             val agreedToTerms: Boolean = false,
             val fieldErrors: Map<SignUpField, String> = emptyMap(),
@@ -333,8 +311,6 @@ class SignUpViewModel
 
         fun onZipcodeChange(value: String) = update { it.copy(zipcode = value, fieldErrors = it.fieldErrors - SignUpField.Zipcode) }
 
-        fun onAccountTypeChange(value: SignUpAccountTypeChoice) = update { it.copy(accountType = value) }
-
         fun onInviteCodeChange(value: String) = update { it.copy(inviteCode = value) }
 
         fun onTermsToggle() = update { it.copy(agreedToTerms = !it.agreedToTerms) }
@@ -345,7 +321,7 @@ class SignUpViewModel
 
         /**
          * The subset of [submit]'s validation the OAuth path can still
-         * honour: account type (the backend hardcodes Personal), the 18+
+         * honour: the 18+
          * date-of-birth gate, and the Terms agreement. Nothing else on the
          * form is sent by the browser flow, so nothing else is gated.
          * Returns the banner copy when the attempt must not start, and
@@ -354,7 +330,6 @@ class SignUpViewModel
          */
         private fun oauthPrerequisiteMessage(): String? {
             val snapshot = _uiState.value
-            if (snapshot.accountType == SignUpAccountTypeChoice.Business) return OAUTH_BUSINESS_MESSAGE
             val dateOfBirthError = AuthValidation.dateOfBirthOptional(snapshot.dateOfBirth)
             if (dateOfBirthError != null) {
                 update {
@@ -506,7 +481,8 @@ class SignUpViewModel
                         city = snapshot.city.trim().ifBlank { null },
                         state = snapshot.state.trim().ifBlank { null },
                         zipcode = snapshot.zipcode.trim().ifBlank { null },
-                        accountType = snapshot.accountType.asAccountType,
+                        // Everybody signs up as themselves; a business is added later (List your business).
+                        accountType = AccountType.Personal,
                         inviteCode = snapshot.inviteCode.ifBlank { null }?.trim(),
                     )
                     update { it.copy(isSubmitting = false, didSucceed = true) }
@@ -534,17 +510,6 @@ class SignUpViewModel
             /** "Sam invited you to Pantopus", as web's join page says; [INVITED_MESSAGE] until the name is known. */
             fun invitedLine(sender: InviteSender?): String =
                 (sender as? InviteSender.Named)?.let { "${it.name} invited you to Pantopus" } ?: INVITED_MESSAGE
-
-            /**
-             * Blocked because the OAuth callback can only ever produce a
-             * Personal account: `backend/routes/users.js`
-             * `ensureOAuthUserProfile` inserts `account_type: 'individual'`
-             * unconditionally. Mirrors iOS
-             * `SignUpViewModel.oauthBusinessMessage`.
-             */
-            const val OAUTH_BUSINESS_MESSAGE =
-                "Business accounts must be created with email. " +
-                    "Switch Account type to Personal to continue with Google or Apple."
 
             /**
              * Blocked because the browser flow never sends the form, so the

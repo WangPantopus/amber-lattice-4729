@@ -2,8 +2,9 @@
 //  PulseComposeFlowView.swift
 //  Pantopus
 //
-//  Three-step Pulse post composer: target → purpose → draft. The new
-//  Pulse's + opens it on the words instead (`PulseComposeViewModel+Short`).
+//  Three-step Pulse post composer: target → purpose → draft. While the new
+//  Pulse is on, its + and "Post" in Create or ask open it on the words
+//  instead (`PulseComposeViewModel+Short`).
 //  Edit mode skips straight to the draft step, and so does "Repost with
 //  your words" (PULSEREPOST contract §8), on a Connections draft with the
 //  quoted post under the text box; its "Change" goes back to the first step.
@@ -36,8 +37,9 @@ public final class PulseComposeSession {
     /// - Parameters:
     ///   - editing: The composer edits a saved post, which opens on its draft.
     ///   - quoting: "Repost with your words": it opens on a Connections draft, what Repost reaches.
-    public init(editing: Bool = false, quoting: Bool = false) {
-        step = editing || quoting ? .draft(.connections, nil) : .targetPicker
+    ///   - onWords: It opens on the words, as the new Pulse's + does, without the switch to a Moment.
+    public init(editing: Bool = false, quoting: Bool = false, onWords: Bool = false) {
+        step = editing || quoting ? .draft(.connections, nil) : onWords ? .words : .targetPicker
     }
 
     /// Opened from the new Pulse's + (Moment | Post, `ReinventedCreateSwitch`): what the Studio held when the person
@@ -188,13 +190,15 @@ public struct PulseComposeFlowView: View {
         prefillDraft: PulseComposeDraft? = nil,
         prefillPhotos: [PulseComposePhoto] = [],
         quoting: PulseComposeQuote? = nil,
+        opensOnWords: Bool = false,
         session: PulseComposeSession? = nil,
         onCancel: @escaping @MainActor () -> Void = {},
         onPosted: @escaping @MainActor (String?) -> Void = { _ in }
     ) {
         _ownSession = State(initialValue: PulseComposeSession(
             editing: editingPostId != nil,
-            quoting: quoting != nil && editingPostId == nil
+            quoting: quoting != nil && editingPostId == nil,
+            onWords: opensOnWords
         ))
         self.session = session
         self.prefillFeedIntent = prefillFeedIntent

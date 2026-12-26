@@ -83,6 +83,8 @@ const place = ({ latitude, longitude, address }) => ({
 const ASKS = [
   {
     type: 'time', label: 'Suggest a time', heading: (name) => `${name} suggests a time`, mine: 'You suggested a time', icon: 'clock', with: 'person',
+    // After a change the card is about the last time offered, and once both said yes, about the time itself.
+    changed: (name) => `${name} suggested another time`, agreed: 'You agreed on a time',
     fields: [
       { key: 'what', kind: 'text', label: 'What for?', placeholder: 'Coffee, a walk, picking up the ladder', max: 80 },
       { key: 'starts_at', kind: 'time', label: 'When?' },

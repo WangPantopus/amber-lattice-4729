@@ -30,7 +30,7 @@ struct ReinventedPostWindowActions: View {
         let passes = travel?.mayPass(viewer: pulse.viewer) == true
         if card != nil || passes {
             HStack(spacing: Spacing.s2) {
-                if let card {
+                if let card, card.canRepost {
                     repost(reposted: card.actions.isReposted)
                 }
                 if let travel, passes {

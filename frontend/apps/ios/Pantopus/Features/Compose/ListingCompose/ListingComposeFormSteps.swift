@@ -255,7 +255,7 @@ struct ListingComposeLocationStep: View {
             ForEach(ListingComposeLocationKind.allCases, id: \.self) { kind in
                 ListingOptionRow(
                     label: kind.label,
-                    subtitle: kind.subtitle,
+                    subtitle: viewModel.placeWords(kind),
                     isSelected: viewModel.form.locationKind == kind,
                     identifier: "listingCompose_locationKind_\(kind.rawValue)"
                 ) {
@@ -265,20 +265,8 @@ struct ListingComposeLocationStep: View {
         }
         if viewModel.form.locationKind == .meetPoint {
             FormFieldsBlock {
-                PantopusTextField(
-                    "Meet point name",
-                    text: locationLabelBinding,
-                    placeholder: "Lincoln Park bandshell",
-                    identifier: "listingCompose_locationLabel"
-                )
+                ListingMeetPointField(viewModel: viewModel, identifier: "listingCompose_locationLabel")
             }
         }
-    }
-
-    private var locationLabelBinding: Binding<String> {
-        Binding(
-            get: { viewModel.form.locationLabel },
-            set: { viewModel.setLocationLabel($0) }
-        )
     }
 }

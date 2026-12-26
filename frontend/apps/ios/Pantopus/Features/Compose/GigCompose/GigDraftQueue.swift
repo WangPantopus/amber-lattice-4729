@@ -100,6 +100,7 @@ enum SavedDrafts {
         BidDraftStore.keepOnly(stays)
         UnfinishedInstructions.keepOnly(stays)
         UnfinishedItem.keepOnly(stays)
+        KeptHandoverCodes.keepOnly(stays)
     }
 }
 

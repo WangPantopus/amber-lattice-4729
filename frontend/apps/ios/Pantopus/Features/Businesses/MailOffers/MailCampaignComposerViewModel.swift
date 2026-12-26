@@ -45,8 +45,11 @@ final class MailCampaignComposerViewModel {
     }
 
     static let radii: [Double] = [0.5, 1, 2, 3, 5]
-    static let budgetMinCents = 2500
+    /// The least a small area can be funded with; its own least is the server's (`budgetMinCents`).
+    static let budgetFloorCents = 500
     static let budgetMaxCents = 500_000
+    /// What is offered while the server names no budgets for the area.
+    static let usualBudgets = [5000, 10000, 20000]
     static let headlineLimit = 48
     static let sublineLimit = 72
     static let bodyLimit = 600
@@ -121,8 +124,10 @@ final class MailCampaignComposerViewModel {
 
     // MARK: Budget and delivery
 
-    /// "50", "100", "200" or "custom".
+    /// A budget offered, in whole dollars, or "custom".
     var budgetChoice = "100"
+    /// They chose a budget (or opened a campaign that has one): it is never changed for them.
+    var hasPickedBudget = false
     var customBudgetText = ""
     var deliversNextRound = true
     var deliverDate: Date
@@ -204,16 +209,46 @@ final class MailCampaignComposerViewModel {
         return price > 0 ? price : 20
     }
 
-    /// The chosen budget in cents; nil while a custom amount isn't from $25 to $5,000.
+    /// The least this area can be funded with: what its homes can cost, from $5 and never more than $25.
+    var budgetMinCents: Int {
+        estimate?.pantopus?.minBudgetCents ?? 2500
+    }
+
+    /// The budgets offered for this area, smallest first.
+    var budgetChoices: [Int] {
+        guard let choices = estimate?.pantopus?.budgetChoicesCents, !choices.isEmpty else { return Self.usualBudgets }
+        return choices
+    }
+
+    /// "$6 to $5,000".
+    var budgetRangeText: String {
+        "\(MailOffersFormat.shortDollars(cents: budgetMinCents)) to $5,000"
+    }
+
+    /// The chosen budget in cents; nil while it isn't one this area can be funded with.
     var budgetCents: Int? {
-        let cents: Int? = switch budgetChoice {
-        case "50": 5000
-        case "100": 10000
-        case "200": 20000
-        default: MailOffersFormat.cents(fromDollars: customBudgetText)
-        }
-        guard let cents, (Self.budgetMinCents...Self.budgetMaxCents).contains(cents) else { return nil }
+        let cents = budgetChoice == "custom"
+            ? MailOffersFormat.cents(fromDollars: customBudgetText)
+            : Int(budgetChoice).map { $0 * 100 }
+        guard let cents, (budgetMinCents...Self.budgetMaxCents).contains(cents) else { return nil }
         return cents
+    }
+
+    func pickBudget(_ choice: String) {
+        hasPickedBudget = true
+        budgetChoice = choice
+    }
+
+    /// Until they choose one, the budget follows the area: what covers every home in a small one, $100 in any other.
+    func offerAreaBudget() {
+        guard !hasPickedBudget, !fundingStarted, let area = estimate?.pantopus, area.budgetChoicesCents != nil,
+              let most = area.maxBudgetCents else { return }
+        let choice = most < Self.usualBudgets[0] ? "\(max(most, budgetMinCents) / 100)" : "100"
+        guard choice != budgetChoice else { return }
+        // Offering it is nothing of theirs to lose.
+        let untouched = !hasUnsavedAnswers
+        budgetChoice = choice
+        if untouched { keepAnswers() }
     }
 
     func reads(forCents cents: Int) -> Int {
@@ -226,7 +261,7 @@ final class MailCampaignComposerViewModel {
         case .format: nil
         case .offer: offerProblem
         case .audience: isNote ? nil : zipProblem
-        case .budget: !isNote && budgetCents == nil ? "A budget is from $25 to $5,000." : nil
+        case .budget: !isNote && budgetCents == nil ? "A budget here is from \(budgetRangeText)." : nil
         }
     }
 

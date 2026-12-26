@@ -51,6 +51,8 @@ struct TakenCareOfView: View {
     @State private var work: TakenCareBeginning?
     /// A deal's terms, read once more before it starts again.
     @State private var reviewing: DealReviewModel?
+    /// "Repeat this", after something that went well.
+    @State private var repeating: RepeatSheet?
     @State private var askTopic: AIAskTopic?
     /// A plan or a table opened from here, over this page.
     @State private var pages = PagesOver()
@@ -111,8 +113,15 @@ struct TakenCareOfView: View {
             AssistantMemoryView { memory = nil }
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
+                .pushedPage("memory")
         }
         .askPantopus($askTopic)
+        .repeats($repeating) { id in
+            Task {
+                await viewModel.load()
+                if let row = viewModel.row("deal:\(id)") { show(page(of: row), isBeside: false) }
+            }
+        }
         .opens(pages) { Task { await viewModel.load() } }
         .onChange(of: gonePage) { _, id in
             guard let id else { return }
@@ -206,8 +215,8 @@ struct TakenCareOfView: View {
             VStack(alignment: .leading, spacing: Spacing.s0) {
                 bar.scrolling
                 if let page = viewModel.page {
-                    if page.empty { empty } else { sections(page, isBeside: isBeside) }
-                    if page.empty, page.deals { findWork }
+                    if page.empty, page.learning == nil { empty } else { sections(page, isBeside: isBeside) }
+                    if page.empty, page.learning == nil, page.deals { findWork }
                     if let row = page.awayRow { away(row) }
                 } else if viewModel.couldNotRead {
                     EmptyState(
@@ -270,7 +279,8 @@ struct TakenCareOfView: View {
             TakenCareHeading(title: TakenCareSentences.comingUp)
             rows(page.comingUp, isBeside: isBeside)
         }
-        if page.hasEarlier || !page.doneToday.isEmpty || page.doneProblem != nil {
+        learning(page, .suggestion, isBeside: isBeside)
+        if page.hasDone {
             done(page, isBeside: isBeside)
         }
         if !page.off.isEmpty {
@@ -283,16 +293,6 @@ struct TakenCareOfView: View {
             onRecap: { link in if !viewModel.hasJustClosed { PagesOver.open(link, over: pages, tabs: tabs) } },
             onMemory: { if !viewModel.hasJustClosed { memory = OpenedPage() } }
         )
-    }
-
-    /// "Going away?", last on the page. The words are always the same, so they tell nobody anything.
-    private func away(_ row: AITakenCareOfResponse.AwayRow) -> some View {
-        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-            TakenCareRow(look: .of("away_ready"), title: row.title, line: row.line, identifier: "takenCare.away") {
-                if !viewModel.hasJustClosed { PagesOver.open(row.link, over: pages, tabs: tabs) }
-            }
-        }
-        .padding(.top, Spacing.s5)
     }
 
     private func rows(_ rows: [AITakenCareRowDTO], isBeside: Bool, isOff: Bool = false) -> some View {
@@ -317,21 +317,19 @@ struct TakenCareOfView: View {
                         ) { press(control) }
                     },
                     isMuted: row.state == "paused",
+                    mark: row.badge,
                     identifier: "takenCare.row.\(row.kind)"
                 ) { show(page(of: row), isBeside: isBeside) }
             }
         }
     }
 
-    /// A deal that can't be started again.
-    private func isOver(_ row: AITakenCareRowDTO) -> Bool {
-        row.dealId != nil && !row.buttons.contains { $0.known == .dealResume }
-    }
-
     /// A row's own button: one that only opens something ("Open notification settings") opens it, and a deal's terms are read
     /// once more before it starts again.
     private func press(_ control: AITakenCareRowDTO.Control) {
-        if [.open, .dealTalk].contains(control.known), let link = control.link {
+        if [.repeatResume, .repeatAgain].contains(control.known), let id = control.targetId {
+            if !viewModel.hasJustClosed { readAgain(id) }
+        } else if [.open, .dealTalk].contains(control.known), let link = control.link {
             PagesOver.open(link, over: pages, tabs: tabs)
         } else if control.known == .dealResume, let id = control.targetId {
             if !viewModel.hasJustClosed { reviewing = DealReviewModel(dealId: id) }
@@ -366,6 +364,7 @@ struct TakenCareOfView: View {
                 }
             }
         }
+        learning(page, .done, isBeside: isBeside)
         if page.hasEarlier, typeSize.isAccessibilitySize {
             TakenCareWideButton(title: TakenCareSentences.earlier, identifier: "takenCare.earlier", action: earlier.run)
                 .padding(.top, Spacing.s3)
@@ -373,30 +372,49 @@ struct TakenCareOfView: View {
     }
 }
 
-/// Last on the page: a look back in the month after, and what Pantopus remembers. Both are quiet.
-private struct TakenCareLast: View {
-    let recap: DealRecapRow?
-    let onRecap: (String) -> Void
-    let onMemory: () -> Void
-
-    var body: some View {
+private extension TakenCareOfView {
+    /// "Going away?", last on the page. The words are always the same, so they tell nobody anything.
+    func away(_ row: AITakenCareOfResponse.AwayRow) -> some View {
         PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-            if let recap {
-                TakenCareRow(
-                    look: NeedsYouLook(.calendar, Theme.Color.appTextSecondary, Color.clear),
-                    title: recap.title,
-                    identifier: "takenCare.recap"
-                ) { onRecap(recap.link) }
-                TakenCareDivider()
+            TakenCareRow(look: .of("away_ready"), title: row.title, line: row.line, identifier: "takenCare.away") {
+                if !viewModel.hasJustClosed { PagesOver.open(row.link, over: pages, tabs: tabs) }
             }
-            TakenCareRow(
-                look: NeedsYouLook(.bookmark, Theme.Color.appTextSecondary, Color.clear),
-                title: TakenCareSentences.remembers,
-                identifier: "takenCare.memory",
-                onOpen: onMemory
-            )
         }
         .padding(.top, Spacing.s5)
+    }
+
+    /// The sheet of something that repeats, with what is saved. When that can't be read, its page says so.
+    func readAgain(_ id: String) {
+        Task {
+            if let sheet = await RepeatSheet.saved(id: id) {
+                repeating = sheet
+            } else if let row = viewModel.row("deal:\(id)") {
+                show(page(of: row), isBeside: false)
+            }
+        }
+    }
+
+    /// A deal that can't be started again.
+    func isOver(_ row: AITakenCareRowDTO) -> Bool {
+        row.dealId != nil && !row.buttons.contains { $0.known == .dealResume || $0.known == .repeatResume }
+    }
+
+    func learning(_ page: AITakenCareOfResponse, _ part: LearningInCare.Part, isBeside: Bool) -> some View {
+        LearningInCare(
+            block: page.learning,
+            part: part,
+            onSaid: { viewModel.toast = ToastMessage(text: $0, kind: .success) },
+            onRead: { Task { await viewModel.load() } },
+            onOpen: { follow($0, isBeside: isBeside) },
+            onRepeat: { repeating = RepeatSheet(again: $0) }
+        )
+    }
+
+    /// A deal that has a row here opens as that row does; everything else where its link leads.
+    func follow(_ link: String, isBeside: Bool) {
+        guard !viewModel.hasJustClosed else { return }
+        let row = link.contains("://deals/") ? link.split(separator: "/").last.flatMap { viewModel.row("deal:\($0)") } : nil
+        if let row { show(page(of: row), isBeside: isBeside) } else { PagesOver.open(link, over: pages, tabs: tabs) }
     }
 }
 

@@ -245,7 +245,7 @@ async function businessNameOf(booking) {
  * @param {'business'|'customer'} [by]  who did it; neither, when both agreed or it ran out
  * @returns {{ title: string, body: string, more: string }|null} title also heads the email, and `more` follows it there
  */
-function customerWords({ kind, name, service, when, proposed, by, back, nothing }) {
+function customerWords({ kind, name, service, when, proposed, by, back, nothing, place = '' }) {
   const mine = by === 'customer';
   const its = by === 'business';
   const yours = `your ${service}`;
@@ -256,6 +256,7 @@ function customerWords({ kind, name, service, when, proposed, by, back, nothing 
       title: its ? `${name} moved ${yours}` : mine ? `You moved ${yours} with ${name}` : `Your ${service} with ${name} was moved`,
       body: `It's now ${when}.`, more: 'The new invite is attached.',
     },
+    place_changed: { title: `${name} changed the address for ${yours}`, body: `${place}. ${when}, as before.`, more: `Now ${place.replace(/^At /, 'at ')}. The time stays. The new invite is attached.` },
     cancelled: {
       title: its ? `${name} cancelled ${yours}` : mine ? `You cancelled ${yours} with ${name}` : `Your ${service} with ${name} was cancelled`,
       body: `${back ? `${back} ` : ''}It was ${when}.`, more: back || '',
@@ -275,7 +276,8 @@ function customerWords({ kind, name, service, when, proposed, by, back, nothing 
  * @param {Object} args.booking    the (post-transition) booking row
  * @param {Object} args.eventType
  * @param {Object} [args.page]
- * @param {'request'|'confirmed'|'cancelled'|'declined'|'rescheduled'|'no_show'} args.kind  no_show: its customer only, told
+ * @param {'request'|'confirmed'|'cancelled'|'declined'|'rescheduled'|'no_show'|'place_changed'} args.kind  place_changed:
+ *   its customer only, when the business's address changed (bookingPlace.tellOfNewAddress). no_show: its customer only, told
  *   what comes back of what they paid (`back`); the business marked it
  * @param {string} [args.manageToken]  raw token for the invitee manage link
  * @param {'business'|'customer'} [args.by]  who did it, for a business's customer
@@ -351,6 +353,14 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
         invType: 'booking_rescheduled',
         attachIcs: false,
       },
+      place_changed: {
+        invSubject: `The place changed: ${eventName}`,
+        invHeading: 'The place changed',
+        invIntro: `Your booking for <strong>${escapeHtml(eventName)}</strong> is at a new address. The time stays.`,
+        invType: 'booking_rescheduled',
+        attachIcs: true,
+        icsMethod: 'REQUEST',
+      },
       no_show: {
         invSubject: `Marked as missed: ${eventName}`,
         invHeading: 'Marked as missed',
@@ -359,7 +369,7 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
         attachIcs: false,
       },
     }[kind];
-    const customerOnly = kind === 'no_show';
+    const customerOnly = kind === 'no_show' || kind === 'place_changed';
 
     if (!copy) return;
 
@@ -368,7 +378,8 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
     const lengthMs = Date.parse(booking.end_at) - Date.parse(booking.start_at);
     const proposed = booking.proposed_start_at
       ? formatWhen(booking.proposed_start_at, new Date(Date.parse(booking.proposed_start_at) + lengthMs).toISOString(), inviteeTz) : null;
-    const words = businessName ? customerWords({ kind, name: businessName, service: eventName, when: whenInvitee, proposed, by, back, nothing }) : null;
+    const words = businessName ? customerWords({ kind, name: businessName, service: eventName, when: whenInvitee, proposed, by, back, nothing,
+      ...(kind === 'place_changed' ? { place: (await placeForGuest(booking, eventType)).text || 'At a new address' } : {}) }) : null;
 
     const link = hostBookingLink(booking);
 
@@ -640,12 +651,14 @@ async function sendBookingReminder({ booking: given, eventType, page, kind, offs
     if (await isEmailSuppressed(emailTo, booking.owner_type, booking.owner_id)) return;
     const [organizer, place] = await Promise.all([inviteOrganizer(booking), placeForGuest(booking, eventType)]);
     const attachments = [await buildBookingIcs({ booking: { ...booking, invitee_email: emailTo }, eventType, method: 'REQUEST', organizer, location: place.calendar })];
+    // A guest gets a link of their own, as in the confirmation: to see, move or cancel it. (Required here: a loop.)
+    const guestToken = accountEmail ? null : await require('./bookingService').emailManageToken(booking);
     const html = bookingEmailHtml({
       heading: `Reminder: ${what}`,
       intro: `This is a reminder for your upcoming <strong>${escapeHtml(what)}</strong>, ${label}.`,
       whenLabel: whenInvitee,
       locationLabel: place.text,
-      manageUrl: accountEmail ? `${APP_URL}/app/scheduling/my-bookings` : null,
+      manageUrl: accountEmail ? `${APP_URL}/app/scheduling/my-bookings` : (guestToken ? `${APP_URL}/booking/${guestToken}` : null),
       footerNote: accountEmail ? 'You can turn these emails off in Settings, under email notifications.' : 'You are receiving this because you have an upcoming booking.',
     });
     const delivery = await emailService.sendEmail({ to: emailTo, subject: `Reminder: ${what} ${label}`, html, attachments });

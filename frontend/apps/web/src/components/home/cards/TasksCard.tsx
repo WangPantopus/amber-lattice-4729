@@ -6,7 +6,7 @@ import DashboardCard from '../DashboardCard';
 import VisibilityChip from '../VisibilityChip';
 import { launchFeatures } from '@/lib/featureFlags';
 import { chosenUsername } from '@pantopus/utils';
-import type { HomeTask } from '../tasks/homeTaskModel';
+import { taskIsOverdue, taskLockedReason, taskPersonLabel, type HomeTask } from '../tasks/homeTaskModel';
 
 const PRIORITY_DOT: Record<string, string> = {
   urgent: 'bg-red-500',
@@ -34,6 +34,7 @@ interface TaskItem {
   assigned_to?: string;
   is_recurring?: boolean;
   recurrence_rule?: unknown;
+  automatic_recurrence?: unknown;
   task_type?: string;
   converted_to_gig_id?: string;
   visibility?: 'public' | 'members' | 'managers' | 'sensitive';
@@ -51,18 +52,20 @@ interface MemberItem {
 }
 
 // A one-time reminder (the radon test) isn't recurring; only a saved repeat is.
-const isRecurring = (t: TaskItem) => t.is_recurring === true || Boolean(t.recurrence_rule);
+const isRecurring = (t: TaskItem) => t.is_recurring === true || Boolean(t.recurrence_rule) || Boolean(t.automatic_recurrence);
 
 // ---- Preview (dashboard grid) ----
 
 export function TasksCardPreview({
   tasks,
   members,
+  viewerId,
   activeTasks,
   onExpand,
 }: {
   tasks: TaskItem[];
   members: MemberItem[];
+  viewerId?: string | null;
   activeTasks: number;
   onExpand: () => void;
 }) {
@@ -91,7 +94,7 @@ export function TasksCardPreview({
               <span className="text-app-text-strong truncate flex-1">{t.title}</span>
               {t.assigned_to && (
                 <span className="text-[10px] text-app-text-muted flex-shrink-0">
-                  {getMemberName(t.assigned_to)}
+                  {taskPersonLabel(t.assigned_to, viewerId, getMemberName)}
                 </span>
               )}
               {t.due_at && (
@@ -120,6 +123,7 @@ export function TasksCardPreview({
 export default function TasksCard({
   tasks,
   members,
+  viewerId,
   onAddTask,
   onTaskClick,
   onTaskStatusChange,
@@ -128,6 +132,7 @@ export default function TasksCard({
 }: {
   tasks: TaskItem[];
   members: MemberItem[];
+  viewerId?: string | null;
   homeId: string;
   onAddTask: () => void;
   onTaskClick: (task: TaskItem) => void;
@@ -239,12 +244,14 @@ export default function TasksCard({
               <button
                 type="button"
                 aria-label={task.capabilities?.can_complete === true
-                  ? `${task.status === 'done' ? 'Reopen' : task.status === 'open' ? 'Start' : 'Complete'} task: ${task.title}`
+                  ? `${task.status === 'done' ? 'Reopen' : 'Complete'} task: ${task.title}`
                   : `${task.status === 'done' ? 'Completed' : task.status === 'in_progress' ? 'In progress' : task.status === 'canceled' ? 'Canceled' : 'Open'} task: ${task.title}`}
+                title={taskLockedReason(task)}
                 disabled={task.capabilities?.can_complete !== true}
                 onClick={(e) => {
                   e.stopPropagation();
-                  const next = task.status === 'done' ? 'open' : task.status === 'open' ? 'in_progress' : 'done';
+                  // One press finishes it, as on the Tasks page.
+                  const next = task.status === 'done' ? 'open' : 'done';
                   onTaskStatusChange(task.id, next);
                 }}
                 className={`w-5 h-5 rounded-md border-2 flex items-center justify-center flex-shrink-0 transition ${
@@ -268,8 +275,8 @@ export default function TasksCard({
                   {task.title}
                 </div>
                 <div className="flex items-center gap-2 mt-0.5">
-                  {task.assigned_to && (
-                    <span className="text-[10px] text-app-text-muted">{getMemberName(task.assigned_to) || 'Assigned'}</span>
+                  {(task.assigned_to || task.status !== 'done') && (
+                    <span className="text-[10px] text-app-text-muted">{taskPersonLabel(task.assigned_to, viewerId, getMemberName)}</span>
                   )}
                   {task.converted_to_gig_id && (
                     <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
@@ -284,7 +291,7 @@ export default function TasksCard({
                 {task.visibility && <VisibilityChip visibility={task.visibility} />}
                 {task.due_at && (
                   <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${
-                    new Date(task.due_at) < now && task.status !== 'done'
+                    taskIsOverdue(task.due_at, now) && task.status !== 'done'
                       ? 'bg-red-100 text-red-600'
                       : 'bg-app-surface-sunken text-app-text-secondary'
                   }`}>

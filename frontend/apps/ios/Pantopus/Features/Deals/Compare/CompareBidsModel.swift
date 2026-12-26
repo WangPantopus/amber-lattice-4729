@@ -30,6 +30,12 @@ final class CompareBidsModel {
     /// Whom the poster just hired, from here.
     private(set) var hired: String?
     var toast: ToastMessage?
+    /// Asked before one that is reserved is free again.
+    var asksToRelease: GigReservation?
+    /// For a moment after one was reserved, or isn't any more, no button takes a tap that was meant for the one before.
+    private(set) var isSettling = false
+    /// Whoever was reserved while this page was open, and isn't any more.
+    private(set) var released: GigReservation?
 
     @ObservationIgnored private let api: APIClient
     @ObservationIgnored private let acceptance: GigBidAcceptanceCoordinator
@@ -80,8 +86,14 @@ final class CompareBidsModel {
         do {
             let fresh: GigCompareResponse = try await api.request(GigScopeEndpoints.compare(gigId: gigId))
             guard read == number else { return }
+            let before = page?.reservation
+            let isFirst = page == nil
             page = fresh
             stage = .ready
+            if !isFirst, before.map({ "\($0.bidId)\($0.state)" }) != fresh.reservation.map({ "\($0.bidId)\($0.state)" }) {
+                released = fresh.reservation == nil && fresh.booked == nil ? before : nil
+                settle()
+            }
             await readTask()
         } catch {
             guard read == number, !Task.isCancelled else { return }
@@ -107,16 +119,51 @@ final class CompareBidsModel {
         await GigRoom.listen(gigId) { [weak self] in await self?.read() }
     }
 
-    /// Reads again right after the moment a bid lapses or "Compare until" passes.
+    /// What the page waits for next: that a bid lapses, "Compare until" passes, or the time to pay for a reserved helper is over.
+    var nextDue: Date? {
+        [page?.reviewBy, page?.reservation?.until].compactMap { DealTimes.date($0) }.filter { $0 > .now }.min()
+    }
+
+    /// Reads again right after that moment.
     func readWhenDue() async {
-        guard let due = DealTimes.date(page?.reviewBy) else { return }
+        guard let due = nextDue else { return }
         let wait = due.timeIntervalSinceNow + 1
         guard wait > 0, wait < 24 * 3600 else { return }
         try? await Task.sleep(for: .seconds(wait))
         if !Task.isCancelled { await read() }
     }
 
+    private func settle() {
+        isSettling = true
+        Task {
+            try? await Task.sleep(for: .milliseconds(1500))
+            isSettling = false
+        }
+    }
+
     // MARK: Hiring
+
+    /// They are free again, and nothing was charged.
+    func release(_ reservation: GigReservation) async {
+        guard busy == nil else { return }
+        busy = reservation.bidId
+        defer { busy = nil }
+        var words: String?
+        do {
+            _ = try await api.request(
+                GigScopeEndpoints.releaseReservation(gigId: gigId, bidId: reservation.bidId), as: JSONValue.self
+            )
+        } catch {
+            words = DealWords.words(for: error)
+        }
+        await read()
+        // Only the answer may have got lost: the page as it is now says whether it went. Paid on another device, it's a booking.
+        if let words, page?.reservation != nil || page?.booked != nil {
+            toast = ToastMessage(text: words, kind: .error)
+        } else {
+            toast = ToastMessage(text: "Released. Nothing was charged.", kind: .success)
+        }
+    }
 
     /// "Review $85 booking": the app's own accept and payment step, for this bid as it is on the screen and no other.
     func book(_ bid: GigCompareBid) async {

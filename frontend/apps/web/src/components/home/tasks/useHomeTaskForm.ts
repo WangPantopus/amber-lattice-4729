@@ -220,7 +220,14 @@ export function useHomeTaskForm(open: boolean, homeId: string | undefined, taskI
     initial.current = empty; fieldRef.current = empty; setFields(empty); setPending(null);
   }, [requireReady]);
 
-  return { fields, change, task, pending, ready, loading, error, retired, save, acknowledge, startAnother,
+  /** Everything asked for is saved: forget the finished request, so the next new task opens on an empty form. One that was
+   *  cut short keeps it, and the form says so. */
+  const finishCreate = useCallback(async () => {
+    const ctx = context.current;
+    if (ctx?.active && ctx.creation?.pending?.confirmed) await ctx.creation.startAnother().catch(() => {});
+  }, []);
+
+  return { fields, change, task, pending, ready, loading, error, retired, save, acknowledge, startAnother, finishCreate,
     hasUnsavedChanges: Object.keys(fields).some(key => fields[key as keyof TaskFormValues] !== initial.current[key as keyof TaskFormValues]),
     canAcknowledge: context.current?.creation?.canAcknowledge === true,
     canEdit: ready && (task ? task.capabilities?.can_edit === true : context.current?.client.canCreate === true),

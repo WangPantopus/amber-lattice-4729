@@ -149,9 +149,24 @@ public struct BusinessCatalogManagedItemDTO: Decodable, Sendable, Hashable, Iden
     public let imageFileId: String?
     /// Where it is sold; empty is every location.
     public let soldAt: [String]?
+    public let details: Details?
+
+    /// What an import kept beside the item.
+    public struct Details: Decodable, Sendable, Hashable {
+        /// Its sizes or colors couldn't be imported.
+        public let choicesLeftOut: Bool?
+
+        private enum CodingKeys: String, CodingKey {
+            case choicesLeftOut = "choices_left_out"
+        }
+
+        public init(from decoder: any Decoder) throws {
+            choicesLeftOut = (try? decoder.container(keyedBy: CodingKeys.self))?.lenient(Bool.self, forKey: .choicesLeftOut)
+        }
+    }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, description, kind, status, currency, category, modifiers
+        case id, name, description, kind, status, currency, category, modifiers, details
         case soldAt = "available_at_location_ids"
         case imageUrl = "image_url"
         case imageFileId = "image_file_id"
