@@ -21,6 +21,7 @@ const invoicePayments = () => require('../businessMoney/invoicePayments');
 const dealItems = () => require('../deals/items/listing');
 const itemFacts = () => require('../deals/items/facts');
 const { itemsOn, OFF } = require('../deals/switches');
+const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 
 // ─── Helpers ─────────────────────────────────────────────────
 
@@ -86,9 +87,8 @@ const confirmFor = async (cents, offer) => (await isUnread(offer).catch(() => tr
 async function buyerCheckoutSummary({ offer, listing, buyerId }) {
   if (offer.buyer_id !== buyerId || offer.status !== 'accepted') return undefined;
   const amount = Math.round(Number(offer.amount) * 100);
-  if (listing.is_free || listing.listing_type === 'free_item' || !Number.isSafeInteger(amount) || amount < 50) {
-    return { state: 'not_payable', can_continue: false };
-  }
+  const notPayable = { state: 'not_payable', can_continue: false };
+  if (listing.is_free || listing.listing_type === 'free_item' || !Number.isSafeInteger(amount) || amount < 50) return notPayable;
   const unavailable = { state: 'unavailable', can_continue: false };
   if (offer.seller_id !== listing.user_id || !['active', 'pending_pickup'].includes(listing.status)) return unavailable;
   const metadata = { type: 'listing_offer_checkout', listing_id: offer.listing_id, offer_id: offer.id };
@@ -116,7 +116,8 @@ async function buyerCheckoutSummary({ offer, listing, buyerId }) {
   ]);
   if (active.some(payment => !knownStatuses.has(String(payment.payment_status || '').toLowerCase()))) return unavailable;
   const payment = active[0];
-  if (!payment) return { state: 'ready', can_continue: true };
+  // Too small for a card (stripeService.cardPays). One that was begun before that was asked goes on.
+  if (!payment) return await stripeService.cardPays(offer.seller_id, amount).catch(() => null) === false ? notPayable : { state: 'ready', can_continue: true };
   const status = String(payment.payment_status || '').toLowerCase();
   const summary = (state, canContinue = false) => ({ state, can_continue: canContinue, payment_status: status });
   if (status === PAYMENT_STATES.AUTHORIZATION_FAILED) return summary('retry', true);
@@ -603,7 +604,7 @@ async function tellOffered(listing, offer, buyerId, price) {
     userId: listing.user_id,
     type: 'listing_offer_received',
     title: price != null ? `New offer on ${listing.title}` : `Someone wants ${listing.title}`,
-    body: price != null ? `${buyerName} offered ${dollars(cents)}.${net == null ? '' : ` You receive ${dollars(net)} after the card fee.`}` : `${buyerName} is interested`,
+    body: price != null ? `${buyerName} offered ${dollars(cents)}.${net ? ` You receive ${dollars(net)} after the card fee.` : ''}` : `${buyerName} is interested`,
     icon: '💰',
     link: `/listing/${listing.id}`,
     metadata: { listingId: listing.id, offerId: offer.id },
@@ -1738,13 +1739,15 @@ async function askAfterTime(offer, now = Date.now()) {
  * A held card whose handover never came: a day after the agreed time, or, when no time was agreed, right before the bank's own end, it is let go, and both are told in the same words. The database says when that is (end_item_offer), and nothing is ever charged because time passed.
  */
 const HELD_PAGE = 200;
-async function endHeld() {
+/** `marked`: only holds that this server saw begin (`held_at`), so none from before a yes had an end. */
+async function endHeld({ marked = false } = {}) {
   let ended = 0;
   // By id: what is let go on the way leaves the list, and a page counted by position would skip as many.
   for (let after = null; ;) {
     let query = supabaseAdmin.from('Payment').select('id, metadata').eq('payment_type', 'gig_payment').is('gig_id', null).eq('payment_status', PAYMENT_STATES.AUTHORIZED).contains('metadata', { type: 'listing_offer_checkout' })
       .order('id').limit(HELD_PAGE);
     if (after) query = query.gt('id', after);
+    if (marked) query = query.not('held_at', 'is', null);
     const { data, error } = await query;
     if (error) throw new Error(`Held cards read failed: ${error.message}`);
     for (const payment of data) {
@@ -1821,6 +1824,10 @@ async function onPaymentEvent(payment) {
 }
 
 async function followUpAccepted(now = Date.now()) {
+  // With the Marketplace off nobody could see that an offer is about to end, or hear that it did: none is given an end, asked about or ended. A card that
+  // was held before it went off is still let go in time, because that is somebody's money.
+  const open = isLaunchFeatureEnabled('marketplace');
+  if (!open) return { asked: 0, ended: await endHeld({ marked: true }).catch((err) => { logger.warn('Held cards were not let go', { error: err.message }); return 0; }) };
   // Accepted before a yes had an end: their week begins now.
   for (const offer of await holdingOffers((query) => query.is('accepted_until', null))) {
     const { error } = await supabaseAdmin.from('ListingOffer').update({ accepted_until: new Date(now + HOLD_MS).toISOString() }).eq('id', offer.id).eq('status', 'accepted').is('accepted_until', null);

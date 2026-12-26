@@ -111,6 +111,7 @@ async function winning(listing) {
 }
 async function paymentOf(listing, offer) {
   if (offer.status === 'completed') return offer.payment_evidence === 'confirmed' ? offers.paymentView({ state: { refunded: 'refunded', part_refunded: 'partially_refunded', disputed: 'disputed' }[offer.reversal] || 'paid' }) : null;
+  if (offers.isFree(listing) || !offers.termsOf(offer).total_cents) return null;
   return offers.paymentView(await require('../../marketplace/listingOfferService').buyerCheckoutSummary({ offer, listing, buyerId: offer.buyer_id }));
 }
 
