@@ -76,6 +76,8 @@ struct HomeDashboardView: View {
     /// Push onto the host stack when the user taps the Access codes
     /// onboarding step. Receives this home's id and optional display name.
     private let onOpenAccessCodes: ((String, String?) -> Void)?
+    /// Pushed onto the host stack from the "Guest passes" tile.
+    private let onOpenGuestPasses: ((String) -> Void)?
     /// Push onto the host stack when the user taps the Tasks (T6.3c)
     /// quick-action tile. Receives this home's id so the destination
     /// can pre-fetch.
@@ -143,6 +145,7 @@ struct HomeDashboardView: View {
         onOpenEmergency: ((String) -> Void)? = nil,
         onOpenPackages: ((String) -> Void)? = nil,
         onOpenAccessCodes: ((String, String?) -> Void)? = nil,
+        onOpenGuestPasses: ((String) -> Void)? = nil,
         onOpenTasks: ((String) -> Void)? = nil,
         onOpenMaintenance: ((String) -> Void)? = nil,
         onOpenIssues: ((String) -> Void)? = nil,
@@ -174,6 +177,7 @@ struct HomeDashboardView: View {
         self.onOpenEmergency = onOpenEmergency
         self.onOpenPackages = onOpenPackages
         self.onOpenAccessCodes = onOpenAccessCodes
+        self.onOpenGuestPasses = onOpenGuestPasses
         self.onOpenTasks = onOpenTasks
         self.onOpenMaintenance = onOpenMaintenance
         self.onOpenIssues = onOpenIssues
@@ -630,6 +634,8 @@ struct HomeDashboardView: View {
             "view_emergency": { onOpenEmergency?(homeId) },
             "view_packages": { onOpenPackages?(homeId) },
             "access_codes": { onOpenAccessCodes?(homeId, currentAddress) },
+            "guest_passes": { onOpenGuestPasses?(homeId) },
+            "view_owners": { onOpenOwnership?(homeId) },
             "view_tasks": { onOpenTasks?(homeId) },
             "view_claims": { onOpenClaimsList?() },
             "view_property_details": { onOpenPropertyDetails?(homeId) }

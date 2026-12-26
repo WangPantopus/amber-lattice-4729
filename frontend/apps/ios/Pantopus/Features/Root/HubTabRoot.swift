@@ -1663,6 +1663,8 @@ public struct HubTabRoot: View {
             path.removeAll { _ in true }
         case .identityCenter:
             navDrawerIdentityCenter = LaunchFeatures.personas
+        case .notifications:
+            openMenuRow(.notifications)
         case let .christmasCard(toUserId, toName):
             openMenuRow(.christmasCards(toUserId: toUserId, toName: toName))
         }
@@ -2693,6 +2695,9 @@ public struct HubTabRoot: View {
                 },
                 onOpenAccessCodes: { accessHomeId, homeName in
                     Task { @MainActor in push(.accessCodes(homeId: accessHomeId, homeName: homeName)) }
+                },
+                onOpenGuestPasses: { id in
+                    Task { @MainActor in push(.guestPasses(homeId: id)) }
                 },
                 onOpenTasks: { id in
                     Task { @MainActor in push(.homeTasks(homeId: id)) }

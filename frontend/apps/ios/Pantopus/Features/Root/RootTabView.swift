@@ -401,6 +401,13 @@ public final class RootTabModel {
         businessModeAsked = businessId
     }
 
+    /// The bell on Today: the notices, in the Place stack.
+    func openNotifications() {
+        comesBackHere()
+        pendingMenuAction = .notifications
+        selected = .place
+    }
+
     /// "Find people" in Connections: the search, where everybody on Pantopus is found by name.
     func openPeopleSearch() {
         comesBackHere()
@@ -676,6 +683,9 @@ public struct RootTabView: View {
                 GuidanceCenter.shared.noteLinkOpening()
                 consumeInviteDeepLinkIfNeeded(pending: pending)
             }
+            // A Home's menu lasts while its pages are open: Back past them, or another tab, and it is Personal again.
+            .onChange(of: model.placeAtRoot) { _, atRoot in if atRoot { drawerModel.leaveHome() } }
+            .onChange(of: model.selected) { _, tab in if tab != .place, tab != .messages { drawerModel.leaveHome() } }
             .onChange(of: model.businessModeAsked) { _, id in
                 guard let id else { return }
                 model.businessModeAsked = nil
@@ -1034,7 +1044,7 @@ extension RootTabView {
             onSelect: selectFromMenu,
             onSwitch: switchFromMenu,
             onBackToHub: {
-                // "← Back to Personal" in Business Mode (spec 3.3); "Back to Place" in a Home.
+                // "← Back to Personal", in Business Mode (spec 3.3) and in a Home, which lands on Your Place.
                 if model.businessMode != nil {
                     leaveBusiness()
                 } else {

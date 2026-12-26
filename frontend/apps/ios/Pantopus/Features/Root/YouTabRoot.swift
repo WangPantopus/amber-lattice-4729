@@ -2710,6 +2710,9 @@ public struct YouTabRoot: View {
                 onOpenAccessCodes: { accessHomeId, homeName in
                     Task { @MainActor in path.append(.accessCodes(homeId: accessHomeId, homeName: homeName)) }
                 },
+                onOpenGuestPasses: { id in
+                    Task { @MainActor in path.append(.guestPasses(homeId: id)) }
+                },
                 onOpenTasks: { tasksHomeId in
                     Task { @MainActor in path.append(.homeTasks(homeId: tasksHomeId)) }
                 },

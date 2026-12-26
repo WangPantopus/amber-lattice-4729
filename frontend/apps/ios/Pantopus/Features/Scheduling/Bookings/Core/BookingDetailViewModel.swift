@@ -174,6 +174,13 @@ final class BookingDetailViewModel {
         var items: [BookingRowAction] = []
         let status = SchedulingPillStatus(backend: booking.status)
         let isOn = status == .confirmed || status == .active
+        // Several seats: who has one, how many are left, and who waits.
+        if (detail?.eventType?.seatCap ?? 1) > 1 {
+            items.append(BookingRowAction(title: "Seats and waitlist", icon: .users) { [weak self] in
+                guard let self else { return }
+                push(.groupRoster(owner: owner, bookingId: bookingId))
+            })
+        }
         // The server says for a business's booking, a request included; a home's while it is on.
         if canReassign, detail?.actions.map(\.reassign) ?? isOn {
             items.append(BookingRowAction(title: "Reassign", icon: .userRound) { [weak self] in

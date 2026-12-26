@@ -412,7 +412,7 @@ private struct TodayAddressLine: View {
 
 extension AddressTodayTabView {
     /// The side menu first, then the title, date and address, then 🔍 and + (Navigation & UX Simplification,
-    /// 2026-12-20: Order, book & shop and Create or ask, in the room beside the title) and the chat
+    /// 2026-12-20: Order, book & shop and Create or ask, in the room beside the title), the bell (2026-12-26) and the chat
     /// button at the end (founder decisions 2026-10-20 and 2026-11-08). Over
     /// Around you's two pages it is the list's page wide, so the open post
     /// beside it has the screen's height.
@@ -429,6 +429,8 @@ extension AddressTodayTabView {
                     .padding(.top, -Spacing.s2)
                 if hasLargestTitle { Spacer(minLength: Spacing.s0) } else { titleBlock }
                 TopActionButtons(screen: "today")
+                    .padding(.top, -Spacing.s2)
+                NotificationsBellButton(accessibilityIdentifier: "today.notifications")
                     .padding(.top, -Spacing.s2)
                 MessagesButton(accessibilityIdentifier: "today.chat")
                     .padding(.top, -Spacing.s2)

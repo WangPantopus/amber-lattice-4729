@@ -67,6 +67,11 @@ extension NavigationDrawerViewModel {
         ordersByBusiness[id] = read.flatMap { BusinessOrdersNow($0.settings) }
     }
 
+    /// The Home's pages are gone from the screen: its menu goes with them.
+    func leaveHome() {
+        if case .home = context { pick(.personal) }
+    }
+
     /// Business Mode's menu (spec 3.3, R7): "← Back to Personal" (the view, at the top) and the business's setup; its
     /// daily work is in the five tabs. Post Task is a seventh row under its gates (lead, 2026-12-20).
     static var businessSections: [NavigationDrawerSection] {

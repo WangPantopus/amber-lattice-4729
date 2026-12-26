@@ -162,7 +162,7 @@ extension ReinventedPulseModel {
 
     fileprivate static func movedLine(_ created: PulsePostCreated) -> String {
         created.toConnections
-            ? "Posted to your connections. It's here in Close circle."
+            ? "Posted to your connections. It's here under Connections."
             : "Posted for people near you. It's here in Around me."
     }
 }

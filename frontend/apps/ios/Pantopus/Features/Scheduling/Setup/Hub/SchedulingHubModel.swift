@@ -411,6 +411,10 @@ final class SchedulingHubModel {
         push(.insightsDashboard(owner: owner))
     }
 
+    func openOneOffLink() {
+        push(.oneOffLinkGenerator(owner: owner))
+    }
+
     func openManualBooking() {
         push(.manualBooking(owner: owner))
     }

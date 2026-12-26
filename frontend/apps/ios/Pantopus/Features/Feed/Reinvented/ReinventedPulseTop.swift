@@ -128,7 +128,7 @@ struct ReinventedPulseTopLine: View {
 
     private var scopeTitle: String {
         switch model.reach {
-        case "close": model.circle?.name ?? "Close circle"
+        case "close": model.circle?.name ?? "Connections"
         case "explore": "Explore"
         default: model.placeLabel.map { "\($0) · \(model.miles) mi" } ?? "Around me"
         }
