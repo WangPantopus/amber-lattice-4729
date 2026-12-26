@@ -12,6 +12,9 @@ const CHECKOUT_PATHS = [
   // What the emails about them link to. An invoice is here and not in the file: a bank sends the person who is paying back
   // to it, and only the rules below keep that in Safari. Builds without bookings would open a booking's link on nothing.
   '/app/invoice/*', '/app/scheduling/my-bookings', '/app/scheduling/bookings/*',
+  // Crew Day: a street's invitation and the household's own visits. A visit opened from its private link stays in the
+  // browser: the link is its key, and the person holding it may have no account.
+  'NOT /crew-day/visit/*', '/crew-day/*', '/app/crew-days', '/app/crew-days/*',
 ];
 
 type Detail = { appID: string; paths: string[] };

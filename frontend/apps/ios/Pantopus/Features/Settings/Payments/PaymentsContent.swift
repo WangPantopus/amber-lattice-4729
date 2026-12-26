@@ -283,13 +283,15 @@ public struct PaymentsTransaction: Identifiable, Sendable, Hashable {
         case payout
         case sent
         case received
+        /// Canceled, refused or not finished: no money moved, so the amount has no sign and no color.
+        case notCharged
     }
 
     public let id: String
     public let kind: Kind
     /// Gig title / description / humanised payment type.
     public let title: String
-    /// "Mar 4 · succeeded · to Ana Ruiz" — date, status and counterparty.
+    /// "Mar 4 · Paid · to Ana Ruiz" — date, status and counterparty.
     public let meta: String
     /// Signed, formatted amount — e.g. `"-$40.00"` / `"+$120.00"`.
     public let amount: String

@@ -39,6 +39,7 @@ import app.pantopus.android.ui.screens.deals.SumLine
 import app.pantopus.android.ui.screens.deals.ThingPhoto
 import app.pantopus.android.ui.screens.deals.WhatYouAllow
 import app.pantopus.android.ui.screens.deals.WhatYouGet
+import app.pantopus.android.ui.screens.deals.from
 import app.pantopus.android.ui.screens.deals.learning.SuggestionHere
 import app.pantopus.android.ui.screens.deals.learning.UsedHere
 import app.pantopus.android.ui.screens.deals.learning.answeredWords
@@ -56,8 +57,11 @@ data class SellForm(
     val draft: SellDraft = SellDraft(),
     val reading: ReadingOf<ItemPreviewResponse> = ReadingOf(),
     /** They tried to go on: now also what is missing is said. */
-    val tried: Boolean = false,
+    val tries: Int = 0,
+    /** The fields that still have what they said in the chat. */
+    val said: List<String> = emptyList(),
 ) {
+    val tried: Boolean get() = tries > 0
     val read: ItemPreviewResponse? get() = reading.read
 
     /** For a private match only what is offered: its offers are answered by hand, and no gray row says otherwise (review, 2.5). */
@@ -92,6 +96,8 @@ data class SellForm(
 
     companion object {
         const val AIM = "target_cents"
+        const val MIN = "min_net_cents"
+        const val BY = "by"
         const val AUTO = "auto"
         const val LAST = "last_cents"
         const val UNTIL = "until"
@@ -128,9 +134,11 @@ internal fun SellFields(
             (!asksFirst && (draft.aimProblem ?: form.problem(SellForm.AIM).takeIf { settled }) != null)
     if (form.isPrivate) {
         // Nothing is negotiated there, and nobody brings or loads it.
-        AdjustRow(read?.adjustLine ?: "Until when", wrong, "sell.adjust", "Adjust preferences") { SellAdjust(form, asksFirst, onChange) }
+        AdjustRow(read?.adjustLine ?: "Until when", wrong, "sell.adjust", "Adjust preferences", tries = form.tries) {
+            SellAdjust(form, asksFirst, onChange)
+        }
     } else {
-        AdjustRow(read?.adjustLine, wrong, "sell.adjust") { SellAdjust(form, asksFirst, onChange) }
+        AdjustRow(read?.adjustLine, wrong, "sell.adjust", tries = form.tries) { SellAdjust(form, asksFirst, onChange) }
     }
     learning?.invoke()
     WhatYouGet(read?.get.orEmpty(), settled)
@@ -227,7 +235,15 @@ private fun SellRules(
                 }
                 if (asksFirst) add { SellFirst(form, onChange) }
                 add {
-                    DayAndHourRow("Collect by", draft.by, form.zone, "No day", "sell.by", form.problem("by")) {
+                    DayAndHourRow(
+                        "Collect by",
+                        draft.by,
+                        form.zone,
+                        "No day",
+                        "sell.by",
+                        form.problem(SellForm.BY),
+                        from = form.said.from(SellForm.BY),
+                    ) {
                         onChange(draft.copy(by = it))
                     }
                 }
@@ -265,9 +281,13 @@ private fun LeastRow(
     onChange: (SellDraft) -> Unit,
 ) = Column {
     val draft = form.draft
-    DollarsRow("Minimum after fees", draft.min, draft.minProblem ?: form.problem("min_net_cents"), "sell.min") {
-        onChange(draft.copy(min = it))
-    }
+    DollarsRow(
+        "Minimum after fees",
+        draft.min,
+        draft.minProblem ?: form.problem(SellForm.MIN),
+        "sell.min",
+        from = form.said.from(SellForm.MIN),
+    ) { onChange(draft.copy(min = it)) }
     SumUnder(form, "least", draft.min, "sell.gross")
 }
 

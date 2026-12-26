@@ -1,0 +1,89 @@
+# Crew Day
+
+One local crew serves several homes on one trip. Each household gets its own private quote, chooses whether to book and
+pays only for its own work. Someone who scans a door hanger can ask a question or a price in a phone browser with no
+account and no app.
+
+This follows the founder's product and pilot brief of December 26, 2026 and its two prototypes. It replaces the build
+kit on the unreleased `crew-day` branch (November 5), whose tables and server it is built from. The two older pieces stay as
+they are: a person asking one crew through a request (`backend/services/dispatch/crewDays.js`), and one payment link for a
+street arranged by hand (`backend/services/businessMoney/crewDayLinks.js`).
+
+## Where the code is
+
+| Part | Place |
+|---|---|
+| Tables | `supabase/migrations/20261229000700_crew_day.sql`: `CrewDay`, `CrewDayBooking`, `CrewDayEvent`, and `BusinessInvoice.crew_day_booking_id` |
+| Server | `backend/services/crewDay/` (each file says what it does), `backend/routes/crewDays.js`, `backend/routes/adminCrewDays.js`, `backend/jobs/crewDayJobs.js` |
+| Words | `backend/services/crewDay/words.js` writes every state, who acts next and the deadline once. The web, iPhone and Android show them as they come and never write their own |
+| Web | the invitation `/crew-day/<code>`, a guest's private link `/crew-day/visit/<token>`, Your Crew Days `/app/crew-days`, the crew's days under Orders, Pantopus's page `/app/admin/crew-days` |
+| iPhone and iPad | `frontend/apps/ios/Pantopus/Features/CrewDay/` (`Household`, `Crew`, `Shared`) |
+| Android | `frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/crewday/` |
+| Search | "crew days" in the app's own search: `crew_days` and `biz_crew_days` in `backend/services/goTo/destinations.js` |
+
+There is no switch: once merged and released it is available, and it does nothing until a crew opens a day.
+
+## The rules
+
+1. **Asking never books.** A question, a request and a quote take no spot and no card. A home is on the route once it accepts
+   one quote, for exactly the total it saw, and saves a card with consent.
+2. **A message never changes a price.** Every quote is kept as it was sent, with when it was accepted. Extra work is a
+   proposal until the household approves the new total and its card covers it; the original agreement stands until then.
+3. **The card is held 24 to 48 hours before the visit** (at once for a nearer one) and charged when the household says it
+   looks good, or 24 hours after the crew reports the work done with nothing wrong reported. A saved card is never called a
+   payment. A new date or total places a new hold and lets the old one go.
+4. **A card that fails takes the stop off the route** until it is fixed by a stated time; then the spot is released and both
+   sides hear.
+5. **Leaving is free until the crew starts the work.** Nobody else's price moves.
+6. **Two kinds of day.** *Guaranteed*: every reservation is honored whoever else joins. *Group minimum*: it goes ahead once
+   enough homes commit, or the crew says so sooner at the same prices; past the deadline it closes and nobody pays. Once it
+   goes ahead, nothing takes that back.
+7. **Rain, a locked gate or a missed visit** is an offer of new dates to each home, answered one by one. Silence at the
+   deadline releases that spot, free.
+8. **A problem pauses that home alone**, the charge or (after it) the crew's payout. Pantopus support owns it and answers by
+   5 PM the next business day.
+9. **Privacy.** The invitation shows the offer, and a count only on a group-minimum day whose crew chose to show it. A home's
+   messages, notes and steps are for the people on its route and the business's owners and editors. A crew reads a home's address while it prices that home, then only from 5 PM the evening before to the end of the day, and only the
+   people on the route. Access instructions are asked for after booking, go when the work is done, and can be taken back any
+   time. A crew's calendar is used as hours, never whose job it was.
+10. **Who can open a day.** A published business with payouts on. One whose documents Pantopus has checked opens at once; any
+    other waits for Pantopus. A day Pantopus sets up waits for the crew's yes.
+11. **The waitlist goes first.** A spot that opens is offered to the home that waited longest, for 24 hours, then to the next;
+   a newcomer gets a price only when a spot is free beyond the line.
+12. **One charge, for the total agreed.** A hold is only ever taken for exactly the current total, by the card the page names.
+   A charge that keeps failing for something other than the card is tried less often, and Pantopus is told.
+13. **A saving is shown only** against the crew's own published catalog price for the same work.
+
+## What every app must do
+
+Used to check the web, iPhone and Android against the same list.
+
+**Neighbor**
+- [ ] Open the invitation: service, crew with its real checks and reviews, date and hours, price and what it is for, what is included and extra, whether the day goes ahead
+- [ ] Ask the crew, share with a neighbor and check a price before booking, with no card
+- [ ] Check a price: address (and unit), what fits the home, extras, a note and photos; outside the area, full, closed and called-off days say what to do next
+- [ ] Without an account: a code to an email address, then the private link; the same address gets its visit back
+- [ ] Before reserving, together: address, date, arrival hours, total and tax, what is included, preparation, payment terms, cancelling
+- [ ] Reserve with a card and one consent; the group minimum said plainly
+- [ ] After: calendar, conversation, access instructions, gate is ready, cancel free, and an account offered to a guest
+- [ ] New dates, extra work, a card that needs attention, the arrival time
+- [ ] Review with photos and the exact deadline; looks good, or something's wrong; receipt and any refund
+- [ ] Your Crew Days, a card on Today, asking one crew for a day ("Waiting for the crew")
+
+**Crew** (Business Mode, Orders, Crew Days)
+- [ ] Create a day, or fill what is left of a day that already has a job
+- [ ] Guaranteed or group minimum, tax, prices, custom quotes, what is extra, link only or found nearby
+- [ ] Preview, link, QR card to print
+- [ ] What needs a reply first; quote, answer, message everyone
+- [ ] Confirm early; move for rain and see accepted, waiting and declined apart; a stop list for each date
+- [ ] Route in order, on our way, running late, can't get in, start, extra work, photos and summary
+- [ ] Projected net, collected and paid out shown apart
+- [ ] Repeat a day; past customers; a request from a street
+
+**Pantopus** (web only)
+- [ ] Days waiting for a look, set a day up for a crew, problems, requests with no crew, the pilot's numbers
+
+## For the founder
+
+- Texts to phones need a provider (`backend/services/smsService.js` has none), so a guest gives an email address, not a mobile number.
+- A real card hold, charge, refund and payout in production.

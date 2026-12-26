@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -63,7 +64,6 @@ import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
-import app.pantopus.android.ui.screens.businesses.orders.OrderingSettingsHost
 import app.pantopus.android.ui.screens.businesses.orders.OrderingSettingsViewModel
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
@@ -74,6 +74,9 @@ import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import com.stripe.android.paymentsheet.rememberPaymentSheet
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import java.util.Locale
 
 /**
@@ -84,15 +87,18 @@ import java.util.Locale
 @Composable
 fun MailOffersScreen(
     businessName: String,
-    canManage: Boolean,
+    access: MailOffersAccess,
     onBack: () -> Unit,
     onOpenCampaign: (campaignId: String) -> Unit,
+    onOpenTotals: () -> Unit,
     /** A new mailer of this kind to start with ("Write them a free note"), once. */
     starts: String? = null,
     viewModel: MailOffersViewModel = hiltViewModel(),
     composer: MailCampaignComposerViewModel = hiltViewModel(),
     scanner: ScanCouponViewModel = hiltViewModel(),
+    ordering: OrderingSettingsViewModel = hiltViewModel(),
 ) {
+    val canManage = access.manages
     var started by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(starts, canManage) {
         if (starts != null && canManage && !started) {
@@ -101,12 +107,16 @@ fun MailOffersScreen(
         }
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    // With the composer, so it is kept when the phone is turned: the payment sheet's answer comes back to its own sheet.
-    val composing by composer.showing.collectAsStateWithLifecycle()
     var scanning by remember { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
         viewModel.load()
         onPauseOrDispose { }
+    }
+    // The composer's last step saves a draft by itself: one that finished saving after the sheet was put away joins the list.
+    LaunchedEffect(composer) {
+        composer.state.map { it.draft?.id }.distinctUntilChanged().drop(1).collect { made ->
+            if (made != null && !composer.showing.value) viewModel.load()
+        }
     }
     val compose = { composer.open() }
     Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag("mailOffers")) {
@@ -170,6 +180,7 @@ fun MailOffersScreen(
                                 modifier = Modifier.fillMaxWidth().testTag("mailOffers.compose"),
                             )
                         }
+                        shown.card?.let { NinetyDaysCard(it, onOpenTotals) }
                         shown.campaigns.forEach { campaign ->
                             CampaignRow(campaign) {
                                 // A saved or awaiting-payment mailer opens in the composer again, as it was left;
@@ -185,23 +196,19 @@ fun MailOffersScreen(
             }
         }
     }
-    if (composing) {
-        MailCampaignComposerSheet(
-            businessName = businessName,
-            viewModel = composer,
-            onDismiss = {
-                composer.close()
-                // A draft may have been saved on the way to checkout.
-                viewModel.load()
-            },
-            onDone = { campaignId ->
-                composer.close()
-                viewModel.load()
-                // A funded mailer opens on its numbers; a free note has no budget or funnel to show yet.
-                if (campaignId != null && composer.state.value.form.isNote.not()) onOpenCampaign(campaignId)
-            },
-        )
-    }
+    MailComposerHost(
+        businessName = businessName,
+        composer = composer,
+        ordering = ordering,
+        setsOrdering = access.setsOrdering,
+        // A draft may have been saved on the way to checkout.
+        onClosed = viewModel::load,
+        onMade = { campaignId ->
+            viewModel.load()
+            // A funded mailer opens on its numbers; a free note has no budget or funnel to show yet.
+            if (campaignId != null && composer.state.value.form.isNote.not()) onOpenCampaign(campaignId)
+        },
+    )
     if (scanning) ScanCouponSheet(viewModel = scanner, businessName = businessName, onDismiss = { scanning = false })
 }
 
@@ -246,7 +253,7 @@ private fun CampaignRow(
         )
         Text(
             listOfNotNull(
-                campaign.budgetTotalCents.takeIf { it > 0 }?.let { "${MoneyText.money(it)} budget" },
+                campaign.results?.money ?: campaign.budgetTotalCents.takeIf { it > 0 }?.let { "${MoneyText.money(it)} budget" },
                 campaign.deliveredCount.takeIf { it > 0 }?.let { "$it delivered" },
                 "Fewer than 10 delivered".takeIf { campaign.deliveredCountHidden },
                 campaign.reachEstimate?.takeIf { campaign.deliveredCount == 0 }?.let { "~$it verified homes" },
@@ -254,6 +261,15 @@ private fun CampaignRow(
             color = PantopusColors.appTextMuted,
             fontSize = 12.sp,
         )
+        campaign.results?.result?.let {
+            Text(
+                it,
+                color = PantopusColors.appText,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.testTag("mailOffers.result.${campaign.id}"),
+            )
+        }
     }
 }
 
@@ -316,6 +332,8 @@ fun CampaignDashboardScreen(
     access: MailOffersAccess,
     onBack: () -> Unit,
     onOpenCampaign: (campaignId: String) -> Unit,
+    onOpenTotals: () -> Unit,
+    onOpenPunchCard: () -> Unit,
     viewModel: CampaignDashboardViewModel = hiltViewModel(),
     composer: MailCampaignComposerViewModel = hiltViewModel(),
     scanner: ScanCouponViewModel = hiltViewModel(),
@@ -415,11 +433,15 @@ fun CampaignDashboardScreen(
                             onAct = onAct,
                             onRefresh = viewModel::load,
                             onChooseCampaigns = { choosing = true },
+                            onMargin = viewModel::saveMargin,
                             onSuggested = { action ->
                                 when (action.kind) {
                                     "draft" -> action.change?.let { viewModel.draftAgain(it, composer::openOn) }
                                     "scan_coupon" -> scanning = true
                                     "ordering_settings" -> ordering.open()
+                                    "totals" -> onOpenTotals()
+                                    "remind" -> viewModel.remindLater()
+                                    "punch_card" -> onOpenPunchCard()
                                 }
                             },
                         )
@@ -441,20 +463,15 @@ fun CampaignDashboardScreen(
         }
         ToastHost(controller = toast)
     }
-    val composing by composer.showing.collectAsStateWithLifecycle()
-    if (composing) {
-        MailCampaignComposerSheet(
-            businessName = businessName,
-            viewModel = composer,
-            onDismiss = composer::close,
-            onDone = { made ->
-                composer.close()
-                if (made != null) onOpenCampaign(made)
-            },
-        )
-    }
+    MailComposerHost(
+        businessName = businessName,
+        composer = composer,
+        ordering = ordering,
+        setsOrdering = access.setsOrdering,
+        onClosed = {},
+        onMade = { made -> if (made != null) onOpenCampaign(made) },
+    )
     if (scanning) ScanCouponSheet(viewModel = scanner, businessName = businessName, onDismiss = { scanning = false })
-    OrderingSettingsHost(ordering)
     if (confirmEnd) {
         // The server's words: what homes keep, and what really goes back to the card.
         val asked =
@@ -486,11 +503,14 @@ data class MailOffersAccess(
     val scans: Boolean,
     /** Change how the business takes orders. */
     val setsOrdering: Boolean,
+    /** Set up its punch card. */
+    val setsPunchCard: Boolean,
 )
 
 private const val READ_AGAIN_MS = 30_000L
 
 /** The results the server wrote, with what this member may do about them. */
+@Suppress("LongParameterList")
 @Composable
 private fun ResultsBody(
     shown: CampaignDashboardUiState.Loaded,
@@ -499,10 +519,11 @@ private fun ResultsBody(
     onAct: (String) -> Unit,
     onRefresh: () -> Unit,
     onChooseCampaigns: () -> Unit,
+    onMargin: (Int?) -> Unit,
     onSuggested: (ResultsActionDto) -> Unit,
 ) {
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.s4).navigationBarsPadding(),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.s4).imePadding().navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
         shown.staleSince?.let { since ->
@@ -525,12 +546,17 @@ private fun ResultsBody(
                             "draft" -> access.manages && action.change != null
                             "scan_coupon" -> access.scans
                             "ordering_settings" -> access.setsOrdering
+                            "totals" -> true
+                            "remind" -> access.manages
+                            "punch_card" -> access.manages && access.setsPunchCard
                             else -> false
                         }
                     },
                     onAct = onSuggested,
-                    acting = shown.working == CampaignDashboardViewModel.DRAFT,
+                    acting = shown.working in CampaignDashboardViewModel.SUGGESTED,
                     onChooseCampaigns = onChooseCampaigns,
+                    onMargin = onMargin.takeIf { access.manages },
+                    savingMargin = shown.working == CampaignDashboardViewModel.MARGIN,
                 ),
         ) { if (access.manages) CampaignControls(shown.metrics.campaign, shown.working, onAct, page.head.endLabel) }
     }

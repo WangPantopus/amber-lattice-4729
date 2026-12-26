@@ -37,7 +37,7 @@ struct MailComposerAudienceStep: View {
                     .padding(.top, Spacing.s3)
                     .placeColumn(.trailing, order: 2, trimsTop: Spacing.s3)
                 if let estimate = viewModel.estimate, !estimate.belowFloor, !viewModel.isEstimating {
-                    MailComposerPaperCard(estimate: estimate, showsBudget: false)
+                    MailComposerPaperCard(estimate: estimate)
                         .padding(.top, Spacing.s3)
                         .placeColumn(.trailing, order: 3, trimsTop: Spacing.s3)
                 }
@@ -280,8 +280,6 @@ struct MailComposerReachCard: View {
 @MainActor
 struct MailComposerPaperCard: View {
     let estimate: MailReachEstimateDTO
-    /// On the budget step the Pantopus tile shows the chosen budget; before it, the most this area can spend.
-    let showsBudget: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -307,7 +305,7 @@ struct MailComposerPaperCard: View {
         if let pantopus = estimate.pantopus {
             tile(
                 title: "Pantopus digital mail",
-                figure: showsBudget ? "\(MailOffersFormat.dollars(cents: pantopus.budgetCents)) max" : "\(pantopus.maxBudgetText) max",
+                figure: "\(pantopus.maxBudgetText) max",
                 caption: "Pay \(MailOffersFormat.dollars(cents: pantopus.pricePerReadCents)) only when a verified home opens and reads it",
                 pill: pantopus.savingsPct > 0 ? "Save \(pantopus.savingsPct)%" : nil,
                 tinted: true

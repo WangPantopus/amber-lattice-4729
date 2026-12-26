@@ -59,6 +59,7 @@ export const EXPLORE_COLUMN: FooterColumn = {
     { href: '/home-safety', label: 'Home safety' },
     { href: '/businesses', label: 'Businesses' },
     { href: '/businesses/explore', label: 'Find a business' },
+    { href: '/crew-day', label: 'Crew Day' },
     { href: '/tax-check', label: 'Property tax check' },
     { href: '/cards', label: 'Cards to send' },
     { href: '/#how-it-works', label: 'How it works' },

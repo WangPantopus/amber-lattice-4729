@@ -312,7 +312,7 @@ struct SignUpView: View {
         PantopusTextField(
             "Phone (optional)",
             text: $viewModel.phoneNumber,
-            placeholder: "+15555550123",
+            placeholder: "360 555 0123",
             state: state(for: .phoneNumber),
             keyboardType: .phonePad,
             contentType: .telephoneNumber,

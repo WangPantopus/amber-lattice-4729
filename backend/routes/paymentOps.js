@@ -594,6 +594,37 @@ router.post('/item-problems/:offerId', async (req, res) => {
   }
 });
 
+// ============================================================
+// The late fee of a task that somebody canceled for an emergency and asked us to look at (services/gigLateFee.js): it waits until somebody decides here, and
+// is never charged when nobody does in time.
+// ============================================================
+router.get('/task-fees', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const id = req.query.request ? String(req.query.request) : null;
+  if (id && !REFUND_ROW.test(id)) return res.status(400).json({ error: 'This fee could not be found.', code: 'INVALID_REQUEST' });
+  try {
+    return res.json({ fees: await require('../services/gigLateFee').list({ id }) });
+  } catch (err) {
+    logger.error('payment-ops task fees error', { error: err.message });
+    return res.status(503).json({ error: "We couldn't read these. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
+router.post('/task-fees/:requestId', async (req, res) => {
+  const { what, note } = req.body || {};
+  const said = typeof note === 'string' ? note.trim() : '';
+  if (!REFUND_ROW.test(req.params.requestId) || !['waive', 'stand'].includes(what) || said.length > 1000) return res.status(400).json({ error: 'Look at this again.', code: 'INVALID_REQUEST' });
+  try {
+    const fee = await require('../services/gigLateFee').decide({ requestId: req.params.requestId, adminId: req.user.id, what, note: said || null });
+    auditLog(`task_fee_${what}`, req.user.id, { request_id: req.params.requestId });
+    return res.json({ fee });
+  } catch (err) {
+    if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message, code: err.code });
+    logger.error('payment-ops task fee error', { error: err.message, requestId: req.params.requestId });
+    return res.status(503).json({ error: "That wasn't saved. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
 module.exports = router;
 module.exports.checkAndAlertStuckPayments = checkAndAlertStuckPayments;
 

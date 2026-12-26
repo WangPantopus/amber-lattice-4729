@@ -1,6 +1,7 @@
 'use client';
 
 import TodayPlans from '@/components/plans/PlanFollowUp';
+import TodayCrewDays from '@/components/crew-day/TodayCrewDays';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -658,7 +659,7 @@ export default function HubTodayPage() {
     const first = !!oneNeed.undoing || oneNeed.lead?.group === 'soon';
     return (
       <FirstVisitPage top={topFor(false)} opening={opening} onChoose={openChoice.choose}
-        before={<><TodayPlans />{doorCards}{waits && first ? oneNeedCard : null}</>}
+        before={<><TodayPlans /><TodayCrewDays />{doorCards}{waits && first ? oneNeedCard : null}</>}
         after={(
           <>
             {waits && !first ? oneNeedCard : null}
@@ -721,7 +722,7 @@ export default function HubTodayPage() {
 
         {/* At home: Today as it was. It stays mounted under Around you, so coming back is instant. */}
         <div className={showAround || loneStory || aroundPending ? 'hidden' : undefined} data-testid="todayAtHome">
-        {!loading && !showAround && <TodayPlans />}
+        {!loading && !showAround && <><TodayPlans /><TodayCrewDays /></>}
         {!loading && !showAround && doorFirst ? (
           <div className="mb-4">
             <TodayDoorCards

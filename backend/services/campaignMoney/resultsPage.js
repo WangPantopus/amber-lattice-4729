@@ -281,7 +281,7 @@ function happenedOf(c) {
     };
   }
   if (!c.coupon) {
-    if (!reads) return { text: 'No home has read your postcard yet.', note: null, tiles: [] };
+    if (!reads) return { text: c.ended ? 'No home read your postcard.' : 'No home has read your postcard yet.', note: null, tiles: [] };
     const tapped = shown.either ? `, and ${num(shown.either)} tapped Directions or your page` : '';
     return { text: `${plural(reads, 'home')} read your postcard${tapped}.`, note: null, tiles: [] };
   }
@@ -309,10 +309,11 @@ function worthOf(c) {
   let tiles;
   if (c.coupon) {
     if (!uses) return null;
+    const left = profitOf(c);
     tiles = [
       { label: 'Cost per use', value: cash(Math.round(spent / uses)), tone: 'neutral' },
       ...(sales.net > 0 ? [{ label: 'Sales per ad dollar', value: `${perDollar(sales.net, spent)}${sales.least ? '+' : ''}`, tone: 'neutral' }] : []),
-      ...(saved ? [saved] : []),
+      ...(left && left.left !== null ? [{ label: 'Left after costs', value: left.left < 0 ? `−${aboutWhole(left.left)}` : `~${aboutWhole(left.left)}${left.more ? '+' : ''}`, tone: left.left < 0 ? 'error' : 'success' }] : saved ? [saved] : []),
     ];
   } else {
     tiles = [
@@ -335,13 +336,21 @@ const draft = (label, change) => ({ kind: 'draft', label, change });
 const wider = (campaign) => (campaign.audience_mode === 'radius' && campaign.creative_payload?.radius_miles < Math.max(...C.RADIUS_MILES)
   ? draft('Draft it wider', 'wider') : null);
 
+/** Three quarters of a discount, in round numbers; null where there is no smaller one to offer (a free item, 5%, $1). */
+function smallerDiscount(offer) {
+  const value = Number(offer?.discount_value) || 0;
+  const step = offer?.discount_type === 'percentage' ? 5 : offer?.discount_type === 'fixed' ? 100 : 0;
+  const less = step ? Math.floor((value * 0.75) / step) * step : 0;
+  return less >= step && less > 0 && less < value ? less : null;
+}
+
 /**
  * One suggestion, or null. Fixed rules, in this order: something broken, then too small to tell, then the strongest
  * signal. Only numbers the page shows are used, so a suggestion never says what a withheld one would. A button opens a
  * draft, a setting or the scanner; it never sends anything.
  */
-function nextOf(c, { notesLeft = null, notesAgainOn = null, couponSince = null } = {}) {
-  const { shown, uses, reads, sales, campaign } = c;
+function nextOf(c, { notesLeft = null, notesAgainOn = null, couponSince = null, people = null, punchCard = null, sameHomes = null } = {}) {
+  const { shown, uses, reads, sales, campaign, spent } = c;
   if (!c.arrived) return null;
   if (c.note) {
     if (notesLeft === null) return null;
@@ -368,6 +377,11 @@ function nextOf(c, { notesLeft = null, notesAgainOn = null, couponSince = null }
     return { title: `This mailing is too small to judge the ${c.coupon ? 'offer' : 'postcard'}.`,
       body: `It reached ${num(shown.delivered)} homes. ${action ? 'Send the next one a little wider and you’ll learn more from it.' : 'With more homes, the next one will tell you more.'}`, action };
   }
+  // Sending again would cost more than it brings.
+  if (sameHomes) {
+    return { title: 'Same homes, no extra sales.', body: `These homes have had ${plural(sameHomes.times, 'coupon')} from you in ${num(sameHomes.days)} days, and this one was used no more, and sold no more, than the one before. Don’t send again yet. Save the money.`,
+      action: sameHomes.reminded ? null : { kind: 'remind', label: 'Remind me in 3 weeks' } };
+  }
   // The strongest signal.
   if (!c.coupon) {
     if (shown.either && reads && shown.either / reads >= 0.25) {
@@ -387,6 +401,14 @@ function nextOf(c, { notesLeft = null, notesAgainOn = null, couponSince = null }
         body: 'People may need more time, or a day off, to come in. Try 30 days before you change the offer.',
         action: draft('Draft with 30 days', '30_days'),
       };
+    }
+    const profit = profitOf(c);
+    const cut = campaign.creative_payload?.offer;
+    if (profit && profit.left !== null && smallerDiscount(cut) && uses >= 5 && spent > 0 && sales.net / spent >= 3 && profit.left < sales.net * 0.1) {
+      return { title: 'Good sales, little left after costs.', body: 'The discount may be deeper than this offer needs. A smaller one, or a higher minimum, leaves you more of each sale.', action: draft('Draft a smaller discount', 'smaller_discount') };
+    }
+    if (people && punchCard === false && uses >= 5 && people.d30_people >= 20 && people.d30_back >= 0 && people.d30_back * 5 < people.d30_people && (people.d30_back === 0 || people.d30_back >= K)) {
+      return { title: 'Many used your coupons, few came back.', body: 'It’s been 30 days for them. A punch card gives people a reason to return.', action: { kind: 'punch_card', label: 'Set up a punch card' } };
     }
     if (reads >= 30 && shown.clipped !== undefined && shown.clipped / reads < 0.15) {
       return { title: `${num(reads)} homes read it, and ${num(shown.clipped)} clipped it.`, body: 'A simpler offer, or a lower minimum, is easier to say yes to.', action: draft('Draft a simpler offer', 'offer') };
@@ -527,6 +549,57 @@ function paidSection(c) {
   };
 }
 
+// ─── Profit ────────────────────────────────────────────────────
+
+/**
+ * What the sales with an amount left: their full price, less the discount, less goods and labor as a share of the full
+ * price (a deep discount doesn't make the goods cheaper), less advertising. Before payment fees and overhead. Null when
+ * there is nothing to work it out from.
+ */
+function profitOf(c) {
+  const { sales, spent, margin } = c;
+  // A booking is discounted as a whole and paid for in parts: until it is all in, there is nothing to say.
+  if (!c.coupon || !(sales.net > 0) || sales.open > 0 || sales.discountsUnknown > sales.missing) return null;
+  // The discount of the sales that weren't given back.
+  const discount = sales.refunded > 0 ? Math.round((sales.discount * sales.net) / (sales.net + sales.refunded)) : sales.discount;
+  const full = sales.net + discount;
+  if (!margin) return { full, discount, left: null };
+  const goods = Math.round((full * (100 - margin)) / 100);
+  const each = full - goods - discount;
+  // The uses with no amount add to it only where a sale still leaves something after its discount.
+  return { full, discount, goods, left: each - spent, more: sales.missing > 0 && each > 0 };
+}
+
+const aboutWhole = (cents) => short(Math.round(Math.abs(cents) / 100) * 100);
+const leftText = ({ left, more }) => (left < 0 ? `About ${aboutWhole(left)} short` : `About ${aboutWhole(left)}${more ? ' or more' : ''}`);
+
+function profitSection(c) {
+  const profit = profitOf(c);
+  if (!profit || c.early) return null;
+  const { sales, uses, spent, margin } = c;
+  const ask = { kind: 'margin', value: margin || null, label: margin ? 'What you keep from a full-price sale' : 'What do you keep from a $100 sale, before ads?',
+    sub: margin ? null : 'Optional. It tells you what a mailing leaves you, and how many sales cover the next one.' };
+  const base = { key: 'profit', icon: 'chart', title: 'Profit estimate', intro: null, callout: null, ask };
+  if (!margin) return { ...base, summary: 'Say what you keep of a sale', rows: [], note: null };
+  const withAmount = uses - sales.missing;
+  return {
+    ...base, summary: leftText(profit),
+    rows: [
+      line('These sales at full price', cash(profit.full)), line(sales.refunded > 0 ? 'Discounts on the sales you kept' : 'Discounts you gave', `− ${cash(profit.discount)}`),
+      line(`Goods and labor (${100 - margin}% of full price)`, `− ${cash(profit.goods)}`), line('Advertising', `− ${cash(spent)}`), RULE,
+      line('Left after these costs', leftText(profit), { strong: true, sub: 'Before payment fees and overhead', tone: profit.left < 0 ? 'error' : 'success' }),
+    ],
+    note: { icon: 'info', text: `${sales.missing ? `From the ${plural(withAmount, 'use')} with an amount.${profit.more ? ` The other ${num(sales.missing)} ${sales.missing === 1 ? 'adds' : 'add'} to it.` : ''} ` : ''}Some customers may have bought without the coupon.` },
+  };
+}
+
+/** Who is new and who came back is added up over every campaign: one alone could point to a single home. */
+const peopleSection = (c) => (c.coupon && c.uses ? {
+  key: 'people', icon: 'people', title: 'New and returning customers', summary: 'In your 90-day totals', rows: [], callout: null, note: null,
+  intro: 'New customers, and who came back, show in your 90-day totals. One campaign this size could point to a single home.',
+  action: { kind: 'totals', label: 'See 90-day totals' },
+} : null);
+
 // ─── Compare ───────────────────────────────────────────────────
 
 /** Whether two shares are further apart than chance would explain (two-proportion test, 95%). */
@@ -603,11 +676,12 @@ function expectSection(c) {
 /**
  * The whole page. `compare`: { others: [{ campaign, budget }], choices } from metrics.js; `notes`: what is left of the
  * month's free notes; `around`: the street or name of the place its ring is drawn around; `couponSince`: when a coupon went out
- * after this postcard; `endFee`: what Pantopus would keep if it were ended right now (settlement.untouchedRefundTerms). Null for a draft, or a campaign that isn't paid for yet.
+ * after this postcard; `margin`: what the business keeps of a $100 sale; `advice`: what suggestions need beyond this
+ * campaign (metrics.adviceFor); `endFee`: what Pantopus would keep if it were ended right now (settlement.untouchedRefundTerms). Null for a draft, or a campaign that isn't paid for yet.
  */
-function pageFor(campaign, budget, { compare = null, notes = null, around = null, couponSince = null, endFee = 0, now = new Date() } = {}) {
+function pageFor(campaign, budget, { compare = null, notes = null, around = null, couponSince = null, endFee = 0, margin = null, advice = {}, now = new Date() } = {}) {
   if (['draft', 'funding_pending'].includes(campaign.status) || (!budget && campaign.audience_mode !== 'own_customers')) return null;
-  const c = { ...read(campaign, budget, now), around, endFee };
+  const c = { ...read(campaign, budget, now), around, endFee, margin };
   const head = headOf(c);
   if (!c.arrived) {
     const expect = expectSection(c);
@@ -617,16 +691,16 @@ function pageFor(campaign, budget, { compare = null, notes = null, around = null
     ? { key: 'when', icon: 'clock', title: 'When they opened it', summary: c.shown.days[0] ? `${num(c.shown.days[0])} on the first day` : `${num(c.shown.opened)} opened`, intro: null, rows: whenRows(c.shown).slice(1), callout: null, note: null }
     : null;
   const others = (compare?.others || []).map((x) => read(x.campaign, x.budget, now));
-  const sections = c.note ? [when] : [mailboxSection(c), interestSection(c), salesSection(c), paidSection(c), compareSection(c, others, compare?.choices || [])];
+  const sections = c.note ? [when] : [mailboxSection(c), interestSection(c), salesSection(c), paidSection(c), profitSection(c), compareSection(c, others, compare?.choices || []), peopleSection(c)];
   return {
     version: 1,
     head,
     happened: happenedOf(c),
     worth: worthOf(c),
-    next: nextOf(c, { ...notes, couponSince }),
+    next: nextOf(c, { ...notes, couponSince, ...advice }),
     sections: sections.filter(Boolean),
     footer: { icon: 'lock', text: c.note ? NOTE_LINE : EXACT_LINE },
   };
 }
 
-module.exports = { pageFor, sift, PRIVATE };
+module.exports = { smallerDiscount, pageFor, sift, PRIVATE, K, words: { num, cash, short, plural, perDollar }, safe, apart, read, line, RULE, statusOf };

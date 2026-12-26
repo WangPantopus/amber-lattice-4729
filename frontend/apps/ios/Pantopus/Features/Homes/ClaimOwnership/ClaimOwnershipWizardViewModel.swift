@@ -180,11 +180,20 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
     // MARK: - A bill read at once (FASTVERIFY phase 4)
 
     /// "Bill check": the residency upload as a photo of a bill, read at once by the server, while the server offers
-    /// the bill check here (`verify-options`, `home_fast_verify_document`). Off: today's upload, unchanged.
-    let isBillCheck: Bool
+    /// the bill check here (`verify-options`, `home_fast_verify_document`). Off: today's upload, unchanged. Asked again as
+    /// the step opens, before anything can be picked (`askForBillCheck`).
+    private(set) var isBillCheck: Bool
     /// VERIFY2, from "Keeping your address private": only a person at Pantopus reads this document, so it is today's
     /// upload even where a bill would be read at once.
     let readByPerson: Bool
+    /// What the page says is what happens: only "Bill check" says that Pantopus AI reads the document, so whatever the
+    /// ordinary page sends is for a person alone, also when the server's answer didn't come in time.
+    private var onlyAPersonReads: Bool {
+        readByPerson || (verificationType == .residency && !isBillCheck)
+    }
+
+    /// How long the step waits for the server's word before it opens as the ordinary upload.
+    private static let billCheckWait: Duration = .seconds(4)
     /// The server's read of the uploaded bill: `verified`, `needs_review` or `unreadable`.
     private(set) var billResult: String?
 
@@ -512,8 +521,11 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
         }
         let client = evidenceClient
         submitError = nil
+        async let billCheckAsked: Void = askForBillCheck()
         do {
             _ = try await client.claims()
+            // Nothing can be picked before the page knows who reads it.
+            await billCheckAsked
             try client.requireCurrent()
             sessionReady = true
             let preview: HomePublicPreviewResponse?
@@ -545,6 +557,26 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
             submitError = HomeClaimReviewError.message(for: error)
             if !client.isCurrent { retire() }
         }
+    }
+
+    /// Whether a bill is read at once here, from the server as the step opens. Kept from before, the answer may be missing
+    /// (opened from a link) or old (Pantopus AI switched off meanwhile).
+    private func askForBillCheck() async {
+        guard verificationType == .residency, !readByPerson else { return }
+        let homeId = homeId
+        let options = await withTaskGroup(of: HomeVerifyOptions?.self) { group in
+            group.addTask { await HomeVerifyOptionsStore.shared.load(homeId: homeId) }
+            group.addTask {
+                try? await Task.sleep(for: Self.billCheckWait)
+                return nil
+            }
+            defer { group.cancelAll() }
+            return await group.next().flatMap(\.self)
+        }
+        let offered = options?.option(.document).map { $0.available && $0.fast == true } == true
+        guard offered != isBillCheck, currentStep == .upload, !anySlotHasFile else { return }
+        isBillCheck = offered
+        selectedDocumentType = offered ? "utility_bill" : nil
     }
 
     /// `POST /api/homes/:id/request-household-from-owner` — notifies the
@@ -681,7 +713,7 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
                         uploadId: uploadId,
                         type: evidenceType(for: slot),
                         file: file,
-                        readByPerson: readByPerson
+                        readByPerson: onlyAPersonReads
                     )
                     try client.requireCurrent()
                     storedSlots[slot] = .uploaded(file: file, fileURL: record.id)

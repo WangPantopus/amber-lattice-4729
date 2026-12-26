@@ -70,6 +70,7 @@ fun FutureDatePickerDialog(
     onSelect: (LocalDate) -> Unit,
     onDismiss: () -> Unit,
     earliest: LocalDate? = null,
+    latest: LocalDate? = null,
     confirmLabel: String = "Next",
 ) {
     val initialMillis =
@@ -77,7 +78,7 @@ fun FutureDatePickerDialog(
             .atStartOfDay(ZoneOffset.UTC)
             .toInstant()
             .toEpochMilli()
-    val selectable = remember(earliest) { earliest?.let(::onOrAfterSelectableDates) ?: TodayOnwardSelectableDates }
+    val selectable = remember(earliest, latest) { (earliest?.let(::onOrAfterSelectableDates) ?: TodayOnwardSelectableDates).upTo(latest) }
     val state =
         rememberDatePickerState(
             initialSelectedDateMillis = initialMillis,
@@ -138,6 +139,19 @@ private fun TimePickerDialog(
         },
     ) {
         Box(modifier = Modifier.padding(Spacing.s4)) { TimePicker(state = state) }
+    }
+}
+
+/** The same days, and none after [latest]. */
+private fun SelectableDates.upTo(latest: LocalDate?): SelectableDates {
+    if (latest == null) return this
+    val days = this
+    return object : SelectableDates {
+        override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+            days.isSelectableDate(utcTimeMillis) &&
+                !Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate().isAfter(latest)
+
+        override fun isSelectableYear(year: Int): Boolean = days.isSelectableYear(year) && year <= latest.year
     }
 }
 

@@ -3975,7 +3975,9 @@ public struct HubTabRoot: View {
                             )))
                         }
                     },
-                    onFindPeople: { showFindPeople = true },
+                    // The search of people, as on Android and the website; the contacts are for inviting somebody.
+                    onFindPeople: { Task { @MainActor in push(.universalSearch) } },
+                    onInvite: { showFindPeople = true },
                     onOpenProfile: { userId in
                         Task { @MainActor in push(.publicProfile(userId: userId)) }
                     },
@@ -4806,6 +4808,7 @@ public struct HubTabRoot: View {
                 businessName: rootTabs.businessMode?.name ?? "",
                 access: MailOffersAccess { rootTabs.businessMode?.access?.business($0) == true },
                 isVerified: rootTabs.businessMode?.isVerified == true,
+                onPunchCard: { push(.businessPunchCard(businessId: businessId)) },
                 onBack: pop
             )
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)

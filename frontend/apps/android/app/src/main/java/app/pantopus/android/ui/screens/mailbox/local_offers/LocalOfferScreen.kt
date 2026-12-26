@@ -17,12 +17,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -48,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +72,8 @@ import app.pantopus.android.ui.components.ProgressRing
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
+import app.pantopus.android.ui.screens.businesses.mail_offers.Over
+import app.pantopus.android.ui.screens.businesses.mail_offers.ResultsCard
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.scheduling.bookingpage.QrCanvas
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
@@ -317,6 +323,21 @@ private fun OfferBody(
             )
         }
 
+        offer.why?.let { why ->
+            ResultsCard(Modifier.testTag("localOffer.why")) {
+                Over("Why am I seeing this?")
+                Text(why.text, color = PantopusColors.appText, fontSize = 14.sp, lineHeight = 21.sp)
+                Text(why.privacy, color = PantopusColors.appTextSecondary, fontSize = 14.sp, lineHeight = 21.sp)
+            }
+        }
+        if (offer.feedbackChoices.isNotEmpty()) {
+            UsefulCard(
+                offer = offer,
+                enabled = content.working == null,
+                onSay = viewModel::say,
+            )
+        }
+
         // Always there: the way out.
         Column(
             modifier =
@@ -349,6 +370,45 @@ private fun OfferBody(
                 )
             }
         }
+    }
+}
+
+/** "Is this useful?": a say in what comes next, which the business never sees. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun UsefulCard(
+    offer: LocalOfferDto,
+    enabled: Boolean,
+    onSay: (String) -> Unit,
+) {
+    ResultsCard(Modifier.testTag("localOffer.useful")) {
+        Over("Is this useful?")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+            offer.feedbackChoices.forEach { choice ->
+                val on = offer.feedback == choice.key
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(Radii.pill))
+                            .background(if (on) PantopusColors.primary600 else PantopusColors.appSurface)
+                            .border(1.dp, if (on) PantopusColors.primary600 else PantopusColors.appBorder, RoundedCornerShape(Radii.pill))
+                            .clickable(enabled = enabled, role = Role.Button) { onSay(choice.key) }
+                            .semantics { selected = on }
+                            .heightIn(min = 40.dp)
+                            .padding(horizontal = 14.dp, vertical = Spacing.s2)
+                            .testTag("localOffer.say.${choice.key}"),
+                ) {
+                    Text(
+                        choice.label,
+                        color = if (on) PantopusColors.appTextInverse else PantopusColors.appText,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+        Text("${offer.business.name} never sees this.", color = PantopusColors.appTextMuted, fontSize = 12.sp)
     }
 }
 

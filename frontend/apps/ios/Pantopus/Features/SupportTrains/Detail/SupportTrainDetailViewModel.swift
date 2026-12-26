@@ -1082,8 +1082,13 @@ extension SupportTrainDetailViewModel {
         return calendar
     }
 
+    /// Who a train is for, out of the title the app gives it: "Meals for Ana Vale".
+    nonisolated static func personNamed(in title: String) -> String {
+        title.replacingOccurrences(of: "^Meals for (the )?", with: "", options: .regularExpression)
+    }
+
     private nonisolated static func initials(from name: String) -> String {
-        let words = name.split(separator: " ").prefix(2)
+        let words = personNamed(in: name).split(separator: " ").prefix(2)
         let letters = words.compactMap { $0.first.map(String.init) }.joined().uppercased()
         return letters.isEmpty ? "ST" : letters
     }

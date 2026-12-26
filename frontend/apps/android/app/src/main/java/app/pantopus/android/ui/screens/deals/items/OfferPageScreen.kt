@@ -13,6 +13,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.ai.AICareConfirmDto
 import app.pantopus.android.data.api.models.deals.InboxOfferDto
 import app.pantopus.android.data.api.models.deals.OfferControlDto
+import app.pantopus.android.ui.screens.deals.BelowAsking
 import app.pantopus.android.ui.screens.deals.BigPrice
 import app.pantopus.android.ui.screens.deals.DealAction
 import app.pantopus.android.ui.screens.deals.DealBadge
@@ -29,6 +30,7 @@ import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.Leaves
 import app.pantopus.android.ui.screens.deals.SumLine
 import app.pantopus.android.ui.screens.deals.WhyThisOne
 import app.pantopus.android.ui.screens.deals.bid.cleanDollars
@@ -89,6 +91,8 @@ private fun OfferBody(
         OfferPerson(offer, size = 56)
         val card = offer.card ?: cardFrom(offer.title, null)
         BigPrice(card.price, card.priceNote, Modifier.testTag("offer.title"))
+        Leaves(offer.leaves, Modifier.testTag("offer.leaves"))
+        BelowAsking(card.difference)
         DealBadge(offer.badge)
         offer.buyer?.handle?.let { handle ->
             DealNoteAction(null, "View profile", { routes.onProfile(handle) }, Modifier.testTag("offer.profile"))
@@ -225,7 +229,7 @@ private fun CounterFields(
     offer: InboxOfferDto,
     typed: String,
     /** "You receive $344.25 after the card fee" */
-    leaves: String?,
+    leaves: SumOf?,
     viewModel: OfferInboxViewModel,
 ) = DealGroup {
     DealLabel("Ask for another price")
@@ -242,7 +246,7 @@ private fun CounterFields(
                         decimal = true,
                         tag = "offer.counterAmount",
                     )
-                    leaves?.let { SumLine(it, settled = true, Modifier.testTag("offer.counterSum")) }
+                    leaves?.let { SumLine(it.line, it.settled, Modifier.testTag("offer.counterSum")) }
                 }
             },
     )
