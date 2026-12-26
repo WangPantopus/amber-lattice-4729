@@ -64,6 +64,7 @@ const { ordersOn } = require('../ideas/orders');
 const { COMPOSE_TOOL_NAMES, COMPOSE_DRAFT_TYPES, composeToolOffered, cardsOn } = require('./composeDrafts');
 const { WALLET_TOOL_NAMES } = require('./readToolsWallet');
 const { DISPATCH_TOOL_NAMES, DISPATCH_FLAG } = require('./dispatchTools');
+const { DEAL_TOOL_NAMES, ITEM_DEAL_TOOLS } = require('./dealTools');
 
 // Reading chats (find_chats, read_chat) happens only in a person's own chat turn, when they ask about
 // a chat: these tools exist nowhere else (not in briefs, nudges or any background call).
@@ -95,7 +96,7 @@ const PLAYDATE_TOOLS = new Map([...playdateReadToolDefinitions, ...playdateCardD
 function launchScopedChatTools({
   pickupSchedule = false, actionCards = false, links = false, plans = false, playdates = false, remembers = false, checksBack = false,
   standingRules = false, sports = false, identity = false, moments = false, momentDrafts = false, letterDrafts = false,
-  cardDrafts = false, dispatch = false, ideas = false, orders = false,
+  cardDrafts = false, dispatch = false, ideas = false, orders = false, deals = false, itemDeals = false, dealCards = false,
 } = {}) {
   const giftFunds = isLaunchFeatureEnabled('gift_funds');
   return toolDefinitions
@@ -105,6 +106,8 @@ function launchScopedChatTools({
       // Real-world dispatch (Track A): only for a person whose real_world_dispatch is on, in an app that shows its
       // cards (`cards` lists "dispatch" with "action"); for anyone else the tools do not exist.
       if (DISPATCH_TOOL_NAMES.has(tool.name)) return dispatch;
+      // The deal agent's filled card: for whoever has that part of it, in an app that draws the card (`cards` lists "deal_card" with "action").
+      if (DEAL_TOOL_NAMES.has(tool.name)) return dealCards && (ITEM_DEAL_TOOLS.has(tool.name) ? itemDeals : deals);
       // Phase 3 memory (`cards` lists "memory"): its cards also need "action", and plan alerts Plans.
       if (memory.MEMORY_TOOL_NAMES.has(tool.name)) {
         if (!memory.MEMORY_CARD_TOOLS.has(tool.name)) return remembers;
@@ -170,7 +173,7 @@ function launchScopedChatInstructions({
   pickupSchedule = false, actionCards = false, links = false, plans = false, playdates = false, remembers = false, checksBack = false,
   standingRules = false, sports = false, identity = false, identityAsk = false, moments = false, momentDrafts = false,
   letterDrafts = false, cardDrafts = false, dispatch = false, newMenu = false, reinvented = false, cardSheet = false, askBar = false,
-  ideas = false, orders = false, deals = false, itemDeals = false,
+  ideas = false, orders = false, deals = false, itemDeals = false, dealCards = false,
 } = {}) {
   const draftsFor = {
     momentDrafts: composeToolOffered('draft_moment', { momentDrafts, moments }),
@@ -202,7 +205,7 @@ function launchScopedChatInstructions({
     ...draftsFor,
     buttons: links ? buttonRule({ plansEnabled: plans, momentsEnabled: moments, memory: remembers, rules: standingRules, dispatchEnabled: dispatch, dealsEnabled: deals, itemDealsEnabled: itemDeals, cardSheet }) : '',
     guide: appGuide({
-      identity, chats: chatReading(), moments, ...draftsFor, newMenu, reinvented, cardSheet, askBar, deals, itemDeals,
+      identity, chats: chatReading(), moments, ...draftsFor, newMenu, reinvented, cardSheet, askBar, deals, itemDeals, dealCards,
       plans, playdates, sports: plans && sports, suggestions: actionCards, actionCards, links, pickupSchedule, remembers: remembers && actionCards, standingRules: standingRules && actionCards,
     }),
   });
@@ -245,6 +248,11 @@ const TOOL_STATUS = {
   route_dispatch: 'Getting your request ready…',
   find_items: 'Looking for one nearby…',
   draft_item_watch: 'Setting up your heads-up…',
+  draft_item_search: 'Reading what you’re looking for…',
+  draft_work_search: 'Reading what you’re looking for…',
+  draft_bid_help: 'Reading your task…',
+  draft_help_wanted: 'Reading what you need…',
+  draft_offer_help: 'Reading your listing…',
   show_item_offers: 'Looking at the offers…',
   get_item: 'Looking at the item…',
   get_place_alerts: 'Checking alerts near your place…',
@@ -655,6 +663,7 @@ async function streamChat({
     momentsEnabled,
     dispatchEnabled: (await dispatchRead) && shown.has('action') && shown.has('dispatch'),
     dealsEnabled: await dealsRead,
+    dealCards: shown.has('action') && shown.has('deal_card'),
     itemDealsEnabled: await itemDealsRead,
     // Finding things: the person has it, and whether this app shows the idea as a card.
     ideasEnabled: await ideasRead,
@@ -734,6 +743,7 @@ async function streamChat({
     ...(toolContext.ordersEnabled ? { orders: true } : {}),
     ...(toolContext.dealsEnabled ? { deals: true } : {}),
     ...(toolContext.itemDealsEnabled ? { itemDeals: true } : {}),
+    ...(toolContext.dealCards && (toolContext.dealsEnabled || toolContext.itemDealsEnabled) ? { dealCards: true } : {}),
   };
   const tools = launchScopedChatTools(capabilities);
   const toolNames = tools.map((tool) => tool.name);

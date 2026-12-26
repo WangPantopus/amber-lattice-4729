@@ -43,7 +43,7 @@ const REFUSED = {
   BOOKING_BEGUN: [409, 'SALE_BEGUN', 'You’ve agreed on this one already. It’s paid or called off as a sale.'],
   COUNTER_WAITING: [409, 'COUNTER_WAITING', 'A counter-offer is already waiting. It has to be answered first.'],
   NO_BID: [409, 'OFFER_CHANGED', 'This offer isn’t there any more.'], BID_CHANGED: [409, 'OFFER_CHANGED', 'This offer changed. Look at it again.'],
-  BID_STANDS: [409, 'OFFER_STANDS', 'You’ve made an offer on this one. Take it back first to suggest something else.'],
+  BID_STANDS: [409, 'OFFER_STANDS', 'You’ve made an offer on this one. Withdraw it first to suggest something else.'],
   UNSAID: [422, 'UNSAID', 'These terms don’t say when. Suggest a time first.'],
 };
 /** The refusal as an app shows it, in an item's words where they differ. `kind` stays on the error for the job. */

@@ -68,14 +68,14 @@ async function cardsFor(user, now) {
     const money = await heldMoney(offer);
     // Somebody looks at it, or the seller was asked: there is nothing to release by themself now.
     const { problem = null, cancel = null } = offer.handover || {};
-    const waits = problem && !problem.solved_at ? 'We’re looking at it. Your card stays held and isn’t charged meanwhile.' : cancel && !cancel.answer ? 'We asked the seller whether they still have it. The hold goes as soon as they say yes.' : null;
+    const waits = problem && !problem.solved_at ? 'We’re looking at it. Your card stays held and isn’t charged meanwhile.' : cancel && !cancel.answer ? 'We asked the seller whether they still have it. We’ll release your card hold as soon as they say yes.' : null;
     if (money && waits) { out.push(card('warn', `${money} hold stays active`, `${clip(offer.listing.title, 60)}. ${waits}`, `pantopus://listings/${offer.listing.id}`)); continue; }
-    out.push(money ? card('warn', `${money} hold stays active`, `${clip(offer.listing.title, 60)}. Let it go yourself to release the money for free. You’re charged only when you confirm that you have it.`, `pantopus://listings/${offer.listing.id}`)
-      : card('plain', `${clip(offer.listing.title, 60)} stays reserved for you until ${until(offer.accepted_until)}`, 'Let it go yourself if you don’t want it any more.', `pantopus://listings/${offer.listing.id}`));
+    out.push(money ? card('warn', `${money} hold stays active`, `${clip(offer.listing.title, 60)}. Release the reservation yourself to free your card, at no cost. You’re charged only when you confirm that you have it.`, `pantopus://listings/${offer.listing.id}`)
+      : card('plain', `${clip(offer.listing.title, 60)} stays reserved for you until ${until(offer.accepted_until)}`, 'Release the reservation yourself if you don’t want it any more.', `pantopus://listings/${offer.listing.id}`));
   }
   for (const one of hidden.filter((item) => !item.sold)) out.push(card('plain', `${clip(one.title, 60)} stays yours to collect`, 'Pausing won’t cancel it. Call it off yourself if you don’t want it any more.', one.link));
   const waiting = yeses.filter((bid) => bid.status !== 'accepted');
-  if (waiting.length) out.push(card('plain', `${words.numberWord(waiting.length)} ${words.plural(waiting.length, 'yes stays', 'yeses stay')}`, waiting.length === 1 ? `Your yes to ${clip(waiting[0].gig.title, 60)} stands until the poster picks. Take it back yourself if you need to.` : 'They stand until the posters pick. Take them back yourself if you need to.', waiting.length === 1 ? `pantopus://gigs/${waiting[0].gig_id}` : null));
+  if (waiting.length) out.push(card('plain', `${words.numberWord(waiting.length)} ${words.plural(waiting.length, 'yes stays', 'yeses stay')}`, waiting.length === 1 ? `Your yes to ${clip(waiting[0].gig.title, 60)} stands until the poster picks. Withdraw it yourself if you need to.` : 'They stand until the posters pick. Withdraw them yourself if you need to.', waiting.length === 1 ? `pantopus://gigs/${waiting[0].gig_id}` : null));
   return out.slice(0, MOST);
 }
 

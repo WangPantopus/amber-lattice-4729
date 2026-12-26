@@ -187,7 +187,7 @@ async function reviewPublic(user, listingId, at = new Date()) {
   const listing = await ownListing(user, listingId);
   const state = await publicState(listing);
   const problems = [];
-  if (state.accepted || listing.status === 'pending_pickup') problems.push({ field: null, line: 'You said yes to an offer on it. Finish that sale or take it back first.', needs: 'sale' });
+  if (state.accepted || listing.status === 'pending_pickup') problems.push({ field: null, line: 'You said yes to an offer on it. Finish that sale or withdraw your acceptance first.', needs: 'sale' });
   else if (listing.status !== 'active') problems.push({ field: null, line: 'It isn’t for sale right now.', needs: null });
   if (!isGood(listing)) problems.push({ field: 'category', line: 'This kind of listing can’t be a private match.', needs: 'category' });
   const running = state.rule && !dealStore.isOver(state.rule);

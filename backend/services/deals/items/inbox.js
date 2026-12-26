@@ -17,6 +17,8 @@ const handoff = require('./handoff');
 const offers = require('./offers');
 const evidence = require('./evidence');
 const badges = require('../badge');
+const cards = require('../card');
+const result = require('./result');
 
 const STRATEGIES = ['fast', 'balanced', 'top'];
 const FAR = Number.MAX_SAFE_INTEGER;
@@ -126,6 +128,14 @@ async function acceptedByRule(sellerId, offerIds) {
   return new Set(data.map((row) => row.config.accepted_offer));
 }
 
+/** What an offer shows first (../card.js): what the buyer pays, when, and whether it is all the seller asked for. What it leaves them stands in `money`. */
+function cardOf(listing, { offer, said, reaches, inTime, loads }, { terms, now, why }) {
+  const hours = said.window && offers.localWindow(said);
+  const loading = { buyer: 'Buyer handles all loading', seller: 'You help load' }[said.loading] || null;
+  const complete = !terms || offer.status !== 'pending' ? loading : !reaches ? 'Under your minimum' : !inTime ? 'Later than you want it gone' : loads ? cards.EVERYTHING : loading;
+  return cards.ofThing(listing, { cents: said.total_cents, handoff: said.handoff, from: hours?.[0], to: hours?.[1], now, photo: result.picturesIn(listing)[0]?.url, difference: result.belowAsking(listing, said)?.line, complete, why });
+}
+
 /**
  * GET /api/listings/:id/inbox, for its seller. `deal`: their own instruction for this item, { id, state, revision, terms } or null; its order and its
  * reasons only count while it runs. `prices: false`: without what others sold for, where many are read at once (private/inbox.js).
@@ -154,7 +164,7 @@ async function page(listing, { deal = null, on = true, at = new Date(), prices: 
   return {
     as_of: at.toISOString(), listing_id: listing.id, title: listing.title, status: listing.status, count_line: count || answered ? [count ? `${words.numberWord(count)} ${words.plural(count, 'offer')}` : null, answered ? `${count ? words.numberWord(answered).toLowerCase() : words.numberWord(answered)} you answered` : null].filter(Boolean).join(', ') : null, asking_line: listing.price ? `You ask ${words.dollars(Number(listing.price) * 100)}` : null,
     offers: ranked.map((one, i) => ({
-      id: one.offer.id, status: one.offer.status, badge: one.badge || badges.forOffer(one.offer, { reader: 'seller', outdated: facts.isOutdated(listing, one.offer), now: at.getTime() }), buyer: buyers.get(one.offer.id) || null, message: one.offer.message || null, counter_cents: one.offer.status === 'countered' ? Math.round(Number(one.offer.counter_amount) * 100) : null, updated_at: one.offer.updated_at, expires_at: one.offer.expires_at,
+      card: cardOf(listing, one, { terms, now, why: found?.best?.offer.id === one.offer.id ? why : null }), id: one.offer.id, status: one.offer.status, badge: one.badge || badges.forOffer(one.offer, { reader: 'seller', outdated: facts.isOutdated(listing, one.offer), now: at.getTime() }), buyer: buyers.get(one.offer.id) || null, message: one.offer.message || null, counter_cents: one.offer.status === 'countered' ? Math.round(Number(one.offer.counter_amount) * 100) : null, updated_at: one.offer.updated_at, expires_at: one.offer.expires_at,
       // Who said yes to it: the seller, or the one automatic yes they had allowed.
       accepted_by: ['accepted', 'completed'].includes(one.offer.status) ? (byRule.has(one.offer.id) ? 'pantopus' : 'you') : null,
       // Until when the item is held for them, once it was accepted.

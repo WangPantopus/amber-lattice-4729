@@ -90,7 +90,7 @@ Every write answers with the whole page. **A `409` has the newest page in `talk`
 | 409 | `ANSWER_FIRST` | Answer the question first, or pass. |
 | 409 | `ASKED_ALREADY` | You’ve asked once already. Send an offer, say yes or pass. |
 | 409 | `NO_COUNTER` | This task has a set price, so there’s nothing to discuss. |
-| 409 | `COUNTER_WAITING` | A change is already waiting on this bid. Answer it or take it back first. |
+| 409 | `COUNTER_WAITING` | A change is already waiting on this bid. Answer it or withdraw it first. |
 | 409 | `BID_STANDS`, `BID_CHANGED`, `TALK_EXISTS` | As written. `TALK_EXISTS` has `talk_id`: open it |
 | 422 | `NO_BETTER`, `SAME_OFFER`, `SAY_ALL`, `TIME_MISMATCH`, `UNSAID`, `NOTHING_OPEN` | As written; the form stays open |
 | 429 | `TOO_MANY_TALKS` | You’ve started a lot of these today. Send a bid, or try again tomorrow. |
@@ -101,7 +101,7 @@ Every write answers with the whole page. **A `409` has the newest page in `talk`
 
 ```json
 { "id": "…", "gig_id": "…", "title": "Leaf cleanup", "you": "poster", "with": { "name": "Alex D.", "rating_line": "★ 4.8 (12 reviews) · 4 mi", "badges": ["Verified home"], "…": "as `person` in Compare bids" },
-  "state": "open", "revision": 3, "status": { "label": "FOR DISCUSSION", "line": "Your answer. Open until Sat at 4 PM." }, "waiting_on": "you", "answer_by": "…",
+  "state": "open", "revision": 3, "badge": { "key": "approval", "label": "Ready for approval", "tone": "blue" }, "status": { "label": "Ready for approval", "line": "Your answer. Open until Sat at 4 PM." }, "waiting_on": "you", "answer_by": "…",
   "steps": [ { "revision": 2, "turn": 2, "kind": "offer", "mine": true, "by": "Pantopus, for you", "automatic": true, "at": "…", "when_line": "Fri at 9 AM", "title": "$80 total",
       "offer": { "total_cents": 8000, "price_line": "$80 total", "time_line": "Sat, Jan 2 · 9–10 AM", "line": "9–10 AM · Brings a rake and bags. Includes haul-away and disposal.", "rows": [ … ], "extras": [], "changes": ["$10 more", "Adds haul-away and disposal"], "reasons": [ … ] } } ],
   "on_table": 3, "turns": { "yours_left": 1, "line": "You can make one more offer." },
