@@ -20,6 +20,9 @@ export interface GigStopTerms {
   policyFeeCents: number;
 }
 
+/** What a private reason means for a late fee (docs/product/deal-agent/09-commitment-contract.md, section 11.2). Waived: the terms have to be read again for that reason. */
+export interface GigStopReasonFee { waived: boolean; line: string; /** A person can look at it before anything is charged. */ ask: { label: string; line: string } | null }
+
 export interface GigStopPreview {
   actorId: string;
   sessionScope: string;
@@ -32,7 +35,7 @@ export interface GigStopPreview {
   /** What the other person of the task is told, as the server lists it for this action. */
   reasons?: { key: GigStopReason; label: string }[];
   /** What only Pantopus reads. `key` null: no reason is sent. */
-  private_reasons?: { line: string; choices: { key: GigStopReason | null; label: string; safety: { line: string; block: string; report: string } | null }[] };
+  private_reasons?: { line: string; choices: { key: GigStopReason | null; label: string; safety: { line: string; block: string; report: string } | null; fee?: GigStopReasonFee | null }[] };
 }
 
 /** Nonsecret identity and original terms; safe to retain for interrupted requests. */
@@ -47,6 +50,8 @@ export interface GigStopRequest {
   reasonNoteHash?: string | null;
   rollbackMode: 'payment_setup_aborted' | null;
   financialAction: GigStopFinancialAction;
+  /** Somebody looks at the late fee before it is charged. Part of what was asked: a retry has to say it again. */
+  askAboutFee?: boolean;
 }
 
 export interface GigStopReceipt {
@@ -59,12 +64,13 @@ export interface GigStopReceipt {
   currency: 'usd';
   action: GigStopAction;
   gigStatus: 'open' | 'cancelled';
-  financialStatus: 'none' | 'released' | 'refunded' | 'fee_charged';
+  /** `fee_review`: the task ended, the hold stays, and nothing is charged before a person has looked. */
+  financialStatus: 'none' | 'released' | 'refunded' | 'fee_charged' | 'fee_review';
   /** Fee requests only: the charged fee and the released rest of the hold. */
-  feeStatus?: 'charged' | 'not_charged';
+  feeStatus?: 'charged' | 'not_charged' | 'open';
   feeCents?: number;
   releasedCents?: number;
-  feeReason?: 'HOLD_UNAVAILABLE';
+  feeReason?: 'HOLD_UNAVAILABLE' | 'WAIVED';
 }
 
 export interface GigStopProgress {
@@ -74,10 +80,12 @@ export interface GigStopProgress {
   action: GigStopAction;
   status: 'pending' | 'needs_review' | 'completed';
   financialStatus: 'none' | 'release_pending' | 'released' | 'refund_pending' | 'refunded' | 'fee_pending'
-    | 'fee_charged' | 'needs_review';
+    | 'fee_charged' | 'fee_review' | 'needs_review';
   canRetry: boolean;
   request: GigStopRequest;
   receipt: GigStopReceipt | null;
+  /** What became of a late fee they asked us to look at, for them alone. */
+  feeReview?: { state: 'open' | 'waived' | 'charged'; line: string; due_at: string | null } | null;
 }
 
 export interface GigStopCommand {
@@ -91,11 +99,13 @@ export interface GigStopCommand {
   /** Required only when the original explanation has not reached the server. */
   reasonNote?: string | null;
   rollbackMode: 'payment_setup_aborted' | null;
+  askAboutFee?: boolean;
 }
 
 /** Reads only. Neither preview nor status starts a provider operation. */
-export function getGigStopPreview(gigId: string, action: GigStopAction): Promise<GigStopPreview> {
-  return get(`/api/gigs/${gigId}/stop-preview`, { action });
+/** `reason`: a private one that waives a late fee; the terms are then the ones for it. */
+export function getGigStopPreview(gigId: string, action: GigStopAction, reason?: GigStopReason): Promise<GigStopPreview> {
+  return get(`/api/gigs/${gigId}/stop-preview`, reason ? { action, reason } : { action });
 }
 
 export function getGigStopRequest(gigId: string, requestId: string): Promise<GigStopProgress> {
