@@ -217,7 +217,7 @@ function BidForm({ gig, bid, suggesting, onCancel, onSent, onTaskChanged, user }
 }
 
 /** What was sent, row by row, as the poster reads it. */
-function Sent({ gig, bid }: { gig: BidGig; bid: deals.ScopedBid }) {
+function Sent({ gig, bid, timeSaid = false }: { gig: BidGig; bid: deals.ScopedBid; /** Its hours stand above already. */ timeSaid?: boolean }) {
   const [list, setList] = useState<deals.JobList | null>(null);
   const extras = bid.scope?.extras ?? [];
   const named = extras.length > 0;
@@ -229,9 +229,10 @@ function Sent({ gig, bid }: { gig: BidGig; bid: deals.ScopedBid }) {
   }, [named, gig.category]);
   const answers = Object.fromEntries((bid.scope?.answers ?? []).map((item) => [item.key, item.answer]));
   const rows = gig.requirements.filter((row) => row.by !== 'poster');
+  const other = bid.starts_at ? otherClock(gig.zone, new Date(bid.starts_at)) : null;
   return (
     <>
-      {bid.starts_at && bid.ends_at ? <p className="text-[15px] text-app-text-secondary">{dayText(new Date(bid.starts_at), gig.zone)} · {rangeText(new Date(bid.starts_at), new Date(bid.ends_at), gig.zone)}{otherClock(gig.zone, new Date(bid.starts_at)) ? `, ${otherClock(gig.zone, new Date(bid.starts_at))}` : ''}</p> : null}
+      {bid.starts_at && bid.ends_at && (!timeSaid || other) ? <p className="text-[15px] text-app-text-secondary">{dayText(new Date(bid.starts_at), gig.zone)} · {rangeText(new Date(bid.starts_at), new Date(bid.ends_at), gig.zone)}{other ? `, ${other}` : ''}</p> : null}
       {rows.length ? <Lines rows={rows.map((row) => ({ label: row.label, value: answers[row.key] ? ANSWER_WORDS[answers[row.key]] : <span className="text-app-warning">Not answered yet</span> }))} testId="bid.sentRows" /> : null}
       {list && named ? <Lines rows={extras.map((item) => ({ label: `${list.extras.find((extra) => extra.key === item.key)?.label ?? 'Extra'}${item.quantity > 1 ? ` × ${item.quantity}` : ''}`, value: dollarsOf(item.amount_cents) }))} testId="bid.sentExtras" /> : null}
     </>
@@ -372,7 +373,8 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
           <h3 className="text-[19px] font-bold leading-6 text-app-text">{waiting.by_pantopus ? (setPrice ? `I said yes to ${money(waiting.bid_amount)}.` : `I sent your ${money(waiting.bid_amount)} bid.`) : setPrice ? (waiting.is_suggested_price ? `You suggested ${money(waiting.bid_amount)}.` : `You said yes to ${money(waiting.bid_amount)}.`) : `You bid ${money(waiting.bid_amount)}.`}</h3>
           {reserved ? <InfoCard tone="warn" title={reserved.title} line={reserved.line} status testId="bid.reserved" /> : wasReserved && waiting.status === 'pending' ? <InfoCard tone="plain" title="You aren’t reserved any more" line="Your offer still stands." status testId="bid.wasReserved" /> : null}
           <Badge badge={reserved?.badge ?? waiting.badge} />
-          <Sent gig={gig} bid={waiting} />
+          {reserved?.rows?.length ? <Lines rows={reserved.rows} testId="bid.reservedRows" /> : null}
+          <Sent gig={gig} bid={waiting} timeSaid={!!reserved?.rows?.length} />
           {waiting.by_pantopus && waiting.status !== 'pending_payment' && !outdated && !reserved ? <InfoCard title="Nothing is booked yet" line="The poster still picks and pays. You can withdraw it until then." testId="bid.byPantopusLine" /> : null}
           {reserved ? null : waiting.status === 'pending_payment' ? <Note>They’re booking you now.</Note> : waiting.expires_at && !outdated ? <Note>They have until {pickBy(waiting.expires_at)} to pick.</Note> : null}
           {waiting.status !== 'pending_payment' && isOpen ? (

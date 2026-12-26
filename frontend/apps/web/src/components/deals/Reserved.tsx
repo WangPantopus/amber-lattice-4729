@@ -18,6 +18,7 @@ import { toast } from '@/components/ui/toast-store';
 import Badge from './Badge';
 import { COMPARE_KEY } from './keys';
 import { Caption, InfoCard, Lines, Note, SheetButtons } from './parts';
+import { WhyThisOne } from './ResultCard';
 import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, isRefusal, reasonOf, statusOf } from './words';
 
 const STATES: Record<string, { title: string; tone: 'plain' | 'good' | 'info' }> = { reserved: { title: 'Reserved', tone: 'info' }, paying: { title: 'Being paid', tone: 'info' }, booked: { title: 'Booked', tone: 'good' }, ended: { title: 'It ended', tone: 'plain' } };
@@ -79,6 +80,7 @@ export function ReservedCard({ gigId, reservation, bid, held, onChanged }: { /**
       {price ? <p className="text-[34px] font-bold leading-10 tracking-tight text-app-text">{price}<span className="text-[16px] font-semibold tracking-normal text-app-text-secondary"> total</span></p> : null}
       <InfoCard tone={paying ? 'info' : 'plain'} title={reservation.lead} line={reservation.line} testId="reserved.lead" />
       <Lines rows={reservation.rows} testId="reserved.rows" />
+      {reservation.why ? <WhyThisOne testId="reserved.why"><p>{reservation.why}</p></WhyThisOne> : null}
       <div><h3 className="text-[15px] font-bold leading-6 text-app-text">{reservation.what_happens.title}</h3><p className="text-[15px] leading-6 text-app-text-secondary">{reservation.what_happens.line}</p></div>
       {problem ? <InfoCard tone="warn" title={problem} status testId="reserved.problem" /> : null}
       {offline ? <Note>{OFFLINE_NOT_SENT}</Note> : null}
