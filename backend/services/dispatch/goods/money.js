@@ -549,7 +549,7 @@ function owed(routeMode, invite) {
 async function payeeGets(routeMode, amountCents, payeeId) {
   try {
     if (!rail() || !(amountCents > 0)) return null;
-    const priced = await rail().priceFor({ role: routeMode === 'item_rent' ? 'rent_fee' : 'price', amountCents, payeeId });
+    const priced = await rail().priceFor({ role: routeMode === 'item_rent' ? 'rent_fee' : 'price', amountCents, payeeId, itemSale: routeMode === 'item_sale' });
     return { fee_cents: priced.fee_cents, payee_gets_cents: priced.payee_gets_cents, payee_gets_text: dollars(priced.payee_gets_cents) };
   } catch {
     return null;

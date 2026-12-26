@@ -1,0 +1,49 @@
+'use strict';
+
+/**
+ * How much Pantopus does: one list for each role, and exactly one of it chosen (docs/product/deal-agent/17-founder-review.md, 1.3). "Handle everything" is the third
+ * level a person sees. What is stored stays as it was: `level` (assist or negotiate) and `auto`, the permission to agree by itself. So `auto` means handle, and
+ * `level` beside it says whether it negotiates as well, which it does only with a first offer that the person set themselves.
+ */
+
+const HANDLE = 'handle';
+const OFF_LINE = 'This isn’t available right now.';
+
+const LINES = {
+  helper: {
+    assist: ['Find work for me', 'You choose which jobs to apply for.'], negotiate: ['Negotiate for me', 'I find work and negotiate. You confirm.'],
+    handle: ['Handle everything', 'I say yes to matching jobs within your rules. The poster still picks and pays.'],
+  },
+  poster: {
+    assist: ['Assist me', 'I compare bids and draft replies.'], negotiate: ['Negotiate for me', 'I ask and send proposals. You approve the hire.'],
+    handle: ['Handle everything', 'I reserve one helper within your rules. You pay to book.'],
+  },
+  buyer: { assist: ['Find it for me', 'You choose and make every offer.'], negotiate: ['Negotiate for me', 'I find and negotiate. You confirm.'] },
+  seller: {
+    assist: ['Assist me', 'I compare offers. You answer them.'], negotiate: ['Negotiate for me', 'I negotiate. You accept.'],
+    handle: ['Handle everything', 'I automatically accept one offer within your rules. The buyer still pays.'],
+  },
+};
+
+/** The one that is chosen, by what is stored. */
+const chosenOf = ({ level, auto, handle = false }) => (handle || auto ? HANDLE : level || 'assist');
+
+/**
+ * For a schema: `handle` as an app sends it, as it is stored. `first`: the field with this role's first offer. `auto`: the least it may do by itself when the
+ * app says nothing, or null where that has to be said. An app of before sends a level and `auto` beside it, which means the same.
+ */
+const read = (first, auto) => (value) => (value.level === HANDLE ? { ...value, level: value[first] ? 'negotiate' : 'assist', auto: value.auto || auto, handle: true } : value.auto ? { ...value, handle: true } : value);
+
+/**
+ * `levels` for a sheet: [{ id, title, line, also, chosen, offered, why }]. `why`: for each one that isn't offered, by its id. `also`: what it does besides, for
+ * this person. One with `null` as its reason's place isn't shown at all.
+ */
+function list(role, terms, { negotiate = null, handle = null, assist = null, also = null, without = [] } = {}) {
+  const chosen = chosenOf(terms);
+  const why = { assist, negotiate, handle };
+  return Object.entries(LINES[role]).filter(([id]) => !without.includes(id)).map(([id, [title, line]]) => ({
+    id, title, line, also: id === HANDLE && chosen === HANDLE ? also : null, chosen: id === chosen, offered: !why[id], why: why[id] || null,
+  }));
+}
+
+module.exports = { HANDLE, OFF_LINE, chosenOf, read, list };

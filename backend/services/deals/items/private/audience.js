@@ -81,11 +81,10 @@ function fromWeekly(windows) {
 /** The least they'd take as Dispatch keeps it: a price under which an offer is turned away. From what they want to be left with, by the real fee. */
 async function floorOf(user, { price_cents: price, floor_cents: floor = null, min_net_cents: least = null }) {
   if (!price) return { floor: null, gross: null };
-  const { fee_cents: fee } = await goodsMoney.payeeGets('item_sale', 10000, user.id) || {};
-  const feePct = fee != null ? fee / 100 : await stripeService.getEffectiveFeeRate(user.id);
-  const gross = least ? Math.max(offers.grossFor(least, feePct), LIMITS.min_price_cents) : null;
+  const rate = await stripeService.itemRate(user.id);
+  const gross = least ? Math.max(offers.grossFor(least, rate), LIMITS.min_price_cents) : null;
   // Both said: the higher one is what they'd really take.
-  return { floor: gross && floor ? Math.max(gross, floor) : gross ?? floor, gross, feePct };
+  return { floor: gross && floor ? Math.max(gross, floor) : gross ?? floor, gross, rate };
 }
 
 /**
