@@ -92,7 +92,7 @@ class OneOffLinkGeneratorViewModel
         savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
         /** Whose page the link is on: the route's owner arguments; absent, the person's own. */
-        private val owner: SchedulingOwner =
+        internal val owner: SchedulingOwner =
             SchedulingOwner.fromRoute(savedStateHandle[SchedulingRoutes.ARG_OWNER_KIND], savedStateHandle[SchedulingRoutes.ARG_OWNER_ID])
 
         private val _state = MutableStateFlow<OneOffUiState>(OneOffUiState.Loading)
