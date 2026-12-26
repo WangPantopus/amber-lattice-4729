@@ -295,6 +295,20 @@ preference never stood in on a new search, because the form sent an empty answer
 sheet closed after "Forget" before saying what it had touched. Looking at it on the iPad and the Duo found more: a seller didn't see what was
 remembered, a forgotten row stayed ticked, a link led a poster to a helper's form, and "Remember" broke inside the word in the open Duo's column.
 
+## Beside the drawings
+
+On December 26, 2026 a picture of each page was laid beside its drawing, 65 to 76. Seven places differed and were repaired: what waits for a
+decision, a search that forgetting had paused, and a reached goal have their colored card; "This month: two fit." is the page's headline;
+"Missed: …" has lines of its own; the forgotten name is a quiet line; the end of what repeats says its year; a long name under "You said No
+thanks" has its space. Different on purpose, because the review or the contract says so:
+
+| Drawing | In the app | Why |
+|---|---|---|
+| 67 to 70 | "What you allow", "Never", "What others see", "What happened"; "How do you want it?" behind "Adjust negotiation preferences"; "Repeats until …" as plain text over the button | [The review](./17-founder-review.md) |
+| 72B | "Not used now: you turned off …" in one sentence | The server's sentence |
+| 74, 75 | The weekend's dates under "Planning your weekend"; a paid job filled green | Which weekend it is; no state looks like another |
+| 76 | The suggested job that is open beside has a blue broken outline and isn't filled | Contract, section 9: "drawn open, not filled" |
+
 ## Not checked
 
 - A real iPhone, iPad or Duo; VoiceOver by ear; the weekly card and a push arriving by themselves (the server's own jobs were played on the server).
