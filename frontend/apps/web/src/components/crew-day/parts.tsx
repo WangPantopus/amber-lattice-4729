@@ -59,6 +59,9 @@ export function Progress({ committed, needed }: { committed: number; needed: num
   );
 }
 
+/** A long sheet: the whole window on a phone, an ordinary sheet on anything wider. */
+export const longSheet = 'flex flex-col sm:h-auto sm:max-h-[92dvh] sm:max-w-xl sm:rounded-2xl';
+
 /** A crew as households see it: only the checks Pantopus made, and real reviews. */
 export function CrewLine({ crew, href }: { crew: crewDays.CrewDayCrew; href?: string | null }) {
   const src = absoluteMediaUrl(crew.avatar_url);

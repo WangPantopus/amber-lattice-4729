@@ -14,7 +14,7 @@ import HomeDetails, { detailsOf, emptyDraft, type HomeDraft } from './HomeDetail
 import PhotoPicker, { type PickedPhoto } from './PhotoPicker';
 import Thread from './Thread';
 import { calendarFile, keepClaim } from './visitExtras';
-import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, TextArea, When, dollars, primaryButton, quietButton, secondaryButton } from './parts';
+import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, TextArea, When, dollars, longSheet, primaryButton, quietButton, secondaryButton } from './parts';
 import { shareInvitation } from './share';
 
 type Visit = crewDays.CrewDayVisit;
@@ -184,7 +184,7 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
         )}
       </div>
 
-      <BottomSheet open={sheet === 'reserve' && Boolean(quote)} onClose={() => setSheet(null)} title="Review your reservation" tall fill>
+      <BottomSheet open={sheet === 'reserve' && Boolean(quote)} onClose={() => setSheet(null)} title="Review your reservation" tall fill className={longSheet}>
         {quote && (
           <div className="space-y-4 pb-4">
             <Rows rows={[{ label: 'Crew', value: crewName }, { label: 'Address', value: address }, { label: 'Date', value: visit.visit.text }, ...quote.items.map((item) => ({ label: item.label, value: dollars(item.price_cents) })),
@@ -204,10 +204,10 @@ export default function VisitPage({ first, who, onGone }: { first: Visit; who: c
           </div>
         )}
       </BottomSheet>
-      <BottomSheet open={sheet === 'card'} onClose={() => setSheet(null)} title={visit.status === 'payment_failed' ? 'Pay with another card' : 'Update your card'} subhead={total !== null ? `${dollars(total)}, ${visit.status === 'payment_failed' ? 'charged now for finished work' : 'held now, charged after the work'}` : undefined} tall fill>
+      <BottomSheet open={sheet === 'card'} onClose={() => setSheet(null)} title={visit.status === 'payment_failed' ? 'Pay with another card' : 'Update your card'} subhead={total !== null ? `${dollars(total)}, ${visit.status === 'payment_failed' ? 'charged now for finished work' : 'held now, charged after the work'}` : undefined} tall fill className={longSheet}>
         <div className="pb-4"><CardForm bookingId={id} who={who} button={visit.status === 'payment_failed' ? `Pay ${dollars(total ?? 0)}` : 'Use this card'} send={(setupId) => crewDays.changeCard(id, { setup_intent_id: setupId }, who)} onDone={(booking) => { setVisit(booking); setSheet(null); }} /></div>
       </BottomSheet>
-      <BottomSheet open={sheet === 'details'} onClose={() => setSheet(null)} title={visit.request ? 'Change my details' : 'Check my price'} tall fill>
+      <BottomSheet open={sheet === 'details'} onClose={() => setSheet(null)} title={visit.request ? 'Change my details' : 'Check my price'} tall fill className={longSheet}>
         <form className="space-y-5 pb-4" onSubmit={(e) => { e.preventDefault(); if (missing) { setProblem(missing); return; } void run('details', () => crewDays.setDetails(id, detailsOf(draft), who)); }}>
           <HomeDetails code={day.code} options={day.price_options} addOns={day.add_ons} draft={draft} onDraft={setDraft} onReady={setMissing} disabled={Boolean(busy)} />
           <Problem>{problem}</Problem>
