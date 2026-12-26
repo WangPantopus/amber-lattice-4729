@@ -1645,6 +1645,8 @@ router.post('/', verifyToken, passOfHeadsUp, validate(createPostSchema), async (
       if (!original || original.archived_at || !(await canViewPost(original, userId).catch(() => false))) {
         return res.status(404).json({ error: "This post isn't available anymore.", code: 'QUOTED_POST_UNAVAILABLE' });
       }
+      const refused = await penName.gate.repostRefusal(userId, original, quotedPostId);
+      if (refused) return res.status(refused.status).json({ error: refused.message, code: refused.code });
       quotedPost = original;
     }
 
@@ -4543,6 +4545,8 @@ router.post('/:id/share', verifyToken, validate(sharePostSchema), async (req, re
     }
 
     if (shareType === 'repost' && typeof req.body.reposted === 'boolean') {
+      const refused = req.body.reposted ? await penName.gate.repostRefusal(userId, post, postId) : null;
+      if (refused) return res.status(refused.status).json({ error: refused.message, code: refused.code });
       // The repost state the client wants: a repeated request changes nothing and notifies no one.
       const { data, error } = await supabaseAdmin.rpc('set_post_repost', {
         p_post_id: postId, p_user_id: userId, p_reposted: req.body.reposted,
@@ -4580,6 +4584,8 @@ router.post('/:id/share', verifyToken, validate(sharePostSchema), async (req, re
           return res.status(500).json({ error: 'Failed to remove repost' });
         }
       } else {
+        const refused = await penName.gate.repostRefusal(userId, post, postId);
+        if (refused) return res.status(refused.status).json({ error: refused.message, code: refused.code });
         const { error: insertErr } = await supabaseAdmin
           .from('PostShare')
           .insert({ post_id: postId, user_id: userId, share_type: 'repost' });
