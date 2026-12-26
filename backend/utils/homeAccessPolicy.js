@@ -93,6 +93,13 @@ function withoutVerifyChecks(row) {
   return row;
 }
 
+/**
+ * For a HomeOccupancy read of who belongs to a home now: `.or(notEndedYet())` beside `is_active`. Access can end on a day
+ * (given with an invitation or a lease, or set by whoever manages the members), and the row stays active after it.
+ */
+const notEndedYet = () => `access_end_at.is.null,access_end_at.gt.${new Date().toISOString()}`;
+
 module.exports = {
+  notEndedYet,
   withoutVerifyChecks, ROLE_RANK, OLD_TO_NEW_PERM, HOME_PERMISSIONS, resolveHomeRole,
   currentOccupancy, homeAccessExpiresAt, ageAllows, effectiveRole, NON_RESIDENT_ROLES, UNPROVEN_SOURCES };

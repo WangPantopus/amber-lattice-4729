@@ -33,6 +33,7 @@ const scope = require('./scope');
 const sealing = require('./sealing');
 const candidates = require('./candidates');
 const { unavailable, same } = require('./errors');
+const { notEndedYet } = require('../../utils/homeAccessPolicy');
 
 const iso = (value) => (value ? new Date(value).toISOString() : null);
 const key = (id) => String(id || '').toLowerCase();
@@ -538,7 +539,7 @@ async function distancesFor(pairs) {
     // A person who was asked (a favor, paid help) is measured from their own home, as a business is from its place.
     const people = businessIds.filter((id) => !placePoints.has(key(id)));
     if (people.length) {
-      const lived = await supabaseAdmin.from('HomeOccupancy').select('user_id, home:home_id(location, map_center_lat, map_center_lng)').in('user_id', people).eq('is_active', true);
+      const lived = await supabaseAdmin.from('HomeOccupancy').select('user_id, home:home_id(location, map_center_lat, map_center_lng)').in('user_id', people).eq('is_active', true).or(notEndedYet());
       if (lived.error) throw lived.error;
       for (const row of lived.data) if (row.home && !placePoints.has(key(row.user_id))) placePoints.set(key(row.user_id), pointOf(row.home));
     }

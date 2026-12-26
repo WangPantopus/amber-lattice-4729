@@ -132,6 +132,7 @@ describe('Location Resolver', () => {
     const chain = {
       select: jest.fn().mockReturnThis(),
       eq: jest.fn().mockReturnThis(),
+      or: jest.fn().mockReturnThis(),
       order: jest.fn().mockReturnThis(),
       limit: jest.fn().mockReturnThis(),
       single: jest.fn().mockResolvedValue(returnValue),
@@ -174,6 +175,7 @@ describe('Location Resolver', () => {
       const chain = {
         select: jest.fn().mockReturnThis(),
         eq: jest.fn().mockReturnThis(),
+        or: jest.fn().mockReturnThis(),
         order: jest.fn().mockReturnThis(),
         single: jest.fn(),
         maybeSingle: jest.fn(),
@@ -225,6 +227,7 @@ describe('Location Resolver', () => {
       const chain = {
         select: jest.fn().mockReturnThis(),
         eq: jest.fn().mockReturnThis(),
+        or: jest.fn().mockReturnThis(),
         order: jest.fn().mockReturnThis(),
         single: jest.fn(),
         maybeSingle: jest.fn(),
@@ -272,6 +275,7 @@ describe('Location Resolver', () => {
       const chain = {
         select: jest.fn().mockReturnThis(),
         eq: jest.fn().mockReturnThis(),
+        or: jest.fn().mockReturnThis(),
         order: jest.fn().mockReturnThis(),
         single: jest.fn(),
         maybeSingle: jest.fn(),
@@ -319,6 +323,7 @@ describe('Location Resolver', () => {
       const chain = {
         select: jest.fn().mockReturnThis(),
         eq: jest.fn().mockReturnThis(),
+        or: jest.fn().mockReturnThis(),
         order: jest.fn().mockReturnThis(),
         single: jest.fn(),
         maybeSingle: jest.fn(),
@@ -361,6 +366,7 @@ describe('Location Resolver', () => {
       const chain = {
         select: jest.fn().mockReturnThis(),
         eq: jest.fn().mockReturnThis(),
+        or: jest.fn().mockReturnThis(),
         order: jest.fn().mockReturnThis(),
         single: jest.fn(),
         maybeSingle: jest.fn(),
@@ -402,6 +408,7 @@ describe('Location Resolver', () => {
       const chain = {
         select: jest.fn().mockReturnThis(),
         eq: jest.fn().mockReturnThis(),
+        or: jest.fn().mockReturnThis(),
         order: jest.fn().mockReturnThis(),
         single: jest.fn(),
         maybeSingle: jest.fn(),

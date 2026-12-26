@@ -18,6 +18,7 @@ const noaa = require('../external/noaa');
 const { resolveLocation } = require('../context/locationResolver');
 const { composeForHomeId, generalPickupWords } = require('../addressCalendarService');
 const { DEFAULT_TIMEZONE } = require('./llm');
+const { notEndedYet } = require('../../utils/homeAccessPolicy');
 
 // The context is read while the conversation loads; whatever isn't ready by
 // then is left out rather than delaying the reply.
@@ -63,7 +64,7 @@ async function homesLine(userId) {
     .from('HomeOccupancy')
     .select('home:home_id(city, state)')
     .eq('user_id', userId)
-    .eq('is_active', true)
+    .eq('is_active', true).or(notEndedYet())
     .limit(5);
   const homes = (data || []).map((row) => row.home).filter(Boolean);
   if (!homes.length) return '- Home: none added yet. Pickup reminders and alerts for a home need the home in Pantopus (the Place tab).';

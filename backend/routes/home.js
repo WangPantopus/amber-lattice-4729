@@ -72,6 +72,7 @@ const { redactStreet, queryKnowsNumber } = require('../utils/addressRedaction');
 const { serializeHomeForViewer, serializeOwnerForViewer } = require('../serializers/homeProfileSerializer');
 const { displayNameFromUser } = require('../serializers/identitySerializers');
 const { withoutAccountPoster } = require('../utils/listingCreatorIdentity');
+const { notEndedYet } = require('../utils/homeAccessPolicy');
 
 // Public previews still use this flag-aware personal claim predicate. It does
 // not grant shared detail access or expose an owner/occupant identity.
@@ -1842,7 +1843,7 @@ router.get('/discover', verifyToken, async (req, res) => {
         .range(0, candidateLimit - 1),
       supabaseAdmin.from('HomeOccupancy')
         .select('home_id, verification_status, verification_source, home:home_id(created_by_user_id)')
-        .eq('user_id', userId).eq('is_active', true),
+        .eq('user_id', userId).eq('is_active', true).or(notEndedYet()),
     ]);
     // Whoever added the home finds it too while they still have to prove that they own it. Somebody who only asked to
     // join doesn't.
