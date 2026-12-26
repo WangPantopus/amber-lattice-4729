@@ -304,7 +304,9 @@ public struct BusinessOwnerView: View {
                 customers: customers,
                 money: onOpenMoney,
                 statement: onOpenMoney,
-                reviews: { mode = .owner; showsReviews = true },
+                reviews: { mode = .owner
+                    showsReviews = true
+                },
                 asks: openAsks,
                 shareMoment: shareMoment,
                 item: { _ in mode = .catalog },
