@@ -4,7 +4,7 @@ The [design](README.md) says what and why. This says how, for whoever finishes i
 December 25. This is part 1; on December 26 the founder said to go on with the rest at full scope.
 
 **State on December 26: the server, the website, iPhone, iPad, the open Duo and Android are done and tried on a real local
-database, as the shop and as a resident. **
+database, as the shop and as a resident.**
 
 ## The one idea
 
