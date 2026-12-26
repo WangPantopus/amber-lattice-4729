@@ -304,30 +304,7 @@ struct CompareBidsView: View {
         } else {
             if isBeside, let subject = page.subjectLine { DealOverline(text: subject) } else { DealHeading(text: page.title) }
             ForEach(bids) { bid in
-                let isPicked = page.recommendation?.bidId == bid.id
-                if let words = model.overOthers, bid.id == model.others.first?.id { DealOverline(text: words) }
-                Group {
-                    if isPicked, !isBeside, model.paying == nil {
-                        CompareBidPicked(bid: bid, why: page.recommendation?.line, review: review(bid)) { open(.bid(bid.id)) }
-                    } else {
-                        CompareBidCard(
-                            bid: bid,
-                            isBeside: isBeside,
-                            isOpen: isBeside && isOpen(bid),
-                            isPicked: isPicked,
-                            isUnderBest: model.best != nil,
-                            tellsWhy: !bids.contains(where: \.isBeingPaid)
-                        ) { open(.bid(bid.id)) }
-                    }
-                }
-                .id(Opened.bid(bid.id))
-                .arrowKeyHighlight(highlighted == .bid(bid.id))
-                if isBeside, isPicked, let line = page.recommendation?.line { DealWhy(line: line, identifier: "compareBids.why") }
-                if !isBeside, let talk = bid.talk {
-                    GigTalkCard(
-                        isLive: talk.isLive, line: talk.line, badge: talk.badge, identifier: "compareBids.talk.\(bid.id)"
-                    ) { open(.talk(talk.id)) }
-                }
+                row(bid, in: page, isBeside: isBeside)
             }
             if page.recommendation == nil, let words = page.noPick {
                 DealCard(title: words, tone: .info, identifier: "compareBids.noPick")
@@ -405,6 +382,35 @@ struct CompareBidsView: View {
 }
 
 private extension CompareBidsView {
+    /// One of them: large where Pantopus would pick it, and what is discussed about it.
+    @ViewBuilder
+    func row(_ bid: GigCompareBid, in page: GigCompareResponse, isBeside: Bool) -> some View {
+        let isPicked = page.recommendation?.bidId == bid.id
+        if let words = model.overOthers, bid.id == model.others.first?.id { DealOverline(text: words) }
+        Group {
+            if isPicked, !isBeside, model.paying == nil {
+                CompareBidPicked(bid: bid, why: page.recommendation?.line, review: review(bid)) { open(.bid(bid.id)) }
+            } else {
+                CompareBidCard(
+                    bid: bid,
+                    isBeside: isBeside,
+                    isOpen: isBeside && isOpen(bid),
+                    isPicked: isPicked,
+                    isUnderBest: model.best != nil,
+                    tellsWhy: !bids.contains(where: \.isBeingPaid)
+                ) { open(.bid(bid.id)) }
+            }
+        }
+        .id(Opened.bid(bid.id))
+        .arrowKeyHighlight(highlighted == .bid(bid.id))
+        if isBeside, isPicked, let line = page.recommendation?.line { DealWhy(line: line, identifier: "compareBids.why") }
+        if !isBeside, let talk = bid.talk {
+            GigTalkCard(
+                isLive: talk.isLive, line: talk.line, badge: talk.badge, identifier: "compareBids.talk.\(bid.id)"
+            ) { open(.talk(talk.id)) }
+        }
+    }
+
     /// Whoever is booked or reserved, over the bids.
     @ViewBuilder
     func stands(_ page: GigCompareResponse, isBeside: Bool) -> some View {

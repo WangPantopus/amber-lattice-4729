@@ -53,7 +53,7 @@ final class HandoverModel {
     private var offerId: String?
     /// What changes hands, for its name and its photo.
     private(set) var listing: ListingDTO?
-    @ObservationIgnored private let named: String?
+    @ObservationIgnored let named: String?
     private(set) var stage = Stage.reading
     private(set) var offer: ListingOfferDTO?
     private(set) var busy: Step?
@@ -82,10 +82,6 @@ final class HandoverModel {
     }
 
     // MARK: What is there
-
-    var title: String? {
-        listing?.title ?? named
-    }
 
     var now: HandoverNow? {
         offer?.reservation?.now

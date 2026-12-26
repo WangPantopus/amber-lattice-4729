@@ -90,16 +90,22 @@ struct ItemOfferPage: View {
                 }
             }
             if let why = offer.why { DealWhy(line: why, identifier: "itemOffer.why") }
-            if let line = offer.noteLine { DealCard(title: line, tone: .warning, identifier: "itemOffer.note") }
-            if let note = offer.view.note { DealNote(text: note).accessibilityIdentifier("itemOffer.decide") }
-            if offer.status == "pending", offer.propose?.form != nil {
-                DealNote(text: "A change opens a discussion. This offer stays until you settle on something else.")
-                    .accessibilityIdentifier("itemOffer.change")
-            }
+            decides(offer)
             if offer.hasIt { ItemOfferNext(model: model, offer: offer, places: places) }
             if let problem = model.problems[offer.id] {
                 DealCard(title: problem, tone: .warning, identifier: "itemOffer.problem").id(RefusalInSight.place)
             }
+        }
+    }
+
+    /// What to know before a yes, and what a change does.
+    @ViewBuilder
+    private func decides(_ offer: ItemInboxOffer) -> some View {
+        if let line = offer.noteLine { DealCard(title: line, tone: .warning, identifier: "itemOffer.note") }
+        if let note = offer.view.note { DealNote(text: note).accessibilityIdentifier("itemOffer.decide") }
+        if offer.status == "pending", offer.propose?.form != nil {
+            DealNote(text: "A change opens a discussion. This offer stays until you settle on something else.")
+                .accessibilityIdentifier("itemOffer.change")
         }
     }
 

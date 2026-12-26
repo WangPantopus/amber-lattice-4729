@@ -9,6 +9,12 @@
 
 import SwiftUI
 
+extension HandoverModel {
+    var title: String? {
+        listing?.title ?? named
+    }
+}
+
 struct HandoverKept: View {
     let model: HandoverModel
     let offer: ListingOfferDTO

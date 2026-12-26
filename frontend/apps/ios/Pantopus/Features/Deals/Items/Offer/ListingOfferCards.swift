@@ -118,3 +118,25 @@ struct ListingOfferCards: View {
             .padding(.bottom, Spacing.s2)
     }
 }
+
+/// The seller's own listing after their yes: whom it is kept for, that it isn't paid, and the way to the rest.
+struct SoldCard: View {
+    let offer: ListingOfferDTO
+    let onOpen: () -> Void
+
+    var body: some View {
+        if let kept = offer.reservation, let title = kept.title {
+            DealCard(
+                title: title,
+                line: kept.line,
+                tone: .warning,
+                badge: offer.badge,
+                opens: true,
+                identifier: "listing.sold",
+                action: onOpen
+            )
+            .padding(.horizontal, Spacing.s5)
+            .padding(.top, Spacing.s4)
+        }
+    }
+}

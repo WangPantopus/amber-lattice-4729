@@ -442,17 +442,8 @@ private extension ListingDetailView {
                 }
                 .padding(.horizontal, Spacing.s5)
                 .padding(.top, Spacing.s4)
-            } else if let sold = viewModel.sold, let kept = sold.reservation, let title = kept.title {
-                DealCard(
-                    title: title,
-                    line: kept.line,
-                    tone: .warning,
-                    badge: sold.badge,
-                    opens: true,
-                    identifier: "listing.sold"
-                ) { offering.handover = sold.id }
-                    .padding(.horizontal, Spacing.s5)
-                    .padding(.top, Spacing.s4)
+            } else if let sold = viewModel.sold {
+                SoldCard(offer: sold) { offering.handover = sold.id }
             }
             if !waiting.questions.isEmpty {
                 WaitingQuestions(questions: waiting.questions) { waiting.answer($0, listingId: listing.id) }
