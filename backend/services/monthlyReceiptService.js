@@ -199,19 +199,15 @@ async function computeMonthlyReceipt(userId, year, month) {
   }
 
   // --- Highlight ---
-  const earningsDollars = Math.round(earningsTotal / 100);
-  let highlight;
-  if (earningsTotal > 0 && neighborsHelped > 0) {
-    highlight = `You earned $${earningsDollars} and helped ${neighborsHelped} ${neighborsHelped === 1 ? 'person' : 'people'}!`;
-  } else if (earningsTotal > 0) {
-    highlight = `You earned $${earningsDollars} this month!`;
-  } else if (neighborsHelped > 0) {
-    highlight = `You helped ${neighborsHelped} ${neighborsHelped === 1 ? 'person' : 'people'} this month!`;
-  } else if (postsCreated > 0) {
-    highlight = `You stayed connected with ${postsCreated} post${postsCreated === 1 ? '' : 's'}!`;
-  } else {
-    highlight = 'Welcome to another month on Pantopus!';
-  }
+  // Read on a profile and in a notice on the lock screen, so it never says an amount: the money is in Pay & Wallet.
+  const did = [
+    neighborsHelped > 0 && `helped ${neighborsHelped} ${neighborsHelped === 1 ? 'person' : 'people'}`,
+    postsCreated > 0 && `wrote ${postsCreated} post${postsCreated === 1 ? '' : 's'}`,
+    connectionsMade > 0 && `made ${connectionsMade} new connection${connectionsMade === 1 ? '' : 's'}`,
+  ].filter(Boolean);
+  let highlight = 'Welcome to another month on Pantopus!';
+  if (did.length) highlight = `You ${did.length > 1 ? `${did.slice(0, -1).join(', ')} and ${did.at(-1)}` : did[0]}!`;
+  else if (earningsTotal > 0 || spendingTotal > 0) highlight = 'Your money for the month is added up in Pay & Wallet.';
 
   return {
     version: VERSION,
