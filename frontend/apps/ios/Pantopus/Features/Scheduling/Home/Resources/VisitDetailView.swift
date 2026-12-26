@@ -200,7 +200,7 @@ struct VisitDetailView: View {
                 Text("Status")
                     .font(.system(size: 10, weight: .semibold))
                     .tracking(0.6)
-                    .foregroundStyle(Theme.Color.homeDark)
+                    .foregroundStyle(Theme.Color.home)
                     .accessibilityAddTraits(.isHeader)
                 HStack(alignment: .top, spacing: Spacing.s0) {
                     ForEach(Array(Self.statusSteps.enumerated()), id: \.offset) { index, label in
@@ -243,7 +243,7 @@ struct VisitDetailView: View {
             .frame(width: 22, height: 22)
             Text(label)
                 .font(.system(size: 9, weight: active ? .bold : .medium))
-                .foregroundStyle(active ? Theme.Color.homeDark : (done ? Theme.Color.appTextStrong : Theme.Color.appTextMuted))
+                .foregroundStyle(active ? Theme.Color.home : (done ? Theme.Color.appTextStrong : Theme.Color.appTextMuted))
                 .multilineTextAlignment(.center)
         }
         .frame(minWidth: 46)

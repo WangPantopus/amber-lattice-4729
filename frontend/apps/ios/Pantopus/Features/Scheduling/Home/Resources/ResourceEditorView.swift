@@ -179,7 +179,7 @@ struct ResourceEditorView: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: Spacing.s1) {
                         Text("Booking rules", style: .overline)
-                            .foregroundStyle(Theme.Color.homeDark)
+                            .foregroundStyle(Theme.Color.home)
                         if !viewModel.isRulesExpanded {
                             Text(viewModel.ruleHelper)
                                 .font(.system(size: 10.5, weight: .regular))
@@ -347,7 +347,7 @@ struct SelectChip: View {
         Button(action: action) {
             Text(label)
                 .font(.system(size: 12, weight: isOn ? .bold : .semibold))
-                .foregroundStyle(isOn ? Theme.Color.homeDark : Theme.Color.appTextStrong)
+                .foregroundStyle(isOn ? Theme.Color.home : Theme.Color.appTextStrong)
                 .padding(.horizontal, Spacing.s3)
                 .padding(.vertical, 7)
                 .background(isOn ? Theme.Color.homeBg : Theme.Color.appSurface)
