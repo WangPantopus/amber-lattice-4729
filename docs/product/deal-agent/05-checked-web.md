@@ -250,6 +250,10 @@ And about 10 AM against 299f942321, with `dev` as it was after the landing:
 - After the seller's yes the listing and the offer say when Pantopus holds the card, or why it doesn't ("Your card has changed since you allowed it. …"), before the way by hand. The seller reads nothing of it.
 - With items switched off while a card was held, the listing still led to the handover, its page and the receipt opened, for the seller too. Any other handover or receipt led away without a trace.
 
+**Against `dev`'s own server** (9d9b8d1cc7, December 26, 10:45 AM), which has neither the hold, the new time nor the late fee: a search has no "Handle everything" and says nothing of a permission, its
+address leads back to the search; a handover is as before for both sides, without another time and without a receipt, and canceling releases the hold; a private reason on a late cancellation says nothing
+of a waived fee, and the task is canceled with the $5 it named; the admins' page has its first list alone and no error.
+
 ## What a fresh look found
 
 Somebody who hadn't built it read the code against the servers' and found 13 points. All are repaired; the first six were played as they were found, in Chrome.
