@@ -25,21 +25,32 @@ fun FormValidator.Companion.maxLength(max: Int): FormValidator =
         if (value.length > max) "Must be $max characters or fewer." else null
     }
 
-/**
- * E.164 phone-number format (`^\+[1-9]\d{1,14}$`). Empty is allowed.
- * Mirrors the iOS validator.
- */
-fun FormValidator.Companion.e164Phone(): FormValidator =
-    FormValidator { value ->
-        val trimmed = value.trim()
-        if (trimmed.isEmpty()) {
-            null
-        } else if (E164_PATTERN.matches(trimmed)) {
-            null
-        } else {
-            "Phone must be in E.164 format, e.g. +15555550123."
+/** A phone number as people type it ([PhoneAsTyped]). Empty is allowed. Mirrors the iOS validator. */
+fun FormValidator.Companion.phone(): FormValidator = FormValidator { value -> PhoneAsTyped.problem(value) }
+
+/** A phone number as people type it: "(360) 555-0123", "360 555 0123" or "+44 20 7946 0958". */
+object PhoneAsTyped {
+    private const val ALLOWED = "0123456789 +()-.\u00A0"
+    private const val US_DIGITS = 10
+    private val ABROAD = 7..15
+
+    /** What the server keeps (`^\+[1-9]\d{1,14}$`), "+13605550123"; null when it is no phone number. Ten digits are a US one. */
+    fun stored(typed: String): String? {
+        val trimmed = typed.trim()
+        val digits = trimmed.filter { it in '0'..'9' }
+        return when {
+            trimmed.any { it !in ALLOWED } -> null
+            trimmed.startsWith("+") -> "+$digits".takeIf { digits.length in ABROAD && !digits.startsWith("0") }
+            digits.length == US_DIGITS && digits.first() > '1' -> "+1$digits"
+            digits.length == US_DIGITS + 1 && digits.startsWith("1") -> "+$digits"
+            else -> null
         }
     }
+
+    /** Why it can't be saved, in plain words; null when it can, or when nothing is typed. */
+    fun problem(typed: String): String? =
+        "Enter the number with its area code, like 360 555 0123.".takeIf { typed.isNotBlank() && stored(typed) == null }
+}
 
 /**
  * RFC-5322-ish email check. Mirrors `Joi.string().email()` server-side
@@ -143,7 +154,6 @@ fun FormValidator.Companion.isoDateOrEmpty(): FormValidator =
         }
     }
 
-private val E164_PATTERN = Regex("""^\+[1-9]\d{1,14}$""")
 private val TIME_HHMM_PATTERN = Regex("""^([01]\d|2[0-3]):[0-5]\d$""")
 private val EMAIL_PATTERN = Regex("""^[A-Z0-9a-z._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$""")
 private val URL_PATTERN = Regex("""^https?://[A-Za-z0-9.\-]+(?::\d+)?(?:/[^\s]*)?$""")

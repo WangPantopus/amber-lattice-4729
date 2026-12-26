@@ -117,6 +117,10 @@ export function FieldRow({ label, tag, hint, note, children, id: own }: { label:
   );
 }
 export const FIELD = `min-h-[44px] rounded-lg border border-app-border-strong bg-app-surface px-3 py-2 text-[16px] font-semibold text-app-text ${FOCUS}`;
+/** An amount in dollars, as it is typed. */
+export function Dollars({ id, value, onChange, placeholder = 'None', testId }: { id: string; value: string; onChange: (value: string) => void; placeholder?: string; testId: string }) {
+  return <span className="flex min-w-0 max-w-full items-center gap-1.5"><span aria-hidden className="text-[16px] font-semibold text-app-text-secondary">$</span><input id={id} inputMode="decimal" autoComplete="off" placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value.replace(/[^\d.]/g, '').slice(0, 8))} className={`w-24 min-w-0 text-right ${FIELD}`} data-testid={testId} /></span>;
+}
 /** Holds rows that are filled in. */
 export const FIELDS = 'divide-y divide-app-border-subtle rounded-xl border border-app-border bg-app-surface';
 

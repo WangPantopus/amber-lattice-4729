@@ -87,7 +87,7 @@ internal fun ListingItemNotice(
     ) {
         if (viewModel.isOwnedByMe()) {
             if (listing.status == "active") WaitingQuestions({ routes.onQuestion(listing.id, it) })
-            KeptHere(listing.id, { routes.onKept(listing.id, it) })
+            KeptHere(listing.id, { routes.onKept(listing.id, it) }, viewModel::onSellersBadge)
             SellCardHere(SellRoutes(onSell = { routes.onSell(listing.id) }, onDeal = routes.onDeal))
         } else if (mine != null) {
             OwnOfferCard(mine, forSale = item.canOffer) { routes.onMyOffer(listing.id) }

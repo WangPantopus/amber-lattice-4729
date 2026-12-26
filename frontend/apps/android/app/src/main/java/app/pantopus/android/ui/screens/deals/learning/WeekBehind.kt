@@ -27,9 +27,14 @@ import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.deals.AgainRepeatDto
 import app.pantopus.android.data.api.models.deals.LearningBlockDto
 import app.pantopus.android.data.api.models.deals.WeekBehindDto
+import app.pantopus.android.data.api.models.deals.WeekMissedDto
 import app.pantopus.android.ui.components.CareCard
+import app.pantopus.android.ui.components.CareRow
 import app.pantopus.android.ui.components.CareRowDivider
+import app.pantopus.android.ui.components.CareTone
+import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealLabel
+import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.settings.rules.CareExtras
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -40,7 +45,7 @@ fun LearningBlockDto.asExtras(
     onOpenLink: (String) -> Unit,
     /** The page is read again: a suggestion was answered, or says something else by now. */
     onChanged: () -> Unit,
-    onRepeat: ((AgainRepeatDto) -> Unit)? = null,
+    onRepeat: (AgainRepeatDto) -> (() -> Unit)? = { null },
 ): CareExtras =
     CareExtras(
         afterComingUp = suggestion?.let { one -> { SuggestionCard(one, onStale = onChanged) } },
@@ -95,20 +100,43 @@ fun WeekBehind(
             if (week.decide.isNotEmpty()) {
                 CareRowDivider(startsAtWords = false)
                 DealLabel("To decide", Modifier.padding(start = 14.dp, top = 12.dp, end = 14.dp))
-                week.decide.forEach { WordsRow(it.title, it.line, opens(it.link)) }
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    week.decide.forEach { DealCard(it.title, it.line, tone = DealTone.Warn, onClick = opens(it.link)) }
+                }
             }
             if (week.rows.isNotEmpty()) {
                 CareRowDivider(startsAtWords = false)
                 DealLabel("What ran", Modifier.padding(start = 14.dp, top = 12.dp, end = 14.dp))
                 week.rows.forEach { row ->
                     // What was missed stands inside its search's row, without blame and without a button: it is over.
-                    WordsRow(
-                        row.title,
-                        (listOf(row.line) + row.missed.map { "Missed: ${it.title}. ${it.line}" }).joinToString("\n"),
-                        opens(row.link),
+                    CareRow(
+                        icon = null,
+                        tone = CareTone.Muted,
+                        title = row.title,
+                        subtitle = row.line,
+                        onClick = opens(row.link),
+                        below = row.missed.takeIf { it.isNotEmpty() }?.let { missed -> { Missed(missed) } },
                     )
                 }
             }
         }
     }
 }
+
+/** "Missed: Oak desk", and under it what became of it. */
+@Composable
+private fun Missed(missed: List<WeekMissedDto>) =
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        missed.forEach { one ->
+            Column {
+                Text(
+                    "Missed: ${one.title}",
+                    fontSize = 14.sp,
+                    lineHeight = 19.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PantopusColors.appText,
+                )
+                Text(one.line, fontSize = 14.sp, lineHeight = 19.sp, color = PantopusColors.appTextSecondary)
+            }
+        }
+    }

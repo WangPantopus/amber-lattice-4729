@@ -151,6 +151,10 @@ final class GigStopViewModel: Identifiable {
                     try accept(result, request: saved.requestId, expected: saved)
                 } catch APIError.notFound {
                     let next = try await readPreview(action: saved.action)
+                    // What it was confirmed with has changed: from now on it can only be refused, unless it got through just before.
+                    if saved.actorId == actor, next.activeRequestId == nil, next.terms != saved.terms {
+                        return try await settleUnknown(saved)
+                    }
                     retryAllowed = saved.actorId == actor && (next.activeRequestId != nil
                         || (next.eligible && next.terms == saved.terms && next.financialAction == saved.financialAction))
                     error = "The original request is not confirmed. Check again or explicitly retry the same request when available."
@@ -216,6 +220,7 @@ final class GigStopViewModel: Identifiable {
             guard isCurrent else { return }
             do {
                 if try await recoverConflict(error, original: request) { return }
+                if try await forgetRefused(error, original: request) { return }
             } catch {
                 // Keep the original request until another receipt is verified.
                 retireIfDenied(error)
@@ -322,5 +327,46 @@ final class GigStopViewModel: Identifiable {
 
     private func fail(_ message: String) {
         error = isCurrent ? message : "Your session changed. Reopen task actions to continue."
+    }
+}
+
+// MARK: - A request that the server refused
+
+private extension GigStopViewModel {
+    struct Refusal: Decodable {
+        let code: String
+    }
+
+    /// The task changed between reading and confirming. The server says so of a request it has, too: only one that it doesn't know is
+    /// forgotten. Without that the task couldn't be canceled from this phone any more.
+    func forgetRefused(_ error: any Error, original: GigStopRequest) async throws -> Bool {
+        guard case let APIError.clientError(status, message) = error, status == 409, let data = message?.data(using: .utf8),
+              (try? JSONDecoder().decode(Refusal.self, from: data))?.code == "STOP_TERMS_CHANGED" else { return false }
+        try await settleUnknown(original)
+        return true
+    }
+
+    /// Asked once its terms were seen to have changed. A request that was still on its way can be there by then.
+    func settleUnknown(_ original: GigStopRequest) async throws {
+        do {
+            let known: GigStopProgress = try await api.request(GigStopEndpoints.status(gig: gig, request: original.requestId))
+            try accept(known, request: original.requestId, expected: original)
+        } catch APIError.notFound {
+            try await forget(original)
+        }
+    }
+
+    /// What it says now is read for this page's own action, and nothing goes out without another tap.
+    func forget(_ original: GigStopRequest) async throws {
+        try requireCurrent()
+        try store.clear(scope: scope, matching: original)
+        (attempt, progress, preview, retryAllowed) = (nil, nil, nil, false)
+        do {
+            if !recoveryOnly { _ = try await readPreview(action: action) }
+        } catch {
+            retireIfDenied(error)
+        }
+        let next = recoveryOnly ? "Open the task\u{2019}s actions again to continue." : "Read it again before you confirm."
+        fail("This changed before it went through, so nothing was done. " + next)
     }
 }

@@ -26,13 +26,6 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 import javax.inject.Inject
 
-/** Credit-expiry window (design's `Segmented`). View-only — no `expiry` column. */
-enum class PackageExpiry(val label: String) {
-    NinetyDays("90 days"),
-    OneYear("1 year"),
-    Never("Never"),
-}
-
 /** A selectable "redeems against" event type tile. */
 data class EventTypeOption(
     val id: String,
@@ -43,18 +36,17 @@ data class EventTypeOption(
 /** The editable G9 form. */
 data class PackageEditorForm(
     val name: String = "",
-    val description: String = "",
     val sessionsCount: Int = DEFAULT_SESSIONS,
     val priceText: String = "",
     val selectedEventTypeId: String? = null,
-    val expiry: PackageExpiry = PackageExpiry.OneYear,
     val isActive: Boolean = true,
     val nameError: Boolean = false,
+    val priceError: Boolean = false,
 ) {
     val isValid: Boolean get() = name.trim().isNotEmpty() && sessionsCount >= 1
 
-    /** Dirty-tracking key — excludes the transient [nameError]. */
-    fun key() = copy(nameError = false)
+    /** Dirty-tracking key — excludes the transient [nameError] and [priceError]. */
+    fun key() = copy(nameError = false, priceError = false)
 
     companion object {
         const val DEFAULT_SESSIONS = 5
@@ -98,9 +90,8 @@ sealed interface PackageEditorUiState {
  * (`POST /packages` accepts name/sessions_count/price_cents/currency/
  * event_type_id/is_active only) and `event_type_id` is a single uuid
  * (null = all services). The design's Description/Expiry cards + multi-select
- * tiles are therefore not persisted and stay view-only (flagged for a backend
- * follow-up). Price 0 is a valid free package server-side, so price > 0 is not
- * enforced.
+ * tiles are therefore omitted, as on the website: a choice nobody keeps is
+ * worse than none. The price has to be above $0, as there.
  */
 @HiltViewModel
 class PackageEditorViewModel
@@ -199,18 +190,14 @@ class PackageEditorViewModel
 
         fun onName(value: String) = update { it.copy(name = value, nameError = false) }
 
-        fun onDescription(value: String) = update { it.copy(description = value) }
-
         fun onSessions(value: Int) = update { it.copy(sessionsCount = value.coerceIn(1, MAX_SESSIONS)) }
 
-        fun onPrice(value: String) = update { it.copy(priceText = value) }
+        fun onPrice(value: String) = update { it.copy(priceText = value, priceError = false) }
 
         fun selectEventType(id: String?) =
             update {
                 it.copy(selectedEventTypeId = if (it.selectedEventTypeId == id) null else id)
             }
-
-        fun onExpiry(value: PackageExpiry) = update { it.copy(expiry = value) }
 
         fun onActive(value: Boolean) = update { it.copy(isActive = value) }
 
@@ -221,10 +208,15 @@ class PackageEditorViewModel
                 update { it.copy(nameError = it.name.trim().isEmpty()) }
                 return
             }
+            // A forgotten price would sell the sessions for nothing (the website's rule and words).
+            val priceCents = PackagesMoney.parseCents(form.priceText) ?: 0
+            if (priceCents <= 0) {
+                update { it.copy(priceError = true) }
+                return
+            }
             saving = true
             pushContent()
             viewModelScope.launch {
-                val priceCents = PackagesMoney.parseCents(form.priceText) ?: 0
                 val name = form.name.trim()
                 val result =
                     if (isEditing) {

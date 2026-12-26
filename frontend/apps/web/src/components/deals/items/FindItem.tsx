@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { dealItems, deals, listings, location, type homeSearches, type dealLearning } from '@pantopus/api';
+import { dealHolds, dealItems, deals, listings, location, type homeSearches, type dealLearning } from '@pantopus/api';
 import { LISTING_CATEGORIES } from '@pantopus/ui-utils';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { savedChanged, savedHref } from '@/components/saved/saved';
@@ -22,14 +22,15 @@ import ClockNote from '../ClockNote';
 import AlreadyLooking, { JoinedAlready } from '../home/AlreadyLooking';
 import WhoseSearch from '../home/WhoseSearch';
 import { DEAL_KEY } from '../keys';
-import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, OneOf, OpenRow, centsOf, toProblem } from '../parts';
+import { Caption, Choice, Dollars, FIELD, FIELDS, FieldRow, InfoCard, Note, OneOf, OpenRow, centsOf, toProblem } from '../parts';
+import { allowPath } from '../hold/paths';
 import { dealPath, homeSearchPath } from '../paths';
 import Permission, { Levels, samePermission, useReadBack } from '../Permission';
 import { takeAsked } from '../asked';
 import { Adjust, Goal, WhatYouGet, useFirstOffer, useSaid } from '../sheet';
 import { fromField, momentText, toField } from '../times';
 import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, hasRunOut, isRefusal, reasonOf } from '../words';
-import { CONDITION_CHOICES, WAY_LABELS, findDraft, findTerms, findWrong, mustsOf, takeHanded, type FindDraft } from './find';
+import { CONDITION_CHOICES, WAY_LABELS, findDraft, findTerms, findWrong, mustsOf, negotiates, takeHanded, type FindDraft } from './find';
 import { takeRepeat } from '../learn/handed';
 import RepeatFields from '../learn/RepeatFields';
 import { NO_REPEAT, repeatDraft, repeatTerms, repeatWrong, type RepeatDraft } from '../learn/repeat';
@@ -40,16 +41,13 @@ import { useFactList } from './useItems';
 
 const PRIORITIES = [{ value: 'best_value', label: 'Best value' }, { value: 'soonest', label: 'Soonest' }, { value: 'lowest_cost', label: 'Lowest cost' }] as const;
 const PER_DAY = ['1', '2', '3', '4', '5'];
-interface Saved { id: string; revision: number }
+interface Saved { id: string; revision: number; /** What it may do by itself for this search: saving ends that. */ permission?: dealHolds.HoldPermission | null; /** A seller has said yes to one: saving doesn’t cancel that. */ agreed?: boolean }
 
-function Dollars({ id, value, onChange, placeholder = 'None', testId }: { id: string; value: string; onChange: (value: string) => void; placeholder?: string; testId: string }) {
-  return <span className="flex items-center gap-1.5"><span aria-hidden className="text-[16px] font-semibold text-app-text-secondary">$</span><input id={id} inputMode="decimal" autoComplete="off" placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value.replace(/[^\d.]/g, '').slice(0, 8))} className={`w-24 text-right ${FIELD}`} data-testid={testId} /></span>;
-}
 
 /** Which of the server's fields each of the form's own is. */
 const FIELD_OF = { query: 'query', kind: 'kind', category: 'category', must: 'must', condition: 'condition', way: 'handoff', by: 'by', radius: 'radius_miles', limit: 'limit_cents', priority: 'priority' };
 
-function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repeated, onDone, onReload }: { start: FindDraft; /** Filled in by what they said in the assistant. */ said?: string[]; saved: Saved | null; /** "Repeat this": its row, and what is saved of it. */ repeat: RepeatDraft; repeated: dealLearning.RepeatTerms | null; /** The clock at their home. */ zone: string | null; onDone: (id: string) => void; onReload: () => void }) {
+function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repeated, onDone, onReload }: { start: FindDraft; /** Filled in by what they said in the assistant. */ said?: string[]; saved: Saved | null; /** "Repeat this": its row, and what is saved of it. */ repeat: RepeatDraft; repeated: dealLearning.RepeatTerms | null; /** The clock at their home. */ zone: string | null; /** `allows`: what comes next is allowed on a page of its own. */ onDone: (id: string, allows: boolean) => void; onReload: () => void }) {
   const client = useQueryClient();
   const router = useRouter();
   const offline = !useOnlineStatus().isOnline;
@@ -101,11 +99,17 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
   const problems = back.read?.problems ?? [];
   const nothingYet = !draft.query.trim() && !draft.kind && !draft.category && !draft.searchId;
   /** What is missing is said once they tried to go on; what doesn't fit, at once. */
-  const said = (field: string) => { const line = problems.find((problem) => problem.field === field)?.line; return line && (tried || (field === 'target_cents' ? !!draft.aim.trim() : field !== 'query')) ? line : undefined; };
+  const said = (field: string) => { const line = problems.find((problem) => problem.field === field)?.line; return line && (tried || ({ query: false, kind: false, target_cents: !!draft.aim.trim(), limit_cents: !!draft.limit.trim() } as Record<string, boolean>)[field] !== false) ? line : undefined; };
   const noHome = problems.some((problem) => problem.field === 'radius_miles');
-  const shownFields = ['query', 'radius_miles', 'by', 'until', 'must', 'target_cents', 'last_cents', 'same_day_cents'];
+  const shownFields = ['query', 'kind', 'limit_cents', 'radius_miles', 'by', 'until', 'must', 'target_cents', 'last_cents', 'same_day_cents'];
   const others = problems.filter((problem) => !shownFields.includes(problem.field ?? '') && !(repeating && /^repeat\./.test(problem.field ?? '')));
-  const negotiating = draft.level === 'negotiate';
+  const negotiating = negotiates(draft);
+  /** What it may hold is allowed for one search: one that repeats has a new one each time. */
+  const levels = (back.read?.levels ?? []).filter((one) => !repeating || one.id !== 'handle');
+  const level = repeating && draft.level === 'handle' ? 'negotiate' : draft.level;
+  const ends = saved?.permission && saved.permission.state !== 'none' ? saved.permission : null;
+  /** "Handle everything" stands for both yeses on the next page; it needs a first offer to negotiate with. Once one is agreed on there is nothing left to allow. */
+  const allows = level === 'handle' && !saved?.agreed ? levels.find((one) => one.id === 'handle')?.then ?? null : null;
   // The first offer comes from what such things were sold for, or they say it: then it stands among the rules.
   const first = useFirstOffer(draft.aim, negotiating && back.read && back.settled ? back.read.suggested?.target_cents ?? null : undefined, false, (aim) => change({ aim }));
   const openOffer = negotiating && first.asked;
@@ -121,7 +125,7 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
     if (working || !readable || !back.settled || !back.read) return;
     if (existing) { askNow(); return; }
     if (!back.read.card_id) {
-      if (problems.some((problem) => ['query', 'by', 'until', 'radius_miles'].includes(problem.field ?? ''))) setGoal(true);
+      if (problems.some((problem) => ['query', 'kind', 'by', 'until', 'radius_miles'].includes(problem.field ?? ''))) setGoal(true);
       toProblem('findItem');
       return;
     }
@@ -135,7 +139,7 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
       savedChanged(client);
       if (whose === 'home' && rule.home_shared === false) toast.info('I’m looking. This is just yours: nobody else lives at this home on Pantopus.');
       else toast.success(repeating ? (saved ? 'Saved. It goes on with these.' : 'It repeats from now on. You say yes to each one.') : saved ? 'Saved. I’m looking with these from now on.' : negotiating ? 'I’m looking. You confirm before anything is bought.' : 'I’m looking. You choose and make every offer.');
-      onDone(rule.id);
+      onDone(rule.id, !!allows);
     } catch (error) {
       const code = codeOf(error);
       if (hasRunOut(error)) back.again();
@@ -186,7 +190,7 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
         <FieldRow label="One of these" tag={from.tag('query')} note={draft.searchId ? 'From your saved search.' : undefined} hint={hint(said('query'))}>
           {(id) => <input id={id} type="text" autoComplete="off" maxLength={100} placeholder="Standing desk" value={draft.query} onChange={(event) => change({ query: event.target.value })} onBlur={askNow} className={`min-w-0 flex-1 basis-48 ${FIELD}`} data-testid="findItem.query" />}
         </FieldRow>
-        <OpenRow label="Kind" value={kindLabel ?? (understood.category ? LISTING_CATEGORIES.find((one) => one.key === understood.category)?.label ?? 'Any' : 'Any')} testId="findItem.kind">
+        <OpenRow label="Kind" value={kindLabel ?? (understood.category ? LISTING_CATEGORIES.find((one) => one.key === understood.category)?.label ?? 'Any' : 'Any')} hint={hint(said('kind'))} testId="findItem.kind">
           <div className={FIELDS}>
             <FieldRow label="Category">
               {(id) => <select id={id} value={draft.category ?? understood.category ?? ''} onChange={(event) => { const next = event.target.value || null; change({ category: next, kind: null }); setUnderstood({ kind: null, category: next }); }} className={`max-w-full ${FIELD}`} data-testid="findItem.category"><option value="">Any</option>{LISTING_CATEGORIES.map((one) => <option key={one.key} value={one.key}>{one.label}</option>)}</select>}
@@ -210,10 +214,11 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
         </FieldRow>}
         <div className="px-3.5 empty:hidden"><ClockNote zone={zone} where="at your home" /></div>
       </Goal>
-      {(back.read?.levels.length ?? 0) > 1 ? <><h2 id="find-item-level" className="sr-only">What can I do for you?</h2><Levels id="find-item-level" levels={back.read?.levels ?? []} value={draft.level} onChange={(level) => change({ level })} /></> : null}
+      {levels.length > 1 ? <><h2 id="find-item-level" className="sr-only">What can I do for you?</h2><Levels id="find-item-level" levels={levels} value={level} onChange={(next) => change({ level: next })} /></> : null}
+      {allows ? <Note testId="findItem.then">{allows.line}</Note> : null}
       <Caption>Your rules</Caption>
       <div className={FIELDS}>
-        <FieldRow label={draft.way === 'pickup' ? 'Max total' : 'Max total, delivered'} tag={from.tag('limit_cents')} note="Only you see it." hint={hint(wrong.limit)}>
+        <FieldRow label={draft.way === 'pickup' ? 'Max total' : 'Max total, delivered'} tag={from.tag('limit_cents')} note="Only you see it." hint={hint(wrong.limit ?? said('limit_cents'))}>
           {(id) => <Dollars id={id} value={draft.limit} onChange={(limit) => change({ limit })} testId="findItem.limit" />}
         </FieldRow>
         <OpenRow label="Must have" tag={from.tag('must')} value={count ? mustLine ?? `${count} ${count === 1 ? 'thing' : 'things'}` : 'Nothing in particular'} hint={hint(must === null && facts ? 'Check the numbers here.' : said('must'))} testId="findItem.must">
@@ -266,6 +271,7 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
       {others.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status />)}
       {tried && back.read && !back.read.card_id && !others.length ? <InfoCard tone="warn" title={problems[0]?.line ?? 'Something above isn’t right yet.'} status testId="findItem.problem" /> : null}
       {failure ? <InfoCard tone="warn" title={failure.words} status testId="findItem.failure">{failure.id ? <Link href={dealPath(failure.id)} className={TEXT_BUTTON}>Open it</Link> : failure.paused ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : failure.stale ? <button type="button" onClick={onReload} className={TEXT_BUTTON}>Show what’s saved</button> : null}</InfoCard> : null}
+      {ends ? <InfoCard tone="warn" title="Saving ends what you allowed." line={`${ends.title}. ${saved?.agreed ? 'What the seller has said yes to stays reserved for you: then you reserve it yourself, or release it.' : `An offer I sent with it is withdrawn, unless its seller says yes first. ${level === 'handle' ? 'You can allow it again right after.' : 'After that I ask you before I agree to anything.'}`}`} testId="findItem.endsPermission" /> : null}
       {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
       <div className="space-y-1.5">
         <button type="submit" disabled={working !== null || offline || noHome || !readable || !back.settled} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="findItem.start">{working === 'start' ? 'Saving…' : saved ? 'Use these instructions' : repeating ? 'Start repeating' : 'Start looking'}</button>
@@ -311,7 +317,7 @@ export default function FindItem({ id = null }: { id?: string | null }) {
       // What the server would fill in: its defaults, a saved search's own words, or what runs now. It gives no permission.
       const first = await dealItems.previewFind(now ? now.terms : search ? { saved_search_id: search } : watch ? { watch_id: watch } : kept?.terms ?? (asked?.terms as dealItems.BuyerTerms | undefined) ?? handed ?? {}, now ? { id: now.id, revision: now.revision } : null, undefined, repeated);
       const clock = first.terms.zone ?? null;
-      if (current) setRead({ said: asked?.said, repeated, repeat: repeated ? repeatDraft(repeated, clock) : { ...(kept ? repeatDraft(kept.repeat, clock) : NO_REPEAT), on: wantsRepeat && !now }, zone: first.terms.zone ?? null, start: findDraft(first.terms, !!now, first.terms.zone ?? null), saved: now ? { id: now.id, revision: now.revision } : null });
+      if (current) setRead({ said: asked?.said, repeated, repeat: repeated ? repeatDraft(repeated, clock) : { ...(kept ? repeatDraft(kept.repeat, clock) : NO_REPEAT), on: wantsRepeat && !now }, zone: first.terms.zone ?? null, start: { ...findDraft(first.terms, !!now, first.terms.zone ?? null), ...(now?.permission && now.permission.state !== 'none' ? { level: 'handle' as const } : {}) }, saved: now ? { id: now.id, revision: now.revision, permission: now.permission, agreed: now.offers.some((offer) => offer.status === 'accepted') } : null });
     })().catch((error) => {
       if (!current) return;
       // It runs already: that one is what they mean.
@@ -324,7 +330,7 @@ export default function FindItem({ id = null }: { id?: string | null }) {
   }, [allowed, id, search, watch, wantsRepeat, round, router, client]);
   return (
     <PageFrame title={id ? 'Change search' : 'Buy with Pantopus'} back={id ? dealPath(id) : TAKEN_CARE_OF_PATH} testId="findItem.screen">
-      {read ? <FindForm key={read.saved?.revision ?? 0} {...read} onDone={(rule) => router.replace(dealPath(rule))} onReload={() => setRound((n) => n + 1)} />
+      {read ? <FindForm key={read.saved?.revision ?? 0} {...read} onDone={(rule, allows) => router.replace(allows ? allowPath(rule) : dealPath(rule))} onReload={() => setRound((n) => n + 1)} />
         : refused ? <InfoCard tone="plain" title={refused.words} status testId="findItem.refused"><Link href={refused.full ? TAKEN_CARE_OF_PATH : savedHref('searches')} className={TEXT_BUTTON}>{refused.full ? 'Open Taken care of' : 'Your saved searches'}</Link></InfoCard>
           : failed ? <CouldNotLoad title={NOT_LOADED} body="It may be your connection, or it may be us." trying={false} onRetry={() => setRound((n) => n + 1)} testId="findItem.error" />
             : <RowsWaiting rows={4} label="Loading" />}

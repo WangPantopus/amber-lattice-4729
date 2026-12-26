@@ -1018,6 +1018,34 @@ export interface HandoverProblemRow {
 export async function getHandoverProblems(offerId?: string | null): Promise<{ problems: HandoverProblemRow[] }> {
   return get('/api/admin/payment-ops/item-problems', offerId ? { offer: offerId } : undefined);
 }
+/** The late fee of a task that somebody canceled for an emergency and asked us to look at (09-commitment-contract.md, 11.2). It is never charged when nobody decides in time. */
+export interface TaskFeeRow {
+  id: string;
+  gig_id: string;
+  payment_id: string | null;
+  title: string;
+  poster: { id: string; name: string | null } | null;
+  helper: { id: string; name: string | null } | null;
+  canceled_by: { id: string; name: string | null } | null;
+  fee_text: string;
+  total_text: string;
+  /** The private reason, for admins alone. */
+  said: string;
+  asked_at: string;
+  due_at: string;
+  /** "open", "deciding" (decided, and the card isn't through yet), "waived" or "charged". */
+  state: string;
+  can: string[];
+  /** In the last 12 months, for the same person. */
+  waived_before: { at: string; title: string; by: string }[];
+  log: { did: string; text: string; note: string | null; at: string; by: string | null }[];
+}
+export async function getTaskFees(requestId?: string | null): Promise<{ fees: TaskFeeRow[] }> {
+  return get('/api/admin/payment-ops/task-fees', requestId ? { request: requestId } : undefined);
+}
+export async function decideTaskFee(id: string, what: 'waive' | 'stand', note: string): Promise<{ fee: TaskFeeRow }> {
+  return post(`/api/admin/payment-ops/task-fees/${encodeURIComponent(id)}`, { what, note });
+}
 export async function lookAtHandoverProblem(offerId: string, step: { what: string; note?: string; starts_at?: string; ends_at?: string; request_id?: string }): Promise<{ problem: HandoverProblemRow }> {
   return post(`/api/admin/payment-ops/item-problems/${encodeURIComponent(offerId)}`, step);
 }

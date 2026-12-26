@@ -8,9 +8,8 @@
 import SwiftUI
 
 extension View {
-    /// On a big screen the stack's bar over the page's own goes: it was a second row with a second way back. Phones keep
-    /// theirs.
+    /// The stack's bar over the page's own goes: it was a second row with a second way back.
     func ownBarOnly() -> some View {
-        toolbar(WideLayout.isBigScreen ? .hidden : .automatic, for: .navigationBar)
+        toolbar(.hidden, for: .navigationBar)
     }
 }
