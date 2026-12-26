@@ -3086,6 +3086,45 @@ router.patch('/conversations/:otherUserId/preferences', verifyToken, validate(ch
   }
 });
 
+// "Hide this chat" (founder 2026-12-26): out of this person's own list until a new message arrives (get_chat_inbox_page).
+// The other person isn't told: the unread count goes, and no read receipt is sent. { hidden: false } brings it back now,
+// unread as it was when nothing in it was read since.
+router.put('/conversations/:otherUserId/hidden', verifyToken, async (req, res) => {
+  try {
+    const { otherUserId } = req.params;
+    const hidden = req.body?.hidden;
+    if (Joi.string().uuid().validate(otherUserId).error || otherUserId === req.user.id) return res.status(400).json({ error: 'Invalid person' });
+    if (typeof hidden !== 'boolean') return res.status(400).json({ error: 'Say whether the chat is hidden' });
+    const roomIds = await personChatRoomIds(req.user.id, otherUserId);
+    if (!roomIds.length) return res.status(404).json({ error: 'Conversation not found' });
+    const now = new Date().toISOString();
+    for (let from = 0; from < roomIds.length; from += 100) {
+      const mine = () => supabaseAdmin.from('ChatParticipant');
+      const { data: rows, error: readError } = await mine().select('room_id, unread_count, last_read_at, hidden_at, hidden_unread')
+        .eq('user_id', req.user.id).in('room_id', roomIds.slice(from, from + 100));
+      if (readError) throw readError;
+      const unread = (row) => Number(row.unread_count) || 0;
+      const kept = (row) => (row.hidden_at && !(Date.parse(row.last_read_at) > Date.parse(row.hidden_at)) ? Number(row.hidden_unread) || 0 : 0);
+      const marked = (rows || []).filter((row) => (hidden ? unread(row) : 0) + kept(row) > 0);
+      const plain = (rows || []).filter((row) => !marked.includes(row)).map((row) => row.room_id);
+      const change = { hidden_at: hidden ? now : null, hidden_unread: null, preferences_updated_at: now };
+      const results = await Promise.all([
+        ...(plain.length ? [mine().update(change).eq('user_id', req.user.id).in('room_id', plain)] : []),
+        // Only as it was read: a message that comes in between keeps its mark, and its chat stays in the list.
+        ...marked.map((row) => mine().update({ ...change, ...(hidden
+          ? { unread_count: 0, hidden_unread: unread(row) + kept(row) } : { unread_count: unread(row) + kept(row) }) })
+          .eq('user_id', req.user.id).eq('room_id', row.room_id).eq('unread_count', unread(row))),
+      ]);
+      const failed = results.find((result) => result.error);
+      if (failed) throw failed.error;
+    }
+    return res.json({ hidden });
+  } catch (error) {
+    logger.warn('chat_hide_failed', { requestId: req.requestId, errorCode: error.code });
+    return res.status(error.status || 503).json({ error: 'Could not hide this chat. Please try again.' });
+  }
+});
+
 router.patch('/rooms/:roomId/preferences', verifyToken, validate(chatPreferencesSchema), async (req, res) => {
   try {
     const { roomId } = req.params;
@@ -3250,6 +3289,8 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
         last_message_preview: getVisibleMessagePreview(entry.last_message),
         last_message_moment: lastMoments.get(entry.entry_key) || null,
         topics: entry.topics || [],
+        // Only a list that asked what changed since a moment (`since`) or a search gets a hidden chat, and it says so.
+        ...(entry.hidden ? { hidden: true } : {}),
       };
       if (entry.other_id) {
         const identity = identities.get(entry.other_id);

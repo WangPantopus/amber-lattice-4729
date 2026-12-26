@@ -56,6 +56,7 @@ public struct ChatListView: View {
             .background(Theme.Color.appSurface)
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .refreshFailureToast($viewModel.refreshFailureMessage)
+            .hiddenChatToast($viewModel.refreshFailureMessage)
             .task {
                 ChatPerformance.signposter.emitEvent("InboxLoad")
                 await viewModel.load()
