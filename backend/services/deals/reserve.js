@@ -48,6 +48,8 @@ async function ofGig(gigId) {
 }
 /** Whether it still keeps the task: until its end, or as long as its own checkout is open. */
 const isLive = (claim, now = Date.now()) => claim?.state === 'held' && (claim.expires_at == null || Date.parse(claim.expires_at) > now);
+/** How many reservations of a task are over: what a new permission to reserve starts from (autoReserve.js). */
+const endedOf = async (gigId) => (await ofGig(gigId)).filter((claim) => !isLive(claim)).length;
 const liveOf = async (gigId, now = Date.now()) => (await ofGig(gigId)).find((claim) => isLive(claim, now)) || null;
 
 const REFUSED = {
@@ -233,4 +235,4 @@ async function standing(userId, now = Date.now()) {
   return { poster: live(asPoster.data), helper: live(asHelper.data) };
 }
 
-module.exports = { RESERVE, HOLD_MS, reserveOn, itemReserveOn, untilFor, ofGig, liveOf, refuseByHand, tellReserved, linesFor, cancel, assertFree, forCompare, forHelper, receipt, sweepEnded, standing, viewForPoster, viewForHelper, clock, isLive };
+module.exports = { RESERVE, HOLD_MS, reserveOn, itemReserveOn, untilFor, ofGig, endedOf, liveOf, refuseByHand, tellReserved, linesFor, cancel, assertFree, forCompare, forHelper, receipt, sweepEnded, standing, viewForPoster, viewForHelper, clock, isLive };

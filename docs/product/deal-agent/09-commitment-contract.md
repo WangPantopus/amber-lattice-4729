@@ -97,7 +97,7 @@ The sheet of "Find work for me" (contract 02, section 9, and with "Negotiate for
 
 - When "Compare until" has come, or sooner when the best bid would run out, it reserves the bid it would recommend for two hours. Only one that confirms everything the task asks for, inside the total.
 - Between 8 AM and 7 PM by the poster's clock. An end outside these hours means 8 AM, if the bid still has two hours then; else it asks.
-- One at a time, never the same bid twice. After two that ran out unpaid, or when the poster released one, it stops and asks.
+- One at a time, never the same bid twice. After two that ran out unpaid, or when the poster released one, it stops and asks. Allowed again, or changed, it counts from there; one that is reserved at that moment still counts.
 - **It never pays, holds or books.** The poster's own tap does.
 - It stops and says why when the task changed, the switch went off, or no bid fits. `terms.auto` is `null` again.
 
