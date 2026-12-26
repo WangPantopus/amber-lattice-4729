@@ -33,15 +33,15 @@ import app.pantopus.android.ui.screens.shared.wizard.WizardModel
 import app.pantopus.android.ui.screens.shared.wizard.WizardProgressLabel
 import app.pantopus.android.ui.screens.shared.wizard.WizardSecondaryCta
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.Instant
+import java.time.LocalDate
+import java.util.Base64
+import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.LocalDate
-import java.util.Base64
-import javax.inject.Inject
 
 private const val PHOTO_TOKEN_SUFFIX_LENGTH = 6
 
@@ -67,6 +67,8 @@ data class ListingComposeUiState(
     val factListFailed: Boolean = false,
     val sell: ListingSell = ListingSell(),
     val privately: ListingPrivate = ListingPrivate(),
+    /** How often the category was asked for from further down the page. */
+    val showsCategory: Int = 0,
     /** Under the price: "You receive $187.50 after the card fee". */
     val leaves: String? = null,
     /** The form was filled in from what was put aside: its photos are added again. */
@@ -174,32 +176,78 @@ open class ListingComposeWizardViewModel
                 _state,
                 viewModelScope,
                 savedStateHandle,
+            ) { id ->
+                drafts.remove(ListingComposeDraft.KEY)
+                pendingEvent.value = ListingComposeOutboundEvent.OpenPrivate(id)
+            }
+
+        /** Back to the step that has what a private match still needs. After the camera one page has everything but the photos. */
+        internal fun toStep(step: ListingComposeStep) =
+            transitionTo(
+                if (isSnapEntry && step != ListingComposeStep.Photos) ListingComposeStep.TitleCategory else step,
             )
 
-        /** Back to the step that has what a private match still needs. */
-        internal fun toStep(step: ListingComposeStep) = transitionTo(step)
+        private val isSnapEntry: Boolean get() = !isEditMode && _state.value.form.entryMode == ListingComposeEntryMode.Snap
+
+        /**
+         * "Public listing", or "Review as a public listing". From a private match the whole form is gone through again as a public
+         * one: its facts are proposed there, and only its own last button posts it.
+         */
+        internal fun chooseAudience(isPrivate: Boolean) {
+            val now = _state.value
+            if (now.isPrivate == isPrivate) return
+            if (!isPrivate) _state.update { it.copy(form = it.form.copy(item = it.form.item.asPublic())) }
+            privately.choose(isPrivate)
+            persist()
+            if (isPrivate) return
+            val stuck = now.privately.blocked != null || now.privately.off
+            when {
+                stuck -> toStep(ListingComposeStep.TitleCategory)
+                // What was confirmed is asked again, where it was.
+                now.form.item.answers.isNotEmpty() -> toStep(ListingComposeStep.ConditionDescription)
+            }
+        }
+
+        /** "Choose another category": on the page after the camera it is further up. */
+        internal fun toCategory() {
+            _state.update { it.copy(showsCategory = it.showsCategory + 1) }
+            toStep(ListingComposeStep.TitleCategory)
+        }
+
+        /** The phone let go of the photos while the app was away: they are chosen again. */
+        internal fun photosAgain() {
+            _state.update { now -> now.copy(form = now.form.copy(photos = now.form.photos.filter { it.localImageData != null })) }
+            transitionTo(ListingComposeStep.Photos)
+        }
 
         /** One-shot navigation events the screen reacts to. */
         val pendingEvent = MutableStateFlow<ListingComposeOutboundEvent?>(null)
 
         init {
             if (!isEditMode && dealSwitches.itemsOn.value && _state.value.form == ListingComposeFormState.EMPTY) {
-                ListingComposeDraft.read(drafts.read(ListingComposeDraft.KEY))?.let { kept ->
+                val put = drafts.read(ListingComposeDraft.KEY)
+                ListingComposeDraft.read(put)?.let { kept ->
                     _state.update { it.copy(form = kept, fromDraft = true) }
                     persist()
+                    // What was written for people it fits never opens as something for everybody.
+                    ListingComposeDraft.privateAccess(put)?.let { privately.choose(true, it) }
                 }
             }
+            // The app was away while its review was open, or while it was being put up.
+            if (_state.value.run { isPrivate && form.currentStep == ListingComposeStep.Review }) privately.review()
         }
 
         /** "Save draft": the form without its photos, for this account on this phone. The wizard closes. */
         fun saveDraft() {
-            drafts.save(ListingComposeDraft.KEY, ListingComposeDraft.write(_state.value.form))
+            val access = _state.value.privately.run { access.takeIf { chosen } }
+            drafts.save(ListingComposeDraft.KEY, ListingComposeDraft.write(_state.value.form, access))
             pendingEvent.value = ListingComposeOutboundEvent.Dismiss
         }
 
         fun startOver() {
             drafts.remove(ListingComposeDraft.KEY)
             _state.update { it.copy(form = ListingComposeFormState.EMPTY, fromDraft = false) }
+            privately.choose(false)
             persist()
         }
 
@@ -515,7 +563,8 @@ open class ListingComposeWizardViewModel
                 }
                 ListingComposeStep.TitleCategory ->
                     if (isSnapReviewStep) {
-                        submit()
+                        // A private match has a review of its own, also after the camera.
+                        if (_state.value.isPrivate) transitionTo(ListingComposeStep.Review) else submit()
                     } else {
                         transitionTo(ListingComposeStep.ConditionDescription)
                     }
@@ -539,8 +588,12 @@ open class ListingComposeWizardViewModel
 
         private fun goBack() {
             val now = _state.value
-            val back = if (now.isPrivate && now.form.currentStep == ListingComposeStep.Review) 2 else 1
-            val previous = ListingComposeStep.fromOrdinal(now.form.step - back)
+            val previous =
+                if (now.isPrivate && now.form.currentStep == ListingComposeStep.Review) {
+                    if (isSnapEntry) ListingComposeStep.TitleCategory else ListingComposeStep.Price
+                } else {
+                    ListingComposeStep.fromOrdinal(now.form.step - 1)
+                }
             transitionTo(previous)
         }
 
@@ -605,13 +658,7 @@ open class ListingComposeWizardViewModel
         private suspend fun putUpPrivately() {
             if (!networkMonitor.isOnline.value) return applyFailure(OFFLINE)
             _state.update { it.copy(isSubmitting = true, errorMessage = null) }
-            when (val answer = privately.putUp()) {
-                is ListingComposePrivate.Result.Up -> {
-                    drafts.remove(ListingComposeDraft.KEY)
-                    pendingEvent.value = ListingComposeOutboundEvent.OpenPrivate(answer.id)
-                }
-                is ListingComposePrivate.Result.Refused -> applyFailure(answer.words)
-            }
+            privately.putUp()?.let(::applyFailure)
         }
 
         private suspend fun create(
@@ -773,12 +820,10 @@ open class ListingComposeWizardViewModel
                 progressFraction = progressFraction(step),
                 leading = leadingControl(step),
                 primaryCtaLabel =
-                    if (state.isPrivate && step == ListingComposeStep.Review) {
-                        state.privately.button
-                    } else {
-                        primaryCtaLabel(
-                            step,
-                        )
+                    when {
+                        state.isPrivate && step == ListingComposeStep.Review -> state.privately.button
+                        state.isPrivate && isSnapReviewStep -> "Continue"
+                        else -> primaryCtaLabel(step)
                     },
                 primaryCtaEnabled =
                     primaryEnabled(state) && !state.isSubmitting && !state.isLoadingExisting && !state.isAnalyzing,
@@ -859,8 +904,11 @@ open class ListingComposeWizardViewModel
                 isTitleCategoryValid(form) &&
                 conditionSatisfied(form) &&
                 isPriceValid(form) &&
-                form.locationKind != null &&
-                isItemRight(state)
+                if (state.isPrivate) {
+                    isItemRight(state, hours = false) && state.privately.isPriced(form)
+                } else {
+                    form.locationKind != null && isItemRight(state)
+                }
         }
 
         private fun primaryEnabled(state: ListingComposeUiState): Boolean {

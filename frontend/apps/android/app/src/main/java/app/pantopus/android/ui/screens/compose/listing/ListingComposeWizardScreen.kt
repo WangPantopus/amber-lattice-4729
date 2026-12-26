@@ -113,10 +113,10 @@ import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import coil.compose.AsyncImage
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.LocalDate
 
 /** Test tag applied to the Snap & Sell wizard container. */
 const val LISTING_COMPOSE_SCREEN_TAG = "listingComposeWizard"
@@ -311,7 +311,7 @@ private fun ListingComposeStepContent(
             }
         ListingComposeStep.TitleCategory ->
             if (viewModel.isSnapReviewStep) {
-                SnapReviewStep(state, viewModel, onOpenLibrary = openPhotoPicker)
+                SnapReviewStep(state, viewModel, onOpenLibrary = openPhotoPicker, privateHelp = privateHelp)
             } else {
                 TitleCategoryStep(state, viewModel)
             }
@@ -1038,6 +1038,7 @@ private fun SnapReviewStep(
     state: ListingComposeUiState,
     vm: ListingComposeWizardViewModel,
     onOpenLibrary: () -> Unit,
+    privateHelp: PrivateHelp,
 ) {
     if (state.isAnalyzing) {
         AnalyzingBlock()
@@ -1049,7 +1050,7 @@ private fun SnapReviewStep(
     SnapPhotoStrip(photos = state.form.photos, onAddPhoto = onOpenLibrary)
     SuggestionsBanner(suggestion = state.form.priceSuggestion)
     SuggestedTitleField(state = state, vm = vm)
-    SuggestedCategoryField(state = state, vm = vm)
+    ComesIntoView(state.showsCategory > 0, state.showsCategory) { SuggestedCategoryField(state = state, vm = vm) }
     SuggestedItemKindFields(
         form = state.form,
         isSuggested = state.aiDraftApplied,
@@ -1061,6 +1062,8 @@ private fun SnapReviewStep(
     SuggestedConditionControl(state = state, vm = vm)
     if (state.asksItem) {
         ItemFacts(state, vm)
+        WhoCanSeeIt(state, vm, privateHelp)
+        if (state.isPrivate) return
         ItemHandoff(state, vm)
         SellWithPantopus(state, vm)
     } else {
@@ -1091,13 +1094,15 @@ private fun ItemHandoff(
 @Composable
 private fun ComesIntoView(
     there: Boolean,
+    /** Another number brings it once more. */
+    times: Int = 1,
     content: @Composable () -> Unit,
 ) {
     val place = remember { BringIntoViewRequester() }
-    var came by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(there) {
-        if (there && !came) {
-            came = true
+    var came by rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(there, times) {
+        if (there && came != times) {
+            came = times
             place.bringIntoView()
         }
     }

@@ -5558,6 +5558,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenListing = { listingId -> navController.navigate(ChildRoutes.listingDetail(listingId)) },
                         onCompose = { navController.navigate(ChildRoutes.COMPOSE_LISTING) },
                         onBack = { navController.popBackStack() },
+                        onSelling = rememberSellingOpener(navController),
                     )
                 }
                 composable(ChildRoutes.MY_BUSINESSES) {

@@ -33,12 +33,13 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.ItemsApi
 import app.pantopus.android.data.api.services.PrivateItemsApi
+import app.pantopus.android.data.dispatch.GoodsRepository
 import com.squareup.moshi.Moshi
-import org.json.JSONObject
-import retrofit2.HttpException
 import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
+import org.json.JSONObject
+import retrofit2.HttpException
 
 /** The instructions that are changed, as they were read: another revision now is refused. */
 data class ItemRule(
@@ -57,6 +58,7 @@ class ItemsRepository
     constructor(
         private val api: ItemsApi,
         private val privates: PrivateItemsApi,
+        private val goods: GoodsRepository,
         moshi: Moshi,
     ) {
         private val changed = moshi.adapter(ListingChangedDto::class.java)
@@ -171,20 +173,68 @@ class ItemsRepository
         suspend fun previewPrivate(form: RawJson): NetworkResult<PrivatePreviewDto> = safeApiCall { privates.preview(form) }
 
         /**
-         * What the button of a private match's review does, in the server's order, stopping at the first refusal. The same steps
-         * again do nothing twice, and finish what stopped. Answers with the id of the thing that is up.
+         * What the button of a private match's review does, in the server's order, stopping at the first refusal. Answers with
+         * the id of the thing that is up. [onMade]: the first step's own id, as soon as it is known.
          */
-        suspend fun putUp(steps: List<ControlSendDto>): NetworkResult<String> {
+        suspend fun putUp(
+            steps: List<ControlSendDto>,
+            onMade: (id: String) -> Unit,
+        ): NetworkResult<String> {
             var id = ""
             steps.forEach { step ->
-                val path = step.path.replace(ID_OF_THE_FIRST, id).removePrefix("/")
-                if (step.method != "POST" || ANSWERS.none(path::startsWith) || ".." in path) return NetworkResult.Failure(UNEXPECTED)
-                when (val answer = safeApiCall { privates.step(path, step.body ?: RawJson("{}")) }) {
-                    is NetworkResult.Success -> if (id.isEmpty()) id = idIn(answer.data).orEmpty()
+                when (val answer = take(step, id)) {
+                    is NetworkResult.Success ->
+                        if (id.isEmpty()) {
+                            id = idIn(answer.data).orEmpty()
+                            if (id.isNotEmpty()) onMade(id)
+                        }
                     is NetworkResult.Failure -> return answer
                 }
             }
             return if (id.isEmpty()) NetworkResult.Failure(UNEXPECTED) else NetworkResult.Success(id)
+        }
+
+        private suspend fun take(
+            step: ControlSendDto,
+            id: String,
+        ): NetworkResult<RawJson> {
+            val path = step.path.replace(ID_OF_THE_FIRST, id).removePrefix("/")
+            if (step.method != "POST" || ANSWERS.none(path::startsWith) || ".." in path) return NetworkResult.Failure(UNEXPECTED)
+            return safeApiCall { privates.step(path, step.body ?: RawJson("{}")) }
+        }
+
+        /**
+         * How a press ended that nobody could confirm: the id of what is up, or null when nothing of it is left. One that was
+         * made and never went up is taken away. A failure: it can't be told yet, and nothing new may be put up.
+         */
+        suspend fun endOf(
+            steps: List<ControlSendDto>,
+            made: String?,
+        ): NetworkResult<String?> {
+            val id = made ?: idOfFirst(steps).let { first -> (first as? NetworkResult.Success)?.data ?: return first }
+            val thing =
+                when (val now = goods.item(id)) {
+                    is NetworkResult.Success -> now.data
+                    is NetworkResult.Failure -> return if (now.error == NetworkError.NotFound) NetworkResult.Success(null) else now
+                }
+            return when (thing?.status) {
+                null, GONE -> NetworkResult.Success(null)
+                NOT_UP ->
+                    when (val away = goods.unpublish(id)) {
+                        is NetworkResult.Success -> NetworkResult.Success(null)
+                        is NetworkResult.Failure -> away
+                    }
+                else -> NetworkResult.Success(id)
+            }
+        }
+
+        /** The same request again answers with what it made the first time; a clear no: it made nothing. */
+        private suspend fun idOfFirst(steps: List<ControlSendDto>): NetworkResult<String?> {
+            val first = steps.firstOrNull() ?: return NetworkResult.Success(null)
+            return when (val answer = take(first, "")) {
+                is NetworkResult.Success -> idIn(answer.data)?.let { NetworkResult.Success(it) } ?: NetworkResult.Failure(UNEXPECTED)
+                is NetworkResult.Failure -> if (answer.error.isNo) NetworkResult.Success(null) else answer
+            }
         }
 
         private fun idIn(answer: RawJson): String? =
@@ -270,6 +320,8 @@ class ItemsRepository
             /** An answer that isn't what it should be: nothing is said to be up. */
             private val UNEXPECTED = NetworkError.Decoding(IllegalStateException("No id in the answer"))
             private const val ID_OF_THE_FIRST = "{{response.dispatch.id}}"
+            private const val NOT_UP = "drafting"
+            private const val GONE = "cancelled"
 
             /** The two services that own the offers. */
             private val ANSWERS = listOf("api/dispatch/goods/", "api/listings/")
