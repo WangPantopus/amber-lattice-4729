@@ -172,6 +172,7 @@ Played in Chrome with four made-up people against a real local server and databa
 | **Handing over** | Confirming with its checks, the code at a door without a connection, a wrong code, a code used up while the bank was away, "They have it", a silent bank and both ways out |
 | **Private reasons** (R2.4) | The page and the notice on the other side are the same to the letter for each of the three and without a reason; the two lists in a task's own dialog; blocking and reporting are offered, and weren't pressed |
 | **Badges** (R1.4a), **no "Reserve"** (R1.4b) | On bids, discussions, offers, the seller's list, my bids, a reservation, a receipt, the recap |
+| **A reservation** (81A, 81B) | "Why I chose this one", closed, on the poster's card; "When" and "You’d receive" for the helper; released while the helper looked, without a reload |
 | **A result, a bid and an offer** (R2.2) | The picture or a drawing of its kind, the price, one line, one button, "Why I chose this one" closed |
 | **What it may learn from** | Three sources off at first, a suggestion, Remember, the next search with it, forgetting it while a form is open and while a search runs, a source turned off and "Keep using it" |
 | **Repeat this** | A buyer's, a helper's and a poster's, from start to pause, a new look and its end; changed in two tabs |
