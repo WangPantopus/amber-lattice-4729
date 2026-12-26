@@ -159,10 +159,16 @@ struct CrewDayHomeSheet: View {
     }
 
     @ViewBuilder
-    private func send(_ title: String, _ endpoint: Endpoint, isReady: Bool = true, done: String? = nil) -> some View {
+    private func send(
+        _ title: String,
+        _ endpoint: @autoclosure @escaping () -> Endpoint,
+        isReady: Bool = true,
+        done: String? = nil
+    ) -> some View {
         CrewDayProblemNote(text: model.problem)
         PrimaryButton(title: title, isLoading: model.busy == step.rawValue, isEnabled: isReady) {
-            await model.run(step.rawValue, endpoint, done: done)
+            // Made on the tap: an arrival time counts from now, not from when the sheet opened.
+            await model.run(step.rawValue, endpoint(), done: done)
         }
         .accessibilityIdentifier("crewDay.step.send")
     }

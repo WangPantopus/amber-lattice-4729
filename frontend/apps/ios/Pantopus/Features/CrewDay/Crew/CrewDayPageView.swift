@@ -13,6 +13,8 @@ struct CrewDayPageView: View {
     private struct Opened: Hashable {
         let homeId: String
         var reports = false
+        /// Asked again for the same home, after its report was closed: it opens again.
+        var turn = 0
     }
 
     @State private var model: CrewDayPageModel
@@ -85,7 +87,7 @@ struct CrewDayPageView: View {
 
     private func openHome(_ home: CrewDayHomeDTO, beside: Bool, reports: Bool = false) {
         if beside {
-            opened = Opened(homeId: home.id, reports: reports)
+            opened = Opened(homeId: home.id, reports: reports, turn: (opened?.turn ?? 0) + (reports ? 1 : 0))
         } else {
             open(.crewDay(.crewHome(homeId: home.id, reports: reports)))
         }

@@ -66,6 +66,8 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         @KeptPart var scope: String?
         @Kept var cardText: String
         @Kept var cardStatus: String
+        /// What another card does the moment it is given, as a sentence.
+        @KeptPart var cardChangeText: String?
 
         private enum CodingKeys: String, CodingKey {
             case items, scope
@@ -73,6 +75,7 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
             case taxCents = "tax_cents"
             case cardText = "card_text"
             case cardStatus = "card_status"
+            case cardChangeText = "card_change_text"
         }
     }
 

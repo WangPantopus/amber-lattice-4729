@@ -72,8 +72,10 @@ struct CrewDayThread: View {
     private func send() async {
         guard !words.isEmpty, !isSending else { return }
         isSending = true
+        let sent = text
         problem = await onSend(words)
-        if problem == nil { text = "" }
+        // What was typed meanwhile stays.
+        if problem == nil, text == sent { text = "" }
         isSending = false
     }
 

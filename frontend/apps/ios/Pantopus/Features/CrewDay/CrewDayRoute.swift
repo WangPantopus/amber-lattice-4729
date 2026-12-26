@@ -154,14 +154,18 @@ struct CrewDayOver: View {
     let onBack: @MainActor () -> Void
     @Environment(PagesOver.self) private var pages: PagesOver?
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
+    /// What took this screen's place: a sent form gives way to the list it is on.
+    @State private var replacement: CrewDayRoute?
 
     var body: some View {
-        CrewDayScreen(route: route, onBack: onBack) { exit in
+        CrewDayScreen(route: replacement ?? route, onBack: onBack) { exit in
             switch exit {
-            case let .crewDay(next), let .replacing(next): pages?.open(.crewDay(next))
+            case let .crewDay(next): pages?.open(.crewDay(next))
+            case let .replacing(next): replacement = next
             default: if let link = exit.link { PagesOver.open(link, over: pages, tabs: rootTabs) }
             }
         }
+        .id(replacement ?? route)
     }
 }
 

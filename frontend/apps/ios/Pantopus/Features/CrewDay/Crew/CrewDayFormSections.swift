@@ -235,6 +235,11 @@ private struct CrewDayFormHomes: View {
         }
     }
 
+    /// The first day it can be decided; an old draft's own date may already lie before it.
+    private var today: Date {
+        CrewDayClock.fromToday(0)
+    }
+
     @ViewBuilder private var group: some View {
         if model.can("min_homes"), model.draft.capacity >= 2 {
             CrewDayPicker(
@@ -246,7 +251,7 @@ private struct CrewDayFormHomes: View {
             CrewDayDateBox(
                 label: "Decide by",
                 date: $model.draft.decideBy,
-                range: CrewDayClock.fromToday(0)...(model.draft.date ?? CrewDayClock.fromToday(max(list.limits.horizonDays, 1))),
+                range: today...max(today, model.draft.date ?? CrewDayClock.fromToday(max(list.limits.horizonDays, 1))),
                 hint: "At least two days before. Empty: a week before.",
                 identifier: "crewDay.form.decideBy"
             )

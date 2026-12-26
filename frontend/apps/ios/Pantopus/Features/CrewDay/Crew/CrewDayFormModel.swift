@@ -235,7 +235,9 @@ final class CrewDayFormModel {
     var taxRateBp: Int? {
         let typed = draft.tax.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
         if typed.isEmpty { return 0 }
-        return Double(typed).map { Int(($0 * 100).rounded()) }
+        // "inf" and "nan" are numbers to Swift, and no tax.
+        guard let percent = Double(typed), (0...100).contains(percent) else { return nil }
+        return Int((percent * 100).rounded())
     }
 
     func keeps(_ cents: Int) -> Int? {
@@ -313,12 +315,12 @@ final class CrewDayFormModel {
         fields.capacity = draft.capacity
         fields.commitment = draft.isConditional ? "conditional" : "guaranteed"
         fields.minHomes = draft.isConditional ? min(draft.minHomes, draft.capacity) : nil
-        fields.decideBy = draft.isConditional ? draft.decideBy.flatMap(Self.sixInTheEvening) : nil
+        fields.decideBy = draft.isConditional ? decideBy : nil
         fields.showCount = draft.isConditional && draft.showsCount
         fields.discoverable = draft.isDiscoverable
         fields.busy = draft.hasOtherWork
             ? draft.busy.map { CrewDayBusy(start: CrewDayClock.hour($0.from), end: CrewDayClock.hour($0.until)) } : []
-        fields.minutesPerHome = draft.hasOtherWork ? draft.minutesPerHome : nil
+        fields.minutesPerHome = .some(draft.hasOtherWork ? draft.minutesPerHome : nil)
         fields.replyHours = draft.replyHours
         fields.taxRateBp = taxRateBp ?? 0
         fields.included = Self.words(draft.included)
@@ -330,6 +332,13 @@ final class CrewDayFormModel {
         return fields
     }
 
+    /// The deadline as it was saved, to the minute; six in the evening of a day picked here.
+    private var decideBy: String? {
+        guard let picked = draft.decideBy else { return nil }
+        if let kept = saved?.form.decideBy, StorefrontTime.date(kept) == picked { return kept }
+        return Self.sixInTheEvening(picked)
+    }
+
     private static func words(_ lines: [Line]) -> [String] {
         lines.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
     }
@@ -337,7 +346,9 @@ final class CrewDayFormModel {
     private static func sixInTheEvening(_ date: Date) -> String? {
         Calendar.current.date(bySettingHour: 18, minute: 0, second: 0, of: date)?.formatted(.iso8601)
     }
+}
 
+extension CrewDayFormModel {
     /// The offer as homes will read it.
     var preview: CrewDayOfferPreview.Offer {
         CrewDayOfferPreview.Offer(

@@ -24,7 +24,13 @@ enum CrewDayEndpoints {
 
     /// `POST /public/:code/opened`: counts one opening, nothing about who. Route `backend/routes/crewDays.js:39`.
     static func opened(code: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(base)/public/\(code)/opened", body: [String: String]())
+        Endpoint(
+            method: .post,
+            path: "\(base)/public/\(code)/opened",
+            body: [String: String](),
+            authenticated: false,
+            namesDevice: false
+        )
     }
 
     /// `POST /public/:code/quote`: the price for a home, kept nowhere. Route `backend/routes/crewDays.js:40`.

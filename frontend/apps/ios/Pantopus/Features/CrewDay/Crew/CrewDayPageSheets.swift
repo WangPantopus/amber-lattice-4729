@@ -145,7 +145,8 @@ struct CrewDayPageSheet: View {
             CrewDayProblemNote(text: model.problem)
             main("Save", "team", isReady: model.team != nil) {
                 var fields = CrewDayFormBody.Fields()
-                fields.assignedUserIds = picked.sorted()
+                // Somebody who left the team can't be unticked here, so they come off with the next save.
+                fields.assignedUserIds = (model.team ?? []).map(\.id).filter(picked.contains).sorted()
                 await model.run("team", CrewDayCrewEndpoints.edit(day: day.id, fields)) { _ in "Saved." }
             }
         }

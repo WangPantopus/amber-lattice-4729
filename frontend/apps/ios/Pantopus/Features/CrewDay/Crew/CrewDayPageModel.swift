@@ -95,9 +95,16 @@ final class CrewDayPageModel {
 
     func readTeam() async {
         guard team == nil else { return }
-        let read: BusinessTeamMembersResponse? = try? await APIClient.shared.request(BusinessTeamEndpoints.members(businessId: businessId))
-        team = (read?.members ?? []).compactMap { member in
-            member.user.map { ($0.id, $0.name ?? $0.username ?? "Team member") }
+        do {
+            let read: BusinessTeamMembersResponse = try await APIClient.shared
+                .request(BusinessTeamEndpoints.members(businessId: businessId))
+            team = read.members.compactMap { member in
+                member.user.map { ($0.id, $0.name ?? $0.username ?? "Team member") }
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            problem = "We couldn't read your team. Check your connection, close this and open it again."
         }
     }
 

@@ -74,6 +74,8 @@ final class CrewDayInvitationModel {
             let answer: CrewDayVisitAnswer = try await APIClient.shared.request(CrewDayEndpoints.start(code: code, body))
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
             sheet = nil
+            // It is made: asking again from here, after leaving it, is a new request.
+            attempt = nil
             return answer.booking
         } catch {
             problem = CrewDayErrors.message(error)

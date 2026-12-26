@@ -43,6 +43,10 @@ final class CrewDayCardFlow {
         }
     }
 
+    func forget() {
+        saved = nil
+    }
+
     private func card(for visitId: String) async throws -> String? {
         if let saved { return saved }
         let setup: CrewDayCardSetupDTO = try await APIClient.shared.request(CrewDayEndpoints.cardSetup(visit: visitId))

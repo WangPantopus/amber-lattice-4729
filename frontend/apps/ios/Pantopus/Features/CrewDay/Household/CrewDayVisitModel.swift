@@ -71,6 +71,8 @@ final class CrewDayVisitModel {
     func open(_ next: Sheet) {
         problem = nil
         card.problem = nil
+        // Another opening is for another card: one saved before is never used without asking.
+        card.forget()
         sheet = next
     }
 
@@ -125,7 +127,14 @@ final class CrewDayVisitModel {
         if let booking {
             stepped += 1
             took(booking, done: nil)
-        } else if card.problem != nil { await readAgain() }
+        } else if card.problem != nil {
+            await readAgain()
+            // Nothing is left to reserve (the last spot went, or the crew answered): the page says why.
+            if visit?.quote == nil {
+                sheet = nil
+                problem = card.problem
+            }
+        }
         if booking != nil { problem = card.problem }
     }
 

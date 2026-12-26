@@ -18,7 +18,7 @@ struct CrewDayVisitSheet: View {
     var body: some View {
         switch sheet {
         case .reserve:
-            if let quote = visit.quote { CrewDayReserveSheet(visit: visit, quote: quote, model: model) }
+            if let quote = visit.quote { CrewDayReserveSheet(visit: visit, quote: quote, model: model).id(quote.no) }
         case .card: CrewDayCardSheet(visit: visit, model: model)
         case .details: CrewDayDetailsSheet(visit: visit, model: model)
         case .access: CrewDayAccessSheet(visit: visit, model: model)
@@ -94,7 +94,7 @@ private struct CrewDayCardSheet: View {
     var body: some View {
         CrewDaySheet(
             title: isDue ? "Pay with another card" : "Update your card",
-            line: total.map { "\($0), \(isDue ? "charged now for finished work" : "held now, charged after the work")." },
+            line: visit.agreement?.cardChangeText,
             isBusy: model.card.isWorking,
             onClose: model.close
         ) {

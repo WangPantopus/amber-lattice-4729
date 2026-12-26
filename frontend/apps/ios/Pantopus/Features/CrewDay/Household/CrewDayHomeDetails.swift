@@ -119,6 +119,8 @@ final class CrewDayHomeDetailsModel {
     /// The button was pressed: answers whether everything is there, and from now on says what isn't.
     func press() -> Bool {
         pressed = true
+        // A check that failed (no connection, say) is made again.
+        if problem != nil { ask() }
         return missing == nil
     }
 
