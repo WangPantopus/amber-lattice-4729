@@ -65,7 +65,7 @@ import app.pantopus.android.ui.screens.deals.bid.otherClock
 import app.pantopus.android.ui.screens.deals.handle.untilWords
 import app.pantopus.android.ui.screens.deals.learning.RepeatFields
 import app.pantopus.android.ui.screens.deals.learning.RepeatRole
-import app.pantopus.android.ui.screens.deals.learning.SuggestionCard
+import app.pantopus.android.ui.screens.deals.learning.SuggestionHere
 import app.pantopus.android.ui.screens.deals.learning.UsedHere
 import app.pantopus.android.ui.screens.deals.learning.learningIsOn
 import app.pantopus.android.ui.screens.deals.rememberAsksFirst
@@ -215,10 +215,9 @@ private fun FindLearning(
             always = ui.repeats,
         )
     }
-    val suggestion = read?.suggestion ?: return
-    SuggestionCard(
-        suggestion,
-        onAnswered = { answer ->
+    SuggestionHere(
+        read?.suggestion,
+        onAnswered = { suggestion, answer ->
             // "Just this time" keeps nothing and sets the field of this sheet.
             val way = suggestion.id.substringAfterLast(':')
             if (answer == SuggestionActionDto.ONCE && way in setOf(FindItemDraft.DELIVERY, FindItemDraft.PICKUP)) {

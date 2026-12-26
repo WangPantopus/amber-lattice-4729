@@ -131,7 +131,7 @@ private fun LearningBody(
         }
     }
     TouchedDeals(ui.touched, routes.onOpenLink)
-    page.suggestion?.let { SuggestionCard(it, onAnswered = { viewModel.load() }, onStale = viewModel::load) }
+    SuggestionHere(page.suggestion, onAnswered = { _, _ -> viewModel.load() }, onStale = viewModel::load)
     if (page.preferences.isNotEmpty()) {
         DealGroup(Modifier.testTag("learning.preferences")) {
             DealLabel("Remembered")

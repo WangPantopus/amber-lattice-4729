@@ -41,7 +41,7 @@ import app.pantopus.android.ui.screens.deals.asksOnlyAge
 import app.pantopus.android.ui.screens.deals.bid.zone
 import app.pantopus.android.ui.screens.deals.bid.zoned
 import app.pantopus.android.ui.screens.deals.isFull
-import app.pantopus.android.ui.screens.deals.learning.SuggestionCard
+import app.pantopus.android.ui.screens.deals.learning.SuggestionHere
 import app.pantopus.android.ui.screens.deals.learning.UsedHere
 import app.pantopus.android.ui.screens.deals.learning.learningIsOn
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -267,20 +267,18 @@ private fun HandleItLearning(
 ) {
     val read = sheet.reading.read
     UsedHere(read?.uses.orEmpty(), "prefer_time", onPreference)
-    read?.suggestion?.let { suggestion ->
-        SuggestionCard(
-            suggestion,
-            onAnswered = { answer ->
-                val time = suggestion.id.substringAfterLast(':')
-                if (answer == SuggestionActionDto.ONCE && sheet.prefers) {
-                    viewModel.change(sheet.terms.copy(preferTime = time, preferSaid = true))
-                } else {
-                    viewModel.readAgain()
-                }
-            },
-            onStale = viewModel::readAgain,
-        )
-    }
+    SuggestionHere(
+        read?.suggestion,
+        onAnswered = { suggestion, answer ->
+            val time = suggestion.id.substringAfterLast(':')
+            if (answer == SuggestionActionDto.ONCE && sheet.prefers) {
+                viewModel.change(sheet.terms.copy(preferTime = time, preferSaid = true))
+            } else {
+                viewModel.readAgain()
+            }
+        },
+        onStale = viewModel::readAgain,
+    )
     if (sheet.editing) return
     DealCard(
         "Repeat this",

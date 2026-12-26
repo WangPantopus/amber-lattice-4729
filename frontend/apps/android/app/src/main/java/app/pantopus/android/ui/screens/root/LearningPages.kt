@@ -168,14 +168,10 @@ internal fun rememberPlanOpener(
 
 /** "Repeat this" after something went well: only for what this phone can repeat now. */
 @Composable
-internal fun rememberRepeatOpener(
-    nav: NavHostController,
-    gate: DealGateViewModel = hiltViewModel(),
-): (AgainRepeatDto) -> Unit {
-    return remember(nav, gate) {
+internal fun rememberRepeatOpener(nav: NavHostController): (AgainRepeatDto) -> Unit =
+    remember(nav) {
         { again -> RepeatRole.of(again.role)?.let { nav.openRepeat(it, DealFields(again.terms), DealFields(again.repeat)) } }
     }
-}
 
 private fun NavHostController.learningRoutes() =
     LearningRoutes(

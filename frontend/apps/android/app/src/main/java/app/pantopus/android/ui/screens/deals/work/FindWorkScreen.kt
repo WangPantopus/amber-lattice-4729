@@ -37,7 +37,7 @@ import app.pantopus.android.ui.screens.deals.WhatYouGet
 import app.pantopus.android.ui.screens.deals.bid.digits
 import app.pantopus.android.ui.screens.deals.learning.RepeatFields
 import app.pantopus.android.ui.screens.deals.learning.RepeatRole
-import app.pantopus.android.ui.screens.deals.learning.SuggestionCard
+import app.pantopus.android.ui.screens.deals.learning.SuggestionHere
 import app.pantopus.android.ui.screens.deals.learning.UsedHere
 import app.pantopus.android.ui.screens.deals.learning.learningIsOn
 import app.pantopus.android.ui.screens.deals.rememberAsksFirst
@@ -195,10 +195,9 @@ private fun WorkLearning(
             always = ui.repeats,
         )
     }
-    val suggestion = read?.suggestion ?: return
-    SuggestionCard(
-        suggestion,
-        onAnswered = { answer ->
+    SuggestionHere(
+        read?.suggestion,
+        onAnswered = { suggestion, answer ->
             // The kind of work it names, on this sheet too: "just this time" keeps nothing anywhere else.
             val kind = suggestion.id.substringAfterLast(':')
             if (answer != SuggestionActionDto.NO && kind !in terms.categories) {
