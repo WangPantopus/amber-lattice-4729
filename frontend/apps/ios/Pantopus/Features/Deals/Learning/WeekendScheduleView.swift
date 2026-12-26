@@ -188,8 +188,6 @@ struct WeekendJobBeside: View {
 /// What the page keeps at its bottom while the jobs aren't beside their days: the one that waits first, else what there is to do.
 struct WeekendButtons: View {
     let schedule: WeekendSchedule
-    /// Nothing more fits, and it still looks: other terms may find more.
-    let findsNothing: Bool
     /// "Change preferences", as the server names it.
     let edit: DealAct?
     let onOpen: (String) -> Void
@@ -201,11 +199,16 @@ struct WeekendButtons: View {
                 primary: DealAct(title: button.label, identifier: "schedule.go") { onOpen(job.gigId) },
                 quiet: breakdown
             )
-        } else if findsNothing {
+        } else if !hasStopped {
             DealBottomBar(primary: edit ?? breakdown, quiet: edit == nil ? nil : breakdown)
         } else {
             DealBottomBar(primary: breakdown ?? edit, quiet: breakdown == nil ? nil : edit)
         }
+    }
+
+    /// The goal is reached, or there are as many jobs as they wanted: nothing has to be changed. Until then other terms may find more.
+    private var hasStopped: Bool {
+        schedule.line.hasSuffix("I stopped looking.")
     }
 
     private var breakdown: DealAct? {

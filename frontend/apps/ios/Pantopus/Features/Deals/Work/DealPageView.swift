@@ -283,7 +283,6 @@ struct DealPageView: View {
             if !isJobBeside {
                 WeekendButtons(
                     schedule: schedule,
-                    findsNothing: page.none != nil,
                     edit: model.control(.dealEdit).map { act($0, label: nil) },
                     onOpen: { over = .gig($0) },
                     onBreakdown: { breakdown = $0 }
