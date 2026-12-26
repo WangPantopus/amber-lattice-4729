@@ -2,7 +2,10 @@
 -- other says yes or no, and until the yes the old one stands. It is kept on the sale's own row, beside everything else about its handover (ListingOffer.handover:
 -- `time` is the one that waits, `times` what became of each).
 --
--- Backwards compatible: yes. A function and a trigger that are new. The trigger does nothing for a row without a suggestion, and only this function makes one.
+-- And nobody at Pantopus looks at a problem with a sale of their own.
+--
+-- Backwards compatible: yes. A function and two triggers that are new. The first trigger does nothing for a row without a suggestion, and only this function makes one; the second only
+-- refuses a step in the log of a problem (look_at_item_problem), which the old backend knows nothing of.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -98,6 +101,16 @@ END $$;
 DROP TRIGGER IF EXISTS drop_waiting_item_time ON public."ListingOffer";
 CREATE TRIGGER drop_waiting_item_time BEFORE UPDATE ON public."ListingOffer" FOR EACH ROW WHEN (NEW.handover ? 'time') EXECUTE FUNCTION public.drop_waiting_item_time();
 
-REVOKE ALL ON FUNCTION public.change_item_time(uuid, text, text, uuid, jsonb), public.drop_waiting_item_time() FROM PUBLIC, anon, authenticated;
+-- Whoever sold it or bought it leaves a problem with it to somebody else, also as an admin: every step of a person stands in `log` with who did it.
+CREATE OR REPLACE FUNCTION public.guard_own_item_problem() RETURNS trigger LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+ IF jsonb_array_length(coalesce(NEW.handover->'problem'->'log', '[]'::jsonb)) > jsonb_array_length(coalesce(OLD.handover->'problem'->'log', '[]'::jsonb))
+  AND NEW.handover->'problem'->'log'->-1->>'by' IN (NEW.buyer_id::text, NEW.seller_id::text) THEN RAISE EXCEPTION 'ITEM_PROBLEM_OWN' USING ERRCODE = '23514'; END IF;
+ RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS guard_own_item_problem ON public."ListingOffer";
+CREATE TRIGGER guard_own_item_problem BEFORE UPDATE OF handover ON public."ListingOffer" FOR EACH ROW WHEN (NEW.handover->'problem'->'log' IS DISTINCT FROM OLD.handover->'problem'->'log') EXECUTE FUNCTION public.guard_own_item_problem();
+
+REVOKE ALL ON FUNCTION public.change_item_time(uuid, text, text, uuid, jsonb), public.drop_waiting_item_time(), public.guard_own_item_problem() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.change_item_time(uuid, text, text, uuid, jsonb) TO service_role;
 COMMIT;

@@ -70,7 +70,7 @@ function view(listing, offer, { reader, held, from, name = null, now: ms = Date.
     open: null, note: null,
     suggest: {
       label: 'Suggest another time', title: 'Suggest another time', send: 'Suggest it',
-      line: `Until ${name || (reader === 'seller' ? 'the buyer' : 'the seller')} says yes, ${agreed} stands. It has to be over by ${words.near(words.at(until, zone), now)}, a day before the bank ends the hold.`,
+      line: `Until ${name || (reader === 'seller' ? 'the buyer' : 'the seller')} says yes, ${agreed} stands. It has to be over by ${words.near(words.at(until, zone), now)}${reader === 'seller' ? '' : ', a day before the bank ends the hold'}.`,
       from: new Date(soonest).toISOString(), until: new Date(until).toISOString(),
       choices: slots.map((slot) => ({ starts_at: new Date(slot.start).toISOString(), ends_at: new Date(slot.end).toISOString(), label: hours(slot) })),
     },
@@ -97,7 +97,7 @@ function refusal(done, { side, name, zone }) {
     case 'ENOUGH': return new DealError(409, 'TIME_ENOUGH', OFTEN);
     case 'SAME': return new DealError(400, 'TIME_SAME', 'That’s the time you have already.', { field: 'starts_at' });
     case 'SOON': return new DealError(400, 'TIME_INVALID', 'That’s too soon. Choose a later one.', { field: 'starts_at' });
-    case 'LATE': return new DealError(400, 'TIME_INVALID', `It has to be over by ${by(done.until)}, a day before the bank ends the hold.`, { field: 'ends_at', until: new Date(done.until).toISOString() });
+    case 'LATE': return new DealError(400, 'TIME_INVALID', `It has to be over by ${by(done.until)}${side === 'seller' ? '' : ', a day before the bank ends the hold'}.`, { field: 'ends_at', until: new Date(done.until).toISOString() });
     case 'OUTDATED': return new DealError(409, 'OFFER_OUTDATED', side === 'buyer' ? 'The seller corrected something about this item. Look at it first.' : 'They have to look at what you corrected first.');
     case 'PROBLEM': return new DealError(409, 'PROBLEM_OPEN', 'We’re looking at a problem with this.');
     case 'PAYING': return new DealError(409, 'PAYMENT_PENDING', 'It’s being paid right now.');

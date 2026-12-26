@@ -6,7 +6,10 @@
 
 ## Changes
 
-- **December 26, 2026, section 11 is new:** a new time for a handover that both agree on (`reservation.now.time`), and the late fee of a task, waived for a safety concern and once in 12 months for an emergency. Both are off.
+- **December 26, 2026, section 11 is new:** a new time for a handover that both agree on (`reservation.now.time`), and the late fee of a task, waived for a safety concern and once in 12 months for an emergency. Both are off. Since its first version only words changed, and one refusal is new:
+  - `ask.line` says that the fee can still come: "… decides whether the $5 fee stays. If it does, it’s charged then. If nobody has by then, there’s no fee." Draw it before the tap; the server keeps it with the request.
+  - The seller's `suggest.line` and refusal end after the time. That it is a day before the bank's hold ends is the buyer's alone to read.
+  - An admin can't decide about a task or a sale of their own: `403 OWN_CASE`, in both lists of `payment-ops`.
 - **December 26, 2026, a last look at the server:** in each state of a sale and of a reservation nobody reads something untrue about money, and no button is offered that is refused. No field is new and none was renamed; draw what comes.
   - **`null` in more places.** `reservation.pay` while the seller corrected something that the buyer hasn't looked at. `view.money` for the seller of a sale whose money went back or is disputed. `view.controls` has no "Withdraw offer" once the seller says that the buyer has it, or a person looks.
   - **The code** (`now.code`, both sides) is off after a correction until the buyer has looked again, and `why` says so.
@@ -283,6 +286,7 @@ For a sale whose card is held and whose hour was agreed on, by hand or by Pantop
 ```
 
 - **`suggest`** is there while this person can suggest one. `choices` are the seller's own hours, the nearest first, as on the offer form, and only those that are over by `until`; the list can be empty. The form also takes any other hour from `from` to `until`, and **offers nothing later than `until`**.
+- For the seller `line` stops after "It has to be over by Thursday at 4 PM." What is said of the bank's hold is the buyer's alone.
 - **`open`** is the one suggestion that waits, or `null`. There is never a second one: `suggest` is `null` while it is there.
   - For whoever has to answer: `{ id, mine: false, title: "Jamie suggests another time", when: "Sun · 2–3 PM", line: "Instead of Saturday, 4–5 PM, which stands until you say yes.", starts_at, ends_at, expires_at, yes: "Yes, that works", no: "No, keep Saturday, 4–5 PM", take_back: null }`. Draw it above everything else on the page of the handover. The badge is `approval`, "Ready for approval", for them meanwhile, and stays "Card held" for the other one (18-badge-contract.md).
   - For whoever suggested it: `mine: true`, "You suggested another time", `yes` and `no` are `null`, `take_back: "Take it back"`.
@@ -339,7 +343,7 @@ Only the poster has such a fee. A helper who leaves a task (`worker_release`) ha
 ```json
 { "key": "emergency", "label": "Personal or family emergency", "safety": null,
   "fee": { "waived": false, "line": "The $5 late fee stays. It was waived for you on May 3, and that happens by itself once in 12 months.",
-           "ask": { "label": "Ask us to look at it", "line": "The task is canceled right away. Nothing is charged before somebody has looked, by Monday at 3 PM. If nobody has by then, there’s no fee." } } }
+           "ask": { "label": "Ask us to look at it", "line": "The task is canceled right away. Somebody looks at it by Monday at 3 PM and decides whether the $5 fee stays. If it does, it’s charged then. If nobody has by then, there’s no fee." } } }
 ```
 
 - `waived: true` has `ask: null` and a line such as "The $5 late fee is waived this time. That happens by itself once in 12 months. Alex reads that it was canceled and that no fee comes, not why." Show `line` under the chosen reason, before the button.

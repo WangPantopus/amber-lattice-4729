@@ -189,9 +189,10 @@ async function execute({ gigId, actorId, sessionScope, requestId, action, expect
   try { waive = user && action === 'cancel' ? await lateFee.isOnFor(user, reason) : false; }
   catch (_) { throw fail('STOP_RECEIPT_UNKNOWN', 'Progress could not be saved. Keep and retry the same request.', 503); }
   const original = await originalReason({ gigId, actorId, requestId, reason, reasonNote, reasonNoteHash });
+  const told = waive && askAboutFee ? await lateFee.toldFor({ gigId, actorId, reason }) : null;
   let data = await rpc('begin_gig_stop', { p_gig_id: gigId, p_actor_id: actorId, p_session_scope: sessionScope,
     p_request_id: requestId, p_action: action, p_expected: expectedTerms, p_reason: original, p_rollback_mode: rollbackMode,
-    ...(waive ? { p_waive: true } : {}), ...(askAboutFee ? { p_ask: true } : {}) });
+    ...(waive ? { p_waive: true } : {}), ...(askAboutFee ? { p_ask: true, ...(told ? { p_told: told } : {}) } : {}) });
   if (data.request.state !== 'pending' || data.canRetry !== true) return answer(data);
   const args = { p_request_id: requestId, p_actor_id: actorId };
   let leaseId;

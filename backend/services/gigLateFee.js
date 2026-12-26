@@ -28,6 +28,9 @@ const when = (at, zone) => words.near(words.at(at, zone), words.at(Date.now(), z
 
 // ─── Before the tap ────────────────────────────────────────────────────────
 
+/** What somebody reads before they ask for a look, and what is kept with their request: that the fee can still come. */
+const askLine = (late, zone) => `The task is canceled right away. Somebody looks at it by ${when(late.askUntil, zone)} and decides whether the ${words.dollars(late.cents)} fee stays. If it does, it’s charged then. If nobody has by then, there’s no fee.`;
+
 /** What each private reason means for the fee, beside its label: { waived, line, ask } or null. `late`: read_gig_stop_preview's `lateFee`. */
 async function besideReasons(choices, late, { actorId, terms }) {
   if (!late?.cents) return choices.map((one) => ({ ...one, fee: null }));
@@ -40,7 +43,7 @@ async function besideReasons(choices, late, { actorId, terms }) {
     safety_concern: { waived: true, line: `The ${fee} late fee is waived. ${quiet}`, ask: null },
     emergency: !late.emergencyWaivedAt ? { waived: true, line: `The ${fee} late fee is waived this time. That happens by itself once in 12 months. ${quiet}`, ask: null } : {
       waived: false, line: `The ${fee} late fee stays. It was waived for you on ${words.at(late.emergencyWaivedAt, zone).toFormat('LLLL d')}, and that happens by itself once in 12 months.`,
-      ask: late.askUntil ? { label: 'Ask us to look at it', line: `The task is canceled right away. Nothing is charged before somebody has looked, by ${when(late.askUntil, zone)}. If nobody has by then, there’s no fee.` } : null,
+      ask: late.askUntil ? { label: 'Ask us to look at it', line: askLine(late, zone) } : null,
     },
   };
   return choices.map((one) => ({ ...one, fee: said[one.key] || null }));
@@ -66,6 +69,11 @@ async function rpc(name, args) {
   const { data, error } = await supabaseAdmin.rpc(name, args);
   if (error) throw Object.assign(new Error(`${name}: ${error.message}`), { code: error.code });
   return data;
+}
+/** The sentence as it reads right now, for the request that is about to be made; null when there is nothing to ask about (then the request is refused). */
+async function toldFor({ gigId, actorId, reason }) {
+  const { lateFee: late } = await rpc('read_gig_stop_preview', { p_gig_id: gigId, p_actor_id: actorId, p_action: 'cancel', p_reason: reason });
+  return late?.askUntil ? askLine(late, await zoneFor(actorId)) : null;
 }
 const ROWS = 'id, gig_id, payment_id, actor_id, action, reason, state, terms, receipt, late_fee, created_at, gig:gig_id(id, title)';
 const DID = { waive: 'Waived it', stand: 'Let it stand', lapse: 'Nobody looked in time, so there is no fee' };
@@ -144,6 +152,7 @@ const REFUSED = {
   LAPSED: () => new DealError(409, 'FEE_LAPSED', 'The time to decide is over, so there’s no fee. Reload the page.'),
   DECIDED: ({ what }) => new DealError(409, 'FEE_DECIDED', `This was decided already: ${String(DID[what] || 'done').toLowerCase()}. Reload the page.`),
   NOTE: () => new DealError(400, 'NOTE_NEEDED', 'Say why, in a few words.'),
+  OWN: () => new DealError(403, 'OWN_CASE', 'This is about a task of your own. Somebody else has to decide it.'),
 };
 /** `what`: waive or stand. Answers its row as the list has it. */
 async function decide({ requestId, adminId, what, note }) {
@@ -186,4 +195,4 @@ async function sweep(now = Date.now()) {
   return settled;
 }
 
-module.exports = { SWITCH, PRIVATE, isOn, isOnFor, isAsked, besideReasons, reviewOf, tellAdmins, settleFor, list, decide, sweep };
+module.exports = { SWITCH, PRIVATE, isOn, isOnFor, isAsked, toldFor, besideReasons, reviewOf, tellAdmins, settleFor, list, decide, sweep };

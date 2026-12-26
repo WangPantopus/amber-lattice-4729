@@ -11,7 +11,7 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE public."GigStopRequest" ADD COLUMN IF NOT EXISTS late_fee jsonb;
-COMMENT ON COLUMN public."GigStopRequest".late_fee IS 'What became of the late fee while its waiver is on: cents by the policy, why (a private reason, for Pantopus alone), waived_by (rule), or asked_at, due_at, decided, decided_by, note, settled_at, outcome, admins_at, told_at when a person looks. Never in an answer to the other side.';
+COMMENT ON COLUMN public."GigStopRequest".late_fee IS 'What became of the late fee while its waiver is on: cents by the policy, why (a private reason, for Pantopus alone), waived_by (rule), or asked_at, due_at, told (the sentence they read before they asked), decided, decided_by, note, settled_at, outcome, admins_at, told_at when a person looks. Never in an answer to the other side.';
 CREATE INDEX IF NOT EXISTS gig_stop_late_fee_actor_idx ON public."GigStopRequest" (actor_id) WHERE late_fee IS NOT NULL;
 CREATE INDEX IF NOT EXISTS gig_stop_late_fee_open_idx ON public."GigStopRequest" (created_at) WHERE (late_fee->'asked_at') IS NOT NULL AND (late_fee->'told_at') IS NULL;
 
@@ -93,8 +93,10 @@ BEGIN
 END $$;
 
 DROP FUNCTION IF EXISTS public.begin_gig_stop(uuid,uuid,text,uuid,text,jsonb,text,text);
+-- (An earlier writing of this step, on our own test databases alone.)
+DROP FUNCTION IF EXISTS public.begin_gig_stop(uuid,uuid,text,uuid,text,jsonb,text,text,boolean,boolean);
 CREATE OR REPLACE FUNCTION public.begin_gig_stop(p_gig_id uuid,p_actor_id uuid,p_session_scope text,p_request_id uuid,p_action text,
- p_expected jsonb,p_reason text DEFAULT NULL,p_rollback_mode text DEFAULT NULL,p_waive boolean DEFAULT false,p_ask boolean DEFAULT false) RETURNS jsonb
+ p_expected jsonb,p_reason text DEFAULT NULL,p_rollback_mode text DEFAULT NULL,p_waive boolean DEFAULT false,p_ask boolean DEFAULT false,p_told text DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp SET lock_timeout='5s' AS $$
 DECLARE d jsonb; r public."GigStopRequest"; g public."Gig"; p public."Payment"; late jsonb;
 BEGIN
@@ -122,7 +124,9 @@ BEGIN
    IF d->'terms' IS DISTINCT FROM p_expected THEN d:=public.read_gig_stop_preview(g.id,p_actor_id,p_action); END IF;
   ELSIF p_ask THEN
    IF p_reason IS DISTINCT FROM 'emergency' OR d->>'financialAction' IS DISTINCT FROM 'fee' OR d->'lateFee'->>'askUntil' IS NULL THEN RETURN jsonb_build_object('error','TERMS_CHANGED'); END IF;
-   late:=late||jsonb_build_object('why',p_reason,'asked_at',late->'at','due_at',d->'lateFee'->'askUntil');
+   -- With what they had read: that the fee is charged later if somebody decides that it stays.
+   IF nullif(btrim(p_told),'') IS NULL THEN RAISE EXCEPTION 'begin_gig_stop: asked without the sentence' USING ERRCODE='22023'; END IF;
+   late:=late||jsonb_build_object('why',p_reason,'asked_at',late->'at','due_at',d->'lateFee'->'askUntil','told',left(p_told,500));
   END IF;
  ELSIF p_ask THEN RETURN jsonb_build_object('error','TERMS_CHANGED');
  -- Too small to charge: the other side reads the same sentence as after any late cancellation that costs nothing.
@@ -286,14 +290,16 @@ END $$;
 -- What the person who looks decides, once: 'waive' or 'stand', with a note. 'lapse' is the clock's: nobody had looked in time, and then there is no fee.
 CREATE OR REPLACE FUNCTION public.decide_gig_late_fee(p_request_id uuid,p_what text,p_admin_id uuid DEFAULT NULL,p_note text DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp SET lock_timeout='5s' AS $$
-DECLARE r public."GigStopRequest"; at timestamptz:=date_trunc('milliseconds',clock_timestamp());
+DECLARE r public."GigStopRequest"; g public."Gig"; at timestamptz:=date_trunc('milliseconds',clock_timestamp());
 BEGIN
  IF p_what NOT IN ('waive','stand','lapse') OR (p_admin_id IS NULL)<>(p_what='lapse') THEN RAISE EXCEPTION 'decide_gig_late_fee: %',p_what USING ERRCODE='22023'; END IF;
  SELECT * INTO r FROM public."GigStopRequest" WHERE id=p_request_id;
  IF NOT FOUND THEN RETURN jsonb_build_object('error','NOT_FOUND'); END IF;
- PERFORM 1 FROM public."Gig" WHERE id=r.gig_id FOR UPDATE;
+ SELECT * INTO g FROM public."Gig" WHERE id=r.gig_id FOR UPDATE;
  PERFORM 1 FROM public."Payment" WHERE id=r.payment_id FOR UPDATE;
  SELECT * INTO r FROM public."GigStopRequest" WHERE id=p_request_id FOR UPDATE;
+ -- Nobody decides about a task of their own: whoever posted it, paid for it, helped with it or canceled it leaves it to somebody else.
+ IF p_admin_id IN (r.actor_id,g.user_id,g.accepted_by) OR EXISTS(SELECT FROM public."Payment" WHERE id=r.payment_id AND p_admin_id IN (payer_id,payee_id)) THEN RETURN jsonb_build_object('error','OWN'); END IF;
  IF NOT coalesce(r.late_fee ? 'asked_at',false) OR r.state<>'completed' THEN RETURN jsonb_build_object('error','NOT_FOUND'); END IF;
  IF r.late_fee ? 'decided' THEN
   RETURN CASE WHEN r.late_fee->>'decided'=p_what AND r.late_fee->>'decided_by' IS NOT DISTINCT FROM p_admin_id::text THEN jsonb_build_object('request',to_jsonb(r),'again',true) ELSE jsonb_build_object('error','DECIDED','what',r.late_fee->>'decided') END;
@@ -345,9 +351,9 @@ LANGUAGE sql SECURITY DEFINER SET search_path=public,pg_temp AS $$
   AND (p_key='admins_at' OR (p_key='told_at' AND late_fee ? 'settled_at'))
 $$;
 
-REVOKE ALL ON FUNCTION public.gig_late_fee(public."Payment", uuid, integer), public.read_gig_stop_preview(uuid, uuid, text, text), public.begin_gig_stop(uuid, uuid, text, uuid, text, jsonb, text, text, boolean, boolean), public.finish_gig_stop(uuid, uuid, jsonb),
+REVOKE ALL ON FUNCTION public.gig_late_fee(public."Payment", uuid, integer), public.read_gig_stop_preview(uuid, uuid, text, text), public.begin_gig_stop(uuid, uuid, text, uuid, text, jsonb, text, text, boolean, boolean, text), public.finish_gig_stop(uuid, uuid, jsonb),
  public.materialize_gig_stop_notices(uuid), public.reserve_payment_refund(uuid, text, uuid, text, integer, text, text, jsonb, text), public.decide_gig_late_fee(uuid, text, uuid, text), public.settle_gig_late_fee(uuid, jsonb), public.note_gig_late_fee(uuid, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.gig_late_fee(public."Payment", uuid, integer), public.read_gig_stop_preview(uuid, uuid, text, text), public.begin_gig_stop(uuid, uuid, text, uuid, text, jsonb, text, text, boolean, boolean), public.finish_gig_stop(uuid, uuid, jsonb),
+GRANT EXECUTE ON FUNCTION public.gig_late_fee(public."Payment", uuid, integer), public.read_gig_stop_preview(uuid, uuid, text, text), public.begin_gig_stop(uuid, uuid, text, uuid, text, jsonb, text, text, boolean, boolean, text), public.finish_gig_stop(uuid, uuid, jsonb),
  public.materialize_gig_stop_notices(uuid), public.reserve_payment_refund(uuid, text, uuid, text, integer, text, text, jsonb, text), public.decide_gig_late_fee(uuid, text, uuid, text), public.settle_gig_late_fee(uuid, jsonb), public.note_gig_late_fee(uuid, text) TO service_role;
 
 INSERT INTO public."FeatureFlag" (flag_name, enabled_globally, enabled_for_internal_team, beta_user_ids, description)
