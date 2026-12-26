@@ -21,6 +21,7 @@ import { useReinventedOn } from '@/components/reinvented/pulse/useReinventedOn';
 import { isLaunchCutPath } from '@/lib/featureFlags';
 import { openFeedComposer } from '@/lib/feedComposerEvents';
 import { handToAsk } from '@/lib/findingThings';
+import { useTakenCareOf } from '@/lib/takenCareOf';
 
 const ICONS: Record<string, LucideIcon> = {
   alert: Siren, bag: ShoppingBag, bell: Bell, bookmark: Bookmark, calendar: CalendarDays, camera: Camera, card: CreditCard, chart: BarChart3,
@@ -33,6 +34,8 @@ const ICONS: Record<string, LucideIcon> = {
 const NONE: GoToPlace[] = [];
 const FEWEST = 2;
 const ASK_PATH = '/app/chat/ai-assistant';
+// Screens only the phones have: Face ID, and the page that sells stamps (here they are bought while a card is sent).
+const PHONES_ONLY = new Set(['app_lock', 'stamp_book']);
 
 /** The screens these words ask for. `asked` once they are known: until then nothing says that there are none. */
 export function useGoTo(words: string): { places: GoToPlace[]; asked: boolean } {
@@ -48,7 +51,10 @@ export function useGoTo(words: string): { places: GoToPlace[]; asked: boolean } 
     // The last answer stays while the next letter's is on its way.
     placeholderData: (shown) => (enabled ? shown : undefined),
   });
-  const places = enabled ? (query.data?.go_to ?? NONE).filter((place) => !isLaunchCutPath(place.path)) : NONE;
+  // "What Pantopus remembers" is a page of its own here only while Taken care of is on.
+  const { on: remembers } = useTakenCareOf(enabled);
+  const opens = ({ key, path }: GoToPlace) => !PHONES_ONLY.has(key) && !(key === 'memory' && !remembers) && !isLaunchCutPath(path);
+  const places = enabled ? (query.data?.go_to ?? NONE).filter(opens) : NONE;
   return { places, asked: enabled && query.isFetched && !query.isPlaceholderData };
 }
 

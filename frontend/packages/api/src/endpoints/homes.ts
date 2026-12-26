@@ -558,6 +558,11 @@ export async function getMyHomes(): Promise<{ homes: MyHome[]; primary_home?: Pr
   return get<{ homes: MyHome[]; primary_home?: PrimaryHome | null }>('/api/homes/my-homes');
 }
 
+/** The home Place opens on and Today follows (one they can open). */
+export async function setDefaultHome(homeId: string): Promise<{ default_home_id: string }> {
+  return put('/api/homes/default', { home_id: homeId });
+}
+
 /**
  * Claim your own private setup at once (behind the home_instant_claim flag). A held claim stays a private
  * setup until the address is verified by mail.

@@ -160,7 +160,7 @@ async function planInviteItems(read) {
 /** The person's own tasks, and overdue ones that are nobody's: another member's are theirs to do. */
 async function taskItems(read) {
   const { now, timeZone, homeId } = read;
-  const { homes } = await read.homes();
+  const elsewhere = await old.otherHomes(read);
   const items = [];
   for (const { home, task } of await old.openTasks(read)) {
     const mine = String(task.assigned_to || '') === String(read.userId);
@@ -182,7 +182,7 @@ async function taskItems(read) {
     else if (due) line = near ? `By ${clock(due, now)}` : `${overdue ? 'Was due' : 'Due'} ${dayWords(due, now)}`;
     items.push({
       id: `task:${task.id}`, type: 'task', step: STEP.commitment, title: clip(task.title, 70) || 'A task at home',
-      subtitle: joined(mine ? 'For you' : 'For anyone at home', homes.length > 1 ? clip(home.city, 40) : null), line,
+      subtitle: joined(mine ? 'For you' : 'For anyone at home', elsewhere.get(home.id)), line,
       deadline: dayOnly ? due.endOf('day') : due, hideAfter: null, link, subject: { type: 'task', id: task.id, home_id: home.id },
       actions: [
         ...(can.can_complete ? [{ kind: 'task_done', label: 'Done', style: 'filled', home_id: home.id, task_id: task.id }] : []),

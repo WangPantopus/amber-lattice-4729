@@ -106,6 +106,9 @@ const MAX_NO_PLACE = 100;
 const THIN = 3;
 const ELSEWHERE_MAX = 10;
 const ELSEWHERE_BAND = { band: 'elsewhere', label: 'Alive elsewhere · Explore' };
+// With nothing near at all, the band is filled up to this many, and where Explore has nothing it says what it holds.
+const OTHER_TOWNS_MAX = 20;
+const OTHER_TOWNS_LABEL = 'New in other towns';
 
 // How many reads of each kind one page may take when the reads keep coming back with nothing to show.
 const MAX_ROUNDS = 4;
@@ -417,8 +420,9 @@ async function readerPlace(userId, latitude, longitude) {
  *
  * Nobody meets an empty Pulse (founder, 2026-11-30): Around me's whole list on one page, with every kind and no filter,
  * holding fewer than THIN things (or no place at all: no home, no point sent, no saved place) is followed by Explore's
- * first page as one more band, "Alive elsewhere · Explore". `needs_place` stays as it was, so the apps can still offer
- * "See what's near me".
+ * first page as one more band, "Alive elsewhere · Explore". Where nothing at all is near, the band is filled up with the
+ * newest posts from other towns (2026-12-25): Explore holds only what its author chose for it, which can be nothing.
+ * `needs_place` stays as it was, so the apps can still offer "See what's near me".
  */
 async function listFor(userId, query) {
   const { reach = 'around', cursor = null, first = null } = query;
@@ -442,24 +446,32 @@ async function withShelf(userId, page, query) {
   return withElsewhere(userId, page, query);
 }
 
-/** `page` with Explore's first page after its own items, under ELSEWHERE_BAND; `page` as it was when Explore fails. */
+/**
+ * `page` with Explore's first page after its own items, under ELSEWHERE_BAND, and with nothing near the reader the newest
+ * posts from other towns after those. What can't be read is left off: the list still answers.
+ */
 async function withElsewhere(userId, page, { latitude = null, longitude = null }) {
-  let found;
-  try {
-    // eslint-disable-next-line global-require
-    found = await require('./explore').exploreFor(userId, { latitude, longitude });
-  } catch (error) {
-    // Only the shelf is left off: the list still answers.
+  // eslint-disable-next-line global-require
+  const explore = require('./explore');
+  const leftOff = (empty) => (error) => {
     logger.warn('reinvented.list_elsewhere_failed', { error: error.message });
-    return page;
-  }
+    return empty;
+  };
+  const found = await explore.exploreFor(userId, { latitude, longitude }).catch(leftOff({}));
   const have = new Set(page.items.map((item) => item.id));
-  const elsewhere = [...(found.followed || []), ...(found.picked || []), ...(found.items || [])]
+  const chosen = [...(found.followed || []), ...(found.picked || []), ...(found.items || [])]
     .filter((entry) => entry && !have.has(entry.id) && have.add(entry.id))
     .slice(0, ELSEWHERE_MAX)
-    .map(({ why: _why, ...entry }) => ({ ...entry, band: ELSEWHERE_BAND.band }));
-  if (!elsewhere.length) return page;
-  return { ...page, bands: [...page.bands, ELSEWHERE_BAND], items: [...page.items, ...elsewhere] };
+    .map(({ why: _why, ...entry }) => entry);
+  const newest = page.count || page.items.length ? []
+    : await explore.newestElsewhere(userId, { latitude, longitude, room: OTHER_TOWNS_MAX - chosen.length, have }).catch(leftOff([]));
+  if (!chosen.length && !newest.length) return page;
+  const band = chosen.length ? ELSEWHERE_BAND : { ...ELSEWHERE_BAND, label: OTHER_TOWNS_LABEL };
+  return {
+    ...page,
+    bands: [...page.bands, band],
+    items: [...page.items, ...[...chosen, ...newest].map((entry) => ({ ...entry, band: band.band }))],
+  };
 }
 
 // ─── The reader's own new item leads (2026-12-21) ──────────────────────────

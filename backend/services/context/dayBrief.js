@@ -132,12 +132,14 @@ function weatherLines(weather, { zone, now, today }) {
   if (day && day.high_f != null && day.low_f != null) {
     const sky = lower(day.condition_label || weather.current.condition_label);
     const wet = ahead.find((hour) => (hour.precip_chance_pct || 0) >= 40);
-    let text = `${sky ? `${sentenceCase(sky)} today` : 'Today'}, ${Math.round(day.low_f)} to ${Math.round(day.high_f)}°F`;
+    const range = `${Math.round(day.low_f)} to ${Math.round(day.high_f)}°F`;
+    const dryAhead = !wet && ahead.length >= 3 && ahead.every((hour) => (hour.precip_chance_pct || 0) < 20);
+    let text = `${sky ? `${sentenceCase(sky)} today` : 'Today'}, ${range}`;
     if (wet) {
       text += `, with a ${Math.round(wet.precip_chance_pct)}% chance of ${precipWord(wet.precip_type)} around ${clock(wet.datetime_utc, zone)}`;
-    } else if (ahead.length >= 3 && ahead.every((hour) => (hour.precip_chance_pct || 0) < 20)) {
+    } else if (dryAhead) {
       // A day the forecast calls wet whose hours ahead are dry: "Moderate rain today, … and dry" would contradict itself.
-      text += WET_SKY.test(sky) ? ', dry for the rest of the day' : ', and dry';
+      text = WET_SKY.test(sky) ? `${sentenceCase(sky)} earlier today, dry from now on, ${range}` : `${text}, and dry`;
     }
     out.push(line('weather', `${text}.`, source));
   }
