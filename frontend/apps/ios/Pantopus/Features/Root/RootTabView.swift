@@ -770,10 +770,8 @@ extension RootTabView {
              .stamps, .mailTask, .mailTranslation, .unboxing, .packageGig, .earn,
              .mailbox, .mailItem, .mailSentCard:
             model.selected = LaunchFeatures.mailbox ? .mail : .place
-        // Writing a card shows no mail, so it opens outside the Mail tab, which asks who's holding the phone.
-        case .mailCards:
-            model.selected = .place
-        case .supportTrain, .supportTrainManage, .user, .beaconProfile,
+        // `mailCards` too: writing a card shows no mail, so it opens outside the Mail tab, which asks who's holding the phone.
+        case .supportTrain, .supportTrainManage, .user, .beaconProfile, .mailCards,
              .connections, .beacons, .discoverHub,
              .homeDetail, .homeDashboard, .homeTask, .homeTasks, .homeMemberRequests, .homeResidency,
              .homeMembers, .homeOwners, .homeClaimReview,
