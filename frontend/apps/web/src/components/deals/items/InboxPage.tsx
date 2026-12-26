@@ -59,7 +59,7 @@ function OfferRow({ listingId, offer, unclear, open, pick, wide, inPlace }: { un
         {offer.note_line ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-app-warning" data-testid="inbox.note">{offer.note_line}</span> : null}
         {offer.outdated ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-app-warning">They have to look at what you corrected first.</span> : null}
         <Badge badge={offer.badge} className="mt-1" />
-        {said && !offer.badge ? <span className={`mt-0.5 block text-[14px] font-semibold leading-5 ${unclear ? 'text-app-text-secondary' : 'text-app-success'}`}>{said}</span> : null}
+        {said && (!offer.badge || offer.status === 'countered') ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-app-text-secondary">{said}</span> : null}
         {offer.talk && wide ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-primary-700">{talkName(offer.talk.state)}: {offer.talk.status_line}</span> : null}
       </span>
     </Link>
@@ -228,7 +228,8 @@ function OfferDetail({ listingId, offer, kept, others, onChanged, onPropose }: {
               {handover ? null : <button type="button" onClick={() => { void (cardHeld ? ask() : finish(unpaid)); }} disabled={off || !!wait} aria-describedby={wait ? 'inbox-wait' : undefined} className={`w-full ${QUIET_BUTTON}`} data-testid="inbox.done">{busy === 'finish' ? 'Saving…' : cardHeld ? `Ask ${name} to confirm` : 'Mark it done'}</button>}
               {cardHeld && !wait && !handover ? <button type="button" onClick={() => { void finish(true); }} disabled={off} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="inbox.paidAnotherWay">They paid me another way</button> : null}
               {wait ? <p id="inbox-wait" className="px-1 text-[15px] font-semibold leading-6 text-app-warning">{wait}</p> : null}
-              {reserved ? <button type="button" onClick={() => { void letGo(); }} disabled={off} className={`w-full ${QUIET_BUTTON} border-red-300 text-red-600`} data-testid="inbox.letGo">{busy === 'letGo' ? 'Saving…' : 'Withdraw acceptance'}</button> : offer.held_line ? <Note testId="inbox.held">{offer.held_line}</Note> : null}
+              {/* While the bank hasn’t answered there is nothing to withdraw from yet. */}
+              {reserved?.state === 'checking' ? null : reserved ? <button type="button" onClick={() => { void letGo(); }} disabled={off} className={`w-full ${QUIET_BUTTON} border-red-300 text-red-600`} data-testid="inbox.letGo">{busy === 'letGo' ? 'Saving…' : 'Withdraw acceptance'}</button> : offer.held_line ? <Note testId="inbox.held">{offer.held_line}</Note> : null}
               <Note>You share your exact address in Messages, when you’re ready.</Note>
             </>
           ) : null}
