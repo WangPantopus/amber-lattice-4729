@@ -134,10 +134,12 @@ function view(listing, offer, { reader, held = null, ended = false, name = null,
     body: asked ? 'The hold on their card stays, and somebody at Pantopus looks at it.' : 'We ask them to confirm, and you’re paid then. It charges nothing by itself.', yes: 'Yes, they have it', no: 'No' };
   if (seller) {
     const state = problem ? 'problem' : asked ? 'asked' : 'held';
+    // By the fee this payment was begun with.
+    const net = held.payment.amount_total - (held.payment.amount_platform_fee || 0);
     return {
       state, title: { problem: problem?.what === 'no_answer' ? `${who} hasn’t answered` : buyerSaysSo(problem) ? 'The buyer says something is wrong' : 'We’re looking at it', asked: 'Do you still have it?', held: given ? `Waiting for ${who} to confirm` : `${price} is held on ${name ? `${name}’s` : 'the buyer’s'} card` }[state],
-      line: { problem: 'You haven’t been paid. We’re looking at it. If you still have it, don’t hand it over.', asked: `${asked?.by === 'buyer' ? `${who} canceled.${reason ? ` “${reason}”` : ''}` : 'This was canceled.'} If you do, we release the hold on their card now.`, held: 'You’re paid when they confirm that they have it.' }[state],
-      warning: SELLER_WARNING, cancel: asked ? null : cancel, still_have: asked ? { label: 'Yes, I still have it' } : null, handed_over: theyHaveIt,
+      line: { problem: 'You haven’t been paid. We’re looking at it. If you still have it, don’t hand it over.', asked: `${asked?.by === 'buyer' ? `${who} canceled.${reason ? ` “${reason}”` : ''}` : 'This was canceled.'} If you do, we release the hold on their card now.`, held: `You receive ${words.dollars(net)} when they confirm that they have it.` }[state],
+      you_receive_cents: net, warning: SELLER_WARNING, cancel: asked ? null : cancel, still_have: asked ? { label: 'Yes, I still have it' } : null, handed_over: theyHaveIt,
       code: problem || asked ? null : { label: 'Enter the buyer’s code', enabled: open && Boolean(code?.opened_at) && left > 0, why: left <= 0 ? 'Too many wrong codes. They can still confirm on their own phone.' : !open ? early : code?.opened_at ? null : 'It’s on the buyer’s phone, for a door without a connection.', tries_left: Math.max(left, 0) },
     };
   }

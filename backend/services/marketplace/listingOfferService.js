@@ -591,11 +591,14 @@ async function createOffer({ listingId, buyerId, amount, message, terms = null, 
 }
 async function tellOffered(listing, offer, buyerId, price) {
   const buyerName = await getUserName(buyerId);
+  const cents = price == null ? 0 : Math.round(Number(price) * 100);
+  // What they'd receive, by the server's own sum. Unread, the notice says the price alone.
+  const net = cents ? await stripeService.itemRate(listing.user_id).then((rate) => stripeService.itemFee(cents, rate).you_receive_cents, () => null) : null;
   notificationService.createNotification({
     userId: listing.user_id,
     type: 'listing_offer_received',
     title: price != null ? `New offer on ${listing.title}` : `Someone wants ${listing.title}`,
-    body: price != null ? `${buyerName} offered ${dollars(Math.round(Number(price) * 100))}` : `${buyerName} is interested`,
+    body: price != null ? `${buyerName} offered ${dollars(cents)}.${net == null ? '' : ` You receive ${dollars(net)} after the card fee.`}` : `${buyerName} is interested`,
     icon: '💰',
     link: `/listing/${listing.id}`,
     metadata: { listingId: listing.id, offerId: offer.id },
@@ -1466,7 +1469,7 @@ async function afterSale(offer, payment, at, { late = false } = {}) {
   // The seller waits for this at the door: said as soon as Stripe has said so.
   if (payment) {
     const { data: listing } = await supabaseAdmin.from('Listing').select('title').eq('id', offer.listing_id).maybeSingle();
-    await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '✅', key: `listing-paid:${payment.id}`, title: `Paid ${dollars(payment.amount_total)}`, body: `${buyerName} confirmed that they have ${listing?.title || 'it'}.` });
+    await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '✅', key: `listing-paid:${payment.id}`, title: `Paid ${dollars(payment.amount_total)}`, body: `${buyerName} confirmed that they have ${listing?.title || 'it'}.${payment.amount_platform_fee == null ? '' : ` You receive ${dollars(payment.amount_total - payment.amount_platform_fee)}.`}` });
   }
 
   // Two people who blocked each other aren't asked how it was.
@@ -1579,7 +1582,8 @@ async function expireOpenOffers() {
 
 // ─── An accepted offer that nobody follows up ────────────────
 //
-// A yes holds the item for a week (accepted_until, set by the database). A day before its end both are asked whether it is settled: most
+// A yes holds the item for a week, or until a day after the agreed time, whichever is first (accepted_until, set by the database). A day before its end both
+// are asked whether it is settled: most
 // sales are paid in cash and end only when somebody says so. Then the offer ends and the item is back on sale, unless a payment is open.
 
 const ASK_BEFORE_MS = 24 * 60 * 60 * 1000;
@@ -1687,8 +1691,8 @@ async function endUnsettled(now) {
       if (done.error) continue;
       ended += 1;
       const title = done.title || 'your item';
-      await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_expired', icon: '⏰', title: `Your hold on ${title} has ended`, body: 'It wasn’t settled within a week, so the seller can sell it to someone else. Nothing was charged.' });
-      await tellAbout(offer, offer.seller_id, { type: 'listing_offer_expired', icon: '⏰', title: `${title} ${done.back ? 'is back on sale' : 'isn’t held any more'}`, body: `It wasn’t settled with ${await getUserName(offer.buyer_id)} within a week. If they have it after all, mark it sold.` });
+      await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_expired', icon: '⏰', title: `Your hold on ${title} has ended`, body: 'It wasn’t settled in time, so the seller can sell it to someone else. Nothing was charged.' });
+      await tellAbout(offer, offer.seller_id, { type: 'listing_offer_expired', icon: '⏰', title: `${title} ${done.back ? 'is back on sale' : 'isn’t held any more'}`, body: `It wasn’t settled with ${await getUserName(offer.buyer_id)} in time. If they have it after all, mark it sold.` });
     } catch (err) {
       logger.warn('An accepted offer was not ended', { offerId: offer.id, error: err.message });
     }

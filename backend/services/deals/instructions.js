@@ -144,7 +144,7 @@ async function previewListingDraft(user, { subject, given, raw, live }, now) {
   const { listing_id: _id, item_key: _key, ...shown } = read.terms;
   return {
     card_id: null, expires_at: null, rule_id: null, revision: null, draft: true, title: read.title, terms: shown, summary: read.summary, allowed: read.allowed, never: read.never, others_see: read.others_see, ends_line: read.ends_line, problems: read.problems,
-    levels: read.levels, strategies: read.strategies, gross_cents: read.gross_cents, automatic: read.automatic, ...(await beside(user, read, live, now, { kind: subject.kind })),
+    levels: read.levels, strategies: read.strategies, gross_cents: read.gross_cents, sums: read.sums, automatic: read.automatic, ...(await beside(user, read, live, now, { kind: subject.kind })),
   };
 }
 
@@ -179,7 +179,7 @@ async function preview(user, { role, subject = null, terms: sent = {}, repeat = 
     card_id: cardId, expires_at: cardId ? expiresAt : null, rule_id: row?.id || null, revision: next, title: read.title,
     terms: read.terms, summary: read.summary, allowed: read.allowed, never: read.never, others_see: atHome?.choice === 'home' ? household().othersSee(read.others_see) : read.others_see, ends_line: read.ends_line, problems: read.problems,
     levels: read.levels, ...(atHome ? { household: { choice: atHome.choice, options: atHome.options, existing: atHome.existing } } : {}), ...(read.covers_options ? { covers_options: read.covers_options } : {}), ...(read.gig ? { typical: await typicalFor(read.gig) } : {}),
-    ...(read.strategies ? { strategies: read.strategies, gross_cents: read.gross_cents } : {}), ...(read.automatic ? { automatic: read.automatic } : {}), ...(await beside(user, read, live, now, { kind: read.listing?.item_facts?.kind })),
+    ...(read.strategies ? { strategies: read.strategies, gross_cents: read.gross_cents, sums: read.sums } : {}), ...(read.automatic ? { automatic: read.automatic } : {}), ...(await beside(user, read, live, now, { kind: read.listing?.item_facts?.kind })),
     // Only for someone with private matches: that this looks there too, and what happens to a heads-up it was given.
     ...(read.private?.line ? { private_line: read.private.line } : {}), ...(read.private?.linked_line ? { linked_line: read.private.linked_line } : {}),
   };

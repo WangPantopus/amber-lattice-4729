@@ -6,6 +6,9 @@
 
 ## Changes
 
+- **December 25, 2026, an accepted offer without money** ([the founder's review](./17-founder-review.md), 1.5, drawing 83A). It keeps the item for a week or until a day after the agreed time, whichever is first (`until`). For the buyer `reservation.pay` is the one step that is missing, or `null` when a card is held or there is nothing to pay: `{ title: "Reserved · Payment needed", line: "Hold it on your card before tomorrow at 1 PM.", button: "Hold $230 on my card", note, other: { label: "Other ways to pay", line } }`. `other` is a quiet row that opens its line. `cancel.label` is "Release reservation" while nothing is held.
+  - The seller reads "Not paid yet. Don’t set off before this page says Card held.", and "Don’t get it ready before …" when the buyer comes to them.
+  - With a card held, `now` has `you_receive_cents` for the seller, and `line` says "You receive $216 when they confirm that they have it."
 - **December 25, 2026, reserving is Pantopus's alone** ([the founder's review](./17-founder-review.md), 1.4). `bids[].reserve` is always `null`, and `POST …/reserve` answers `409 RESERVE_BY_PANTOPUS`: "Only Pantopus reserves now, when it picks for you. Book them instead." The reservation itself stays, with other words, for a poster who chose **"Handle everything"**: section 4 is written anew. Switch `deal_auto_reserve`, off; it needs `deal_reserve`.
 - **December 25, 2026, three levels, one of them chosen** ([the founder's review](./17-founder-review.md), 1.3), for every role and in every preview:
   - `levels[]` has a third entry, `handle`, and each has `chosen`: exactly one is `true`. Draw one list from it, without a switch beside it. `also` is a second line under the chosen one ("I also negotiate, starting at $45 an hour."), or null.

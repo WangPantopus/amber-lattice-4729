@@ -156,13 +156,14 @@ function forSeller(listing, given, now, { negotiation = false, automatic = false
   const closest = by || dayAt(local.plus({ days: 14 }), 21);
   const until = given.until ? words.at(given.until, zone) : closest;
   const gross = least ? offers.grossFor(least, rate) : null;
+  const sum = (cents) => offers.sumFor(cents, rate);
   const filled = live ? use().loading(listing, raw, given, live) : { loading: given.loading };
   if (listing.status !== 'active') problems.push({ field: null, line: 'This isn’t for sale right now.' });
   if (offers.isFree(listing) || listing.is_wanted || !ask) problems.push({ field: null, line: !hidden ? 'Name a price on the listing first.' : offers.isFree(listing) ? 'This is free, so there are no prices to compare.' : 'Name a price first.' });
   if (by && by <= local) problems.push({ field: 'by', line: 'That time has passed. Choose a later one.' });
   if (until <= local) problems.push({ field: 'until', line: 'That time has passed. Choose a later one.' });
   else if (until > local.plus({ days: 60 })) problems.push({ field: 'until', line: `Choose a day before ${local.plus({ days: 60 }).toFormat('LLL d')}.` });
-  if (gross && ask && gross > ask) problems.push({ field: 'min_net_cents', line: `At ${words.dollars(ask)} you’d be left with ${words.dollars(stripeService.itemFee(ask, rate).you_receive_cents)} after fees.` });
+  if (gross && ask && gross > ask) problems.push({ field: 'min_net_cents', line: `You ask ${words.dollars(ask)}. ${sum(ask).line}. ${offers.leastLine(gross, least)}` });
   if (level === 'negotiate') {
     if (!negotiation) problems.push({ field: 'level', line: OFF_LINE });
     if (!target) problems.push({ field: 'target_cents', line: 'Say what you’d come down to first.' });
@@ -170,12 +171,12 @@ function forSeller(listing, given, now, { negotiation = false, automatic = false
   if (target && ask && target > ask) problems.push({ field: 'target_cents', line: `That’s more than the ${words.dollars(ask)} you ask.` });
   else if (last && target && last > target) problems.push({ field: 'last_cents', line: 'Your last offer can’t be more than your first.' });
   else if (last && !target) problems.push({ field: 'target_cents', line: 'Say what you’d come down to first.' });
-  else if (gross && (last || target) && (last || target) < gross) problems.push({ field: last ? 'last_cents' : 'target_cents', line: `${words.dollars(gross)} is the least that leaves you ${words.dollars(least)} after fees.` });
+  else if (gross && (last || target) && (last || target) < gross) problems.push({ field: last ? 'last_cents' : 'target_cents', line: offers.leastLine(gross, least) });
   // "Handle everything" without a price it may accept from: that is never guessed.
-  if (given.handle && !given.auto) problems.push({ field: 'auto', line: gross ? `Say from which price I may accept: ${words.dollars(gross)} or more, so that you receive ${words.dollars(least)}.` : 'Say from which price I may accept.' });
+  if (given.handle && !given.auto) problems.push({ field: 'auto', line: gross ? `Say from which price I may accept. ${offers.leastLine(gross, least)}` : 'Say from which price I may accept.' });
   if (given.auto) {
     if (!automatic) problems.push({ field: 'auto', line: OFF_LINE });
-    if (gross && given.auto.from_cents < gross) problems.push({ field: 'auto', line: `${words.dollars(gross)} is the least that leaves you ${words.dollars(least)} after fees.` });
+    if (gross && given.auto.from_cents < gross) problems.push({ field: 'auto', line: offers.leastLine(gross, least) });
     else if (ask && given.auto.from_cents > ask) problems.push({ field: 'auto', line: `That’s more than the ${words.dollars(ask)} you ask.` });
     // A yes to an hour nobody named could be for any day.
     if (!listing.handoff) problems.push({ field: 'auto', line: 'Say on the listing when it can be picked up or delivered first.' });
@@ -188,24 +189,29 @@ function forSeller(listing, given, now, { negotiation = false, automatic = false
   };
   return { terms, problems, title: listing.title, ends: until, local, levels: levels.list('seller', { ...terms, handle: given.handle }, { negotiate: negotiation ? null : OFF_LINE, handle: automatic ? null : OFF_LINE, also: terms.auto && level === 'negotiate' && target ? `I also negotiate, starting at ${words.dollars(target)}.` : null,
     // A private match has no discussions and no yes by itself: there is nothing to choose, and nothing gray (17-founder-review.md, 2.5).
-    without: hidden ? ['negotiate', 'handle'] : [] }), automatic: { title: 'Automatically accept one offer', line: 'One that is good enough, once. The buyer still pays.', offered: automatic, why: automatic ? null : hidden ? BY_HAND : OFF_LINE }, strategies: Object.entries(STRATEGY).map(([id, one]) => ({ id, ...one })), gross_cents: gross, ...sellerWords(listing, terms, local, { gross }) };
+    without: hidden ? ['negotiate', 'handle'] : [] }), automatic: { title: 'Automatically accept one offer', line: 'One that is good enough, once. The buyer still pays.', offered: automatic, why: automatic ? null : hidden ? BY_HAND : OFF_LINE }, strategies: Object.entries(STRATEGY).map(([id, one]) => ({ id, ...one })), gross_cents: gross,
+    // Under each amount what it leaves them, by their real fee. No app works one out (offers.sumFor).
+    sums: { ask: sum(ask), target: sum(target), last: sum(last), from: sum(given.auto?.from_cents), least: gross ? { amount_cents: gross, line: offers.leastLine(gross, least) } : null },
+    ...sellerWords(listing, terms, local, { gross, sum }) };
 }
 const BY_HAND = 'You answer the offers on a private match yourself.';
 /** What a seller read the item as when they let Pantopus negotiate. */
 const itemKey = (listing) => `${listing.facts_version ?? 1}`;
 const LOADING = { buyer: 'Buyer handles it', seller: 'You help' };
-function sellerWords(listing, terms, now, { gross = null } = {}) {
+/** `sum`: what an amount leaves them (offers.sumFor), where their fee is known. `note` stands under the value. */
+function sellerWords(listing, terms, now, { gross = null, sum = null } = {}) {
+  const under = (cents) => { const line = sum?.(cents)?.line; return line ? { note: line } : {}; };
   const until = words.at(terms.until, terms.zone);
   const by = terms.by && words.at(terms.by, terms.zone);
   const negotiate = terms.level === 'negotiate';
   const yes = terms.auto && `one offer of ${words.dollars(terms.auto.from_cents)} or more${by ? `, collected by ${offers.dayIn(by, now)}` : ''}${terms.loading === 'buyer' ? ', loaded by the buyer' : ''}`;
   return {
     summary: [
-      { label: 'Who can see it', value: 'private_id' in terms ? 'Private match' : 'Public listing' }, { label: 'Asking price', value: terms.ask_cents ? words.dollars(terms.ask_cents) : 'Not said' },
+      { label: 'Who can see it', value: 'private_id' in terms ? 'Private match' : 'Public listing' }, { label: 'Asking price', value: terms.ask_cents ? words.dollars(terms.ask_cents) : 'Not said', ...under(terms.ask_cents) },
       { label: 'Minimum after fees', value: terms.min_net_cents ? words.dollars(terms.min_net_cents) : 'None' }, ...(gross ? [{ label: 'That means', value: `${words.dollars(gross)} or more, paid by card` }] : []),
       { label: 'Collect by', value: by ? whenText(by, now) : 'No day' }, ...(terms.loading ? [{ label: 'Loading', value: LOADING[terms.loading] }] : []), { label: 'Selling strategy', value: STRATEGY[terms.strategy].title },
-      ...(negotiate ? [{ label: 'Come down to first', value: terms.target_cents ? words.dollars(terms.target_cents) : 'Not said' }, { label: 'Last offer', value: terms.last_cents ? words.dollars(terms.last_cents) : 'None' }] : []),
-      ...(yes ? [{ label: 'Automatically accept one offer', value: `${words.dollars(terms.auto.from_cents)} or more` }] : []),
+      ...(negotiate ? [{ label: 'Come down to first', value: terms.target_cents ? words.dollars(terms.target_cents) : 'Not said', ...under(terms.target_cents) }, { label: 'Last offer', value: terms.last_cents ? words.dollars(terms.last_cents) : 'None', ...under(terms.last_cents) }] : []),
+      ...(yes ? [{ label: 'Automatically accept one offer', value: `${words.dollars(terms.auto.from_cents)} or more`, ...under(terms.auto.from_cents) }] : []),
     ],
     allowed: ['Compare offers and say which I’d accept', ...(yes ? [`Accept ${yes}. Once, and everyone else is told`] : []), 'Answer questions from what you confirmed', ...(negotiate ? [`Make each buyer up to two offers for discussion, starting at ${terms.target_cents ? words.dollars(terms.target_cents) : 'what you’d come down to'}`, 'Settle terms inside your minimum with one of them. That sells nothing: you accept the offer'] : [])],
     never: [yes ? 'Accept anything else, or take a payment' : 'Accept an offer', 'Share your minimum, your address or another buyer’s offer', 'Write anything but these offers and answers'],
