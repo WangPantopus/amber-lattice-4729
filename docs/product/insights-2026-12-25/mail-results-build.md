@@ -56,8 +56,9 @@ button never sends anything. Hide a `draft` button from someone who can't manage
 | The code is shown, or an order page opens | Nothing: the server notes both by itself, for apps already installed too |
 
 The two notes are fire and forget: never wait for them, never show an error. The link to the business's page carries
-`source=mail_offer` (`mail_note` from a note). **It is for counting only.** The storefront's way in for it must stay
-`business_page`, as today, or a visit would raise the fee.
+`source=mail_offer` (`mail_note` from a note). **It is for counting only**, and no fee may change. The
+storefront's way in for it stays `business_page`, as today: on the web `wayInOf` in `Storefront.tsx` would pass it on as it is, so map it
+there (the server prices a way in it doesn't know as the business's own customer, so nobody is ever charged more).
 
 ## At the counter
 
@@ -88,7 +89,7 @@ Web (`frontend/apps/web`, `frontend/packages/api`)
 - [ ] Results page from `page` (`components/business/mail/CampaignDashboard.tsx`), every state, light and dark, at 390, 1,280 and 1,920 px
 - [ ] Compare's picker, the suggestion's button, the composer opening on a step
 - [ ] Shelf: `seen`. Offer page: taps, `source=mail_offer`, Share through the server
-- [ ] Composer: a button for a postcard, and which location it is about (phones have both: check them against each other)
+- [ ] Composer: a button for a postcard, and which location it is about (look at what each of the three has first, then make them equal)
 - [ ] Scan coupon: three amounts, the refusals
 
 iPhone, iPad and Duo (`Features/Businesses/MailOffers`, `Features/Mailbox/LocalOffers`)
