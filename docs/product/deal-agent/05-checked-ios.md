@@ -240,7 +240,9 @@ withdrawn bid lost its buttons on the poster's list without a word, and the two 
 
 **On which device:** every state of a sale (twelve) and of a reserved helper (eight) as both people on an iPhone; the sales also on an iPad and
 the half folded Duo from both sides; the reservations as both people on the iPad too, and on the Duo as the poster (reserved, paying, booked) and
-as the reserved helper, folded and half folded. The iPad was looked at sideways as well, the sheets on the iPad, the open and the folded Duo, and the largest text on the iPhone.
+as the reserved helper, folded and half folded. The iPad was looked at sideways as well,
+the sheets for canceling and for a problem on the iPad and the half folded Duo, the one of a search on the folded Duo too, and the largest text on
+the iPhone.
 **The switch off while a card is held:** the page says that the card is held and leads to the listing, where today's "I have it. Pay $50" pays.
 
 ## Not checked
