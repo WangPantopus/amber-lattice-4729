@@ -115,10 +115,14 @@ class ItemGoalViewModel
             _ui.update { it.copy(working = HOME, said = null, loading = false) }
             viewModelScope.launch {
                 withContext(NonCancellable) {
-                    val answer = items.shareHome(dealId, shared)
-                    val refused = (answer as? NetworkResult.Failure)?.error?.let(::wordsFor)
+                    val error = (items.shareHome(dealId, shared) as? NetworkResult.Failure)?.error
+                    val before = _ui.value.goal
                     read()
-                    val stands = _ui.value.goal?.household?.choice == HouseholdDto.HOME
+                    val now = _ui.value.goal
+                    val stands = now?.household?.choice == HouseholdDto.HOME
+                    // Only the answer may have been lost: the page as it was just read says whether it happened.
+                    val happened = error == null || (error.isUnheard && now !== before && stands == shared)
+                    val refused = error?.takeUnless { happened }?.let(::wordsFor)
                     _ui.update { it.copy(working = null, said = refused ?: JUST_YOURS.takeIf { !shared && !stands }) }
                 }
             }
