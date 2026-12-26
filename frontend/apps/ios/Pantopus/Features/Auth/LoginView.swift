@@ -557,6 +557,12 @@ private struct LoginWaitingLinkNote: View {
     @State private var deepLink = DeepLinkRouter.shared
     @State private var text: String?
 
+    /// An invitation says who sent it and to which address, once the server has answered.
+    private func read() async {
+        text = LoginView.waitingLine()
+        if let invitation = await ParkedInvitation.load(), !Task.isCancelled { text = invitation.signInNote }
+    }
+
     var body: some View {
         VStack(spacing: Spacing.s0) {
             Color.clear.frame(height: 0)
@@ -564,8 +570,7 @@ private struct LoginWaitingLinkNote: View {
                 LoginNote(icon: .link, text: text, identifier: "loginWaitingLink")
             }
         }
-        .onAppear { text = LoginView.waitingLine() }
-        .onChange(of: deepLink.parkedArrivals) { _, _ in text = LoginView.waitingLine() }
+        .task(id: deepLink.parkedArrivals) { await read() }
     }
 }
 
