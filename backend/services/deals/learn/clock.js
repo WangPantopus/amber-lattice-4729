@@ -7,7 +7,7 @@
 
 const words = require('../words');
 
-const EVERY = { week: { unit: { weeks: 1 }, title: 'Every week', one: 'this week', noun: 'week' }, two_weeks: { unit: { weeks: 2 }, title: 'Every two weeks', one: 'these two weeks', noun: 'two weeks' }, month: { unit: { months: 1 }, title: 'Every month', one: 'this month', noun: 'month' } };
+const EVERY = { week: { unit: { weeks: 1 }, title: 'Every week', one: 'this week', its: 'this week’s', noun: 'week' }, two_weeks: { unit: { weeks: 2 }, title: 'Every two weeks', one: 'these two weeks', its: 'the one of these two weeks', noun: 'two weeks' }, month: { unit: { months: 1 }, title: 'Every month', one: 'this month', its: 'this month’s', noun: 'month' } };
 const HHMM = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const times = (unit, n) => Object.fromEntries(Object.entries(unit).map(([key, value]) => [key, value * n]));
 

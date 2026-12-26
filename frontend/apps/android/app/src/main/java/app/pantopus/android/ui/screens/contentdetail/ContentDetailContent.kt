@@ -101,6 +101,8 @@ data class ContentDetailDock(
     val primary: ContentDetailDockButton,
     /** A text button under the other two, for a second way to answer. */
     val quiet: ContentDetailDockButton? = null,
+    /** What [quiet] is about, small, under it. */
+    val note: String? = null,
 )
 
 // MARK: - Modules

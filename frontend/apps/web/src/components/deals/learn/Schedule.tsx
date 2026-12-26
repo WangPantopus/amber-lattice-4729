@@ -81,7 +81,7 @@ export default function Schedule({ schedule, picked = null, onPick }: { schedule
                 </>
               );
               const on = !!onPick && row.gig_id === picked;
-              const box = `block w-full rounded-xl border-2 px-3.5 py-3 text-left ${on ? 'border-primary-600 bg-primary-50' : look.box}`;
+              const box = `block w-full rounded-xl border-2 px-3.5 py-3 text-left ${on ? (row.state === 'suggested' ? 'border-dashed border-primary-600 bg-transparent' : 'border-primary-600 bg-primary-50') : look.box}`;
               const reach = `${box} transition hover:brightness-95 ${FOCUS}`;
               const known = jobs.some((job) => job.gig_id === row.gig_id);
               return <li key={`${row.gig_id}:${row.state}`} data-testid="schedule.job" data-state={row.state}>{known ? <button type="button" onClick={() => (onPick ?? setOpen)(row.gig_id)} aria-pressed={onPick ? on : undefined} aria-haspopup={onPick ? undefined : 'dialog'} className={reach}>{inside}</button> : href ? <Link href={href} className={reach}>{inside}</Link> : <div className={box}>{inside}</div>}</li>;

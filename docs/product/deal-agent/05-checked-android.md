@@ -60,3 +60,39 @@ poster: the task page, the older bid sheet, the composer's steps, the tasks list
 - After the app comes back from the background the switches are read again; a switch that goes off while a form is open closes it, and
   what was typed is gone unless it was saved.
 - An older task's page keeps its older layout, which is long: "Your bid" is far down.
+
+# Phase 3 on Android: offers for discussion and "Negotiate for me"
+
+From [the contract](./05-negotiation-contract.md) and [the six screens](./06-six-screens.html), seen in the emulator on December 25,
+2026, with a poster and three helpers against a local backend. Behind `deal_negotiation`, beside the pilot's switches; all off.
+
+| Drawing | What was seen |
+|---|---|
+| 19, 20 | The story of the drawings, on the phone from both sides: $70 for bagging, $80 with haul-away and disposal, $85 at 10 AM, a yes, the bid, and "Review $85 booking" from Needs you |
+| 20 | The page follows by itself when the other side moves; an open sheet closes and says why; three earlier steps fold; an ended one leads back to the task |
+| 21 | Total, time, who brings what; the preview before anything is sent; sent once although the server was gone on the first try; back as typed after the system ended the app |
+| 22 | A question made of taps, its answer without a time (refused) and with one |
+| 23 | The rows, an aim over the limit, "Worth more to me" that would pass it, and the whole permission above the button. Also in the composer, on "Review task" and after the post |
+| 24 | A helper's rows, what they do and bring by category, and the permission |
+| 25 | "What I'd offer", an offer and a question, looked at and the question sent; an instruction with its discussion |
+| 26 | A discussion under its bid, someone who suggested terms under the bids, "Suggest terms first" under "Send a bid" |
+
+Also seen: Pantopus making an offer by itself, with its mark for both people and its reason for one; three quick presses on the yes,
+which gave one yes and sent no bid; five instructions at a time; offline; the switch off with a discussion under way; the largest
+text; and the real TalkBack on a discussion (who, what changed, the total, the rest, the buttons).
+
+## Decided on Android
+
+| Decision | Why |
+|---|---|
+| A discussion stands first on the helper's task page, not under what the job includes | The page is long, and whoever comes from the notification sees at once that somebody waits |
+| "Suggest terms first" is the quiet button under "Send a bid", with its line | The page has that place already, for "Suggest a different price" |
+| After one's own step the page goes back to its top | There it says who is next |
+| A step or a bid that can't be read makes the page say it couldn't load | A yes would stand under something incomplete |
+
+## Not checked, and still weak
+
+- Not checked: the helper's instruction turned on and speaking by itself, a block during a discussion, a push over Google's service, a
+  physical phone, tablets and folding phones, and dark mode, which this app doesn't have.
+- The refusal "Pantopus can handle 5 at a time" has no button to where one can be stopped.
+- A sheet that is swiped away loses what was typed; only the app being ended keeps it.

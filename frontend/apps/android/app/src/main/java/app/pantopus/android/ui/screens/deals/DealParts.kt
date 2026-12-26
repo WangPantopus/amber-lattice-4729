@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.data.api.models.deals.ComparedRowDto
 import app.pantopus.android.data.api.models.deals.LabeledValueDto
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
@@ -86,9 +87,14 @@ object DealWords {
     const val TRY_AGAIN = "Try again"
     const val OFFLINE = "You’re offline. Nothing was sent."
     const val UNHEARD = "I couldn’t confirm that. Check before you try again."
+    const val NOT_SENT = "We couldn’t send this. Try again."
+    const val NOT_CHECKED = "We couldn’t check this. Try again."
+    const val FOR_DISCUSSION = "For discussion"
+    const val ONLY_YOU = "Only you see this"
     const val HANDLE_IT = "Let Pantopus handle it"
     const val HANDLE_IT_LINE = "Set a limit and choose when to ask you."
     const val ASSIST = "Assist me"
+    const val NEGOTIATE = "Negotiate for me"
     private const val ASSIST_LINE = "Compare bids and draft replies."
     const val PROMISE = "I’ll look for the best fit within your rules. You can see what I did and stop new actions at any time."
 
@@ -671,6 +677,42 @@ fun DealFace(
             contentDescription = null,
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
             modifier = Modifier.size(size.dp).clip(CircleShape),
+        )
+    }
+}
+
+/** A thing the task asks for: with it, without it, or not said. The words say so too, not only the sign. */
+@Composable
+fun DealMarkedRow(
+    row: ComparedRowDto,
+    /** Inside a card that has its own edges. */
+    tight: Boolean = false,
+) {
+    val (icon, tint) =
+        when (row.mark) {
+            "yes" -> PantopusIcon.Check to PantopusColors.success
+            "no" -> PantopusIcon.X to PantopusColors.error
+            // Not known is no fault of theirs: quiet, not a warning.
+            else -> PantopusIcon.HelpCircle to PantopusColors.appTextMuted
+        }
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .semantics(mergeDescendants = true) {}
+                .heightIn(min = if (tight) 34.dp else 46.dp)
+                .padding(horizontal = if (tight) 0.dp else 14.dp, vertical = if (tight) 6.dp else 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(11.dp),
+    ) {
+        PantopusIconImage(icon, null, size = 19.dp, strokeWidth = 2.6f, tint = tint)
+        Text(
+            row.text,
+            fontSize = 16.sp,
+            lineHeight = 22.sp,
+            fontWeight = if (row.mark == "yes") FontWeight.Medium else FontWeight.Normal,
+            color = if (row.mark == "yes" || row.mark == "no") PantopusColors.appText else PantopusColors.appTextSecondary,
+            modifier = Modifier.weight(1f),
         )
     }
 }

@@ -11,6 +11,7 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.deals.DealsRepository
+import app.pantopus.android.data.deals.TalksRepository
 import app.pantopus.android.data.gigs.GigOwnerActionsRepository
 import app.pantopus.android.data.gigs.GigsRepository
 import app.pantopus.android.data.network.NetworkMonitor
@@ -20,6 +21,7 @@ import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.ToastMessage
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.bid.otherClockName
+import app.pantopus.android.ui.screens.deals.talk.TalkBeginner
 import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutCoordinator
 import app.pantopus.android.ui.screens.gigs.checkout.GigPaymentIdentitySource
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -49,6 +51,8 @@ data class CompareUi(
     val leave: Boolean = false,
     /** Somebody was hired: the task's own page has the rest. */
     val hired: Boolean = false,
+    /** The discussion that was just begun: its page opens. */
+    val openTalk: String? = null,
 ) {
     val recommended: ComparedBidDto? get() = page?.recommendation?.let { pick -> page.bids.firstOrNull { it.id == pick.bidId } }
 
@@ -61,12 +65,14 @@ data class CompareUi(
  * a bid is the accept and payment step the app has, sent with the bid as it was on the screen.
  */
 @HiltViewModel
+@Suppress("TooManyFunctions", "LongParameterList")
 class CompareBidsViewModel
     @Inject
     constructor(
         private val deals: DealsRepository,
         private val gigs: GigsRepository,
         private val owner: GigOwnerActionsRepository,
+        talks: TalksRepository,
         private val switches: DealSwitches,
         private val socket: SocketManager,
         private val rooms: GigRooms,
@@ -112,6 +118,52 @@ class CompareBidsViewModel
                 },
             )
 
+        /** "Suggest a change" and "Ask what's missing", on a bid that waits (contract 05, section 6). */
+        internal val beginner =
+            TalkBeginner(
+                { gigId },
+                talks,
+                savedState,
+                viewModelScope,
+                find = ::talkOn,
+                onOpen = { id -> _ui.update { it.copy(openTalk = id) } },
+                onStale = { words ->
+                    say(words, ToastKind.Error)
+                    load()
+                },
+            )
+
+        private suspend fun talkOn(bidId: String?): NetworkResult<String?> =
+            when (val result = deals.compare(gigId)) {
+                is NetworkResult.Success -> NetworkResult.Success(result.data.bids.firstOrNull { it.id == bidId }?.talk?.id)
+                is NetworkResult.Failure -> result
+            }
+
+        fun suggestChange(bid: ComparedBidDto) {
+            val form = bid.propose?.form ?: return
+            val said = listOfNotNull(bid.totalLine.substringBefore(" total"), bid.timeLine?.substringAfterLast(" · "))
+            beginner.offer(bid.id, bid.person.firstName, form, table = said.joinToString(" · "))
+        }
+
+        fun askMissing(bid: ComparedBidDto) {
+            val open = bid.propose?.canAsk.orEmpty().ifEmpty { return }
+            beginner.ask(bid.id, bid.person.firstName, bid.totalLine.substringBefore(" total"), open)
+        }
+
+        /** The app was put away with one of the sheets open. */
+        private fun writeOn(page: CompareBidsResponse) {
+            val waiting = beginner.writer.waiting ?: return
+            if (beginner.writer.ui.value.writing != null) return
+            val bid = page.bids.firstOrNull { waiting.endsWith(it.id) }
+            when {
+                bid == null -> beginner.writer.close()
+                waiting.startsWith(TalkBeginner.OFFER) -> suggestChange(bid)
+                else -> askMissing(bid)
+            }
+        }
+
+        fun talkOpened() = _ui.update { it.copy(openTalk = null) }
+
         fun load() {
             reading?.cancel()
             _ui.update { it.copy(loading = true) }
@@ -124,6 +176,7 @@ class CompareBidsViewModel
                     val page = result.data
                     _ui.update { it.copy(page = page, loading = false, failed = false) }
                     keepReview(page)
+                    writeOn(page)
                     followTimes(page)
                     resumePayment(page)
                     readClock()

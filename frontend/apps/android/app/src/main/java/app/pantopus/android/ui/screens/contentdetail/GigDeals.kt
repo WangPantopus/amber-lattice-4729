@@ -52,6 +52,9 @@ class GigDealRoutes(
     val onAskForChange: (bidId: String) -> Unit,
     /** The one sheet; null while `deal_agent` is off. */
     val onHandleIt: (() -> Unit)?,
+    /** Offers for discussion with whoever posted it. */
+    val onTalk: (talkId: String) -> Unit,
+    val onPayouts: () -> Unit,
     /** What the bid form left to say once it closed: "Bid submitted." */
     val said: StateFlow<String?>,
     val onSaid: () -> Unit,

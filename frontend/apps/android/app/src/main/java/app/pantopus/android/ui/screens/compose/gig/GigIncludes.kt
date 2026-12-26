@@ -46,7 +46,9 @@ data class IncludesUi(
 
     /** What the helper is asked for, as the one sheet lists it. */
     fun asked(picks: Includes?): List<MustRow> =
-        offers.orEmpty().filter { picks?.get(it.key) == RequirementPickDto.BY_HELPER }.map { MustRow(it.key, it.label, it.short, it.core) }
+        offers.orEmpty().filter {
+            picks?.get(it.key) == RequirementPickDto.BY_HELPER
+        }.map { MustRow(it.key, it.label, it.short, it.core, supply = it.kind == "supply") }
 
     /** How a picked row reads for everyone. */
     fun labels(picks: Includes?): List<String> =

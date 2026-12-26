@@ -527,7 +527,7 @@ class NeedsNow
             fun opens(switches: DealSwitches?): String =
                 listOfNotNull(
                     STANDING_OPENS,
-                    "bids,gig".takeIf { switches?.scopeOn?.value == true },
+                    "bids,gig,talk,bid".takeIf { switches?.scopeOn?.value == true },
                     "deal".takeIf { switches?.dealsOn?.value == true },
                 ).joinToString(",")
         }

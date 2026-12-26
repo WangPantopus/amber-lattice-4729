@@ -261,9 +261,13 @@ async function previewRepeat(user, { role, raw, repeat, ruleId, revision, live, 
 }
 
 /** Turning that on: as it was read, or not at all. */
+/** What the card turned on is over: a button that said "Looking" for it would say something untrue. */
+const USED_UP = () => new DealError(410, 'CARD_EXPIRED', 'What you started with this has ended. Set it up once more.');
+
 async function confirmRepeat(user, card, now) {
   const { deal, id: cardId } = card.payload;
   const row = await repeats().find(user.id, card.result?.ref || deal.rule_id || cardId);
+  if (row && row.config.card_id === cardId && store.isOver(row)) throw USED_UP();
   if (row && row.config.card_id === cardId) return { status: 200, rule: ruleView(row) };
   if (card.status === 'done') throw deal.rule_id || !row ? changed() : notFound();
   const live = await learn().use.liveFor(user);
@@ -375,6 +379,7 @@ async function confirm(user, card, now = new Date()) {
   const targetId = card.result?.ref || deal.rule_id || cardId;
   const row = await store.find(user.id, targetId);
   // The same tap again: what it did the first time, as it stands now. It never switches anything back on.
+  if (row && row.config.card_id === cardId && store.isOver(row)) throw USED_UP();
   if (row && row.config.card_id === cardId) return { status: 200, rule: { ...ruleView(row), ...await atHomeAs(user, row, card.status === 'done' ? {} : deal) } };
   if (card.status === 'done') throw deal.rule_id || !row ? changed() : notFound();
   if (Date.parse(card.payload.expires_at) <= now.getTime()) throw new DealError(410, 'CARD_EXPIRED', 'These instructions are a while old. Read them once more.');
@@ -478,6 +483,12 @@ async function historyOf(row, now) {
 
 /** GET /api/ai/deals/:id */
 async function page(user, id, at = new Date(), { all = false } = {}) {
+  const shown = await pageOf(user, id, at, { all });
+  // One that a repeating one started says so: stopping it leaves the next one to come.
+  const row = shown.terms?.repeat_id ? await repeats().find(user.id, shown.terms.repeat_id) : null;
+  return row ? require('./learn/repeatRows').asOneOf(row, shown, at) : shown;
+}
+async function pageOf(user, id, at, { all }) {
   const repeating = await repeats().find(user.id, id);
   if (repeating) {
     if (!(await learn().use.liveFor(user))) throw OFF.learning();
@@ -529,7 +540,7 @@ async function page(user, id, at = new Date(), { all = false } = {}) {
       ...(said ? said.summary.filter((item) => (config.plan ? ['Target after costs', 'Saturday', 'Sunday', 'Distance', 'Minimum net rate', 'Between jobs', 'Maximum jobs'].includes(item.label) : helper ? ['Minimum net rate', 'Handle everything', 'Aim for', 'Last offer', 'What you do and bring', 'New discussions a day'].includes(item.label) : ['Total limit, with fees', 'Must include', 'Aim for', 'Last offer'].includes(item.label))) : []),
       { label: over ? (helper ? 'Search ended' : 'Compared until') : helper ? 'Search ends' : 'Compare until', value: over ? `${words.shortDay(ended, now)} · ${words.hour(ended)}` : helper ? until.toFormat('ccc, LLL d') : `${words.shortDay(until, now)} · ${words.hour(until)}` },
     ],
-    promise: over ? null : helper ? (config.plan ? 'I ask before each job. You send every bid yourself.' : config.auto ? 'I say yes only inside what you allowed. The poster picks and pays.' : negotiating ? 'You send every bid yourself.' : 'You choose which bids to send.') : 'You pick and pay.',
+    promise: over ? null : helper ? (config.plan ? 'I ask before each job. You send every bid yourself.' : config.auto ? 'I say yes only inside what you allowed. The poster picks and pays.' : negotiating ? 'You send every bid yourself.' : 'You choose which bids to send.') : config.auto ? 'I reserve one helper inside your limit. You pay to book.' : 'You pick and pay.',
     matches: found ? [...found.fits, ...found.ask].map((item) => work.matchView(item, config, now)) : [],
     matches_line: found && count ? `${words.numberWord(count)} ${words.plural(count, 'job fits', 'jobs fit')}` : null,
     // Under the list, whether or not something fits yet.
@@ -555,7 +566,7 @@ async function forTask(user, gigId) {
   if (!row) return { terms: null, deal: null, discussing, prefer: null };
   const ended = Date.parse(row.ends_at) <= Date.now();
   const runs = row.enabled && !ended && !(await pauses.isPaused(user.id));
-  return { discussing, terms: runs ? row.config : null, prefer: runs ? await learn().use.tieOf(row, 'task_time') : null, deal: { id: row.id, state: runs ? 'on' : store.isOver(row) || ended ? 'over' : 'paused', level: row.config.level, revision: row.revision } };
+  return { discussing, terms: runs ? row.config : null, prefer: runs ? await learn().use.tieOf(row, 'task_time') : null, deal: { id: row.id, state: runs ? 'on' : store.isOver(row) || ended ? 'over' : 'paused', level: row.config.level, chosen_level: levels.chosenOf(row.config), revision: row.revision } };
 }
 
 /** One of this person's, of either kind, for the routes of standing rules. */

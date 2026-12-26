@@ -79,6 +79,8 @@ export interface ScopedBid extends GigBid {
   counter_include?: { key: string; label: string }[];
   /** Pantopus said yes, or sent it, for the helper. Gone once they rewrote it themselves. */
   by_pantopus?: boolean;
+  /** Only on a task that says what it includes. */
+  badge?: Badge | null;
 }
 
 export interface Trip { minutes: number; miles: number; cents_per_mile: number; other_minutes: number }
@@ -104,7 +106,7 @@ export async function previewBid(gigId: string, terms: BidTerms, trip?: Trip | n
 
 /** The caller's own newest bid on a task. */
 /** For a helper who is reserved: until when, and that nothing is booked. `state`: "reserved" or "paying". */
-export interface ReservedForMe { state: string; until: string; title: string; line: string }
+export interface ReservedForMe { badge?: Badge | null; state: string; until: string; title: string; line: string }
 export async function getMyBid(gigId: string): Promise<{ bid: ScopedBid | null; price_suggested?: boolean; /** Absent with `deal_reserve` off. */ reservation?: ReservedForMe | null }> {
   return get(`/api/gigs/${encodeURIComponent(gigId)}/my-bid`, undefined, QUIET);
 }
@@ -113,6 +115,8 @@ export async function getMyBid(gigId: string): Promise<{ bid: ScopedBid | null; 
 
 export interface ComparedBid {
   id: string;
+  card?: ResultCard | null;
+  badge?: Badge | null;
   user_id: string;
   updated_at: string;
   amount_cents: number;
@@ -137,16 +141,15 @@ export interface ComparedBid {
   /** With `deal_negotiation`: a first offer for discussion, in place of `counter`. `can_ask`: what this bid leaves open. */
   propose?: { label: string; form?: TalkForm | null; can_ask?: AskItem[] } | null;
   /** The discussion there is about this bid. */
-  talk?: { id: string; state: string; waiting_on: string | null; line: string; link: string } | null;
+  talk?: { id: string; badge?: Badge | null; state: string; waiting_on: string | null; line: string; link: string } | null;
   /** Who wrote it, where it wasn't the helper: "Pantopus, for Alex". */
   by_pantopus?: boolean;
   by_line?: string;
-  /** With `deal_reserve`: keep them for a while before paying. null: they can't be (any more). */
-  reserve?: { label: string; line: string; amount_cents: number; until: string } | null;
 }
-/** One bid the poster keeps before paying (contract 09, section 4). `state`: "reserved", or "paying" while the payment is open. */
+/** One bid Pantopus keeps for a poster who let it handle everything, until they pay (contract 09, section 4; 17-founder-review.md, 1.4). `state`: "reserved", or "paying" while the payment is open. */
 export interface Reservation {
   bid_id: string;
+  badge?: Badge | null;
   state: string;
   until: string;
   title: string;
@@ -160,6 +163,8 @@ export interface Reservation {
   others_see: { title: string; line: string };
 }
 export interface Compare {
+  /** Once somebody is booked: it stands where the recommendation stood. */
+  booked?: { bid_id: string; badge?: Badge | null; title: string; line: string; link: string; button: string } | null;
   gig_id: string;
   title: string;
   count_line: string;
@@ -170,7 +175,7 @@ export interface Compare {
   recommendation: { bid_id: string; title: string; line: string } | null;
   no_pick: string | null;
   /** The poster's own instruction for this task: "on", "paused" or "over". null: there is none. */
-  deal?: { id: string; state: string; revision: number; level?: Level } | null;
+  deal?: { id: string; state: string; revision: number; level?: Level; chosen_level?: Level } | null;
   /** People who suggested terms and have no bid yet. */
   talks?: TalkItem[];
   review_line: string | null;
@@ -185,15 +190,12 @@ export async function compareBids(gigId: string): Promise<Compare> {
 }
 
 const reserveOf = (gigId: string, bidId: string) => `/api/gigs/${encodeURIComponent(gigId)}/bids/${encodeURIComponent(bidId)}`;
-/** Keeps one offer until `reservation.until`. Nothing is paid and nobody is booked; the same `request_id` again changes nothing. */
-export async function reserveBid(gigId: string, bidId: string, body: { amount_cents: number; request_id: string }): Promise<Reservation> {
-  return (await post<{ reservation: Reservation }>(`${reserveOf(gigId, bidId)}/reserve`, body, QUIET)).reservation;
-}
+/** Lets go of one that Pantopus reserved. Nothing was charged. */
 export async function cancelReservation(gigId: string, bidId: string): Promise<void> {
   await post(`${reserveOf(gigId, bidId)}/reserve/cancel`, {}, QUIET);
 }
 /** `state`: "reserved", "paying", "booked" or "ended". For the poster alone, also once it is over. */
-export interface ReservationReceipt { bid_id: string; state: string; rows: { label: string; value: string }[] }
+export interface ReservationReceipt { badge?: Badge | null; bid_id: string; state: string; rows: { label: string; value: string }[] }
 export async function getReservationReceipt(gigId: string, bidId: string): Promise<ReservationReceipt> {
   return (await get<{ receipt: ReservationReceipt }>(`${reserveOf(gigId, bidId)}/reservation`, undefined, QUIET)).receipt;
 }
@@ -279,6 +281,7 @@ export interface TalkSend { bid_id: string | null; method: 'POST' | 'PUT'; path:
 export interface TalkPerson { name: string; handle: string | null; photo_url: string | null; initials: string; rating_line?: string; rating_short?: string; badges?: string[] }
 export interface Talk {
   id: string;
+  badge?: Badge | null;
   gig_id: string;
   title: string;
   you: 'poster' | 'helper';
@@ -305,7 +308,7 @@ export interface Talk {
   link: string;
   time_zone: string;
 }
-export interface TalkItem { id: string; gig_id: string; with: TalkPerson; state: string; revision: number; waiting_on: string | null; line: string; status_line: string; link: string; /** On a deal's page: the task. */ title?: string }
+export interface TalkItem { badge?: Badge | null; id: string; gig_id: string; with: TalkPerson; state: string; revision: number; waiting_on: string | null; line: string; status_line: string; link: string; /** On a deal's page: the task. */ title?: string }
 export interface TalkList { gig_id: string; you: string; talks: TalkItem[]; start: { label: string; line: string; form: TalkForm } | null }
 export interface TalkPreview { title: string; offer: TalkOffer; money: TalkMoney | null; note: string; turns_line: string; button: string }
 /** What an answer says: only what was asked, and "unsure" is one. */
@@ -359,9 +362,37 @@ export async function sendSettledBid(send: TalkSend): Promise<{ bid: ScopedBid }
 
 // ─── Instructions: a poster's task, or a helper's search ────────────────────
 
+/**
+ * Where a deal stands (18-badge-contract.md), from one place on the server: drawn as it is, never made up, never kept. null: there is no deal yet, or it has none. The two
+ * sides can have different ones. `line`: only where money went back.
+ */
+export interface Badge { key: string; label: string; tone: string; line?: string | null }
+/** What Pantopus is doing, from what is on record (19-short-sheet-contract.md, section 2). null: say nothing, never a zero. */
+export interface Progress { headline: string; facts: { key: string; text: string }[]; as_of: string | null }
+/**
+ * What a card shows first (19-short-sheet-contract.md, section 5): the same on a result, a bid and an offer. null: nothing is drawn in its place, and nothing is made up. `why`:
+ * only on the one that is recommended, whole.
+ */
+export interface ResultCard { price: string | null; price_note: string | null; difference: string | null; photo_url: string | null; thing: { kind: string | null; category: string | null } | null; when: string | null; complete_line: string | null; why: string | null }
 export type Priority = 'best_value' | 'lowest_cost' | 'soonest';
-/** "negotiate": Pantopus also makes offers for discussion, inside these terms. */
-export type Level = 'assist' | 'negotiate';
+/**
+ * "negotiate": Pantopus also makes offers for discussion, inside these terms. "handle": it agrees to one thing by itself (17-founder-review.md, 1.3). That one is
+ * only ever sent: what comes back in `terms` is the other two with `auto` beside them.
+ */
+export type Level = 'assist' | 'negotiate' | 'handle';
+/** One of the levels a sheet offers. Exactly one is `chosen`; `also` is a second line under that one. */
+export interface LevelChoice { id: string; title: string; line: string; also?: string | null; chosen?: boolean; offered: boolean; why: string | null }
+/** Where a value could come from that nobody typed (19-short-sheet-contract.md, section 1). It is no term until it is sent. */
+export interface Suggested { value: unknown; from: 'said' | 'preference' | 'typical'; label: string; line: string | null }
+/** What fills the short sheet. */
+export interface SheetFill {
+  /** By field. null: nothing is known, and the sheet has to ask. */
+  suggested?: Record<string, Suggested | null>;
+  /** In the closed row. null: this level has nothing to adjust. */
+  adjust_line?: string | null;
+  /** "What you get", three of them. */
+  get?: string[];
+}
 /** What some more is worth to a poster, or something they can bring themself. */
 export type Trade = { kind: 'include'; key: string; up_to_cents: number } | { kind: 'supply'; key: string };
 export type QuestionKind = 'scope' | 'supplies' | 'time' | 'duration';
@@ -413,7 +444,7 @@ type Known<T> = T & { zone?: string; gig_id?: string };
 
 /** `code` "ADULT_CONFIRM_NEEDED": ask "Are you 18 or older?" once, then preview again. */
 export interface DealProblem { field: string | null; line: string; code?: string }
-interface PreviewOf<T> {
+interface PreviewOf<T> extends SheetFill {
   /** null while something isn't right (`problems`). */
   card_id: string | null;
   expires_at: string | null;
@@ -429,7 +460,7 @@ interface PreviewOf<T> {
   ends_line: string;
   problems: DealProblem[];
   /** The ways to be helped. One that isn't `offered` is shown only with its `why`. */
-  levels?: { id: string; title: string; line: string; offered: boolean; why: string | null }[];
+  levels?: LevelChoice[];
   /** For a poster: a labeled price to aim from. */
   typical?: { low_cents: number; high_cents: number; line: string } | null;
   /** For a helper: what they can say they do, by category. */
@@ -449,9 +480,36 @@ export type DealPreview = PosterPreview | HelperPreview;
 interface Changing { id: string; revision: number }
 const changing = (rule?: Changing | null) => (rule ? { rule_id: rule.id, revision: rule.revision } : {});
 
+// ─── From "Ask Pantopus" to one filled card (19-short-sheet-contract.md, section 3) ───
+
+/** A task the assistant drafted from what somebody said. It is posted by its own button in the composer. */
+export interface AskedTask { title: string; description?: string; category: string; requirements: { key: string }[]; estimated_duration: number | null; schedule_type: string; scheduled_start: string | null; time_window_start: string | null; time_window_end: string | null }
+/** On an action card of kind "deal_start": the whole permission beside its lines. */
+export interface DealCard {
+  role: 'buyer' | 'helper' | 'poster' | 'seller';
+  lead: string;
+  allowed: string[];
+  never: string[];
+  others_see: string;
+  private_line?: string | null;
+  ends_line: string;
+  adjust?: { label: string; link: string | null } | null;
+  /** Only for something that isn't posted yet: the way to the composer, and what fills it. */
+  review?: { label: string; link: string };
+  task?: AskedTask;
+  terms?: Partial<PosterTerms>;
+  said?: string[];
+}
+/** What stands behind a card, for its sheet. `410` once it was used or is over. */
+export interface CardBehind { card_id: string; role: string; subject: { type: string; id: string } | null; terms: Record<string, unknown>; said: string[]; expires_at: string }
+export async function behindCard(cardId: string): Promise<CardBehind> {
+  return get<CardBehind>(`/api/ai/deals/cards/${encodeURIComponent(cardId)}`, undefined, QUIET);
+}
+/** The names of the terms a request in words filled in, never the words. */
+const filledBy = (said?: string[]) => (said?.length ? { said } : {});
 /** Reads the terms back. It gives no permission. */
-export async function previewForTask(gigId: string, terms: Partial<PosterTerms>, rule?: Changing | null): Promise<PosterPreview> {
-  return post<PosterPreview>('/api/ai/deals/preview', { role: 'poster', subject: { type: 'gig', id: gigId }, terms, ...changing(rule), ...deviceZone() }, QUIET);
+export async function previewForTask(gigId: string, terms: Partial<PosterTerms>, rule?: Changing | null, said?: string[]): Promise<PosterPreview> {
+  return post<PosterPreview>('/api/ai/deals/preview', { role: 'poster', subject: { type: 'gig', id: gigId }, terms, ...changing(rule), ...filledBy(said), ...deviceZone() }, QUIET);
 }
 /** A task as it is being written: enough to say what an instruction would mean. */
 export interface DraftSubject {
@@ -469,12 +527,12 @@ export interface DraftSubject {
   location: { latitude: number; longitude: number } | null;
 }
 /** The same reading before there is a task. It never has a `card_id`: nothing is stored, and nothing can be turned on. */
-export async function previewDraft(task: DraftSubject, terms: Partial<PosterTerms>): Promise<PosterPreview> {
-  return post<PosterPreview>('/api/ai/deals/preview', { role: 'poster', subject: { type: 'draft', ...task }, terms, ...deviceZone() }, QUIET);
+export async function previewDraft(task: DraftSubject, terms: Partial<PosterTerms>, said?: string[]): Promise<PosterPreview> {
+  return post<PosterPreview>('/api/ai/deals/preview', { role: 'poster', subject: { type: 'draft', ...task }, terms, ...filledBy(said), ...deviceZone() }, QUIET);
 }
 /** `repeat`: "Repeat this" is on, with its clock and caps. */
-export async function previewSearch(terms: Partial<HelperTerms>, rule?: Changing | null, repeat?: RepeatTerms | null): Promise<HelperPreview> {
-  return post<HelperPreview>('/api/ai/deals/preview', { role: 'helper', subject: null, terms, ...(repeat ? { repeat } : {}), ...changing(rule), ...deviceZone() }, QUIET);
+export async function previewSearch(terms: Partial<HelperTerms>, rule?: Changing | null, repeat?: RepeatTerms | null, said?: string[]): Promise<HelperPreview> {
+  return post<HelperPreview>('/api/ai/deals/preview', { role: 'helper', subject: null, terms, ...(repeat ? { repeat } : {}), ...changing(rule), ...filledBy(said), ...deviceZone() }, QUIET);
 }
 /** Instructions for each new task they post: no task yet, so no subject. */
 export async function previewForTasks(terms: Partial<PosterTerms>, repeat: RepeatTerms, rule?: Changing | null): Promise<PosterPreview> {
@@ -510,9 +568,12 @@ export interface WeekendSchedule {
   breakdown: { title: string; jobs: { gig_id: string; title: string; state: string; rows: { label: string; value: string; strong?: boolean }[] }[] };
 }
 /** A job Pantopus said yes to for a helper. `state`: "waiting", "asked" (the poster wants a change) or "booked". */
-export interface DealYes { gig_id: string; bid_id: string; title: string; line: string; state: string; state_line: string; link: string }
+export interface DealYes { badge?: Badge | null; gig_id: string; bid_id: string; title: string; line: string; state: string; state_line: string; link: string }
 export interface Deal {
   id: string;
+  progress?: Progress | null;
+  /** "handle" where it also agrees to one thing by itself. */
+  chosen_level?: Level;
   role: 'helper' | 'poster';
   /** "on", "paused" or "over". */
   state: string;
@@ -559,4 +620,17 @@ export async function endDeal(id: string): Promise<void> {
 export interface PausePreview { title: string; cards: { tone: string; title: string; line: string; link: string | null }[]; note: string; yes: string; no: string }
 export async function getPausePreview(): Promise<PausePreview> {
   return get<PausePreview>('/api/ai/taken-care-of/pause-preview', deviceZone(), QUIET);
+}
+
+// ─── The recap (19-short-sheet-contract.md, section 4) ───
+
+export interface Recap {
+  title: string;
+  note: string;
+  facts: { key: string; text: string }[];
+  happened: { at: string; kind: string; badge?: Badge | null; title: string; line: string | null; link: string }[];
+}
+/** What was completed in a week or a month, for this person alone. Worked out each time and kept nowhere. `of`: any day in it. null: nothing was. */
+export async function getRecap(period: 'week' | 'month', of?: string | null): Promise<{ period: string; of: string; recap: Recap | null }> {
+  return get('/api/ai/deals/recap', { period, ...(of ? { of } : {}), ...deviceZone() }, QUIET);
 }

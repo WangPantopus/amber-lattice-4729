@@ -16,9 +16,10 @@ import { useCompare } from './useCompare';
 import { NOT_LOADED, codeOf } from './words';
 
 /** What the instruction for this task does now, as a card. */
-export function DealStatusCard({ deal, bids, askAgain }: { deal: { id: string; state: string; level?: string }; bids: number; askAgain: () => void }) {
+export function DealStatusCard({ deal, bids, askAgain }: { deal: { id: string; state: string; level?: string; chosen_level?: string }; bids: number; askAgain: () => void }) {
   if (deal.state === 'over') return <HandleItCard onPress={askAgain} line="It ended. Set a limit and start it again." />;
   const both = deal.level === 'negotiate';
+  if (deal.chosen_level === 'handle' && deal.state === 'on') return <InfoCard title="Pantopus reserves one for you" line="See or change your instructions. You pay to book." href={dealPath(deal.id)} testId="dealStatus" />;
   return <InfoCard title={deal.state === 'on' ? (bids ? `Pantopus is comparing ${both ? 'and negotiating' : 'them'} for you` : `Pantopus will compare${both ? ' and negotiate' : ' them'} as they come in`) : both ? 'Negotiating is paused' : 'Comparing is paused'} line={deal.state === 'on' ? 'See or change your instructions. You pick and pay.' : 'Review it to start again.'} href={dealPath(deal.id)} testId="dealStatus" />;
 }
 

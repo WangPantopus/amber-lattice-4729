@@ -13,9 +13,11 @@ const accept = require('./accept');
 const reserve = require('./reserve');
 const store = require('./store');
 
-const MOST = 6;
+// A list to scroll, with a way to each (17-founder-review.md, 83B).
+const MOST = 50;
 const first = (name) => String(name || 'Someone').split(/\s+/)[0];
-const card = (tone, title, line, link) => ({ tone, title, line, link });
+/** `button`: what its way in is called, where there is one. */
+const card = (tone, title, line, link, button = null) => ({ tone, title, line, link, button: link ? button : null });
 
 async function gigsOf(ids) {
   if (!ids.length) return new Map();
@@ -59,24 +61,25 @@ async function cardsFor(user, now) {
   const titles = await gigsOf([...claims.poster, ...claims.helper].map((claim) => claim.subject_id));
   const until = (value) => words.near(words.at(value, now.zoneName), now);
   const out = [];
-  for (const claim of claims.poster) out.push(card('warn', `${first(await loadTaskPersonName(claim.claimant_id, 'Someone'))} stays reserved until ${until(claim.reserved_until)}`, `${titles.get(claim.subject_id) || 'Your task'}. Pausing won’t cancel it. Pay, or cancel it yourself.`, `pantopus://gigs/${claim.subject_id}/bids`));
-  for (const claim of claims.helper) out.push(card('warn', `You stay reserved until ${until(claim.reserved_until)}`, `${titles.get(claim.subject_id) || 'A task'}. The poster is counting on you.`, `pantopus://gigs/${claim.subject_id}`));
+  for (const claim of claims.poster) out.push(card('warn', `${first(await loadTaskPersonName(claim.claimant_id, 'Someone'))} stays reserved until ${until(claim.reserved_until)}`, `${titles.get(claim.subject_id) || 'Your task'}. Pausing won’t cancel it. Pay, or cancel it yourself.`, `pantopus://gigs/${claim.subject_id}/bids`, 'Pay or release'));
+  for (const claim of claims.helper) out.push(card('warn', `You stay reserved until ${until(claim.reserved_until)}`, `${titles.get(claim.subject_id) || 'A task'}. The poster is counting on you.`, `pantopus://gigs/${claim.subject_id}`, 'See the task'));
   // Promised in public or as a private match: whoever counts on it counts on it the same.
-  const sold = [...held.filter((offer) => offer.seller_id === user.id).map((offer) => ({ title: offer.listing.title, link: `pantopus://listings/${offer.listing.id}/offers` })), ...hidden.filter((one) => one.sold)];
-  if (sold.length) out.push(card('warn', `${words.numberWord(sold.length)} ${words.plural(sold.length, 'agreement needs', 'agreements need')} attention`, `${sold.length === 1 ? `Your ${words.lower(clip(sold[0].title, 60))} is` : `${words.numberWord(sold.length)} of your items are`} promised to a buyer. Pausing won’t cancel ${sold.length === 1 ? 'that agreement' : 'those'}.`, sold.length === 1 ? sold[0].link : null));
+  const sold = [...held.filter((offer) => offer.seller_id === user.id).map((offer) => ({ title: offer.listing.title, to: offer.buyer_id, link: `pantopus://listings/${offer.listing.id}/offers` })), ...hidden.filter((one) => one.sold)];
+  const buyers = await Promise.all(sold.map((one) => (one.to ? loadTaskPersonName(one.to, 'a buyer').then(first) : 'a buyer')));
+  sold.forEach((one, i) => out.push(card('warn', `Your ${words.lower(clip(one.title, 60))} is promised to ${buyers[i]}`, 'Pausing won’t cancel that agreement.', one.link, 'See the sale')));
   for (const offer of held.filter((one) => one.buyer_id === user.id)) {
     const money = await heldMoney(offer);
     // Somebody looks at it, or the seller was asked: there is nothing to release by themself now.
     const { problem = null, cancel = null } = offer.handover || {};
     const waits = problem && !problem.solved_at ? 'We’re looking at it. Your card stays held and isn’t charged meanwhile.' : cancel && !cancel.answer ? 'We asked the seller whether they still have it. We’ll release your card hold as soon as they say yes.' : null;
-    if (money && waits) { out.push(card('warn', `${money} hold stays active`, `${clip(offer.listing.title, 60)}. ${waits}`, `pantopus://listings/${offer.listing.id}`)); continue; }
-    out.push(money ? card('warn', `${money} hold stays active`, `${clip(offer.listing.title, 60)}. Release the reservation yourself to free your card, at no cost. You’re charged only when you confirm that you have it.`, `pantopus://listings/${offer.listing.id}`)
-      : card('plain', `${clip(offer.listing.title, 60)} stays reserved for you until ${until(offer.accepted_until)}`, 'Release the reservation yourself if you don’t want it any more.', `pantopus://listings/${offer.listing.id}`));
+    if (money && waits) { out.push(card('warn', `${money} hold stays active`, `${clip(offer.listing.title, 60)}. ${waits}`, `pantopus://listings/${offer.listing.id}`, 'See the purchase')); continue; }
+    out.push(money ? card('warn', `${money} hold stays active`, `${clip(offer.listing.title, 60)}. Release the reservation yourself to free your card, at no cost. You’re charged only when you confirm that you have it.`, `pantopus://listings/${offer.listing.id}`, 'See the purchase')
+      : card('plain', `${clip(offer.listing.title, 60)} stays reserved for you until ${until(offer.accepted_until)}`, 'Release the reservation yourself if you don’t want it any more.', `pantopus://listings/${offer.listing.id}`, 'See the purchase'));
   }
-  for (const one of hidden.filter((item) => !item.sold)) out.push(card('plain', `${clip(one.title, 60)} stays yours to collect`, 'Pausing won’t cancel it. Call it off yourself if you don’t want it any more.', one.link));
+  for (const one of hidden.filter((item) => !item.sold)) out.push(card('plain', `${clip(one.title, 60)} stays yours to collect`, 'Pausing won’t cancel it. Call it off yourself if you don’t want it any more.', one.link, 'See the pickup'));
   const waiting = yeses.filter((bid) => bid.status !== 'accepted');
-  if (waiting.length) out.push(card('plain', `${words.numberWord(waiting.length)} ${words.plural(waiting.length, 'yes stays', 'yeses stay')}`, waiting.length === 1 ? `Your yes to ${clip(waiting[0].gig.title, 60)} stands until the poster picks. Withdraw it yourself if you need to.` : 'They stand until the posters pick. Withdraw them yourself if you need to.', waiting.length === 1 ? `pantopus://gigs/${waiting[0].gig_id}` : null));
-  return out.slice(0, MOST);
+  for (const bid of waiting) out.push(card('plain', `Your yes to ${clip(bid.gig.title, 60)} stays`, 'It stands until the poster picks. Withdraw it yourself if you need to.', `pantopus://gigs/${bid.gig_id}`, 'See the task'));
+  return out;
 }
 
 module.exports = { cardsFor, toPay };

@@ -102,7 +102,7 @@ function view(wanted, { same, all }, now, zone) {
   const shown = same.slice(0, 5);
   return {
     id: idOf(wanted), title: `${choseLine(kind, wanted, same, all)} ${kind.asks(scope, value)}`, preference: kind.title(scope, value), does: kind.does(scope, value),
-    source_line: `From ${fromLine(same, wanted.key)}${same.length > 1 ? `, ${day(at(same[same.length - 1]))} to ${day(at(same[0]))}` : `, ${day(at(same[0]))}`}.`,
+    source_line: `From ${fromLine(same, wanted.key)}${same.length > 1 && day(at(same[same.length - 1])) !== day(at(same[0])) ? `, ${day(at(same[same.length - 1]))} to ${day(at(same[0]))}` : `, ${day(at(same[0]))}`}.`,
     sources: shown.map((one) => ({ source: one.source, type: one.type, date: day(at(one)) })), note: 'Only you see this. It never lets me pay, agree or go over a limit.',
     actions: [{ answer: 'remember', label: 'Remember' }, { answer: 'once', label: 'Just this time' }, { answer: 'no', label: 'No thanks' }],
     seen: createHash('sha256').update(JSON.stringify([idOf(wanted), same.map((one) => `${one.type}:${one.id}`), all.length])).digest('hex').slice(0, 24),
