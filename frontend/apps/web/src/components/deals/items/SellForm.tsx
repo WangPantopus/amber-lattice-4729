@@ -23,8 +23,8 @@ import { sellWrong, type SellDraft } from './sell';
 const LOADS = [{ value: 'buyer', label: 'Buyer handles it' }, { value: 'seller', label: 'I help' }, { value: 'open', label: 'Leave open' }] as const;
 const STRATEGIES = [{ value: 'fast', label: 'Sell fast' }, { value: 'balanced', label: 'Balanced' }, { value: 'top', label: 'Top price' }] as const;
 
-function Dollars({ id, value, onChange, placeholder = 'None', testId }: { id: string; value: string; onChange: (value: string) => void; placeholder?: string; testId: string }) {
-  return <span className="flex items-center gap-1.5"><span aria-hidden className="text-[16px] font-semibold text-app-text-secondary">$</span><input id={id} inputMode="decimal" autoComplete="off" placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value.replace(/[^\d.]/g, '').slice(0, 8))} className={`w-24 text-right ${FIELD}`} data-testid={testId} /></span>;
+function Dollars({ id, value, onChange, off = false, placeholder = 'None', testId }: { off?: boolean; id: string; value: string; onChange: (value: string) => void; placeholder?: string; testId: string }) {
+  return <span className="flex items-center gap-1.5"><span aria-hidden className="text-[16px] font-semibold text-app-text-secondary">$</span><input id={id} inputMode="decimal" autoComplete="off" disabled={off} placeholder={placeholder} value={off ? '' : value} onChange={(event) => onChange(event.target.value.replace(/[^\d.]/g, '').slice(0, 8))} className={`w-24 text-right ${FIELD}`} data-testid={testId} /></span>;
 }
 
 export default function SellForm({ id, title, hidden = false, photos = null, draft, onChange, back, yes, no, start, working, failure, onReload, onYes, onNo }: {
@@ -45,6 +45,8 @@ export default function SellForm({ id, title, hidden = false, photos = null, dra
   const others = problems.filter((problem) => !['min_net_cents', 'by', 'until', 'target_cents', 'last_cents', 'auto'].includes(problem.field ?? ''));
   const negotiating = draft.level !== 'assist';
   const handling = draft.level === 'handle';
+  /** With "Handle everything" a last offer counts only after a first one of their own. */
+  const noFirst = handling && !draft.aim.trim();
   const zone = read?.terms.zone;
   // The first offer comes from what such things were sold for, or they say it: then it stands among the rules.
   const first = useFirstOffer(draft.aim, draft.level === 'negotiate' && read && back.settled ? read.suggested?.target_cents ?? null : undefined, draft.level === 'handle', (aim) => onChange({ aim }));
@@ -91,7 +93,7 @@ export default function SellForm({ id, title, hidden = false, photos = null, dra
         {negotiating ? (
           <>
             {asking ? null : firstOffer}
-            <FieldRow label="Last offer" note={<>My second and last one. It can stay empty.{leaves('last', draft.last, 'Buyer pays')}</>} hint={hint(wrong.last ?? said('last_cents'))}>{(field) => <Dollars id={field} value={draft.last} onChange={(last) => onChange({ last })} testId="sell.last" />}</FieldRow>
+            <FieldRow label="Last offer" note={noFirst ? 'Only with a first offer: then I negotiate too.' : <>My second and last one. It can stay empty.{leaves('last', draft.last, 'Buyer pays')}</>} hint={noFirst ? undefined : hint(wrong.last ?? said('last_cents'))}>{(field) => <Dollars id={field} value={draft.last} off={noFirst} onChange={(last) => onChange({ last })} testId="sell.last" />}</FieldRow>
           </>
         ) : null}
         <FieldRow label="Compare until" hint={hint(said('until'))}>
