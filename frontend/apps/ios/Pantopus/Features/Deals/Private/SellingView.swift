@@ -251,7 +251,7 @@ private struct PrivateOfferSheet: View {
         } message: { Text($0.body) }
         .keepsTypedWords(false, isBusy: model.busy != nil)
         .closesOnEscape(enabled: model.busy == nil) { model.opened = nil }
-        .cardIdealHeight(620)
+        .cardIdealHeight(780)
         .presentationDetentsFittingContentOnIPad([.large])
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("privateOffer")
