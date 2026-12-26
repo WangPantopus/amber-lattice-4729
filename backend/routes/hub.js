@@ -185,7 +185,7 @@ router.get('/', verifyToken, async (req, res) => {
       }
       if (provenRows.includes(o)) {
         const how = provenHow.get(o.home_id);
-        return { verified_by: how ? how.by : 'mail', verified_at: how ? how.at : o.verified_at || null, needs_mail: false };
+        return { verified_by: how ? how.by : null, verified_at: how ? how.at : o.verified_at || null, needs_mail: false };
       }
       return { verified_by: null, verified_at: null, needs_mail: false };
     };
