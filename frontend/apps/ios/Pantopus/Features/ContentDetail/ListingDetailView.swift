@@ -172,9 +172,11 @@ public struct ListingDetailView: View {
             onFindSimilar?()
             return
         }
-        if let listing = viewModel.rawListing,
-           viewModel.isOwnedByMe,
-           let onViewOffers {
+        if let settled = viewModel.settledTalk {
+            offering.talk = ItemOffering.OpenedTalk(id: settled)
+        } else if let listing = viewModel.rawListing,
+                  viewModel.isOwnedByMe,
+                  let onViewOffers {
             onViewOffers(listing)
         } else if let offer = viewModel.ownOffer {
             offering.showOwn(offer)
@@ -199,9 +201,11 @@ public struct ListingDetailView: View {
         }
     }
 
-    /// "Message": the chat with the seller; the seller's own opens their inbox.
+    /// "Message": the chat with the seller; the seller's own opens their inbox, or its form where the button says "Edit".
     private func handleMessage() {
-        if viewModel.isOwnedByMe {
+        if viewModel.isOwnedByMe, DealItemsFlags.shared.isOn, let onEditListing, let listing = viewModel.rawListing {
+            onEditListing(listing)
+        } else if viewModel.isOwnedByMe {
             onOpenInbox?()
         } else if let listing = viewModel.rawListing {
             onMessage?(listing)
@@ -436,6 +440,17 @@ private extension ListingDetailView {
                 }
                 .padding(.horizontal, Spacing.s5)
                 .padding(.top, Spacing.s4)
+            } else if let sold = viewModel.sold, let kept = sold.reservation, let title = kept.title {
+                DealCard(
+                    title: title,
+                    line: kept.line,
+                    tone: .warning,
+                    badge: sold.badge,
+                    opens: true,
+                    identifier: "listing.sold"
+                ) { offering.handover = sold.id }
+                    .padding(.horizontal, Spacing.s5)
+                    .padding(.top, Spacing.s4)
             }
             if !waiting.questions.isEmpty {
                 WaitingQuestions(questions: waiting.questions) { waiting.answer($0, listingId: listing.id) }
