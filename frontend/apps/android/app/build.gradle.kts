@@ -31,7 +31,7 @@ val stripeKey = envOr("STRIPE_PUBLISHABLE_KEY", "pk_test_REPLACE_ME")
 val mapsApiKey = envOr("MAPS_API_KEY", "")
 
 // Voice calls in this build. This one line is the switch: off, the app has none of the permissions, the screen or the
-// service only calls need (src/calls/AndroidManifest.xml), and it never offers a call or tells the server it can take one.
+// service only calls need (src/calls and src/nocalls), and it never offers a call or tells the server it can take one.
 val voiceCalls = false
 
 android {
@@ -198,7 +198,7 @@ androidComponents {
                 outputDirectory.set(layout.buildDirectory.dir("generated/launcherShortcuts/${variant.name}"))
             }
         variant.sources.res?.addGeneratedSourceDirectory(shortcuts, LauncherShortcutsTask::outputDirectory)
-        if (voiceCalls) variant.sources.manifests.addStaticManifestFile("src/calls/AndroidManifest.xml")
+        variant.sources.manifests.addStaticManifestFile("src/${if (voiceCalls) "calls" else "nocalls"}/AndroidManifest.xml")
     }
 }
 
