@@ -178,7 +178,7 @@ class SellViewModel
             val read = now.form.read
             if (now.working) return
             if (!now.form.isReady || read == null) {
-                _ui.update { it.copy(form = it.form.copy(tried = true)) }
+                _ui.update { it.copy(form = it.form.copy(tries = it.form.tries + 1)) }
                 return
             }
             _ui.update { it.copy(working = true, warning = null) }

@@ -38,6 +38,7 @@ import app.pantopus.android.data.api.models.deals.OfferInboxDto
 import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
+import app.pantopus.android.ui.screens.deals.BelowAsking
 import app.pantopus.android.ui.screens.deals.BigPrice
 import app.pantopus.android.ui.screens.deals.DealAction
 import app.pantopus.android.ui.screens.deals.DealBadge
@@ -50,9 +51,11 @@ import app.pantopus.android.ui.screens.deals.DealHeading
 import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealNoteAction
+import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
-import app.pantopus.android.ui.screens.deals.WhyThisOne
+import app.pantopus.android.ui.screens.deals.ResultCard
+import app.pantopus.android.ui.screens.deals.ResultRow
 import app.pantopus.android.ui.screens.deals.cardFrom
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
@@ -89,7 +92,7 @@ fun OfferInboxScreen(
             onBack = routes.onBack,
             modifier = Modifier.testTag("inbox.page"),
             pull = rememberCarePull(ui.loading, viewModel::retry),
-            footer = inboxFooter(pick, taken, routes),
+            footer = inboxFooter(taken, routes),
         ) {
             if (inbox == null) {
                 InboxWaiting(ui, viewModel::retry)
@@ -105,18 +108,12 @@ fun OfferInboxScreen(
     InboxQuestion(ui, taken, viewModel)
 }
 
-/** The way on: the pick's review, or the chat with whoever it was accepted from. */
+/** The way on after a yes: the chat with whoever it was accepted from. Before it the pick has its button on its card. */
 private fun inboxFooter(
-    pick: InboxOfferDto?,
     taken: InboxOfferDto?,
     routes: OfferInboxRoutes,
 ): (@Composable () -> Unit)? {
-    val action =
-        when {
-            taken != null -> taken.messages(routes)?.let { DealAction("Message ${taken.name}", it, tag = "inbox.chat") }
-            pick != null -> DealAction("Review ${pick.price} offer", { routes.onOffer(pick.id) }, tag = "inbox.review")
-            else -> null
-        }
+    val action = taken?.messages(routes)?.let { DealAction("Message ${taken.name}", it, tag = "inbox.chat") }
     return action?.let { { DealFooter(it) } }
 }
 
@@ -177,12 +174,25 @@ private fun InboxList(
     }
     inbox.empty?.let { DealCard(it.title, it.line, Modifier.testTag("inbox.empty")) }
     inbox.noPick?.let { DealCard(it, null, Modifier.testTag("inbox.noPick"), tone = DealTone.Warn) }
-    inbox.offers.forEach { offer ->
+    pick?.let { offer ->
         DealGroup {
-            OfferRow(offer, stands = offer.id == pick?.id || offer.isTaken) { routes.onOffer(offer.id) }
+            PickedOffer(offer, inbox.recommendation?.line, routes)
             offer.talk?.let { talk -> ItemTalkLink(talk, named = false) { routes.onTalk(talk.id) } }
-            if (offer.id == pick?.id) {
-                WhyThisOne(inbox.recommendation?.line, Modifier.testTag("inbox.pick"))
+        }
+    }
+    val others = inbox.offers.filter { it.id != pick?.id }
+    if (pick != null && others.isNotEmpty()) {
+        // Only the one Pantopus would accept is large (80); the others are rows that open.
+        DealGroup(Modifier.testTag("inbox.others")) {
+            DealLabel("Others")
+            DealRowsCard(rows = others.map { offer -> { OtherOffer(offer) { routes.onOffer(offer.id) } } })
+            others.forEach { offer -> offer.talk?.let { talk -> ItemTalkLink(talk, named = true) { routes.onTalk(talk.id) } } }
+        }
+    } else {
+        others.forEach { offer ->
+            DealGroup {
+                OfferRow(offer, stands = offer.isTaken) { routes.onOffer(offer.id) }
+                offer.talk?.let { talk -> ItemTalkLink(talk, named = false) { routes.onTalk(talk.id) } }
             }
         }
     }
@@ -213,11 +223,58 @@ internal val InboxOfferDto.standing: String?
 
 private val DONE = setOf("completed", "paid")
 
-/** One offer in the list: the one Pantopus would accept has a frame, and nothing is chosen for anyone. */
+/** The one Pantopus would accept: large, and with the page's one filled button on it. Nothing is chosen for anyone. */
+@Composable
+private fun PickedOffer(
+    offer: InboxOfferDto,
+    why: String?,
+    routes: OfferInboxRoutes,
+) {
+    val card = offer.card ?: cardFrom(offer.title, listOfNotNull(offer.line, offer.lead).joinToString(" "))
+    ResultCard(
+        // Its reason is the page's, which knows the other offers.
+        card = card.copy(why = why ?: card.why),
+        badge = offer.badge,
+        modifier = Modifier.testTag("inbox.offer.${offer.id}"),
+        who = { OfferPerson(offer, size = 44) },
+        leaves = offer.leaves,
+        lines = offer.said,
+        action = DealAction("Review ${offer.price} offer", { routes.onOffer(offer.id) }, tag = "inbox.review"),
+    )
+}
+
+/** What else there is to know about one before it is opened. */
+private val InboxOfferDto.said: List<String>
+    get() =
+        listOfNotNull(
+            message?.takeIf { it.isNotBlank() }?.let { "“$it”" },
+            noteLine,
+            CORRECTED.takeIf { outdated != null },
+            standing,
+        )
+
+private const val CORRECTED = "They have to look at what you corrected first."
+
+@Composable
+private fun OtherOffer(
+    offer: InboxOfferDto,
+    onOpen: () -> Unit,
+) {
+    val card = offer.card ?: cardFrom(offer.title, listOfNotNull(offer.line, offer.lead).joinToString(" "))
+    ResultRow(
+        card = card,
+        lines = listOfNotNull(offer.name, offer.leaves, card.difference, card.whenLine, card.completeLine) + offer.said,
+        onOpen = onOpen,
+        modifier = Modifier.testTag("inbox.offer.${offer.id}"),
+        badge = offer.badge,
+    ) { DealFace(offer.buyer?.initials.orEmpty(), offer.buyer?.avatarUrl, size = 56) }
+}
+
+/** One offer in the list, while none is recommended, or after a yes. */
 @Composable
 private fun OfferRow(
     offer: InboxOfferDto,
-    /** The pick, or the one that was accepted: it has a frame. */
+    /** The one that was accepted: it has a frame. */
     stands: Boolean,
     onOpen: () -> Unit,
 ) = Column(
@@ -236,12 +293,13 @@ private fun OfferRow(
     OfferPerson(offer, size = 44)
     val card = offer.card ?: cardFrom(offer.title, listOfNotNull(offer.line, offer.lead).joinToString(" "))
     BigPrice(card.price, card.priceNote)
-    DealBadge(offer.badge)
     offer.leaves?.let { Said(it, PantopusColors.primary700) }
+    BelowAsking(card.difference)
+    DealBadge(offer.badge)
     listOfNotNull(card.whenLine, card.completeLine).filter { it.isNotBlank() }.forEach { Quiet(it) }
     offer.message?.takeIf { it.isNotBlank() }?.let { Quiet("“$it”", maxLines = 1) }
     offer.noteLine?.let { Said(it, PantopusColors.warning) }
-    if (offer.outdated != null) Said("They have to look at what you corrected first.", PantopusColors.warning)
+    if (offer.outdated != null) Said(CORRECTED, PantopusColors.warning)
     offer.standing?.let { Said(it, PantopusColors.appTextStrong) }
 }
 

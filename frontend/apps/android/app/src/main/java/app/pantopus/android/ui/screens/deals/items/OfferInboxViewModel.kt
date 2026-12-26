@@ -53,7 +53,7 @@ data class OfferInboxUi(
     /** "Ask for another price", as it is typed; null while it is closed. */
     val counter: String? = null,
     /** What that price leaves them. */
-    val leaves: String? = null,
+    val leaves: SumOf? = null,
 ) {
     val isFree: Boolean get() = busy == null && !held
     val counterCents: Int? get() = counter?.let(::dollarsToCents)?.takeIf { it > 0 }

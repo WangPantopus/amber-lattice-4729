@@ -63,6 +63,7 @@ import app.pantopus.android.ui.screens.deals.WhatYouAllow
 import app.pantopus.android.ui.screens.deals.WhatYouGet
 import app.pantopus.android.ui.screens.deals.bid.digits
 import app.pantopus.android.ui.screens.deals.bid.otherClock
+import app.pantopus.android.ui.screens.deals.from
 import app.pantopus.android.ui.screens.deals.handle.untilWords
 import app.pantopus.android.ui.screens.deals.learning.RepeatFields
 import app.pantopus.android.ui.screens.deals.learning.RepeatRole
@@ -201,7 +202,7 @@ private fun FindFields(
     FindRules(ui, asksFirst, viewModel)
     val learns = learningIsOn()
     val onPreference = rememberPreferenceTrip(routes.onPreference, viewModel::returned)
-    AdjustRow(read?.adjustLine, ui.wrongInside(asksFirst), "findItem.adjust") { FindAdjust(ui, asksFirst, learns, viewModel) }
+    AdjustRow(read?.adjustLine, ui.wrongInside(asksFirst), "findItem.adjust", ui.tries) { FindAdjust(ui, asksFirst, learns, viewModel) }
     if (learns) FindLearning(ui, viewModel, onPreference)
     WhatYouGet(read?.get.orEmpty(), ui.reading.settled)
     FindPermission(ui, viewModel, routes)
@@ -311,6 +312,7 @@ private fun FindGoal(
                 namesTheField = true,
             )
             ui.problem("query")?.let { DealProblem(it) }
+            ui.said.from("query")?.let { DealNote(it) }
             WhatAndWhere(ui, viewModel)
             ui.zone.otherClock()?.let { DealNote("Times are at your home: $it.") }
         }
@@ -358,12 +360,13 @@ private fun WhatAndWhere(
                         placeholder = "Miles",
                         problem = draft.radiusProblem,
                         tag = "findItem.radius",
+                        from = ui.said.from("radius_miles"),
                     )
                 }
                 // One that repeats has its end below, and each time a day of its own.
                 if (draft.repeat.on) return@buildList
                 add {
-                    DayAndHourRow("By when", draft.by, ui.zone, "No day", "findItem.by", ui.problem("by")) {
+                    DayAndHourRow("By when", draft.by, ui.zone, "No day", "findItem.by", ui.problem("by"), from = ui.said.from("by")) {
                         viewModel.change(draft.copy(by = it))
                     }
                 }
@@ -401,6 +404,7 @@ private fun FindRules(
                         draft.limit,
                         draft.limitProblem ?: ui.problem("limit_cents"),
                         "findItem.limit",
+                        from = ui.said.from("limit_cents"),
                     ) { viewModel.change(draft.copy(limit = it)) }
                 }
                 if (asksFirst) add { FindFirst(ui, viewModel) }
@@ -410,6 +414,7 @@ private fun FindRules(
                         ui.mustWords(),
                         Modifier.testTag("findItem.must"),
                         onClick = { musts = true },
+                        from = ui.said.from("must"),
                     )
                 }
             },

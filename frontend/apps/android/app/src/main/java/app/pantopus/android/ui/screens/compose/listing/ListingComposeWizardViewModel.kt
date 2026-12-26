@@ -26,6 +26,7 @@ import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.data.upload.UploadFile
 import app.pantopus.android.data.upload.UploadRepository
 import app.pantopus.android.ui.screens.deals.items.ItemDraft
+import app.pantopus.android.ui.screens.deals.items.SumOf
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.shared.wizard.WizardChrome
 import app.pantopus.android.ui.screens.shared.wizard.WizardLeadingControl
@@ -68,7 +69,7 @@ data class ListingComposeUiState(
     val sell: ListingSell = ListingSell(),
     val place: ListingPlaceUi = ListingPlaceUi(),
     /** Under the price: "You receive $187.50 after the card fee". */
-    val leaves: String? = null,
+    val leaves: SumOf? = null,
     /** The form was filled in from what was put aside: its photos are added again. */
     val fromDraft: Boolean = false,
 )

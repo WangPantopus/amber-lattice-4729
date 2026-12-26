@@ -169,7 +169,7 @@ private fun ComparedBids(
     val others = page.bids.filter { it.id != best?.id }
     if (others.isNotEmpty()) {
         DealGroup {
-            if (best != null) DealLabel("Also here")
+            if (best != null) DealLabel(if (others.all { it.isComplete && it.review.enabled }) "Also fits" else "Others")
             DealRowsCard(rows = others.map { bid -> { OtherBid(bid, routes) } })
             others.forEach { bid ->
                 bid.talk?.let { talk ->
@@ -210,7 +210,7 @@ private fun BestBid(
                 why = page.recommendation?.line,
             ),
         badge = bid.badge,
-        lines = listOfNotNull(bid.counterLine, bid.review.why?.takeUnless { bid.review.enabled }),
+        lines = listOfNotNull(bid.feesLine, bid.counterLine, bid.review.why?.takeUnless { bid.review.enabled }),
         modifier = Modifier.testTag("compare.best"),
         who = {
             BidPerson(bid.person, onClick = bid.userId?.let { id -> { routes.onProfile(id) } }, large = true)

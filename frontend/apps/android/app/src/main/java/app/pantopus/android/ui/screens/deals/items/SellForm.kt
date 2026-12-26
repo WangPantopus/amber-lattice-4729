@@ -55,8 +55,9 @@ data class SellForm(
     val draft: SellDraft = SellDraft(),
     val reading: ReadingOf<ItemPreviewResponse> = ReadingOf(),
     /** They tried to go on: now also what is missing is said. */
-    val tried: Boolean = false,
+    val tries: Int = 0,
 ) {
+    val tried: Boolean get() = tries > 0
     val read: ItemPreviewResponse? get() = reading.read
     val zone: ZoneId get() = reading.understood?.terms?.zone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
 
@@ -121,7 +122,7 @@ internal fun SellFields(
     val wrong =
         listOf(draft.lastProblem, form.problem(SellForm.LAST), form.problem(SellForm.UNTIL)).any { it != null } ||
             (!asksFirst && (draft.aimProblem ?: form.problem(SellForm.AIM).takeIf { settled }) != null)
-    AdjustRow(read?.adjustLine, wrong, "sell.adjust") { SellAdjust(form, asksFirst, onChange) }
+    AdjustRow(read?.adjustLine, wrong, "sell.adjust", form.tries) { SellAdjust(form, asksFirst, onChange) }
     learning?.invoke()
     WhatYouGet(read?.get.orEmpty(), settled)
     when {

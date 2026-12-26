@@ -28,6 +28,7 @@ import app.pantopus.android.ui.screens.deals.handle.TermsProblem
 import app.pantopus.android.ui.screens.deals.learning.RepeatDraft
 import app.pantopus.android.ui.screens.deals.learning.RepeatHandOver
 import app.pantopus.android.ui.screens.deals.learning.RepeatRole
+import app.pantopus.android.ui.screens.deals.without
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,10 +61,13 @@ data class FindWorkUi(
     /** The permission, as the server reads the terms on the screen. */
     val reading: Reading = Reading(),
     /** "Find matching jobs" was tapped: now also what is missing is said. */
-    val tried: Boolean = false,
+    val tries: Int = 0,
     /** It starts again by itself: what is changed is the one that repeats. */
     val repeats: Boolean = false,
+    /** The fields that still have what they said in the chat. */
+    val said: List<String> = emptyList(),
 ) {
+    val tried: Boolean get() = tries > 0
     val negotiates: Boolean get() = canNegotiate && terms.negotiates
 
     /** The permission is read before it is given: the button waits until it is about exactly what is on the screen. */
@@ -129,7 +133,7 @@ class FindWorkViewModel
             }
         }
 
-        private val said: List<String>? = saved.get<ArrayList<String>>(SAID)
+        private var said: List<String> = saved.get<ArrayList<String>>(SAID).orEmpty()
 
         /** The search there is, as it was read: an edit changes only what the page shows. */
         private var read: DealTermsDto? = null
@@ -149,12 +153,12 @@ class FindWorkViewModel
                     revision = revision,
                     asksAge = false,
                     repeat = it.repeat,
-                    said = said,
+                    said = said.ifEmpty { null },
                 )
             }
 
         val online: StateFlow<Boolean> = network.isOnline
-        private val _ui = MutableStateFlow(FindWorkUi(dealId = dealId))
+        private val _ui = MutableStateFlow(FindWorkUi(dealId = dealId, said = said))
         val ui: StateFlow<FindWorkUi> = _ui.asStateFlow()
 
         init {
@@ -251,7 +255,9 @@ class FindWorkViewModel
         }
 
         fun change(terms: WorkTerms) {
-            _ui.update { it.copy(terms = terms, problems = emptyList(), warning = null, existing = null) }
+            said = said.without(MINIMUM to (terms.minimum != _ui.value.terms.minimum))
+            saved[SAID] = ArrayList(said)
+            _ui.update { it.copy(terms = terms, said = said, problems = emptyList(), warning = null, existing = null) }
             saved[TERMS] = terms.toJson()
             follow()
         }
@@ -262,7 +268,7 @@ class FindWorkViewModel
             // What was read is what is turned on, and nothing else.
             val read = now.reading.read?.takeIf { now.reading.settled && (it.cardId != null || it.asksOnlyAge) }
             if (read == null) {
-                _ui.update { it.copy(tried = true, problems = it.reading.read?.found().orEmpty()) }
+                _ui.update { it.copy(tries = it.tries + 1, problems = it.reading.read?.found().orEmpty()) }
                 return
             }
             _ui.update { it.copy(busy = true, warning = null, problems = emptyList(), existing = null) }
@@ -302,5 +308,6 @@ class FindWorkViewModel
             const val REPEAT_KEY = "repeat"
             private const val TERMS = "work.terms"
             private const val SAID = "work.said"
+            const val MINIMUM = "min_net_cents_per_hour"
         }
     }

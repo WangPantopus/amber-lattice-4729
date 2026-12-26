@@ -57,7 +57,7 @@ internal data class ItemWriterUi(
     /** The preview that was read is what is sent: exactly these terms. */
     val seen: Pair<ItemTermsDto, ItemTalkPreviewDto>? = null,
     /** A seller's: what the amount leaves them. */
-    val leaves: String? = null,
+    val leaves: SumOf? = null,
     val problem: String? = null,
     val working: Boolean = false,
     val held: Boolean = false,

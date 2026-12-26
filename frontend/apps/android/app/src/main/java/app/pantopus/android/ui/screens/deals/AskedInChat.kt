@@ -24,6 +24,7 @@ object AskedInChat {
         val agreed: List<String>,
         /** "Adjust preferences": the short sheet opens over the composer. */
         val opensSheet: Boolean,
+        val said: List<String> = emptyList(),
     )
 
     private class Waiting(val page: String, val what: Any, val since: Long)
@@ -54,4 +55,18 @@ object AskedInChat {
     fun task(): Task? = take(COMPOSER) as? Task
 
     private const val SOON = 15_000L
+}
+
+/**
+ * "You said so", beside a field that their words in the chat filled in, until it is changed (19-short-sheet-contract.md, section 1).
+ * The names that are left also go with the next preview.
+ */
+internal const val YOU_SAID_SO = "You said so"
+
+internal fun List<String>.from(field: String): String? = YOU_SAID_SO.takeIf { field in this }
+
+/** Without the fields that have another value now. */
+internal fun List<String>.without(vararg changed: Pair<String, Boolean>): List<String> {
+    val gone = changed.filter { it.second }.map { it.first }
+    return filterNot { it in gone }
 }

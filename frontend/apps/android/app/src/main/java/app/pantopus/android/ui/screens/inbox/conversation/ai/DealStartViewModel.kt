@@ -54,7 +54,7 @@ class DealStartViewModel
             onOpen: (String) -> Unit,
         ) {
             val task = deal.task ?: return
-            AskedInChat.give(AskedInChat.COMPOSER, AskedInChat.Task(task.task, task.terms, deal.permission, opensSheet))
+            AskedInChat.give(AskedInChat.COMPOSER, AskedInChat.Task(task.task, task.terms, deal.permission, opensSheet, task.said))
             onOpen("pantopus://gigs/new")
         }
 

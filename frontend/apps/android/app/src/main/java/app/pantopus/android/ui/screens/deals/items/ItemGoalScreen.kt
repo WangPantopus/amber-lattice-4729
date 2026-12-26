@@ -384,7 +384,7 @@ private fun SellerPart(
                         id ->
                     DealAction("Review ${best.price} offer", { routes.onOffer(id, best.id) }, tag = "goal.review")
                 },
-            lines = listOfNotNull(best.leaves),
+            leaves = best.leaves,
             why = best.money?.let { money -> { DealRows(money.rows) } },
         )
     }

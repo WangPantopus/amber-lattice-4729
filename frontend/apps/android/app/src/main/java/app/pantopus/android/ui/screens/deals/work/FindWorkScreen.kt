@@ -174,7 +174,7 @@ private fun FindWorkForm(
         LevelChoices(levels, terms.level, { viewModel.change(terms.at(it)) }, tag = "findWork.level")
     }
     WorkRules(ui, asksFirst, viewModel::change)
-    AdjustRow(read?.adjustLine, ui.wrongInside(asksFirst), "findWork.adjust") { WorkAdjust(ui, asksFirst, viewModel::change) }
+    AdjustRow(read?.adjustLine, ui.wrongInside(asksFirst), "findWork.adjust", ui.tries) { WorkAdjust(ui, asksFirst, viewModel::change) }
     if (learns) WorkLearning(ui, viewModel)
     WhatYouGet(read?.get.orEmpty(), ui.reading.settled)
     HelperPermission(ui, viewModel::readAgain, routes.onTakenCareOf, viewModel::reload)
