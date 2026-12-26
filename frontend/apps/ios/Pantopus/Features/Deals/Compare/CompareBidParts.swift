@@ -32,7 +32,7 @@ struct LetPantopusCard: View {
     private var level: String {
         switch DealLevel(rawValue: page.liveDeal?.chosenLevel ?? page.liveDeal?.level ?? "") {
         case .handle: "Handle everything. \(DealLevelChoice.reserve.line)"
-        case .negotiate: "Negotiate for me."
+        case .negotiate: "Negotiate for me. \(DealLevelChoice.negotiate.line)"
         default: "Assist me. \(DealWords.assist(isOffers: isOffers))"
         }
     }

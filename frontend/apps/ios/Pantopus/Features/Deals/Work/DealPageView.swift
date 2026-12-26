@@ -249,6 +249,8 @@ struct DealPageView: View {
             }
             if page.isHelpers, page.state == "on", page.repeats == nil { DealJobs(page: page) { over = .gig($0) } }
             if let item = page.item { found(page, item) }
+            // What it did comes before what the person set (drawing 84B); a repeat and a plan are drawn the other way round.
+            if page.repeats == nil, page.schedule == nil { DealHistory(page: page) }
         }
         .padding(.bottom, Spacing.s3)
     }
@@ -401,13 +403,6 @@ private extension DealPageView {
             if let schedule = page.schedule {
                 WeekendJobBeside(schedule: schedule, picked: picked, onOpen: { over = .gig($0) }, onBreakdown: { breakdown = $0 })
             }
-            if page.repeats == nil {
-                DealOverline(text: overline(page))
-                DealRowGroup(rows: rows(page), identifier: "deal.terms")
-            } else {
-                RepeatTermsRows(page: page)
-            }
-            if let words = clock(page) { DealNote(text: words).accessibilityIdentifier("deal.clock") }
             if page.isBuyers, page.state != "over", let household = page.household {
                 HomeShare(dealId: page.id, household: household) { words in
                     if let words { model.toast = ToastMessage(text: words, kind: .success) }
@@ -415,14 +410,21 @@ private extension DealPageView {
                     Task { await model.read() }
                 }
             }
+            if page.repeats == nil {
+                DealOverline(text: overline(page))
+                DealRowGroup(rows: rows(page), identifier: "deal.terms")
+            } else {
+                RepeatTermsRows(page: page)
+            }
+            if let words = clock(page) { DealNote(text: words).accessibilityIdentifier("deal.clock") }
             if page.isHelpers, page.state == "on", page.level == .assist, page.repeats == nil {
                 DealNote(text: "I never widen the distance or lower your minimum by myself.")
             }
-            if !page.isHelpers, page.repeats == nil, let promise = page.promise {
+            if page.repeats == nil, let promise = page.promise {
                 DealNote(text: page.isBuyers ? "\(promise) Nobody sees your limit." : promise)
             }
             if !page.isKnown { DealNote(text: DealWords.newer).accessibilityIdentifier("deal.newer") }
-            DealHistory(page: page)
+            if page.repeats != nil || page.schedule != nil { DealHistory(page: page) }
             if canRepeat(page) {
                 DealQuietButton(act: DealAct(title: "Repeat for new tasks", identifier: "deal.repeatTasks") { repeatTasks(page) })
             }
