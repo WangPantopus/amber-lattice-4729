@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.compose.listing
 
 import app.pantopus.android.data.api.models.listings.ListingCategory
+import app.pantopus.android.ui.screens.deals.items.ItemDraft
 import java.util.UUID
 
 /**
@@ -254,7 +255,14 @@ data class ListingComposeFormState(
     val bestByDay: String? = null,
     /** Comp band from the vision draft; drives the snap-review price track. */
     val priceSuggestion: ListingComposePriceSuggestion? = null,
+    /** What the seller confirmed about it, and how it changes hands (`deal_items`). */
+    val item: ItemDraft = ItemDraft(),
+    /** While editing: what the listing said when the form was opened. Null where it says none of it. */
+    val itemRead: ItemRead? = null,
 ) {
+    /** Given for nothing: it has no price, and nor has bringing it. */
+    val isFree: Boolean get() = priceKind == ListingComposePriceKind.Free || category == ListingComposeCategory.Free
+
     val currentStep: ListingComposeStep get() = ListingComposeStep.fromOrdinal(step)
 
     companion object {

@@ -31,6 +31,7 @@ import app.pantopus.android.ui.screens.deals.compare.CompareBidsViewModel
 import app.pantopus.android.ui.screens.deals.compare.CompareRoutes
 import app.pantopus.android.ui.screens.deals.handle.HandleItTaskSheet
 import app.pantopus.android.ui.screens.deals.handle.HandleItViewModel
+import app.pantopus.android.ui.screens.deals.items.GoalPage
 import app.pantopus.android.ui.screens.deals.talk.TalkRoutes
 import app.pantopus.android.ui.screens.deals.talk.TalkScreen
 import app.pantopus.android.ui.screens.deals.talk.TalkViewModel
@@ -107,6 +108,8 @@ class DealGateViewModel
         val scopeOn: StateFlow<Boolean> = switches.scopeOn
         val dealsOn: StateFlow<Boolean> = switches.dealsOn
 
+        val itemsOn: StateFlow<Boolean> = switches.itemsOn
+
         fun on(need: Need): StateFlow<Boolean> = switches.on(need)
 
         suspend fun checkAgain(need: Need): Boolean = switches.checkAgain(need)
@@ -117,7 +120,7 @@ class DealGateViewModel
  * (it may have been turned on since), and then the page is left for [onOff].
  */
 @Composable
-private fun WhileDealing(
+internal fun WhileDealing(
     need: Need,
     /** Leaves this page by its own name: a sheet over it can be leaving at the same moment. */
     onOff: () -> Unit,
@@ -223,6 +226,7 @@ private fun textArguments(vararg keys: String) = keys.map { navArgument(it) { ty
 
 fun NavGraphBuilder.dealPages(nav: NavHostController) {
     comparePages(nav)
+    itemPages(nav)
     talkPage(nav)
     composable(
         route = DealPages.BID_FORM,
@@ -271,7 +275,9 @@ fun NavGraphBuilder.dealPages(nav: NavHostController) {
                     onPayouts = { nav.openOnce(settingsPaymentsRoute()) },
                 )
             }
-        WhileDealing(Need.Deals, onOff = { nav.popBackStack(DealPages.DEAL_PAGE, inclusive = true) }) { DealScreen(routes) }
+        WhileDealing(Need.AnyDeal, onOff = { nav.popBackStack(DealPages.DEAL_PAGE, inclusive = true) }) {
+            GoalPage(back, task = { DealScreen(routes) }, item = { ItemGoalPage(nav) })
+        }
     }
     findWorkPage(nav)
 }

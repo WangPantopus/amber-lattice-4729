@@ -86,6 +86,8 @@ fun MarketplaceScreen(
     onBack: (() -> Unit)? = null,
     /** A saved search, looked for as the page opens. */
     opensOn: ItemSearch? = null,
+    /** "Find it for me", with the words and the category that stand here; null while it is off. */
+    onFindItem: ((query: String, category: String?) -> Unit)? = null,
     viewModel: MarketplaceViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -128,6 +130,7 @@ fun MarketplaceScreen(
                     onClearExtras = viewModel::clearExtras,
                 )
                 SaveSearchRow(viewModel)
+                onFindItem?.let { FindItemRow(viewModel, it) }
             }
             // While typing in the search box, the first tap on the listings only puts the keyboard away.
             Box(modifier = Modifier.fillMaxSize().firstTapClosesKeyboard().pullRefresh(pullState)) {
