@@ -53,21 +53,24 @@ private val BAR_HEIGHT = 9.dp
 /**
  * The "12 of 16 seats filled · 3 waiting" capacity card with an identity-tinted
  * fill bar (clamps to grayscale when full) and an optional Confirmed / Pending
- * / Waitlisted stat strip. Mirrors iOS `CapacityHeaderCard`.
+ * / Waitlisted stat strip. Mirrors iOS `CapacityHeaderCard`. [filled] is null where no one date is meant (a service's
+ * waitlist): it says how many seats there are, and nothing of how full it is.
  */
 @Composable
 internal fun CapacityHeaderCard(
-    filled: Int,
+    filled: Int?,
     total: Int,
     waiting: Int,
     accent: Color,
     modifier: Modifier = Modifier,
     showStats: Boolean = true,
-    confirmed: Int = filled,
+    confirmed: Int = filled ?: 0,
     pending: Int = 0,
 ) {
-    val isFull = total > 0 && filled >= total
-    val fraction = if (total > 0) (filled.toFloat() / total).coerceIn(0f, 1f) else 0f
+    val taken = filled ?: 0
+    val isFull = total > 0 && taken >= total
+    val fraction = if (total > 0) (taken.toFloat() / total).coerceIn(0f, 1f) else 0f
+    val seats = if (filled == null) "$total seat${if (total == 1) "" else "s"} each time" else "$filled of $total seats filled"
     val barColor = if (isFull) PantopusColors.appBorderStrong else accent
     Column(
         modifier =
@@ -81,7 +84,7 @@ internal fun CapacityHeaderCard(
     ) {
         Row(verticalAlignment = Alignment.Top) {
             Text(
-                text = if (waiting > 0) "$filled of $total seats filled · $waiting waiting" else "$filled of $total seats filled",
+                text = if (waiting > 0) "$seats · $waiting waiting" else seats,
                 style = ExtrasType.body14Bold,
                 color = PantopusColors.appText,
                 modifier = Modifier.weight(1f),
@@ -95,22 +98,24 @@ internal fun CapacityHeaderCard(
                 )
             }
         }
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .height(BAR_HEIGHT)
-                    .clip(RoundedCornerShape(Radii.pill))
-                    .background(PantopusColors.appSurfaceSunken),
-        ) {
+        if (filled != null) {
             Box(
                 modifier =
                     Modifier
-                        .fillMaxWidth(fraction)
+                        .fillMaxWidth()
                         .height(BAR_HEIGHT)
                         .clip(RoundedCornerShape(Radii.pill))
-                        .background(barColor),
-            )
+                        .background(PantopusColors.appSurfaceSunken),
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth(fraction)
+                            .height(BAR_HEIGHT)
+                            .clip(RoundedCornerShape(Radii.pill))
+                            .background(barColor),
+                )
+            }
         }
         if (showStats) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
