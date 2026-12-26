@@ -577,6 +577,13 @@ async function pageLine(offer) {
   return { waits: true, line: `${from} Nothing is held yet.`, also: 'You can also reserve it yourself.' };
 }
 
+/** Which of these offers the bank is being asked for right now. Taken back in this moment, a yes is canceled only once the bank has answered (settle_item_hold). */
+async function askedAmong(offerIds) {
+  const { data, error } = await OURS(supabaseAdmin.from('AgentAttempt').select('provider_ref')).in('provider_ref', offerIds.slice(0, PAGE)).eq('dispatch_state', 'claiming');
+  if (error) throw failed('Holds read failed', error);
+  return new Set(data.map((one) => one.provider_ref));
+}
+
 /** Which of these offers had their card held by itself. Both sides need its page and its buttons then, also somebody who isn't on the list of `deal_reserve`. */
 async function heldAmong(offerIds) {
   const held = new Set();
@@ -607,4 +614,4 @@ async function turnedUp(intent) {
   await itemHold.cancel(intent.id);
 }
 
-module.exports = { pageLine, isBegun, turnedUp, permissionFor, wasForCard, isTakenBack, tellSellers, mayHold, place, afterYes, afterCorrection, heldAmong, sweep, endedByUs, FREE_MS };
+module.exports = { pageLine, isBegun, turnedUp, permissionFor, wasForCard, isTakenBack, tellSellers, mayHold, place, afterYes, afterCorrection, heldAmong, askedAmong, sweep, endedByUs, FREE_MS };

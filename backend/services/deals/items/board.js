@@ -84,10 +84,11 @@ async function tookOf(rows) {
   return out;
 }
 
-const NOT_ALLOWED = { allowed: false, offer: null, offered: false, goes: false };
+const NOT_ALLOWED = { allowed: false, offer: null, offered: false, goes: false, asked: false };
 /**
- * What Pantopus may agree to by itself in each search (../spend/permission.js), and the offer it sent there: Map(rule id → { allowed, offer, offered, goes }). `goes`: that
- * offer is taken back when the search stops, as nobody holds a card for it (take_back_rule_offers). `offered`: it sent one, whatever became of it.
+ * What Pantopus may agree to by itself in each search (../spend/permission.js), and the offer it sent there: Map(rule id → { allowed, offer, offered, goes, asked }). `goes`: that
+ * offer is taken back when the search stops, as nobody holds a card for it (take_back_rule_offers). `offered`: it sent one, whatever became of it. `asked`: the bank is being asked, so it
+ * goes when that has answered.
  */
 async function allowedFor(rows) {
   const out = new Map();
@@ -100,23 +101,24 @@ async function allowedFor(rows) {
   if (watches_.error || sent.error) throw new Error(`Permissions of searches read failed: ${(watches_.error || sent.error).message}`);
   const open = (sent.data || []).filter((offer) => !offer.ending && ['pending', 'countered', 'accepted'].includes(offer.status));
   const yes = open.filter((offer) => offer.status === 'accepted');
-  const held = yes.length ? await require('../spend/hold').heldAmong(yes.map((offer) => offer.id)) : new Set();
+  const [held, asked] = yes.length ? await Promise.all(['heldAmong', 'askedAmong'].map((name) => require('../spend/hold')[name](yes.map((offer) => offer.id)))) : [new Set(), new Set()];
   // One that they are paying for themself stays as well (take_back_rule_offers).
   await Promise.all(yes.filter((offer) => !held.has(offer.id)).map(async (offer) => { if ((await require('../../marketplace/listingOfferService').checkoutPayments(offer)).some((one) => !['canceled', 'failed'].includes(one.payment_status))) held.add(offer.id); }));
   for (const id of ids) {
     const watch = (watches_.data || []).find((one) => one.rule === id && Date.parse(one.expires_at) > Date.now());
     const offer = open.find((one) => one.sent_by_rule === id) || null;
-    out.set(id, { allowed: Boolean(watch), offer, offered: (sent.data || []).some((one) => one.sent_by_rule === id), goes: Boolean(offer && (offer.status !== 'accepted' || (watch?.card && !held.has(offer.id)))) });
+    out.set(id, { allowed: Boolean(watch), offer, offered: (sent.data || []).some((one) => one.sent_by_rule === id), goes: Boolean(offer && (offer.status !== 'accepted' || (watch?.card && !held.has(offer.id)))), asked: Boolean(offer && asked.has(offer.id)) });
   }
   return out;
 }
 /** What a tap does to what Pantopus sent for them, read before it: their own stop cancels a yes that no card is held for, and a pause never does (17-founder-review.md, 83B). */
-function endWords({ allowed, offer, goes }) {
+function endWords({ allowed, offer, goes, asked }) {
   const price = offer && words.dollars(Math.round(Number(offer.amount) * 100));
   const title = offer && `“${clip(offer.listing?.title || 'it', 60)}”`;
   const yes = offer?.status === 'accepted';
   return {
     stop: !offer ? 'Pantopus stops this search. Offers you made stay.' : !yes ? `Pantopus stops this search and takes back the ${price} offer it sent for you. Offers you made yourself stay.`
+      : goes && asked ? `Pantopus stops this search. It’s asking your bank right now to hold your card for ${title}. As soon as that has answered, it lets go of the hold and cancels ${title}.`
       : goes ? `Pantopus stops this search and cancels ${title}: its seller has said yes, and nothing is held on your card for it yet.` : `Pantopus stops this search. ${title}, which it agreed on for you, stays reserved. Open it to release it yourself.`,
     pause: !allowed && !offer ? null : { title: 'Pause this search?', yes: 'Pause', no: 'Keep looking',
       body: !offer ? 'I stop looking, and what you allowed ends. Allow it anew when you go on.' : !yes ? `I stop looking, and take back the ${price} offer I sent for you. Offers you made yourself stay.`

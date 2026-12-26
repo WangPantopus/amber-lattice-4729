@@ -171,9 +171,10 @@ async function sentBy(row, permission) {
   const [price, title] = [words.dollars(Math.round(Number(offer.amount) * 100)), clip(offer.listing?.title || 'it', 60)];
   if (offer.status === 'accepted') {
     const said = ` The seller has said yes to ${price} for “${title}”`;
-    // Taking it back cancels a yes only while Pantopus was to hold the card, and nobody has begun to (take_back_rule_offers). In every other case it stands.
+    // Taking it back cancels a yes only while Pantopus was to hold the card (take_back_rule_offers): at once, or when the bank has answered. In every other case it stands.
     if ((await require('../../marketplace/listingOfferService').checkoutPayments(offer)).some((one) => !['canceled', 'failed'].includes(one.payment_status))) return { line: `${said}, and you’re paying for it yourself.`, back: ` “${title}” stays reserved for you: you’re paying for it yourself.` };
     if (!permission.card) return { line: `${said}. Reserve it yourself, or release it.`, back: ` “${title}” stays reserved for you, as its seller has said yes. Reserve it yourself, or release it.` };
+    if ((await require('./hold').askedAmong([offer.id])).has(offer.id)) return { line: `${said}, and I’m asking your bank to hold it on your card.`, back: ` I’m asking your bank right now to hold your card for “${title}”. As soon as it has answered, I let go of that and cancel “${title}”.` };
     const waits = await require('./hold').pageLine(offer);
     return { line: `${said}${waits?.waits ? `. ${waits.line} ${waits.also}` : ', and nothing is held on your card yet.'}`, back: ` “${title}” is canceled: its seller has said yes, and nothing is held for it yet.` };
   }
