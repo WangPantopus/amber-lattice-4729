@@ -417,9 +417,17 @@ extension NeedsYouNowModel {
         let deals = DealAgentFlags.shared.isOn || ItemDealsFlags.shared.isOn ? ["deal"] : []
         // An item's page and its parts (07-items-contract.md, section 11).
         let items = DealItemsFlags.shared.isOn ? ["listing", "listing_ask", "listing_offers", "listing_talk"] : []
+        let linked = links.filter { DeepLinkRouter.shared.canResolve(path: "pantopus://\($0.link)") }.map(\.name)
+        // One after the other: as a single sum the compiler gave up on it.
+        var kinds: [String] = plans
+        kinds += week
         // Also with its switch off: what was paused for a trip is asked about once more.
-        return plans + week + ["away"] + scope + deals + items
-            + links.filter { DeepLinkRouter.shared.canResolve(path: "pantopus://\($0.link)") }.map(\.name)
-            + (homeId == nil ? [] : ["pickup_days"])
+        kinds += ["away"]
+        kinds += scope
+        kinds += deals
+        kinds += items
+        kinds += linked
+        if homeId != nil { kinds += ["pickup_days"] }
+        return kinds
     }
 }
