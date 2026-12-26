@@ -46,7 +46,7 @@ private const val RECEIVED = "received"
 
 /** Where a buyer's page leads. */
 internal class BuyerRoutes(
-    val onListing: () -> Unit,
+    val onLookAgain: () -> Unit,
     val onCode: () -> Unit,
     val onMessage: (() -> Unit)?,
 )
@@ -71,7 +71,7 @@ internal fun BuyerPart(
             it.line,
             Modifier.testTag("handover.outdated"),
             tone = DealTone.Warn,
-            onClick = routes.onListing,
+            onClick = routes.onLookAgain,
         )
     }
     val now = kept.now
@@ -247,6 +247,8 @@ internal fun HoldFirst(
         card = cardFrom(offer.view?.title ?: dollars(offer.cents), pay.line),
         badge = offer.badge,
         modifier = Modifier.testTag("handover.first"),
+        // Both are read before the hold (17-founder-review.md, 1.2).
+        lines = listOfNotNull(offer.reservation?.beforeHold, pay.note.ifBlank { null }),
         photo = { ThingPhoto(ui.photo, Modifier.fillMaxWidth().height(PHOTO.dp), ui.category) },
         action =
             DealAction(
@@ -308,6 +310,7 @@ private fun HoldStep(
     free: Boolean,
     onHold: () -> Unit,
 ) = DealGroup(Modifier.testTag("handover.pay")) {
+    if (!ui.isToPay) listOfNotNull(beforeHold, pay.note.ifBlank { null }).forEach { DealNote(it) }
     when {
         ui.waitsForBank -> DealCard(STILL_CHECKING, null, Modifier.testTag("handover.waits"), tone = DealTone.Info, live = true)
         !ui.canHold ->
@@ -329,8 +332,6 @@ private fun HoldStep(
                 busy = ui.busy == HandoverViewModel.HOLD,
             )
     }
-    DealNote(pay.note, Modifier.fillMaxWidth(), align = TextAlign.Center)
-    beforeHold?.let { DealNote(it, Modifier.testTag("handover.beforeHold")) }
 }
 
 /** The quiet rows: the chat, any other way to pay with what is missing then, and calling it off. */
@@ -344,7 +345,10 @@ private fun OtherWays(
 ) = DealGroup {
     var open by rememberSaveable { mutableStateOf(false) }
     val other = kept.pay?.other
-    val asksBank = kept.state == "checking"
+    // Nobody knows, or a card is held and its page couldn't be read: nothing here may end the sale beside it.
+    val asksBank = kept.state != "reserved"
+    // Once a card was tried only the seller can say that it was paid another way: the server refuses the buyer's word.
+    val byHand = !asksBank && ui.now == null && ui.offer?.checkout?.paymentStatus == null
     val rows =
         listOfNotNull<@Composable () -> Unit>(
             onMessage?.let {
@@ -372,7 +376,7 @@ private fun OtherWays(
         )
     if (rows.isNotEmpty()) DealRowsCard(rows = rows)
     if (other != null && open) DealNote(other.line, Modifier.testTag("handover.other.line"))
-    if (!asksBank && (open || other == null)) {
+    if (byHand && (open || other == null)) {
         CareButton(
             "I have it",
             { onAsk(RECEIVED) },

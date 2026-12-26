@@ -57,8 +57,15 @@ data class KeptViewDto(
     @Json(name = "total_cents") val totalCents: Int? = null,
     val rows: List<LabeledValueDto> = emptyList(),
     val terms: KeptTermsDto? = null,
+    /** The seller's alone: what the card fee takes and what they receive, in the server's sums. */
+    val money: KeptMoneyDto? = null,
     /** The seller corrected something since: the buyer looks at it first. */
     val outdated: KeptOutdatedDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class KeptMoneyDto(
+    val rows: List<LabeledValueDto> = emptyList(),
 )
 
 @JsonClass(generateAdapter = true)

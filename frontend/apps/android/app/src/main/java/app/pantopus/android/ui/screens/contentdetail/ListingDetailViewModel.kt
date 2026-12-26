@@ -48,7 +48,7 @@ class ListingDetailViewModel
             fun shareUrl(listingId: String): String = "https://pantopus.com/listing/$listingId"
         }
 
-        private val listingId: String = savedStateHandle.get<String>(LISTING_ID_KEY) ?: ""
+        val listingId: String = savedStateHandle.get<String>(LISTING_ID_KEY) ?: ""
 
         private val _state = MutableStateFlow<ContentDetailUiState>(ContentDetailUiState.Loading)
         val state: StateFlow<ContentDetailUiState> = _state.asStateFlow()

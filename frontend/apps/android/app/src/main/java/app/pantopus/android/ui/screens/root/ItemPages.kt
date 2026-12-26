@@ -272,7 +272,7 @@ internal fun NavGraphBuilder.itemPages(nav: NavHostController) {
                 )
             }
         WhileDealing(Need.Items, onOff = { nav.popBackStack(ItemPages.MY_OFFER, inclusive = true) }) {
-            HandoverOr(rememberHandoverRoutes(nav, listingId)) { MyItemOfferScreen(routes) }
+            HandoverOr(rememberHandoverRoutes(nav, listingId)) { looked -> MyItemOfferScreen(routes, looked) }
         }
     }
     composable(

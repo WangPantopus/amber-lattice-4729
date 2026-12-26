@@ -47,7 +47,6 @@ import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealRows
 import app.pantopus.android.ui.screens.deals.DealTone
-import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.screens.settings.rules.CarePage
@@ -63,6 +62,8 @@ class HandoverRoutes(
     val onListing: () -> Unit,
     /** A chat with the other one, about this item. */
     val onMessage: (userId: String, name: String, title: String) -> Unit,
+    /** Where a buyer looks at what the seller corrected; without it, the item's own page. */
+    val onLookAgain: () -> Unit = onListing,
 )
 
 /**
@@ -149,7 +150,7 @@ private fun Kept(
     if (ui.isSeller) {
         SellerPart(ui, online, viewModel)
     } else {
-        BuyerPart(ui, online, viewModel, BuyerRoutes(onListing = routes.onListing, onCode = onCode, onMessage = onMessage))
+        BuyerPart(ui, online, viewModel, BuyerRoutes(onLookAgain = routes.onLookAgain, onCode = onCode, onMessage = onMessage))
     }
     if (onMessage != null && (ui.isSeller || !ui.isBeforeTheHold)) {
         CareTextAction(
@@ -264,9 +265,12 @@ private fun Said(
     if (said == null && online) return
     DealGroup {
         said?.let { DealCard(it.words, null, Modifier.testTag("handover.said"), live = true) }
-        if (!online) DealCard(DealWords.OFFLINE, null, Modifier.testTag("handover.offline"), tone = DealTone.Warn, live = true)
+        if (!online) DealCard(OFFLINE, null, Modifier.testTag("handover.offline"), tone = DealTone.Warn, live = true)
     }
 }
+
+/** Not "Nothing was sent": a step may have arrived right before the connection went. */
+private const val OFFLINE = "You’re offline. This page may have changed since."
 
 /** What it is about: the thing, the price, the day and the hour. */
 @Composable
@@ -277,6 +281,8 @@ private fun What(
     ui.title?.takeIf { ui.isSeller || ui.now != null }?.let { DealLabel(it) }
     val rows = offer.view?.rows.orEmpty().ifEmpty { listOf(LabeledValueDto("Payment total", dollars(offer.cents))) }
     DealRows(rows, Modifier.testTag("handover.rows"))
+    // Once a card is held, the page says it with the payment's own fee.
+    offer.view?.money?.rows?.takeIf { ui.isSeller && ui.isBeforeTheHold }?.let { DealRows(it, Modifier.testTag("handover.money")) }
     ui.clock?.let { DealNote("Times are where it is: $it.", Modifier.testTag("handover.clock")) }
 }
 
@@ -290,18 +296,19 @@ private fun NothingHere(
     val (title, line) =
         when {
             offer == null -> "There’s nothing to hand over here." to "It may be someone else’s, or it’s gone."
+            // The server says nothing about a card here, so this page doesn't either.
             offer.status == KeptOfferDto.ACCEPTED ->
-                "No card is held for this right now." to
-                    if (ui.isSeller) {
-                        "You haven’t been paid in Pantopus. Don’t hand it over unless you were paid another way."
-                    } else {
-                        "Nothing was charged. Agree with the seller on how you pay before you take it."
-                    }
+                "I can’t show how this stands right now." to
+                    if (ui.isSeller) "Don’t hand it over before its page says Paid." else "The listing says how it stands."
+            offer.badge?.key == "canceled" -> "This was canceled." to null
             offer.status == KeptOfferDto.COMPLETED -> "This sale is done." to null
             else -> "This isn’t agreed any more." to if (ui.isSeller) "Don’t hand it over." else "Your card isn’t charged for it."
         }
     val warns = offer?.status == KeptOfferDto.ACCEPTED && ui.isSeller
     ui.said?.let { DealCard(it.words, null, Modifier.testTag("handover.said"), live = true) }
-    DealCard(title, line, Modifier.testTag("handover.none"), tone = if (warns) DealTone.Warn else DealTone.Plain, live = true)
+    DealCard(title, line, Modifier.testTag("handover.none"), tone = if (warns) DealTone.Warn else DealTone.Plain, live = true) {
+        // What went back to them stands under its one word.
+        DealBadge(offer?.badge)
+    }
     CareTextAction("See the listing", onListing, Modifier.fillMaxWidth().testTag("handover.listing"))
 }
