@@ -1121,8 +1121,9 @@ These are yours:
 
 *2 finished: [see them](docs/next-steps/done.md#mail-campaigns-coupons-and-earn-wave-e-added-december-13).*
 
-You asked on December 13 for Wave E to be built from your spec and prototype. All of it is in `dev`, on the web, iPhone and Android, behind two database switches that are off everywhere ([what each turns on](docs/launch-scope-flags-2026-10-01.md#database-switches-for-new-rules-not-launch-cuts)): `business_mail_campaigns` and `mailbox_earn_rewards`.
+You asked on December 13 for Wave E to be built from your spec and prototype. All of it is in `dev`, on the web, iPhone and Android, behind two database switches that were off everywhere when it was built ([what each turns on](docs/launch-scope-flags-2026-10-01.md#database-switches-for-new-rules-not-launch-cuts)): `business_mail_campaigns` and `mailbox_earn_rewards`.
 
+- [x] **Repairs, December 25.** Mail campaigns have been on in production since December 17, and some of their numbers were wrong: "delivered" shrank when a home opted out later, a free-item coupon lost the amount staff typed, a deposit counted as the whole price, refunds in part didn't count, and postcards and free notes showed lines that weren't theirs. A small area can now be sent for what it costs (from $5) instead of $25. What was repaired, and what comes next, is in the [insights design](docs/product/insights-2026-12-25/README.md).
 - [ ] Not checked: real Stripe, even in test mode (no test key on this Mac, so payments and refunds ran against a stand-in); hosted staging; scanning a code with a real phone's camera (the typed code works); uploading a campaign photo to real storage and its picture check; more than 1,200 homes in one delivery.
 
 These are yours, in order:

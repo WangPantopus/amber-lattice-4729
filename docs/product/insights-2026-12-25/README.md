@@ -2,7 +2,7 @@
 
 On December 25, 2026 the founder asked how well Pantopus shows businesses and people how their things are doing, then
 said to follow a five-phase plan in full. This is that plan as a design and a build list, checked against `dev` at
-`5546ecab51`. **Nothing here is built yet.** The screens are drawn on
+`5546ecab51`. **Only the repairs (part 0) are built.** The screens are drawn on
 [one canvas](https://claude.ai/artifact/ECby7zE8QKJzVxjjncTNea) (the founder's, private), 73 of them, a page for each phase. The businesses, people and numbers on them are made up. Two
 reviews checked the set; what each found is applied, or answered under "Where the design differs from the reviews".
 
@@ -164,20 +164,27 @@ Every change to the database is a new column or function. **No new tables.** Eac
 
 ### 0. Repairs first
 
-Mail campaigns were switched on in production on December 17, so these can already reach a real business.
+Mail campaigns were switched on in production on December 17, so these could already reach a real business. Repaired on
+December 25 (`20261226014500_mail_campaign_true_counts.sql`: five columns and one counting function, no new table).
 
-- [ ] A free item or two-for-one keeps the amount staff typed (`offerRedemptions.js`, `scanView` and `redeemForStaff`).
-- [ ] A booking's coupon records what was collected, and the rest as booked (`schedulingPaymentsService.js`).
-- [ ] Partial refunds lower recorded sales; a coupon that expired before its refund is handled.
-- [ ] Delivered stops shrinking when a home changes its settings (`metrics.js` recounts without `suppressed`).
-- [ ] Dismissed, stopped, household opt-outs and mail taken back at the end are counted apart (`opt_out_count` adds them up).
-- [ ] A read of a customer note marks the campaign to be counted (`complete_campaign_read_session`).
-- [ ] The results page and the statement agree about reads under 10, with the subtraction rule above.
-- [ ] Postcards and customer notes lose the lines that aren't theirs, on all three apps and in the statement. Android tells the
-      sender of a free note that it isn't paid for yet.
-- [ ] iPhone shows refunds sent and on their way, the fee kept, and the bank's note.
-- [ ] Every clipped coupon gets the 3-day reminder, not only one saved to the Vault (`couponReminders.js`).
-- [ ] The smallest budget fits the reach, on the server and all three composers.
+- [x] A free item or two-for-one keeps the amount staff typed.
+- [x] A booking's coupon counts what its payments brought in (the deposit, then the bill for the rest), and what is booked and
+      not collected yet is kept apart. A booking that is cancelled has nothing more to come.
+- [x] A sale refunded in part counts less, and one refunded whole after its coupon ended counts nothing.
+- [x] Delivered stays what it was when a home changes its settings later. Mail taken back before its morning was never
+      delivered. Each home's morning is in its own time zone, so the database asks it of each piece.
+- [x] Taken off the shelf, and stopped from this very piece, are counted apart. Neither is shown yet (part 1).
+- [x] A read of a customer note marks the campaign to be counted.
+- [x] The results page and the closing letter follow the rules above: the bill and the coupons used exact, the rest from 10
+      homes up, and nothing another number gives away. Both say "Kept private".
+- [x] Postcards and customer notes have only their own lines, on all three apps and in the letter, and a free note never
+      speaks of paying or refunds.
+- [x] iPhone and Android show a refund on its way, and the bank's note when one came back. iPhone also shows a refund sent, and
+      the fee kept.
+- [x] Every clipped coupon gets the 3-day reminder. One that isn't in the Vault opens Mail: no phone app opens a link to one
+      offer yet.
+- [x] The smallest budget fits the reach, on the server and in all three composers. A small area starts at the budget that
+      covers every home in it.
 
 ### 1. Trustworthy mail results
 

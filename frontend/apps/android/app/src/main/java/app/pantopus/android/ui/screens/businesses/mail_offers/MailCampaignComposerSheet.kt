@@ -959,13 +959,13 @@ private fun BudgetStep(
     val ours = state.reach?.pantopus
     Overline("Budget: the most you can be charged")
     ChipRow(
-        MailCampaignComposerViewModel.BUDGET_PRESETS,
+        state.budgetChoices,
         form.budgetCents.takeIf { form.customBudget.isBlank() },
         { MoneyText.money(it).removeSuffix(".00") },
         { "mailComposer.budget.$it" },
-    ) { cents -> viewModel.edit { it.copy(budgetCents = cents, customBudget = "") } }
+    ) { cents -> viewModel.pickBudget(cents) }
     PantopusTextField(
-        label = "Or another amount ($25 to $5,000)",
+        label = "Or another amount (${MoneyText.money(state.budgetMin).removeSuffix(".00")} to $5,000)",
         value = form.customBudget,
         onValueChange = { viewModel.setCustomBudget(it.take(8)) },
         keyboardType = KeyboardType.Decimal,
