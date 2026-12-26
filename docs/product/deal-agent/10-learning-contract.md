@@ -8,6 +8,8 @@
 
 Anything that changes after December 25, 2026 is listed here with its date and reason. Fields are added, not renamed.
 
+- **December 25, 2026:** a weekend plan's row on Taken care of has no `progress`. Its headline and count stood in place of the plan's own line, "$205 of $300 booked. One job to review." (section 9).
+
 ## 1. In short, and the switch
 
 - After something is finished, a person may be asked **"Would you choose this again?"**.

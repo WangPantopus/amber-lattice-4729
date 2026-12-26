@@ -24,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,14 +40,18 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.data.api.models.ai.AICareConfirmDto
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.components.toastDurationMillis
+import app.pantopus.android.ui.screens.deals.items.inDollars
+import app.pantopus.android.ui.screens.deals.items.stands
 import app.pantopus.android.ui.screens.inbox.items.SendInChat
 import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
+import app.pantopus.android.ui.screens.settings.rules.CareQuestion
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
@@ -55,6 +60,7 @@ import app.pantopus.android.ui.theme.Spacing
 import com.stripe.android.paymentsheet.rememberPaymentSheet
 
 @Composable
+@Suppress("LongParameterList")
 fun ListingDetailScreen(
     onBack: () -> Unit = {},
     onOpenMessages: (app.pantopus.android.data.api.models.listings.ListingDto) -> Unit = {},
@@ -64,6 +70,8 @@ fun ListingDetailScreen(
     onEditListing: ((app.pantopus.android.data.api.models.listings.ListingDto) -> Unit)? = null,
     /** A sold listing's "Find similar": the host opens the marketplace. */
     onFindSimilar: (() -> Unit)? = null,
+    /** Where what an item's facts add leads to; null in a preview. */
+    items: ListingItemRoutes? = null,
     viewModel: ListingDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -76,6 +84,7 @@ fun ListingDetailScreen(
     var offerError by remember { mutableStateOf<String?>(null) }
     // The buyer's open offer ("Your offer $X"): shown with Withdraw, as on web.
     var myOfferSheetVisible by remember { mutableStateOf(false) }
+    var confirmVisible by rememberSaveable { mutableStateOf(false) }
     var toastText by remember { mutableStateOf<String?>(null) }
     var toastKind by remember { mutableStateOf(ToastKind.Success) }
 
@@ -111,6 +120,10 @@ fun ListingDetailScreen(
     }
 
     LaunchedEffect(Unit) { viewModel.load() }
+    SaidByTheOffer(items) {
+        toastKind = ToastKind.Success
+        toastText = it
+    }
     LaunchedEffect(toastText) {
         if (toastText != null) {
             // "Saved." has a button, so it stays long enough to reach it.
@@ -142,13 +155,18 @@ fun ListingDetailScreen(
             )
         }.orEmpty()
 
+    val talks = listingTalkWay(viewModel, items, onSay = showCheckoutError)
+
     ContentDetailShell(
-        state = state,
+        state = state.suggestingTerms(talks?.list?.start),
+        onQuietAction = { talks?.onSuggest?.invoke() },
         onBack = onBack,
         onPrimaryAction = {
             onListingPrimaryAction(
                 viewModel = viewModel,
+                items = items,
                 continueCheckout = continueCheckout,
+                askHaveIt = { confirmVisible = true },
                 onFindSimilar = onFindSimilar,
                 onViewOffers = onViewOffers,
                 showMyOffer = { myOfferSheetVisible = true },
@@ -169,6 +187,8 @@ fun ListingDetailScreen(
             }
         },
         activeGlassActions = setOfNotNull(PantopusIcon.Bookmark.takeIf { saved }),
+        notice = { ListingItemNotice(viewModel, items, talks?.list?.talks?.firstOrNull()) },
+        scrollFooter = { ListingItemParts(viewModel, items) },
     )
 
     if (sheetVisible) {
@@ -199,6 +219,18 @@ fun ListingDetailScreen(
                 },
             )
         }
+    }
+
+    if (confirmVisible && state is ContentDetailUiState.Loaded) {
+        HaveIt(
+            viewModel,
+            onPaid = {
+                toastKind = ToastKind.Success
+                toastText = it
+            },
+            onError = showCheckoutError,
+            onClose = { confirmVisible = false },
+        )
     }
 
     if (myOfferSheetVisible) {
@@ -237,20 +269,81 @@ fun ListingDetailScreen(
     }
 }
 
+/** What the offer's form left to say once it closed. */
+@Composable
+private fun SaidByTheOffer(
+    items: ListingItemRoutes?,
+    onSay: (String) -> Unit,
+) {
+    val said = items?.said?.collectAsStateWithLifecycle()?.value
+    LaunchedEffect(said) {
+        if (said != null) {
+            onSay(said)
+            items.onSaid()
+        }
+    }
+}
+
+/**
+ * Where the listing has its hours, the dock leads to an offer with a day and an hour, or to the buyer's own: not to a payment,
+ * nor to the seller's list. False: it leads where it always did.
+ */
+private fun openedItemOffer(
+    viewModel: ListingDetailViewModel,
+    items: ListingItemRoutes?,
+): Boolean {
+    val listing = viewModel.listingSnapshot()
+    if (items == null || listing?.item == null) return false
+    val pays = viewModel.hasCheckoutAction() && !viewModel.mustLookAgain()
+    if (viewModel.isOwnedByMe() || viewModel.isSold() || pays) return false
+    if (viewModel.newestOfferSnapshot()?.stands == true) items.onMyOffer(listing.id) else items.onOffer(listing.id)
+    return true
+}
+
+/** "Do you have it?", while the server asks: a yes goes for exactly what the question said. */
+@Composable
+private fun HaveIt(
+    viewModel: ListingDetailViewModel,
+    onPaid: (String) -> Unit,
+    onError: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    val confirm = viewModel.confirmSnapshot() ?: return
+    // The server's own question before the held card is charged.
+    CareQuestion(
+        AICareConfirmDto(confirm.title, confirm.body, confirm.yes, confirm.no.ifBlank { "Not yet" }),
+        onYes = {
+            onClose()
+            viewModel.confirmReceived(
+                confirm,
+                onPaid = { onPaid("Paid ${inDollars(confirm.totalCents)}. It’s yours.") },
+                onError = onError,
+            )
+        },
+        onNo = onClose,
+    )
+}
+
 /**
  * The dock's primary button: checkout once an offer is accepted, "Find similar" on a sold listing, the seller's
  * offers, the buyer's open offer, or a new offer.
  */
+@Suppress("LongParameterList")
 private fun onListingPrimaryAction(
     viewModel: ListingDetailViewModel,
+    items: ListingItemRoutes?,
     continueCheckout: () -> Unit,
+    askHaveIt: () -> Unit,
     onFindSimilar: (() -> Unit)?,
     onViewOffers: ((app.pantopus.android.data.api.models.listings.ListingDto) -> Unit)?,
     showMyOffer: () -> Unit,
     showOfferSheet: () -> Unit,
 ) {
+    if (openedItemOffer(viewModel, items)) return
     val listing = viewModel.listingSnapshot()
-    if (viewModel.hasCheckoutAction()) {
+    if (viewModel.hasCheckoutAction() && viewModel.confirmSnapshot() != null) {
+        askHaveIt()
+    } else if (viewModel.hasCheckoutAction()) {
         continueCheckout()
     } else if (viewModel.isSold()) {
         // A sold listing's "Find similar" browses the marketplace; a sold listing takes no offers.

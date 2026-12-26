@@ -256,3 +256,6 @@ internal fun GigDto.titleAndDay(now: Instant = Instant.now()): String {
     // "Clear the leaves Saturday" says its day already.
     return if (title.trim().endsWith(day, ignoreCase = true)) title.trim() else "$title · $day"
 }
+
+/** An amount from the server as somebody would have typed it. */
+internal fun Int?.asTyped(): String = this?.takeIf { it > 0 }?.let { typedDollars(it / 100.0) }.orEmpty()

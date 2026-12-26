@@ -2,6 +2,10 @@
 
 package app.pantopus.android.data.api.models.listing_offers
 
+import app.pantopus.android.data.api.models.deals.DealBadgeDto
+import app.pantopus.android.data.api.models.deals.LabeledValueDto
+import app.pantopus.android.data.api.models.deals.OfferOutdatedDto
+import app.pantopus.android.data.api.models.deals.OfferTermsSeenDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -48,6 +52,30 @@ data class ListingOfferDto(
     val buyer: ListingOfferUserDto? = null,
     val seller: ListingOfferUserDto? = null,
     val checkout: ListingCheckoutSummaryDto? = null,
+    /** How the offer reads and what a yes to it is about, from a server that knows (`deal_items`). */
+    val view: ListingOfferViewDto? = null,
+    val badge: DealBadgeDto? = null,
+    /** An accepted one holds the item until then. */
+    @Json(name = "accepted_until") val acceptedUntil: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class ListingOfferViewDto(
+    /** Goes back with a yes: it counts for the offer that was read, and no other. */
+    @Json(name = "terms_key") val termsKey: String? = null,
+    @Json(name = "total_cents") val totalCents: Int = 0,
+    /** Null: it only names a price. */
+    val terms: OfferTermsSeenDto? = null,
+    val rows: List<LabeledValueDto> = emptyList(),
+    val outdated: OfferOutdatedDto? = null,
+) {
+    override fun toString(): String = "ListingOfferView"
+}
+
+/** Body for `POST /api/listings/:listingId/offers/:offerId/accept`. */
+@JsonClass(generateAdapter = true)
+data class AcceptListingOfferBody(
+    @Json(name = "terms_key") val termsKey: String? = null,
 )
 
 /**
@@ -85,4 +113,32 @@ data class ListingCheckoutSummaryDto(
     val state: String = "unavailable",
     @Json(name = "can_continue") val canContinue: Boolean = false,
     @Json(name = "payment_status") val paymentStatus: String? = null,
+    /** While the buyer's card is held: what they are asked, and what their yes counts for. */
+    val confirm: ListingConfirmDto? = null,
+)
+
+/**
+ * "Do you have it?" (docs/product/deal-agent/07-items-contract.md, section 5.1). Only the buyer's own yes charges the card that
+ * is held for them, for this offer, this total and these terms.
+ */
+@JsonClass(generateAdapter = true)
+data class ListingConfirmDto(
+    @Json(name = "total_cents") val totalCents: Int,
+    @Json(name = "terms_key") val termsKey: String? = null,
+    val title: String = "",
+    val body: String? = null,
+    /** "I have it. Pay $230" */
+    val yes: String = "",
+    val no: String = "",
+)
+
+/**
+ * Body for `POST /api/listings/:listingId/offers/:offerId/complete`. From a buyer whose card is held: exactly what was read.
+ * From the seller, [paidAnotherWay] lets such a hold go; without it the buyer is asked to confirm.
+ */
+@JsonClass(generateAdapter = true)
+data class CompleteListingOfferBody(
+    @Json(name = "total_cents") val totalCents: Int? = null,
+    @Json(name = "terms_key") val termsKey: String? = null,
+    @Json(name = "paid_another_way") val paidAnotherWay: Boolean? = null,
 )

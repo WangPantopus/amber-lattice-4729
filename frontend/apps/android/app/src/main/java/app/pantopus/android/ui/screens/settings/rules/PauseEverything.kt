@@ -12,6 +12,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.routing.DeepLinkRouter
+import app.pantopus.android.data.api.models.deals.PauseCardDto
 import app.pantopus.android.data.api.models.deals.PausePreviewResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.DealsRepository
@@ -23,6 +25,7 @@ import app.pantopus.android.ui.screens.autopilot.DecisionSheet
 import app.pantopus.android.ui.screens.autopilot.DecisionUi
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealGroup
+import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
@@ -84,6 +87,8 @@ class PauseEverythingViewModel
 @Suppress("CyclomaticComplexMethod")
 internal fun PauseEverythingSheet(
     onClose: () -> Unit,
+    /** Something that stays, opened to end it by hand. */
+    onOpenLink: (String) -> Unit,
     taken: TakenCareViewModel,
     viewModel: PauseEverythingViewModel = hiltViewModel(),
 ) {
@@ -139,16 +144,37 @@ internal fun PauseEverythingSheet(
         onClose = onClose,
         picture = {
             if (shown != null) {
-                DealGroup(Modifier.testTag("takenCare.pauseCards")) {
-                    shown.cards.forEach {
-                            card ->
-                        DealCard(card.title, card.line, tone = if (card.tone == "warn") DealTone.Warn else DealTone.Plain)
-                    }
-                    shown.note?.let { DealNote(it) }
-                }
+                shown.cards.firstOrNull()?.let { PauseCard(it, Modifier.testTag("takenCare.pauseCards")) }
             } else if (ui.loading) {
-                CareRowsPlaceholder(rows = 2)
+                CareRowsPlaceholder(rows = 1)
+            }
+        },
+        // What stays never stands between somebody and stopping it all (the founder's review, 1.6).
+        below = {
+            val stays = shown?.cards.orEmpty().drop(1)
+            if (stays.isNotEmpty() || shown?.note != null) {
+                DealGroup(Modifier.testTag("takenCare.stays")) {
+                    if (stays.isNotEmpty()) DealLabel("What stays")
+                    stays.forEach {
+                        PauseCard(
+                            it,
+                            onOpen =
+                                it.link?.takeIf(DeepLinkRouter::canRoute)?.let {
+                                        link ->
+                                    { onOpenLink(link) }
+                                },
+                        )
+                    }
+                    shown?.note?.let { DealNote(it) }
+                }
             }
         },
     )
 }
+
+@Composable
+private fun PauseCard(
+    card: PauseCardDto,
+    modifier: Modifier = Modifier,
+    onOpen: (() -> Unit)? = null,
+) = DealCard(card.title, card.line, modifier, tone = if (card.tone == "warn") DealTone.Warn else DealTone.Plain, onClick = onOpen)
