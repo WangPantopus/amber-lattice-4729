@@ -622,6 +622,12 @@ function FinalBill({ card, onClose, onSent }: FormProps & { card: businessQuotes
                   <span className="whitespace-nowrap tabular-nums">{line.total_text}</span>
                 </li>
               ))}
+              {/* The quote's own tax, until it is opened to be changed below: then the box holds the whole bill's. */}
+              {tax === null && bill.tax_cents > 0 && (
+                <li className="flex items-baseline justify-between gap-4 py-2 text-sm text-app-text" data-testid="quote-bill-tax">
+                  <span>Sales tax</span><span className="whitespace-nowrap tabular-nums">${dollarsText(bill.tax_cents)}</span>
+                </li>
+              )}
             </ul>
             {bill.deposit_paid_cents > 0 && bill.deposit_paid_text && (
               <p className="-mt-2 text-xs text-app-text-secondary">{bill.deposit_paid_text} deposit paid, already taken off.</p>
