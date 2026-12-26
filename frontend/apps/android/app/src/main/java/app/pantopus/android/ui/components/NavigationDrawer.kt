@@ -119,6 +119,7 @@ enum class NavigationDrawerDestination {
     MyBeacon,
     MyListings,
     MyPulse,
+    Scheduling,
     SupportTrains,
     MyTasks,
     MyBids,
@@ -230,7 +231,7 @@ enum class NavigationDrawerDestination {
                 // Launch cut #7 (Household extras): bills, package tracking, pets and polls.
                 HomeBills, HomePackages, HomePets, HomePolls -> LaunchFeatures.householdExtras
                 // Launch cut #5 (Public scheduling).
-                MyBookings, BusinessBookings, BusinessBookingSetup -> LaunchFeatures.publicScheduling
+                MyBookings, Scheduling, BusinessBookings, BusinessBookingSetup -> LaunchFeatures.publicScheduling
                 // Launch cuts #7 + #5: the home calendar carries scheduling tools (its route needs both).
                 HomeCalendar -> LaunchFeatures.householdExtras && LaunchFeatures.publicScheduling
                 // Launch cut #10 (Mailbox): the personal and home mailbox rows.
@@ -594,6 +595,7 @@ private val personalSections: List<NavigationDrawerSection> =
                 listOf(
                     item(PantopusIcon.Radio, "My Beacon", NavigationDrawerDestination.MyBeacon),
                     item(PantopusIcon.Tag, "My Listings", NavigationDrawerDestination.MyListings),
+                    item(PantopusIcon.CalendarClock, "Scheduling", NavigationDrawerDestination.Scheduling),
                     item(PantopusIcon.FileText, "My Pulse", NavigationDrawerDestination.MyPulse),
                     item(PantopusIcon.Utensils, "Support Trains", NavigationDrawerDestination.SupportTrains),
                     item(PantopusIcon.ListChecks, "My Tasks", NavigationDrawerDestination.MyTasks),

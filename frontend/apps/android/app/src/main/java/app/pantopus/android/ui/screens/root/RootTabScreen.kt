@@ -724,6 +724,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import app.pantopus.android.ui.screens.scheduling.invoices.InvoiceDetailScreen as SchedulingInvoiceDetailScreen
@@ -3336,16 +3337,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             )
         }
     ClosesKeyboardOnNavigation(navController)
-    // P6.6 — system share / mail + contacts picker for the placeholder sweep.
+    // P6.6 — system share / mail for the placeholder sweep.
     val appContext = androidx.compose.ui.platform.LocalContext.current
     // Every invite carries the person's own link (pantopus.com/join/<code>).
     val inviteShare: InviteShareViewModel = hiltViewModel()
-    val findPeopleLauncher =
-        androidx.activity.compose.rememberLauncherForActivityResult(
-            androidx.activity.result.contract.ActivityResultContracts.PickContact(),
-        ) { uri ->
-            if (uri != null) inviteShare.share(appContext, InviteLinks.INVITE_MESSAGE, "Invite to Pantopus")
-        }
     val sessionViewModel: RootSessionViewModel = hiltViewModel()
     val chatBadgeViewModel: ChatBadgeViewModel = hiltViewModel()
     val mailBadgeViewModel: MailBadgeViewModel = hiltViewModel()
@@ -3522,11 +3517,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { christmasCards.refresh() }
-    val openChristmasCards: () -> Unit = { navController.openTabRoot(PantopusRoute.Mail, ChildRoutes.mailboxCards(null)) }
+    val openChristmasCards: () -> Unit = { navController.navigate(ChildRoutes.mailboxCards(null)) { launchSingleTop = true } }
     val sendCardTo: ((String, String) -> Unit)? =
         if (LaunchFeatures.holidayCards && LaunchFeatures.mailbox) {
-            // On the Mail tab, as every way into a card opens it, so the flow's "See it in Sent" lands on the Mailbox.
-            { userId, name -> navController.openTabRoot(PantopusRoute.Mail, ChildRoutes.mailboxCardsTo(userId, name)) }
+            // Over the chat or the page it was asked for on, so Back returns there. "See it in Sent" goes to Mail.
+            { userId, name -> navController.navigate(ChildRoutes.mailboxCardsTo(userId, name)) }
         } else {
             null
         }
@@ -3710,6 +3705,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val pendingDeepLink by DeepLinkRouter.pending.collectAsStateWithLifecycle()
     // Business Mode's way in for links (nav simplification NAV-6): filled in below, once the person's businesses are read.
     val bizLinks = remember { BizLinkHolder() }
+    val businessScope = rememberCoroutineScope()
     // Fetches nothing until a chat link needs its direct room's other person.
     val deepLinkChatResolver: DeepLinkChatResolverViewModel = hiltViewModel()
     val aroundYouLinks: AroundYouLinkResolverViewModel = hiltViewModel()
@@ -4632,6 +4628,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     SideEffect {
         bizLinks.lists = switcher.state
         bizLinks.open = openBusinessTab
+        bizLinks.refresh = switcher::refresh
         bizLinks.leave = leaveForLink
         bizLinks.stayPersonal = { bizReopened = true }
         bizLinks.tabsOpen = { navController.isOnBackStack(ChildRoutes.BIZ_HOME) }
@@ -5504,8 +5501,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 composable(ChildRoutes.MY_BUSINESSES) {
                     MyBusinessesScreen(
-                        // B3.2 — an owned business opens its owner dashboard (A10.7).
-                        onOpenBusiness = { businessId -> navController.navigate(ChildRoutes.businessOwner(businessId)) },
+                        // One front page for a business: Business Mode, as from the menu (its older page only where the mode
+                        // can't open it).
+                        onOpenBusiness = { businessId ->
+                            businessScope.launch {
+                                if (!bizLinks.openHome(businessId)) navController.navigate(ChildRoutes.businessOwner(businessId))
+                            }
+                        },
                         onRegister = { navController.navigate(ChildRoutes.CREATE_BUSINESS) },
                         onClaim = {
                             navController.navigate(if (businessMapOn) ChildRoutes.BUSINESS_MAP else ChildRoutes.DISCOVER_BUSINESSES)
@@ -5516,9 +5518,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 composable(ChildRoutes.CREATE_BUSINESS) {
                     CreateBusinessWizardScreen(
                         onDismiss = { navController.popBackStack() },
+                        // A new business starts in Business Mode, where its orders, catalog and money are.
                         onOpenBusiness = { businessId ->
-                            navController.popBackStack(ChildRoutes.CREATE_BUSINESS, inclusive = true)
-                            navController.navigate(ChildRoutes.businessOwner(businessId))
+                            businessScope.launch {
+                                val mode = bizLinks.find(businessId)
+                                navController.popBackStack(ChildRoutes.CREATE_BUSINESS, inclusive = true)
+                                if (!bizLinks.openHome(mode)) navController.navigate(ChildRoutes.businessOwner(businessId))
+                            }
                         },
                         // The claim flow's "A document": the existing upload, over the new draft's dashboard.
                         onUploadDocument = { businessId ->
@@ -5543,8 +5549,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     CreateBusinessWizardScreen(
                         onDismiss = { navController.popBackStack() },
                         onOpenBusiness = { businessId ->
-                            navController.popBackStack(ChildRoutes.CREATE_BUSINESS_CLAIM, inclusive = true)
-                            navController.navigate(ChildRoutes.businessOwner(businessId))
+                            businessScope.launch {
+                                val mode = bizLinks.find(businessId)
+                                navController.popBackStack(ChildRoutes.CREATE_BUSINESS_CLAIM, inclusive = true)
+                                if (!bizLinks.openHome(mode)) navController.navigate(ChildRoutes.businessOwner(businessId))
+                            }
                         },
                         onUploadDocument = { businessId ->
                             navController.popBackStack(ChildRoutes.CREATE_BUSINESS_CLAIM, inclusive = true)
@@ -5902,9 +5911,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenMembers = { homeId ->
                             navController.navigate(ChildRoutes.homeMembers(homeId))
                         },
-                        onOpenOwnership = { homeId ->
-                            navController.navigate(ChildRoutes.homeOwnershipSecurity(homeId))
-                        },
+                        // The owners themselves, with adding one and handing the home over. Discoverability and the claim
+                        // rules stay in Home settings, "Ownership & Security".
+                        onOpenOwnership = { homeId -> navController.navigate(ChildRoutes.homeOwners(homeId)) },
                         onOpenRecord = { homeId -> navController.navigate(ChildRoutes.homeRecord(homeId)) },
                         onOpenResidencyStatus = { homeId -> navController.navigate(ChildRoutes.homeResidency(homeId)) },
                         // A recorded sale's notification opens this page (VERIFY2).
@@ -7338,7 +7347,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     navController.navigate(ChildRoutes.homeOwnershipSecurity(homeId))
                                 HomeSettingsRoute.People ->
                                     navController.navigate(ChildRoutes.homeMembers(homeId))
-                                HomeSettingsRoute.InviteLink ->
+                                HomeSettingsRoute.Invite ->
+                                    navController.navigate(ChildRoutes.homeMembers(homeId, MembersTab.INVITE))
+                                HomeSettingsRoute.GuestPasses ->
                                     // A13.6 — the guest-pass manager
                                     // (Active / Past + revoke). The Add
                                     // Guest form is reachable from its FAB.
@@ -7490,6 +7501,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         // "See it in Sent": the Mailbox under it opens Sent, and the card's page goes on top.
                         onSeeInSent = { id ->
                             navController.popBackStack()
+                            // Asked for from a chat, a profile, the menu or Today, the card stood over that: Sent is in Mail.
+                            if (navController.currentDestination?.route != PantopusRoute.Mail.path) {
+                                navController.openTabRoot(PantopusRoute.Mail)
+                            }
                             HolidayCardsRepository.announceShowSent()
                             // A list's "See them in Sent": Sent itself.
                             id?.let { navController.navigate(ChildRoutes.mailboxSentCard(it)) }
@@ -8582,6 +8597,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     UniversalSearchScreen(
                         initialWords = entry.arguments?.getString(ChildRoutes.UNIVERSAL_SEARCH_WORDS_KEY).orEmpty(),
                         goTo = goToRoutes,
+                        onInvite = { inviteShare.share(appContext, InviteLinks.INVITE_MESSAGE, "Invite to Pantopus") },
                         onOpenCard = { kind, going ->
                             navController.navigate(kind?.let { ChildRoutes.card(it, going) } ?: ChildRoutes.CARD_SHEET)
                         },
@@ -8815,7 +8831,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             navController.navigate(ChildRoutes.chatConversation(row))
                         },
                         onFindPeople = {
-                            findPeopleLauncher.launch(null)
+                            navController.navigate(ChildRoutes.UNIVERSAL_SEARCH)
                         },
                         onOpenProfile = { userId -> navController.navigate(ChildRoutes.publicProfile(userId)) },
                         onOpenBlockedUsers = { navController.navigate(ChildRoutes.SETTINGS_BLOCKED_USERS) },
@@ -11332,7 +11348,6 @@ private fun PlaceDashboardDestination(
             onOpenVerifiedHomes = { navController.navigate(ChildRoutes.VERIFIED_HOMES_NEARBY) },
             onInviteNeighbors = { inviteShare.share(context, NEIGHBORHOOD_INVITE_MESSAGE, "Invite homes near you") },
             // The just-moved card's mail step: a mailbox page, so it opens on the Mail tab.
-            onOpenMailDay = { navController.openTabRoot(PantopusRoute.Mail, ChildRoutes.mailDay()) },
             onOpenPrivacyMirror = { navController.navigate(ChildRoutes.placePrivacyMirror(homeId)) },
             onOpenHomeTools = { navController.navigate(ChildRoutes.homeDashboard(homeId)) },
             onOpenHomeShortcut = { shortcut ->
@@ -11614,6 +11629,8 @@ private fun routeForDrawer(
         NavigationDrawerDestination.MyBeacon -> ChildRoutes.MY_BEACON
         NavigationDrawerDestination.MyListings -> ChildRoutes.MY_LISTINGS
         NavigationDrawerDestination.MyPulse -> ChildRoutes.MY_POSTS
+        // A person's own booking page, services, hours and the bookings people made with them.
+        NavigationDrawerDestination.Scheduling -> SchedulingRoutes.HUB
         NavigationDrawerDestination.SupportTrains -> ChildRoutes.SUPPORT_TRAINS
         NavigationDrawerDestination.MyTasks -> ChildRoutes.MY_TASKS
         NavigationDrawerDestination.MyBids -> ChildRoutes.MY_BIDS
@@ -11748,7 +11765,7 @@ private fun routeForGoTo(place: GoToPlaceDto): String? =
     if (place.homeId != null) {
         homeRouteForGoTo(place.key, place.homeId.orEmpty())
     } else {
-        moneyRouteForGoTo(place.key) ?: accountRouteForGoTo(place.key) ?: otherRouteForGoTo(place.key)
+        moneyRouteForGoTo(place.key) ?: accountRouteForGoTo(place.key) ?: mailRouteForGoTo(place.key) ?: otherRouteForGoTo(place.key)
     }
 
 private fun moneyRouteForGoTo(key: String): String? =
@@ -11763,11 +11780,14 @@ private fun moneyRouteForGoTo(key: String): String? =
         "orders" -> ChildRoutes.myOrders(ActivitySegment.Orders)
         "bookings" -> ChildRoutes.myOrders(ActivitySegment.Bookings).takeIf { LaunchFeatures.publicScheduling }
         "rewards" -> ChildRoutes.myOrders(ActivitySegment.Rewards)
+        "session_packages" -> SchedulingRoutes.MY_PACKAGES.takeIf { LaunchFeatures.publicScheduling }
+        "booking_page" -> SchedulingRoutes.HUB.takeIf { LaunchFeatures.publicScheduling }
         "activity" -> ChildRoutes.myOrders(null)
         "shop" -> ChildRoutes.ORDER_BOOK_SHOP
         else -> null
     }
 
+@Suppress("CyclomaticComplexMethod")
 private fun accountRouteForGoTo(key: String): String? =
     when (key) {
         "profile", "invite_people" -> PantopusRoute.Profile.path
@@ -11782,8 +11802,31 @@ private fun accountRouteForGoTo(key: String): String? =
         "memory" -> ChildRoutes.SETTINGS_MEMORY
         "taken_care_of" -> ChildRoutes.SETTINGS_RULES
         "help" -> ChildRoutes.SETTINGS_HELP
+        "tips" -> ChildRoutes.GUIDANCE_TIPS
+        "legal" -> ChildRoutes.SETTINGS_LEGAL
+        "data_export" -> ChildRoutes.SETTINGS_DATA_EXPORT
+        "known_businesses" -> ChildRoutes.SETTINGS_BUSINESSES_THAT_KNOW_ME
+        // Both are cards of the Privacy page.
+        "app_lock", "made_up_name" -> ChildRoutes.SETTINGS_PRIVACY
+        // "Games and teams" there.
+        "teams" -> ChildRoutes.SETTINGS_NOTIFICATIONS
+        // Its share button is at the top right.
+        "share_profile" -> PantopusRoute.Profile.path
         else -> null
     }
+
+/** What Mail holds; none while Mail is off, letters and community mail also while its extras are. */
+private fun mailRouteForGoTo(key: String): String? =
+    when (key) {
+        "mail_search" -> ChildRoutes.MAILBOX_SEARCH
+        "hold_mail" -> ChildRoutes.MAILBOX_VACATION
+        "stamps", "stamp_book" -> ChildRoutes.STAMPS
+        "mail_tasks" -> ChildRoutes.mailTaskList()
+        "mail_records" -> ChildRoutes.MAILBOX_HOME_RECORDS
+        "write_letter" -> ChildRoutes.CEREMONIAL_MAIL.takeIf { LaunchFeatures.mailExtras }
+        "mail_community" -> ChildRoutes.MAILBOX_COMMUNITY.takeIf { LaunchFeatures.mailExtras }
+        else -> null
+    }.takeIf { LaunchFeatures.mailbox }
 
 @Suppress("CyclomaticComplexMethod")
 private fun otherRouteForGoTo(key: String): String? =
@@ -11802,6 +11845,11 @@ private fun otherRouteForGoTo(key: String): String? =
         "new_message" -> ChildRoutes.NEW_MESSAGE
         "new_group" -> ChildRoutes.NEW_GROUP
         "connections" -> ChildRoutes.CONNECTIONS
+        "find_people" -> ChildRoutes.UNIVERSAL_SEARCH
+        "verified_homes" -> ChildRoutes.VERIFIED_HOMES_NEARBY
+        "other_address" -> ChildRoutes.SAVE_PLACE
+        // My homes ends with "Rental properties on the web".
+        "rentals" -> ChildRoutes.MY_HOMES
         "notifications" -> ChildRoutes.NOTIFICATIONS
         "saved" -> ChildRoutes.saved(null)
         "saved_posts" -> ChildRoutes.saved("posts")
@@ -11840,6 +11888,11 @@ private fun homeRouteForGoTo(
         "verify_address" -> ChildRoutes.verifyResidency(id)
         "home_settings" -> ChildRoutes.homeSettings(id)
         "home_transfer" -> ChildRoutes.homeOwners(id)
+        "home_tools" -> ChildRoutes.homeDashboard(id)
+        "home_block" -> ChildRoutes.placeDetail(id, PlaceDetailGroup.BLOCK.slug)
+        "home_seen" -> ChildRoutes.placePrivacyMirror(id)
+        "home_notes" -> ChildRoutes.NEIGHBOR_INBOX
+        "message_homes" -> ChildRoutes.neighborCompose(id, "")
         else -> null
     }
 
@@ -11953,6 +12006,7 @@ private data class BizLanding(
 )
 
 /** Business links (`/app/businesses/:id/dashboard?tab=…`, notices) → Business Mode's tab + sub-tab (NAV-6). */
+@Suppress("CyclomaticComplexMethod")
 private fun bizLanding(section: String?): BizLanding =
     when (section) {
         "orders" -> BizLanding(BusinessTab.Orders, BusinessSub.Orders)
@@ -11961,6 +12015,7 @@ private fun bizLanding(section: String?): BizLanding =
         "inbox" -> BizLanding(BusinessTab.Orders, BusinessSub.Inbox)
         "catalog" -> BizLanding(BusinessTab.Catalog, BusinessSub.Items)
         "locations" -> BizLanding(BusinessTab.Catalog, BusinessSub.Hours)
+        "registers" -> BizLanding(BusinessTab.Catalog, BusinessSub.Registers)
         "money" -> BizLanding(BusinessTab.Money, BusinessSub.Money)
         "invoices" -> BizLanding(BusinessTab.Money, BusinessSub.Invoices)
         "payments" -> BizLanding(BusinessTab.Money, BusinessSub.Payments)
@@ -12302,6 +12357,27 @@ private class BizLinkHolder {
         if (!now.businessesLoaded && !DeepLinkRouter.pendingFromChat) return NavigationDrawerSwitchTarget.unread(id)
         return now.businesses.firstOrNull { it.id == id }
     }
+
+    /** Reads the person's Homes and Businesses again. */
+    var refresh: (() -> Unit)? = null
+
+    /** The person's business [id]; one made a moment ago is in the list only after it is read again. */
+    suspend fun find(id: String): NavigationDrawerSwitchTarget? {
+        val lists = lists ?: return null
+        lists.value.businesses.firstOrNull { it.id == id }?.let { return it }
+        refresh?.invoke()
+        val found = lists.mapNotNull { now -> now.businesses.firstOrNull { it.id == id } }
+        return withTimeoutOrNull(BIZ_LINK_WAIT_MS) { found.first() }
+    }
+
+    /** Opens Business Mode on its Home; false where it can't, and the caller opens the business's older page. */
+    fun openHome(target: NavigationDrawerSwitchTarget?): Boolean {
+        val open = open ?: return false
+        open(target ?: return false, BusinessTab.Home, null, null)
+        return true
+    }
+
+    suspend fun openHome(id: String): Boolean = openHome(find(id))
 
     /** Out of Business Mode for a personal link or push from outside the app. */
     var leave: (() -> Unit)? = null
