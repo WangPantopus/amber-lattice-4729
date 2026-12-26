@@ -251,7 +251,9 @@ internal fun ReinventedPulseState.sections(): List<ReinventedSection> {
             ReinventedSection.YourDay, ReinventedSection.TownFilm -> around && chip == ReinventedPulseViewModel.ALL
             ReinventedSection.Followed -> reach == ReinventedPulseViewModel.EXPLORE
             ReinventedSection.Windows -> reach == ReinventedPulseViewModel.CLOSE
-            ReinventedSection.Empty -> items.all { it.band == ReinventedPulseViewModel.ELSEWHERE_BAND }
+            // Not over posts from other towns while no place of the person's is known: nothing is "around here" yet.
+            ReinventedSection.Empty ->
+                items.all { it.band == ReinventedPulseViewModel.ELSEWHERE_BAND } && !(needsPlace && items.isNotEmpty())
         }
     }
 }

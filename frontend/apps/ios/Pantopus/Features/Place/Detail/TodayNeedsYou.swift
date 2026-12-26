@@ -75,13 +75,9 @@ final class TodayNeedsYouModel {
         await live
     }
 
-    /// The rows the card shows: a household task already on "Coming up at home" is left out.
-    func shown(hidingTaskIds taskIds: Set<String>) -> [AINeedsYouItemDTO] {
-        guard !taskIds.isEmpty else { return items }
-        return items.filter { item in
-            guard item.type == "task_overdue" || item.type == "task_assigned", let id = item.subject?.id else { return true }
-            return !taskIds.contains(id.lowercased())
-        }
+    /// Whether the card has this household task: what is the person's own stands here, and "Coming up at home" leaves it out.
+    func hasTask(_ id: String) -> Bool {
+        items.contains { ["task_overdue", "task_assigned"].contains($0.type) && $0.subject?.id?.lowercased() == id.lowercased() }
     }
 }
 
@@ -100,8 +96,6 @@ struct TodayNeedsYouHouse {
 
 struct TodayNeedsYouCard: View {
     let model: TodayNeedsYouModel
-    /// Tasks "Coming up at home" already shows on this screen.
-    var hiddenTaskIds: Set<String> = []
     /// Opens a task over Today, so Back comes back here.
     var onOpenTask: ((_ homeId: String, _ taskId: String) -> Void)?
     /// The house on Today's rows and quiet line; nil is the card as it was.
@@ -141,7 +135,7 @@ struct TodayNeedsYouCard: View {
 
     /// Every row but the live ones: mail, the server's items, tomorrow's pickup.
     private var others: [Entry] {
-        var rows = model.shown(hidingTaskIds: hiddenTaskIds).map(Entry.item)
+        var rows = model.items.map(Entry.item)
         if let house, house.unopenedMail > 0 { rows.insert(.mail(house.unopenedMail), at: 0) }
         if let kinds = house?.pickupKinds { rows.append(.pickup(kinds)) }
         return rows
