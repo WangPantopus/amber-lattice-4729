@@ -1702,13 +1702,26 @@ public struct HubTabRoot: View {
         }
     }
 
+    /// A form, or a page asked for at one of its parts, opens afresh each time; any other page is the one asked for.
+    private static func startsAnew(_ route: HubRoute) -> Bool {
+        switch route {
+        case .addHome, .createBusiness, .quickPostGig, .christmasCards: true
+        case let .activityHub(segment): segment != nil
+        default: false
+        }
+    }
+
     /// A menu row's screen, on top of this stack. The sidebar stays in view over it, so there the next row's screen takes
     /// its place (one that has opened something, or holds something unfinished, stays under), and the row of the screen
     /// on top opens nothing twice.
     private func openMenuRow(_ route: HubRoute) {
         guard rootTabs.showsSidebar else {
-            // ⌘F again, on the search it opened.
-            if route != .universalSearch || path.last != route { path.append(route) }
+            if path.last == route, !Self.startsAnew(route) {
+                // On top already: it doesn't open twice. Back from it goes to the tab it was asked for on.
+                if rootTabs.comingPlaceReturn != nil { rootTabs.placeReturn?.depth = path.routes.count - 1 }
+            } else {
+                path.append(route)
+            }
             return
         }
         guard stack.last != route else { return }

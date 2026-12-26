@@ -22,6 +22,9 @@ struct HomeDashboardView: View {
     /// unlike the sheet it stays when this one goes off the screen.
     @State private var invitePage: HomeFormOpening?
     @State private var isVisible = false
+    /// The + stands in the bar: on a page this small it would float over the tiles (`isSmall`).
+    @State private var plusInBar = false
+    @State private var showsCreate = false
 
     private static let actionLabels: [String: String] = [
         "add_task": "Add Task",
@@ -351,6 +354,20 @@ struct HomeDashboardView: View {
         rootTabs?.menuHomeId == homeId
     }
 
+    /// The closed iPhone Duo's page, and the smallest iPhones': a phone's width and less than 700 pt high.
+    private static func isSmall(_ page: GeometryProxy) -> Bool {
+        let around = page.safeAreaInsets
+        return page.size.width < 500 && page.size.height + around.top + around.bottom < 700
+    }
+
+    /// The + in the bar, where the page is too small for it to float.
+    private var createAction: ContentDetailTopBarAction? {
+        guard plusInBar, !createActions.isEmpty else { return nil }
+        return ContentDetailTopBarAction(icon: .plus, accessibilityLabel: "Create") {
+            Task { @MainActor in showsCreate = true }
+        }
+    }
+
     /// `☰`: a home's menu opens from its own page. Past the home's pages the menu is the person's own again (2026-12-26).
     private var menuAction: ContentDetailTopBarAction? {
         guard isInMenu, let rootTabs else { return nil }
@@ -377,6 +394,7 @@ struct HomeDashboardView: View {
                 }
             },
             topBarSecondaryAction: menuAction,
+            topBarThirdAction: createAction,
             header: {
                 HomeHeroHeader(
                     address: content.address,
@@ -453,11 +471,13 @@ struct HomeDashboardView: View {
         // behind it took a fifth of the screen and kept the bar from sliding
         // away.
         .overlay(alignment: .bottomTrailing) {
-            if !createActions.isEmpty {
+            if !createActions.isEmpty, !plusInBar {
                 FABCreateCTA(actions: createActions) { handleFabAction($0) }
                     .padding(Spacing.s4)
             }
         }
+        .onGeometryChange(for: Bool.self) { Self.isSmall($0) } action: { plusInBar = $0 }
+        .createSheet(isPresented: $showsCreate, actions: createActions) { handleFabAction($0) }
         .sheet(isPresented: $showsInviteOwner) {
             InviteOwnerFormView(
                 homeId: homeId,

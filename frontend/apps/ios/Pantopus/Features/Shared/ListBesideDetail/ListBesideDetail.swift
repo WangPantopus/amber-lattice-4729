@@ -90,8 +90,8 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
                 .accessibilityHidden(collapsed)
             if beside {
                 if foldGap > 0 {
-                    // Over the Duo's fold: the opened item starts past it.
-                    Color.clear.frame(width: foldGap)
+                    // Over the Duo's fold: the opened item starts past it. In the page's own color, as either side is.
+                    Theme.Color.appBg.frame(width: foldGap).ignoresSafeArea(edges: .vertical)
                 }
                 Divider().background(Theme.Color.appBorderSubtle)
                 Color.clear.frame(maxWidth: .infinity)
