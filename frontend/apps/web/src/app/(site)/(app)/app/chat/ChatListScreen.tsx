@@ -11,7 +11,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import Image from 'next/image';
 import * as api from '@pantopus/api';
 import { formatTimeAgo, getInitials } from '@pantopus/ui-utils';
-import { MessageCircle, Search, Home, Users, Wrench, ShoppingCart, Sparkles } from 'lucide-react';
+import { BellOff, MessageCircle, Search, Home, Users, Wrench, ShoppingCart, Sparkles } from 'lucide-react';
 import PageHeader from '@/components/PageHeader';
 import SearchInput from '@/components/SearchInput';
 import { ChatSearchResults } from '@/components/chat/ChatSearch';
@@ -520,6 +520,7 @@ export default function ChatListPage() {
                                 {preview || 'No messages yet'}
                               </div>
                               <div className="flex items-center gap-1.5 flex-shrink-0">
+                                {conv.notifications_enabled === false && <BellOff className="w-3.5 h-3.5 text-app-muted" role="img" aria-label="Muted" />}
                                 {unread > 0 && (
                                   <div className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-primary-600 text-white text-xs font-bold flex items-center justify-center">
                                     {unread > 99 ? '99+' : unread}
