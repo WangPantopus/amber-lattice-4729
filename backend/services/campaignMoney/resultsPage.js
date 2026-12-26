@@ -23,7 +23,7 @@ const EXACT_LINE = `Your bill, orders, and coupon scans are always exact. Mailbo
 const NOTE_LINE = 'Goes to customers and followers. “Up to” because some people don’t get notes. Totals only, never who.';
 
 const num = (n) => Number(n).toLocaleString('en-US');
-const cash = (cents) => shared.money(cents);
+const cash = (cents) => `$${(Number(cents) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 /** "$418" for whole dollars, "$24.50" otherwise: for sentences and tiles. */
 const short = (cents) => cash(cents).replace(/\.00$/, '');
 const plural = (n, one, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`;
@@ -110,7 +110,7 @@ const line = (label, value, extra = {}) => ({ kind: 'line', label, value, sub: n
 const cell = (label, n, extra = {}) => (n === undefined ? line(label, PRIVATE, { ...extra, private: true }) : line(label, num(n), extra));
 const bar = (label, n, whole, tone = 'primary') => (n === undefined
   ? line(label, PRIVATE, { kind: 'bar', private: true, fraction: 0, tone })
-  : line(label, whole && n !== whole ? `${num(n)} · ${Math.round((n / whole) * 100)}%` : num(n),
+  : line(label, whole && n && n !== whole ? `${num(n)} · ${Math.round((n / whole) * 100)}%` : num(n),
     { kind: 'bar', fraction: whole ? Math.min(1, n / whole) : n > 0 ? 1 : 0, tone }));
 const RULE = { kind: 'rule' };
 const heading = (label) => ({ kind: 'heading', label });
@@ -215,7 +215,7 @@ function meterOf({ budget, status, reads }) {
   else if (status === 'budget_exhausted') foot = 'All of it was read.';
   else if (status === 'completed') foot = 'Nothing was left to send back.';
   return {
-    text: `${budget.spent_text} spent of ${budget.funded_text}`,
+    text: `${cash(budget.spent_cents)} spent of ${cash(budget.funded_cents)}`,
     reads_text: reads === 0 ? 'No reads yet' : `${plural(reads, 'home')} read it`,
     fraction: budget.funded_cents > 0 ? Math.min(1, budget.spent_cents / budget.funded_cents) : 0,
     foot,
@@ -260,7 +260,7 @@ function happenedOf(c) {
     const tapped = shown.either ? `, and ${num(shown.either)} tapped Directions or your page` : '';
     return { text: `${plural(reads, 'home')} read your postcard${tapped}.`, note: null, tiles: [] };
   }
-  const spent = short(c.spent);
+  const spent = c.spent ? `, for ${short(c.spent)} spent` : '';
   const missing = sales.missing
     ? `${plural(sales.missing, 'in-store use')} had no amount typed in, so real sales are higher.` : null;
   if (!uses) {
@@ -271,8 +271,8 @@ function happenedOf(c) {
   if (sales.bookings > 0) {
     return { text: `${used}, for ${short(sales.booked)} in booked work. ${short(sales.net)} has come in so far.`, note: missing, tiles: [] };
   }
-  if (sales.net > 0) return { text: `${used} and ${sales.least ? 'at least ' : ''}${short(sales.net)} in sales, for ${spent} spent.`, note: missing, tiles: [] };
-  return { text: `${used}, for ${spent} spent.`, note: missing ? `${plural(sales.missing, 'use')} had no amount typed in, so we can’t say what they brought in.` : null, tiles: [] };
+  if (sales.net > 0) return { text: `${used} and ${sales.least ? 'at least ' : ''}${short(sales.net)} in sales${spent}.`, note: missing, tiles: [] };
+  return { text: `${used}${spent}.`, note: missing ? `${plural(sales.missing, 'use')} had no amount typed in, so we can’t say what they brought in.` : null, tiles: [] };
 }
 
 const perDollar = (cents, spent) => (cents / spent >= 10 ? `$${num(Math.floor(cents / spent))}` : `$${(cents / spent).toFixed(2)}`);
@@ -547,7 +547,7 @@ function expectSection(c) {
       line('Homes it can reach', `About ${num(homes)}`),
       line('Homes likely to read it', range(low, high, num), { sub: 'Our usual estimate' }),
       line('Likely cost', range(low * price, high * price, cash)),
-      line('The most you can spend', c.budget.funded_text, { sub: 'Already paid. The rest comes back.' }),
+      line('The most you can spend', cash(c.budget.funded_cents), { sub: 'Already paid. The rest comes back.' }),
     ],
   };
 }

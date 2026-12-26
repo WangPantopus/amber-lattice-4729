@@ -328,12 +328,12 @@ const REFUSAL_OF_CODE = {
  * else. `kind` is a coupon's state or an error's code. The times are in the business's own time zone.
  */
 function counterRefusal(kind, { redeemedAt = null, expiresAt = null, minPurchaseText = null, zone = null } = {}) {
-  const at = (when, format) => new Date(when).toLocaleString('en-US', { ...format, timeZone: validTimezone(zone) || FALLBACK_TIME_ZONE });
+  const at = (when, format) => new Date(when).toLocaleString('en-US', { ...format, timeZone: validTimezone(zone) || FALLBACK_TIME_ZONE }).replace(/\u202f/g, ' ');
   const say = (title, body, button = 'Scan another') => ({ kind: REFUSAL_OF_CODE[kind] || kind, title, body, button });
   switch (REFUSAL_OF_CODE[kind] || kind) {
     case 'redeemed': {
       const when = redeemedAt
-        ? `It was used on ${at(redeemedAt, { weekday: 'long', month: 'long', day: 'numeric' })} at ${at(redeemedAt, { hour: 'numeric', minute: '2-digit' }).replace('AM', 'a.m.').replace('PM', 'p.m.')}. ` : '';
+        ? `It was used on ${at(redeemedAt, { weekday: 'long', month: 'long', day: 'numeric' })} at ${at(redeemedAt, { hour: 'numeric', minute: '2-digit' }).replace('AM', 'a.m.').replace('PM', 'p.m.')} ` : '';
       return say('This coupon was already used', `${when}Each home gets one.`);
     }
     case 'expired': return say('This coupon has ended', expiresAt ? `Its last day was ${at(expiresAt, { month: 'long', day: 'numeric' })}.` : 'Its last day has passed.');
