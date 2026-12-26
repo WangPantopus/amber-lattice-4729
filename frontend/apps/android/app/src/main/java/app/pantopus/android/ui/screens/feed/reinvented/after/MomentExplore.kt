@@ -29,6 +29,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.pulse.PulseReinventedFeature
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeUiState
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Spacing
@@ -120,6 +121,7 @@ fun MomentExploreRow(
                     uncheckedBorderColor = PantopusColors.momentSwitchTrack,
                     uncheckedThumbColor = Color.White,
                 ),
+            modifier = Modifier.switchName("Also show in Explore"),
         )
     }
 }

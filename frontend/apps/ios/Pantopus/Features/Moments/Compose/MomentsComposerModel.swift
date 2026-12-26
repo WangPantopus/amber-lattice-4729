@@ -426,6 +426,7 @@ extension MomentsComposerModel {
     /// P2's Next: the text card goes to the Post sheet.
     func finishText() {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        MomentsUnsent.shared.forget(textRequestId)
         textRequestId = UUID().uuidString
         takenAt = nil
         draft = .text

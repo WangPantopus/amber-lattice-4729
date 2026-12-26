@@ -303,7 +303,7 @@ private struct ScheduleGroup: View {
             VStack(spacing: Spacing.s0) {
                 // All-day
                 ValueRow(label: "All-day") {
-                    Toggle("", isOn: $viewModel.allDay)
+                    Toggle("All-day", isOn: $viewModel.allDay)
                         .labelsHidden()
                         .toggleStyle(SwitchToggleStyle(tint: Theme.Color.home))
                         .accessibilityIdentifier("addEvent_allDayToggle")
@@ -631,7 +631,7 @@ private struct RequestRsvpGroup: View {
         EventSection {
             VStack(alignment: .leading, spacing: Spacing.s1) {
                 ValueRow(label: "Request RSVP from attendees") {
-                    Toggle("", isOn: Binding(
+                    Toggle("Request RSVP from attendees", isOn: Binding(
                         get: { viewModel.requestRsvp },
                         set: { viewModel.setRequestRsvp($0) }
                     ))

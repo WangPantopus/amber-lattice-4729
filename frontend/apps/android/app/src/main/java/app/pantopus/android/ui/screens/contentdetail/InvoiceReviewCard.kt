@@ -121,7 +121,7 @@ fun InvoiceReviewCard(
         StarRow(rating = state.rating, onRate = onRate, starSize = 30.dp)
         if (state.rating > 0) {
             PantopusTextField(
-                label = "Note for neighbors (optional)",
+                label = "Note for others (optional)",
                 value = state.comment,
                 onValueChange = onComment,
                 placeholder = "On time, quality, price…",
