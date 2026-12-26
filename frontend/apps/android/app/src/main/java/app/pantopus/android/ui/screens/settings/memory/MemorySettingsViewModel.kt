@@ -13,9 +13,11 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.LearningRepository
 import app.pantopus.android.data.deals.LearningSwitch
+import app.pantopus.android.data.deals.isUnheard
 import app.pantopus.android.data.takencare.TakenCareFeature
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.ToastMessage
+import app.pantopus.android.ui.screens.deals.learning.LearningWords
 import app.pantopus.android.ui.screens.shared.grouped_list.GroupedListBanner
 import app.pantopus.android.ui.screens.shared.grouped_list.GroupedListGroup
 import app.pantopus.android.ui.screens.shared.grouped_list.GroupedListRow
@@ -254,7 +256,13 @@ class MemorySettingsViewModel
                     }
                     is NetworkResult.Failure -> {
                         _confirmForgetAll.value = null
-                        _toast.value = ToastMessage("Couldn't forget everything. ${result.error.message}", ToastKind.Error)
+                        if (learns && result.error.isUnheard) {
+                            // Only the answer may be missing: the list says what is still there.
+                            _toast.value = ToastMessage(LearningWords.CHECK_MEMORY, ToastKind.Error)
+                            refresh()
+                        } else {
+                            _toast.value = ToastMessage("Couldn't forget everything. ${result.error.message}", ToastKind.Error)
+                        }
                     }
                 }
                 _busy.value = false
