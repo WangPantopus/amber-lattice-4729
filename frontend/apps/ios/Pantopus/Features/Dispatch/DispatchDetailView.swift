@@ -108,6 +108,8 @@ struct DispatchDetailView: View {
 
     private static func title(_ dispatch: DispatchDTO?) -> String {
         if dispatch?.dispatchKind == "item" {
+            // A private match is named by its thing, as a listing is (drawing 43).
+            if dispatch?.isPrivateMatch == true, let name = dispatch?.goods?.item?.itemSpecs?.title, !name.isEmpty { return name }
             guard dispatch?.role == "requester" else { return "Item" }
             return dispatch?.goods?.item?.side == "want" ? "Looking for" : "Your item"
         }
@@ -275,11 +277,17 @@ extension DispatchDetailView {
     private func header(_ dispatch: DispatchDTO) -> some View {
         DispatchPanel(identifier: "dispatch.detail.header") {
             HStack(alignment: .top, spacing: Spacing.s3) {
-                Text(dispatch.title)
-                    .scaledFont(18, weight: .semibold)
-                    .foregroundStyle(Theme.Color.appText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                // Its name is the page's own and stands with its photo: here is what it is (drawing 43).
+                if dispatch.isPrivateMatch {
+                    PrivateLabel(words: dispatch.role == "requester" ? "Private match" : "Private match \u{00B7} From a verified neighbor")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    Text(dispatch.title)
+                        .scaledFont(18, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 if let words = dispatch.statusWords {
                     StatusChip(words, variant: DispatchStatusLook.variant(dispatch.status ?? dispatch.invite?.status ?? ""))
                         .accessibilityIdentifier("dispatch.detail.status")

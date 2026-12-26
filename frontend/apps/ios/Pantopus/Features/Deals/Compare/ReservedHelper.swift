@@ -26,6 +26,12 @@ struct ReservedHelperCard: View {
         reservation.state == "paying"
     }
 
+    /// "Saturday, 10–11 AM. Everything you asked for."
+    private var whole: String? {
+        let parts = [bid?.card?.when, bid?.card?.completeLine].compactMap(\.self)
+        return parts.isEmpty ? nil : parts.joined(separator: ". ") + "."
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -35,6 +41,7 @@ struct ReservedHelperCard: View {
                 Text(reservation.title)
                     .scaledFont(18, weight: .semibold)
                     .accessibilityAddTraits(.isHeader)
+                if let whole { Text(whole.dotsStay).scaledFont(16) }
                 // A payment that was begun says so; else the button does.
                 if isPaying { Text(reservation.lead).scaledFont(16) }
                 Text(reservation.line).scaledFont(16)
@@ -47,7 +54,7 @@ struct ReservedHelperCard: View {
             words(reservation.whatHappens)
             DealRowGroup(rows: reservation.rows, identifier: "reserved.rows")
             words(reservation.othersSee)
-            ReservationReceiptRow(gigId: model.gigId, bidId: reservation.bidId)
+            ReservationReceiptRow(gigId: model.gigId, bidId: reservation.bidId, about: bid?.inTwo)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reserved")
@@ -110,6 +117,22 @@ struct ReservedHelperCard: View {
     }
 }
 
+/// The same beside the list, while no bid is open there.
+struct ReservedBeside: View {
+    let model: CompareBidsModel
+    let reservation: GigReservation
+
+    var body: some View {
+        ScrollView {
+            ReservedHelperCard(model: model, reservation: reservation, bid: model.bid(reservation.bidId), hasBar: false)
+                .padding(.horizontal, Spacing.s4)
+                .padding(.top, Spacing.s5)
+                .padding(.bottom, Spacing.s8)
+        }
+        .background(Theme.Color.appBg)
+    }
+}
+
 /// Under a helper's own bid: that somebody has two hours to pay for them, that they're paying, that it is over, or that a yes from
 /// Pantopus is no booking yet. Nothing here may look like one.
 struct GigNotBooked: View {
@@ -125,15 +148,11 @@ struct GigNotBooked: View {
             let rows = reserved.rows ?? []
             // A server that sends no rows says the hour only with the bid.
             let hour = rows.isEmpty ? viewModel.viewerBid?.proposedTime : nil
-            VStack(alignment: .leading, spacing: Spacing.s2) {
-                DealCard(
-                    title: reserved.title,
-                    line: [hour, reserved.line].compactMap(\.self).joined(separator: "\n"),
-                    tone: .warning,
-                    identifier: "gigDetail.reserved"
-                )
-                if !rows.isEmpty { DealRowGroup(rows: rows, identifier: "gigDetail.reserved.rows") }
-            }
+            // That they are reserved stands at the top of the page.
+            DealRowGroup(
+                rows: rows.isEmpty ? hour.map { [DealRowDTO(label: "When", value: $0)] } ?? [] : rows,
+                identifier: "gigDetail.reserved.rows"
+            )
         } else if viewModel.viewerIsBeingPaidFor {
             DealCard(
                 title: "They\u{2019}re booking you now.",
@@ -141,18 +160,18 @@ struct GigNotBooked: View {
                 tone: .warning,
                 identifier: "gigDetail.reserved"
             )
-        } else if viewModel.viewerWasReserved {
-            DealCard(
-                title: "You aren\u{2019}t reserved any more.",
-                line: "Your offer still stands.",
-                identifier: "gigDetail.wasReserved"
-            )
-        } else if viewModel.viewerBid?.byLine != nil, viewModel.viewerCanEditBid {
-            DealCard(
-                title: "Nothing is booked yet",
-                line: "The poster still picks and pays. You can withdraw it until then.",
-                identifier: "gigDetail.notBooked"
-            )
+        } else if viewModel.viewerBid?.byLine != nil, viewModel.viewerCanEditBid, !viewModel.viewerWasReserved {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                // The hour that was promised, not the task's whole window.
+                if let hour = viewModel.viewerBid?.proposedTime {
+                    DealRowGroup(rows: [DealRowDTO(label: "When", value: hour)], identifier: "gigDetail.promised")
+                }
+                DealCard(
+                    title: "Nothing is booked yet",
+                    line: "The poster still picks and pays. You can withdraw it until then.",
+                    identifier: "gigDetail.notBooked"
+                )
+            }
         }
     }
 
@@ -189,6 +208,8 @@ struct AsksToRelease: ViewModifier {
 struct ReservationReceiptRow: View {
     let gigId: String
     let bidId: String
+    /// "Alex · $85": whom it is about.
+    var about: String?
     /// Nobody said that this one was ever reserved: it is asked, and without a receipt there is no row.
     var asksFirst = false
     @State private var isThere = false
@@ -200,7 +221,7 @@ struct ReservationReceiptRow: View {
                 DealQuietButton(act: DealAct(title: "See the receipt", identifier: "reserved.receipt") { isOpen = true })
             }
         }
-        .sheet(isPresented: $isOpen) { ReservationReceiptSheet(gigId: gigId, bidId: bidId) { isOpen = false } }
+        .sheet(isPresented: $isOpen) { ReservationReceiptSheet(gigId: gigId, bidId: bidId, about: about) { isOpen = false } }
         .task {
             guard asksFirst, !isThere else { return }
             let receipt = GigScopeEndpoints.reservationReceipt(gigId: gigId, bidId: bidId)
@@ -212,6 +233,7 @@ struct ReservationReceiptRow: View {
 private struct ReservationReceiptSheet: View {
     let gigId: String
     let bidId: String
+    let about: String?
     let onClose: () -> Void
     @State private var receipt: GigReservationReceipt?
     @State private var unread: String?
@@ -222,6 +244,7 @@ private struct ReservationReceiptSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     if let receipt {
+                        if let about { DealHeading(text: about) }
                         DealBadgeLabel(badge: receipt.badge)
                         DealRowGroup(rows: receipt.rows, identifier: "receipt.rows")
                         DealNote(text: "Only you see this.")

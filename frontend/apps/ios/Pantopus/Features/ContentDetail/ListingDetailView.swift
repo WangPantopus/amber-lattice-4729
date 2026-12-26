@@ -172,9 +172,11 @@ public struct ListingDetailView: View {
             onFindSimilar?()
             return
         }
-        if let listing = viewModel.rawListing,
-           viewModel.isOwnedByMe,
-           let onViewOffers {
+        if let settled = viewModel.settledTalk {
+            offering.talk = ItemOffering.OpenedTalk(id: settled)
+        } else if let listing = viewModel.rawListing,
+                  viewModel.isOwnedByMe,
+                  let onViewOffers {
             onViewOffers(listing)
         } else if let offer = viewModel.ownOffer {
             offering.showOwn(offer)
@@ -199,9 +201,11 @@ public struct ListingDetailView: View {
         }
     }
 
-    /// "Message": the chat with the seller; the seller's own opens their inbox.
+    /// "Message": the chat with the seller; the seller's own opens their inbox, or its form where the button says "Edit".
     private func handleMessage() {
-        if viewModel.isOwnedByMe {
+        if viewModel.isOwnedByMe, DealItemsFlags.shared.isOn, let onEditListing, let listing = viewModel.rawListing {
+            onEditListing(listing)
+        } else if viewModel.isOwnedByMe {
             onOpenInbox?()
         } else if let listing = viewModel.rawListing {
             onMessage?(listing)
@@ -383,9 +387,11 @@ private extension ListingDetailView {
     }
 
     func sell(_ listing: ListingDTO) {
-        selling = SellModel(
+        let sheet = SellModel(
             listingId: listing.id, title: listing.title ?? "", kept: SellingHandover.terms(for: listing.id)
         )
+        sheet.photoUrl = listing.mediaUrls?.first
+        selling = sheet
     }
 
     @ViewBuilder var itemSections: some View {
@@ -423,11 +429,7 @@ private extension ListingDetailView {
             )
             // Once an offer came of it, that offer says where it stands.
             if let talk = viewModel.talks?.talks.first, talk.isLive || viewModel.ownOffer == nil && viewModel.endedOffer == nil {
-                GigTalkCard(isLive: talk.isLive, lead: talk.line, line: talk.statusLine, badge: talk.badge, identifier: "listing.talk") {
-                    offering.talk = ItemOffering.OpenedTalk(id: talk.id)
-                }
-                .padding(.horizontal, Spacing.s5)
-                .padding(.top, Spacing.s4)
+                ListingTalkCard(talk: talk) { offering.talk = ItemOffering.OpenedTalk(id: talk.id) }
             }
         } else if DealItemsFlags.shared.isOn, let listing = viewModel.rawListing {
             if let handover = viewModel.handover, let now = handover.reservation?.now {
@@ -436,6 +438,8 @@ private extension ListingDetailView {
                 }
                 .padding(.horizontal, Spacing.s5)
                 .padding(.top, Spacing.s4)
+            } else if let sold = viewModel.sold {
+                SoldCard(offer: sold) { offering.handover = sold.id }
             }
             if !waiting.questions.isEmpty {
                 WaitingQuestions(questions: waiting.questions) { waiting.answer($0, listingId: listing.id) }

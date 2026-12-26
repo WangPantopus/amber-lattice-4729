@@ -28,7 +28,7 @@ const privately = () => require('./private/find');
 const KEEPS = ['sell_item', 'free_item', 'vehicle_sale', 'flash_sale'];
 const SHOWN = 20;
 const READ = 1000;
-const FIELDS = 'id, user_id, title, description, price, is_free, is_wanted, category, condition, status, listing_type, latitude, longitude, location_name, location_address, location_precision, reveal_policy, visibility_scope, radius_miles, expires_at, created_at, item_facts, handoff, facts_version, facts_changed';
+const FIELDS = 'id, user_id, title, description, price, is_free, is_wanted, category, condition, status, listing_type, latitude, longitude, location_name, location_address, location_precision, reveal_policy, visibility_scope, radius_miles, expires_at, created_at, sold_at, item_facts, handoff, facts_version, facts_changed';
 const OPEN = ['pending', 'countered', 'accepted'];
 
 /** Whether an item is the thing they look for, before anything about its price: the kind, or their words. */
@@ -247,7 +247,13 @@ async function offersOf(row, terms) {
   if (error) throw new Error(`Own offers read failed: ${error.message}`);
   // One of several that repeat: what was agreed before its period belongs to the one before, also when it is collected now.
   const from = row.config?.period ? Date.parse(row.config.period.from) : 0;
-  return (data || []).filter((offer) => !(offer.responded_at && ['accepted', 'completed'].includes(offer.status) && Date.parse(offer.responded_at) < from) && isIt(offer.listing, terms) && !(offer.status === 'pending' && Date.parse(offer.expires_at) <= Date.now()));
+  // One whose seller sold it another way still reads "accepted", and is nobody's agreement any more. From the handover on they may have sold it to this very person, for
+  // cash (item_sold_at_the_door in the database).
+  const early = (at, offer) => Date.parse(at) < Date.parse(offer.terms?.window?.start) - 30 * 60 * 1000;
+  const elsewhere = (offer) => offer.status === 'accepted' && (offer.ending ? !['charging', 'charged'].includes(offer.ending) && early(offer.ending_at, offer)
+    // Never held on a card, and marked sold by its seller: nothing ended the offer then (item_sold_to_another).
+    : ['sold', 'traded'].includes(offer.listing.status) && early(offer.listing.sold_at, offer));
+  return (data || []).filter((offer) => !elsewhere(offer) && !(offer.responded_at && ['accepted', 'completed'].includes(offer.status) && Date.parse(offer.responded_at) < from) && isIt(offer.listing, terms) && !(offer.status === 'pending' && Date.parse(offer.expires_at) <= Date.now()));
 }
 
 // ─── In words ──────────────────────────────────────────────────────────────

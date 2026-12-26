@@ -86,8 +86,9 @@ public struct PrivateFormReview: Decodable, Sendable, Hashable {
 
     /// What is left of each amount after the card fee.
     public struct Sums: Decodable, Sendable, Hashable {
-        public let price: String?
-        public let least: String?
+        public let ask: SellerSum?
+        /// "At least $372, so that you receive $350."
+        public let least: SellerSum?
     }
 
     public struct Fact: Decodable, Sendable, Hashable, Identifiable {
