@@ -4,18 +4,14 @@ package app.pantopus.android.ui.screens.deals.talk
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,7 +19,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
@@ -34,11 +29,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.data.api.models.deals.DealBadgeDto
 import app.pantopus.android.data.api.models.deals.TalkItemDto
 import app.pantopus.android.data.api.models.deals.TalkMoneyDto
 import app.pantopus.android.data.api.models.deals.TalkOfferDto
 import app.pantopus.android.data.api.models.deals.TalkStepDto
 import app.pantopus.android.ui.components.largestText
+import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealLabel
@@ -108,6 +105,7 @@ internal fun OwnReason(line: String) =
  * reader says what changed before the total, which is drawn above it.
  */
 @Composable
+@Suppress("LongParameterList")
 internal fun OfferCard(
     by: String,
     offer: TalkOfferDto,
@@ -117,6 +115,8 @@ internal fun OfferCard(
     /** "Alex answered", over the offer as it stands then. */
     title: String? = null,
     why: List<String> = emptyList(),
+    /** Its own rows, in place of a task's time and list. */
+    inside: (@Composable ColumnScope.() -> Unit)? = null,
 ) = Column(
     modifier =
         modifier
@@ -159,7 +159,7 @@ internal fun OfferCard(
                 isTraversalGroup = true
                 traversalIndex = AFTER_THE_TOTAL
             },
-    ) { WhatIsIn(offer) }
+    ) { if (inside == null) WhatIsIn(offer) else inside() }
 }
 
 @Composable
@@ -245,42 +245,20 @@ internal fun StepCard(
 /** "$10 more · Adds haul-away and disposal", and of a first offer what is in it. */
 private fun TalkOfferDto.inShort(): String? = changes.joinToString(" · ").ifEmpty { line ?: timeLine }?.takeIf { it.isNotBlank() }
 
-/** The way to a discussion, under the bid or on the task it is about: "For discussion", and where it stands. */
+/** The way to a discussion, under the bid or on the task it is about: what is on the table and where it stands. */
 @Composable
 internal fun TalkLink(
-    live: Boolean,
     line: String,
+    badge: DealBadgeDto?,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     /** "$85 on the table" */
     strong: String? = null,
-) = Row(
-    modifier =
-        modifier
-            .fillMaxWidth()
-            .clip(CARD)
-            .background(PantopusColors.appSurface)
-            .border(1.dp, PantopusColors.appBorder, CARD)
-            .clickable(role = Role.Button, onClick = onOpen)
-            .semantics(mergeDescendants = true) {}
-            .height(IntrinsicSize.Min),
-    verticalAlignment = Alignment.CenterVertically,
-) {
-    Box(modifier = Modifier.width(4.dp).fillMaxHeight().background(if (live) PantopusColors.primary600 else PantopusColors.appBorderStrong))
-    Column(
-        modifier = Modifier.weight(1f).padding(start = 12.dp, top = 11.dp, bottom = 11.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Text(
-            if (live) DealWords.FOR_DISCUSSION else "Discussion ended",
-            fontSize = 16.sp,
-            lineHeight = 21.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (live) PantopusColors.primary700 else PantopusColors.appText,
-        )
-        Text(standing(strong, line), fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary)
-    }
-    PantopusIconImage(PantopusIcon.ChevronRight, null, Modifier.padding(horizontal = 12.dp), size = 18.dp, tint = PantopusColors.primary700)
+    /** With whom, where the row doesn't stand under them. */
+    who: String? = null,
+) = DealCard(listOfNotNull("The discussion", who?.let { "with $it" }).joinToString(" "), null, modifier, onClick = onOpen) {
+    Text(standing(strong, line), fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary)
+    DealBadge(badge)
 }
 
 private fun standing(
@@ -306,7 +284,10 @@ internal fun TalkPersonCard(
     item.with.ratingLine?.takeUnless { withTask },
     Modifier.testTag("talk.item"),
     onClick = onOpen,
-) { Text(standing(item.line, item.statusLine), fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary) }
+) {
+    Text(standing(item.line, item.statusLine), fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary)
+    DealBadge(item.badge)
+}
 
 /** Whose clock the times are on, where the phone's is another. */
 @Composable

@@ -12,6 +12,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.DealPageResponse
+import app.pantopus.android.data.api.models.deals.DealPreviewResponse
 import app.pantopus.android.data.api.models.deals.DealTermsDto
 import app.pantopus.android.data.api.models.gigs.GigPriceStyle
 import app.pantopus.android.data.api.net.NetworkResult
@@ -30,7 +31,10 @@ import app.pantopus.android.ui.screens.deals.DealSaved
 import app.pantopus.android.ui.screens.deals.DealSaver
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.ReadBack
+import app.pantopus.android.ui.screens.deals.asksOnlyAge
 import app.pantopus.android.ui.screens.deals.bid.zone
+import app.pantopus.android.ui.screens.deals.bid.zoned
+import app.pantopus.android.ui.screens.deals.isFull
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.NonCancellable
@@ -47,6 +51,8 @@ data class HandleItTaskUi(
     val failed: Boolean = false,
     /** Refused with a reason that a second try doesn't change: "Pantopus can handle 5 at a time. Stop one first." */
     val refused: String? = null,
+    /** Five run already: the way to them helps, not another try. */
+    val full: Boolean = false,
     val loading: Boolean = true,
     /** Saved, or nothing to do here any more. */
     val done: Boolean = false,
@@ -70,7 +76,11 @@ class HandleItViewModel
         /** The instructions there are, as they were read: an edit changes only what the sheet shows. */
         private var read: DealTermsDto? = null
         private val saver = DealSaver(deals)
-        private val readBack = ReadBack(viewModelScope) { deals.preview(DealRole.Poster, it, gigId, ruleId, revision, asksAge = false) }
+        private val readBack =
+            ReadBack<DealTermsDto, DealPreviewResponse>(
+                viewModelScope,
+                { it.level to it.auto },
+            ) { deals.preview(DealRole.Poster, it, gigId, ruleId, revision, asksAge = false) }
 
         val online: StateFlow<Boolean> = network.isOnline
         private val _ui = MutableStateFlow(HandleItTaskUi())
@@ -78,11 +88,19 @@ class HandleItViewModel
 
         init {
             load(warning = null)
-            viewModelScope.launch { readBack.reading.collect { now -> _ui.update { it.copy(sheet = it.sheet?.copy(reading = now)) } } }
+            viewModelScope.launch {
+                readBack.reading.collect { now ->
+                    _ui.update { it.copy(sheet = it.sheet?.copy(reading = now)) }
+                    val terms = _ui.value.sheet?.takeIf { it.negotiates }?.terms ?: return@collect
+                    val filled = terms.copy(negotiate = terms.negotiate.withFirst(now))
+                    if (filled != terms) change(filled)
+                }
+            }
+            viewModelScope.launch { online.collect { if (it) readBack.afterOffline() } }
         }
 
-        /** With "Negotiate for me" the permission is read again a moment after every change. */
-        private fun follow(sheet: HandleItUi?) = readBack.follow(sheet?.takeIf { it.negotiates }?.let(::dto))
+        /** The permission is read again a moment after every change. */
+        private fun follow(sheet: HandleItUi?) = readBack.follow(sheet?.let(::dto))
 
         private fun dto(sheet: HandleItUi) =
             sheet.terms.toDto(
@@ -103,13 +121,21 @@ class HandleItViewModel
                 val first = deals.preview(DealRole.Poster, DealTermsDto(), gigId, asksAge = false)
                 val opening = (first as? NetworkResult.Success)?.data
                 val gig = (gigs.detail(gigId) as? NetworkResult.Success)?.data?.gig
-                val running = opening?.ruleId?.let { (deals.page(it) as? NetworkResult.Success)?.data }
-                // Instructions that are there and can't be read are never written over with the first ones.
-                val unread = opening?.ruleId != null && running == null
+                val before = opening?.ruleId?.let { deals.page(it) }
+                val running = (before as? NetworkResult.Success)?.data
+                // Instructions that are there and can't be read are never written over with the first ones; emptied ones are gone.
+                val unread = (before as? NetworkResult.Failure)?.error?.let { it.code != NOT_FOUND } == true
                 if (opening == null || gig == null || unread) {
                     val error = (first as? NetworkResult.Failure)?.error
                     if (error?.code == NOT_FOUND) switches.refresh()
-                    _ui.update { it.copy(loading = false, failed = true, refused = error?.standing) }
+                    // With the sheet still there it says why, and it can be closed: a busy one can't.
+                    if (warning != null && _ui.value.sheet != null) {
+                        still { it.copy(warning = warning) }
+                        _ui.update { it.copy(loading = false) }
+                        readBack.again()
+                    } else {
+                        _ui.update { it.copy(loading = false, failed = true, refused = error?.standing, full = error?.isFull == true) }
+                    }
                     return@launch
                 }
                 ruleId = running?.id
@@ -140,6 +166,7 @@ class HandleItViewModel
                                 asked = asked,
                                 untilShown = opening.terms.until,
                                 zone = gig.zone,
+                                about = aboutTask(gig.title, gig.timeWindowStart.zoned(gig.zone), gig.timeWindowEnd.zoned(gig.zone)),
                                 offers = gig.priceStyle == GigPriceStyle.SET_PRICE,
                                 posted = true,
                                 editing = running != null && running.state != DealPageResponse.OVER,
@@ -160,7 +187,10 @@ class HandleItViewModel
             first: DealTermsDto,
         ): HandleItTerms {
             val terms = HandleItTerms.from(running?.terms ?: first)
-            return if (running == null || running.state == DealPageResponse.OVER) terms.copy(until = null) else terms
+            if (running != null && running.state != DealPageResponse.OVER) return terms
+            // One yes by itself was for the instruction that is over: a new one asks for it anew.
+            val level = terms.negotiate.level.takeIf { it != DealLevelDto.HANDLE } ?: running?.terms?.level ?: DealLevelDto.ASSIST
+            return terms.copy(until = null, negotiate = terms.negotiate.at(level))
         }
 
         fun change(terms: HandleItTerms) {
@@ -172,8 +202,8 @@ class HandleItViewModel
         fun use() {
             val sheet = _ui.value.sheet ?: return
             if (sheet.busy) return
-            val card = sheet.reading.read?.cardId.takeIf { sheet.reading.settled }
-            if (sheet.negotiates && (sheet.wrong.isNotEmpty() || card == null)) {
+            val now = sheet.reading.read?.takeIf { sheet.reading.settled && (it.cardId != null || it.asksOnlyAge) }
+            if (sheet.wrong.isNotEmpty() || now == null) {
                 _ui.update { it.copy(sheet = sheet.copy(tried = true)) }
                 return
             }
@@ -182,16 +212,7 @@ class HandleItViewModel
                 withContext(NonCancellable) {
                     val terms = dto(sheet)
                     // What was read is what is turned on, and nothing else.
-                    val result =
-                        if (sheet.negotiates && card != null) {
-                            saver.turnOn(
-                                card,
-                                terms,
-                            )
-                        } else {
-                            saver.save(DealRole.Poster, terms, gigId, ruleId, revision)
-                        }
-                    when (result) {
+                    when (val result = saver.turnOn(DealRole.Poster, now, terms, gigId, ruleId, revision)) {
                         is DealSaved.Done -> _ui.update { it.copy(done = true) }
                         is DealSaved.Problems -> still { it.copy(problems = result.list) }
                         is DealSaved.Exists -> still { it.copy(warning = result.words) }
@@ -220,10 +241,13 @@ class HandleItViewModel
         }
     }
 
+private const val FULL = "full"
+
 /** The sheet over whatever it was opened from. */
 @Composable
 fun HandleItTaskSheet(
     onClose: () -> Unit,
+    onTakenCareOf: () -> Unit,
     viewModel: HandleItViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -238,6 +262,7 @@ fun HandleItTaskSheet(
             onManual = onClose,
             onClose = onClose,
             onAgain = viewModel::readAgain,
+            onTakenCareOf = onTakenCareOf,
         )
     } else {
         // Its place while it is read, with the way back when it can't be.
@@ -250,11 +275,21 @@ fun HandleItTaskSheet(
                     subtitle = "One moment…".takeIf { ui.loading },
                     warning = DecisionFact(PantopusIcon.AlertCircle, ui.refused ?: DealWords.COULDNT_LOAD).takeIf { ui.failed },
                     primary =
-                        DecisionButton(DealWords.TRY_AGAIN, "again", busy = ui.loading, enabled = !ui.loading)
-                            .takeIf { ui.failed && ui.refused == null },
+                        when {
+                            !ui.failed -> null
+                            ui.full -> DecisionButton("See what runs now", FULL)
+                            ui.refused != null -> null
+                            else -> DecisionButton(DealWords.TRY_AGAIN, "again", busy = ui.loading, enabled = !ui.loading)
+                        },
                     quiet = listOf(DecisionButton("Not now", "close")),
                 ),
-            onButton = { if (it.key == "again") viewModel.load() else onClose() },
+            onButton = {
+                when (it.key) {
+                    "again" -> viewModel.load()
+                    FULL -> onTakenCareOf()
+                    else -> onClose()
+                }
+            },
             onClose = onClose,
         )
     }
