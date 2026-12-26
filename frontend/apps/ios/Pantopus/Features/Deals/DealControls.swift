@@ -235,16 +235,22 @@ struct DealStepper: View {
     @Binding var value: Int
     let range: ClosedRange<Int>
     var step = 1
+    /// A row of its own says its name; one that opened under a row has it above.
+    var saysName = false
     let identifier: String
     let text: (Int) -> String
 
     var body: some View {
         Stepper(value: $value, in: range, step: step) {
-            Text(text(value))
-                .scaledFont(15, weight: .semibold)
-                .foregroundStyle(Theme.Color.appText)
-                .monospacedDigit()
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+                if saysName { Text(label).scaledFont(15).frame(maxWidth: .infinity, alignment: .leading) }
+                Text(text(value))
+                    .scaledFont(15, weight: .semibold)
+                    .monospacedDigit()
+            }
+            .foregroundStyle(Theme.Color.appText)
         }
+        .padding(.top, saysName ? Spacing.s3 : 0)
         .padding(.bottom, Spacing.s3)
         .accessibilityLabel(label)
         .accessibilityValue(text(value))
