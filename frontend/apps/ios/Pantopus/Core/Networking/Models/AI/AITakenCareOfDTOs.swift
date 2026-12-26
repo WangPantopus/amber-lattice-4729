@@ -126,6 +126,10 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
             case dealEnd = "deal_end"
             /// "See the settled terms": opens the discussion, or the list of them.
             case dealTalk = "deal_talk"
+            /// Something that repeats: each opens the sheet with what is saved.
+            case repeatEdit = "repeat_edit"
+            case repeatResume = "repeat_resume"
+            case repeatAgain = "repeat_again"
             /// A search of the home this person joined (`docs/product/deal-agent/11-household-search-contract.md`): `targetId` is it.
             case homeOpen = "home_open"
             case homeLeave = "home_leave"
@@ -165,7 +169,7 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
 
     public let id: String
     /// `weekly_plan`, `pickup_reminder`, `repeating_plan`, `check_back`, `plan_alert`, `home_ask`, `refund_ask`,
-    /// `plan_weather`, `table`, `deal_work`, `deal_bids`, `deal_buy`, `deal_sell` or `deal_home`.
+    /// `plan_weather`, `table`, `deal_work`, `deal_bids`, `deal_buy`, `deal_sell`, `deal_repeat` or `deal_home`.
     public let kind: String
     public let title: String
     /// What happens next, or why it is off.

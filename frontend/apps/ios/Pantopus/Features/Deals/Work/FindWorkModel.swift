@@ -64,7 +64,26 @@ final class FindWorkModel: Identifiable {
     var levels: [DealLevelChoice] = []
     var coversOptions: [DealCoversDTO] = []
     var permission: DealPermission?
-    var readTerms: HelperTerms?
+    var readTerms: Asked?
+    /// "Repeat this", off at first.
+    var repeating = RepeatDraft() {
+        didSet {
+            guard repeating != oldValue else { return }
+            refusal = nil
+            problems = problems.filter { !$0.key.hasPrefix("repeat.") }
+        }
+    }
+
+    /// What a remembered preference filled in here, and one that could be remembered.
+    var uses: [LearningUse] = []
+    var suggestion: LearningSuggestion?
+
+    /// What is read back before it can start.
+    struct Asked: Equatable {
+        let terms: HelperTerms
+        let repeats: RepeatTerms?
+    }
+
     @ObservationIgnored var found: [Seen.Problem] = []
     @ObservationIgnored var cardId: String?
 
@@ -101,6 +120,7 @@ final class FindWorkModel: Identifiable {
     @ObservationIgnored private var asked: HelperTerms?
     @ObservationIgnored private var said: [String]?
     @ObservationIgnored private var opened: HelperTerms?
+    @ObservationIgnored private var openedRepeating = RepeatDraft()
     @ObservationIgnored private let api: APIClient
 
     nonisolated var id: ObjectIdentifier {
@@ -118,10 +138,19 @@ final class FindWorkModel: Identifiable {
         ruleId = page.id
         revision = page.revision
         self.api = api
+        if let clock = page.repeats?.clock { repeating = RepeatDraft(clock) }
         if case let .helper(terms)? = page.terms {
             fill(terms)
             stage = .ready
         }
+    }
+
+    /// "Repeat this" after a job that went well: its kind of work, and nothing else of it. It starts nothing.
+    init(again start: LearningAgain.Repeat, api: APIClient = .shared) {
+        ruleId = nil
+        self.api = api
+        asked = start.read(HelperTerms.self)
+        repeating = RepeatDraft(start.clock.read(RepeatTerms.self) ?? RepeatTerms())
     }
 
     /// What a request in words was understood as, for "Adjust preferences" on its card.
@@ -137,7 +166,7 @@ final class FindWorkModel: Identifiable {
 
     var isTouched: Bool {
         guard let opened else { return false }
-        return shown(opened) != chosen
+        return shown(opened) != chosen || repeating != openedRepeating
     }
 
     /// The terms as they are sent.
@@ -172,6 +201,7 @@ final class FindWorkModel: Identifiable {
         usesEstimates = !isChange || given.tripMinutes > 0 || given.centsPerMile > 0
         problems = [:]
         opened = terms
+        openedRepeating = repeating
     }
 
     /// The usual values, from the server; what is still missing is said once they try.
@@ -182,6 +212,7 @@ final class FindWorkModel: Identifiable {
             if let ruleId {
                 let page: DealPageResponse = try await api.request(DealEndpoints.page(id: ruleId))
                 revision = page.revision
+                if let clock = page.repeats?.clock { repeating = RepeatDraft(clock) }
                 if case let .helper(given)? = page.terms { fill(given) }
             } else {
                 let seen = try await preview(asked ?? HelperTerms())
@@ -329,7 +360,8 @@ final class FindWorkModel: Identifiable {
             deviceTimeZone: TimeZone.current.identifier,
             ruleId: ruleId,
             revision: revision,
-            said: said
+            said: said,
+            repeats: repeating.terms()
         )))
     }
 
@@ -350,7 +382,11 @@ final class FindWorkModel: Identifiable {
 
     func show(_ found: [DealPreviewResponse<HelperTerms>.Problem]) {
         for problem in found {
-            if let field = problem.field, Self.rows.contains(field) { problems[field] = problem.line } else { refusal = problem.line }
+            if let field = problem.field, Self.rows.contains(field) || field.hasPrefix("repeat.") {
+                problems[field] = problem.line
+            } else {
+                refusal = problem.line
+            }
         }
         if problems["categories"] != nil { open = .categories } else if problems["covers"] != nil { open = .covers }
     }

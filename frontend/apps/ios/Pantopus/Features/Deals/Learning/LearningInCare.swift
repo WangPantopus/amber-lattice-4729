@@ -21,6 +21,8 @@ struct LearningInCare: View {
     /// The page isn't as the server has it any more.
     let onRead: () -> Void
     let onOpen: (String) -> Void
+    /// "Repeat this": opens its sheet.
+    let onRepeat: (LearningAgain.Repeat) -> Void
 
     var body: some View {
         switch part {
@@ -36,7 +38,7 @@ struct LearningInCare: View {
             }
         case .done:
             if let question = block?.again {
-                AgainCard(question: question, onOpen: onOpen, onGone: onRead)
+                AgainCard(question: question, onOpen: onOpen, onRepeat: onRepeat, onGone: onRead)
                     .padding(.top, Spacing.s3)
             }
             if let week = block?.week {

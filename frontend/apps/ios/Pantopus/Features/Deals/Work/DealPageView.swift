@@ -18,6 +18,8 @@ struct DealPageView: View {
         case profile(String)
         case talk(gigId: String, id: String)
         case item(ItemPlace)
+        /// The one that repeats, or one that it started.
+        case deal(String)
     }
 
     @State private var model: DealPageModel
@@ -29,6 +31,8 @@ struct DealPageView: View {
     @State private var finding: FindItemModel?
     @State private var selling: SellModel?
     @State private var offering: ItemOfferModel?
+    /// The sheet of something that repeats, or a poster's "Repeat for new tasks".
+    @State private var repeating: RepeatSheet?
     /// An offer or a question Pantopus would have sent, for the poster to send.
     @State private var beginning: GigTalkBeginning?
     @State private var begun: GigTalkBegun?
@@ -94,6 +98,10 @@ struct DealPageView: View {
             onDone: { changed() },
             onSaid: { model.toast = ToastMessage(text: $0, kind: $1) }
         ))
+        .repeats($repeating) { id in
+            changed()
+            if id != model.id { over = .deal(id) }
+        }
         .modifier(BeginsGigTalk(
             beginning: $beginning,
             onBegan: { talkId, words in
@@ -145,6 +153,8 @@ struct DealPageView: View {
             PublicProfileView(userId: id) { over = nil }
         case let .item(place):
             ItemPlaceView(place: place) { over = nil }
+        case let .deal(id):
+            DealPageView(id: id, onBack: { over = nil }, onChanged: onChanged)
         case let .talk(gigId, id):
             GigTalkScreen(
                 gigId: gigId,
@@ -213,7 +223,7 @@ struct DealPageView: View {
                         .accessibilityIdentifier("deal.doing")
                 }
                 if let progress = page.progress, !progress.facts.isEmpty { DealProgressLine(progress: progress) }
-                if let sentence = page.sentence {
+                if let sentence = page.repeats == nil ? page.sentence : page.line {
                     Text(sentence.dotsStay)
                         .scaledFont(16)
                         .foregroundStyle(Theme.Color.appTextStrong)
@@ -222,14 +232,19 @@ struct DealPageView: View {
                         .accessibilityIdentifier("deal.sentence")
                 }
             }
-            if page.state != "on" || !page.isKnown, let line = page.line {
+            if let part = page.part {
+                DealCard(title: part.line, opens: true, identifier: "deal.part") { over = .deal(part.dealId) }
+            }
+            if let repeats = page.repeats {
+                RepeatNow(page: page, repeats: repeats) { over = running($0, in: page) }
+            } else if page.state != "on" || !page.isKnown, let line = page.line {
                 DealCard(title: line, tone: page.state == "paused" ? .warning : .plain, identifier: "deal.line")
             }
             if !page.talks.isEmpty { talks(page) }
             if !page.wouldOffer.isEmpty, let gigId = page.gigId {
                 DealWouldOffer(items: page.wouldOffer, gigId: gigId) { beginning = $0 }
             }
-            if page.isHelpers, page.state == "on" { DealJobs(page: page) { over = .gig($0) } }
+            if page.isHelpers, page.state == "on", page.repeats == nil { DealJobs(page: page) { over = .gig($0) } }
             if let item = page.item { found(page, item) }
         }
         .padding(.bottom, Spacing.s3)
@@ -264,6 +279,7 @@ struct DealPageView: View {
     /// is no next step of its own: pausing and changing it stand quietly at the end.
     private func mainKinds(_ page: DealPageResponse) -> [AITakenCareRowDTO.Control.Kind] {
         if !page.isKnown { return [.dealPause] }
+        if page.repeats != nil { return model.control(.repeatAgain) != nil ? [.repeatAgain] : model.control(.repeatResume) != nil ? [.repeatResume] : [] }
         if page.none != nil { return [.dealEdit, .dealEnd] }
         if model.control(.dealResume) != nil { return [.dealResume, .dealEdit] }
         return page.isHelpers || page.item != nil || model.control(.dealPause) == nil ? [] : [.dealOpen]
@@ -286,7 +302,7 @@ struct DealPageView: View {
         let rest = page.controls.filter { control in
             guard let kind = control.known, !main.contains(kind) else { return false }
             // The page it would open is this one, and so are its discussions.
-            return kind != .dealTalk && !(kind == .dealOpen && (page.isHelpers || page.item != nil))
+            return kind != .dealTalk && !(kind == .dealOpen && (page.isHelpers || page.item != nil || page.repeats != nil))
         }
         return DealQuietRow(acts: rest.map { act($0, label: nil) }).padding(.top, Spacing.s2)
     }
@@ -305,6 +321,7 @@ struct DealPageView: View {
         switch control.known {
         case .dealOpen: if let gigId = model.page?.gigId { over = .bids(gigId) }
         case .dealEdit: edit()
+        case .repeatEdit, .repeatResume, .repeatAgain: repeating = model.page.flatMap { RepeatSheet(changing: $0) }
         case .dealResume: reviewing = model.page.map { DealReviewModel(page: $0) }
         case .dealPause: run(control)
         case .dealEnd, .deleteRule: if control.confirm == nil { run(control) } else { model.asking = control }
@@ -360,8 +377,12 @@ private extension DealPageView {
     /// The person's own terms, what it promises, and what it did.
     func terms(_ page: DealPageResponse) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            DealOverline(text: overline(page))
-            DealRowGroup(rows: rows(page), identifier: "deal.terms")
+            if page.repeats == nil {
+                DealOverline(text: overline(page))
+                DealRowGroup(rows: rows(page), identifier: "deal.terms")
+            } else {
+                RepeatTermsRows(page: page)
+            }
             if let words = clock(page) { DealNote(text: words).accessibilityIdentifier("deal.clock") }
             if page.isBuyers, page.state != "over", let household = page.household {
                 HomeShare(dealId: page.id, household: household) { words in
@@ -370,16 +391,35 @@ private extension DealPageView {
                     Task { await model.read() }
                 }
             }
-            if page.isHelpers, page.state == "on", page.level == .assist {
+            if page.isHelpers, page.state == "on", page.level == .assist, page.repeats == nil {
                 DealNote(text: "I never widen the distance or lower your minimum by myself.")
             }
-            if !page.isHelpers, let promise = page.promise {
+            if !page.isHelpers, page.repeats == nil, let promise = page.promise {
                 DealNote(text: page.isBuyers ? "\(promise) Nobody sees your limit." : promise)
             }
             if !page.isKnown { DealNote(text: DealWords.newer).accessibilityIdentifier("deal.newer") }
             DealHistory(page: page)
+            if canRepeat(page) {
+                DealQuietButton(act: DealAct(title: "Repeat for new tasks", identifier: "deal.repeatTasks") { repeatTasks(page) })
+            }
             otherButtons(page)
         }
+    }
+
+    /// Where something it started has its page.
+    private func running(_ one: RepeatPage.Running, in page: DealPageResponse) -> Over {
+        let gigId = page.role == "poster" ? one.link.components(separatedBy: "/gigs/").last?.components(separatedBy: "/").first : nil
+        return gigId.map(Over.bids) ?? .deal(one.dealId)
+    }
+
+    /// The same instructions for each new task of this kind, from one that is about a task.
+    func canRepeat(_ page: DealPageResponse) -> Bool {
+        page.role == "poster" && page.repeats == nil && page.part == nil && page.state != "paused" && DealLearningFlags.shared.isOn
+    }
+
+    func repeatTasks(_ page: DealPageResponse) {
+        guard case let .poster(terms)? = page.terms else { return }
+        repeating = .tasks(RepeatTasksModel(category: nil, limitCents: terms.limitCents))
     }
 
     func overline(_ page: DealPageResponse) -> String {

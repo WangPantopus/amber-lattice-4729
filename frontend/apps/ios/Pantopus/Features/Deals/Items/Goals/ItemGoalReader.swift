@@ -72,6 +72,15 @@ final class ItemGoalReader<Terms: ItemGoalTerms> {
         }
     }
 
+    /// "Repeat this": read back with the terms, and forgotten with them.
+    var repeats: RepeatTerms? {
+        didSet {
+            guard repeats != oldValue else { return }
+            edited()
+            forget()
+        }
+    }
+
     /// "Our home's" was chosen, and it couldn't be shared.
     private(set) var staysMine = false
     /// What was read is about these terms.
@@ -117,7 +126,8 @@ final class ItemGoalReader<Terms: ItemGoalTerms> {
             ruleId: rule?.id,
             revision: rule?.revision,
             said: said,
-            shareHome: shareHome
+            shareHome: shareHome,
+            repeats: repeats
         ))
         let seen: Seen = try await api.request(endpoint)
         guard seen.needsAdultAnswer, try await GigAdultAsk.confirm(seen.problems?.first?.line, api: api) else { return seen }

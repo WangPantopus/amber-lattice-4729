@@ -139,6 +139,7 @@ struct FindWorkView: View {
                 isOpen: $model.isAdjusting,
                 identifier: "findWork"
             ) { preferences }
+            FindWorkLearning(model: model)
         }
         .padding(.bottom, Spacing.s3)
     }
@@ -286,7 +287,7 @@ struct FindWorkView: View {
     private var buttons: some View {
         DealBottomBar(
             primary: DealAct(
-                title: model.isChange ? "Use these instructions" : "Start looking",
+                title: model.isChange ? "Use these instructions" : model.repeating.isOn ? "Start repeating" : "Start looking",
                 isEnabled: NetworkMonitor.shared.isOnline && model.isReadBack,
                 isBusy: model.isSaving,
                 identifier: "findWork.find"

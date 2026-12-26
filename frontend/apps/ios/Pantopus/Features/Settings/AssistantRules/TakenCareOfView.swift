@@ -51,6 +51,8 @@ struct TakenCareOfView: View {
     @State private var work: TakenCareBeginning?
     /// A deal's terms, read once more before it starts again.
     @State private var reviewing: DealReviewModel?
+    /// "Repeat this", after something that went well.
+    @State private var repeating: RepeatSheet?
     @State private var askTopic: AIAskTopic?
     /// A plan or a table opened from here, over this page.
     @State private var pages = PagesOver()
@@ -113,6 +115,12 @@ struct TakenCareOfView: View {
                 .toolbar(.hidden, for: .navigationBar)
         }
         .askPantopus($askTopic)
+        .repeats($repeating) { id in
+            Task {
+                await viewModel.load()
+                if let row = viewModel.row("deal:\(id)") { over = WideLayout.mayBeBigScreen ? nil : page(of: row) }
+            }
+        }
         .opens(pages) { Task { await viewModel.load() } }
         .onChange(of: gonePage) { _, id in
             guard let id else { return }
@@ -333,7 +341,10 @@ struct TakenCareOfView: View {
     /// A row's own button: one that only opens something ("Open notification settings") opens it, and a deal's terms are read
     /// once more before it starts again.
     private func press(_ control: AITakenCareRowDTO.Control) {
-        if [.open, .dealTalk].contains(control.known), let link = control.link {
+        if [.repeatResume, .repeatAgain].contains(control.known), let id = control.targetId {
+            // Its page has what it did, and the sheet with what is saved.
+            if let row = viewModel.row("deal:\(id)") { show(page(of: row), isBeside: false) }
+        } else if [.open, .dealTalk].contains(control.known), let link = control.link {
             PagesOver.open(link, over: pages, tabs: tabs)
         } else if control.known == .dealResume, let id = control.targetId {
             if !viewModel.hasJustClosed { reviewing = DealReviewModel(dealId: id) }
@@ -383,7 +394,8 @@ private extension TakenCareOfView {
             part: part,
             onSaid: { viewModel.toast = ToastMessage(text: $0, kind: .success) },
             onRead: { Task { await viewModel.load() } },
-            onOpen: { follow($0, isBeside: isBeside) }
+            onOpen: { follow($0, isBeside: isBeside) },
+            onRepeat: { repeating = RepeatSheet(again: $0) }
         )
     }
 

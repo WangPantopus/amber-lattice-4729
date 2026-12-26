@@ -88,6 +88,11 @@ final class FindItemModel: Identifiable {
         didSet { if worthToday != oldValue { terms.worthTodayCents = DealMoney.cents(typed: worthToday) } }
     }
 
+    /// "Repeat this", off at first.
+    var repeating = RepeatDraft() {
+        didSet { if repeating != oldValue { reader.repeats = repeating.terms() } }
+    }
+
     /// Somebody at home looks for the same thing: the step that asks about it, and that it was answered.
     var asking: DealHousehold.Existing?
     var keepsSeparate = false
@@ -114,6 +119,8 @@ final class FindItemModel: Identifiable {
         didSet { reader.came = opened }
     }
 
+    /// Without a change "Repeat this" stands as it was opened.
+    @ObservationIgnored private var openedRepeating = RepeatDraft()
     @ObservationIgnored private var listKey: String?
     @ObservationIgnored private let api: APIClient
 
@@ -148,6 +155,22 @@ final class FindItemModel: Identifiable {
         reader = ItemGoalReader(role: "buyer", api: api)
         reader.rule = (page.id, page.revision)
         if case let .buyer(given)? = page.terms { terms = given } else { terms = BuyerTerms() }
+        if let clock = page.repeats?.clock {
+            repeating = RepeatDraft(clock)
+            reader.repeats = repeating.terms()
+        }
+    }
+
+    /// "Repeat this" after something went well: what kind of thing it was, and nothing else of it. It starts nothing.
+    init(again start: LearningAgain.Repeat, api: APIClient = .shared) {
+        self.start = FindItemStart()
+        self.api = api
+        isGoalOpen = false
+        terms = BuyerTerms()
+        reader = ItemGoalReader(role: "buyer", api: api)
+        terms = start.read(BuyerTerms.self) ?? terms
+        repeating = RepeatDraft(start.clock.read(RepeatTerms.self) ?? RepeatTerms(every: .month))
+        reader.repeats = repeating.terms()
     }
 
     var isChange: Bool {
@@ -156,7 +179,7 @@ final class FindItemModel: Identifiable {
 
     var isTouched: Bool {
         guard let opened else { return false }
-        return reader.shown(opened) != reader.shown(terms)
+        return reader.shown(opened) != reader.shown(terms) || repeating != openedRepeating
     }
 
     var level: DealLevel {
@@ -207,6 +230,7 @@ final class FindItemModel: Identifiable {
         given.saysLimit = true
         terms = given
         opened = given
+        openedRepeating = repeating
     }
 
     private func say(_ change: (inout BuyerTerms) -> Void) {
@@ -227,6 +251,7 @@ final class FindItemModel: Identifiable {
         reader.rule = (page.id, page.revision)
         reader.edited()
         terms = given
+        if let clock = page.repeats?.clock { repeating = RepeatDraft(clock) }
         await read()
         changedElsewhere = words
         stoppedAt = .changed(words, after: stoppedAt)
@@ -361,7 +386,9 @@ final class FindItemModel: Identifiable {
 
     /// Said over the buttons: it has no row of its own.
     var otherProblems: [String] {
-        (reader.seen?.problems ?? []).filter { problem in problem.field.map(Self.rows.contains) != true }.map(\.line)
+        (reader.seen?.problems ?? []).filter { problem in
+            problem.field.map { Self.rows.contains($0) || $0.hasPrefix("repeat.") } != true
+        }.map(\.line)
     }
 
     /// No home to search from: that comes first.
@@ -427,10 +454,11 @@ extension FindItemModel {
     struct Asked: Equatable {
         let terms: BuyerTerms
         let shareHome: Bool?
+        let repeats: RepeatTerms?
     }
 
     var asked: Asked? {
-        stage == .ready ? Asked(terms: terms, shareHome: reader.shareHome) : nil
+        stage == .ready ? Asked(terms: terms, shareHome: reader.shareHome, repeats: reader.repeats) : nil
     }
 
     var whose: String {

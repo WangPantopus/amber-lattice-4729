@@ -106,9 +106,12 @@ public struct DealPreviewBody<Terms: Encodable & Sendable>: Encodable, Sendable 
     public var said: [String]?
     /// "Our home's" or "Just mine", once it was tapped. Left out it stays as it is.
     public var shareHome: Bool?
+    /// "Repeat this": its clock and its caps.
+    public var repeats: RepeatTerms?
 
     private enum CodingKeys: String, CodingKey {
         case role, subject, terms, revision, said
+        case repeats = "repeat"
         case shareHome = "share_home"
         case deviceTimeZone = "device_time_zone"
         case ruleId = "rule_id"
@@ -205,10 +208,13 @@ public struct DealPreviewResponse<Terms: Decodable & Sendable & Hashable>: Decod
     public let household: DealHousehold?
     /// For a seller: what is left of each amount.
     public let sums: SellerSums?
+    /// What a remembered preference filled in or decides here, and one that could be remembered (contract 10, section 6).
+    public let uses: [LearningUse]?
+    public let suggestion: LearningSuggestion?
 
     private enum CodingKeys: String, CodingKey {
         case revision, title, terms, summary, allowed, never, problems, levels, typical, strategies, automatic, get, suggested
-        case household, sums
+        case household, sums, uses, suggestion
         case adjustLine = "adjust_line"
         case privateLine = "private_line"
         case linkedLine = "linked_line"
@@ -358,6 +364,10 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
     public let progress: DealProgress?
     /// Whose search it is, for its owner.
     public let household: DealHousehold?
+    /// It starts again by itself: its clock, and what runs now.
+    public let repeats: RepeatPage?
+    /// It is one of several that something repeating started.
+    public let part: RepeatPart?
 
     public var isHelpers: Bool {
         role == "helper"
@@ -398,7 +408,8 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case id, role, state, revision, title, sentence, line, rows, summary, promise, matches, none, terms, controls, history, link, talks
-        case progress, household
+        case progress, household, repeats
+        case part = "repeat"
         case wouldOffer = "would_offer"
         case statusLine = "status_line"
         case matchesLine = "matches_line"
@@ -425,7 +436,11 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
         // What fits a goal of another kind isn't a job: it would be read wrongly, or not at all, and take the page with it.
         let isKnown = Self.known.contains(role)
         let isWork = role == "helper" || role == "poster"
-        item = isKnown && !isWork ? try ItemGoalPage(from: decoder) : nil
+        // Something that repeats finds nothing itself: what it started has pages of its own.
+        let isRepeating = (try? container.decodeIfPresent(Bool.self, forKey: .repeats)) == true
+        repeats = isRepeating ? try RepeatPage(from: decoder) : nil
+        part = try? container.decodeIfPresent(RepeatPart.self, forKey: .part)
+        item = isKnown && !isWork && !isRepeating ? try ItemGoalPage(from: decoder) : nil
         matches = isWork ? try container.decodeIfPresent([Match].self, forKey: .matches) ?? [] : []
         matchesLine = try container.decodeIfPresent(String.self, forKey: .matchesLine)
         matchesNote = try container.decodeIfPresent(String.self, forKey: .matchesNote)

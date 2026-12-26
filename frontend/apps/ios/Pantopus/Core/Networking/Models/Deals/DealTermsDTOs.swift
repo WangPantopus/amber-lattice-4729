@@ -74,6 +74,14 @@ public struct DealTermsRest: Sendable, Hashable {
         fields = try [String: JSONValue](from: decoder).filter { !known.contains($0.key) }
     }
 
+    func value(_ name: String) -> JSONValue? {
+        fields[name]
+    }
+
+    mutating func put(_ value: JSONValue?, _ name: String) {
+        fields[name] = value
+    }
+
     func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: Key.self)
         for (name, value) in fields {
