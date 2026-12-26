@@ -6,7 +6,6 @@ export { default as CommentThread } from './CommentThread';
 export { default as FeedFilters } from './FeedFilters';
 export { default as FeedSurfaceTabs } from './FeedSurfaceTabs';
 export { default as FeedHeader } from './FeedHeader';
-export { default as FeedPreferencesPanel } from './FeedPreferencesPanel';
 export { default as PostLocationPicker } from './PostLocationPicker';
 export { default as NearbyProvidersCard } from './NearbyProvidersCard';
 export { default as NeighborhoodPulse } from './NeighborhoodPulse';

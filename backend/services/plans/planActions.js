@@ -1115,7 +1115,7 @@ async function editPlan(user, postId, patch, { io = null } = {}) {
   // Guests without an account who are in (H1): their page says what changed, and one email goes (not to a guest who
   // waits, so a guest the move made wait gets only its own email).
   if (timeMoved || placeChanged) {
-    await planGuests.planChanged(updated, { timeMoved, placeChanged }).catch((err) => logger.warn('plans.edit.guests_failed', { planId: postId, error: err.message }));
+    await planGuests.planChanged(updated, { timeMoved, placeChanged, before: plan }).catch((err) => logger.warn('plans.edit.guests_failed', { planId: postId, error: err.message }));
   }
   if (spotsGrew) await offerOpenSpots(updated, { io });
   if (dealChange?.removed) {

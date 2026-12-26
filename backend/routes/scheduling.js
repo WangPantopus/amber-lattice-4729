@@ -28,7 +28,7 @@ const bookingService = require('../services/scheduling/bookingService');
 const { resolveNotificationTimezone } = require('../services/context/locationResolver');
 const { validTimezone } = require('../utils/timezone');
 const { homeTimezone } = require('../services/supportTrainZone');
-const { householdHomeIdsOrThrow } = require('../utils/homeMailAccess');
+const { householdHomeIdsOrThrow, onlyHousehold } = require('../utils/homeMailAccess');
 const { isBookedOnline } = require('../services/scheduling/serviceBooking');
 const { businessNameOf, hostBookingLink } = require('../services/scheduling/bookingNotifyService');
 const bookingMetrics = require('../services/scheduling/bookingMetricsService');
@@ -37,6 +37,7 @@ const schedulingNotifyPrefs = require('../services/scheduling/schedulingNotifyPr
 const packages = require('../services/scheduling/packageService');
 const invoicePayments = require('../services/businessMoney/invoicePayments');
 const { NOT_AN_UNPAID_COUNTER_ROW } = require('../services/businessMoney/invoices');
+const { readAllRows } = require('../services/businessMoney/shared');
 const notificationService = require('../services/notificationService');
 const emailService = require('../services/emailService');
 const { isBlocked } = require('../services/blockService');
@@ -472,7 +473,7 @@ async function invalidAssignees(et, subjectIds) {
     return ids.filter((id) => id !== et.owner_id); // personal event types: only the owner
   }
   if (et.owner_type === 'home') {
-    const { data } = await supabaseAdmin.from('HomeOccupancy').select('user_id').eq('home_id', et.owner_id).eq('is_active', true).in('user_id', ids);
+    const { data } = await onlyHousehold(supabaseAdmin.from('HomeOccupancy').select('user_id').eq('home_id', et.owner_id)).in('user_id', ids);
     const ok = new Set((data || []).map((r) => r.user_id));
     return ids.filter((id) => !ok.has(id));
   }
@@ -669,6 +670,19 @@ const blockSchema = Joi.object({
   timezone: Joi.string().max(64).allow('', null),
 });
 
+// The person's own blocked time that still counts: what hasn't ended, and what repeats. Nobody else ever reads it.
+router.get('/availability/blocks', asyncHandler(async (req, res) => {
+  const { data, error } = await supabaseAdmin
+    .from('AvailabilityBlock')
+    .select('*')
+    .eq('user_id', req.user.id)
+    .or(`end_at.gte.${new Date().toISOString()},recurrence_rule.not.is.null`)
+    .order('start_at', { ascending: true })
+    .limit(200);
+  if (error) throw error;
+  res.json({ blocks: data || [] });
+}));
+
 router.post('/availability/blocks', validate(blockSchema), asyncHandler(async (req, res) => {
   // Persist the zone the block was authored in so a RECURRING block expands at the intended
   // wall-clock time across DST (migration 167 §5). Default: the creator's default schedule's
@@ -703,40 +717,46 @@ router.delete('/availability/blocks/:blockId', asyncHandler(async (req, res) => 
 // BOOKINGS — inbox + detail + lifecycle
 // ============================================================
 
+// What the reports count of a booking: when, what and how it ended (`GET /bookings?report=1`).
+const REPORT_COLUMNS = 'id, event_type_id, resource_id, status, start_at, end_at';
 router.get('/bookings', withOwner('view'), asyncHandler(async (req, res) => {
   const { ownerType, ownerId } = req.scheduling;
-  // Collective co-host reservation shadows (cohost_of_booking_id) mirror a primary row that is
-  // already in this owner-scoped list — including them would show one meeting N times.
-  let q = supabaseAdmin.from('Booking').select('*').eq('owner_type', ownerType).eq('owner_id', ownerId).is('cohost_of_booking_id', null);
   const status = req.query.status;
   const nowIso = new Date().toISOString();
-  if (status === 'upcoming') q = q.in('status', ['confirmed']).gte('start_at', nowIso).order('start_at', { ascending: true });
-  else if (status === 'pending') q = q.eq('status', 'pending').order('start_at', { ascending: true });
-  else if (status === 'past') q = q.in('status', ['confirmed', 'completed', 'no_show']).lt('start_at', nowIso).order('start_at', { ascending: false });
-  else if (status === 'cancelled') q = q.in('status', ['cancelled', 'declined']).order('start_at', { ascending: false });
-  else q = q.order('start_at', { ascending: false });
   // Optional filters (Booking Search & Filter screen). Malformed values 400 instead of
   // reaching PostgREST, where a bad uuid/timestamp becomes an opaque 500.
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  if (req.query.event_type_id) {
-    if (!UUID_RE.test(String(req.query.event_type_id))) return res.status(400).json({ error: 'BAD_FILTER', message: 'event_type_id must be a UUID.' });
-    q = q.eq('event_type_id', req.query.event_type_id);
+  if (req.query.event_type_id && !UUID_RE.test(String(req.query.event_type_id))) {
+    return res.status(400).json({ error: 'BAD_FILTER', message: 'event_type_id must be a UUID.' });
   }
-  // A date with no time is its midnight, and not that whole day as it is for open times: the iPhone app in the store ends
-  // a filter with the day after its last.
-  if (req.query.from) {
-    if (!Number.isFinite(Date.parse(req.query.from))) return res.status(400).json({ error: 'BAD_FILTER', message: 'from must be an ISO datetime.' });
-    q = q.gte('start_at', req.query.from);
-  }
-  if (req.query.to) {
-    if (!Number.isFinite(Date.parse(req.query.to))) return res.status(400).json({ error: 'BAD_FILTER', message: 'to must be an ISO datetime.' });
-    q = q.lte('start_at', req.query.to);
-  }
-  for (const word of String(req.query.q || '').trim().slice(0, 200).split(/\s+/).filter(Boolean).slice(0, 6)) {
-    q = q.or(`invitee_name.ilike.${ilikeContains(word)},invitee_email.ilike.${ilikeContains(word)}`);
+  if (req.query.from && !Number.isFinite(Date.parse(req.query.from))) return res.status(400).json({ error: 'BAD_FILTER', message: 'from must be an ISO datetime.' });
+  if (req.query.to && !Number.isFinite(Date.parse(req.query.to))) return res.status(400).json({ error: 'BAD_FILTER', message: 'to must be an ISO datetime.' });
+  const asked = (columns, options) => {
+    // Collective co-host reservation shadows (cohost_of_booking_id) mirror a primary row that is
+    // already in this owner-scoped list — including them would show one meeting N times.
+    let q = supabaseAdmin.from('Booking').select(columns, options).eq('owner_type', ownerType).eq('owner_id', ownerId).is('cohost_of_booking_id', null);
+    if (status === 'upcoming') q = q.in('status', ['confirmed']).gte('start_at', nowIso).order('start_at', { ascending: true });
+    else if (status === 'pending') q = q.eq('status', 'pending').order('start_at', { ascending: true });
+    else if (status === 'past') q = q.in('status', ['confirmed', 'completed', 'no_show']).lt('start_at', nowIso).order('start_at', { ascending: false });
+    else if (status === 'cancelled') q = q.in('status', ['cancelled', 'declined']).order('start_at', { ascending: false });
+    else q = q.order('start_at', { ascending: false });
+    if (req.query.event_type_id) q = q.eq('event_type_id', req.query.event_type_id);
+    // A date with no time is its midnight, and not that whole day as it is for open times: the iPhone app in the store ends
+    // a filter with the day after its last.
+    if (req.query.from) q = q.gte('start_at', req.query.from);
+    if (req.query.to) q = q.lte('start_at', req.query.to);
+    for (const word of String(req.query.q || '').trim().slice(0, 200).split(/\s+/).filter(Boolean).slice(0, 6)) {
+      q = q.or(`invitee_name.ilike.${ilikeContains(word)},invitee_email.ilike.${ilikeContains(word)}`);
+    }
+    return q;
+  };
+  // A report counts what it is given: every booking of the window, never the newest 200 of them.
+  if (req.query.report === '1') {
+    const rows = await readAllRows((from, to) => asked(REPORT_COLUMNS, { count: 'exact' }).order('id').range(from, to));
+    return res.json({ bookings: rows });
   }
   const [{ data, error }, runsBookings] = await Promise.all([
-    q.limit(200),
+    asked('*').limit(200),
     ownerType === 'business' ? canManageOwner('business', ownerId, req.user.id, 'edit') : false,
   ]);
   if (error) throw error;
@@ -822,7 +842,7 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
   }) : null;
   const changing = booking.owner_type === 'business' ? canManageOwner('business', booking.owner_id, req.user.id, 'edit') : Promise.resolve(false);
   const seen = changing.then((canChange) => forTeam([booking], req.user.id, canChange));
-  const readType = async () => (await supabaseAdmin.from('EventType').select(business ? 'id, name, location_mode, assignment_mode' : 'id, name, location_mode')
+  const readType = async () => (await supabaseAdmin.from('EventType').select(business ? 'id, name, location_mode, assignment_mode, seat_cap' : 'id, name, location_mode, seat_cap')
     .eq('id', booking.event_type_id).maybeSingle()).data;
   const type = readType();
   const [{ data: attendees }, et, money, canChange, cancelling, canBill, [shown], described, waiting, candidates] = await Promise.all([
@@ -1133,11 +1153,10 @@ router.post('/find-a-time', withOwner('view'), validate(findATimeSchema), asyncH
   const { ownerType, ownerId } = req.scheduling;
   // Identity firewall: only compose the availability of ACTIVE members of this home. Without this,
   // a home member could probe any user's personal free/busy by passing arbitrary UUIDs.
-  const { data: occ } = await supabaseAdmin
+  const { data: occ } = await onlyHousehold(supabaseAdmin
     .from('HomeOccupancy')
     .select('user_id')
-    .eq('home_id', ownerId)
-    .eq('is_active', true)
+    .eq('home_id', ownerId))
     .in('user_id', req.body.member_ids);
   const memberSet = new Set((occ || []).map((r) => r.user_id));
   const invalidMembers = req.body.member_ids.filter((id) => !memberSet.has(id));
@@ -1177,11 +1196,10 @@ router.get('/whos-free', withOwner('view'), asyncHandler(async (req, res) => {
   const to = req.query.to;
   if (!from || !to) return res.status(400).json({ error: 'MISSING_RANGE', message: 'from and to are required.' });
   // Active home members.
-  const { data: members } = await supabaseAdmin
+  const { data: members } = await onlyHousehold(supabaseAdmin
     .from('HomeOccupancy')
     .select('user_id')
-    .eq('home_id', ownerId)
-    .eq('is_active', true);
+    .eq('home_id', ownerId));
   const memberIds = [...new Set((members || []).map((m) => m.user_id))];
   const grid = {};
   for (const id of memberIds) {

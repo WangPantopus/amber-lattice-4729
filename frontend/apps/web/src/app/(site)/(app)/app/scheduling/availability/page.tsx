@@ -7,11 +7,11 @@
 // SchedulingOwner only selects the route base, never owner params.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useOwnerRouter } from "@/components/scheduling/OwnerLink";
+import Link, { useOwnerRouter } from "@/components/scheduling/OwnerLink";
 import * as api from "@pantopus/api";
 import { getAuthToken } from "@pantopus/api";
 import type { AvailabilitySchedule, AvailabilityRule } from "@pantopus/types";
-import { CalendarClock, Plus } from "lucide-react";
+import { CalendarClock, CalendarOff, Plus } from "lucide-react";
 import ErrorState from "@/components/ui/ErrorState";
 import BottomSheet from "@/components/ui/BottomSheet";
 import { toast } from "@/components/ui/toast-store";
@@ -195,8 +195,12 @@ export default function AvailabilityListPage() {
             Availability
           </h1>
           <p className="mt-1 max-w-md text-sm text-app-text-secondary">
-            Times here are the source your home and business pages build from.
+            The hours people can book you.
           </p>
+          <Link href="/app/scheduling/availability/blocks" data-testid="availability-block-time"
+            className="mt-2 inline-flex min-h-[44px] items-center gap-2 text-sm font-semibold text-app-personal hover:underline">
+            <CalendarOff className="h-4 w-4" aria-hidden /> Block off time
+          </Link>
         </div>
         {schedules.length > 0 && (
           <button

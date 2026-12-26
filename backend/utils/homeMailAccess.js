@@ -59,6 +59,25 @@ function inHousehold(occupancy) {
 }
 
 /**
+ * A HomeOccupancy read narrowed to people who belong to the household (inHousehold). `is_active` alone also finds
+ * somebody whose request to join waits or was turned down: they get nothing of the home, and the household nothing of
+ * theirs.
+ */
+function onlyHousehold(query) {
+  return query.eq('is_active', true).in('verification_status', MAIL_TRUSTED_VERIFICATION_STATUSES)
+    .neq('verification_source', 'probation');
+}
+
+/**
+ * A HomeOccupancy read narrowed to people who live there, for "does somebody already live at this address?". A claim that
+ * settles by itself (probation) counts: only somebody whose request waits, or was turned down, doesn't. As in SQL
+ * confirm_mail_verification.
+ */
+function onlyResidents(query) {
+  return query.eq('is_active', true).in('verification_status', MAIL_TRUSTED_VERIFICATION_STATUSES);
+}
+
+/**
  * A home's own name ("Maya's home") as this person may read it: for its household and whoever added the home. Anybody
  * else gets null; the address, which they gave themselves, can stand in for it.
  */
@@ -667,7 +686,8 @@ async function canSendToMailHome(homeId, userId) {
   return true;
 }
 
-module.exports = { hasVerifiedSenderHome, canSendToMailHome, inHousehold, homeNameFor, MAIL_TRUSTED_VERIFICATION_STATUSES, MAIL_PROVEN_SOURCES, getAccessibleHomeIds, trustedHomeIdsOrThrow,
+module.exports = { hasVerifiedSenderHome, canSendToMailHome, inHousehold, onlyHousehold,
+  onlyResidents, homeNameFor, MAIL_TRUSTED_VERIFICATION_STATUSES, MAIL_PROVEN_SOURCES, getAccessibleHomeIds, trustedHomeIdsOrThrow,
   mailReaderIdsOrThrow, householdHomeIds, householdHomeIdsOrThrow, mailHomesOrThrow, mailboxHomesDirect, homeMailNeedsProof, sendMailUnavailable,
   onlyDelivered,
   isDeliveredMail,

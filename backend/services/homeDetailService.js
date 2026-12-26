@@ -535,6 +535,6 @@ async function withClaimReview(homeId, actorId, occupants) {
 function sendError(res, error) {
   if (['HOME_DASHBOARD_DENIED', 'HOME_DASHBOARD_ACCESS_CHANGED', 'HOME_RESOURCE_DENIED'].includes(error?.code)) return authority.sendError(res, error);
   const safe = ['HOME_DETAIL_UNAVAILABLE', 'HOME_MEMBER_HISTORY_DENIED', 'HOME_RECORD_PROBLEM_DENIED', 'HOME_RECORD_PROBLEM_INVALID', 'HOME_FACTS_INVALID', 'HOME_FLOOR_PLAN_OFF', 'HOME_FLOOR_PLAN_DENIED', 'HOME_FLOOR_PLAN_INVALID'].includes(error?.code) ? error : failure();
-  return res.status(safe.statusCode).json({ error: safe.message, code: safe.code });
+  return res.status(safe.statusCode).json({ error: safe.message, code: safe.code, ...(safe.fact ? { fact: safe.fact } : {}) });
 }
 module.exports = { detail, propertyDetail, members, factChange, reportRecordProblem, answerFloorPlan, sendError };

@@ -155,7 +155,7 @@ internal fun reinventedChipTitle(chip: String): String =
 /** Nothing here: what there is to do. */
 internal fun reinventedEmptyTitle(reach: String): String =
     when (reach) {
-        ReinventedPulseViewModel.CLOSE -> "Nothing from your circle right now"
+        ReinventedPulseViewModel.CLOSE -> "Nothing from your connections right now"
         ReinventedPulseViewModel.EXPLORE -> "Nothing from elsewhere yet today"
         else -> "Quiet around here right now"
     }

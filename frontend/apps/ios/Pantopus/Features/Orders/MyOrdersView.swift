@@ -298,7 +298,7 @@ struct MyOrdersView: View {
                             .lineLimit(2)
                         HStack(spacing: Spacing.s2) {
                             StatusChip(Self.words(order), variant: Self.variant(order.status))
-                            Text("\(order.orderNumber) \u{00B7} \(order.totalText)")
+                            Text("\(order.orderNumber) \u{00B7} \(order.amountText)")
                                 .scaledFont(12.5)
                                 .monospacedDigit()
                                 .foregroundStyle(Theme.Color.appTextSecondary)

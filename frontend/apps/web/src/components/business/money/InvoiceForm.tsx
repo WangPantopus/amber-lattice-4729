@@ -193,7 +193,7 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
                   className="h-10 flex-1 rounded-lg border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover">Share</button>
               )}
             </div>
-            <p className="text-xs text-app-text-secondary">One person pays it, signed in. It closes once paid; cancel it from the list any time before.</p>
+            <p className="text-xs text-app-text-secondary">One person pays it; they don’t need an account. It closes once paid; cancel it from the list any time before.</p>
             <button onClick={onClose} className="text-sm font-medium text-violet-600 hover:underline">Done</button>
           </div>
         ) : payoutsMissing ? (

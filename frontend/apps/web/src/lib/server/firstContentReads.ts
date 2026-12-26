@@ -11,7 +11,7 @@ import { isHubTodayPayload } from '@pantopus/api/endpoints/hub';
 import { queryKeys } from '@/lib/query-keys';
 import { CONVERSATIONS_LIMIT, compareConversationTime } from '@/lib/conversationOrder';
 import { FEED_PAGE_SIZE, buildFeedKey, feedLocationKey } from '@/lib/feedKeys';
-import { placeCopyGate, showsHomeCopy, showsMyHomesCopy, showsPrimaryCopy } from '@/lib/householdCopyRules';
+import { placeCopyGate, primaryHomeOf, showsHomeCopy, showsMyHomesCopy, showsPrimaryCopy } from '@/lib/householdCopyRules';
 import { FirstContentEntries, firstContentSession, readAsVisitor, settled, type FirstContentSession } from './firstContent';
 
 type MyHomesReply = { homes: MyHome[]; primary_home?: PrimaryHome | null };
@@ -39,8 +39,9 @@ function setHomes(entries: FirstContentEntries, reply: MyHomesReply | undefined)
   if (homes) entries.set(queryKeys.placeMyHomes(), reply, at);
   // Older servers omit primary_home; their primary home is the browser's to read.
   let primary: { home: PrimaryHome | null } | null = null;
-  if (reply.primary_home !== undefined && showsPrimaryCopy({ home: reply.primary_home })) {
-    primary = { home: reply.primary_home };
+  const picked = primaryHomeOf(reply);
+  if (picked !== undefined && showsPrimaryCopy({ home: picked })) {
+    primary = { home: picked };
     entries.set(queryKeys.placePrimaryHome(), primary, at);
   }
   const privateSetupId = homes?.find((home) => home.access_kind === 'private_setup')?.id ?? null;
@@ -77,7 +78,7 @@ export async function todayFirstContent(session: FirstContentSession): Promise<D
   const aroundRead = settled(readAsVisitor<AroundYou>(session, '/api/hub/today/around'));
   const homesRead = settled(readAsVisitor<MyHomesReply>(session, '/api/homes/my-homes'));
   const placeRead = homesRead.then(async (reply) => {
-    const homeId = reply?.primary_home?.id ?? null;
+    const homeId = (reply && primaryHomeOf(reply)?.id) ?? null;
     const home = homeId ? reply?.homes?.find((candidate) => candidate.id === homeId) : undefined;
     // Only a household's copy may show before its re-check (lib/householdCopyRules.ts), as on Place.
     if (!homeId || !home || !showsHomeCopy(home)) return null;

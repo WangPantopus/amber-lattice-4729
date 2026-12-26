@@ -221,7 +221,7 @@ public struct HelpCenterView: View {
             Item(
                 question: "What's the difference between a letter and a chat?",
                 answer: "A letter comes with the mail, once a day in the morning, and waits in your mailbox. " +
-                    "A chat message is there at once, in Messages."
+                    "A chat message is there at once. Chats open from the speech bubble at the top right."
             ),
             Item(
                 question: "Why can't I write to someone?",

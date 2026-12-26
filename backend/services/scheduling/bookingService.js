@@ -1857,6 +1857,7 @@ module.exports = {
   onCompleted,
   reassignBooking,
   manageTokenFor,
+  emailManageToken,
   manageLinkUntilMs,
   isTheirs,
   confirmedEmailOf,

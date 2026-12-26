@@ -103,6 +103,7 @@ export * as guestCheckout from './endpoints/guestCheckout'; // Paying a business
 export * as customerTransactions from './endpoints/customerTransactions'; // Everything someone has with businesses, and its receipts (Phase A)
 export * as publicBusinesses from './endpoints/publicBusinesses'; // The public directory (Phase A; launch key business_directory)
 export * as wallet from './endpoints/wallet';               // Wallet/balance
+export * as insights from './endpoints/insights';           // A person's own insights: money, posts, Moments, plans, listings, tasks
 export * as relationships from './endpoints/relationships'; // Trust graph (connections)
 export * as blocks from './endpoints/blocks';               // N04 — personal blocks (UserBlock), the DM admission contract
 export type { BlockedUser } from './endpoints/blocks';
@@ -233,6 +234,7 @@ export {
   acceptOwnershipClaimMerge,
   challengeOwnershipClaim,
 } from './endpoints/homeOwnership';
+export type { RefusedClaim } from './endpoints/homeOwnership';
 export { getLinkPreview } from './endpoints/linkPreview';
 export type { LinkPreviewData } from './endpoints/linkPreview';
 
