@@ -70,10 +70,10 @@ async function cardsFor(user, now) {
   for (const offer of held.filter((one) => one.buyer_id === user.id)) {
     const money = await heldMoney(offer);
     // Somebody looks at it, or the seller was asked: there is nothing to release by themself now.
-    const { problem = null, cancel = null } = offer.handover || {};
-    const waits = problem && !problem.solved_at ? 'We’re looking at it. Your card stays held and isn’t charged meanwhile.' : cancel && !cancel.answer ? 'We asked the seller whether they still have it. We’ll release your card hold as soon as they say yes.' : null;
+    const { problem = null, cancel = null, handed_over_at: given = null, received_at: received = null } = offer.handover || {};
+    const waits = problem && !problem.solved_at ? 'We’re looking at it. Your card stays held and isn’t charged meanwhile.' : cancel && !cancel.answer ? 'We asked the seller whether they still have it. We’ll release your card hold as soon as they say yes.' : given ? 'The seller says you have it. Confirm if that’s so, or tell us that something is wrong.' : received ? 'You said you have it, and your card wasn’t charged. Confirm once more, or tell us that something is wrong.' : null;
     if (money && waits) { out.push(card('warn', `${money} hold stays active`, `${clip(offer.listing.title, 60)}. ${waits}`, `pantopus://listings/${offer.listing.id}`, 'See the purchase')); continue; }
-    out.push(money ? card('warn', `${money} hold stays active`, `${clip(offer.listing.title, 60)}. Release the reservation yourself to free your card, at no cost. You’re charged only when you confirm that you have it.`, `pantopus://listings/${offer.listing.id}`, 'See the purchase')
+    out.push(money ? card('warn', `${money} hold stays active`, `${clip(offer.listing.title, 60)}. You can cancel it on its page, at no cost. You’re charged only when you confirm that you have it.`, `pantopus://listings/${offer.listing.id}`, 'See the purchase')
       : card('plain', `${clip(offer.listing.title, 60)} stays reserved for you until ${until(offer.accepted_until)}`, 'Release the reservation yourself if you don’t want it any more.', `pantopus://listings/${offer.listing.id}`, 'See the purchase'));
   }
   for (const one of hidden.filter((item) => !item.sold)) out.push(card('plain', `${clip(one.title, 60)} stays yours to collect`, 'Pausing won’t cancel it. Call it off yourself if you don’t want it any more.', one.link, 'See the pickup'));

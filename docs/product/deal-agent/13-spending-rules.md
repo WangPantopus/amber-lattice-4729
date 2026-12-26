@@ -126,13 +126,13 @@ The buyer cancels while the seller types the code. The seller cancels while the 
 
 - **It opens when the handover time begins** (section 6), so that nobody can be talked into confirming in advance. A card held by hand without an agreed time can be confirmed as today.
 - The first two lines are always there. The third comes from what the buyer needed and the seller confirmed, at most two of them, in the server's words. The button works once each is ticked.
-- The seller sees "Confirmed. Paid $230." as soon as Stripe has said so.
+- The seller sees "Paid $230" as soon as Stripe has said so.
 
 **The code is only the fallback**, behind "No connection at the door? Use a code" on the buyer's page.
 
 - Six digits, used once, a new one for each hold and each version of what was agreed. The buyer's app fetches it earlier and keeps it hidden, so that it can be shown at the door without a connection. It is shown, and the server takes it, only from the same moment as the button. The seller never sees it in the app.
 - **Buyer:** "Giving this code to the seller pays them $230. Give it only when the desk is in front of you and you've looked it over."
-- **Seller, in bold, all the time:** "**Don't hand it over until you see Confirmed.**" The seller's page waits for the buyer; entering a code is the small way beside it.
+- **Seller, in bold, all the time:** "**Don't hand it over until this page says Paid.**" The seller's page waits for the buyer; entering a code is the small way beside it.
 - Five wrong tries lock it for good. Then only the buyer's own tap is left. The tries are counted for the purchase, in the database, across all devices. It isn't stored at all: the server works it out from a key of its own, one that is there already, so that nobody has to put a new secret anywhere.
 - **Nobody confirms for the buyer:** not the AI, not the seller, not a message in a chat, not a job, not somebody at Pantopus.
 
