@@ -208,7 +208,7 @@ private fun EditorCards(
             )
         }
         // Redeems against
-        PkgCard(overline = "Redeems against") {
+        PkgCard(overline = "What it's good for") {
             RedeemTiles(
                 state.eventTypes,
                 form.selectedEventTypeId,

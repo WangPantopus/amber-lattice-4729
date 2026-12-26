@@ -238,7 +238,7 @@ export default function PackageEditor({
               </Note>
             )}
 
-            <Card overline="Redeems against" pillar={pillar}>
+            <Card overline="What it’s good for" pillar={pillar}>
               <p className="-mt-1 text-[11px] text-app-text-secondary">
                 Which bookings credits can be used on.
               </p>

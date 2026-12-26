@@ -134,7 +134,7 @@ struct PackageEditorView: View {
     }
 
     private var redeemCard: some View {
-        PkgCard(overline: "Redeems against") {
+        PkgCard(overline: "What it's good for") {
             if model.eventTypes.isEmpty {
                 Text("Credits apply to all of your services.")
                     .font(.system(size: 11.5)).foregroundStyle(Theme.Color.appTextSecondary)
