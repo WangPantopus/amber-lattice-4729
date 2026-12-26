@@ -572,8 +572,10 @@ final class DeepLinkRouter {
                 // still hydrating. Bind it to that stored account so a
                 // server-ended session keeps it for the same account's
                 // re-sign-in; a different account or an explicit sign-out
-                // still clears it (`PendingDeepLinkStore`).
-                PendingDeepLinkStore.stash(persistencePath, expectedUserID: Self.hydratingUserIDProvider())
+                // still clears it (`PendingDeepLinkStore`). An emailed
+                // invitation is nobody's yet: it may be for a new account.
+                let isInvitation = ParkedInvitation.link(in: persistencePath) != nil
+                PendingDeepLinkStore.stash(persistencePath, expectedUserID: isInvitation ? nil : Self.hydratingUserIDProvider())
                 parkedArrivals += 1
                 pending = nil
                 prefersLoginPresentation = true
