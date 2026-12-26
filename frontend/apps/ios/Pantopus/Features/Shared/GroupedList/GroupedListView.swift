@@ -460,7 +460,7 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
         case let .toggle(isOn):
             Toggle("", isOn: Binding(
                 get: { isOn },
-                set: { newValue in flipToggle(rowId: rowId, to: newValue, previous: isOn) }
+                set: { newValue in flipToggle(rowId: rowId, to: newValue) }
             ))
             .labelsHidden()
             .disabled(!toggleEnabled)
@@ -673,7 +673,7 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
             if destructive {
                 Task { await dataSource.tapRow(rowId) }
             } else if toggleEnabled {
-                flipToggle(rowId: rowId, to: !isOn, previous: isOn)
+                flipToggle(rowId: rowId, to: !isOn)
             }
         case .slider, .channelTriad, .chips:
             // Slider / channel chips / value chips already drive their own
@@ -685,14 +685,13 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
         }
     }
 
-    private func flipToggle(rowId: String, to newValue: Bool, previous: Bool) {
+    private func flipToggle(rowId: String, to newValue: Bool) {
         optimisticOverrides[rowId] = .toggle(isOn: newValue)
         Task {
             await dataSource.toggleRow(rowId, isOn: newValue)
-            // The data source either confirms via a new state (which
-            // overrides this local one once the view re-reads), or
-            // rolls back on failure — same mechanism.
-            _ = previous
+            // From here the row says what the data source says. A refusal or a failed save leaves its groups as they
+            // were, so nothing else would put the switch back.
+            if optimisticOverrides[rowId] == .toggle(isOn: newValue) { optimisticOverrides[rowId] = nil }
         }
     }
 

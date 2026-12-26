@@ -10,6 +10,12 @@
 import SwiftUI
 
 extension PulsePostDetailViewModel {
+    /// Not on the reader's own post under a made-up name, as on its card (`PulsePostCardContent.canRepost`).
+    var canRepost: Bool {
+        guard case let .loaded(content) = state else { return true }
+        return isReposted || !(content.post.madeUpName && content.post.viewerIsAuthor)
+    }
+
     /// Repost (or Undo repost) in the ⋯ menu: the chooser opens.
     func openRepostChooser() {
         repostChooser = PulseRepostTarget(postId: postId, isReposted: isReposted)

@@ -843,11 +843,11 @@ struct AuthTrustFooter: View {
     var body: some View {
         HStack(spacing: Spacing.s1) {
             Icon(.shieldCheck, size: 12, color: Theme.Color.appTextSecondary)
-            Text("Verified by address")
+            Text("Encrypted connection")
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
         }
-        .accessibilityLabel("Verified by address")
+        .accessibilityLabel("Encrypted connection")
     }
 }
 

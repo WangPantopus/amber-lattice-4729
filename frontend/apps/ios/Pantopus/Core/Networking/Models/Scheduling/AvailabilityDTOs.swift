@@ -20,6 +20,8 @@ public struct AvailabilityScheduleDTO: Decodable, Sendable, Hashable, Identifiab
     public let updatedAt: String?
     /// The hours everyone is given at first, never saved: a business isn't booked by them. Nil from an older server.
     public var neverSet: Bool?
+    /// Made in New York time and moved to the zone of this person's home; true until they have seen it.
+    public var zoneMoved: Bool?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -30,6 +32,7 @@ public struct AvailabilityScheduleDTO: Decodable, Sendable, Hashable, Identifiab
         case createdAt = "created_at"
         case updatedAt = "updated_at"
         case neverSet = "never_set"
+        case zoneMoved = "zone_moved"
     }
 }
 

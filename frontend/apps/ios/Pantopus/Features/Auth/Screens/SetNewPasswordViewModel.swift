@@ -48,7 +48,7 @@ final class SetNewPasswordViewModel {
     }
 
     /// True when the new password passes the shared client-side strength
-    /// rules (≥ 12 chars, ≥ 1 letter, ≥ 1 number — same as signup).
+    /// rule (at least 12 characters, the server's own and the same as sign-up).
     var passwordsMeetStrength: Bool {
         AuthValidation.password(password) == nil
     }
@@ -79,9 +79,7 @@ final class SetNewPasswordViewModel {
     /// reaches "Strong"; otherwise the guiding rule. Two-state per the
     /// design (`Use 12+ …` → `Great — …`).
     var strengthHint: String {
-        passwordStrength >= 3
-            ? "Great — long, with a number and a symbol."
-            : "Use 12+ characters with a number and a symbol."
+        AuthValidation.passwordHint(password)
     }
 
     /// Green check once the new password is acceptable; otherwise neutral
