@@ -494,6 +494,7 @@ private fun AITakenCareResponse.toUi(
                 it.doing,
                 muted = it.state == "paused",
                 badge = it.badge,
+                works = it.progress != null || it.badge != null,
             )
         },
     doneToday = doneToday.map { it.toUi() },

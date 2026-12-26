@@ -43,8 +43,10 @@ import app.pantopus.android.ui.screens.deals.WhatYouGet
 import app.pantopus.android.ui.screens.deals.bid.otherClock
 import app.pantopus.android.ui.screens.deals.bid.rangeWords
 import app.pantopus.android.ui.screens.deals.found
+import app.pantopus.android.ui.screens.deals.from
 import app.pantopus.android.ui.screens.deals.rememberAsksFirst
 import app.pantopus.android.ui.screens.deals.way
+import app.pantopus.android.ui.screens.deals.without
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.theme.PantopusIcon
 import java.time.Duration
@@ -107,8 +109,10 @@ data class HandleItTerms(
     fun toDto(
         asked: List<MustRow>,
         over: DealTermsDto = DealTermsDto(),
-        /** The sheet shows both ways to be helped; without them, the way that was chosen elsewhere stays. */
+        /** The sheet offers more than the first level; without that, the way that was chosen elsewhere stays. */
         withLevel: Boolean = true,
+        /** People can bid. */
+        bids: Boolean = true,
     ): DealTermsDto {
         val shared =
             over.copy(
@@ -122,8 +126,14 @@ data class HandleItTerms(
                 // One that was chosen here is their own word, not a preference's.
                 learned = over.learned?.takeIf { over.preferTime.word() == preferTime },
             )
-        return if (withLevel) negotiate.over(shared, asked, must) else shared
+        return if (withLevel) (if (bids) negotiate else negotiate.withoutOffers()).over(shared, asked, must) else shared
     }
+
+    /** What of [said] still stands in these, after they were [before]. */
+    fun still(
+        said: List<String>,
+        before: HandleItTerms,
+    ): List<String> = said.without(LIMIT to (limit != before.limit), UNTIL to (until != before.until))
 
     override fun toString(): String = "HandleItTerms"
 
@@ -139,6 +149,9 @@ data class HandleItTerms(
         )
 
     companion object {
+        /** The server's names of what the chat can fill in here. */
+        const val LIMIT = "limit_cents"
+        const val UNTIL = "until"
         private const val ALL = "*"
         private const val NOTHING = "none"
         private const val PARTS = 6
@@ -206,11 +219,13 @@ data class HandleItUi(
     /** The permission, as the server reads the terms on the screen. */
     val reading: Reading = Reading(),
     /** "Use these instructions" was tapped: now also what is missing is said. */
-    val tried: Boolean = false,
+    val tries: Int = 0,
     /** "At the same price" can be chosen (`deal_learning`). */
     val prefers: Boolean = false,
     /** The time of day a preference had filled in when these were turned on: whether it still counts is the server's to say. */
     val learnedTime: String? = null,
+    /** The fields that still have what they said in the chat. */
+    val said: List<String> = emptyList(),
 ) {
     /** What goes first at the same price: their own word, or what the server reads where a preference decides. */
     val preferShown: String?
@@ -220,6 +235,8 @@ data class HandleItUi(
             return if (own || read == null) terms.preferTime else read.preferTime.word()
         }
 
+    val tried: Boolean get() = tries > 0
+
     /** The level that counts: one that isn't offered here is the first one. */
     val level: String
         get() = terms.negotiate.level.takeIf { chosen -> levels.any { it.id == chosen && it.offered } } ?: DealLevelDto.ASSIST
@@ -227,7 +244,7 @@ data class HandleItUi(
 
     /** What has to be right about the numbers, before the server is asked. */
     val wrong: List<TermsProblem>
-        get() = if (negotiates) terms.negotiate.problems(asked, terms.must, terms.limitCents) else emptyList()
+        get() = if (negotiates && !offers) terms.negotiate.problems(asked, terms.must, terms.limitCents) else emptyList()
 }
 
 private const val OFFLINE_HERE = "You’re offline, so this can’t be saved right now."
@@ -335,14 +352,15 @@ private fun HandleItRules(
     DealLabel("Your rules", Modifier.padding(top = 4.dp))
     OpeningRows(rows, open) { MustChoices(ui, onTerms) }
     ui.problemOf("until")?.let { DealProblem(it, Modifier.padding(horizontal = 2.dp)) }
-    if (!ui.negotiates) return
+    // With a set price there is nothing to offer, also when Pantopus reserves somebody.
+    if (!ui.negotiates || ui.offers) return
     val wrong =
         listOfNotNull(
             ui.problemOf(NegotiateTerms.LAST),
             ui.problemOf(NegotiateTerms.TRADES),
             ui.problemOf(NegotiateTerms.AIM).takeIf { !asksFirst },
         )
-    AdjustRow(read?.adjustLine, wrong.isNotEmpty(), "handleIt.adjust") {
+    AdjustRow(read?.adjustLine, wrong.isNotEmpty(), "handleIt.adjust", tries = ui.tries) {
         val own =
             listOfNotNull(
                 SheetRow { FirstRow(ui, onTerms) }.takeIf { !asksFirst },
@@ -385,6 +403,7 @@ private fun LimitRow(
     before = "$",
     problem = ui.problemOf("limit_cents"),
     tag = "handleIt.limit",
+    from = ui.said.from(HandleItTerms.LIMIT),
 )
 
 @Composable
@@ -409,6 +428,7 @@ private fun UntilRow(
         Modifier.testTag("handleIt.until"),
         onClick = { picking = true },
         does = "Choose another time",
+        from = ui.said.from(HandleItTerms.UNTIL),
     )
     if (!picking) return
     FutureDateTimePickerDialogs(
@@ -480,6 +500,8 @@ private fun MustChoices(
             kind = ChoiceKind.Toggle,
         )
     }
+    // "From your task.", until something is taken away.
+    ui.reading.read?.suggested?.get("must")?.line?.takeIf { ui.terms.must == null }?.let { DealNote(it) }
 }
 
 /** "Rake and bags + haul-away", as the server says it; without its short words, how many of them. */

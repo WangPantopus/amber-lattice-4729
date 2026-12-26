@@ -30,6 +30,7 @@ import app.pantopus.android.ui.screens.deals.WhatYouAllow
 import app.pantopus.android.ui.screens.deals.bid.CountRow
 import app.pantopus.android.ui.screens.deals.bid.cleanDollars
 import app.pantopus.android.ui.screens.deals.bid.digits
+import app.pantopus.android.ui.screens.deals.from
 import app.pantopus.android.ui.screens.deals.way
 
 private val PER_DAY = 1..5
@@ -58,8 +59,9 @@ internal fun WorkRules(
                         before = "$",
                         after = "/ hour",
                         decimal = true,
-                        problem = ui.problem("min_net_cents_per_hour"),
+                        problem = ui.problem(FindWorkViewModel.MINIMUM),
                         tag = "findWork.minimum",
+                        from = ui.said.from(FindWorkViewModel.MINIMUM),
                     )
                 }
                 if (asksFirst) add { FirstByTheHour(ui, onTerms) }

@@ -60,6 +60,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -1700,6 +1701,9 @@ private val ListingComposeCondition.shortLabel: String
             ListingComposeCondition.ForParts -> "Parts"
         }
 
+/** A sum about the amount before, until the new one is there. */
+private const val OLDER_SUM = 0.6f
+
 @Composable
 private fun PickupDeliveryPanel(
     state: ListingComposeUiState,
@@ -1970,7 +1974,7 @@ private fun ConditionDescriptionStep(
         when {
             descLength == 0 -> PantopusColors.appBorder
             descLength < ListingComposeFormState.DESCRIPTION_MIN_LENGTH -> PantopusColors.error
-            descLength > ListingComposeFormState.DESCRIPTION_MAX_LENGTH -> PantopusColors.error
+            descLength > state.descriptionMost -> PantopusColors.error
             else -> PantopusColors.appBorder
         }
     BasicTextField(
@@ -2004,9 +2008,9 @@ private fun ConditionDescriptionStep(
         }
         Box(modifier = Modifier.weight(1f))
         Text(
-            text = "$descLength/${ListingComposeFormState.DESCRIPTION_MAX_LENGTH}",
+            text = "$descLength/${state.descriptionMost}",
             style = PantopusTextStyle.caption,
-            color = PantopusColors.appTextSecondary,
+            color = if (descLength > state.descriptionMost) PantopusColors.error else PantopusColors.appTextSecondary,
         )
     }
     if (state.asksItem) ItemFacts(state, vm)
@@ -2054,7 +2058,7 @@ private fun PriceStep(
             keyboardType = KeyboardType.Decimal,
             fieldTestTag = "listingCompose_priceAmount",
         )
-        state.leaves?.let { DealNote(it, Modifier.testTag("listingCompose.leaves")) }
+        state.leaves?.let { DealNote(it.line, Modifier.alpha(if (it.settled) 1f else OLDER_SUM).testTag("listingCompose.leaves")) }
     }
     // Chosen as a private match it stays one, also with a category that can't be: that is said here.
     if (state.asksItem || state.isPrivate) {

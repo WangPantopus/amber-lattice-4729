@@ -52,6 +52,8 @@ import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealTrail
 import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.WhatYouAllow
+import app.pantopus.android.ui.screens.deals.WhatYouGet
 import app.pantopus.android.ui.screens.deals.bid.otherClockName
 import app.pantopus.android.ui.screens.deals.learning.StartedByRepeat
 import app.pantopus.android.ui.screens.deals.learning.WeekendSchedule
@@ -291,9 +293,23 @@ private fun SaidYes(
     yeses: List<DealYesDto>,
     onOpen: (String) -> Unit,
 ) {
+    // The poster still picks; what they picked was accepted.
+    val (accepted, waiting) = yeses.partition { it.state == BOOKED }
+    Yeses("Offers I’ve accepted for you", accepted, onOpen)
+    Yeses("I said yes. The poster picks.", waiting, onOpen)
+}
+
+private const val BOOKED = "booked"
+
+@Composable
+private fun Yeses(
+    heading: String,
+    yeses: List<DealYesDto>,
+    onOpen: (String) -> Unit,
+) {
     if (yeses.isEmpty()) return
     DealGroup(Modifier.testTag("deal.yeses")) {
-        DealLabel("I said yes. The poster picks.")
+        DealLabel(heading)
         yeses.forEach { yes ->
             DealCard(
                 yes.title,
@@ -388,24 +404,6 @@ private fun ReviewAgainSheet(
                 tone = CareTone.Sky,
                 title = "Review and start again",
                 subtitle = shown?.title ?: "One moment…".takeIf { review.busy },
-                facts =
-                    listOfNotNull(
-                        shown?.allowed?.takeIf { it.isNotEmpty() }?.let {
-                            DecisionFact(
-                                PantopusIcon.Check,
-                                "I can",
-                                it.joinToString(". ") + ".",
-                            )
-                        },
-                        shown?.never?.takeIf { it.isNotEmpty() }?.let {
-                            DecisionFact(
-                                PantopusIcon.CircleSlash,
-                                "I never",
-                                it.joinToString(". ") + ".",
-                            )
-                        },
-                        shown?.othersSee?.let { DecisionFact(PantopusIcon.Eye, it) },
-                    ),
                 warning = warning?.let { DecisionFact(PantopusIcon.AlertCircle, it) },
                 primary =
                     DecisionButton(
@@ -415,7 +413,6 @@ private fun ReviewAgainSheet(
                         enabled = shown?.cardId != null && online && !review.busy,
                     ),
                 quiet = listOf(DecisionButton("Change it first", "edit", enabled = !review.busy)),
-                ifNothing = shown?.endsLine,
             ),
         onButton = {
             if (it.key == "start") {
@@ -431,6 +428,9 @@ private fun ReviewAgainSheet(
                 DealGroup {
                     DealRows(shown.summary.map { LabeledValueDto(it.label, it.value) }, Modifier.testTag("deal.review.summary"))
                     review.problems.forEach { DealProblem(it.line) }
+                    // Whole and word for word before the button, as when it was first given.
+                    WhatYouGet(shown.get, settled = true)
+                    WhatYouAllow(shown, settled = true, ends = shown.endsLine)
                 }
             } else if (review.busy) {
                 CareRowsPlaceholder(rows = 2)
