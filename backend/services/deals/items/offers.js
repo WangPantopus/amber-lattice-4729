@@ -146,19 +146,19 @@ function rowsOf(listing, terms, { reader, now, expiresAt = null }) {
 
 /** What the seller is left with when the buyer pays by card in Pantopus. In cash nothing comes off. */
 async function sellerMoney(sellerId, totalCents) {
-  const feePct = await stripeService.getEffectiveFeeRate(sellerId);
-  const { platformFee: fee, amountToPayee: net } = stripeService.calculateFees(totalCents, feePct);
-  return { fee_cents: fee, net_cents: net, fee_pct: feePct };
+  const rate = await stripeService.itemRate(sellerId);
+  const { fee_cents: fee, you_receive_cents: net } = stripeService.itemFee(totalCents, rate);
+  return { fee_cents: fee, net_cents: net, you_receive_cents: net, rate };
 }
-/** The least whole-dollar price that leaves the seller this much, by their real fee rate. */
-function grossFor(netCents, feePct) {
-  let dollars = Math.max(1, Math.floor(netCents / (1 - feePct / 100) / 100) - 1);
-  while (stripeService.calculateFees(dollars * 100, feePct).amountToPayee < netCents) dollars += 1;
+/** The least whole-dollar price that leaves the seller this much. `rate`: stripeService.itemRate's answer for them, here and everywhere below. */
+function grossFor(netCents, rate) {
+  let dollars = Math.max(1, Math.floor((netCents + rate.fixed_cents) / (1 - rate.pct / 100) / 100) - 1);
+  while (stripeService.itemFee(dollars * 100, rate).you_receive_cents < netCents) dollars += 1;
   return dollars * 100;
 }
 
 /** What an offer leaves the seller for the item itself after its fee, as `grossFor` counts it: what a delivery costs the buyer is for bringing it. */
-const netFor = (terms, feePct) => stripeService.calculateFees(terms.item_cents, feePct).amountToPayee;
+const netFor = (terms, rate) => stripeService.itemFee(terms.item_cents, rate).you_receive_cents;
 
 /**
  * What can be chosen in an offer: the ways it can change hands with the seller's next hours, and who loads. `home`: the buyer's own, which only
@@ -242,7 +242,7 @@ function view(listing, offer, { reader, at = new Date(), money = null, why = nul
     outdated: outdated ? { line: seller ? 'You corrected something after this offer. They have to look at it first.' : 'The seller corrected something after your offer.', changes: changes.map(({ key, line }) => ({ key, line })), facts_version: listing.facts_version } : null,
     ...(seller ? {
       lead: loading, line: !terms.handoff ? 'Nothing is said about pickup or delivery.' : window ? `${WAY[terms.handoff]} ${dayIn(window[0], now)} ${words.fromTo(window[0], window[1])}.${terms.handoff === 'pickup' ? ' No delivery needed.' : ''}` : `${WAY[terms.handoff]}, no time said.`,
-      money: money && !free && (soldMoney(offer, price) || { rows: [{ label: 'Buyer offers', value: price }, { label: 'Pantopus fee, if paid by card', value: words.dollars(money.fee_cents) }, { label: 'You receive', value: words.dollars(money.net_cents), strong: true }], net_cents: money.net_cents }),
+      money: money && !free && (soldMoney(offer, price) || { rows: [{ label: 'Buyer offers', value: price }, { label: 'Pantopus fee, if paid by card', value: words.dollars(money.fee_cents) }, { label: 'You receive', value: words.dollars(money.net_cents), strong: true }], fee_cents: money.fee_cents, net_cents: money.net_cents, you_receive_cents: money.net_cents }),
       why, payment, note: open && offer.status === 'pending' ? `${until ? `Decide by ${words.near(until, now)}. ` : ''}${free ? 'It’s held for them once you say yes.' : 'The buyer still needs to arrange payment. Wait for confirmation before handoff.'}` : null,
       controls: open && offer.status === 'pending' ? [{ kind: 'offer_accept', label: free ? 'Give it to them' : `Accept ${price} offer`, style: 'filled', enabled: !outdated, why: outdated ? 'They have to look at what you corrected first.' : null }, { kind: 'offer_decline', label: 'Pass', style: 'plain', enabled: true, why: null }] : [],
     } : {

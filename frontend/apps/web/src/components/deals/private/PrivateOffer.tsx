@@ -23,7 +23,7 @@ function question(kind: string, offer: privateItems.SellingOffer, others: boolea
     return { title: free ? 'Give it to them?' : `Accept the ${dollarsOf(offer.total_cents)} offer?`, description: free ? `That books the pickup.${others ? ' Everyone else is told.' : ''}` : `They have a day to pay.${others ? ' The other offers stay until then.' : ''}`, confirmLabel: free ? 'Give it to them' : 'Accept', cancelLabel: 'Not yet' };
   }
   return offer.status === 'accepted'
-    ? { title: 'Take back your yes?', description: 'They’re told, and can’t pay for it any more. Nothing was charged.', confirmLabel: 'Take it back', cancelLabel: 'Keep it', variant: 'destructive' as const }
+    ? { title: 'Withdraw acceptance?', description: 'They’re told, and can’t pay for it any more. Nothing was charged.', confirmLabel: 'Withdraw acceptance', cancelLabel: 'Keep it', variant: 'destructive' as const }
     : { title: 'Pass on this offer?', description: 'They’re told that you passed, not why.', confirmLabel: 'Pass', cancelLabel: 'Keep it', variant: 'destructive' as const };
 }
 
@@ -36,7 +36,7 @@ export default function PrivateOffer({ headingId, item, offer, onChanged, onClos
   const act = async (control: privateItems.SellingControl) => {
     if (busy || held || !(await askFirst(question(control.kind, offer, others)))) return;
     setBusy(control.kind); setProblem(null);
-    const done = control.kind === 'offer_accept' ? (offer.total_cents ? 'Accepted. They have a day to pay.' : 'Done. The pickup is booked.') : offer.status === 'accepted' ? 'Taken back.' : 'Passed.';
+    const done = control.kind === 'offer_accept' ? (offer.total_cents ? 'Accepted. They have a day to pay.' : 'Done. The pickup is booked.') : offer.status === 'accepted' ? 'Acceptance withdrawn.' : 'Passed.';
     try {
       await privateItems.sendAnswer(control.send);
       toast.success(done);

@@ -89,9 +89,11 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
     }
   };
   const keep = () => act('keep', () => dealItems.reviewItemOffer(listingId, offer.id, { facts_version: Number(outdated?.facts_version), keep: true }), 'Your offer stays as it is.', { went: (now) => !!now && !now.view?.outdated });
+  // At the door the seller is asked first whether they still have it, so nothing is promised before their answer.
+  const asksFirst = accepted && !!view?.terms?.window && offer.reservation?.now?.problem?.enabled === true;
   const back = async () => {
-    if (!(await askFirst({ title: accepted ? 'Leave this sale?' : countered && !outdated ? `Say no to ${counter}?` : 'Take your offer back?', description: countered && !outdated && !accepted ? `Your own ${price ?? ''} offer is taken back with it. You can make a new one.` : accepted ? 'The item goes back on sale, and the seller is told.' : 'The seller can’t accept it any more. You can make a new one.', confirmLabel: countered && !outdated ? 'Say no' : 'Take it back', cancelLabel: countered && !outdated ? 'Not yet' : 'Keep it', variant: 'destructive' }))) return;
-    await act('back', () => (accepted ? dealItems.reviewItemOffer(listingId, offer.id, { facts_version: Number(outdated?.facts_version), keep: false }) : listings.withdrawOffer(listingId, offer.id)), 'Taken back.', { went: (now) => !!now && !['pending', 'countered', 'accepted'].includes(now.status) });
+    if (!(await askFirst({ title: accepted ? 'Leave this sale?' : countered && !outdated ? `Say no to ${counter}?` : 'Take your offer back?', description: countered && !outdated && !accepted ? `Your own ${price ?? ''} offer is taken back with it. You can make a new one.` : asksFirst ? 'We ask the seller whether they still have it. If they do, the hold on your card goes, and nothing is charged.' : accepted ? 'The item goes back on sale, and the seller is told.' : 'The seller can’t accept it any more. You can make a new one.', confirmLabel: countered && !outdated ? 'Say no' : 'Take it back', cancelLabel: countered && !outdated ? 'Not yet' : 'Keep it', variant: 'destructive' }))) return;
+    await act('back', () => (accepted ? dealItems.reviewItemOffer(listingId, offer.id, { facts_version: Number(outdated?.facts_version), keep: false }) : listings.withdrawOffer(listingId, offer.id)), asksFirst ? 'We asked the seller first. The listing says what happens next.' : 'Taken back.', { went: (now) => !!now && (!['pending', 'countered', 'accepted'].includes(now.status) || now.reservation?.now?.state === 'asked') });
   };
   /** Over what they told Pantopus they'd pay: it is their own limit, so it is asked once and goes through. */
   const yesTo = async () => {
