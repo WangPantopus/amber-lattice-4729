@@ -95,6 +95,15 @@ data class RepeatDraft(
         )
     }
 
+    /** For a closed row: "Repeats every week"; null while it doesn't. */
+    fun words(): String? =
+        when {
+            !on -> null
+            every == TWO_WEEKS -> "Repeats every two weeks"
+            every == MONTH -> "Repeats every month"
+            else -> "Repeats every week"
+        }
+
     /** What can't be read as it is typed, by its field; the server says the rest. */
     fun wrong(): Map<String, String> {
         if (!on) return emptyMap()
