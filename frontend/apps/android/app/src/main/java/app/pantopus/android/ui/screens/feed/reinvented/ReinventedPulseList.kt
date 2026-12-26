@@ -183,7 +183,9 @@ private fun LoadedRows(
         contentPadding = PaddingValues(bottom = LIST_END + more),
     ) {
         state.sections().forEach { section ->
-            item(key = section.key) { Box(Modifier.gapUnlessEmpty()) { SectionRow(section, state, actions, top) } }
+            item(key = section.key) {
+                Box(Modifier.gapUnlessEmpty(first = section == ReinventedSection.Top)) { SectionRow(section, state, actions, top) }
+            }
         }
         items(lines, key = { it.key }) { line -> Box(Modifier.gapUnlessEmpty()) { LineRow(line, hooks, actions) } }
         // After the last placed item: the reader's people's posts and Moments without a place (2026-11-29).
@@ -198,11 +200,21 @@ private fun LoadedRows(
     }
 }
 
-/** The room under a row; none under a part that draws nothing just now, so that no hole is left above the posts. */
-private fun Modifier.gapUnlessEmpty(): Modifier =
+/**
+ * The room under a row; none under a part that draws nothing just now, so that no hole is left above the posts. The list
+ * takes a row without any height at its top for one it has scrolled past, and what comes there later would grow above
+ * the edge, unseen: the [first] row keeps one pixel, and the parts after it come in place.
+ */
+private fun Modifier.gapUnlessEmpty(first: Boolean = false): Modifier =
     layout { measurable, constraints ->
         val row = measurable.measure(constraints)
-        layout(row.width, if (row.height > 0) row.height + Spacing.s3.roundToPx() else 0) { row.place(0, 0) }
+        val height =
+            when {
+                row.height > 0 -> row.height + Spacing.s3.roundToPx()
+                first -> 1
+                else -> 0
+            }
+        layout(row.width, height) { row.place(0, 0) }
     }
 
 @Composable
