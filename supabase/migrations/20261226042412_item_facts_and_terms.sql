@@ -1,6 +1,6 @@
 -- Backwards compatible: yes. Empty columns, triggers that do nothing for a listing or an offer without them, two new functions, a wider
 -- answer from accept_listing_offer under a third argument, and a switch that is off. The deployed backend writes none of it.
--- Apply after 20261226155600_accepted_offers_end.sql and before the backend that uses it. No new table.
+-- Apply after 20261226042402_accepted_offers_end.sql and before the backend that uses it. No new table.
 -- Rules: docs/product/deal-agent/07-items-contract.md. The columns rest on the founder's word of December 25, 2026.
 BEGIN;
 SET LOCAL lock_timeout = '5s';

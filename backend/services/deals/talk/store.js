@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * The rows behind a negotiation (supabase/migrations/20261226135414_deal_negotiation.sql). Every write is one of the database's
+ * The rows behind a negotiation (supabase/migrations/20261226042322_deal_negotiation.sql). Every write is one of the database's
  * functions: each reads everything again under its locks, and refuses with a code that becomes the answer an app shows.
  */
 

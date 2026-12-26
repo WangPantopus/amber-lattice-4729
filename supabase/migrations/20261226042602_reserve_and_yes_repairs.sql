@@ -1,5 +1,5 @@
 -- Backwards compatible: yes. One empty column, one trigger that only looks at a bid an instruction sent, and one more form of a function that only
--- the new backend calls. Apply after 20261226233000_reserve_by_hand.sql and before the backend that uses it.
+-- the new backend calls. Apply after 20261226042532_reserve_by_hand.sql and before the backend that uses it.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -18,7 +18,7 @@ CREATE TRIGGER note_bid_by_hand BEFORE UPDATE OF bid_amount, starts_at, ends_at,
   IS DISTINCT FROM ROW(OLD.bid_amount, OLD.starts_at, OLD.ends_at, OLD.message, OLD.scope->'answers', OLD.scope->'extras'))
  EXECUTE FUNCTION public.note_bid_by_hand();
 
--- reserve_gig_bid as before (20261226233000), and it knows who taps: for a business that is one of several people, each with a limit of their own.
+-- reserve_gig_bid as before (20261226042532), and it knows who taps: for a business that is one of several people, each with a limit of their own.
 CREATE FUNCTION public.reserve_gig_bid(p_gig_id uuid, p_bid_id uuid, p_owner_id uuid, p_bid_updated_at timestamptz, p_amount_cents integer, p_cap_cents integer, p_until timestamptz, p_request_id uuid, p_actor_id uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 DECLARE r public."AgentRule"; g public."Gig"; b public."GigBid"; c public."DealClaim"; most integer := p_cap_cents; own text;

@@ -309,7 +309,7 @@ BEGIN
  RETURN jsonb_build_object('listing_id', done->'offer'->>'listing_id', 'title', done->>'title', 'back', done->'back', 'held', done->'held', 'offer', done->'offer');
 END $$;
 
--- As before (20261226171500), and a buyer who leaves after a correction leaves through the one step: never late, whatever the hour.
+-- As before (20261226042412), and a buyer who leaves after a correction leaves through the one step: never late, whatever the hour.
 CREATE OR REPLACE FUNCTION public.review_listing_offer(p_offer_id uuid, p_buyer_id uuid, p_facts_version integer, p_keep boolean) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 DECLARE l public."Listing"; o public."ListingOffer"; item uuid; done jsonb;

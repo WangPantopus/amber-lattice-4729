@@ -4,7 +4,7 @@ The design asks for this page before anything negotiates (pages 14, 31 and 32; c
 
 **In short: three new tables.** `DealThread` (one negotiation), `DealProposal` (each step in it, never changed) and `DealClaim` (what is spoken for). They are server-only, and nothing that exists changes its meaning. The first two are empty until a new switch is on. **Changed:** `DealClaim` also notes what is booked and sold by hand, once the switch is on for anyone (section 5). Bids, offers, acceptances and payments stay where they are and stay the only binding things.
 
-**Built on December 25, 2026** (`supabase/migrations/20261226135414_deal_negotiation.sql`, and a second, smaller step for section 5, `20261226151636_deal_negotiation_quiet_while_off.sql`). Where the code proved this page wrong it was changed, and says so with "**Changed:**".
+**Built on December 25, 2026** (`supabase/migrations/20261226042322_deal_negotiation.sql`, and a second, smaller step for section 5, `20261226042332_deal_negotiation_quiet_while_off.sql`). Where the code proved this page wrong it was changed, and says so with "**Changed:**".
 
 **The founder's word on new tables.** On December 25, 2026, after new tables were named as something that needs their yes, they wrote: "you don't need to ask me for permission anymore, just proceed with your best capability". These three are built on that. They reach a hosted database only with a release the founder starts.
 

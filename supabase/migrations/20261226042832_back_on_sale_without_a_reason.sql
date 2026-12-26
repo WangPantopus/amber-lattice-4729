@@ -1,12 +1,8 @@
--- A buyer who cancels, or says that something is wrong, can already be at the door when no hour is agreed (docs/product/deal-agent/17-founder-review.md, 1.2).
--- Until now the seller was only asked "Do you still have it?" thirty minutes after the hold in that case: somebody could take the thing, tap "No, I didn't
--- take it", and the hold went with nobody asked. Now the handover time alone decides, and without an agreed hour it is there with the hold. The thirty
--- minutes without a question are for an agreed hour that is still ahead.
+-- A seller who canceled without a reason found their listing archived, though the page and the notice said that it is on sale again: the test for the two reasons
+-- that take it off sale was NULL without one. And the note on a sale says whether a card was held when it ended, so that nobody reads of a hold that never was.
 --
--- And a seller who cancels because it was sold another way, or is broken or changed, doesn't find it on sale again a moment later.
---
--- Backwards compatible: yes. end_item_offer as in 20261227003000, with these two places changed. The answers keep their form, and the backend before this one
--- reads `asked` already.
+-- Backwards compatible: yes. end_item_offer as in 20261226042802 with these two places changed. A listing that was archived by it is put back by its seller:
+-- nobody can tell it from one they archived themselves.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -133,7 +129,8 @@ BEGIN
   IF card = 'held' AND p_what = 'let_go' AND p_by IN ('buyer', 'seller') AND at > (money->>'held_at')::timestamptz + interval '30 minutes'
     AND NOT (p_by = 'buyer' AND o.facts_version IS NOT NULL AND public.listing_offer_is_outdated(l, o.facts_version)) THEN
    IF p_why IS NULL THEN RETURN jsonb_build_object('error', 'REASON'); END IF;
-   late := p_why NOT IN ('changed', 'pantopus');
+   -- Nor is an emergency, or somebody who doesn't feel safe (17-founder-review.md, 2.4).
+   late := p_why NOT IN ('changed', 'pantopus', 'emergency', 'safety_concern');
   END IF;
   IF p_what = 'problem' AND coalesce((p_more->>'has_it')::boolean, false) OR (card = 'held' AND (p_what = 'problem' OR p_by IN ('buyer', 'block')) AND (wrong OR hand->>'handed_over_at' IS NOT NULL OR hand->>'received_at' IS NOT NULL)) THEN
    -- They have it (a confirmation whose charge failed says so too), or the seller says so: canceling can't take the money away as well. Somebody looks at it, and the hold stays.
@@ -170,6 +167,8 @@ BEGIN
  END IF;
 
  note := jsonb_strip_nulls(jsonb_build_object('what', CASE WHEN p_what = 'still_have' THEN 'let_go' ELSE p_what END, 'by', by_whom, 'actor', CASE WHEN p_what = 'still_have' THEN hand->'cancel'->'actor' ELSE to_jsonb(p_actor_id) END, 'why', reason, 'from', l.status, 'sold_at', to_jsonb(l.sold_at), 'via', p_more->>'via'))
+  -- Whether a card was held at this moment: a page that was only opened, or a card that was declined, never was.
+  || jsonb_build_object('held', card = 'held')
   || CASE WHEN late THEN '{"late": true}'::jsonb ELSE '{}'::jsonb END;
  IF p_what = 'sell' AND next = 'letting_go' THEN
   -- Nobody pays this by card any more. Said on the hold as well, in the words the backend before this one reads, so that it could never charge it.
@@ -188,7 +187,8 @@ BEGIN
     responded_at = CASE WHEN p_by = 'seller' THEN at ELSE responded_at END, updated_at = at, ending = next, ending_at = at, ending_note = note, handover = nullif(hand, '{}'::jsonb) WHERE id = o.id RETURNING * INTO o;
   IF l.status = 'pending_pickup' AND NOT EXISTS (SELECT FROM public."ListingOffer" WHERE listing_id = l.id AND status = 'accepted') THEN
    -- On sale again, unless its seller said why it can't be: it is sold, or it isn't what the page says any more.
-   back := NOT (by_whom = 'seller' AND reason IN ('sold_elsewhere', 'broken_or_changed'));
+   -- No reason, and a private one that is kept as none, is no reason to take it off sale: NULL would be neither yes nor no here.
+   back := NOT coalesce(by_whom = 'seller' AND reason IN ('sold_elsewhere', 'broken_or_changed'), false);
    UPDATE public."Listing" SET status = (CASE WHEN back THEN 'active' WHEN reason = 'sold_elsewhere' THEN 'sold' ELSE 'archived' END)::public.listing_status,
      sold_at = CASE WHEN NOT back AND reason = 'sold_elsewhere' THEN at ELSE sold_at END, updated_at = at WHERE id = l.id;
   END IF;
