@@ -82,7 +82,7 @@ const PERSONAL_TEMPLATES = [
   { name: 'home_member_removed', pushTitle: 'Removed from a household', pushBody: "You're no longer a member of {home.name} on Pantopus." },
   { name: 'business_verification_approved', pushTitle: 'Your business is verified', pushBody: '{business.displayName} is now verified on Pantopus.' },
   { name: 'business_verification_rejected', pushTitle: 'Verification document not accepted', pushBody: '{reason}' },
-  { name: 'nonprofit_verified', pushTitle: 'Nonprofit Status Verified', pushBody: 'Your 501(c)(3) nonprofit status has been verified.' },
+  { name: 'nonprofit_verified', pushTitle: 'Your nonprofit is verified', pushBody: 'We checked its 501(c)(3) status.' },
 ];
 
 for (const tpl of PERSONAL_TEMPLATES) {
