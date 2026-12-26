@@ -276,9 +276,10 @@ class CeremonialMailViewModel
                     }
                     is NetworkResult.Failure -> {
                         _isSubmitting.value = false
-                        // A refusal says why in the server's words ("You can't send mail to this person."):
-                        // trying again won't help.
+                        // A refusal says why in the server's words ("You can't send mail to this person.", the day's
+                        // limit): trying again won't help.
                         _submitError.value = (result.error as? NetworkError.Forbidden)?.reason
+                            ?: (result.error as? NetworkError.ClientError)?.message
                             ?: "Couldn't send your letter. Try again."
                     }
                 }
@@ -359,16 +360,12 @@ class CeremonialMailViewModel
         // MARK: - Helpers
 
         private fun titleFor(step: CeremonialMailStep): String =
-            // T6.5e — Step titles match the ceremonial-compose design
-            // (Porch Call · Address It · Write It · Seal & Send) while
-            // the internal enum stays decide / verify / compose / commit
-            // so existing tests and analytics events keep their stable
-            // names.
+            // What the menu calls it, then what each step does. The internal names stay, for tests and analytics.
             when (step) {
-                CeremonialMailStep.Decide -> "Porch Call"
-                CeremonialMailStep.Verify -> "Address It"
-                CeremonialMailStep.Compose -> "Write It"
-                CeremonialMailStep.Commit -> "Seal & Send"
+                CeremonialMailStep.Decide -> "Write a letter"
+                CeremonialMailStep.Verify -> "Who it goes to"
+                CeremonialMailStep.Compose -> "Your letter"
+                CeremonialMailStep.Commit -> "Seal and send"
                 CeremonialMailStep.Success -> "Letter on its way"
             }
 

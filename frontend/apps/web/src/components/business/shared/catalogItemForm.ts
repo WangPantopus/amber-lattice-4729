@@ -23,6 +23,8 @@ export interface CatalogItemForm {
   image_was: string;
   // Ordering (Wave D).
   is_orderable: boolean;
+  /** Ticked for them on a new item, not by them: without one price it is left off, not refused. */
+  orderable_auto?: boolean;
   prep_minutes: string;
   /** "" when it isn't counted. */
   stock: string;
@@ -133,7 +135,10 @@ export function catalogItemFields(form: CatalogItemForm, ordering = false) {
   if (tags.length > 20 || tags.some((tag) => tag.length > 50)) return { error: 'Use up to 20 tags of 50 characters each.' } as const;
   // Only where the server takes orders, and only for what is ordered: an older one is sent what it always was.
   const ordered = ordering && ORDERED_KINDS.has(form.kind);
-  const orderable = ordered && form.is_orderable;
+  // Ticked for them and without one price, it is left off; not once they typed choices, minutes or a count for it, which would
+  // be gone without a word.
+  const theirs = !form.orderable_auto || form.modifiers.length > 0 || form.prep_minutes.trim() !== '' || form.stock.trim() !== '';
+  const orderable = ordered && form.is_orderable && (theirs || (price !== null && price >= 50 && most === null));
   const whole = (text: string, least: number, most_: number) => /^\d{1,6}$/.test(text) && Number(text) >= least && Number(text) <= most_;
   if (orderable && (price === null || most !== null)) return { error: 'To be ordered, it needs one price: fill it in, and leave the max price empty.' } as const;
   if (orderable && price !== null && price < 50) return { error: 'Something people order costs at least $0.50.' } as const;

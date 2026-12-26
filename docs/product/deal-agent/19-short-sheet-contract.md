@@ -52,7 +52,7 @@ Every answer of `POST /api/ai/deals/preview` has three more fields, for each rol
 
 "Find me a standing desk under $300 delivered Saturday" is answered with one card in the chat (drawing 85). **An app that draws it lists `deal_card` in `cards`**, beside `action`, and `item_deals` (buying, selling) or `deals` (work, hiring) as before. Without it the assistant opens the sheet, as today.
 
-It is an action card (`card: "deal_start"`) like the others, with one field more:
+It is an action card (`card: "deal_start"`) like the others, with one field more. What a task must include and the person didn't say themself is marked as well: `Must include` has their own words, and `Also` "Haul-away, my suggestion".
 
 ```json
 { "id": "…", "card": "deal_start", "title": "Find a standing desk", "expires_at": "…", "note": null,

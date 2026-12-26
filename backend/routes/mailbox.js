@@ -14,6 +14,7 @@ const mailDelivery = require('../services/mailDelivery');
 // What the apps read about a piece (SRV-2), and its kept "Pantopus read this for you" note.
 const mailPiece = require('../services/mailPiece');
 const mailSummaries = require('../services/mailSummaries');
+const aiSetting = require('../services/pulse/aiSetting');
 // Private enclosures (SRV-4).
 const mailEnclosures = require('../services/mailEnclosures');
 // A bill's invoice, read live (SRV-7).
@@ -2083,6 +2084,24 @@ async function freeMediaCardsUsed(senderId) {
 }
 
 /**
+ * How many letters this person sent in the last 24 hours, to anybody. Christmas cards are letters too, with a limit of
+ * their own (mail_stamp_card_accounting), so they don't count here. Throws when unreadable.
+ */
+async function lettersInLastDay(senderId) {
+  const { count, error } = await supabaseAdmin.from('Mail').select('id', { count: 'exact', head: true })
+    .eq('sender_user_id', senderId)
+    .eq('type', 'letter')
+    .not('tags', 'cs', `{${holidayCards.CARD_TAG}}`)
+    .gt('created_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString());
+  if (error) throw new Error(error.message);
+  return Number(count) || 0;
+}
+// The same number as cards (founder, 2026-12-25: "the same as for cards").
+const LETTERS_PER_DAY = mailStamps.CARDS_PER_DAY;
+const letterDailyLimit = (res) => res.status(429).json({
+  error: `You can send up to ${LETTERS_PER_DAY} letters in 24 hours. Please try again later.`, code: 'LETTER_DAILY_LIMIT' });
+
+/**
  * This person's free photo or voice cards now: { limit, remaining }, or null while there are none to have (the card
  * round or CARD_MEDIA_FREE is off, or digital stamps aren't on for them: such a card always takes a stamp).
  */
@@ -3869,7 +3888,7 @@ router.post('/cards/batch', verifyToken, validate(cardListSchema), async (req, r
 
 // Why a card by email or link never reached anyone, as take-back and its link say it.
 const cardReturnedWords = (mail) => (holidayCards.isByLink(mail)
-  ? 'Nobody opened your link in 90 days.' : 'They didn’t open the email in 90 days.');
+  ? 'Nobody saved it to a mailbox in 90 days.' : 'They didn’t save it to a mailbox in 90 days.');
 
 /**
  * GET /api/mailbox/cards/:id/link
@@ -5141,7 +5160,7 @@ router.get('/:id', verifyToken, async (req, res) => {
     // "Pantopus read this for you": the kept note, or one made now on this first open (never for a removed piece;
     // a failure leaves no note).
     if (!mail.removed && !mailPiece.summaryOf(mail)) {
-      const note = await mailSummaries.ensureSummary(mail, userId);
+      const note = await mailSummaries.ensureSummary(mail, userId, { may: () => aiSetting.mayStartByItself(req) });
       if (note) mail.mail_extracted = { ...(mail.mail_extracted || {}), summary: note.text };
       if (note && !mailPiece.keyFacts(mail.key_facts).length) mail.key_facts = note.key_facts;
     }
@@ -5728,6 +5747,8 @@ router.post('/send', verifyToken, validate(sendMailSchema), async (req, res) => 
       }
     }
 
+    if (type === 'letter' && (await lettersInLastDay(senderId)) >= LETTERS_PER_DAY) return letterDailyLimit(res);
+
     let objectResult = null;
     try {
       objectResult = await createMailObject({
@@ -5799,6 +5820,15 @@ router.post('/send', verifyToken, validate(sendMailSchema), async (req, res) => 
       }
       logger.error('Error sending mail', { error: error.message, senderId });
       return res.status(500).json({ error: "Couldn't send this mail. Try again in a moment.", code: 'MAIL_UNAVAILABLE' });
+    }
+
+    // Letters sent at the same moment each counted the ones before them only. Once more with this one stored: past the
+    // limit it goes again, before anybody hears of it.
+    if (type === 'letter' && (await lettersInLastDay(senderId)) > LETTERS_PER_DAY) {
+      const { error: removeError } = await supabaseAdmin.from('Mail').delete().eq('id', mail.id);
+      if (removeError) throw new Error(removeError.message);
+      await removeCardObject(objectResult?.objectId);
+      return letterDailyLimit(res);
     }
 
     let fanoutLinks = [];

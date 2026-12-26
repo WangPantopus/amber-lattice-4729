@@ -30,6 +30,8 @@ import app.pantopus.android.data.api.models.reinvented.ReinventedListResponse
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.feed.FeedActionsRepository
+import app.pantopus.android.data.feed.FeedModerationStore
 import app.pantopus.android.data.moments.MomentsRepository
 import app.pantopus.android.data.posts.PostsRepository
 import app.pantopus.android.data.posts.PulsePostsRefreshNotifier
@@ -38,7 +40,10 @@ import app.pantopus.android.data.pulse.ReinventedFilterQuery
 import app.pantopus.android.data.pulse.ReinventedOwnNewStore
 import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.data.pulse.ReinventedRepository
+import app.pantopus.android.ui.screens.feed.pulse.PulseToastAction
+import app.pantopus.android.ui.screens.feed.pulse.PulseToastActionFor
 import app.pantopus.android.ui.screens.profile.ProfilePostCards
+import app.pantopus.android.ui.screens.profile.ProfilePostTakeOut
 import app.pantopus.android.ui.theme.PantopusColors
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.maps.android.compose.CameraPositionState
@@ -100,6 +105,8 @@ class ReinventedFollowViewModel
     constructor(
         private val repository: ReinventedRepository,
         posts: PostsRepository,
+        feedActions: FeedActionsRepository,
+        moderation: FeedModerationStore,
         private val moments: MomentsRepository,
         private val postsRefresh: PulsePostsRefreshNotifier,
         private val auth: AuthRepository,
@@ -110,6 +117,11 @@ class ReinventedFollowViewModel
 
         private val _toast = MutableStateFlow<String?>(null)
         val toast: StateFlow<String?> = _toast.asStateFlow()
+
+        private val _toastAction = MutableStateFlow<PulseToastActionFor?>(null)
+
+        /** "Undo" beside "Post hidden.". */
+        val toastAction: StateFlow<PulseToastActionFor?> = _toastAction.asStateFlow()
 
         private val _searched = MutableStateFlow<ReinventedSearchedPlace?>(null)
 
@@ -149,6 +161,14 @@ class ReinventedFollowViewModel
                 viewerId = { viewerId },
                 onToast = { _toast.value = it },
                 profileColors = false,
+                onToastAction = { _toastAction.value = it.takeIf { shown -> shown.action is PulseToastAction.UndoHide } },
+                takeOut =
+                    ProfilePostTakeOut(
+                        actions = feedActions,
+                        moderation = moderation,
+                        onHidden = { postsRefresh.notifyTakenOut(author = false) },
+                        onMuted = { postsRefresh.notifyTakenOut(author = true) },
+                    ),
             )
 
         private var box: ReinventedBox? = null
@@ -210,6 +230,12 @@ class ReinventedFollowViewModel
                 }
             }
             viewModelScope.launch { postsRefresh.seen.collect { keepUpWith(it) } }
+            viewModelScope.launch {
+                postsRefresh.takenOut.collect { author ->
+                    kept.clear()
+                    if (author && on) refresh()
+                }
+            }
             // A new post only (`ticks` also fires for each reaction and save on a post's page).
             viewModelScope.launch {
                 postsRefresh.created.collect {
@@ -554,13 +580,17 @@ internal fun reinventedPlansIn(
     return items.count { it is ReinventedMapItem.Ticket && it.latitude in box.south..box.north && it.longitude in box.west..box.east }
 }
 
-/** The peek line's count: "23 here", "200+ here"; [plans] the tickets on the map there ([reinventedPlansIn]). */
+/**
+ * The peek line's count: "23 here", "200+ here"; [plans] the tickets on the map there ([reinventedPlansIn]), [left] the
+ * posts of this read that were hidden since, or whose author was muted.
+ */
 internal fun reinventedFollowLine(
     state: ReinventedFollowState,
     time: String,
     plans: Int = 0,
+    left: Int = 0,
 ): String? {
-    val count = (state.count ?: return null) + plans
+    val count = ((state.count ?: return null) - left).coerceAtLeast(0) + plans
     val title = reinventedWhenWords(time)
     return when {
         count == 0 -> "Nothing here yet · $title"
@@ -644,9 +674,18 @@ internal class ReinventedFollowArea(
         read()
     }
 
+    /**
+     * The map has stood still for a while and nothing was read: it is at rest, whatever a glide that never ended or tiles that
+     * never drew say. Without this the list kept its placeholders until the app was opened again.
+     */
+    fun restedAnyway() {
+        opened = true
+        read(anyway = true)
+    }
+
     /** Following began, or the map or the sheet rested: ask for what the map shows uncovered. */
-    fun read() {
-        if (!rests || !mapShows) return
+    fun read(anyway: Boolean = false) {
+        if ((!rests && !anyway) || !mapShows) return
         if (!on && !(covered && wholeAround != null)) return
         // Every pin whose picture shows: down by a pin's height (its spot may sit under the sheet's edge), half a pin to
         // each side.
@@ -675,6 +714,13 @@ internal fun rememberFollowArea(
         area.pinPx = pinPx
     }
     LaunchedEffect(on, needed) { if (on) area.read() }
+    LaunchedEffect(on) {
+        while (on && !model.followed) {
+            val stood = camera.position
+            delay(STANDS_STILL_MS)
+            if (!model.followed && camera.position == stood) area.restedAnyway()
+        }
+    }
     return area
 }
 
@@ -707,6 +753,9 @@ internal fun CameraPositionState.boxIn(
 
 /** A longitude difference brought into -180..180. */
 private fun wrapLongitude(degrees: Double): Double = ((degrees + MAX_LNG) % FULL_TURN + FULL_TURN) % FULL_TURN - MAX_LNG
+
+/** A map that has stood still this long is at rest. */
+private const val STANDS_STILL_MS = 4_000L
 
 /** Less of the map than this in view (pixels) is none: the sheet at full. */
 private const val MIN_OPEN_PX = 80f

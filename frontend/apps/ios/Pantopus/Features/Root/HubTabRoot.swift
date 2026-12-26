@@ -366,6 +366,8 @@ public enum HubRoute: Hashable {
     case notificationSettings
     /// Settings → What Pantopus remembers (`pantopus://settings/memory`).
     case assistantMemory
+    /// What may be learned from, or one remembered preference, from their links.
+    case memoryPage(MemoryPage)
     /// Settings → What Pantopus does for you (`pantopus://settings/rules`).
     case assistantRules
     /// Privacy → "Download your data": the existing Data export screen.
@@ -593,6 +595,8 @@ public enum HubRoute: Hashable {
     case homeSearch(id: String)
     case dealRecap(DealRecapPeriod)
     case findWork
+    /// "Repeat this" and "Plan my weekend", from their links.
+    case dealStart(DealStart)
     /// "Find it for me", and a part of an item's page (`pantopus://listings/:id/offers`).
     case findItem(FindItemStart)
     case listingPart(id: String, part: ListingPart)
@@ -1505,7 +1509,7 @@ public struct HubTabRoot: View {
         case .homeDashboard, .homeRecord, .savePlace, .maintenanceDetail, .billDetail, .pollDetail, .calendarEventDetail, .emergencyItem,
              .documentDetail, .packageDetail, .homePhotos, .trustedNeighbors, .propertyDetails,
              .helpCenter, .publicProfile, .homeSettings, .homeSecurity, .homeOwnershipSecurity,
-             .homeNotifications, .privacySettings, .knownBusinesses, .notificationSettings, .assistantMemory, .assistantRules,
+             .homeNotifications, .privacySettings, .knownBusinesses, .notificationSettings, .assistantMemory, .memoryPage, .assistantRules,
              .dataExport, .blockedUsers,
              .editProfile, .menu,
              .paymentsSettings, .securityDevices, .mailItemDetail,
@@ -1516,7 +1520,7 @@ public struct HubTabRoot: View {
              .walletActivityList, .stamps, .mailTask, .mailTaskList, .mailTranslation,
              .packageGig, .earn, .businessOwner, .businessOwnerAt, .businessCatalog, .businessInbox, .businessMailOffers, .viewAs,
              .businessOrders, .order, .businessPunchCard, .dispatchDetail, .table, .businessTables,
-             .compareBids, .gigTalk, .deal, .homeSearch, .dealRecap, .findWork, .selling, .findItem, .listingPart,
+             .compareBids, .gigTalk, .deal, .homeSearch, .dealRecap, .findWork, .dealStart, .selling, .findItem, .listingPart,
              .cancelClaim, .propertyCorrection,
              .quickPostGig, .editGig, .transferOwnership, .mailRoutingQueue, .mailDay,
              .homeClaimReview, .christmasCards, .cardSheet, .cardPage, .mailSentCard, .businessMap, .businessMapAt:
@@ -2121,6 +2125,9 @@ public struct HubTabRoot: View {
         case .assistantMemory:
             path.append(.assistantMemory)
             _ = router.consume()
+        case let .memoryPage(page):
+            path.append(.memoryPage(page))
+            _ = router.consume()
         case .assistantRules:
             path.append(.assistantRules)
             _ = router.consume()
@@ -2322,6 +2329,9 @@ public struct HubTabRoot: View {
             _ = router.consume()
         case .findWork:
             path.append(.findWork)
+            _ = router.consume()
+        case let .dealStart(start):
+            path.append(.dealStart(start))
             _ = router.consume()
         case .findItem:
             path.append(.findItem(FindItemStart()))
@@ -3741,6 +3751,8 @@ public struct HubTabRoot: View {
         case let .composePost(intent):
             PulseComposeFlowView(
                 prefillFeedIntent: PulseIntent(rawValue: intent),
+                // No kind asked for (My posts' "New post"): on the words, as every Post while the new Pulse is on.
+                opensOnWords: intent == PulseIntent.all.rawValue && PulseReinventedFlags.shared.isOn,
                 onCancel: { pop() },
                 onPosted: { _ in pop() }
             )
@@ -4898,6 +4910,8 @@ public struct HubTabRoot: View {
             DealRecapView(period) { pop() }.pushedPage(period)
         case .findWork:
             FindWorkScreen { pop() }.pushedPage("work")
+        case let .dealStart(start):
+            DealStartScreen(start: start) { pop() }.pushedPage(start)
         case let .findItem(start):
             FindItemScreen(start: start) { pop() }.pushedPage(start)
         case let .listingPart(id, part):
@@ -4957,7 +4971,9 @@ public struct HubTabRoot: View {
         case .notificationSettings:
             NotificationSettingsView { Task { @MainActor in pop() } }
         case .assistantMemory:
-            AssistantMemoryView { Task { @MainActor in pop() } }
+            AssistantMemoryView { Task { @MainActor in pop() } }.pushedPage("assistantMemory")
+        case let .memoryPage(page):
+            MemoryLinkScreen(page: page, onBack: { pop() }, onOpen: { push(.memoryPage($0)) }).pushedPage(page)
         case .assistantRules:
             AssistantRulesScreen { Task { @MainActor in pop() } }.pushedPage("assistantRules")
         case .dataExport:
@@ -5483,6 +5499,8 @@ extension HubRoute {
         case .gigsFeed, .gigSearch, .nearbyMapForGigs, .tasksMap, .composeGig, .quickPostGig, .editGig,
              .myBids, .offers, .compareBids, .gigTalk, .findWork:
             LaunchFeatures.openGigs
+        case let .dealStart(start):
+            start.isAboutItems ? LaunchFeatures.marketplace : LaunchFeatures.openGigs
         // Launch cuts #4 + #10: a package's task, opened from its mail.
         case .packageGig:
             LaunchFeatures.openGigs && LaunchFeatures.mailbox

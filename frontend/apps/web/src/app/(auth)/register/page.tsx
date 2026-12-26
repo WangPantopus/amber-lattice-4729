@@ -11,6 +11,7 @@
 // ============================================================
 
 import { useEffect, useMemo, useState } from 'react';
+import { carryAuthEmail } from '@/lib/auth-email';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
@@ -29,7 +30,7 @@ import {
 import { markLeavingAuthPage, useLeavingAuthPage } from '@/lib/auth-leaving';
 import { launchFeatures } from '@/lib/featureFlags';
 import { OAUTH_ATTEMPT_UNAVAILABLE_ERROR, beginOAuthAttempt } from '@/lib/oauth-attempt';
-import { rememberPendingSignIn } from '@/lib/pending-sign-in';
+import { rememberPendingSignIn, takeReturnedSignUp } from '@/lib/pending-sign-in';
 import { intentFromPath, stampEntryIntentFromPath } from '@/lib/entryIntent';
 import WithSearchParams, { type SearchParamsProps } from '@/components/auth/WithSearchParams';
 
@@ -61,12 +62,29 @@ function RegisterContent({ searchParams }: SearchParamsProps) {
   const [showPw, setShowPw] = useState(false);
   const [showConfirmPw, setShowConfirmPw] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
+  // The refused address has an account: the ways on from here, with the address filled in.
+  const [emailTaken, setEmailTaken] = useState(false);
+  const [resending, setResending] = useState(false);
   const [oauthLoading, setOauthLoading] = useState<string | null>(null);
 
   useEffect(() => {
     if (!prefillEmail) return;
     setFormData((prev) => (prev.email ? prev : { ...prev, email: prefillEmail }));
   }, [prefillEmail]);
+
+  // Back from "Use a different email": everything but the address is as they typed it, the terms as they accepted them.
+  useEffect(() => {
+    const typed = takeReturnedSignUp();
+    if (!typed) return;
+    setFormData((prev) => ({ ...prev, ...typed, confirmPassword: typed.password }));
+    setTermsAccepted(true);
+    // Once the form takes typing again: it is still busy while this page arrives.
+    setTimeout(() => {
+      const field = document.getElementById('email') as HTMLInputElement | null;
+      field?.focus();
+      field?.select();
+    }, 100);
+  }, []);
 
   // Funnel: the register form mounted (fires once per mount; the anon id
   // joins this to the T0 preview events).
@@ -77,6 +95,7 @@ function RegisterContent({ searchParams }: SearchParamsProps) {
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const key = e.target.name;
     if (error) setError('');
+    setEmailTaken(false);
     setFormData((prev) => ({
       ...prev,
       [key]: e.target.value,
@@ -105,9 +124,22 @@ function RegisterContent({ searchParams }: SearchParamsProps) {
     return 'Strong password length.';
   }, [formData.password]);
 
+  // The server says the same whether or not the address waits to be confirmed, and sends only if it does.
+  const sendConfirmation = async () => {
+    setResending(true);
+    try {
+      await api.auth.resendVerification(normalizeEmail(formData.email), redirectTo);
+      router.push(authPageHref('/verify-email-sent', redirectTo, { email: normalizeEmail(formData.email) }));
+    } catch (err) {
+      setEmailTaken(false);
+      setError(extractApiError(err, 'Could not send the email. Please try again.'));
+    } finally { setResending(false); }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setEmailTaken(false);
     setFieldErrors({});
 
     const nextFieldErrors: FieldErrors = {};
@@ -130,6 +162,7 @@ function RegisterContent({ searchParams }: SearchParamsProps) {
     if (Object.keys(nextFieldErrors).length > 0) {
       setFieldErrors(nextFieldErrors);
       setError(Object.values(nextFieldErrors)[0]);
+      document.getElementById(Object.keys(nextFieldErrors)[0])?.focus();
       return;
     }
 
@@ -159,12 +192,16 @@ function RegisterContent({ searchParams }: SearchParamsProps) {
         router.push(safeRedirectPath(redirectTo, '/app/place'));
       } else {
         // This tab signs itself in once the email is confirmed (lib/pending-sign-in).
-        rememberPendingSignIn(normalizeEmail(formData.email), formData.password);
+        rememberPendingSignIn(normalizeEmail(formData.email), formData.password, {
+          firstName: formData.firstName, middleName: formData.middleName, lastName: formData.lastName,
+        });
         router.push(authPageHref('/verify-email-sent', redirectTo, { email: normalizeEmail(formData.email) }));
       }
     } catch (err: unknown) {
       setFieldErrors(extractFieldErrors(err));
-      setError(extractApiError(err, 'Registration failed. Please try again.'));
+      const message = extractApiError(err, 'Registration failed. Please try again.');
+      setEmailTaken(/^email already registered/i.test(message));
+      setError(message);
     } finally {
       setLoading(false);
     }
@@ -224,12 +261,6 @@ function RegisterContent({ searchParams }: SearchParamsProps) {
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-lg">
         <div className="bg-app-surface/90 backdrop-blur py-8 px-4 shadow-lg shadow-black/5 dark:shadow-black/30 rounded-2xl border border-app-border-subtle sm:px-10">
           <AuthForm fieldsClassName="space-y-6" onSubmit={handleSubmit}>
-            {error && (
-              <div role="alert" className="bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-200 px-4 py-3 rounded-lg whitespace-pre-line">
-                {error}
-              </div>
-            )}
-
             {/* Name: first and last are required, middle is optional */}
             <div>
               <label htmlFor="firstName" className={labelClass}>
@@ -409,6 +440,26 @@ function RegisterContent({ searchParams }: SearchParamsProps) {
               </div>
               {fieldErrors.terms ? <p className={fieldErrorClass}>{fieldErrors.terms}</p> : null}
             </div>
+
+            {/* Beside the button that was pressed: on a phone the top of this form is a screen away. */}
+            {error && (
+              <div role="alert" className="bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-200 px-4 py-3 rounded-lg whitespace-pre-line">
+                {emailTaken ? 'This email already has an account.' : error}
+                {emailTaken && (
+                  <div className="mt-3 space-y-3">
+                    <div className="flex flex-wrap gap-2">
+                      <Link href={authPageHref('/login', redirectTo)} onClick={() => carryAuthEmail(formData.email)}
+                        className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700">Sign in</Link>
+                      <Link href={authPageHref('/forgot-password', redirectTo)} onClick={() => carryAuthEmail(formData.email)}
+                        className="rounded-lg border border-app-border bg-app-surface px-4 py-2 text-sm font-semibold text-app-text hover:bg-app-hover">Forgot password</Link>
+                    </div>
+                    <p className="text-sm text-app-text">Signed up before but never confirmed it?{' '}
+                      <button type="button" onClick={() => void sendConfirmation()} disabled={resending} className="font-semibold underline disabled:opacity-50">
+                        {resending ? 'Sending…' : 'Send a new confirmation email'}</button></p>
+                  </div>
+                )}
+              </div>
+            )}
 
             <button
               type="submit"

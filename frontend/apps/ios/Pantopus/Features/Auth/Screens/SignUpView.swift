@@ -11,7 +11,7 @@ import SwiftUI
 
 struct SignUpView: View {
     @Environment(AuthManager.self) private var auth
-    @State private var viewModel = SignUpViewModel()
+    @State private var viewModel: SignUpViewModel
     /// Return moves to the next field, which scrolls into view above the keyboard and the Create account bar.
     @FocusState private var focusedField: SignUpField?
 
@@ -28,12 +28,29 @@ struct SignUpView: View {
     /// **not** toggle the acceptance checkbox — mirrors RN
     /// (`src/app/(auth)/register.tsx:303-341`).
     var onOpenLegal: (LegalDocument) -> Void = { _ in }
-    /// "Already have an account? Log in" — back to Log in.
+    /// "Already have an account? Sign in" — back to Log in.
     var onLogIn: (() -> Void)?
     /// Invoked when signUp returns 201, with the email that was registered
     /// so the host can push `AuthRoute.verifyEmail(email:)` onto the auth
     /// stack and the verify-email surface can render + resend correctly.
-    let onSuccess: (String) -> Void
+    /// The form comes along, for "Change email" to open again as it was filled in.
+    let onSuccess: (String, SignUpViewModel) -> Void
+
+    init(
+        form: SignUpViewModel? = nil,
+        inviteCode: String? = nil,
+        onClose: @escaping () -> Void,
+        onOpenLegal: @escaping (LegalDocument) -> Void = { _ in },
+        onLogIn: (() -> Void)? = nil,
+        onSuccess: @escaping (String, SignUpViewModel) -> Void
+    ) {
+        _viewModel = State(initialValue: form ?? SignUpViewModel())
+        self.inviteCode = inviteCode
+        self.onClose = onClose
+        self.onOpenLegal = onOpenLegal
+        self.onLogIn = onLogIn
+        self.onSuccess = onSuccess
+    }
 
     var body: some View {
         FormShell(
@@ -78,7 +95,7 @@ struct SignUpView: View {
                         .pantopusTextStyle(.small)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                     Button(action: onLogIn) {
-                        Text("Log in")
+                        Text("Sign in")
                             .pantopusTextStyle(.small)
                             .fontWeight(.semibold)
                             .foregroundStyle(Theme.Color.primaryInk)
@@ -104,11 +121,6 @@ struct SignUpView: View {
                 confirmPasswordField
             }
 
-            FormFieldGroup("Account type") {
-                AccountTypePicker(selection: $viewModel.accountType)
-                    .accessibilityIdentifier("signUpAccountTypePicker")
-            }
-
             FormFieldGroup("Optional") {
                 phoneField
                 inviteCodeField
@@ -131,7 +143,7 @@ struct SignUpView: View {
             guard succeeded else { return }
             let email = viewModel.email.trimmingCharacters(in: .whitespaces).lowercased()
             viewModel.acknowledgeSuccess()
-            onSuccess(email)
+            onSuccess(email, viewModel)
         }
     }
 
@@ -222,8 +234,12 @@ struct SignUpView: View {
             .focused($focusedField, equals: .password)
             .submitLabel(.next)
             .onSubmit { focusedField = .confirmPassword }
-            PasswordStrengthMeter(score: viewModel.passwordStrength, label: viewModel.passwordStrengthLabel)
-                .accessibilityIdentifier("signUpPasswordStrengthMeter")
+            PasswordStrengthMeter(
+                score: viewModel.passwordStrength,
+                label: viewModel.passwordStrengthLabel,
+                hint: AuthValidation.passwordHint(viewModel.password)
+            )
+            .accessibilityIdentifier("signUpPasswordStrengthMeter")
         }
     }
 
@@ -340,45 +356,12 @@ struct SignUpView: View {
 
 // MARK: - Subcomponents
 
-/// Two-segment Personal / Business picker rendered as a token-styled
-/// segmented control. Kept private to the SignUp feature for now; promote
-/// if a second screen needs the same control.
-private struct AccountTypePicker: View {
-    @Binding var selection: SignUpAccountTypeChoice
-
-    var body: some View {
-        HStack(spacing: Spacing.s0) {
-            ForEach(SignUpAccountTypeChoice.allCases) { choice in
-                Button {
-                    selection = choice
-                } label: {
-                    Text(choice.label)
-                        .pantopusTextStyle(.small)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(selection == choice
-                            ? Theme.Color.appTextInverse
-                            : Theme.Color.appText)
-                        .frame(maxWidth: .infinity, minHeight: 36)
-                        .background(selection == choice
-                            ? Theme.Color.primary600
-                            : Theme.Color.appSurface)
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                }
-                .pointerLift(cornerRadius: Radii.md)
-                .accessibilityIdentifier("signUpAccountType\(choice.label)")
-            }
-        }
-        .padding(Spacing.s1)
-        .background(Theme.Color.appSurfaceSunken)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-    }
-}
-
 /// 3-band password strength meter — matches the design's `StrengthMeter`
 /// from `auth-frames.jsx:489-517`.
 private struct PasswordStrengthMeter: View {
     let score: Int
     let label: String
+    let hint: String
 
     private var color: SwiftUI.Color {
         switch score {
@@ -403,7 +386,7 @@ private struct PasswordStrengthMeter: View {
                     .foregroundStyle(color)
                     .frame(width: 48, alignment: .trailing)
             }
-            Text("Min 12 chars · letters + numbers. Symbols make it stronger.")
+            Text(hint)
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
         }
@@ -495,6 +478,6 @@ struct ErrorBanner: View {
 }
 
 #Preview {
-    SignUpView(onClose: {}, onSuccess: { _ in })
+    SignUpView(onClose: {}, onSuccess: { _, _ in })
         .environment(AuthManager.previewSignedOut)
 }

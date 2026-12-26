@@ -14,6 +14,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const standing = require('../ai/rules');
 const compare = require('./compare');
+const scope = require('./scope');
 const words = require('./words');
 
 const CHECKED = 'deal_checked';
@@ -65,20 +66,20 @@ function forHelper({ config }, { open, yeses }) {
     fact('talks', some(open, `Negotiating with ${counted(open, 'poster')}`)), fact('yeses', some(yeses, `${counted(yeses, 'offer')} waiting for ${yeses === 1 ? 'its poster' : 'their posters'}`)),
   ], config.compared_at || null);
 }
-/** `best`: the bid it would recommend now, by the poster's own terms, or null. */
-function forPoster(gig, { responded, open, best, now }) {
+/** `best`: the bid it would recommend now, by the poster's own terms, or null. `whole`: it covers everything the task asks for. */
+function forPoster(gig, { responded, open, best, whole = false, now }) {
   return said(gig.title, [
-    fact('responded', some(responded, `${counted(responded, 'helper')} responded`)), fact('talks', some(open, `Negotiating with ${counted(open, 'helper')}`)), fact('best', best ? `Best that fits ${words.dollars(Math.round(Number(best.bid_amount) * 100))}` : null),
+    fact('responded', some(responded, `${counted(responded, 'helper')} responded`)), fact('talks', some(open, `Negotiating with ${counted(open, 'helper')}`)), fact('best', best ? `Best${whole ? ':' : ' that fits'} ${words.dollars(Math.round(Number(best.bid_amount) * 100))}${whole ? ', everything you asked for' : ''}` : null),
   ], new Date(now).toISOString());
 }
 function forSeller(listing, { answered, waiting, open, best, now }) {
-  return said(`Selling ${listing.title}`, [
+  return said(`Selling your ${words.lower(listing.title)}`, [
     fact('answered', some(answered, `${counted(answered, 'question')} answered`)), fact('offers', some(waiting, counted(waiting, 'offer'))),
     fact('talks', some(open, `Negotiating with ${counted(open, 'buyer')}`)), fact('best', best ? `Best offer that fits ${words.dollars(best)}` : null),
   ], new Date(now).toISOString());
 }
 
-/** What a poster's rows need beside what they have: Map(gig id → { responded, best }). A task that can't be read has none. */
+/** What a poster's rows need beside what they have: Map(rule id → { responded, best, whole }). A task that can't be read has none. */
 async function posters(rows, gigOf, now = Date.now()) {
   const out = new Map();
   await Promise.all(rows.filter((row) => row.enabled && gigOf.get(row.config.gig_id)?.status === 'open').map(async (row) => {
@@ -86,7 +87,8 @@ async function posters(rows, gigOf, now = Date.now()) {
       const gig = await compare.readGig(row.config.gig_id);
       const bids = compare.shown(await require('../gigBidList').load(gig, { whole: true })).filter((bid) => !(Date.parse(bid.expires_at) <= now));
       const best = bids.length ? compare.pick(gig, bids, row.config, { now, out: await compare.unavailable(gig, bids) }).bid : null;
-      out.set(row.id, { responded: new Set(bids.map((bid) => bid.user_id)).size, best });
+      const asked = scope.asked(gig);
+      out.set(row.id, { responded: new Set(bids.map((bid) => bid.user_id)).size, best, whole: Boolean(best && asked.length) && asked.every((item) => ['included', 'poster'].includes(scope.answerOf(best, item.key))) });
     } catch (err) { logger.warn('deals.progress_unread', { ruleId: row.id, error: err.message }); }
   }));
   return out;

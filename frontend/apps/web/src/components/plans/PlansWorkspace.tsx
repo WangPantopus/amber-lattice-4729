@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarDays,
   Check,
@@ -95,9 +95,15 @@ function PlansGate({ pathname, children }: { pathname: string; children: ReactNo
             <h1 className="text-xl font-semibold">
               {flag.error ? 'Couldn’t load Plans' : 'Plans is unavailable'}
             </h1>
-            <Link href="/app/place" className="text-primary-700">
-              Back to Place
-            </Link>
+            {flag.error ? (
+              <button type="button" className={secondaryClass} onClick={flag.retry}>
+                Try again
+              </button>
+            ) : (
+              <Link href="/app/place" className="text-primary-700">
+                Back to Place
+              </Link>
+            )}
           </>
         )}
       </div>
@@ -138,6 +144,15 @@ function Workspace({ pathname, children }: { pathname: string; children: ReactNo
       socket.off('notification:new', refresh);
     };
   }, [client, socket]);
+
+  // An invitation that waits is the first thing on the page: the list, where it stands on top, opens over the map once.
+  const mine = useQuery({ queryKey: ['plans', 'mine'], queryFn: plans.mine, enabled: onList });
+  const invitedShown = useRef(false);
+  useEffect(() => {
+    if (!onList || invitedShown.current || !mine.data?.invited.length) return;
+    invitedShown.current = true;
+    setShowList(true);
+  }, [onList, mine.data]);
 
   useEffect(() => {
     if (onList && showList) resultsRef.current?.focus({ preventScroll: true });

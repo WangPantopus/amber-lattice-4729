@@ -24,7 +24,7 @@ const EARN_FLAG = 'mailbox_earn_rewards';
 /** PaymentIntent metadata.type of a campaign's funding payment; the webhook hooks look for it. */
 const FUNDING_TYPE = 'mail_campaign_funding';
 
-// The composer offers $25 to $5,000 (the draft routes hold that line); funding itself only needs a chargeable amount.
+// The composer offers from $5, or what the area needs, to $5,000 (the draft routes and checkFloor hold that line); funding itself only needs a chargeable amount.
 const MIN_BUDGET_CENTS = 100;
 const MAX_BUDGET_CENTS = 500000;
 /** The anti-fraud window: a read clears, and a closed campaign settles, this long after the fact. */

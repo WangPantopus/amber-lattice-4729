@@ -42,6 +42,10 @@ data class CompareBidsResponse(
 @JsonClass(generateAdapter = true)
 data class ReservationDto(
     @Json(name = "bid_id") val bidId: String,
+    /** `reserved`, or `paying` while the payment step is open. */
+    val state: String? = null,
+    /** When it is over by itself. */
+    val until: String? = null,
     val badge: DealBadgeDto? = null,
     val title: String = "",
     val lead: String? = null,
@@ -54,6 +58,32 @@ data class ReservationDto(
     @Json(name = "others_see") val othersSee: TitledLineDto? = null,
 )
 
+/**
+ * `GET /api/gigs/{id}/bids/{bidId}/reservation` (56B): what was reserved, when, and what became of the money, also once it is
+ * over. The poster's alone. A bid that never was reserved has none (404).
+ */
+@JsonClass(generateAdapter = true)
+data class ReservationReceiptResponse(
+    val receipt: ReservationReceiptDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class ReservationReceiptDto(
+    @Json(name = "bid_id") val bidId: String? = null,
+    val badge: DealBadgeDto? = null,
+    /** `reserved`, `paying`, `booked` or `ended`. */
+    val state: String? = null,
+    val rows: List<LabeledValueDto> = emptyList(),
+) {
+    /** The bank held nothing: only then may the page say so. */
+    val isUnpaid: Boolean get() = rows.any { it.value == "Nothing" }
+
+    companion object {
+        const val BOOKED = "booked"
+        const val ENDED = "ended"
+    }
+}
+
 @JsonClass(generateAdapter = true)
 data class TitledLineDto(
     val title: String = "",
@@ -65,6 +95,8 @@ data class TitledLineDto(
 data class HelperReservedDto(
     val title: String = "",
     val line: String? = null,
+    /** "When" and "You’d receive". */
+    val rows: List<LabeledValueDto> = emptyList(),
 )
 
 /** "You booked Jamie · Sat, Jan 2 · 9–10 AM, $80" */

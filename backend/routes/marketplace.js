@@ -85,14 +85,12 @@ router.get('/seller-analytics', verifyToken, async (req, res) => {
     const listings = activeListings || [];
     const now = Date.now();
 
-    // 2. Aggregate 30-day stats from all user listings (not just active)
-    const { data: allListings } = await supabaseAdmin
-      .from('Listing')
-      .select('view_count, save_count, message_count')
-      .eq('user_id', userId);
-
-    const totalViews30d = (allListings || []).reduce((sum, l) => sum + (l.view_count || 0), 0);
-    const totalSaves30d = (allListings || []).reduce((sum, l) => sum + (l.save_count || 0), 0);
+    // 2. Looks and saves in the last 30 days, on every listing of theirs (not just active)
+    const lastThirtyDays = (table) => supabaseAdmin.from(table).select('id, listing:listing_id!inner(user_id)', { count: 'exact', head: true })
+      .eq('listing.user_id', userId).neq('user_id', userId).gte('created_at', thirtyDaysAgo);
+    const [{ count: views30d }, { count: saves30d }] = await Promise.all([lastThirtyDays('ListingView'), lastThirtyDays('ListingSave')]);
+    const totalViews30d = views30d || 0;
+    const totalSaves30d = saves30d || 0;
 
     // 3. 30-day offers received
     const { count: totalOffers30d } = await supabaseAdmin

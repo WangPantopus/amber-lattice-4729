@@ -13,6 +13,8 @@ import app.pantopus.android.data.api.models.reinvented.ReinventedStripResponse
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.feed.FeedActionsRepository
+import app.pantopus.android.data.feed.FeedModerationStore
 import app.pantopus.android.data.location.LocationProvider
 import app.pantopus.android.data.location.PASSIVE_LOCATION_TIMEOUT_MILLIS
 import app.pantopus.android.data.moments.MomentPostingOutcome
@@ -27,7 +29,10 @@ import app.pantopus.android.data.pulse.ReinventedOwnNew
 import app.pantopus.android.data.pulse.ReinventedOwnNewStore
 import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.data.pulse.ReinventedRepository
+import app.pantopus.android.ui.screens.feed.pulse.PulseToastAction
+import app.pantopus.android.ui.screens.feed.pulse.PulseToastActionFor
 import app.pantopus.android.ui.screens.profile.ProfilePostCards
+import app.pantopus.android.ui.screens.profile.ProfilePostTakeOut
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,7 +55,7 @@ import javax.inject.Inject
  * Today's Around you; a Moment plays in today's viewer ([watch]).
  */
 @HiltViewModel
-@Suppress("TooManyFunctions") // One list: its reads, its reach and filters, its place, and what plays from it.
+@Suppress("TooManyFunctions", "LongParameterList") // One list: its reads, its reach and filters, its place, and what plays from it.
 class ReinventedPulseViewModel
     @Inject
     constructor(
@@ -58,6 +63,8 @@ class ReinventedPulseViewModel
         private val location: LocationProvider,
         private val moments: MomentsRepository,
         posts: PostsRepository,
+        feedActions: FeedActionsRepository,
+        moderation: FeedModerationStore,
         private val postsRefresh: PulsePostsRefreshNotifier,
         private val auth: AuthRepository,
         private val posting: MomentsPosting,
@@ -70,6 +77,11 @@ class ReinventedPulseViewModel
 
         /** What a card's tap left to say ("Saved."), for a few seconds. */
         val toast: StateFlow<String?> = _toast.asStateFlow()
+
+        private val _toastAction = MutableStateFlow<PulseToastActionFor?>(null)
+
+        /** "Undo" beside "Post hidden.". */
+        val toastAction: StateFlow<PulseToastActionFor?> = _toastAction.asStateFlow()
 
         private val _strip = MutableStateFlow<ReinventedStripResponse?>(null)
 
@@ -94,6 +106,14 @@ class ReinventedPulseViewModel
                 viewerId = { viewerId },
                 onToast = { _toast.value = it },
                 profileColors = false,
+                onToastAction = { _toastAction.value = it.takeIf { shown -> shown.action is PulseToastAction.UndoHide } },
+                takeOut =
+                    ProfilePostTakeOut(
+                        actions = feedActions,
+                        moderation = moderation,
+                        onHidden = { postsRefresh.notifyTakenOut(author = false) },
+                        onMuted = { postsRefresh.notifyTakenOut(author = true) },
+                    ),
             )
 
         private var reading: Job? = null
@@ -120,6 +140,15 @@ class ReinventedPulseViewModel
                 }
             }
             viewModelScope.launch { postsRefresh.seen.collect { keepUpWith(it) } }
+            // Somebody muted: their Moments leave too. A hidden post's card has left by itself, and the list stays put.
+            viewModelScope.launch {
+                postsRefresh.takenOut.collect { author ->
+                    if (author && _firstPage.value) {
+                        refresh()
+                        readStrip()
+                    }
+                }
+            }
             // A new post only: `ticks` also fires for each reaction and save on a post's page, and reading again
             // there took the list back to its first page.
             viewModelScope.launch {
@@ -652,14 +681,14 @@ internal fun postedLine(
     moved: Boolean,
 ): String =
     when {
-        toConnections -> "Posted to your connections. It's here in Close circle."
+        toConnections -> "Posted to your connections. It's here under Connections."
         moved -> "Posted for people near you. It's here in Around me."
         else -> "Posted. People near you can see it."
     }
 
 /** The same of a Moment, once the list had to change for it. */
 internal fun movedMomentLine(inCircle: Boolean): String =
-    "Your Moment is live. It's here in ${if (inCircle) "Close circle" else "Around me"}."
+    "Your Moment is live. It's here ${if (inCircle) "under Connections" else "in Around me"}."
 
 /** One Moment as a ring of its own, to play it in today's viewer without reading it again. */
 internal fun MomentDto.asRing(viewerId: String?): MomentRingDto =

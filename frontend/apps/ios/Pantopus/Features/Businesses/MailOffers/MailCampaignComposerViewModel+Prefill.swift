@@ -116,11 +116,12 @@ extension MailCampaignComposerViewModel {
         case 5000: budgetChoice = "50"
         case 10000: budgetChoice = "100"
         case 20000: budgetChoice = "200"
-        case Self.budgetMinCents...Self.budgetMaxCents:
+        case Self.budgetFloorCents...Self.budgetMaxCents:
             budgetChoice = "custom"
             customBudgetText = Self.dollarsText(cents: cents)
-        default: break
+        default: return
         }
+        hasPickedBudget = true
     }
 
     private func fillDates(_ composer: MailCampaignComposerDTO) {

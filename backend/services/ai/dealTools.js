@@ -121,17 +121,21 @@ const READ = {
     };
     return { role: 'buyer', subject: null, terms, rest };
   },
-  draft_help_wanted(args, zone, home) {
+  draft_help_wanted(args, zone, home, own) {
     const text = [args.title, args.description].join('. ');
+    const named = (words) => scope.catalogue(args.category, words).items.filter((item) => item.picked);
+    // Read out of what the assistant wrote for them, and not out of their own words: the card says so.
+    const mine = own ? new Set(named(own).map(({ key }) => key)) : null;
+    const added = mine ? named(text).filter(({ key }) => !mine.has(key)) : [];
     const at = (hour) => (/^\d{4}-\d{2}-\d{2}$/.test(args.date || '') && HHMM.test(hour || '') ? when(args.date, hour, zone) : null);
     const [from, to] = [at(args.from_time), at(args.to_time)];
     const day = from || when(args.date, '09:00', zone);
     const task = {
-      title: clip(args.title, 60), category: args.category, requirements: scope.catalogue(args.category, text).items.filter((item) => item.picked).map(({ key }) => ({ key })), estimated_duration: Number.isFinite(args.hours) && args.hours > 0 ? Math.min(240, args.hours) : null,
+      title: clip(args.title, 60), category: args.category, requirements: named(text).map(({ key }) => ({ key })), estimated_duration: Number.isFinite(args.hours) && args.hours > 0 ? Math.min(240, args.hours) : null,
       schedule_type: day ? 'scheduled' : 'flexible', scheduled_start: day, time_window_start: from, time_window_end: to && from && to > from ? to : null, engagement_mode: 'quotes', pay_type: 'offers',
     };
     // Its place only picks the clock and the typical price here. Where it really is, they say on Review task.
-    return { role: 'poster', subject: { type: 'draft', ...task, ...(home ? { location: { latitude: home.latitude, longitude: home.longitude } } : {}) }, terms: cents(args.max_total_dollars) ? { limit_cents: cents(args.max_total_dollars) } : {}, task: { ...task, description: clip(args.description, 500) } };
+    return { role: 'poster', subject: { type: 'draft', ...task, ...(home ? { location: { latitude: home.latitude, longitude: home.longitude } } : {}) }, terms: cents(args.max_total_dollars) ? { limit_cents: cents(args.max_total_dollars) } : {}, task: { ...task, description: clip(args.description, 500) }, added };
   },
   draft_bid_help: (args, zone) => ({ role: 'poster', subject: { type: 'gig', id: args.gig_id }, terms: { ...(cents(args.max_total_dollars) ? { limit_cents: cents(args.max_total_dollars) } : {}), ...(when(args.by_date, args.by_time, zone) ? { until: when(args.by_date, args.by_time, zone) } : {}), ...(args.priority ? { priority: args.priority } : {}) } }),
   draft_work_search(args) {
@@ -152,9 +156,14 @@ const ROWS = {
 const USUAL = { radius_miles: true, until: true, windows: true, priority: true, trip_minutes: true, cents_per_mile: true, buffer_minutes: true, loading: true, strategy: true };
 // Nothing is there to suggest: it stays "Not said".
 const NOTHING = ['Not said', 'None', 'None yet', 'No day', '$0.00'];
-/** What was understood, row by row: their own words' values, "Not said", or what is usual and marked so. */
-function understood(role, preview, given) {
-  return preview.summary.map(({ label, value }) => {
+/** What was understood, row by row: their own words' values, "Not said", or what is usual and marked so. `added`: what a task must include by the assistant alone. */
+function understood(role, preview, given, { added = [], requirements = [] } = {}) {
+  return preview.summary.flatMap(({ label, value }) => {
+    if (label === 'Must include' && added.length) {
+      const text = require('../deals/terms').mustText;
+      const own = requirements.filter(({ key }) => !added.some((item) => item.key === key));
+      return [own.length ? line(label, text(own)) : null, line(own.length ? 'Also' : label, `${text(added)}, my suggestion`)].filter(Boolean);
+    }
     const row = ROWS[role].find(([name]) => (typeof name === 'string' ? name === label : name.test(label)));
     if (!row || row.slice(1).some((field) => field in given)) return line(label, value);
     return line(label, row.slice(1).some((field) => USUAL[field]) && !NOTHING.includes(value) ? `${value}, my suggestion` : 'Not said');
@@ -172,7 +181,7 @@ async function runDealTool(name, args, ctx) {
   const user = { id: ctx.userId, role: ctx.user?.role || null };
   const home = await places.homeOf(user.id);
   const zone = home?.zone || ctx.timeZone || 'America/Los_Angeles';
-  const read = READ[name](args, zone, home);
+  const read = READ[name](args, zone, home, ctx.said);
   // What a helper charges can't be weighed without it, and it is asked once: "no limit yet" is an answer.
   if (read.task && !read.terms.limit_cents && !args.no_limit_yet) return { message: 'One thing is missing before there can be a card. Ask only this, in one sentence: "What’s the most you’d pay in total? No helper sees this." They can also say that there is no limit yet. Then draft it again with everything they said.' };
   if (read.role === 'buyer' && (!read.terms.query || read.terms.query.length < 2)) return { error: 'Say what they are looking for in a few words.' };
@@ -188,7 +197,7 @@ async function runDealTool(name, args, ctx) {
   // One thing at a time, in the server's own words.
   if (!preview.card_id && !(read.task && !preview.problems.length)) return { message: `One thing is missing before there can be a card. Ask only this, in one sentence: "${clip(preview.problems[0]?.line, 200)}" Then draft it again with everything they said.` };
   const times = read.task && read.task.scheduled_start ? line('When', words.taskWhen(read.task, zone, words.at(Date.now(), zone))) : null;
-  const draft = card('deal_start', { title: read.task ? preview.title : TITLE[read.role](preview), lines: [times, ...understood(read.role, preview, read.terms), read.rest ? line('Not checked', `${read.rest}. No seller confirms that on a list, so look for it yourself.`) : null], actions: [], expiresAt: preview.expires_at });
+  const draft = card('deal_start', { title: read.task ? preview.title : TITLE[read.role](preview), lines: [times, ...understood(read.role, preview, read.terms, { added: read.added, requirements: read.task ? scope.asked(read.task) : [] }), read.rest ? line('Not checked', `${read.rest}. No seller confirms that on a list, so look for it yourself.`) : null], actions: [], expiresAt: preview.expires_at });
   if (!read.task) draft.actions.push(action('confirm', BUTTON[read.role], { method: 'POST', path: '/api/ai/rules', body: { card_id: preview.card_id } }, { label: read.role === 'poster' || read.role === 'seller' ? 'Comparing' : 'Looking', link: 'pantopus://deals/{{response.rule.id}}' }));
   draft.deal = {
     role: read.role, lead: read.task ? 'Here’s what I’ll do once your task is posted.' : 'Here’s what I’ll do.', allowed: preview.allowed, never: preview.never, others_see: preview.others_see, private_line: preview.private_line || null, ends_line: preview.ends_line,

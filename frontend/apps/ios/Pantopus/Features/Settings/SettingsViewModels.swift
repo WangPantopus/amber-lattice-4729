@@ -303,7 +303,7 @@ public final class SettingsIndexViewModel: GroupedListDataSource {
             id: "session",
             overline: nil,
             rows: [
-                GroupedListRow(id: "signOut", label: "Log out", control: .chevron, destructive: true)
+                GroupedListRow(id: "signOut", label: "Sign out", control: .chevron, destructive: true)
             ]
         )
     }

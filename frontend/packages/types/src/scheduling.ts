@@ -266,6 +266,10 @@ export interface AvailabilitySchedule {
   name: string;
   timezone: string;
   is_default: boolean;
+  /** Hours everybody is given at first; their person hasn't saved anything on them. */
+  never_set?: boolean;
+  /** They were made in New York time and moved to the zone of this person's home; true until they have seen it. */
+  zone_moved?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -482,7 +486,7 @@ export interface BookingTeamPerson {
 export interface OwnerBookingDetail {
   booking: Booking;
   attendees: BookingAttendee[];
-  eventType: Pick<EventType, "id" | "name" | "location_mode"> | null;
+  eventType: (Pick<EventType, "id" | "name" | "location_mode"> & Partial<Pick<EventType, "seat_cap">>) | null;
   /** A quote's visit: its job, and what Cancel on it can mean (empty while it can't be cancelled). Null otherwise. */
   quote_visit?: { quote_id: string; room_id: string | null; cancel_choices: QuoteVisitCancelChoice[] } | null;
   /** The next three are absent from older servers. */

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { carryAuthEmail, takeAuthEmail } from '@/lib/auth-email';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
@@ -92,7 +93,9 @@ function LoginContent({ searchParams }: SearchParamsProps) {
   // Arriving from the confirmation link or from a password reset: sign-in starts from that address.
   useEffect(() => {
     const handoff = takeSignInHandoff();
-    if (!handoff) return;
+    // From "This email already has an account" on sign-up.
+    const carried = takeAuthEmail();
+    if (!handoff) { if (carried) setEmail(carried); return; }
     setEmail(handoff.email);
     setInfo(handoff.reason === 'password-updated'
       ? 'Your password was updated. Sign in with your new password.'
@@ -143,7 +146,7 @@ function LoginContent({ searchParams }: SearchParamsProps) {
     setInfo('');
     try {
       const res = await api.auth.resendVerification(normalizeEmail(email), redirectTo);
-      setInfo(res?.message || 'If that email needs verification, we will attempt to send a new link.');
+      setInfo(res?.message || 'If this address still needs confirming, a new link is on its way.');
     } catch (err: unknown) {
       setError(extractApiError(err, 'Could not resend verification email.'));
     } finally {
@@ -211,7 +214,7 @@ function LoginContent({ searchParams }: SearchParamsProps) {
         </h1>
 
         <p className="mt-2 text-center text-sm text-app-text-secondary">
-          {arrivedConfirmed ? 'Log in to finish' : 'Sign in to Pantopus'}
+          {arrivedConfirmed ? 'Sign in to finish' : 'Sign in to Pantopus'}
         </p>
       </div>
 
@@ -306,6 +309,7 @@ function LoginContent({ searchParams }: SearchParamsProps) {
               <div className="text-sm">
                 <Link
                   href={authPageHref('/forgot-password', redirectTo)}
+                  onClick={() => carryAuthEmail(email)}
                   className="font-medium text-primary-700 dark:text-primary-300 hover:opacity-90"
                 >
                   Forgot password?

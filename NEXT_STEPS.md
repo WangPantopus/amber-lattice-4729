@@ -31,7 +31,7 @@ Checked on December 21 against GitHub, the code and the live servers. The sectio
 - **Store builds 2.3.0** were cut from that promotion and uploaded the same night, to TestFlight and Play's internal track. The last public versions written down here are iPhone 2.2.0 and Android 2.2.1, on December 3.
 - **Waiting on `dev` for your next promotion**, with 39 database migrations (counted December 22): Wave D, Wave 1, the easier navigation with Business Mode, the business catalog's second version, and three pieces with no section of their own: the new homepage ([#6112](https://github.com/WangPantopus/amber-lattice-4729/pull/6112) to [#6115](https://github.com/WangPantopus/amber-lattice-4729/pull/6115), [#6128](https://github.com/WangPantopus/amber-lattice-4729/pull/6128)), search suggestions with Ask the Map ([#6437](https://github.com/WangPantopus/amber-lattice-4729/pull/6437), [#6439](https://github.com/WangPantopus/amber-lattice-4729/pull/6439)) and profile links that open the app ([#6127](https://github.com/WangPantopus/amber-lattice-4729/pull/6127)). Added late on December 21: step 1 of Pulse, made simple (its own section). Added December 22: every business in every search (its own section). Real-World Dispatch and gift cards come along switched off.
 - **On for everyone in production**, from the migrations, the release checklist and the live site: Pulse, reinvented; business claim and the business file; payment links, tips, refunds and the business statement; Moments with elevation; Around you; card shelves, travelling cards and thank-you cards; the public business directory. Also live, with no section of their own: Today's long brief, businesses answering people in Pulse, quotes and bookings, and the business insights.
-- **Off in production** unless you switched them on yourself: mail campaigns and Earn, faster home verification, guests answering a plan in a browser, the bring list, occasions, the plans' paid steps and extras, and sports. For the business map, see its section.
+- **Switches, corrected December 25.** This line used to list faster home verification, guests answering a plan in a browser, the bring list, occasions, the plans' paid steps and extras, and sports as off in production. The notes of the November 18 release (2.1.4) say they were switched on there that day, with mail campaigns, Earn and the business map. Nobody has read the live switches since, so check them in the production database before relying on either.
 
 **Dates to keep:**
 
@@ -643,7 +643,9 @@ You asked on December 24 that everything a person saves has a place to find it a
 - [x] Save was missing on a plan's page and is there now. Saving a task or an item says "Saved." with View. "Offer saved" in Earn, which kept nothing before, now keeps the offer.
 - [x] One product or service of a business can be saved from its page (you said yes to the new table on December 24): [#7138](https://github.com/WangPantopus/amber-lattice-4729/pull/7138), [#7141](https://github.com/WangPantopus/amber-lattice-4729/pull/7141), [#7142](https://github.com/WangPantopus/amber-lattice-4729/pull/7142) and the iPhone's. Saved lists them under "Products & services", and one opens the business's page at that item.
 - [x] "Save this search" for Marketplace items (you said yes on December 25): [#7170](https://github.com/WangPantopus/amber-lattice-4729/pull/7170), [#7171](https://github.com/WangPantopus/amber-lattice-4729/pull/7171), [#7173](https://github.com/WangPantopus/amber-lattice-4729/pull/7173) and [#7174](https://github.com/WangPantopus/amber-lattice-4729/pull/7174). A person picks how far to look, 2 to 100 miles around their chosen area, and whether to be told of new items. Only items inside that distance send an alert, never one's own or one from somebody blocked. It opens from Saved just as it was saved, on every app.
-- [ ] The web's Tasks page has no "Save this search"; the iPhone and Android apps do.
+- [x] "Save this search" on the web's Tasks page too, as in the iPhone and Android apps (you said yes on December 25): [#7256](https://github.com/WangPantopus/amber-lattice-4729/pull/7256).
+- [x] A task search no longer tells a person of tasks from somebody they blocked, or who blocked them, as item searches already did (you said yes on December 25).
+- [x] How far away a task is, on its list and in alerts, is worked out from the approximate place its poster chose to show, as for Support Trains (you said yes on December 25). It can differ from the real distance by up to half a mile.
 - [ ] Not checked: physical phones, the hosted staging app, and a household coupon from a real mail campaign.
 
 ## Home Money Check (added November 9)
@@ -1119,8 +1121,9 @@ These are yours:
 
 *2 finished: [see them](docs/next-steps/done.md#mail-campaigns-coupons-and-earn-wave-e-added-december-13).*
 
-You asked on December 13 for Wave E to be built from your spec and prototype. All of it is in `dev`, on the web, iPhone and Android, behind two database switches that are off everywhere ([what each turns on](docs/launch-scope-flags-2026-10-01.md#database-switches-for-new-rules-not-launch-cuts)): `business_mail_campaigns` and `mailbox_earn_rewards`.
+You asked on December 13 for Wave E to be built from your spec and prototype. All of it is in `dev`, on the web, iPhone and Android, behind two database switches that were off everywhere when it was built ([what each turns on](docs/launch-scope-flags-2026-10-01.md#database-switches-for-new-rules-not-launch-cuts)): `business_mail_campaigns` and `mailbox_earn_rewards`.
 
+- [x] **Repairs, December 25.** Mail campaigns have been on in production since December 17, and some of their numbers were wrong: "delivered" shrank when a home opted out later, a free-item coupon lost the amount staff typed, a deposit counted as the whole price, refunds in part didn't count, and postcards and free notes showed lines that weren't theirs. A small area can now be sent for what it costs (from $5) instead of $25. What was repaired, and what comes next, is in the [insights design](docs/product/insights-2026-12-25/README.md).
 - [ ] Not checked: real Stripe, even in test mode (no test key on this Mac, so payments and refunds ran against a stand-in); hosted staging; scanning a code with a real phone's camera (the typed code works); uploading a campaign photo to real storage and its picture check; more than 1,200 homes in one delivery.
 
 These are yours, in order:
@@ -1500,7 +1503,10 @@ You asked on December 24 that every search work as designed and be simple: an ad
 You said "Build it" on December 25. Typing "my receipts", "garbage day" or "invite my wife" in search now shows a **Go to** row that opens that screen, on the web, iPhone and Android, without AI and only for what the person may open. [What it does and how to add a screen](docs/product/nav-simplification/README.md). It is on for everyone once promoted: no switch and no database change. The website and server change with your promotion; the phones need new store builds.
 
 - [ ] **Yours, on staging:** type ten things in your own words, in 🔍 and in the search under More, and write down any that find nothing. New words are added on the server, without a new app.
-- Next, as agreed: walk the main tasks as a new person, then your ten-person test, and fix what both find in one round.
+- The walk as a new person is done (December 25). It found eight faults and you said "Fix all eight". On the server and the website: a co-admin partner can open the home's tasks ([#7276](https://github.com/WangPantopus/amber-lattice-4729/pull/7276)); "Order", "Book" and "Ask for a quote" show only where people can ([#7275](https://github.com/WangPantopus/amber-lattice-4729/pull/7275), [#7280](https://github.com/WangPantopus/amber-lattice-4729/pull/7280)); posting from Today, the pickup link, the homepage's plan and the assistant's post ([#7279](https://github.com/WangPantopus/amber-lattice-4729/pull/7279)); and a guest's words reach the plan's host. A review of the phone apps found one more: sizes typed for a new item could be lost ([#7338](https://github.com/WangPantopus/amber-lattice-4729/pull/7338)). The iPhone and iPad ([#7332](https://github.com/WangPantopus/amber-lattice-4729/pull/7332)) and Android ([#7353](https://github.com/WangPantopus/amber-lattice-4729/pull/7353)) have the same repairs, in `dev`, for the 3.0.0 apps. Tried on staging with made-up people, except the partner's tasks and the pickup link, which need a home. Not checked: physical phones, the open iPhone Duo, an iPad on its side.
+- [ ] **Yours, when convenient:** staging's website has no `business_directory`, so "Order, book & shop" shows a search of profiles there instead of shops. Production has it. How to set it is in the [flags doc](docs/launch-scope-flags-2026-10-01.md#switching-a-feature-back-on).
+- Partners who already accepted get the tasks with the release. A co-admin invitation still unanswered then has to be sent again.
+- Next, as agreed: your ten-person test, then one round of fixes for what it finds.
 - Left as it is: "Find a plumber" and the like go to the businesses the search already finds. A few searches ("sell something", "group chat", "property tax comparison") show their row only where that feature is on for the person.
 
 ## Upgrades due (added December 21)
@@ -1563,3 +1569,10 @@ Yours, before the switch goes on. Nothing in the build waits for them:
 
 Not checked: real Twilio, Stripe, RentCast or Realie answers, real IDs and phones, and production.
 
+## Every feature's ways in, words, search and Back (added December 26)
+
+The review listed 46 things that were hidden, doubled, confusing or out of reach on iPhone, Android and the web. You said yes to the first 25, four of them after seeing drawings. They are built and in `dev`: search ([#7398](https://github.com/WangPantopus/amber-lattice-4729/pull/7398)), the web ([#7400](https://github.com/WangPantopus/amber-lattice-4729/pull/7400)), Android ([#7416](https://github.com/WangPantopus/amber-lattice-4729/pull/7416)) and iPhone and iPad ([#7419](https://github.com/WangPantopus/amber-lattice-4729/pull/7419)). No switch and no database step. The rules that changed are in [the navigation decisions](docs/product/navigation-decisions.md).
+
+- [ ] **Points 26 to 46** wait for the test with ten people: they are smaller, and the test may reorder them.
+- [ ] Automatic booking messages and their templates stay hidden: nothing sends them yet. Build the sending before giving them a way in.
+- [ ] **Real phones:** a note from another home actually arriving, and Face ID on Pay & Wallet and on a card opened from another tab.

@@ -254,6 +254,7 @@ final class SellModel: Identifiable {
         if given.auto != nil { given.level = DealLevel.handle.rawValue }
         yesFrom = DealMoney.typed(cents: given.auto?.fromCents)
         saysYes = given.auto != nil
+        given.saysLoading = asksLoading
         terms = given
         opened = given
     }

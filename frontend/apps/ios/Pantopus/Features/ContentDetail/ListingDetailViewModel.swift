@@ -31,6 +31,8 @@ public final class ListingDetailViewModel {
     /// The viewer's own open (pending or countered) offer; the dock then
     /// shows it in place of "Make offer".
     public private(set) var myOffer: ListingOfferDTO?
+    /// How this item changes hands with a card held, for its buyer or its seller (`deal_reserve`).
+    private(set) var handover: ListingOfferDTO?
     /// What the viewer discusses about this item, and whether that can begin (`deal_items`).
     private(set) var talks: ItemTalkList?
     private var checkoutReadFailed = false
@@ -106,6 +108,9 @@ public final class ListingDetailViewModel {
                             .filter { ($0.buyerId ?? $0.buyer?.id) == viewerId }
                             .max { ($0.createdAt ?? "") < ($1.createdAt ?? "") }
                     }
+                    // Only the server says that there is one, whatever this app knows of the switch so far.
+                    handover = HandoverModel.underWay(in: response.offers)
+                    if let handover { Task { await KeptHandoverCodes.bring(handover, listingId: listingId, api: api) } }
                     if let acceptedOffer {
                         checkout.reconcileListingConfirmation(userId: viewerId, listingId: listingId, offer: acceptedOffer)
                     }
@@ -117,6 +122,7 @@ public final class ListingDetailViewModel {
                 forgetOffers()
             }
             rebuild()
+            await readOwnHandover(read)
             await readTalks(read)
         } catch {
             guard !silently, read == reads else { return }
@@ -127,6 +133,15 @@ public final class ListingDetailViewModel {
 
     private func forgetOffers() {
         (acceptedOffer, myOffer, endedOffer) = (nil, nil, nil)
+    }
+
+    /// The seller's own listing: how it changes hands, and for two days what became of it.
+    private func readOwnHandover(_ read: Int) async {
+        guard isOwnedByMe else { return }
+        guard DealItemsFlags.shared.isOn else { return handover = nil }
+        let list = ListingOffersEndpoints.list(listingId: listingId)
+        guard let response: ListingOffersResponse = try? await api.request(list), read == reads else { return }
+        handover = HandoverModel.underWay(in: response.offers)
     }
 
     /// Without an answer the page is as it was: nothing can begin, and nothing says so.
@@ -220,6 +235,14 @@ extension ListingDetailViewModel {
     /// The dock asks "Do you have it?".
     var asksToConfirm: Bool {
         hasCheckoutAction && !isCheckingOut && !isAwaitingConfirmation && !checkoutReadFailed && acceptedOffer?.checkout?.confirm != nil
+            // The handover's own page asks it, with what to look at first. Only a server without that page leaves it to the question.
+            && acceptedOffer?.reservation == nil
+    }
+
+    /// With a card held it changes hands on a page of its own, unless the seller corrected something.
+    var opensHandover: Bool {
+        guard let handover, let acceptedOffer else { return false }
+        return handover.id == acceptedOffer.id && acceptedOffer.view?.outdated == nil && !isCheckingOut
     }
 
     /// The offer under their own page: open, or accepted. One without terms keeps today's sheet.
@@ -254,13 +277,15 @@ extension ListingDetailViewModel {
         if isAwaitingConfirmation { return .init(label: "Check payment status", icon: .clock) }
         if checkoutReadFailed { return .init(label: "Check payment", icon: .clock) }
         guard let offer = acceptedOffer else { return nil }
+        if opensHandover { return .init(label: "Go to the handover", icon: nil) }
         guard let summary = offer.checkout else { return .init(label: "Check payment", icon: .clock) }
         // Their card is held, and only their own yes charges it.
-        if let confirm = summary.confirm { return .init(label: confirm.yes, icon: nil) }
+        if let confirm = summary.confirm, offer.reservation == nil { return .init(label: confirm.yes, icon: nil) }
         // The seller corrected something: they look at it before they pay.
         if offer.view?.outdated != nil { return .init(label: "Look at your offer", icon: nil) }
         if summary.canContinue, ["ready", "retry", "pending"].contains(summary.state) {
-            return .init(label: summary.state == "retry" ? "Retry checkout" : "Continue checkout", icon: nil)
+            let label = offer.reservation?.pay?.button ?? (summary.state == "retry" ? "Retry checkout" : "Continue checkout")
+            return .init(label: label, icon: nil)
         }
         let label: String
         switch summary.state {
@@ -311,7 +336,9 @@ extension ListingDetailViewModel {
             isCheckingOut = false
             if case .error = state {} else { rebuild() }
         }
-        let outcome = await checkout.pay(CheckoutRequest(listingId: listingId, offerId: offer.id))
+        // A hold is no payment, and the button of its form says so.
+        let paying = offer.reservation?.pay.map { CheckoutCoordinator(buttonLabel: $0.button) } ?? checkout
+        let outcome = await paying.pay(CheckoutRequest(listingId: listingId, offerId: offer.id))
         switch outcome {
         case .paid:
             // The sheet result is not durable payment proof. Keep its submission

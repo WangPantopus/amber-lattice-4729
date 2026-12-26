@@ -218,7 +218,7 @@ export default function ComposeMailModal({
     // The assistant's letter to someone who doesn't live at one of your homes has no address to choose here: it goes
     // to that person, the way the phones' letters do. Any other letter keeps the address step.
     const toPersonOnly = letterRecipientKept && !destinationHomeId;
-    if (!destinationHomeId && !toPersonOnly) throw new Error('Choose a home address before sending.');
+    if (!destinationHomeId && !toPersonOnly) throw new Error('Choose the address it goes to (Step 2) before sending.');
     if (isSelfDestination && !currentUserId) throw new Error('Current user profile is not loaded yet. Try again.');
     if (isPersonDestination && !effectiveRecipientUserId) throw new Error('Recipient person is required.');
     if (!content) throw new Error('Content is required.');
@@ -252,7 +252,7 @@ export default function ComposeMailModal({
     const content = structuredComposeData.content.trim();
     const effectiveUserId = recipientMode === 'self' ? currentUserId : recipientUserId;
     if (!content) throw new Error('Content is required.');
-    if (!recipientHomeId) throw new Error('Choose a home address before sending.');
+    if (!recipientHomeId) throw new Error('Choose the address it goes to (Step 2) before sending.');
     if (recipientMode === 'user' && !effectiveUserId) throw new Error('Recipient user ID is required.');
     if (recipientMode === 'self' && !effectiveUserId) throw new Error('Current user profile is not loaded yet. Try again.');
     const tags = structuredComposeData.tags.split(',').map((part) => part.trim()).filter(Boolean);
@@ -372,7 +372,7 @@ export default function ComposeMailModal({
   return (
     <ModalShell
       open
-      title="Compose Mail"
+      title="Mail for one of my homes"
       onClose={() => { void requestClose(); }}
       onCancel={() => { void requestClose(); }}
       cancelLabel="Cancel"
@@ -395,7 +395,7 @@ export default function ComposeMailModal({
 
           {composeMode === 'quick' ? (
             <div className="space-y-3">
-              <p className="text-xs text-app-text-secondary">Address-first compose: deliver to household mail or person-at-home.</p>
+              <p className="text-xs text-app-text-secondary">For the household’s mail at one of your homes, or for one person there.</p>
               <div className="space-y-2">
                 <label className="text-xs font-medium text-app-text-secondary">Step 1 — Destination</label>
                 <select value={quickComposeData.destinationType}

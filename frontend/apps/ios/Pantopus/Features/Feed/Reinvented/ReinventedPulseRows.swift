@@ -32,6 +32,26 @@ extension ReinventedPulseModel {
         items.isEmpty
     }
 
+    /// Hidden, or its author muted, anywhere in the app: the row isn't drawn, and the ones around it stay.
+    static func shows(_ post: FeedPostDTO) -> Bool {
+        FeedModerationStore.shared.isVisible(postId: post.id, userId: post.userId, businessAuthorId: post.businessAuthorId)
+    }
+
+    /// How many posts of the last read have left the list since: hidden, or their author muted.
+    var leftList: Int {
+        items.count { item in
+            if case let .post(post) = item.content { !Self.shows(post) } else { false }
+        }
+    }
+
+    /// What follows a hide or a mute from a card.
+    static var takeOut: ProfilePostTakeOut {
+        ProfilePostTakeOut(
+            hidden: { ReinventedViewerPresenter.shared.postHidden() },
+            muted: { ReinventedViewerPresenter.shared.authorChanged() }
+        )
+    }
+
     /// The person watching (for "Pass it on", never on their own post).
     var viewer: String? {
         viewerId
@@ -77,7 +97,7 @@ extension ReinventedPulseModel {
             }
             switch item.content {
             case let .moment(moment): rows.append(.moment(moment, why: why[item.id], kept: item.kept))
-            case let .post(post): if let card = cardsById[post.id] { rows.append(.post(card, why: why[item.id])) }
+            case let .post(post): if let card = cardsById[post.id], Self.shows(post) { rows.append(.post(card, why: why[item.id])) }
             }
         }
         return rows
@@ -292,6 +312,11 @@ extension ReinventedPulseModel {
         items.allSatisfy { $0.band == Self.elsewhereBand }
     }
 
+    /// The list says that it is quiet here: not over posts from other towns while no place of the person's is known.
+    var saysQuiet: Bool {
+        isLocallyEmpty && !(placeUnknown && !items.isEmpty)
+    }
+
     /// Everything within reach, as drawn, has something of the person's own area.
     var holdsOwnArea: Bool {
         items.contains(where: \.isOfOwnArea)
@@ -315,5 +340,16 @@ extension ReinventedListResponse {
     /// It holds anything besides Explore's shelf.
     var holdsRows: Bool {
         items.contains { $0.band != ReinventedPulseModel.elsewhereBand }
+    }
+}
+
+extension ReinventedPulseList {
+    /// The one line over a post that stays: its kind (`ReinventedPostKind`), or an Around you story's topic.
+    static func status(of card: PulsePostCardContent) -> String {
+        card.story?.topic ?? card.postKind.line(
+            answers: card.commentCount,
+            wantToGo: card.reaction.signals.map { PostSignalStore.shared.shown($0).count(of: .wantToGo) } ?? 0,
+            going: card.reaction.likeCount
+        )
     }
 }

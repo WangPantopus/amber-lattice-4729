@@ -20,6 +20,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.deals.HandoverCancelDto
 import app.pantopus.android.data.api.models.deals.LabeledValueDto
 import app.pantopus.android.data.api.models.deals.OfferOutdatedDto
 import app.pantopus.android.data.api.models.listing_offers.ListingOfferDto
@@ -47,6 +48,7 @@ import app.pantopus.android.ui.screens.deals.handle.dayWords
 import app.pantopus.android.ui.screens.deals.handle.hourWords
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
+import kotlinx.coroutines.delay
 import java.time.ZoneId
 
 private const val OVER_THE_BUTTONS = 176
@@ -68,11 +70,14 @@ fun MyItemOfferScreen(
     viewModel: MyItemOfferViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    val isCorrected = ui.offer?.view?.outdated != null
-    var wasCorrected by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(isCorrected) {
-        if (wasCorrected && !isCorrected) onLooked()
-        wasCorrected = isCorrected
+    LaunchedEffect(ui.steps) { if (ui.steps > 0) onLooked() }
+    // Kept for them and nothing to look at: it goes on on the page of the handover, and nothing of this one stands in its place.
+    val isElsewhere = ui.offer?.isKept == true
+    LaunchedEffect(isElsewhere) {
+        while (isElsewhere) {
+            onLooked()
+            delay(ELSEWHERE_LOOK)
+        }
     }
     val online by viewModel.online.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
@@ -91,9 +96,26 @@ fun MyItemOfferScreen(
             onBack = routes.onListing,
             modifier = Modifier.testTag("myOffer.page"),
             pull = rememberCarePull(ui.loading, viewModel::load),
-            footer = if (offer != null && listing != null) ({ MyOfferFooter(offer, listing, ui, online, viewModel, routes) }) else null,
+            footer =
+                if (offer != null && listing != null && !isElsewhere) {
+                    (
+                        {
+                            MyOfferFooter(
+                                offer,
+                                listing,
+                                ui,
+                                online,
+                                viewModel,
+                                routes,
+                            )
+                        }
+                    )
+                } else {
+                    null
+                },
         ) {
             when {
+                isElsewhere -> CareRowsPlaceholder(rows = 4)
                 offer != null && listing != null -> MyOfferBody(offer, listing, ui)
                 ui.failed -> DealCouldntLoad(viewModel::load, busy = ui.loading)
                 listing == null -> CareRowsPlaceholder(rows = 4)
@@ -111,6 +133,13 @@ fun MyItemOfferScreen(
     }
     if (offer != null) MyOfferQuestion(offer, ui, viewModel)
 }
+
+private const val ELSEWHERE_LOOK = 2_500L
+
+private val ListingOfferDto.isKept: Boolean get() = isAccepted && view?.outdated == null && reservation != null
+
+/** With a card held, what withdrawing does is the server's sentence: at the door the seller is asked first. */
+private val ListingOfferDto.heldCancel: HandoverCancelDto? get() = reservation?.now?.cancel
 
 private fun ListingOfferDto.heading(): String =
     when {
@@ -145,12 +174,14 @@ private fun MyOfferBody(
     }
     if (outdated != null) {
         DealNote(
-            if (offer.isAccepted) {
-                "Keep it, and you go on as agreed. Until then your card isn’t charged. Withdraw it, and the item is on sale again."
-            } else {
-                "Keep it and it stays as it is, with this day and hour. Withdraw it and it’s gone; you can make a new one."
+            when {
+                offer.reservation?.now != null -> "Keep it, and you go on as agreed. Until then your card isn’t charged."
+                offer.isAccepted ->
+                    "Keep it, and you go on as agreed. Until then your card isn’t charged. Withdraw it, and the item is on sale again."
+                else -> "Keep it and it stays as it is, with this day and hour. Withdraw it and it’s gone; you can make a new one."
             },
         )
+        offer.heldCancel?.let { DealNote("Withdraw it instead? ${it.line}", Modifier.testTag("myOffer.withdrawing")) }
     } else if (offer.isAccepted) {
         AcceptedNotes(offer, listing)
     }
@@ -248,7 +279,8 @@ private fun MyOfferFooter(
             DealFooter(
                 step("Keep my offer", MyOfferStep.Keep, "myOffer.keep", viewModel::keep),
                 why = offline,
-                second = back,
+                // The seller said that they have it, or somebody looks at it: that isn't ended here.
+                second = back.takeUnless { offer.reservation?.now != null && offer.heldCancel == null },
                 secondEnds = true,
             )
         offer.isCountered ->
@@ -294,6 +326,13 @@ private fun ListingOfferDto.haveItQuestion(): Question =
 
 private fun ListingOfferDto.takeBackQuestion(): Question =
     when {
+        heldCancel != null ->
+            Question(
+                "Leave this sale?",
+                heldCancel?.line.orEmpty(),
+                if (heldCancel?.asksSeller == true) "Withdraw and ask the seller" else "Withdraw offer",
+                "Keep it",
+            )
         isAccepted -> Question("Leave this sale?", "The item goes back on sale, and the seller is told.", "Withdraw offer", "Keep it")
         isCountered && view?.outdated == null ->
             Question(

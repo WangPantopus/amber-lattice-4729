@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
-import type { OwnerCheck } from '@pantopus/api';
+import type { OwnerCheck, RefusedClaim } from '@pantopus/api';
 import { placeHomeParam } from '@/components/archetypes/place';
 import { claimAddress, myClaimsQuery, myHomesQuery, type MyHomesReply } from '@/lib/myHomes';
 import { showsMyHomesCopy } from '@/lib/householdCopy';
@@ -25,21 +25,20 @@ import { useMailAvailable } from '@/components/place/fastVerify/useVerifyOptions
 import { ownerHref } from '@/components/place/fastVerify/version2';
 import { claimHasDocument, claimOwnerCheck, ownerLabel, ownerStep } from '@/components/place/fastVerify/ownerCheck';
 import OwnerCheckPanel from '@/components/place/fastVerify/OwnerCheckPanel';
+import DocumentInReviewNote from '@/components/homes/DocumentInReviewNote';
+import RefusedHomes, { refusedClaims, refusedRequests } from '@/components/homes/RefusedHomes';
 import ClaimApprovalChecklist, { claimStatusLabel, openInfoRequest } from '@/components/homes/ClaimApprovalChecklist';
 import ClaimInfoRequestNote from '@/components/homes/ClaimInfoRequestNote';
 import { EVERYTHING, RECONNECTED, onSyncTopic } from '@/lib/syncSignals';
+import { claimInProgress } from '@/lib/claimInProgress';
 type ResidencyRequest = Awaited<ReturnType<typeof api.homes.getMyResidencyRequests>>['requests'][number];
 type PendingClaim = { claim: Claim; addressLine: string; cityLine: string };
 
 // What My Homes last showed for this signed-in session (homes, claims and the first page of residency
 // requests), so opening it again shows that at once and re-checks behind it. Tab memory only; the
 // session marker changes on any sign-in, sign-out or account switch, so another account's copy never shows.
-type PageCopy = { session: string; homes: MyHome[]; pendingClaims: PendingClaim[]; askedClaims: Claim[]; residencyRequests: ResidencyRequest[]; residencyCursor: string | null };
+type PageCopy = { session: string; homes: MyHome[]; pendingClaims: PendingClaim[]; askedClaims: Claim[]; refused: RefusedClaim[]; residencyRequests: ResidencyRequest[]; residencyCursor: string | null };
 let lastPage: PageCopy | null = null;
-
-function claimInProgress(status: string) {
-  return status === 'under_review';
-}
 
 // Returning to the page (switching tabs, clicking back into the window) refreshes the list in
 // the background at most this often. An account change always clears and reloads at once.
@@ -120,7 +119,7 @@ export default function HomesPage() {
     if (lastPage?.session === api.authSessionMarker() && showsMyHomesCopy({ homes: lastPage.homes })) return lastPage;
     const kept = queryClient.getQueryData<MyHomesReply>(myHomesQuery().queryKey);
     return showsMyHomesCopy(kept) && kept?.homes.length
-      ? { homes: kept.homes, pendingClaims: [], askedClaims: [], residencyRequests: [], residencyCursor: null } : null;
+      ? { homes: kept.homes, pendingClaims: [], askedClaims: [], refused: [], residencyRequests: [], residencyCursor: null } : null;
   });
   const seeded = useRef(seed !== null);
   const [homes, setHomes] = useState<MyHome[]>(seed?.homes ?? []);
@@ -129,6 +128,7 @@ export default function HomesPage() {
   const [pendingClaims, setPendingClaims] = useState<PendingClaim[]>(seed?.pendingClaims ?? []);
   // Claims on homes listed under Your homes that a Pantopus reviewer asked more of (Request info).
   const [askedClaims, setAskedClaims] = useState<Claim[]>(seed?.askedClaims ?? []);
+  const [refused, setRefused] = useState<RefusedClaim[]>(seed?.refused ?? []);
   const [loading, setLoading] = useState(!seeded.current);
   const [error, setError] = useState('');
   // Leaving keeps what's shown, unless a home on it may not show before its re-check.
@@ -149,7 +149,7 @@ export default function HomesPage() {
   const morePages = useRef(false);
   const identityReturn = useRef<string | null>(null);
   const retire = useCallback(() => {
-    generation.current++; ready.current = null; setHomes([]); setPendingClaims([]); setAskedClaims([]); setLoading(true);
+    generation.current++; ready.current = null; setHomes([]); setPendingClaims([]); setAskedClaims([]); setRefused([]); setLoading(true);
     setResidencyRequests([]); setResidencyCursor(null); setLoadingMore(false); setMoreError(''); setRefreshError('');
   }, []);
   const abandon = useCallback(() => { generation.current++; ready.current = null; }, []);
@@ -161,7 +161,7 @@ export default function HomesPage() {
     lastAttempt.current = Date.now();
     if (!background) {
       ready.current = null; morePages.current = false;
-      setHomes([]); setPendingClaims([]); setAskedClaims([]);
+      setHomes([]); setPendingClaims([]); setAskedClaims([]); setRefused([]);
       setResidencyRequests([]); setResidencyCursor(null); setLoadingMore(false); setMoreError('');
       setLoading(true);
       setError('');
@@ -212,18 +212,18 @@ export default function HomesPage() {
         && !(c.claim_type === 'owner' && sharedIds.has(c.home_id)) && openInfoRequest(c));
       // A page that opened on the kept list becomes ready with its first confirmed answer.
       if (!background || ready.current === null) ready.current = current;
-      setHomes(list); setPendingClaims(enriched); setAskedClaims(asked);
+      setHomes(list); setPendingClaims(enriched); setAskedClaims(asked); setRefused(claimsRes.refused ?? []);
       // Keep the older requests someone already paged through; a refresh only renews the first page.
       if (!background || !morePages.current) {
         residencyEpoch.current++; setLoadingMore(false); setMoreError('');
         setResidencyRequests(residencyRes.requests); setResidencyCursor(residencyRes.next_cursor);
       }
-      lastPage = showsMyHomesCopy({ homes: list }) ? { session, homes: list, pendingClaims: enriched, askedClaims: asked,
+      lastPage = showsMyHomesCopy({ homes: list }) ? { session, homes: list, pendingClaims: enriched, askedClaims: asked, refused: claimsRes.refused ?? [],
         residencyRequests: residencyRes.requests, residencyCursor: residencyRes.next_cursor } : null;
     } catch (e: unknown) {
       if (generation.current !== revision) return;
       if (background) { setRefreshError('Your homes couldn’t be refreshed, so this list may be out of date.'); return; }
-      setHomes([]); setPendingClaims([]); setAskedClaims([]); ready.current = null;
+      setHomes([]); setPendingClaims([]); setAskedClaims([]); setRefused([]); ready.current = null;
       setError(e instanceof Error ? e.message : 'Failed to load homes');
     } finally {
       inFlight.current--;
@@ -396,8 +396,10 @@ export default function HomesPage() {
     }
   };
 
-  const visibleHomes = homes.filter(h => h.access_kind !== 'verification' || h.ownership_status === 'pending' || h.pending_claim_id
-    || !residencyRequests.some(r => r.home_id === h.id));
+  const turnedDown = refusedRequests(homes);
+  const visibleHomes = homes.filter(h => !turnedDown.includes(h) && (h.access_kind !== 'verification' || h.ownership_status === 'pending' || h.pending_claim_id
+    || !residencyRequests.some(r => r.home_id === h.id)));
+  const visibleRefused = refusedClaims(refused, homes);
   const visibleRequests = residencyRequests.filter(r => !homes.some(h => h.id === r.home_id && h.access_kind !== 'verification'));
   return (
     <div className="bg-app-surface-raised">
@@ -434,7 +436,7 @@ export default function HomesPage() {
             <p className="text-red-600">{error}</p>
             <button type="button" onClick={() => void load()} className="mt-3 rounded-lg border border-app-border px-3 py-2 text-sm font-semibold">Retry</button>
           </div>
-        ) : homes.length === 0 && pendingClaims.length === 0 && residencyRequests.length === 0 ? (
+        ) : homes.length === 0 && pendingClaims.length === 0 && residencyRequests.length === 0 && visibleRefused.length === 0 ? (
           <div className="rounded-xl border border-app-border bg-app-surface p-6">
             <div className="text-lg font-semibold">No homes yet</div>
             <p className="mt-1 text-app-text-secondary">
@@ -506,6 +508,7 @@ export default function HomesPage() {
                 </div>
               </section>
             ) : null}
+            <RefusedHomes requests={turnedDown} claims={visibleRefused} onRemove={leave} />
             {visibleHomes.length > 0 ? (
               <section>
                 <h2 className="text-xs font-bold uppercase tracking-wide text-app-text-secondary mb-3">Your homes</h2>
@@ -547,6 +550,7 @@ export default function HomesPage() {
                               : 'Start with your own tasks while verification is pending.'}</p>}
                           {verification && <p className="mt-2 text-sm text-app-text-secondary">Household access is awaiting verification. Continue your request to see its current status.</p>}
                           {askedRequest ? <ClaimInfoRequestNote request={askedRequest} className="mt-3" /> : null}
+                          <DocumentInReviewNote homeId={h.id} className="mt-3" />
                         </Link>
                         <div className="flex flex-wrap items-center gap-2">
                           {privateSetup && instantClaim && !claimHeld && (

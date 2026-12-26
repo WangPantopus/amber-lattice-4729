@@ -12,6 +12,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
@@ -33,6 +34,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { LockedCard, DetailHeader, DetailSectionLabel, SourceNote, InfoNote, HIT_AREA } from '@/components/archetypes/place';
+import { useHomeAccess } from '@/hooks/useHomeAccess';
 import { queryKeys } from '@/lib/query-keys';
 import { findPlaceSection, detailAddress, sectionReading } from './sections';
 import { usd, fmtMonthYear, apiErrorText } from './format';
@@ -415,6 +417,9 @@ export default function YourHomeDetail({ intelligence, homeId }: { intelligence:
   const viewer = intelligence.viewer;
   const valueAccess = !viewer || (viewer.role === 'owner' && viewer.ownership === 'confirmed')
     ? 'shown' : viewer.role === 'owner' ? 'pending' : 'none';
+  // Whoever may change the home corrects its facts on the records' page.
+  const { access } = useHomeAccess(homeId ?? undefined);
+  const mayCorrect = Boolean(access?.permissions?.includes('home.edit'));
   const verifyByMail = () => homeId && router.push(`/app/homes/${homeId}/verify-postcard?return=place`);
 
   return (
@@ -440,6 +445,14 @@ export default function YourHomeDetail({ intelligence, homeId }: { intelligence:
             {data ? (
               <div className="flex flex-col gap-2.5">
                 {estimateOnly ? null : <FactsCard data={data} />}
+                {homeId && mayCorrect ? (
+                  <Link
+                    href={`/app/homes/${homeId}/property-details?return=place`}
+                    className={`self-start px-1 text-[13px] font-semibold text-primary-600 hover:underline ${HIT_AREA.s36}`}
+                  >
+                    Something wrong or missing? Correct it
+                  </Link>
+                ) : null}
                 {data.estimate ? <EstimateCard estimate={data.estimate} /> : null}
               </div>
             ) : (

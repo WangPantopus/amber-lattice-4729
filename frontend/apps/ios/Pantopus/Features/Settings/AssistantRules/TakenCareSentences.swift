@@ -52,6 +52,8 @@ enum TakenCareSentences {
     static let pauseUnsure = "I couldn\u{2019}t confirm the pause. Check your active deals."
 
     static let findWork = "Find work for me"
+    static let planWeekend = "Plan my weekend"
+    static let planWeekendLine = "Say how much you want to earn. I suggest jobs that don\u{2019}t overlap."
     static let findItem = "Find it for me"
     static let pick = "Choose one to see what Pantopus is doing."
 }

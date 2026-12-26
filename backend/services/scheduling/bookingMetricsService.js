@@ -4,6 +4,9 @@
 // ============================================================
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+// Every booking of the window, however many: the database answers at most 1,000 rows a read, and a report that stopped at
+// a round number read as if that were all of them.
+const { readAllRows } = require('../businessMoney/shared');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -43,19 +46,19 @@ async function getSummary({ ownerType, ownerId, now }) {
     : (bookingsThisMonth > 0 ? 100 : 0);
 
   // Rows for the 30-day sparkline + per-event-type breakdown (aggregate in JS).
-  const { data: rows } = await supabaseAdmin
+  const rows = await readAllRows((from, to) => supabaseAdmin
     .from('Booking')
-    .select('event_type_id, start_at, created_at, status')
+    .select('event_type_id, start_at, created_at, status', { count: 'exact' })
     .eq('owner_type', ownerType)
     .eq('owner_id', ownerId)
     .is('cohost_of_booking_id', null)
     .gte('created_at', windowStart)
     .in('status', ['pending', 'confirmed', 'completed', 'no_show'])
-    .limit(2000);
+    .order('created_at').order('id').range(from, to));
 
   const sparkMap = new Map();
   const etMap = new Map();
-  for (const r of rows || []) {
+  for (const r of rows) {
     const day = (r.created_at || '').slice(0, 10);
     if (day) sparkMap.set(day, (sparkMap.get(day) || 0) + 1);
     if (r.event_type_id) etMap.set(r.event_type_id, (etMap.get(r.event_type_id) || 0) + 1);
@@ -81,17 +84,15 @@ async function getSummary({ ownerType, ownerId, now }) {
 /** No-show & cancellation report over a window. */
 async function getNoShowReport({ ownerType, ownerId, days = 90 }) {
   const since = new Date(Date.now() - days * DAY_MS).toISOString();
-  const { data: rows } = await supabaseAdmin
+  const list = await readAllRows((from, to) => supabaseAdmin
     .from('Booking')
-    .select('id, start_at, status, invitee_name, event_type_id')
+    .select('id, start_at, status, invitee_name, event_type_id', { count: 'exact' })
     .eq('owner_type', ownerType)
     .eq('owner_id', ownerId)
     .is('cohost_of_booking_id', null)
     .gte('start_at', since)
     .in('status', ['completed', 'no_show', 'cancelled'])
-    .order('start_at', { ascending: false })
-    .limit(500);
-  const list = rows || [];
+    .order('start_at', { ascending: false }).order('id').range(from, to));
   const completed = list.filter((r) => r.status === 'completed').length;
   const noShow = list.filter((r) => r.status === 'no_show').length;
   const cancelled = list.filter((r) => r.status === 'cancelled').length;
@@ -109,16 +110,16 @@ async function getNoShowReport({ ownerType, ownerId, days = 90 }) {
 /** Per-host performance for a business round-robin pool over a window. */
 async function getTeamPerformance({ businessUserId, days = 90 }) {
   const since = new Date(Date.now() - days * DAY_MS).toISOString();
-  const { data: rows } = await supabaseAdmin
+  const rows = await readAllRows((from, to) => supabaseAdmin
     .from('Booking')
-    .select('host_user_id, status')
+    .select('host_user_id, status', { count: 'exact' })
     .eq('owner_type', 'business')
     .eq('owner_id', businessUserId)
     .is('cohost_of_booking_id', null)
     .gte('start_at', since)
-    .limit(2000);
+    .order('start_at').order('id').range(from, to));
   const byHost = new Map();
-  for (const r of rows || []) {
+  for (const r of rows) {
     if (!r.host_user_id) continue;
     const h = byHost.get(r.host_user_id) || { host_user_id: r.host_user_id, total: 0, confirmed: 0, completed: 0, no_show: 0, cancelled: 0 };
     h.total += 1;

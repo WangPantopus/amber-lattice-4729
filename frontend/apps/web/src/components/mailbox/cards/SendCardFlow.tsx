@@ -280,7 +280,7 @@ export function arrivalLine(card: SentHolidayCard, improved = false): string {
   if (card.status === 'withdrawn') return 'You took this card back.';
   if (card.by_link) {
     if (card.status === 'claimed') return `${who} opened your link and has your card.`;
-    if (card.status === 'expired') return 'Nobody opened your link in 90 days.';
+    if (card.status === 'expired') return 'Nobody saved it to a mailbox in 90 days.';
     if (!improved) {
       return card.arrival === 'sealed_christmas'
         ? 'It waits for someone to open your link and join. Then it’s in their mailbox and opens on Christmas morning.'
@@ -322,12 +322,12 @@ function takeBackBefore(to: Recipient, arrival: HolidayCardArrival | null = null
   if (to.kind === 'list') {
     const people = to.entries.some((entry) => entry.kind === 'person');
     const emails = to.entries.some((entry) => entry.kind === 'email');
-    if (people && emails) return 'You can take each card back until the carrier picks it up at 7 a.m. their time, or by email until they open it.';
-    return people ? 'You can take each card back until the carrier picks it up at 7 a.m. their time.' : 'You can take each card back until they open it.';
+    if (people && emails) return 'You can take each card back until the carrier picks it up at 7 a.m. their time, or by email until they save it to a mailbox.';
+    return people ? 'You can take each card back until the carrier picks it up at 7 a.m. their time.' : 'You can take each card back until they save it to a mailbox.';
   }
-  if (to.kind === 'link') return 'You can take it back until someone opens it.';
+  if (to.kind === 'link') return 'You can take it back until someone saves it to a mailbox.';
   return to.kind === 'email'
-    ? 'You can take it back until they open it.'
+    ? 'You can take it back until they save it to a mailbox.'
     : 'You can take it back until the carrier picks it up at 7 a.m. their time.';
 }
 
@@ -338,8 +338,8 @@ function sendWords(to: Recipient): string {
 
 export function takeBackLine(card: SentHolidayCard): string | null {
   if (!card.can_take_back) return null;
-  if (card.by_link) return 'You can take it back until someone opens it.';
-  if (card.by_email) return 'You can take it back until they open it.';
+  if (card.by_link) return 'You can take it back until someone saves it to a mailbox.';
+  if (card.by_email) return 'You can take it back until they save it to a mailbox.';
   return `You can take it back until ${clockTime(card.take_back_until)} ${shortDay(card.take_back_until)}, when the carrier picks it up.`;
 }
 
@@ -1705,7 +1705,7 @@ function SealStep({
                   className="flex cursor-pointer items-start gap-3 rounded-xl bg-[#fffdf8] p-3.5 text-[#111827]"
                   style={{ border: checked ? `2px solid ${WAX}` : '1px solid #e3d8c3' }}
                 >
-                  <input type="radio" name="arrival" value={option} checked={checked} onChange={() => onArrival(option)} className="mt-1 h-4 w-4 accent-[#8b1d1d]" />
+                  <input type="radio" name="arrival" value={option} checked={checked} onChange={() => onArrival(option)} className="mt-1 h-4 w-4 accent-[#8b1d1d]" style={{ colorScheme: 'light' }} />
                   <span>
                     <span className="block text-[15px] font-semibold leading-5">{choice.title}</span>
                     <span className="block text-[13px] leading-[18px] text-[#4e5563]">{choice.detail}</span>

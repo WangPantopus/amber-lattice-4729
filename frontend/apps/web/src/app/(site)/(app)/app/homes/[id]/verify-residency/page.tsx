@@ -14,6 +14,7 @@ import { useClaimUploadSession } from '@/components/home/useClaimUploadSession';
 import { openInfoRequest } from '@/components/homes/ClaimApprovalChecklist';
 import ClaimInfoRequestNote from '@/components/homes/ClaimInfoRequestNote';
 import { myClaimsQuery } from '@/lib/myHomes';
+import DocumentInReviewNote from '@/components/homes/DocumentInReviewNote';
 import { toast } from '@/components/ui/toast-store';
 import { placeHomeQuery } from '@/components/archetypes/place';
 import { useMailAvailable, useVerifyOptions, invalidateVerifyOptions } from '@/components/place/fastVerify/useVerifyOptions';
@@ -78,6 +79,9 @@ export default function VerifyResidencyPage() {
   const billMode = !personOnly && (billOutcome !== null || (!existingClaimId && documentOption?.available === true
     // The server says whether the photo is read at once; older answers had no hint (a claim then meant yes).
     && (documentOption.fast ?? verifyOptions?.level === 'added')));
+  // A document added to a claim that exists is read at once too, where the server says so. Version 2 keeps some from
+  // the reader (one sent for a person only) and its answer doesn't say which, so nothing is claimed there.
+  const aiReads = !personOnly && !isVersion2(verifyOptions) && documentOption?.fast === true;
 
   // What a Pantopus reviewer asked for on this claim (Request info), until a document answers it.
   const myClaims = useQuery({ ...myClaimsQuery(), ...(existingClaimId ? { staleTime: 0 } : {}) });
@@ -281,6 +285,7 @@ export default function VerifyResidencyPage() {
                   We couldn&apos;t read this photo. Take another one, or verify another way.
                 </p>
               ) : null}
+              {!pickedFile && <DocumentInReviewNote homeId={homeId} />}
               <div>
                 <h1 className="text-[26px] font-bold -tracking-[0.02em]">Take a photo of a bill</h1>
                 <p className="mt-1 text-[15px] text-app-text-secondary">A utility bill, bank statement or lease from the last 90 days.</p>
@@ -310,7 +315,7 @@ export default function VerifyResidencyPage() {
                 <Info size={16} strokeWidth={2} aria-hidden className="mt-0.5 shrink-0" />If the document matches your name and home address, you may be verified right away. Otherwise, a reviewer will check it.
               </p>
               <p className="flex items-start gap-2 text-[13px] text-app-text-secondary">
-                <Lock size={15} strokeWidth={2} aria-hidden className="mt-0.5 shrink-0" />Cover account numbers if you like. We only read the name, address and date.
+                <Lock size={15} strokeWidth={2} aria-hidden className="mt-0.5 shrink-0" />Cover account numbers if you like. Pantopus AI reads it for the name, address and date. It runs on Claude, made by Anthropic.
               </p>
               <button
                 type="button"
@@ -355,8 +360,8 @@ export default function VerifyResidencyPage() {
         <div className="flex gap-3 p-4 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-xl mb-6">
           <FileText className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" />
           <p className="text-sm text-blue-800 dark:text-blue-200">
-            Your document is seen by one reviewer, never by others, and deleted once your claim is decided. Cover account numbers if you like; we only
-            need your name and this address. Own this home? Use the ownership flow instead.
+            Your document is seen only by Pantopus, never by others, and deleted once your claim is decided. Cover account numbers if you like; we only
+            need your name and this address. {aiReads ? 'Pantopus AI reads it for the name, address and date. It runs on Claude, made by Anthropic. ' : null}Own this home? Use the ownership flow instead.
           </p>
         </div>
 

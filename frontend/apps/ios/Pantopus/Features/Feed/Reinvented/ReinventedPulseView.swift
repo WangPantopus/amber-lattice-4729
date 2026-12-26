@@ -161,7 +161,7 @@ struct ReinventedPulseView: View {
         .modifier(ReinventedPulseOwnWindow(map: map) { onRoute?(.compose(intent: PulseIntent.all.rawValue, opening: $0)) })
         // The viewer closed: what was watched is seen now, so the map reads again (its rings turn grey, and a group's
         // picture moves on to its next unseen one: PHASE-6 L).
-        .onChange(of: ReinventedViewerPresenter.shared.closings) { _, _ in map.reread() }
+        .onChange(of: ReinventedViewerPresenter.shared.closings + ReinventedViewerPresenter.shared.hides) { _, _ in map.reread() }
         .modifier(ReinventedAuthorChanges { // muted, blocked or shown again from a viewer: read without (or with) them
             map.reread()
             await model.refresh(forgettingKept: true)
@@ -225,7 +225,7 @@ struct ReinventedPulseView: View {
         // never a count of the map's pins, which would say another number than the list under it.
         if model.box != nil, let count = model.count {
             // The plans' tickets are on the map here too, though the list holds posts and Moments.
-            return "\(count + plansHere)\(model.countMore ? "+" : "") here · \(when)"
+            return "\(max(0, count - model.leftList) + plansHere)\(model.countMore ? "+" : "") here · \(when)"
         }
         switch model.reach {
         case "close": return "Your circle · \(when)"

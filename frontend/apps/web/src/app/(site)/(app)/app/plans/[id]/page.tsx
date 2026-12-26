@@ -6,6 +6,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, MapPin, MessageCircle, Users } from 'lucide-react';
 import { blocks, plans } from '@pantopus/api';
+import InsightsLink from '@/components/insights/InsightsLink';
 import SavePlanButton from '@/components/saved/SavePlanButton';
 import { KindGlyph, kindColors } from '@/components/plans/planKind';
 import {
@@ -37,6 +38,7 @@ import PlanTableRow from '@/components/tableRequests/PlanTableRow';
 import { isRefusal } from '@/components/tableRequests/moves';
 import { askFirst } from '@/components/takenCareOf/useSettling';
 import RefundNote from '@/components/money/RefundNote';
+import KidsNote from '@/components/plans/KidsNote';
 
 const reasons: Record<string, string> = {
   too_far: 'You can ask to join when you’re closer to this plan.',
@@ -175,6 +177,7 @@ export default function PlanPage() {
           {plan.audience === 'invited' ? ' · Private plan' : ''}
         </p>
         {!isHost && <SavePlanButton key={'save-' + id} planId={id} saved={plan.saved === true} />}
+        {isHost && !plan.business && <InsightsLink path={`plan/${id}`} />}
       </header>
       {plan.business && <PlanPaymentReturn key={'PlanPaymentReturn-' + id} id={id} onComplete={refresh} />}
       {plan.deal && (
@@ -378,6 +381,9 @@ export default function PlanPage() {
                     Remove guest
                   </button>
                 )}
+                {isHost && person.note && (
+                  <p className="whitespace-pre-wrap break-words text-app-secondary">“{person.note}”</p>
+                )}
               </li>
             ))}
           </ul>
@@ -402,7 +408,7 @@ export default function PlanPage() {
       )}
       {isHost && plan.headcount && (
         <p className="text-sm font-medium">
-          {plan.headcount.adults} adults · {plan.headcount.kids} kids
+          {plan.headcount.adults} {plan.headcount.adults === 1 ? 'adult' : 'adults'} · {plan.headcount.kids} {plan.headcount.kids === 1 ? 'kid' : 'kids'}
           {plan.answers
             ? ' · ' + plan.answers.maybe + ' maybe · ' + plan.answers.no_answer + ' unanswered'
             : ''}
@@ -470,6 +476,7 @@ export default function PlanPage() {
       {role === 'guest' && active && (
         <div className="space-y-2">
           <p className="font-semibold">You’re going</p>
+          <MyWords plan={plan} />
           {plan.my_request?.reconfirm_needed && (
             <button
               className={buttonClass}
@@ -515,6 +522,7 @@ export default function PlanPage() {
               ? 'Chat opens when you’re in.'
               : 'Meeting details and chat will appear when you’re in.'}
           </p>
+          <MyWords plan={plan} />
           {active && (
             <button className={secondaryClass} disabled={busy} onClick={() => void cancel()}>
               Withdraw request
@@ -738,6 +746,15 @@ function JoinRequests({ plan, busy, run }: ParticipationProps) {
     refetchOnWindowFocus: 'always',
     refetchInterval: 30_000,
   });
+  // Somebody who asks through the shared link, without an account, is on the invitation list; they ask the same thing.
+  const invites = useQuery({
+    queryKey: ['plans', 'invites', id],
+    queryFn: () => plans.invitations(id),
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+    refetchInterval: 30_000,
+  });
+  const asking = (invites.data?.invites ?? []).filter((row) => row.can_ok);
   return (
     <section ref={section} id="requests" className="space-y-2 border-t border-app pt-4">
       <h3 className="font-semibold">Join requests</h3>
@@ -749,9 +766,37 @@ function JoinRequests({ plan, busy, run }: ParticipationProps) {
         <p role="status">Loading requests…</p>
       ) : (
         <>
-          {requests.data?.pending.length === 0 && (
+          {requests.data?.pending.length === 0 && asking.length === 0 && (
             <p className="text-sm text-app-muted">No pending requests.</p>
           )}
+          {asking.map((row) => {
+            const name = row.guest?.name || row.person?.display_name || row.known_name || row.email || 'A guest';
+            const party = row.guest || row.party;
+            return (
+              <div key={row.id} className="space-y-2 rounded-xl border border-app p-3">
+                <p className="font-semibold">{name}</p>
+                <p className="text-sm">
+                  From your shared link
+                  {party ? ` · ${party.adults} adult${party.adults === 1 ? '' : 's'}${party.kids ? ` · ${party.kids} kid${party.kids === 1 ? '' : 's'}` : ''}` : ''}
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    disabled={busy}
+                    className={buttonClass}
+                    onClick={() => {
+                      if (!home || window.confirm('Accept and share your home address and meeting note with this guest?'))
+                        run(() => plans.approveInvite(id, row.id, home));
+                    }}
+                  >
+                    Approve
+                  </button>
+                  <button disabled={busy} className={secondaryClass} onClick={() => run(() => plans.revokeInvite(id, row.id))}>
+                    Decline
+                  </button>
+                </div>
+              </div>
+            );
+          })}
           {requests.data?.pending.map((request) => (
             <div key={request.id} className="space-y-2 rounded-xl border border-app p-3">
               <p className="font-semibold">{request.user.display_name}</p>
@@ -794,6 +839,7 @@ function JoinRequests({ plan, busy, run }: ParticipationProps) {
                 {requests.data.waitlisted.map((r) => (
                   <li key={r.id}>
                     {r.user.display_name} · Party of {r.party_size}
+                    {r.note && <p className="whitespace-pre-wrap break-words text-app-secondary">“{r.note}”</p>}
                   </li>
                 ))}
               </ol>
@@ -802,6 +848,16 @@ function JoinRequests({ plan, busy, run }: ParticipationProps) {
         </>
       )}
     </section>
+  );
+}
+
+/** What this person wrote with their answer, and who reads it. */
+function MyWords({ plan }: { plan: plans.Detail }) {
+  if (!plan.my_request?.note) return null;
+  return (
+    <p className="whitespace-pre-wrap break-words text-sm text-app-secondary">
+      You wrote to {plan.host.display_name}: “{plan.my_request.note}”
+    </p>
   );
 }
 
@@ -869,6 +925,9 @@ function AskForm({ plan, busy, run }: ParticipationProps) {
           />
         </label>
       )}
+      {plan.kind !== 'playdate' && plan.kids_welcome === false && plan.audience === 'invited' && (
+        <KidsNote hostFirst={plan.host.display_name.split(' ')[0]} />
+      )}
       {plan.kind === 'playdate' && (
         <>
           <fieldset>
@@ -889,6 +948,7 @@ function AskForm({ plan, busy, run }: ParticipationProps) {
       <label className="block text-sm">
         Say hello (optional)
         <textarea className={fieldClass} name="note" maxLength={280} />
+        <span className="text-xs text-app-muted">Only {plan.host.display_name} reads this.</span>
       </label>
       <button className={buttonClass} disabled={busy}>
         {joinLabel}

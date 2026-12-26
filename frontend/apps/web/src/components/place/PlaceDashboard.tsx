@@ -11,23 +11,27 @@
 'use client';
 
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import DocumentInReviewNote from '@/components/homes/DocumentInReviewNote';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { chatFromHere } from '@/lib/chatReturn';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import type { PlaceSwitcherHome } from '@/components/archetypes/place';
 import { HIT_AREA, PlaceHomeContext, placeHomeQuery } from '@/components/archetypes/place';
 import ErrorState from '@/components/ui/ErrorState';
 import ClaimsInReview from './ClaimsInReview';
+import { PICKUP_EDITOR_HASH } from './detail/pickupSaved';
 import PlaceDashboardView from './PlaceDashboardView';
 import VerifiedNeighborsGroup from './VerifiedNeighborsGroup';
 import PlaceDashboardSkeleton from './PlaceDashboardSkeleton';
 import PlaceShell from './PlaceShell';
+import { queryKeys } from '@/lib/query-keys';
 import SetupBanner from '@/components/hub/SetupBanner';
 import GuidanceScreen from '@/components/guidance/GuidanceScreen';
 import { useVerifyOptions } from './fastVerify/useVerifyOptions';
 import AskPlaceRow from './AskPlaceRow';
-import { usePlace } from './usePlace';
+import { keepPlace, usePlace } from './usePlace';
 import { warmPlacePages } from './detail/sectionViews';
 
 // Only an account without a home shows its saved addresses here, and they bring the address
@@ -53,6 +57,7 @@ export default function PlaceDashboard({ openVerify = false }: {
   openVerify?: boolean;
 } = {}) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   // The place the dashboard is showing — null until the resident picks
   // one in the switcher, then it overrides the primary home. The pick is
   // kept in the URL as ?home= so the section pages, Pulse and the rail
@@ -193,6 +198,7 @@ export default function PlaceDashboard({ openVerify = false }: {
       {/* Hub absorption (Phase 1 follow-up): the setup checklist lives on the
           place page now, in wedge order (claim → verify → profile). A claim in
           review has its own status instead. */}
+      {!claim && shownHomeId ? <DocumentInReviewNote homeId={shownHomeId} className="mb-4" /> : null}
       {checklistInTime.current ? checklistCard : null}
       <div className="mb-4"><button className={`text-sm text-primary-700 dark:text-primary-300 ${HIT_AREA.text}`} onClick={() => router.push('/app/place?savedPlace=all')}>Saved address previews</button></div>
       <PlaceDashboardView
@@ -202,6 +208,7 @@ export default function PlaceDashboard({ openVerify = false }: {
         claim={claim}
         onOpenClaimStatus={() => router.push('/app/homes')}
         onOpenSection={openSection}
+        onSetPickupDay={() => router.push(`${linkHomeId ? `/app/place/today${placeHomeQuery(linkHomeId)}` : '/app/today'}${PICKUP_EDITOR_HASH}`)}
         // Pulse is a household's: a private setup's hero opens its Today, as a claimed address's does.
         onOpenPulse={claim || privateSetup ? () => openSection('today') : () => router.push(`/app/place/pulse${placeHomeQuery(linkHomeId)}`)}
         onRetry={place.refresh}
@@ -209,13 +216,21 @@ export default function PlaceDashboard({ openVerify = false }: {
         switchHomes={switchHomes}
         activeHomeId={shownHomeId}
         moveInDate={intelligence.move_in_date ?? null}
+        defaultHomeId={primaryId}
+        onMakeDefaultHome={async (id) => {
+          await api.homes.setDefaultHome(id);
+          keepPlace(null);
+          await Promise.all([queryKeys.placeMyHomes(), queryKeys.placePrimaryHome()].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+          router.replace('/app/place');
+        }}
         onSwitchHome={(id) => {
           setPickedHomeId(id);
+          keepPlace(id === primaryId ? null : id);
           router.replace(`/app/place${placeHomeQuery(id === primaryId ? null : id)}`);
         }}
         onAddPlace={() => router.push('/app/homes/new')}
         onVerifyByMail={verifyByMail}
-        neighbors={<VerifiedNeighborsGroup />}
+        neighbors={<VerifiedNeighborsGroup messages={intelligence.tier === 'T4'} homeId={linkHomeId} />}
         verifyOptions={verifyOptions}
         verifyLoading={verify.loading}
         autoOpenVerify={openVerify && !verify.loading}
@@ -226,7 +241,7 @@ export default function PlaceDashboard({ openVerify = false }: {
         <div className="mt-2 mb-4">
           <AskPlaceRow
             label="Ask Pantopus about your home"
-            onOpen={() => router.push(`/app/chat/ai-assistant?surface=place&home_id=${encodeURIComponent(home.id)}`)}
+            onOpen={() => router.push(chatFromHere(`/app/chat/ai-assistant?surface=place&home_id=${encodeURIComponent(home.id)}`))}
           />
         </div>
       ) : null}

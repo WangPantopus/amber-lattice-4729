@@ -163,7 +163,7 @@ object SchedulingRoutes {
     // ── A4 Booking page & sharing ─────────────────────────────────────────────
     const val BOOKING_PAGE_MANAGE = "scheduling/booking-page?$OWNER_ARGS"
     const val PUBLIC_PAGE_PREVIEW = "scheduling/booking-page/preview?$OWNER_ARGS"
-    const val ONE_OFF_LINK_GENERATOR = "scheduling/booking-page/one-off"
+    const val ONE_OFF_LINK_GENERATOR = "scheduling/booking-page/one-off?$OWNER_ARGS"
 
     /** Booking-page manage scoped to the caller's owner; Personal when absent. */
     fun bookingPageManage(
@@ -237,10 +237,26 @@ object SchedulingRoutes {
     const val BOOKING_SEARCH = "scheduling/bookings/search"
     const val GROUP_ROSTER = "scheduling/bookings/{$ARG_BOOKING_ID}/roster"
     const val MANUAL_BOOKING = "scheduling/bookings/manual?$OWNER_ARGS"
-    const val WAITLIST = "scheduling/waitlist"
+    const val WAITLIST = "scheduling/waitlist?$OWNER_ARGS&$ARG_EVENT_TYPE_ID={$ARG_EVENT_TYPE_ID}"
     const val POST_MEETING_FOLLOWUP = "scheduling/bookings/{$ARG_BOOKING_ID}/followup"
 
     fun groupRoster(bookingId: String) = "scheduling/bookings/$bookingId/roster"
+
+    /** A private link for one person, on this owner's page; Personal when absent. */
+    fun oneOffLink(
+        ownerKind: String?,
+        ownerId: String?,
+    ) = "scheduling/booking-page/one-off" + ownerQuery(ownerKind, ownerId)
+
+    /** Who waits for a seat in [eventTypeId], one of this owner's services; Personal when absent. */
+    fun waitlist(
+        ownerKind: String?,
+        ownerId: String?,
+        eventTypeId: String,
+    ): String {
+        val owner = ownerQuery(ownerKind, ownerId)
+        return "scheduling/waitlist" + owner + (if (owner.isEmpty()) "?" else "&") + "$ARG_EVENT_TYPE_ID=$eventTypeId"
+    }
 
     /** Manual/on-behalf booking scoped to the caller's owner (roster's booking owner); Personal when absent. */
     fun manualBooking(

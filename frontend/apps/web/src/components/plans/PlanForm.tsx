@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { PLAN_WORDS, useAskBeforeLeaving } from '@/lib/unsaved';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -35,6 +36,12 @@ type Changes = Parameters<typeof plans.edit>[1];
 const inputLabel = 'block text-sm font-medium';
 
 type Draft = plans.NewPlan | plans.NewBusinessPlan;
+/** The home as its host knows it, for the preview only they see: its name and its address. */
+function homeWords(from: { id: string; name?: string | null; address?: string | null }[], id: string) {
+  const home = from.find((h) => h.id === id);
+  return home ? [home.name, home.address].filter(Boolean).join(', ') : undefined;
+}
+
 export default function PlanForm({
   initial,
   againId,
@@ -256,6 +263,8 @@ function PlanEditor({
   });
   const dirty = useRef(new Set<string>(askedTime ? ['times'] : []));
   const [error, setError] = useState('');
+  // Something typed and not posted or saved: leaving asks first.
+  const [touched, setTouched] = useState(false);
   const myHomes = useQuery({
     queryKey: ['plans', 'host-homes'],
     queryFn: homes.getMyHomes,
@@ -263,6 +272,8 @@ function PlanEditor({
     gcTime: 0,
   });
   const hostHomes = (myHomes.data?.homes || []).filter((h) => h.location && h.access_kind !== 'verification');
+  // The home they live in, as on the phones, not one they rent out.
+  const livesAt = hostHomes.find((h) => h.id === myHomes.data?.primary_home?.id) ?? (hostHomes.length === 1 ? hostHomes[0] : undefined);
   const save = useMutation({
     mutationFn: async (input: { changes: Changes } | { check: Changes } | { create: plans.NewPlan | plans.NewBusinessPlan }) => {
       if ('check' in input) return lookAfter(initial!, input.check);
@@ -291,6 +302,7 @@ function PlanEditor({
       );
     },
   });
+  useAskBeforeLeaving(touched && !save.isSuccess, PLAN_WORDS);
   /** Until it is known what came of the last change, that is the only thing to find out. */
   const unsure = save.error instanceof Unsure ? save.error.changes : null;
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -303,6 +315,7 @@ function PlanEditor({
     try {
       const times = readTimes(data);
       const repeat = readRepeat(data);
+      if (repeat?.weekdays && !repeat.weekdays.length) throw new Error('Choose the days it repeats on.');
       const details = readKindDetails(
         kind,
         data,
@@ -448,6 +461,7 @@ function PlanEditor({
             field instanceof HTMLTextAreaElement
           )
             dirty.current.add(field.name);
+          setTouched(true);
         }}
       >
         {!initial && (
@@ -625,7 +639,8 @@ function PlanEditor({
               {effectivePlace === 'home' && (
                 <label className={inputLabel}>
                   Your home
-                  <select className={fieldClass} name="home" defaultValue="" required>
+                  {/* Drawn again once the homes are in, with the one they live in chosen. */}
+                  <select key={hostHomes.length} className={fieldClass} name="home" defaultValue={livesAt?.id ?? ''} required>
                     <option value="">Choose your home</option>
                     {hostHomes.map((h) => (
                       <option key={h.id} value={h.id}>
@@ -637,7 +652,7 @@ function PlanEditor({
                     <span role="status" className="text-sm text-app-secondary">
                       {myHomes.data?.homes.length
                         ? 'Your home can’t be used for a plan yet: it is still being verified, or has no place on the map. Choose “At a public place” above.'
-                        : 'You don’t have a home on Pantopus yet. Choose “At a public place” above, or add your home first.'}
+                        : <>You don’t have a home on Pantopus yet. Choose “At a public place” above, or <Link href="/app/homes/new" className="font-semibold text-primary-600 hover:underline">add your home</Link> and come back to this plan.</>}
                     </span>
                   ) : (
                     <span className="text-xs text-app-muted">Guests see the address after they’re in.</span>
@@ -708,6 +723,7 @@ function PlanEditor({
         <PlanPreview
           draft={preview}
           business={business}
+          home={'place' in preview && preview.place.kind === 'home' ? homeWords(hostHomes, preview.place.home_id) : undefined}
           saving={save.isPending || save.isSuccess}
           error={save.error?.message}
           onBack={() => {

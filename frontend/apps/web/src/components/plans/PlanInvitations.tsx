@@ -170,9 +170,10 @@ function Invitations({ plan, previousId }: { plan: plans.Detail; previousId?: st
                   home,
                 );
                 const results = reply.results || [];
-                setMessage(
-                  results.map((r) => r.outcome.replace(/_/g, ' ')).join(' · ') || 'Invitations updated.',
-                );
+                // "2 invited", "1 invited, 1 already in": how many of each, not the same word over again.
+                const counts = new Map<string, number>();
+                for (const r of results) counts.set(r.outcome, (counts.get(r.outcome) ?? 0) + 1);
+                setMessage([...counts].map(([outcome, n]) => `${n} ${outcome.replace(/_/g, ' ')}`).join(', ') || 'Invitations updated.');
                 setPicked([]);
                 setEmail('');
               });
