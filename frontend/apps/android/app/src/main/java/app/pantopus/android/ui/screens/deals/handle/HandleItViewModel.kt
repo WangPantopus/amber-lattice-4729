@@ -5,6 +5,9 @@ package app.pantopus.android.ui.screens.deals.handle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -43,6 +46,7 @@ import app.pantopus.android.ui.screens.deals.bid.zoned
 import app.pantopus.android.ui.screens.deals.isFull
 import app.pantopus.android.ui.screens.deals.learning.SuggestionHere
 import app.pantopus.android.ui.screens.deals.learning.UsedHere
+import app.pantopus.android.ui.screens.deals.learning.answeredWords
 import app.pantopus.android.ui.screens.deals.learning.learningIsOn
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -267,9 +271,13 @@ private fun HandleItLearning(
 ) {
     val read = sheet.reading.read
     UsedHere(read?.uses.orEmpty(), "prefer_time", onPreference)
+    // What became of it stays in its place while the terms are read again without it.
+    var answered by rememberSaveable { mutableStateOf<String?>(null) }
     SuggestionHere(
         read?.suggestion,
+        answered,
         onAnswered = { suggestion, answer ->
+            answered = answeredWords(answer)
             val time = suggestion.id.substringAfterLast(':')
             if (answer == SuggestionActionDto.ONCE && sheet.prefers) {
                 viewModel.change(sheet.terms.copy(preferTime = time, preferSaid = true))

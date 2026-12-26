@@ -67,6 +67,7 @@ import app.pantopus.android.ui.screens.deals.learning.RepeatFields
 import app.pantopus.android.ui.screens.deals.learning.RepeatRole
 import app.pantopus.android.ui.screens.deals.learning.SuggestionHere
 import app.pantopus.android.ui.screens.deals.learning.UsedHere
+import app.pantopus.android.ui.screens.deals.learning.answeredWords
 import app.pantopus.android.ui.screens.deals.learning.learningIsOn
 import app.pantopus.android.ui.screens.deals.rememberAsksFirst
 import app.pantopus.android.ui.screens.deals.way
@@ -215,9 +216,13 @@ private fun FindLearning(
             always = ui.repeats,
         )
     }
+    // What became of it stays in its place while the terms are read again without it.
+    var answered by rememberSaveable { mutableStateOf<String?>(null) }
     SuggestionHere(
         read?.suggestion,
+        answered,
         onAnswered = { suggestion, answer ->
+            answered = answeredWords(answer)
             // "Just this time" keeps nothing and sets the field of this sheet.
             val way = suggestion.id.substringAfterLast(':')
             if (answer == SuggestionActionDto.ONCE && way in setOf(FindItemDraft.DELIVERY, FindItemDraft.PICKUP)) {

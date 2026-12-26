@@ -39,6 +39,7 @@ import app.pantopus.android.ui.screens.deals.learning.RepeatFields
 import app.pantopus.android.ui.screens.deals.learning.RepeatRole
 import app.pantopus.android.ui.screens.deals.learning.SuggestionHere
 import app.pantopus.android.ui.screens.deals.learning.UsedHere
+import app.pantopus.android.ui.screens.deals.learning.answeredWords
 import app.pantopus.android.ui.screens.deals.learning.learningIsOn
 import app.pantopus.android.ui.screens.deals.rememberAsksFirst
 import app.pantopus.android.ui.screens.settings.rules.CarePage
@@ -195,9 +196,13 @@ private fun WorkLearning(
             always = ui.repeats,
         )
     }
+    // What became of it stays in its place while the terms are read again without it.
+    var answered by rememberSaveable { mutableStateOf<String?>(null) }
     SuggestionHere(
         read?.suggestion,
+        answered,
         onAnswered = { suggestion, answer ->
+            answered = answeredWords(answer)
             // The kind of work it names, on this sheet too: "just this time" keeps nothing anywhere else.
             val kind = suggestion.id.substringAfterLast(':')
             if (answer != SuggestionActionDto.NO && kind !in terms.categories) {
