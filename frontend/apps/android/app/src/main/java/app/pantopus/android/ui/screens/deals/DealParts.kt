@@ -463,7 +463,7 @@ private fun rememberTyped(value: String): MutableState<TextFieldValue> {
     return typed
 }
 
-/** A row whose value is typed in its place: "Total limit, with fees   $ 90". */
+/** A row whose value is typed in its place: "Max total, with fees   $ 90". */
 @Composable
 @Suppress("LongParameterList", "CyclomaticComplexMethod")
 fun DealNumberRow(

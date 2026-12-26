@@ -43,6 +43,8 @@ class FindWorkRoutes(
     val onDeal: (id: String) -> Unit,
     val onAddHome: () -> Unit,
     val onTakenCareOf: () -> Unit,
+    /** How they are paid. */
+    val onPayouts: () -> Unit,
 )
 
 /** "Find work for me" (09A). */
@@ -137,6 +139,9 @@ private fun FindWorkForm(
     }
     ui.noHome?.let {
         DealCard(it, null, Modifier.testTag("findWork.addHome"), tone = DealTone.Warn, onClick = routes.onAddHome, live = true)
+    }
+    ui.noPayouts?.let {
+        DealCard(it, null, Modifier.testTag("findWork.payouts"), tone = DealTone.Warn, onClick = routes.onPayouts, live = true)
     }
     WorkGoal(ui, viewModel, onCategories, onAvailability)
     if (ui.canNegotiate) {

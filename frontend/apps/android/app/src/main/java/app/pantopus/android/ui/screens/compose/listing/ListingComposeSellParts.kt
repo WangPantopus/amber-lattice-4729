@@ -45,6 +45,18 @@ internal fun SellWithPantopus(
     }
     DealGroup(Modifier.testTag("listing.selling")) {
         DealLabel(DealWords.ONLY_YOU)
+        sell.stale?.let {
+            DealCard(
+                it,
+                "Look at it again. Until then I won’t start with this listing.",
+                Modifier.testTag("listing.selling.stale"),
+                tone = DealTone.Warn,
+                onClick = vm.sell::open,
+                live = true,
+            )
+            DealNoteAction(null, "Sell it by myself", vm.sell::drop, Modifier.testTag("listing.selling.drop"), arrow = false)
+            return@DealGroup
+        }
         DealRows(chosen.summary.filterNot { it.label in PUBLIC }, Modifier.testTag("listing.selling.private"))
         chosen.othersSee?.let { DealNote(it) }
         DealCard(
@@ -96,7 +108,8 @@ internal fun SellOverForm(
                 enabled = form.reading.settled && form.draft.isReadable,
                 tag = "sell.yes",
             ),
-            quiet = DealAction("Save draft", vm::saveDraft, tag = "sell.no"),
+            // What stands here stays, unread by anybody, until the listing is posted or left.
+            quiet = DealAction("Not now", vm.sell::close, tag = "sell.no"),
             why = form.missing,
         )
     }

@@ -89,7 +89,7 @@ class DealSwitches
         val account: String? get() = userId
 
         init {
-            jobs.launch { said.collect { isScopeOn = it.scope } }
+            jobs.launch { said.collect { now -> isScopeOn = now.scope.also { isItemsOn = now.items } } }
             if (LaunchFeatures.openGigs || LaunchFeatures.marketplace) {
                 jobs.launch {
                     auth.state.collect { state ->
@@ -206,6 +206,10 @@ class DealSwitches
 
             /** [scopeOn] as it is now, for the words of a list's rows ("2 bids" or "2 quotes"). */
             @Volatile var isScopeOn: Boolean = false
+                private set
+
+            /** [itemsOn] as it is now, for where a link leads. */
+            @Volatile var isItemsOn: Boolean = false
                 private set
         }
     }

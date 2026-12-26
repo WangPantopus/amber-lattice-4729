@@ -163,7 +163,10 @@ class FindItemViewModel
         }
 
         private var rule: ItemRule? = null
-        private val readBack = ReadBack<RawJson, ItemPreviewResponse>(viewModelScope) { items.previewFind(it, rule) }
+        private val readBack =
+            ReadBack<RawJson, ItemPreviewResponse>(viewModelScope, { JSONObject(it.json).opt("level") }) {
+                items.previewFind(it, rule)
+            }
 
         val online: StateFlow<Boolean> = network.isOnline
         private val _ui = MutableStateFlow(FindItemUi(changes = dealId != null))

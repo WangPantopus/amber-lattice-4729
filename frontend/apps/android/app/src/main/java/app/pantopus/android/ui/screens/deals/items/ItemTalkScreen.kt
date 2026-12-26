@@ -221,7 +221,11 @@ private fun AskedFirst(
     } else {
         val name = talk.with.firstName
         // "Accept $385 offer" is asked as "Accept Jamie’s $385 offer?"
-        Question(control.label.replaceFirst("Accept ", "Accept $name’s ") + "?", "Everyone else is told. $name still has to pay.", "Accept")
+        Question(
+            control.label.replaceFirst("Accept ", "Accept $name’s ") + "?",
+            "Anyone else who made an offer is told. $name still has to pay.",
+            "Accept",
+        )
             .Dialog(yes, onClose)
     }
 }

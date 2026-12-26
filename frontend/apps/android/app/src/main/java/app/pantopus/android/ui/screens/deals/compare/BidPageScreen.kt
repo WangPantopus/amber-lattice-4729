@@ -15,6 +15,7 @@ import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.screens.autopilot.SentWords
+import app.pantopus.android.ui.screens.deals.BigPrice
 import app.pantopus.android.ui.screens.deals.DealAction
 import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.DealCard
@@ -28,8 +29,9 @@ import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealRow
 import app.pantopus.android.ui.screens.deals.DealRows
 import app.pantopus.android.ui.screens.deals.DealRowsCard
-import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.WhyThisOne
+import app.pantopus.android.ui.screens.deals.cardFrom
 import app.pantopus.android.ui.screens.deals.talk.TalkLink
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
@@ -95,7 +97,11 @@ private fun BidBody(
 ) {
     DealGroup {
         BidPerson(bid.person, large = true)
+        ByPantopus(bid.byLine)
+        val card = bid.card ?: cardFrom(bid.totalLine, null)
+        BigPrice(card.price, card.priceNote, Modifier.testTag("bid.price"))
         DealBadge(bid.badge)
+        WhyThisOne(ui.page?.recommendation?.takeIf { it.bidId == bid.id }?.line, Modifier.testTag("bid.why"))
         bid.userId?.let { id ->
             CareButton(
                 "View profile",
@@ -105,9 +111,6 @@ private fun BidBody(
             )
         }
     }
-    ui.page?.recommendation?.takeIf {
-        it.bidId == bid.id
-    }?.let { DealCard(it.title, it.line, Modifier.testTag("bid.why"), tone = DealTone.Info) }
     DealGroup {
         bid.timeLine?.let { DealHeading(it, Modifier.testTag("bid.time")) }
         ui.clock?.takeIf { bid.timeLine != null }?.let { DealNote(DealWords.atTheTask(it), Modifier.testTag("bid.clock")) }

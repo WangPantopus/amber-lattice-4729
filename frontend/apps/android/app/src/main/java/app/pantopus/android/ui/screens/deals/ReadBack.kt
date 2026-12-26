@@ -45,6 +45,8 @@ typealias Reading = ReadingOf<DealPreviewResponse>
  */
 class ReadBack<T : Any, P : ReadPermission>(
     private val scope: CoroutineScope,
+    /** How much Pantopus does by these terms: with another one, what was read before is another permission, and it goes at once. */
+    private val level: (T) -> Any? = { null },
     private val read: suspend (T) -> NetworkResult<P>,
 ) {
     private val _reading = MutableStateFlow(ReadingOf<P>())
@@ -60,17 +62,19 @@ class ReadBack<T : Any, P : ReadPermission>(
     ) {
         if (terms == of && _reading.value.failed == null && !atOnce) return
         val first = of == null
+        val before = of
         of = terms
         job?.cancel()
         if (terms == null) {
             _reading.update { ReadingOf(understood = it.understood) }
             return
         }
+        val anew = before != null && level(before) != level(terms)
         // What was read before is about other terms: it goes when these can't be read.
-        _reading.update { it.copy(settled = false, failed = null) }
+        _reading.update { it.copy(read = it.read.takeUnless { anew }, settled = false, failed = null) }
         job =
             scope.launch {
-                if (!first && !atOnce) delay(PAUSE)
+                if (!first && !atOnce && !anew) delay(PAUSE)
                 _reading.value =
                     when (val result = read(terms)) {
                         is NetworkResult.Success -> ReadingOf(result.data, settled = true, understood = result.data)

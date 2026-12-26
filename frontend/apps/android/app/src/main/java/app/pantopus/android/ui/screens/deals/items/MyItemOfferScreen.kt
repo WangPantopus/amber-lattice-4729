@@ -183,10 +183,15 @@ private fun AcceptedNotes(
         DealNote("It’s held for you until ${dayWords(it)} at ${hourWords(it)}.", Modifier.testTag("myOffer.until"))
     }
     if (offer.price == null) return@DealGroup
-    val paid = PAID[offer.checkout?.state]
-    DealNote(paid ?: PAY_LATER, Modifier.testTag("myOffer.pay"))
-    if (paid == null) OtherWays()
+    val state = offer.checkout?.state
+    // With a state this app doesn't know, or one a person looks at, the badge says where it stands and nothing here says "pay".
+    val line = PAID[state] ?: PAY_LATER.takeIf { state in TO_PAY }
+    line?.let { DealNote(it, Modifier.testTag("myOffer.pay")) }
+    if (state in TO_PAY) OtherWays()
 }
+
+/** Nothing is held or paid; no checkout at all is a sale that isn't paid in Pantopus. */
+private val TO_PAY = setOf(null, "ready", "retry", "pending")
 
 private const val PAY_LATER = "Payment is a separate step. You pay by card on the listing."
 
@@ -257,7 +262,8 @@ private fun MyOfferFooter(
         else ->
             DealFooter(
                 message,
-                step("I have it", MyOfferStep.Finish, "myOffer.have") { viewModel.ask(MyOfferStep.Finish) },
+                step("I have it", MyOfferStep.Finish, "myOffer.have") { viewModel.ask(MyOfferStep.Finish) }
+                    .takeIf { offer.checkout?.state in TO_PAY },
                 offline,
             )
     }

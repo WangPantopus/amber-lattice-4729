@@ -25,6 +25,7 @@ import app.pantopus.android.data.api.models.ai.AICareControlDto
 import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.DealMatchDto
 import app.pantopus.android.data.api.models.deals.DealPageResponse
+import app.pantopus.android.data.api.models.deals.DealYesDto
 import app.pantopus.android.data.api.models.deals.LabeledValueDto
 import app.pantopus.android.data.api.models.deals.WouldOfferDto
 import app.pantopus.android.ui.components.CareButton
@@ -36,6 +37,7 @@ import app.pantopus.android.ui.screens.autopilot.DecisionFact
 import app.pantopus.android.ui.screens.autopilot.DecisionSheet
 import app.pantopus.android.ui.screens.autopilot.DecisionUi
 import app.pantopus.android.ui.screens.deals.DealAction
+import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealCouldntLoad
 import app.pantopus.android.ui.screens.deals.DealFooter
@@ -193,7 +195,11 @@ private fun DealBody(
 ) {
     val (fits, ask) = page.matches.partition { it.fit != "ask" }
     val none = page.none
-    if (page.isHelper && page.state == DealPageResponse.ON) DealTalks(page, routes.onOpenLink)
+    if (page.isHelper && page.state == DealPageResponse.ON) {
+        page.progress?.line?.takeIf { it.isNotBlank() }?.let { DealNote(it, Modifier.testTag("deal.progress")) }
+        SaidYes(page.yeses, routes.onOpenLink)
+        DealTalks(page, routes.onOpenLink)
+    }
     when {
         page.state != DealPageResponse.ON || !page.isHelper -> Standing(page, ui, routes, onLook)
         page.nothingYet && none != null -> {
@@ -267,11 +273,35 @@ private fun Standing(
         }
     }
     WouldOffer(page.wouldOffer, ui.opening, onLook)
+    if (page.isHelper) SaidYes(page.yeses, routes.onOpenLink)
     DealTalks(page, routes.onOpenLink)
     val rows = page.summary.ifEmpty { page.rows }
     if (page.state != DealPageResponse.OVER) DealRows(rows, Modifier.testTag("deal.summary"))
     // Its line can end with the same words.
     page.promise?.takeIf { page.state == DealPageResponse.ON && it !in page.line.orEmpty() }?.let { DealNote(it) }
+}
+
+/** What Pantopus said yes to for a helper, also while the search is paused or over. The poster still picks, and each can be withdrawn. */
+@Composable
+private fun SaidYes(
+    yeses: List<DealYesDto>,
+    onOpen: (String) -> Unit,
+) {
+    if (yeses.isEmpty()) return
+    DealGroup(Modifier.testTag("deal.yeses")) {
+        DealLabel("I said yes. The poster picks.")
+        yeses.forEach { yes ->
+            DealCard(
+                yes.title,
+                yes.line,
+                Modifier.testTag("deal.yes.${yes.bidId}"),
+                onClick = yes.link?.let { link -> { onOpen(link) } },
+            ) {
+                DealBadge(yes.badge)
+                DealNote(yes.stateLine)
+            }
+        }
+    }
 }
 
 @Composable

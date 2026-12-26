@@ -212,7 +212,7 @@ class ItemTalkViewModel
                 SEND_OFFER -> talk.send?.let { send -> outside(control.kind, "Offer sent.", { it.isSettled }) { talks.sendOffer(send) } }
                 ACCEPT ->
                     control.offerId?.let { offerId ->
-                        val said = "Accepted. Everyone else is told."
+                        val said = "Accepted. They’re told."
                         outside(control.kind, said, { it.state == COMMITTED }) { offers.accept(listingId, offerId, control.termsKey) }
                     }
             }

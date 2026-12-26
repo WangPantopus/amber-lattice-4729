@@ -279,6 +279,10 @@ fun NavGraphBuilder.dealPages(nav: NavHostController) {
             GoalPage(back, task = { DealScreen(routes) }, item = { ItemGoalPage(nav) })
         }
     }
+    findWorkPage(nav)
+}
+
+private fun NavGraphBuilder.findWorkPage(nav: NavHostController) {
     composable(
         route = DealPages.FIND_WORK,
         arguments =
@@ -298,6 +302,7 @@ fun NavGraphBuilder.dealPages(nav: NavHostController) {
                     onDeal = nav::toSearch,
                     onAddHome = { nav.openOnce(addHomeRoute()) },
                     onTakenCareOf = { nav.openLink("pantopus://settings/rules") },
+                    onPayouts = { nav.openOnce(settingsPaymentsRoute()) },
                 )
             }
         WhileDealing(Need.Deals, onOff = { nav.popBackStack(DealPages.FIND_WORK, inclusive = true) }) { FindWorkScreen(routes) }
@@ -307,8 +312,14 @@ fun NavGraphBuilder.dealPages(nav: NavHostController) {
 /** A search that was just turned on or changed: its own page in place of the form, and the one under it if it was there. */
 private fun NavHostController.toSearch(dealId: String) {
     popBackStack(DealPages.FIND_WORK, inclusive = true)
-    if (currentBackStackEntry?.destination?.route == DealPages.DEAL_PAGE) return
-    openOnce(DealPages.deal(dealId))
+    showDeal(dealId)
+}
+
+/** The page of a goal: the one that is there already, or its own. Another one's page underneath is not it. */
+internal fun NavHostController.showDeal(dealId: String) {
+    val under = currentBackStackEntry
+    val isThere = under?.destination?.route == DealPages.DEAL_PAGE && under.arguments?.getString(DealViewModel.DEAL_KEY) == dealId
+    if (!isThere) openOnce(DealPages.deal(dealId))
 }
 
 private fun NavGraphBuilder.comparePages(nav: NavHostController) {

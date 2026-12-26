@@ -95,6 +95,7 @@ private val A_WEEK: Duration = Duration.ofDays(7)
 
 /** How the buyer's offer stands: it changed under them, the seller said yes, or it is over. A waiting one is in the dock. */
 @Composable
+@Suppress("CyclomaticComplexMethod") // one way an offer can stand after the other
 private fun OwnOfferCard(
     offer: ListingOfferDto,
     forSale: Boolean,
@@ -118,6 +119,14 @@ private fun OwnOfferCard(
                 Modifier.testTag("listingDetail.agreed"),
                 onClick = onOpen,
             ) { DealBadge(offer.badge) }
+        offer.isStillOpen ->
+            // Something is open still: the badge says what, and nothing here says that it is over.
+            DealCard(
+                price?.let { "You agreed on $it" } ?: "Your offer",
+                offer.badge?.line,
+                Modifier.testTag("listingDetail.open"),
+                onClick = onOpen,
+            ) { DealBadge(offer.badge) }
         offer.isCanceled -> DealCard(CANCELED, null, Modifier.testTag("listingDetail.canceled")) { DealBadge(offer.badge) }
         offer.status == "completed" ->
             DealCard(
@@ -128,6 +137,13 @@ private fun OwnOfferCard(
         !offer.stands && offer.status != "withdrawn" && offer.isRecent -> EndedOfferCard(offer, forSale)
     }
 }
+
+/** It was marked done, and a problem, a dispute or money that goes back is open still. */
+private val ListingOfferDto.isStillOpen: Boolean
+    get() = status == "completed" && badge != null && badge?.key !in DONE && !isCanceled
+
+/** What the badge of a sale says when nothing is open. */
+private val DONE = setOf("completed", "paid")
 
 /** Whoever called it off and why reads the same, and money that went back isn't a sale that is done. */
 private const val CANCELED = "This was canceled."
@@ -144,7 +160,7 @@ private fun EndedOfferCard(
         when {
             offer.status != "declined" -> "Your ${which}offer ran out."
             forSale -> "The seller passed on your ${which}offer."
-            else -> "This one went to someone else."
+            else -> "This isn’t for sale any more."
         }
     DealCard(words, "You can make a new one.".takeIf { forSale }, Modifier.testTag("listingDetail.offerEnded")) { DealBadge(offer.badge) }
 }

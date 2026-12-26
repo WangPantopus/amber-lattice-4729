@@ -113,6 +113,8 @@ data class ComparedBidDto(
     @Json(name = "updated_at") val updatedAt: String? = null,
     @Json(name = "amount_cents") val amountCents: Int = 0,
     val person: ComparedPersonDto = ComparedPersonDto(),
+    /** "Pantopus, for Alex": it was written for them. */
+    @Json(name = "by_line") val byLine: String? = null,
     @Json(name = "total_line") val totalLine: String = "",
     @Json(name = "total_short") val totalShort: String = "",
     @Json(name = "scope_line") val scopeLine: String? = null,

@@ -75,6 +75,10 @@ data class FindWorkUi(
         return (problems + read).firstOrNull { it.field == field }?.line
     }
 
+    /** "Handle everything" says yes for pay: how they are paid has to be set up first, and that is said as soon as it is chosen. */
+    val noPayouts: String?
+        get() = reading.read?.takeIf { reading.settled }?.found().orEmpty().firstOrNull { it.field == "auto" }?.line
+
     val until: String? get() = terms.until ?: untilShown
 
     private companion object {
@@ -102,7 +106,7 @@ class FindWorkViewModel
         private var read: DealTermsDto? = null
         private val saver = DealSaver(deals)
         private val readBack =
-            ReadBack<DealTermsDto, DealPreviewResponse>(viewModelScope) {
+            ReadBack<DealTermsDto, DealPreviewResponse>(viewModelScope, { it.level to it.auto }) {
                 deals.preview(DealRole.Helper, it, ruleId = dealId, revision = revision, asksAge = false)
             }
 
@@ -201,7 +205,14 @@ class FindWorkViewModel
                             _ui.update { it.copy(busy = false, warning = result.words) }
                             // Changed on another device: what was typed was about the older search, and would write over the newer.
                             if (result.elsewhere) saved.remove<String>(TERMS)
-                            if (result.changed && dealId != null) load(result.words)
+                            // A card that has run out is no reason to be refused twice: the terms are read once more.
+                            if (result.changed) {
+                                if (dealId != null) {
+                                    load(result.words)
+                                } else {
+                                    readBack.again()
+                                }
+                            }
                         }
                     }
                 }

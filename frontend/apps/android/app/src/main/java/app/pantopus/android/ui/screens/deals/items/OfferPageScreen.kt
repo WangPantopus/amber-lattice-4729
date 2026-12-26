@@ -30,6 +30,7 @@ import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.SumLine
+import app.pantopus.android.ui.screens.deals.WhyThisOne
 import app.pantopus.android.ui.screens.deals.bid.cleanDollars
 import app.pantopus.android.ui.screens.deals.cardFrom
 import app.pantopus.android.ui.screens.settings.rules.CarePage
@@ -111,7 +112,7 @@ private fun OfferBody(
         OfferMoney(offer)
     }
     offer.talk?.let { talk -> ItemTalkLink(talk, named = false) { routes.onTalk(talk.id) } }
-    offer.why?.let { DealCard("Why I’d accept", it, Modifier.testTag("offer.why"), tone = DealTone.Info) }
+    WhyThisOne(offer.why, Modifier.testTag("offer.why"))
     offer.noteLine?.let { DealCard(it, null, tone = DealTone.Warn) }
     offer.note?.let { DealNote(it, Modifier.testTag("offer.note")) }
     ui.counter?.let { CounterFields(offer, it, ui.leaves, viewModel) }

@@ -35,6 +35,7 @@ import app.pantopus.android.ui.screens.deals.handle.HandleItSheet
 import app.pantopus.android.ui.screens.deals.handle.HandleItTerms
 import app.pantopus.android.ui.screens.deals.handle.HandleItUi
 import app.pantopus.android.ui.screens.deals.handle.MustRow
+import app.pantopus.android.ui.screens.deals.handle.aboutTask
 import app.pantopus.android.ui.screens.deals.handle.dayWords
 import app.pantopus.android.ui.screens.deals.handle.hourWords
 import app.pantopus.android.ui.screens.deals.handle.mustWords
@@ -214,6 +215,14 @@ internal fun ComposerHandleItSheet(
             terms = terms,
             asked = state.askedOfHelpers(),
             untilShown = state.form.untilShown(),
+            about =
+                aboutTask(
+                    state.form.title,
+                    state.form.scheduledStartISO.zoned(),
+                    state.form.deadlineISO.zoned().takeIf {
+                        state.form.scheduledStartISO != null
+                    },
+                ),
             posted = false,
             offers = state.form.way.asksPrice,
             levels = state.levels,
@@ -336,7 +345,7 @@ private fun OnlyYouSeeThis(
             emptyList()
         } else {
             listOf(
-                "Total limit, with fees" to if (terms.limit.isEmpty()) "None" else "$${terms.limit}",
+                "Max total, with fees" to if (terms.limit.isEmpty()) "None" else "$${terms.limit}",
                 ("Must include" to mustWords(asked, terms.must)).takeIf { asked.isNotEmpty() },
                 "Compare until" to untilWords(terms.until ?: form.untilShown()).orEmpty(),
                 ("What matters most" to terms.priority.label).takeIf { terms.priority != DealPriority.BestValue },
