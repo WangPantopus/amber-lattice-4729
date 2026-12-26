@@ -172,7 +172,7 @@ class CrewDayVisitViewModel
 
         fun cancelDates() {
             val proposal = visit?.proposal ?: return
-            step("cancel_dates") { repository.pickDate(id, proposal.id, "cancel") }
+            step(NO_DATE) { repository.pickDate(id, proposal.id, "cancel") }
         }
 
         fun answerExtra(approve: Boolean) {
@@ -289,6 +289,7 @@ class CrewDayVisitViewModel
             const val DATES = "dates"
             const val REPORT = "report"
             const val LEAVE = "leave"
+            const val NO_DATE = "cancel_dates"
             const val PRICE_PHOTOS = 3
             private const val SETUP = "crewDay.card.setup"
             private const val SAVED = "crewDay.card.saved"

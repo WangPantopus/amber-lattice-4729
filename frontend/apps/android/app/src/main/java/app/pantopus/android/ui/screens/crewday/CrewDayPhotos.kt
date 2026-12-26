@@ -400,5 +400,5 @@ private fun rememberStored(photo: CrewDayPhotoDto): ImageRequest {
 
 private val PICKED = 88.dp
 private val LEAD_MIN = 160.dp
-private val LEAD_MAX = 420.dp
+private val LEAD_MAX = 320.dp
 private val HAIRLINE = 1.dp

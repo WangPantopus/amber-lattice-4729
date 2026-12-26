@@ -135,7 +135,7 @@ fun CrewDayBoardScreen(
                 ContentDetailTopBarAction(PantopusIcon.QrCode, "Share or print", "crewDay.sharePrint") { open(CrewDayBoardSheet.Share) }
             },
     ) { page ->
-        CrewDayColumn {
+        CrewDayColumn(stands = page.state.key) {
             BoardHead(page)
             if (sheet == null) CrewDayProblem(problem)
             BoardFirst(page, busy, actions, ::open)
@@ -298,7 +298,7 @@ private fun Route(
         route.stops.forEachIndexed { at, home ->
             Column {
                 HomeRow(home, at = at + 1) { actions.onOpenHome(home.id, null) }
-                if (route.stops.size > 1) {
+                if (route.stops.size > 1 && route.done < route.total) {
                     MoveStop(home, at, route.stops.size, enabled = busy == null) { to ->
                         val ids = route.stops.map { it.id }.toMutableList()
                         ids.add(to, ids.removeAt(at))

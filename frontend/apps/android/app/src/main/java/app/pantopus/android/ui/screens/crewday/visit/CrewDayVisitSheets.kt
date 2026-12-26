@@ -39,6 +39,7 @@ internal fun CrewDayVisitSheets(
     sheet: CrewDayVisitSheet?,
     visit: CrewDayVisitDto,
     viewModel: CrewDayVisitViewModel,
+    onNoDate: () -> Unit,
     onClose: () -> Unit,
 ) {
     val busy by viewModel.busy.collectAsStateWithLifecycle()
@@ -51,7 +52,8 @@ internal fun CrewDayVisitSheets(
         CrewDayVisitSheet.Card -> CardSheet(visit, viewModel, busy, problem, onClose)
         CrewDayVisitSheet.Details -> DetailsSheet(visit, viewModel, busy, problem, onClose)
         CrewDayVisitSheet.Access -> AccessSheet(visit, viewModel, busy, problem, onClose)
-        CrewDayVisitSheet.Dates -> if (proposal != null) DatesSheet(visit, proposal, viewModel, busy, problem, onClose)
+        CrewDayVisitSheet.Dates -> if (proposal != null) DatesSheet(visit, proposal, viewModel, busy, problem, onNoDate, onClose)
+        CrewDayVisitSheet.NoDate -> if (proposal != null) LeaveSheet(visit, viewModel, busy, problem, onClose, fromDates = true)
         CrewDayVisitSheet.Report -> ReportSheet(visit, viewModel, busy, problem, onClose)
         CrewDayVisitSheet.Leave -> LeaveSheet(visit, viewModel, busy, problem, onClose)
     }
@@ -200,6 +202,7 @@ private fun DatesSheet(
     viewModel: CrewDayVisitViewModel,
     busy: String?,
     problem: String?,
+    onNoDate: () -> Unit,
     onClose: () -> Unit,
 ) {
     var picked by rememberSaveable(proposal.id) { mutableStateOf(proposal.dates.firstOrNull()?.date.orEmpty()) }
@@ -217,7 +220,7 @@ private fun DatesSheet(
             busy = busy == CrewDayVisitViewModel.DATES,
             enabled = picked.isNotEmpty(),
         )
-        CrewDayButton("None of these, cancel free", viewModel::cancelDates, style = CrewDayButtonStyle.Quiet, busy = busy == "cancel_dates")
+        CrewDayButton("None of these, cancel free", onNoDate, style = CrewDayButtonStyle.Quiet)
     }
 }
 
@@ -283,6 +286,8 @@ private fun LeaveSheet(
     busy: String?,
     problem: String?,
     onClose: () -> Unit,
+    /** From the new dates: none of them work, which the crew hears as its answer. */
+    fromDates: Boolean = false,
 ) {
     val booked = visit.agreement != null
     CrewDaySheet(if (booked) "Cancel your visit?" else "Close your request?", onClose, "crewDay.leave") {
@@ -298,9 +303,9 @@ private fun LeaveSheet(
         CrewDayProblem(problem)
         CrewDayButton(
             if (booked) "Yes, cancel free" else "Yes, close it",
-            viewModel::leave,
+            if (fromDates) viewModel::cancelDates else viewModel::leave,
             Modifier.testTag("crewDay.leave.button"),
-            busy = busy == CrewDayVisitViewModel.LEAVE,
+            busy = busy == CrewDayVisitViewModel.LEAVE || busy == CrewDayVisitViewModel.NO_DATE,
         )
         CrewDayButton(if (booked) "Keep my visit" else "Keep it open", onClose, style = CrewDayButtonStyle.Secondary)
     }

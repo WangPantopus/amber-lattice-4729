@@ -75,7 +75,7 @@ fun CrewDayHomeScreen(
         sheet = key
     }
     CrewDayPage(state.loaded?.label ?: "Home", onBack, state, viewModel::load, "crewDay.home", toast, crew = true) { home ->
-        CrewDayColumn {
+        CrewDayColumn(stands = home.state.key) {
             HomeHead(home)
             if (sheet == null) CrewDayProblem(problem)
             HomeSteps(home, busy) { key ->

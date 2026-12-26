@@ -21,7 +21,11 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -96,14 +100,25 @@ fun <T> CrewDayPage(
     }
 }
 
-/** A page's scrolling column, in the middle of a wide window. */
+/**
+ * A page's scrolling column, in the middle of a wide window. When [stands] changes (the visit is paid, the day is
+ * confirmed), the page goes back to its top, where it says so.
+ */
 @Composable
 fun CrewDayColumn(
     modifier: Modifier = Modifier,
     scroll: ScrollState = rememberScrollState(),
     padded: Boolean = true,
+    stands: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    var shown by rememberSaveable { mutableStateOf(stands) }
+    LaunchedEffect(stands) {
+        if (stands != shown) {
+            shown = stands
+            scroll.animateScrollTo(0)
+        }
+    }
     Box(modifier = modifier.fillMaxSize().verticalScroll(scroll), contentAlignment = Alignment.TopCenter) {
         Column(
             modifier =

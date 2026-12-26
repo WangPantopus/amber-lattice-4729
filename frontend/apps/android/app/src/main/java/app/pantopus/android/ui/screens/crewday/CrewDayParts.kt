@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -317,6 +318,7 @@ data class CrewDayRowText(
 )
 
 private const val SHORT_VALUE = 12
+private const val LARGE_TEXT = 1.5f
 
 /** Words on the left, their amount or answer on the right; both wrap, so nothing is cut at a large text size. */
 @Composable
@@ -328,24 +330,37 @@ fun CrewDayRows(
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         rows.forEach { row ->
-            Row(
-                modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
-                horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
-            ) {
+            // At the largest text sizes a long answer goes under its words, instead of a few letters a line beside them.
+            val under = row.value.length > SHORT_VALUE && LocalDensity.current.fontScale >= LARGE_TEXT
+            val words: @Composable (Modifier) -> Unit = {
                 Text(
                     row.label,
                     style = if (row.strong) smallBold else PantopusTextStyle.small,
                     color = if (row.strong) ink else quiet,
-                    modifier = Modifier.weight(1f),
+                    modifier = it,
                 )
+            }
+            val answer: @Composable (Modifier) -> Unit = {
                 Text(
                     row.value,
                     style = if (row.strong) semibold else PantopusTextStyle.small.copy(fontWeight = FontWeight.Medium),
                     color = ink,
-                    textAlign = TextAlign.End,
-                    // An amount takes only its own width, and leaves the rest to the words.
-                    modifier = if (row.value.length <= SHORT_VALUE) Modifier else Modifier.weight(1.2f),
+                    textAlign = if (under) TextAlign.Start else TextAlign.End,
+                    modifier = it,
                 )
+            }
+            val whole = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}
+            if (under) {
+                Column(modifier = whole) {
+                    words(Modifier)
+                    answer(Modifier)
+                }
+            } else {
+                Row(modifier = whole, horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
+                    words(Modifier.weight(1f))
+                    // An amount takes only its own width, and leaves the rest to the words.
+                    answer(if (row.value.length <= SHORT_VALUE) Modifier else Modifier.weight(1.2f))
+                }
             }
         }
     }

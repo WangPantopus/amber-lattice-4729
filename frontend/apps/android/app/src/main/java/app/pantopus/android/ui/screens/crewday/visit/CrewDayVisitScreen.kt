@@ -71,7 +71,9 @@ data class CrewDayVisitActions(
 )
 
 /** The steps that open a sheet; the others are done with the tap. */
-enum class CrewDayVisitSheet { Reserve, Card, Details, Access, Dates, Report, Leave }
+
+/** [NoDate]: none of the offered dates work, which cancels the visit. */
+enum class CrewDayVisitSheet { Reserve, Card, Details, Access, Dates, NoDate, Report, Leave }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -122,7 +124,7 @@ fun CrewDayVisitScreen(
     ) { page ->
         val thread = remember { BringIntoViewRequester() }
         val scope = rememberCoroutineScope()
-        CrewDayColumn {
+        CrewDayColumn(stands = page.state.key) {
             VisitHead(page)
             Share(page)
             page.work?.let { work ->
@@ -144,7 +146,7 @@ fun CrewDayVisitScreen(
                     "pick_date" -> open(CrewDayVisitSheet.Dates)
                     "report", "add_to_report" -> open(CrewDayVisitSheet.Report)
                     "leave" -> open(CrewDayVisitSheet.Leave)
-                    "cancel_dates" -> viewModel.cancelDates()
+                    "cancel_dates" -> open(CrewDayVisitSheet.NoDate)
                     "gate_ready" -> viewModel.gateReady()
                     "looks_good" -> viewModel.looksGood()
                     "approve_extra" -> viewModel.answerExtra(approve = true)
@@ -164,7 +166,7 @@ fun CrewDayVisitScreen(
             Extras(page, toast, viewModel::remind)
         }
     }
-    if (visit != null) CrewDayVisitSheets(sheet, visit, viewModel, onClose = { open(null) })
+    if (visit != null) CrewDayVisitSheets(sheet, visit, viewModel, onNoDate = { open(CrewDayVisitSheet.NoDate) }, onClose = { open(null) })
 }
 
 @Composable
