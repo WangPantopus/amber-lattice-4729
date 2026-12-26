@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- What only voice calls need. In the app when `voiceCalls` is true in app/build.gradle.kts, and not at all when it is
-     false: Google Play asks for a declaration and a video of each of these. See NEXT_STEPS.md, "Voice calls". -->
+<!-- What only voice calls need. In the app when `voiceCalls` is true in app/build.gradle.kts; when it is false,
+     src/nocalls/AndroidManifest.xml goes in instead. Google Play asks for a declaration and a video of a call. See
+     NEXT_STEPS.md, "Voice calls". -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
@@ -11,6 +12,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- The whole app has this one; it stands here too because the service below needs it. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
