@@ -66,6 +66,9 @@ data class ResultsMeterDto(
 data class ResultsTileDto(
     val label: String = "",
     val value: String = "",
+    /** A line under it ("$2.70 of ads each"). */
+    val sub: String? = null,
+    /** `success`, `error` or `warning`; any other is plain. */
     val tone: String? = null,
     @Json(name = "private") val isPrivate: Boolean = false,
 )
@@ -92,10 +95,13 @@ data class ResultsNextDto(
 
 @JsonClass(generateAdapter = true)
 data class ResultsActionDto(
-    /** `draft`, `ordering_settings` or `scan_coupon`; no button is drawn for one this app doesn't know. */
+    /**
+     * `draft`, `ordering_settings`, `scan_coupon`, `totals`, `remind`, `punch_card` or, on the totals, `new_draft`; no
+     * button is drawn for one this app doesn't know.
+     */
     val kind: String = "",
     val label: String = "",
-    /** For `draft`: what the new draft changes. */
+    /** For `draft`: what the new draft changes; for `new_draft`: the kind of coupon it starts with. */
     val change: String? = null,
 )
 
@@ -116,7 +122,7 @@ data class ResultsRowDto(
     val strong: Boolean = false,
     /** A bar's length, 0 to 1. */
     val fraction: Double = 0.0,
-    /** A bar's: `primary` or `accent`. */
+    /** A bar's: `primary` or `accent`; a line's: `success` or `error`. */
     val tone: String? = null,
 )
 
@@ -151,7 +157,7 @@ data class ResultsChoiceDto(
 
 @JsonClass(generateAdapter = true)
 data class ResultsSectionDto(
-    /** `mailbox`, `interest`, `sales`, `paid`, `compare`, `when`, `expect`; any other is drawn the same way. */
+    /** `mailbox`, `interest`, `sales`, `paid`, `profit`, `compare`, `people`, `when`, `expect`; any other is drawn the same way. */
     val key: String = "",
     val icon: String = "",
     val title: String = "",
@@ -167,6 +173,9 @@ data class ResultsSectionDto(
     val choices: List<ResultsChoiceDto> = emptyList(),
     /** How many of [choices] can be chosen. */
     val most: Int = 2,
+    /** Asked above the rows, of someone who may answer it. */
+    val ask: ResultsAskDto? = null,
+    val action: ResultsActionDto? = null,
 )
 
 /** `POST …/mail-campaigns/:id/draft-again` body: the change a results page's button names. */

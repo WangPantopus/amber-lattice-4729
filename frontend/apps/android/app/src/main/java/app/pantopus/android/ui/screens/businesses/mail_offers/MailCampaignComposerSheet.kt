@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +20,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -46,6 +49,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -84,14 +88,16 @@ import java.util.Locale
 /**
  * Wave E: the "Send local mail" sheet (spec §2, surface 1; the prototype's first tab on a phone). Format, the offer
  * with its ticket drawn live, the audience as a coverage ring with the server's reach and paper comparison (never a
- * home), then the budget, the morning it goes out, the lock-and-refund notice and Stripe's checkout. A customer note
- * is free and takes three steps.
+ * home), then the budget, the morning it goes out, what to expect of it, the lock-and-refund notice and Stripe's checkout.
+ * A customer note is free and takes three steps.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MailCampaignComposerSheet(
     businessName: String,
     viewModel: MailCampaignComposerViewModel,
+    /** Opens the ordering settings over the sheet; null for someone who can't change them. */
+    onOrderingSettings: (() -> Unit)?,
     onDismiss: () -> Unit,
     /** The campaign was funded or the note sent: the list reads again, and its page opens when there is one. */
     onDone: (campaignId: String?) -> Unit,
@@ -173,7 +179,9 @@ fun MailCampaignComposerSheet(
             }
             when (form.step) {
                 0 -> {
+                    GoalPicker(state, viewModel)
                     FormatStep(form, viewModel)
+                    NoticePicker(state, viewModel)
                     if (viewModel.hasDraft) {
                         Text(
                             "Start over",
@@ -199,7 +207,7 @@ fun MailCampaignComposerSheet(
                     } else {
                         AudienceStep(state, viewModel)
                     }
-                else -> BudgetStep(state, viewModel)
+                else -> BudgetStep(state, viewModel, onOrderingSettings)
             }
             state.error?.let {
                 Text(it, color = PantopusColors.error, fontSize = 13.sp, modifier = Modifier.testTag("mailComposer.error"))
@@ -252,7 +260,53 @@ private fun ComposerDoneCard(
     }
 }
 
-// ---- step 1: format ----
+// ---- step 1: what they want, and the format ----
+
+/** What the business wants from it: it chooses the format, and who gets it on a later step. */
+@Composable
+private fun GoalPicker(
+    state: ComposerUiState,
+    viewModel: MailCampaignComposerViewModel,
+) {
+    val goals = state.help?.goals.orEmpty()
+    if (goals.isEmpty()) return
+    Overline("What do you want from this?")
+    ChipRow(goals, goals.firstOrNull { it.key == state.form.goal }, { it.label }, { "mailComposer.goal.${it.key}" }) { goal ->
+        viewModel.chooseGoal(goal)
+    }
+}
+
+/** A postcard or a note can start from a notice's words, shown here as they will read. */
+@Composable
+private fun NoticePicker(
+    state: ComposerUiState,
+    viewModel: MailCampaignComposerViewModel,
+) {
+    val form = state.form
+    val notices = state.help?.notices.orEmpty()
+    if (form.format == CampaignFormat.Coupon || notices.isEmpty()) return
+    val picked = notices.firstOrNull { it.headline == form.headline && it.body == form.body }
+    Overline("Start from a notice (optional)")
+    ChipRow(notices, picked, { it.label }, { "mailComposer.notice.${it.key}" }) { notice -> viewModel.startFrom(notice) }
+    if (picked == null) return
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.xl))
+                .background(PantopusColors.appSurface)
+                .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.xl))
+                .padding(Spacing.s4)
+                .testTag("mailComposer.notice.words"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s1),
+    ) {
+        Text(form.headline, color = PantopusColors.appText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(form.body, color = PantopusColors.appTextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
+        if (MailCampaignComposerViewModel.hasBlanks("${form.headline} ${form.body}")) {
+            Text("You fill in what is in [brackets] on the next step.", color = PantopusColors.appTextMuted, fontSize = 12.sp)
+        }
+    }
+}
 
 @Composable
 private fun FormatStep(
@@ -434,7 +488,7 @@ private fun OfferStep(
             fieldTestTag = "mailComposer.minPurchase",
         )
     }
-    if (form.format == CampaignFormat.Postcard) {
+    if (!coupon) {
         Overline("Button (optional)")
         PantopusTextField(
             label = "Button words",
@@ -451,6 +505,12 @@ private fun OfferStep(
             keyboardType = KeyboardType.Uri,
             fieldTestTag = "mailComposer.cta.url",
         )
+        val links = state.help?.links.orEmpty()
+        if (links.isNotEmpty()) {
+            ChipRow(links, links.firstOrNull { it.url == form.ctaUrl }, { it.label }, { "mailComposer.cta.${it.key}" }) { link ->
+                viewModel.leadTo(link)
+            }
+        }
     }
     if (!form.isNote) ExpiryPicker(form, viewModel)
     if (coupon) {
@@ -964,14 +1024,18 @@ private fun NoteAudienceStep(
     }
 }
 
-// ---- step 4: budget, morning, checkout ----
+// ---- step 4: budget, morning, what to expect, checkout ----
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BudgetStep(
     state: ComposerUiState,
     viewModel: MailCampaignComposerViewModel,
+    onOrderingSettings: (() -> Unit)?,
 ) {
     val form = state.form
+    val scope = rememberCoroutineScope()
+    val dayChoice = remember { BringIntoViewRequester() }
     val ours = state.reach?.pantopus
     Overline("Budget: the most you can be charged")
     ChipRow(
@@ -1019,17 +1083,33 @@ private fun BudgetStep(
             )
         }
     }
-    state.reach?.takeIf { it.canLaunch && it.usps != null && it.pantopus != null }?.let { PaperComparison(it) }
+    // What to expect says what paper costs too; the comparison stands here only without it.
+    if (state.locked || state.forecast is ComposerForecast.NotHere || state.forecast is ComposerForecast.Failed) {
+        state.reach?.takeIf { it.canLaunch && it.usps != null && it.pantopus != null }?.let { PaperComparison(it) }
+    }
 
-    Overline("Delivery morning")
-    val tomorrow = LocalDate.now().plusDays(1)
-    val days = listOf<LocalDate?>(null) + (1..6).map { tomorrow.plusDays(it.toLong()) }
-    ChipRow(
-        days,
-        form.deliverOn,
-        { day -> day?.format(DateTimeFormatter.ofPattern("EEE MMM d", Locale.US)) ?: "Next 7:00 a.m. round" },
-        { day -> "mailComposer.deliver.${day ?: "next"}" },
-    ) { day -> viewModel.edit { it.copy(deliverOn = day) } }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s4), modifier = Modifier.bringIntoViewRequester(dayChoice)) {
+        Overline("Delivery morning")
+        val tomorrow = LocalDate.now().plusDays(1)
+        val days = listOf<LocalDate?>(null) + (1..6).map { tomorrow.plusDays(it.toLong()) }
+        ChipRow(
+            days,
+            form.deliverOn,
+            { day -> day?.format(DateTimeFormatter.ofPattern("EEE MMM d", Locale.US)) ?: "Next 7:00 a.m. round" },
+            { day -> "mailComposer.deliver.${day ?: "next"}" },
+        ) { day -> viewModel.edit { it.copy(deliverOn = day) } }
+    }
+
+    // About this very mailer, as it was last saved. One waiting for its payment can only be paid.
+    if (!state.locked) {
+        ForecastCards(
+            state = state,
+            onMargin = viewModel::saveMargin,
+            onRetry = viewModel::retryForecast,
+            onOrderingSettings = onOrderingSettings,
+            onChangeDay = { scope.launch { dayChoice.bringIntoView() } },
+        )
+    }
 
     Row(
         modifier =
@@ -1094,6 +1174,7 @@ private fun <T> ChipRow(
                         .background(if (on) PantopusColors.business else PantopusColors.appSurface)
                         .border(1.dp, if (on) PantopusColors.business else PantopusColors.appBorder, RoundedCornerShape(Radii.pill))
                         .clickable(role = Role.RadioButton) { onPick(option) }
+                        .semantics { selected = on }
                         .padding(horizontal = Spacing.s3, vertical = Spacing.s2)
                         .testTag(testTag(option)),
             )

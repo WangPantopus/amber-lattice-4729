@@ -6,12 +6,18 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessLocationDto
+import app.pantopus.android.data.api.models.mailoffers.CampaignForecastDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignFundingSheetDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignOrderTargetDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignOrderTargetOptionDto
+import app.pantopus.android.data.api.models.mailoffers.ComposerGoalDto
+import app.pantopus.android.data.api.models.mailoffers.ComposerHelpDto
+import app.pantopus.android.data.api.models.mailoffers.ComposerLinkDto
+import app.pantopus.android.data.api.models.mailoffers.ComposerNoticeDto
 import app.pantopus.android.data.api.models.mailoffers.EstimateReachRequest
 import app.pantopus.android.data.api.models.mailoffers.MailCampaignDto
 import app.pantopus.android.data.api.models.mailoffers.ReachEstimateDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.businesses.moneyMessage
@@ -27,6 +33,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -79,6 +87,8 @@ enum class AudienceSegment(
 /** Everything the four steps hold. Counts, costs and reach are the server's. */
 data class ComposerForm(
     val step: Int = 0,
+    /** What the business wants from it, one of the server's goals; it only chooses what is offered first. */
+    val goal: String? = null,
     val format: CampaignFormat = CampaignFormat.Coupon,
     val discountType: DiscountType = DiscountType.Percent,
     val percent: String = "25",
@@ -107,7 +117,7 @@ data class ComposerForm(
     val expiresOn: LocalDate? = null,
     /** The photo's address, once uploaded (16:9). */
     val heroImageUrl: String? = null,
-    /** A postcard's call to action: both or neither. */
+    /** A postcard's or a note's button: both or neither. */
     val ctaLabel: String = "",
     val ctaUrl: String = "",
     /** 2 to 8 letters or digits the code starts with; empty leaves it to the server. */
@@ -155,6 +165,25 @@ data class MadeFrom(
     val step: Int,
 )
 
+/** What the last step says about the mailer, once it is saved: the server's words, never a stop. */
+sealed interface ComposerForecast {
+    /** Being worked out for the first time. */
+    data object Waiting : ComposerForecast
+
+    /** [stale]: why a newer one couldn't be read, while this one is from before the last change. */
+    data class Shown(
+        val forecast: CampaignForecastDto,
+        val stale: String? = null,
+    ) : ComposerForecast
+
+    data class Failed(
+        val message: String,
+    ) : ComposerForecast
+
+    /** A server from before forecasts: the comparison with paper stands in its place. */
+    data object NotHere : ComposerForecast
+}
+
 data class ComposerUiState(
     val form: ComposerForm = ComposerForm(),
     val reach: ReachEstimateDto? = null,
@@ -171,6 +200,11 @@ data class ComposerUiState(
     /** The business's locations, to choose between when there is more than one. */
     val locations: List<BusinessLocationDto> = emptyList(),
     val madeFrom: MadeFrom? = null,
+    /** Goals, notices to start from and where a button can lead; null without them, and the composer is as it was. */
+    val help: ComposerHelpDto? = null,
+    val forecast: ComposerForecast = ComposerForecast.Waiting,
+    /** What the business keeps of a sale is being saved. */
+    val savingMargin: Boolean = false,
     val photoUploading: Boolean = false,
     /** Why the last photo wasn't added, said beside the photo control. */
     val photoError: String? = null,
@@ -194,7 +228,8 @@ data class ComposerDone(
 /**
  * Wave E: "Send local mail", the composer behind Mail & Offers (spec §2, surface 1). Four steps for a paid mailer
  * (format, offer, audience, budget and checkout) and three for a free customer note. The reach and every cost come
- * from `POST …/estimate-reach`; the draft is saved with `POST`/`PATCH …/mail-campaigns` when the last step is reached,
+ * from `POST …/estimate-reach`; the draft is saved with `POST`/`PATCH …/mail-campaigns` when the last step is reached and
+ * a moment after each change there, so what to expect (`GET …/forecast`) is about this budget and this morning; it is
  * then funded through Stripe's payment sheet (`…/fund`, `…/confirm-funding`) or, for a note, sent (`…/send-note`).
  */
 @HiltViewModel
@@ -239,6 +274,18 @@ class MailCampaignComposerViewModel
         /** Saving, then funding or sending, the mailer on the sheet. */
         private var finishing: Job? = null
 
+        /** The last step's own save, still waiting for them to stop changing things. */
+        private var settling: Job? = null
+
+        /** One save at a time, so a new mailer is never made twice. */
+        private val saving = Mutex()
+
+        /** Which mailer is on the sheet: an answer for the one before it changes nothing here. */
+        private var mailer = 0
+
+        /** Only the newest forecast counts. */
+        private var forecastTurn = 0
+
         /** One id per checkout, so asking again returns the same payment sheet. */
         private var fundRequestId: String = newRequestId()
 
@@ -250,15 +297,37 @@ class MailCampaignComposerViewModel
             _showing.value = true
             if (_state.value.done != null || _state.value.draft != null) startOver()
             loadOrderTargets()
+            expectSoon()
+        }
+
+        /** The kind of coupon the unfinished mailer was started with, when the totals page suggested one. */
+        private var startedWith: String? = null
+
+        /** A new coupon of the kind the totals page suggested ([DiscountType.key]); one already begun is still there. */
+        fun openWith(kind: String) {
+            val type = DiscountType.entries.firstOrNull { it.key == kind } ?: return open()
+            if (startedWith != kind || _state.value.done != null || _state.value.draft != null) {
+                startOver()
+                startedWith = kind
+                _state.update { it.copy(form = it.form.copy(format = CampaignFormat.Coupon, discountType = type)) }
+            }
+            open()
         }
 
         fun startOver() {
             leaveMailer()
-            _state.value = ComposerUiState(orderTargets = _state.value.orderTargets, locations = _state.value.locations)
+            _state.value = blank()
         }
+
+        /** Nothing written yet; what the business can choose from stays. */
+        private fun blank() = _state.value.let { ComposerUiState(orderTargets = it.orderTargets, locations = it.locations, help = it.help) }
 
         /** Another mailer takes this one's place on the sheet: an answer still on its way is not for the new one. */
         private fun leaveMailer() {
+            mailer++
+            forecastTurn++
+            startedWith = null
+            settling?.cancel()
             reachJob?.cancel()
             finishing?.cancel()
             _checkout.value = null
@@ -277,7 +346,7 @@ class MailCampaignComposerViewModel
         ) {
             _showing.value = true
             leaveMailer()
-            _state.value = ComposerUiState(working = true, orderTargets = _state.value.orderTargets, locations = _state.value.locations)
+            _state.value = blank().copy(working = true)
             loadOrderTargets()
             viewModelScope.launch {
                 when (val result = offers.campaign(businessId, campaignId)) {
@@ -315,6 +384,38 @@ class MailCampaignComposerViewModel
                 val targets = (offers.orderTargets(businessId) as? NetworkResult.Success)?.data ?: return@launch
                 _state.update { it.copy(orderTargets = targets) }
             }
+            viewModelScope.launch {
+                val help = (offers.composerHelp(businessId) as? NetworkResult.Success)?.data ?: return@launch
+                _state.update { it.copy(help = help) }
+            }
+        }
+
+        /** What they want from it chooses the format and who it is for; a second tap takes the goal back and changes nothing else. */
+        fun chooseGoal(goal: ComposerGoalDto) =
+            edit { form ->
+                if (form.goal == goal.key) return@edit form.copy(goal = null)
+                form.copy(
+                    goal = goal.key,
+                    format = CampaignFormat.entries.firstOrNull { it.key == goal.format } ?: form.format,
+                    segment = AudienceSegment.entries.firstOrNull { it.key == goal.segment } ?: AudienceSegment.All,
+                )
+            }
+
+        /** Words to start from; what is in [brackets] is filled in on the next step. */
+        fun startFrom(notice: ComposerNoticeDto) =
+            edit {
+                it.copy(
+                    headline = notice.headline.take(HEADLINE_MAX),
+                    body = notice.body.take(BODY_MAX),
+                    ctaLabel = notice.cta?.label.orEmpty(),
+                    ctaUrl = notice.cta?.url.orEmpty(),
+                )
+            }
+
+        /** Where the button leads. Words of their own stay; ones a link brought give way to this link's. */
+        fun leadTo(link: ComposerLinkDto) {
+            val brought = _state.value.help?.links.orEmpty().map { it.words }
+            edit { it.copy(ctaUrl = link.url, ctaLabel = if (it.ctaLabel.isBlank() || it.ctaLabel in brought) link.words else it.ctaLabel) }
         }
 
         /** A photo the business picked: uploaded (the server crops it to 16:9), then shown on the ticket. */
@@ -351,6 +452,7 @@ class MailCampaignComposerViewModel
                 before.radiusMiles != after.radiusMiles || before.byZip != after.byZip || before.zipcodes != after.zipcodes ||
                     before.segment != after.segment || before.budgetCents != after.budgetCents || before.format != after.format
             if (audienceMoved && after.step >= AUDIENCE_STEP) estimate(debounce = true)
+            if (before.budgetCents != after.budgetCents || before.deliverOn != after.deliverOn) expectSoon()
         }
 
         fun setCustomBudget(text: String) {
@@ -374,7 +476,15 @@ class MailCampaignComposerViewModel
         }
 
         fun back() {
-            _state.update { it.copy(form = it.form.copy(step = (it.form.step - 1).coerceAtLeast(0)), error = null) }
+            settling?.cancel()
+            forecastTurn++
+            _state.update {
+                it.copy(
+                    form = it.form.copy(step = (it.form.step - 1).coerceAtLeast(0)),
+                    error = null,
+                    forecast = ComposerForecast.Waiting,
+                )
+            }
         }
 
         /** Continue: the step's own fields are checked here, in plain words; the server checks everything again. */
@@ -389,6 +499,7 @@ class MailCampaignComposerViewModel
             val nextStep = form.step + 1
             _state.update { it.copy(form = form.copy(step = nextStep), error = null) }
             if (nextStep >= AUDIENCE_STEP) estimate(debounce = false)
+            expectSoon()
         }
 
         private fun problemWith(form: ComposerForm): String? =
@@ -418,9 +529,12 @@ class MailCampaignComposerViewModel
         private fun problemWithExtras(form: ComposerForm): String? {
             val delivery = form.deliverOn ?: LocalDate.now().plusDays(1)
             val hasCta = form.ctaLabel.isNotBlank() || form.ctaUrl.isNotBlank()
+            val written = form.format != CampaignFormat.Coupon
             return when {
                 form.expiresOn != null && !form.expiresOn.isAfter(delivery) -> "The last day has to be after the delivery morning."
-                form.format != CampaignFormat.Postcard || !hasCta -> null
+                // A notice's blanks: "We’re closed [day]" never goes out like that.
+                written && listOf(form.headline, form.subline, form.body).any { hasBlanks(it) } -> "Fill in the words in [brackets] first."
+                !written || !hasCta -> null
                 form.ctaLabel.isBlank() || form.ctaUrl.isBlank() -> "A button needs both its words and its link."
                 !form.ctaUrl.trim().startsWith("https://") -> "The button's link starts with https://."
                 else -> null
@@ -484,10 +598,85 @@ class MailCampaignComposerViewModel
 
         fun retryReach() = estimate(debounce = false)
 
+        // ---- what to expect ----
+
+        /**
+         * On a paid mailer's last step: it is saved a moment after they stop changing it, and what to expect is read about
+         * the mailer as it was saved.
+         */
+        private fun expectSoon(waitMs: Long = SETTLE_MS) {
+            settling?.cancel()
+            if (!expects()) return
+            settling =
+                viewModelScope.launch {
+                    delay(waitMs)
+                    // On its own: a change that comes meanwhile starts another, and never cuts off a save on its way.
+                    viewModelScope.launch { saveAndExpect() }
+                }
+        }
+
+        private fun expects(): Boolean = _state.value.let { it.form.isLastStep && !it.form.isNote && !it.locked && it.done == null }
+
+        private suspend fun saveAndExpect() {
+            val saved = saveDraft(quietly = true) ?: return
+            if (expects()) readForecast(saved.id)
+        }
+
+        private suspend fun readForecast(campaignId: String) {
+            val mine = ++forecastTurn
+            val result = offers.forecast(businessId, campaignId)
+            if (mine != forecastTurn) return
+            when (result) {
+                is NetworkResult.Success -> _state.update { it.copy(forecast = ComposerForecast.Shown(result.data)) }
+                is NetworkResult.Failure ->
+                    if (result.error is NetworkError.NotFound) {
+                        _state.update { it.copy(forecast = ComposerForecast.NotHere) }
+                    } else {
+                        noForecast(result.error.moneyMessage("Couldn't work out what to expect."))
+                    }
+            }
+        }
+
+        /** The last answer stays, and says it is from before. */
+        private fun noForecast(why: String) {
+            _state.update {
+                val shown = it.forecast as? ComposerForecast.Shown
+                it.copy(forecast = shown?.copy(stale = why) ?: ComposerForecast.Failed(why))
+            }
+        }
+
+        fun retryForecast() {
+            _state.update { if (it.forecast is ComposerForecast.Failed) it.copy(forecast = ComposerForecast.Waiting) else it }
+            expectSoon(waitMs = 0)
+        }
+
+        /** The ordering settings were changed over the sheet: the checks are read again. */
+        fun checkAgain() {
+            val saved = _state.value.draft ?: return
+            if (_showing.value && expects()) viewModelScope.launch { readForecast(saved.id) }
+        }
+
+        /** What the business keeps of a full-price sale; null forgets it. How many sales cover the mailing is read again. */
+        fun saveMargin(percent: Int?) {
+            val draft = _state.value.draft ?: return
+            if (_state.value.savingMargin) return
+            _state.update { it.copy(savingMargin = true, error = null) }
+            viewModelScope.launch {
+                when (val result = offers.saveMargin(businessId, percent)) {
+                    is NetworkResult.Success -> if (expects()) readForecast(draft.id)
+                    is NetworkResult.Failure ->
+                        _state.update { it.copy(error = result.error.moneyMessage("Couldn't save that just now. Please try again.")) }
+                }
+                _state.update { it.copy(savingMargin = false) }
+            }
+        }
+
         // ---- save, fund, send ----
 
         private fun finish() {
             if (_state.value.working) return
+            // From here this save is the one that counts.
+            settling?.cancel()
             _state.update { it.copy(working = true, error = null) }
             finishing =
                 viewModelScope.launch {
@@ -496,20 +685,27 @@ class MailCampaignComposerViewModel
                 }
         }
 
-        private suspend fun saveDraft(): MailCampaignDto? {
-            val existing = _state.value.draft
-            // A campaign waiting for its payment can't be changed: it is paid as it was saved.
-            if (existing != null && _state.value.locked) return existing
-            val result = offers.saveCampaign(businessId, existing?.id, body(_state.value.form))
-            return when (result) {
-                is NetworkResult.Success -> result.data.also { saved -> _state.update { it.copy(draft = saved) } }
-                is NetworkResult.Failure -> {
-                    if (existing != null && result.error.serverCode == CAMPAIGN_LOCKED) {
-                        showLocked(existing.id)
-                    } else {
-                        fail(result.error.moneyMessage("Couldn't save this mailer. Check it and try again."))
+        /** [quietly]: the last step's own save, which gives way to paying and says what went wrong where the forecast stands. */
+        private suspend fun saveDraft(quietly: Boolean = false): MailCampaignDto? {
+            val mine = mailer
+            return saving.withLock {
+                val existing = _state.value.draft
+                if (mine != mailer || (quietly && _state.value.working)) return@withLock null
+                // A campaign waiting for its payment can't be changed: it is paid as it was saved.
+                if (existing != null && _state.value.locked) return@withLock existing
+                val result = offers.saveCampaign(businessId, existing?.id, body(_state.value.form))
+                if (mine != mailer) return@withLock null
+                when (result) {
+                    is NetworkResult.Success -> result.data.also { saved -> _state.update { it.copy(draft = saved) } }
+                    is NetworkResult.Failure -> {
+                        val why = result.error.moneyMessage("Couldn't save this mailer. Check it and try again.")
+                        when {
+                            existing != null && result.error.serverCode == CAMPAIGN_LOCKED -> showLocked(existing.id)
+                            quietly -> noForecast(why)
+                            else -> fail(why)
+                        }
+                        null
                     }
-                    null
                 }
             }
         }
@@ -640,6 +836,8 @@ class MailCampaignComposerViewModel
             val coupon = form.format == CampaignFormat.Coupon
             val json = JSONObject()
             json.put("name", form.headline.trim().take(NAME_MAX))
+            // Only to a server that has goals.
+            if (_state.value.help != null || form.goal != null) json.put("goal", form.goal ?: JSONObject.NULL)
             json.put("format", form.format.key)
             json.put(
                 "audience_mode",
@@ -660,7 +858,7 @@ class MailCampaignComposerViewModel
             json.put("deliver_on", form.deliverOn?.format(DateTimeFormatter.ISO_LOCAL_DATE) ?: JSONObject.NULL)
             json.put("expires_on", form.expiresOn?.format(DateTimeFormatter.ISO_LOCAL_DATE) ?: JSONObject.NULL)
             if (form.expiresOn == null) json.put("expires_in_days", form.expiresInDays)
-            val cta = form.format == CampaignFormat.Postcard && form.ctaLabel.isNotBlank() && form.ctaUrl.isNotBlank()
+            val cta = !coupon && form.ctaLabel.isNotBlank() && form.ctaUrl.isNotBlank()
             json.put(
                 "creative",
                 JSONObject()
@@ -718,9 +916,17 @@ class MailCampaignComposerViewModel
             private const val MAX_ZIPS = 5
             private const val MIN_AMOUNT_OFF = 50
             private const val DEBOUNCE_MS = 350L
+
+            /** How long the last step waits after a change before it saves the draft. */
+            private const val SETTLE_MS = 600L
             private const val CAMPAIGN_LOCKED = "CAMPAIGN_LOCKED"
             private val ZIP = Regex("^\\d{5}$")
             private val CODE_PREFIX = Regex("^[A-Za-z0-9]{2,8}$")
+            private val BLANK = Regex("\\[[^\\]]+\\]")
+
+            /** Words still to be filled in, as a notice leaves them: "We open [day]". */
+            fun hasBlanks(words: String): Boolean = BLANK.containsMatchIn(words)
+
             val RADII = listOf(0.5, 1.0, 2.0, 3.0, 5.0)
 
             /** What a campaign starts at, but for a small area. */
@@ -752,6 +958,7 @@ class MailCampaignComposerViewModel
                 val budget = saved?.budgetTotalCents ?: campaign.budgetTotalCents
                 val segment = saved?.audienceSegment ?: campaign.audienceSegment
                 return ComposerForm(
+                    goal = saved?.goal,
                     format = format,
                     discountType = type,
                     percent = offer?.discountValue?.takeIf { type == DiscountType.Percent }?.toString() ?: "25",

@@ -1,10 +1,12 @@
 package app.pantopus.android.data.mailoffers
 
+import app.pantopus.android.data.api.models.mailoffers.CampaignForecastDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignFundingResultDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignFundingSheetDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignLifecycleResultDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignMetricsDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignOrderTargetOptionDto
+import app.pantopus.android.data.api.models.mailoffers.ComposerHelpDto
 import app.pantopus.android.data.api.models.mailoffers.CouponRedeemedDto
 import app.pantopus.android.data.api.models.mailoffers.CouponScanRequest
 import app.pantopus.android.data.api.models.mailoffers.DraftAgainRequest
@@ -18,10 +20,16 @@ import app.pantopus.android.data.api.models.mailoffers.HomeMailPreferencesRespon
 import app.pantopus.android.data.api.models.mailoffers.LocalOfferDto
 import app.pantopus.android.data.api.models.mailoffers.MailCampaignDto
 import app.pantopus.android.data.api.models.mailoffers.MailCampaignResponse
+import app.pantopus.android.data.api.models.mailoffers.MailCampaignsResponse
+import app.pantopus.android.data.api.models.mailoffers.MailMarginDto
+import app.pantopus.android.data.api.models.mailoffers.MailRemindDto
+import app.pantopus.android.data.api.models.mailoffers.MailTotalsPageDto
 import app.pantopus.android.data.api.models.mailoffers.OfferClipDto
 import app.pantopus.android.data.api.models.mailoffers.OfferClipRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferDismissDto
 import app.pantopus.android.data.api.models.mailoffers.OfferDismissRequest
+import app.pantopus.android.data.api.models.mailoffers.OfferFeedbackDto
+import app.pantopus.android.data.api.models.mailoffers.OfferFeedbackRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferPreviewDto
 import app.pantopus.android.data.api.models.mailoffers.OfferPreviewRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferQrDto
@@ -35,6 +43,7 @@ import app.pantopus.android.data.api.models.mailoffers.OfferShareDto
 import app.pantopus.android.data.api.models.mailoffers.OfferTapRequest
 import app.pantopus.android.data.api.models.mailoffers.OffersSeenRequest
 import app.pantopus.android.data.api.models.mailoffers.ReachEstimateDto
+import app.pantopus.android.data.api.models.mailoffers.SavingsPageDto
 import app.pantopus.android.data.api.models.mailoffers.ScannedCouponDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
@@ -80,6 +89,15 @@ class MailOffersRepository
 
         fun noteShelfChanged() {
             _shelfChanged.tryEmit(Unit)
+        }
+
+        private val _offerUsed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+        /** A coupon was used: what the person saved reads again. */
+        val offerUsed: SharedFlow<Unit> = _offerUsed.asSharedFlow()
+
+        fun noteOfferUsed() {
+            _offerUsed.tryEmit(Unit)
         }
 
         /** `business_mail_campaigns` for the signed-in person; null when it couldn't be read, which isn't off. */
@@ -198,6 +216,18 @@ class MailOffersRepository
         /** Tells the others at home about an offer, once for each; the answer says who heard. */
         suspend fun share(deliveryId: String): NetworkResult<OfferShareDto> = safeApiCall { api.share(deliveryId) }
 
+        /** What this home thinks of an offer; "Not for me" also takes it off the shelf. */
+        suspend fun sayAboutOffer(
+            deliveryId: String,
+            what: String,
+        ): NetworkResult<OfferFeedbackDto> =
+            safeApiCall { api.sayAboutOffer(deliveryId, OfferFeedbackRequest(what)) }.also { answer ->
+                if ((answer as? NetworkResult.Success)?.data?.removed == true) noteShelfChanged()
+            }
+
+        /** "Your savings", in the server's words. */
+        suspend fun savings(): NetworkResult<SavingsPageDto> = safeApiCall { api.savings().page }
+
         suspend fun homePreferences(homeId: String): NetworkResult<HomeMailPreferencesResponse> =
             safeApiCall { api.homePreferences(homeId) }
 
@@ -214,12 +244,37 @@ class MailOffersRepository
 
         // ---- the business ----
 
-        suspend fun campaigns(businessId: String): NetworkResult<List<MailCampaignDto>> =
-            safeApiCall {
-                api.campaigns(
-                    businessId,
-                ).campaigns
-            }
+        /** The campaigns, newest first, and the last 90 days on top of them. */
+        suspend fun campaigns(businessId: String): NetworkResult<MailCampaignsResponse> = safeApiCall { api.campaigns(businessId) }
+
+        /** [period]: `90` or `all`. */
+        suspend fun mailTotals(
+            businessId: String,
+            period: String,
+        ): NetworkResult<MailTotalsPageDto> = safeApiCall { api.mailTotals(businessId, period).page }
+
+        /** What the business keeps of a $100 full-price sale, before ads; null forgets it, so it goes as an explicit null. */
+        suspend fun saveMargin(
+            businessId: String,
+            marginPct: Int?,
+        ): NetworkResult<MailMarginDto> =
+            safeApiCall { api.saveMargin(businessId, jsonBody(JSONObject().put("margin_pct", marginPct ?: JSONObject.NULL))) }
+
+        suspend fun composerHelp(businessId: String): NetworkResult<ComposerHelpDto> = safeApiCall { api.composerHelp(businessId) }
+
+        /** What a saved draft is likely to do and cost, and what to know before paying. */
+        suspend fun forecast(
+            businessId: String,
+            campaignId: String,
+        ): NetworkResult<CampaignForecastDto> = safeApiCall { api.forecast(businessId, campaignId) }
+
+        /** A reminder in three weeks, instead of sending the same mail again now. */
+        suspend fun remindLater(
+            businessId: String,
+            campaignId: String,
+        ): NetworkResult<MailRemindDto> = safeApiCall { api.remindLater(businessId, campaignId) }
+
+        private fun jsonBody(body: JSONObject) = body.toString().toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull())
 
         suspend fun estimateReach(
             businessId: String,
@@ -236,7 +291,7 @@ class MailOffersRepository
             body: JSONObject,
         ): NetworkResult<MailCampaignDto> =
             safeApiCall {
-                val json = body.toString().toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull())
+                val json = jsonBody(body)
                 if (campaignId == null) {
                     api.createCampaign(
                         businessId,
