@@ -162,6 +162,7 @@ export default function PrivacySettingsPage() {
                 </label>
                 <select
                   id="privacy-search-visibility"
+                  aria-describedby="privacy-search-visibility-help"
                   value={searchVisibility}
                   onChange={(e) => edit({ search_visibility: e.target.value as SearchVisibilityLevel })}
                   className="w-full px-4 py-2 border border-app-strong rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
@@ -170,6 +171,9 @@ export default function PrivacySettingsPage() {
                   <option value="mutuals">Mutual connections only</option>
                   <option value="nobody">Nobody</option>
                 </select>
+                <p id="privacy-search-visibility-help" className="mt-2 text-sm text-app-secondary">
+                  {SEARCH_VISIBILITY_HELP[searchVisibility]}
+                </p>
               </div>
             </div>
           </div>
@@ -249,6 +253,14 @@ export default function PrivacySettingsPage() {
 }
 
 // ─── Constants ────────────────────────────────────────────────
+
+// The choice closes the profile's page too, not only search (backend/utils/visibilityPolicy.js isSearchable). The same
+// words as on both phones.
+const SEARCH_VISIBILITY_HELP: Record<SearchVisibilityLevel, string> = {
+  everyone: 'Your profile can appear when people search your handle or display name.',
+  mutuals: 'Only connected people can find your profile in search or open its page.',
+  nobody: 'Your profile is hidden from search, and nobody else can open its page, not even your connections.',
+};
 
 // The server shows a 'followers' field to the person's connections and the people they live with, not to whoever
 // follows them (backend/utils/visibilityPolicy.js canViewProfileField).

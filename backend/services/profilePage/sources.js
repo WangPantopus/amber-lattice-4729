@@ -93,6 +93,16 @@ async function homesFrom(rows) {
     .filter((home) => home.verified);
 }
 
+// How each home on somebody's own page was proven (homeFastCheckService.provenBy), beside the check above so it costs
+// no time of its own. A home whose way isn't known says "By Pantopus" rather than a card that was never mailed.
+const PROVEN_SOURCE = { mail: 'mail', document: 'fast_document', landlord: 'landlord', id: 'id' };
+async function provenHomesFrom(userId, rows) {
+  const { provenBy } = require('../homeFastCheckService');
+  const [homes, how] = await Promise.all([homesFrom(rows),
+    provenBy(userId, (rows.occupancies || []).map((row) => row.home_id)).catch(() => new Map())]);
+  return homes.map((home) => (home.source === 'mail' ? { ...home, source: PROVEN_SOURCE[how.get(home.home_id)?.by] || 'proven' } : home));
+}
+
 /**
  * People read as `{ user, profile }` (the account and its Local Profile), named as others see them
  * (services/chatPeople.js, as the old reads name a review's writer): account id → { name, username, avatar }.
@@ -241,7 +251,7 @@ async function sourcesFrom(userId, rows, { pinned = true, owner = false, viewerI
   if (!rows) return {};
   // Hidden and draft pieces are the owner's alone (SPEC phase 2A): nobody else's rows ever carry them.
   return {
-    homes: await homesFrom(rows),
+    homes: await provenHomesFrom(userId, rows),
     paidJobs: rows.paid_jobs || [],
     reviews: reviewsFrom(userId, rows),
     certifications: rows.certifications || [],

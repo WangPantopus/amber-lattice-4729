@@ -75,6 +75,7 @@ import './pulse.css';
 const PulseMap = dynamic(() => import('./PulseMap'), { ssr: false, loading: () => <div className="rp-map" /> });
 const MomentViewer = dynamic(() => import('@/components/moments/MomentViewer'), { ssr: false });
 // One camera for everything (phase 1 piece 11): + opens the Studio, where a Moment or, with "+ Ask / Kind", a post is made.
+const LeftOutPanel = dynamic(() => import('@/components/feed/FeedPreferencesPanel'), { ssr: false });
 const Composer = dynamic(() => import('../MomentComposerEntry'), { ssr: false });
 const Studio = dynamic(() => import('../studio/Studio'), { ssr: false });
 const RetakeView = dynamic(() => import('../retake/RetakeView'), { ssr: false });
@@ -199,7 +200,7 @@ const SEEK_PAGES = 3;
 /** How long the old area's rows may stay for that when the map moved. */
 const SEEK_MS = 2000;
 
-const REACH_NAMES: Record<Reach, string> = { close: 'Close circle', around: 'Around me', explore: 'The world' };
+const REACH_NAMES: Record<Reach, string> = { close: 'Connections', around: 'Around me', explore: 'The world' };
 
 const rowKey = (it: ListItem) => `${it.type}:${it.id}`;
 /** The row these rows show `key` in: its own, or the tile a person's Moments are stacked under. */
@@ -209,13 +210,13 @@ function rowShowing(rows: { items: ListItem[]; bursts: Map<string, string[]> }, 
   return it ? rowKey(it) : null;
 }
 
-const POSTED_CLOSE = 'Posted to your connections. It’s here in Close circle.';
+const POSTED_CLOSE = 'Posted to your connections. It’s here under Connections.';
 const POSTED_AROUND = 'Posted for people near you. It’s here in Around me.';
 /** Which list the person's own live Moment is in, and what is said of it: `movedLine` when that list had to be opened. */
 function momentLines(msg: string, m: { no_location?: boolean | null }): { to: Mine['reach']; line: string; movedLine: string } {
   const to = m.no_location ? 'close' : 'around';
   // Only the first sentence gives way: a sound that couldn't be added is still said.
-  return { to, line: msg, movedLine: msg.replace(/^[^.]*\./, `Your Moment is live. It’s here in ${REACH_NAMES[to]}.`) };
+  return { to, line: msg, movedLine: msg.replace(/^[^.]*\./, `Your Moment is live. It’s here ${to === 'close' ? 'under' : 'in'} ${REACH_NAMES[to]}.`) };
 }
 
 type ListData = InfiniteData<ListPage, string | null>;
@@ -376,6 +377,8 @@ export default function ReinventedPulse() {
   );
   const [filtersOpen, setFiltersOpen] = useState(false);
   const closeFilters = useCallback(() => setFiltersOpen(false), []);
+  /** "What Pulse leaves out", from Filters, which goes as it comes. */
+  const [leftOutOpen, setLeftOutOpen] = useState(false);
   const filtered = filterCount(filters, time) > 0;
   const listFilters = useMemo(() => filterParams(filters, time, since, 'list'), [filters, time, since]);
   const mapFilters = useMemo(() => filterParams(filters, time, since, 'map'), [filters, time, since]);
@@ -411,6 +414,8 @@ export default function ReinventedPulse() {
     setMilesRaw(next);
   };
   const [toast, setToast] = useState<string | null>(null);
+  /** The post just hidden, while its note offers Undo. */
+  const [hiddenId, setHiddenId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   // "+" makes a Moment (it disappears in 24 h: the Studio) or a Post (it stays: the Pulse composer, up to 9 photos and
   // videos). It asks first (CreateChooser), on every window width, and each then shows one switch to the other.
@@ -770,7 +775,7 @@ export default function ReinventedPulse() {
   }, []);
   useEffect(() => {
     if (!toast) return undefined;
-    const t = setTimeout(() => setToast(null), 3500);
+    const t = setTimeout(() => { setToast(null); setHiddenId(null); }, hiddenId ? 7000 : 3500);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -1522,6 +1527,7 @@ export default function ReinventedPulse() {
         .hidePost(id)
         .then(() => {
           postGone(id);
+          setHiddenId(id);
           setToast('Post hidden.');
         })
         .catch(() => setToast('Couldn’t hide the post. Try again.'));
@@ -3323,10 +3329,17 @@ export default function ReinventedPulse() {
           onFilters={setFilters}
           onTime={setTime}
           onClose={closeFilters}
+          onLeftOut={() => {
+            closeFilters();
+            setLeftOutOpen(true);
+          }}
           used={kindsUsed}
           onKindOn={countKind}
           floating={floating}
         />
+      )}
+      {leftOutOpen && (
+        <LeftOutPanel onClose={() => setLeftOutOpen(false)} onChanged={() => void client.invalidateQueries({ queryKey: ['reinvented'] })} />
       )}
       <CreateChooser open={choosing} onClose={closeChooser} onChoose={chooseCreate} />
       {creating && account && (
@@ -3397,6 +3410,25 @@ export default function ReinventedPulse() {
       {toast && (
         <div className="rp-toast" role="status">
           {toast}
+          {hiddenId && toast === 'Post hidden.' && (
+            <button
+              type="button"
+              className="ml-3 font-bold underline"
+              onClick={() => {
+                const id = hiddenId;
+                setHiddenId(null);
+                api.posts
+                  .unhidePost(id)
+                  .then(() => {
+                    setToast('It’s back.');
+                    void client.invalidateQueries({ queryKey: ['reinvented'] });
+                  })
+                  .catch(() => setToast('Couldn’t bring it back. Try again.'));
+              }}
+            >
+              Undo
+            </button>
+          )}
         </div>
       )}
 

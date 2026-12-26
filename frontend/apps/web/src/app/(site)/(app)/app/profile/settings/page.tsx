@@ -374,7 +374,7 @@ export default function SettingsPage() {
                   onClick={() => router.push('/app/business/new')}
                   className="text-primary-600 hover:text-primary-700 font-medium"
                 >
-                  Upgrade
+                  List a business
                 </button>
               </div>
             </div>
@@ -435,11 +435,6 @@ export default function SettingsPage() {
               <a href="https://pantopus.com/privacy" target="_blank" rel="noopener noreferrer"
                 className="flex items-center justify-between px-4 py-3 rounded-lg hover-bg-app transition">
                 <span className="text-sm font-medium text-app">Privacy Policy</span>
-                <svg className="w-4 h-4 text-app-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" /></svg>
-              </a>
-              <a href="https://pantopus.com/licenses" target="_blank" rel="noopener noreferrer"
-                className="flex items-center justify-between px-4 py-3 rounded-lg hover-bg-app transition">
-                <span className="text-sm font-medium text-app">Licenses</span>
                 <svg className="w-4 h-4 text-app-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" /></svg>
               </a>
             </div>

@@ -548,6 +548,11 @@ export interface MyHome extends Omit<Home, 'location' | 'address' | 'city' | 'st
    * and it stays held until the address is verified by mail. Older servers omit it.
    */
   claim_held?: boolean;
+  /**
+   * On an entry still in verification: your own request to join, with the address you gave. `rejected` once the
+   * household said no. Null when there is none; older servers omit it.
+   */
+  request?: { status: 'pending' | 'verified' | 'rejected'; address: string | null; reviewed_at: string | null } | null;
 }
 
 /**

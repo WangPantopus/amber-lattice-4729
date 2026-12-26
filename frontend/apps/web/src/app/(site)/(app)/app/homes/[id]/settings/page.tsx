@@ -52,6 +52,10 @@ function SettingsContent() {
   useEffect(() => { setLoading(true); fetchData().finally(() => setLoading(false)); }, [fetchData]);
 
   const canEdit = myAccess?.isOwner || myAccess?.permissions?.includes('home.edit') || myAccess?.role_base === 'owner' || myAccess?.role_base === 'admin';
+  // One home settings: whoever may change them has them all on the home's own Settings tab; the others keep this page,
+  // with what they may open and Leave Home.
+  const mayEdit = !!myAccess && (myAccess.isOwner || !!myAccess.permissions?.includes('home.edit'));
+  useEffect(() => { if (mayEdit) router.replace(`/app/homes/${homeId}/dashboard?tab=settings`); }, [mayEdit, homeId, router]);
   const canManageSecurity = myAccess?.isOwner || myAccess?.role_base === 'owner';
   // Guest passes need members.manage (the server answers everyone else 403);
   // shown when the viewer's access didn't load, as before.
@@ -88,12 +92,12 @@ function SettingsContent() {
     canViewAccess && { icon: Key, color: 'text-amber-600', label: 'Access & Codes', href: `/app/homes/${homeId}/access` },
   ].filter(Boolean) as { icon: typeof ShieldCheck; color: string; label: string; href: string }[];
 
-  if (loading) return <div className="flex items-center justify-center min-h-[50vh]"><div className="animate-spin h-8 w-8 border-2 border-emerald-600 border-t-transparent rounded-full" /></div>;
+  if (loading || mayEdit) return <div className="flex items-center justify-center min-h-[50vh]"><div className="animate-spin h-8 w-8 border-2 border-emerald-600 border-t-transparent rounded-full" /></div>;
 
   const header = (
     <div className="flex items-center gap-3 mb-6">
       <button onClick={() => router.back()} aria-label="Back" className="p-1.5 hover:bg-app-hover rounded-lg transition"><ArrowLeft className="w-5 h-5 text-app-text" /></button>
-      <h1 className="text-xl font-bold text-app-text">Settings</h1>
+      <h1 className="text-xl font-bold text-app-text">Home Settings</h1>
     </div>
   );
 
