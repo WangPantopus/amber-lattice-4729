@@ -21,6 +21,8 @@ extension CallCenter {
         audio.stopTone()
         showing?.phase = .connecting
         showing?.isBusy = false
+        // The caller sees "Connecting…" too. What their device says meanwhile is kept (`unheard`).
+        guard !waitsForMicrophone else { return }
         connection = CallConnection(relay: relay, isCaller: !call.isIncoming) { data in
             SocketClient.shared.emit("call:signal", payload: ["callId": id, "endpointId": endpoint, "data": data])
         } onState: { [weak self] state in

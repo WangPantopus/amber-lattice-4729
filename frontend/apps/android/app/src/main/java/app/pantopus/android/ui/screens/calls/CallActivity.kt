@@ -102,8 +102,19 @@ class CallActivity : ComponentActivity() {
     }
 
     private fun withMicrophone() {
-        if (manager.mayUseMicrophone()) goOn() else microphone.launch(Manifest.permission.RECORD_AUDIO)
+        if (manager.mayUseMicrophone()) return goOn()
+        // Android asks only on an unlocked phone, so the lock comes first. Left locked, the call goes on ringing here.
+        val lock = getSystemService(KeyguardManager::class.java)
+        if (!lock.isKeyguardLocked) return askForMicrophone()
+        lock.requestDismissKeyguard(
+            this,
+            object : KeyguardManager.KeyguardDismissCallback() {
+                override fun onDismissSucceeded() = askForMicrophone()
+            },
+        )
     }
+
+    private fun askForMicrophone() = microphone.launch(Manifest.permission.RECORD_AUDIO)
 
     private fun goOn() {
         val person = toCall ?: return manager.answer()
