@@ -203,6 +203,8 @@ internal fun DeepLinkRouter.Destination.dealRoute(): String? =
         is DeepLinkRouter.Destination.GigTalk -> DealPages.talk(id, talkId)
         is DeepLinkRouter.Destination.Deal -> DealPages.deal(id)
         DeepLinkRouter.Destination.FindWork -> DealPages.findWork()
+        DeepLinkRouter.Destination.MemoryLearning -> LearningPages.LEARNING
+        is DeepLinkRouter.Destination.MemoryPreference -> LearningPages.preference(id)
         else -> null
     }
 

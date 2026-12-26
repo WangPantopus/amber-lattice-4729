@@ -294,6 +294,12 @@ object DeepLinkRouter {
          */
         data object MemorySettings : Destination
 
+        /** `pantopus://settings/memory/learning`: what Pantopus may learn from (`deal_learning`). */
+        data object MemoryLearning : Destination
+
+        /** `pantopus://settings/memory/{id}`: one remembered preference. */
+        data class MemoryPreference(val id: String) : Destination
+
         /**
          * `pantopus://settings/rules` — Settings → What Pantopus does for you: a rule card's Open, the assistant's link
          * and a rule's pause or end notification (AI assistant phase 3 contract §18.5, §12.3).
@@ -955,6 +961,14 @@ object DeepLinkRouter {
     // ---- Launch cut (2026-09-27) --------------------------------------------
     // Features hidden for the first launch (core/LaunchFeatures.kt). The
     // resolver stays pure; consumers ask these before they route.
+
+    /** What Pantopus remembers, what it may learn from, or one preference; anything else leads to the list. */
+    private fun memoryPage(page: String?): Destination =
+        when {
+            page == "learning" -> Destination.MemoryLearning
+            page != null && MAIL_UUID.matches(page) -> Destination.MemoryPreference(page)
+            else -> Destination.MemorySettings
+        }
 
     /** The cut features [destination] opens (all must be on); empty when it is in scope. */
     fun launchFeaturesFor(destination: Destination): Set<LaunchFeature> =
@@ -1924,7 +1938,7 @@ object DeepLinkRouter {
                     "payments" -> Destination.PaymentsSettings
                     "security" -> Destination.SecurityDevices
                     "notifications" -> Destination.NotificationSettings
-                    "memory" -> Destination.MemorySettings
+                    "memory" -> memoryPage(segments.getOrNull(2))
                     "rules" -> Destination.RulesSettings
                     else -> Destination.Unknown(raw)
                 }

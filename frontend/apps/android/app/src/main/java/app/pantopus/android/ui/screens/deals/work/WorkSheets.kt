@@ -242,7 +242,7 @@ private val CLOCK = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WindowEditor(
+internal fun WindowEditor(
     index: Int,
     window: DealWindowDto,
     canRemove: Boolean,
