@@ -166,6 +166,8 @@ Seen on December 25, 2026 on an iPhone, a 13" iPad and the iPhone Duo with three
 | Without a photo a small drawing stands for the thing: a sofa, a chair, a desk lamp, a bed, a bicycle | Never an empty box, and a house for a desk misleads |
 | What is left of an amount stands under it only once the server has answered for exactly that amount | An older sum under a newer number would be wrong |
 | Before a listing is posted for everyone, an unconfirmed "Put it up privately" from the same form is looked up | The same thing would stand in both places, and nobody would say so |
+| A first or last offer whose row isn't on the sheet isn't sent, in all four roles | Left from "Negotiate for me", it blocked "Find work for me" with a line about a row that wasn't there |
+| In the composer, "Negotiate for me" is turned on after the post only if what it may do reads word for word as it did on the sheet, and it ends when "Only you see this" said. Otherwise the task is up, the instructions aren't, and a button opens the sheet | Nobody had compared it, and a draft can lie for days between the two |
 | "First offer" gets its place once, after the first reading with "Negotiate for me" | It moved behind the closed row while somebody typed in it |
 
 ## What a fresh look found
