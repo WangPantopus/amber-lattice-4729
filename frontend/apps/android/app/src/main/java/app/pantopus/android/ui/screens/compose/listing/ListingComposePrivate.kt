@@ -8,6 +8,7 @@ import app.pantopus.android.data.api.models.deals.AudienceBlockedDto
 import app.pantopus.android.data.api.models.deals.AudiencesDto
 import app.pantopus.android.data.api.models.deals.ControlSendDto
 import app.pantopus.android.data.api.models.deals.PrivatePreviewDto
+import app.pantopus.android.data.api.models.deals.ThingRefDto
 import app.pantopus.android.data.api.models.listings.ListingCategory
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.BidDraftStore
@@ -89,6 +90,18 @@ internal val ListingComposeCategory.canBePrivate: Boolean
 private fun ListingComposeFormState.privateCategory(category: ListingComposeCategory): String =
     submittedCategory(category).takeIf { it != ListingCategory.FreeStuff.key } ?: ListingCategory.Other.key
 
+/**
+ * What was chosen, sent with every listing where a private match could be had too: the address for public listings refuses
+ * "private", so that one can never go up for everybody. Null where there is no choice, as it always was.
+ */
+internal val ListingComposeUiState.sentAudience: String?
+    get() =
+        when {
+            isPrivate -> ThingRefDto.PRIVATE
+            privately.audiences != null -> "public"
+            else -> null
+        }
+
 /** The form's last step goes to a review of its own instead of a public listing. */
 internal val ListingComposeUiState.isPrivate: Boolean get() = privately.chosen
 
@@ -113,6 +126,9 @@ internal class ListingComposePrivate(
     private val added = mutableMapOf<String, String>()
     private var adding: Job? = null
     private var looking: Job? = null
+
+    /** The steps that were read are used up: the same request would only answer with the thing that is gone. */
+    private var usedUp = false
 
     /**
      * A press of the button until its end is known: what it began is looked up before a new one. It is kept for the account, not
@@ -220,7 +236,8 @@ internal class ListingComposePrivate(
                 val missing = photos.filter { it.id !in added }
                 val gone = missing.any { it.localImageData == null }
                 change { it.copy(adding = false, unadded = missing.size, photosGone = gone) }
-                follow()
+                follow(anew = usedUp)
+                usedUp = false
             }
     }
 
@@ -232,7 +249,10 @@ internal class ListingComposePrivate(
         val up = (end as? NetworkResult.Success)?.data
         when {
             up != null -> forget()
-            end is NetworkResult.Success -> begun = null
+            end is NetworkResult.Success -> {
+                begun = null
+                usedUp = true
+            }
         }
         change { it.copy(checking = false, unsure = end is NetworkResult.Failure) }
         up?.let(onUp)
@@ -245,9 +265,9 @@ internal class ListingComposePrivate(
     }
 
     /** The form as it stands is read, also while they type: the sums under an amount are the server's. */
-    fun follow() {
+    fun follow(anew: Boolean = false) {
         val now = state.value
-        readBack.follow(if (now.privately.chosen) RawJson(formOf(now)) else null)
+        readBack.follow(if (now.privately.chosen) RawJson(formOf(now)) else null, atOnce = anew)
     }
 
     private fun formOf(now: ListingComposeUiState): String {
@@ -287,6 +307,7 @@ internal class ListingComposePrivate(
                 if (answer.error.isNo) {
                     // A clear no: what it had begun is taken away, and the form is read once more.
                     if (begun?.id == null) begun = null
+                    usedUp = true
                     review()
                     answer.error.message
                 } else {

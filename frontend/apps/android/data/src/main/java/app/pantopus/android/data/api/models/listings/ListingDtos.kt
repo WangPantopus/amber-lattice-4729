@@ -160,7 +160,7 @@ data class CreateListingRequest(
     /** What was confirmed about it, and how it changes hands (`deal_items`). Left out, nothing is said. */
     val item: RawJson? = null,
     val handoff: RawJson? = null,
-    /** `public` from a form that also has private matches; no such form ever posts one here. */
+    /** What was chosen, from a form that also has private matches. This address refuses `private` and posts nothing then. */
     val audience: String? = null,
 )
 
@@ -198,6 +198,8 @@ data class UpdateListingRequest(
     /** Only together with another category; otherwise they are saved on their own (`PUT …/item`). */
     val item: RawJson? = null,
     val handoff: RawJson? = null,
+    /** `public` while private matches are on: this address never makes one of a listing. */
+    val audience: String? = null,
 )
 
 /** Envelope from `PATCH /api/listings/:id`. */

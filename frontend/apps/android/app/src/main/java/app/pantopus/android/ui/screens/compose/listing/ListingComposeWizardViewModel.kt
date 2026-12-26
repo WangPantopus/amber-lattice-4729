@@ -645,8 +645,7 @@ open class ListingComposeWizardViewModel
             when (val m = mode) {
                 is ListingComposeMode.Create -> {
                     val request = form.createRequest(category, asksItem, item.facts(), item.handoff())
-                    // Where a private match could be had too, the address is told that this one is for everybody.
-                    create(if (_state.value.privately.audiences == null) request else request.copy(audience = "public"), asksItem)
+                    create(request.copy(audience = _state.value.sentAudience), asksItem)
                 }
                 is ListingComposeMode.Edit -> {
                     // Only what was changed goes out, and only over the facts this form was opened with.
@@ -686,7 +685,9 @@ open class ListingComposeWizardViewModel
             listingId: String,
             request: UpdateListingRequest,
         ) {
-            when (val result = repository.update(listingId, request)) {
+            // A listing that is up is a public one: said each time private matches could be meant too.
+            val audience = "public".takeIf { dealSwitches.privateOn.value }
+            when (val result = repository.update(listingId, request.copy(audience = audience))) {
                 is NetworkResult.Success -> finishSubmit(result.data.listing.id)
                 is NetworkResult.Failure ->
                     applyFailure(result.error.message ?: "Couldn't save your changes. Please try again.")
