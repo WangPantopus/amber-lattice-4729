@@ -25,6 +25,8 @@ const { customerAddress, describeBookings, forTeam, serviceNameOf } = require('.
 const { moneyFor, moneyShown, waitingToBePaid, cancelText, canCollect, payLinkFor, collectBalance, cancelOutcome } = require('../services/scheduling/bookingMoney');
 const { isVisitType } = require('../services/scheduling/quoteVisits');
 const bookingService = require('../services/scheduling/bookingService');
+const { resolveNotificationTimezone } = require('../services/context/locationResolver');
+const { validTimezone } = require('../utils/timezone');
 const { isBookedOnline } = require('../services/scheduling/serviceBooking');
 const { businessNameOf, hostBookingLink } = require('../services/scheduling/bookingNotifyService');
 const bookingMetrics = require('../services/scheduling/bookingMetricsService');
@@ -59,17 +61,44 @@ function withOwner(level) {
 }
 
 // ---------- helpers ----------
-async function ensureDefaultSchedule(userId) {
+/**
+ * The time zone a person's first schedule and booking page start in: where the server knows they are (their home, or the
+ * place they chose), else their device's (`?tz=`). Eastern only when neither is known.
+ */
+async function startingZone(req) {
+  const known = await resolveNotificationTimezone(req.user.id).catch((err) => {
+    logger.warn('scheduling: starting zone not read', { userId: req.user.id, error: err.message });
+    return null;
+  });
+  return (known && known !== 'UTC' ? known : null) || validTimezone(req.query.tz) || 'America/New_York';
+}
+
+/** The owner's booking page, made on first use; a person's starts in their own time zone. */
+const ownPage = (req) => ensurePage(req.scheduling, req.user.id, { zone: req.scheduling.ownerType === 'user' ? () => startingZone(req) : null });
+
+async function ensureDefaultSchedule(req) {
+  const userId = req.user.id;
   const { data: existing } = await supabaseAdmin
     .from('AvailabilitySchedule')
-    .select('id')
+    .select('id, timezone, created_at, updated_at, rules:AvailabilityRule(weekday, start_time, end_time, created_at), overrides:AvailabilityOverride(date)')
     .eq('user_id', userId)
     .eq('is_default', true)
     .maybeSingle();
-  if (existing) return existing.id;
+  if (existing) {
+    // Until December 2026 everybody's started Eastern: nine to five there is six in the morning on the Pacific coast.
+    // One nobody changed moves to where they are. `updated_at` stays, so it still counts as never set.
+    if (existing.timezone === 'America/New_York' && availabilityService.isUntouchedSchedule(existing)) {
+      const zone = await startingZone(req);
+      if (zone !== existing.timezone) {
+        await supabaseAdmin.from('AvailabilitySchedule').update({ timezone: zone }).eq('id', existing.id).eq('timezone', 'America/New_York');
+        await supabaseAdmin.from('BookingPage').update({ timezone: zone }).eq('owner_user_id', userId).eq('timezone', 'America/New_York');
+      }
+    }
+    return existing.id;
+  }
   const { data: sched } = await supabaseAdmin
     .from('AvailabilitySchedule')
-    .insert({ user_id: userId, name: 'Working hours', timezone: 'America/New_York', is_default: true })
+    .insert({ user_id: userId, name: 'Working hours', timezone: await startingZone(req), is_default: true })
     .select('id')
     .single();
   await supabaseAdmin
@@ -83,7 +112,7 @@ async function ensureDefaultSchedule(userId) {
 // ============================================================
 
 router.get('/booking-page', withOwner('view'), asyncHandler(async (req, res) => {
-  const page = await ensurePage(req.scheduling, req.user.id);
+  const page = await ownPage(req);
   res.json({ page });
 }));
 
@@ -111,7 +140,7 @@ const pageUpdateSchema = Joi.object({
 });
 
 router.put('/booking-page', requireSchedulingOn, withOwner('edit'), validate(pageUpdateSchema), asyncHandler(async (req, res) => {
-  const page = await ensurePage(req.scheduling, req.user.id);
+  const page = await ownPage(req);
   const patch = { ...req.body, updated_at: new Date().toISOString() };
   delete patch.owner_type;
   delete patch.owner_id;
@@ -127,7 +156,7 @@ const slugSchema = Joi.object({
 });
 
 router.put('/booking-page/slug', requireSchedulingOn, withOwner('edit'), validate(slugSchema), asyncHandler(async (req, res) => {
-  const page = await ensurePage(req.scheduling, req.user.id);
+  const page = await ownPage(req);
   const { data, error } = await supabaseAdmin
     .from('BookingPage')
     .update({ slug: req.body.slug, updated_at: new Date().toISOString() })
@@ -164,7 +193,7 @@ router.get('/booking-page/check-slug', withOwner('view'), asyncHandler(async (re
 
 // Danger zone — regenerate the public slug (invalidates the old link).
 router.post('/booking-page/reset-slug', requireSchedulingOn, withOwner('edit'), asyncHandler(async (req, res) => {
-  const page = await ensurePage(req.scheduling, req.user.id);
+  const page = await ownPage(req);
   let newSlug;
   let updated;
   for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -184,7 +213,7 @@ router.post('/booking-page/reset-slug', requireSchedulingOn, withOwner('edit'), 
 
 // Disable scheduling — take the public page offline (reversible via PUT is_live=true).
 router.post('/booking-page/disable', withOwner('edit'), asyncHandler(async (req, res) => {
-  const page = await ensurePage(req.scheduling, req.user.id);
+  const page = await ownPage(req);
   const { data, error } = await supabaseAdmin
     .from('BookingPage')
     .update({ is_live: false, updated_at: new Date().toISOString() })
@@ -270,7 +299,7 @@ const eventTypeSchema = Joi.object({
 
 router.post('/event-types', withOwner('catalog'), validate(eventTypeSchema), asyncHandler(async (req, res) => {
   const { ownerType, oc } = req.scheduling;
-  const page = await ensurePage(req.scheduling, req.user.id);
+  const page = await ownPage(req);
   const body = { ...req.body };
   delete body.owner_type;
   delete body.owner_id;
@@ -280,7 +309,7 @@ router.post('/event-types', withOwner('catalog'), validate(eventTypeSchema), asy
 
   // Personal event types attach to the owner's default schedule unless one is provided.
   if (ownerType === 'user' && !body.schedule_id) {
-    body.schedule_id = await ensureDefaultSchedule(req.user.id);
+    body.schedule_id = await ensureDefaultSchedule(req);
   }
 
   const { data, error } = await supabaseAdmin
@@ -480,7 +509,7 @@ router.put('/event-types/:id/questions', validate(questionsSchema), asyncHandler
 // ============================================================
 
 router.get('/availability', asyncHandler(async (req, res) => {
-  await ensureDefaultSchedule(req.user.id);
+  await ensureDefaultSchedule(req);
   const { data: schedules } = await supabaseAdmin
     .from('AvailabilitySchedule')
     .select('*')
