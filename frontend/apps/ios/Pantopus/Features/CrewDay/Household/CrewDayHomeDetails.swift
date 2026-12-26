@@ -282,7 +282,7 @@ struct CrewDayHomeDetails: View {
     }
 
     private func total(_ answer: CrewDayPriceDTO) -> some View {
-        HStack(alignment: .center, spacing: Spacing.s3) {
+        CrewDayBeside(spacing: Spacing.s3, alignment: .center) {
             VStack(alignment: .leading, spacing: 2) {
                 if answer.priceCents == nil {
                     CrewDayWords(text: answer.message ?? "", isQuiet: true)

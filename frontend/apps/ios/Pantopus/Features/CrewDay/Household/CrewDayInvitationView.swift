@@ -87,7 +87,7 @@ struct CrewDayInvitationView: View {
 
     private func price(_ price: CrewDayOptionDTO, _ cents: Int, offer: CrewDayOfferDTO) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
-            HStack(alignment: .firstTextBaseline, spacing: Spacing.s3) {
+            CrewDayBeside(spacing: Spacing.s3) {
                 Text(CrewDayMoney.text(cents))
                     .scaledFont(34, weight: .bold)
                     .monospacedDigit()
@@ -97,6 +97,7 @@ struct CrewDayInvitationView: View {
                     Text(CrewDayMoney.text(usual))
                         .scaledFont(17)
                         .strikethrough()
+                        .wholePrice()
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .accessibilityLabel("Usually \(CrewDayMoney.text(usual))")
                     CrewDayChip(text: "Save \(CrewDayMoney.text(save))", tone: "good")

@@ -101,7 +101,7 @@ struct CrewDayThread: View {
     private func quoteRow(_ item: CrewDayThreadItemDTO, _ quote: CrewDayThreadItemDTO.Quote) -> some View {
         let title = quote.listed ? "Listed price" : item.from == "you" ? "Your quote" : "Quote from \(other)"
         return boxed {
-            HStack(alignment: .firstTextBaseline) {
+            CrewDayBeside {
                 Text(title)
                     .scaledFont(14, weight: .semibold)
                     .fixedSize(horizontal: false, vertical: true)
@@ -110,7 +110,7 @@ struct CrewDayThread: View {
             }
             .foregroundStyle(Theme.Color.appText)
             if let text = item.text, !text.isEmpty { CrewDayWords(text: text) }
-            HStack(alignment: .center, spacing: Spacing.s2) {
+            CrewDayBeside(alignment: .center) {
                 Text(Self.when(item.at) + (quote.taxCents > 0 ? ", tax included" : ""))
                     .scaledFont(12.5)
                     .foregroundStyle(Theme.Color.appTextSecondary)

@@ -344,16 +344,28 @@ struct CrewDayRows: View {
     }
 }
 
+/// Side by side, or one under another at the accessibility text sizes, where a word or a price would break in two.
+struct CrewDayBeside<Content: View>: View {
+    var spacing: CGFloat = Spacing.s2
+    var alignment: VerticalAlignment = .firstTextBaseline
+    @ViewBuilder let content: () -> Content
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s1))
+            : AnyLayout(HStackLayout(alignment: alignment, spacing: spacing))
+        layout { content() }
+    }
+}
+
 private struct CrewDayRow: View {
     let row: CrewDayRows.Row
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Spacing.s4))
         VStack(alignment: .leading, spacing: 2) {
-            layout {
+            CrewDayBeside(spacing: Spacing.s4) {
                 Text(row.label)
                     .scaledFont(14, weight: row.isStrong ? .semibold : .regular)
                     .foregroundStyle(row.isStrong ? Theme.Color.appText : Theme.Color.appTextSecondary)

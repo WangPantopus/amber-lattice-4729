@@ -24,7 +24,7 @@ struct CrewDayNextStop: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+            CrewDayBeside {
                 Text("Next stop")
                     .scaledFont(14, weight: .semibold)
                     .foregroundStyle(Theme.Color.business)

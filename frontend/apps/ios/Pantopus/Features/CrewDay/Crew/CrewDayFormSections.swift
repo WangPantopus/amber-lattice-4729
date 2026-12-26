@@ -107,7 +107,7 @@ private struct CrewDayFormPlace: View {
                 problem: model.problem != nil && model.draft.date == nil ? "Pick the date." : nil,
                 identifier: "crewDay.form.date"
             )
-            HStack(alignment: .top, spacing: Spacing.s3) {
+            CrewDayBeside(spacing: Spacing.s3, alignment: .top) {
                 CrewDayTimeBox(label: "From", time: $model.draft.from)
                 CrewDayTimeBox(label: "Until", time: $model.draft.until)
             }
@@ -144,7 +144,7 @@ private struct CrewDayFormOtherWork: View {
                 CrewDayWords(text: words(jobs), isQuiet: true)
             }
             ForEach(model.draft.busy) { job in
-                HStack(alignment: .bottom, spacing: Spacing.s2) {
+                CrewDayBeside(alignment: .bottom) {
                     CrewDayTimeBox(label: "Busy from", time: $model.draft.busy.row(job).from)
                     CrewDayTimeBox(label: "Until", time: $model.draft.busy.row(job).until)
                     CrewDayRemoveButton(label: "Remove these hours") { $model.draft.busy.remove(job) }

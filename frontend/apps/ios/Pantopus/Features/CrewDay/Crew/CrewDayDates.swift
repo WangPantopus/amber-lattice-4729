@@ -190,7 +190,7 @@ struct CrewDayDatesForm: View {
                         range: CrewDayClock.fromToday(1)...CrewDayClock.fromToday(21),
                         identifier: "crewDay.dates.\(number)"
                     )
-                    HStack(alignment: .top, spacing: Spacing.s3) {
+                    CrewDayBeside(spacing: Spacing.s3, alignment: .top) {
                         CrewDayTimeBox(label: "From", time: $offers.row(offer).from)
                         CrewDayTimeBox(label: "Until", time: $offers.row(offer).until)
                     }
