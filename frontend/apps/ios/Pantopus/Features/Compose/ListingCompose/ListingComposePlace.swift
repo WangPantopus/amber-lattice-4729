@@ -133,7 +133,6 @@ extension ListingComposeWizardViewModel {
             : "Buyers see a pin near your home, not at it. Never your address."
     }
 
-
     /// The meet point's name, not one that was typed before the saved address was chosen. Empty takes back the one that is up.
     var sentLocationName: String? {
         if form.locationKind == .savedAddress, !isEditMode || hasChangedPlace { return isEditMode ? "" : nil }
