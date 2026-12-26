@@ -25,13 +25,29 @@ public enum ListingOffersEndpoints {
         Endpoint(method: .post, path: "/api/listings/\(listingId)/offers", body: body)
     }
 
-    /// `POST /api/listings/:listingId/offers/:offerId/accept`. Route
-    /// `backend/routes/listingOffers.js:163`.
-    public static func accept(listingId: String, offerId: String) -> Endpoint {
+    /// `POST /api/listings/:listingId/offers/:offerId/accept`. `termsKey`: of the offer that was read, so that the yes counts for
+    /// that one alone. Route `backend/routes/listingOffers.js:163`.
+    public static func accept(listingId: String, offerId: String, termsKey: String? = nil) -> Endpoint {
         Endpoint(
             method: .post,
-            path: "/api/listings/\(listingId)/offers/\(offerId)/accept"
+            path: "/api/listings/\(listingId)/offers/\(offerId)/accept",
+            body: termsKey.map { AcceptListingOfferBody(termsKey: $0) }
         )
+    }
+
+    /// `POST …/offers/:offerId/review` — keep it as it is after the seller corrected something, or leave one that was accepted.
+    public static func review(listingId: String, offerId: String, body: ReviewListingOfferBody) -> Endpoint {
+        Endpoint(method: .post, path: "/api/listings/\(listingId)/offers/\(offerId)/review", body: body)
+    }
+
+    /// `POST …/offers/:offerId/complete` — the buyer has it and pays, or a sale without a card is done.
+    public static func complete(listingId: String, offerId: String, body: CompleteListingOfferBody) -> Endpoint {
+        Endpoint(method: .post, path: "/api/listings/\(listingId)/offers/\(offerId)/complete", body: body)
+    }
+
+    /// `POST /api/listings/:listingId/offers` with its day, hour and loading.
+    public static func create(listingId: String, body: ItemOfferBody) -> Endpoint {
+        Endpoint(method: .post, path: "/api/listings/\(listingId)/offers", body: body)
     }
 
     /// `POST /api/listings/:listingId/offers/:offerId/decline`. Route

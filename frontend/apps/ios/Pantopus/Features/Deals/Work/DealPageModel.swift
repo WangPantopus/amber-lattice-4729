@@ -37,7 +37,9 @@ final class DealPageModel {
         let read = number
         if page == nil { stage = .reading }
         do {
-            let fresh: DealPageResponse = try await api.request(DealEndpoints.page(id: id))
+            let fresh: DealPageResponse = try await api.request(
+                DealEndpoints.page(id: id, withPrivate: DealPrivateFlags.shared.isOn)
+            )
             guard read == number else { return }
             page = fresh
             stage = .ready
@@ -50,6 +52,29 @@ final class DealPageModel {
             guard read == number, !Task.isCancelled else { return }
             if page == nil { stage = .unread(DealWords.reading(error)) }
         }
+    }
+
+    /// The listing whose seller is being asked.
+    private(set) var askingAbout: String?
+
+    /// Asks a seller what their listing doesn't say about what this search needs. Who asked is never said.
+    func ask(about match: ItemMatch) async {
+        let keys = match.missing.map(\.key)
+        // A private thing has the same call, under its own address.
+        let endpoint = (match.privateId.map { ItemRef.privately($0).address } ?? match.listingId)
+            .map { ListingItemEndpoints.ask(listingId: $0, keys: keys) }
+        guard askingAbout == nil, let endpoint, !keys.isEmpty else { return }
+        askingAbout = match.id
+        defer { askingAbout = nil }
+        do {
+            let answer: ItemAskResponse = try await api.request(endpoint)
+            let only = answer.answers.count == 1 ? answer.answers.first?.line : nil
+            let who = match.privateId == nil ? "seller" : "owner"
+            toast = ToastMessage(text: only ?? "Asked. You\u{2019}ll hear when the \(who) answers.", kind: .success)
+        } catch {
+            toast = ToastMessage(text: DealWords.words(for: error), kind: .error)
+        }
+        await read()
     }
 
     func control(_ kind: AITakenCareRowDTO.Control.Kind) -> AITakenCareRowDTO.Control? {
@@ -154,6 +179,9 @@ final class DealReviewModel: Identifiable {
             switch terms {
             case let .helper(terms): try await take(preview("helper", terms, subject: nil))
             case let .poster(terms): try await take(preview("poster", terms, subject: page?.gigId.map { .init(type: "gig", id: $0) }))
+            case let .buyer(terms): try await take(preview("buyer", terms, subject: nil))
+            case let .seller(terms):
+                try await take(preview("seller", terms, subject: page?.item?.ref.map { .init(type: $0.type, id: $0.id) }))
             }
             stage = .ready
         } catch {

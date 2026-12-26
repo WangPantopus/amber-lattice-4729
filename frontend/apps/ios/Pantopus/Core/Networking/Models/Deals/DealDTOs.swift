@@ -59,6 +59,7 @@ public struct DealPreviewBody<Terms: Encodable & Sendable>: Encodable, Sendable 
         private let type: String
         private let id: String?
         private let draft: DealTaskDraft?
+        private var listing: ItemListingDraft?
 
         public init(type: String, id: String) {
             self.type = type
@@ -73,12 +74,21 @@ public struct DealPreviewBody<Terms: Encodable & Sendable>: Encodable, Sendable 
             self.draft = draft
         }
 
+        /// A listing that isn't posted, as its form has it: the same.
+        public init(listing: ItemListingDraft) {
+            type = "listing_draft"
+            id = nil
+            draft = nil
+            self.listing = listing
+        }
+
         private enum CodingKeys: String, CodingKey {
             case type, id
         }
 
         public func encode(to encoder: any Encoder) throws {
             try draft?.encode(to: encoder)
+            try listing?.encode(to: encoder)
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode(type, forKey: .type)
             try container.encodeIfPresent(id, forKey: .id)
@@ -92,9 +102,14 @@ public struct DealPreviewBody<Terms: Encodable & Sendable>: Encodable, Sendable 
     /// The one being changed, as it was read.
     public let ruleId: String?
     public let revision: Int?
+    /// The names of the terms that a request in words filled in. Never the words.
+    public var said: [String]?
+    /// "Our home's" or "Just mine", once it was tapped. Left out it stays as it is.
+    public var shareHome: Bool?
 
     private enum CodingKeys: String, CodingKey {
-        case role, subject, terms, revision
+        case role, subject, terms, revision, said
+        case shareHome = "share_home"
         case deviceTimeZone = "device_time_zone"
         case ruleId = "rule_id"
     }
@@ -108,6 +123,9 @@ public struct DealLevelDTO: Decodable, Sendable, Hashable {
     /// One that isn't is only there with its reason, in gray.
     public let offered: Bool
     public let why: String?
+    /// Under the chosen one: "I also negotiate, starting at $45 an hour."
+    public let also: String?
+    public let chosen: Bool?
 }
 
 /// What such work usually costs: a line to read. It fills nothing by itself.
@@ -137,6 +155,12 @@ public struct DealCover: Decodable, Sendable, Hashable, Identifiable {
 
 /// The terms as the server understood them, and what confirming would allow.
 public struct DealPreviewResponse<Terms: Decodable & Sendable & Hashable>: Decodable, Sendable, Hashable {
+    /// Where a value could come from; nil for one the sheet has to ask.
+    public func suggestion(_ field: String) -> DealSuggestion? {
+        guard let found = suggested?[field] else { return nil }
+        return found
+    }
+
     public var needsAdultAnswer: Bool {
         problems?.contains { $0.code == "ADULT_CONFIRM_NEEDED" } == true
     }
@@ -164,9 +188,31 @@ public struct DealPreviewResponse<Terms: Decodable & Sendable & Hashable>: Decod
     public let levels: [DealLevelDTO]?
     public let typical: DealTypicalDTO?
     public let coversOptions: [DealCoversDTO]?
+    /// For a seller: what each strategy means, what the minimum means as a price, and one automatic yes.
+    public let strategies: [ItemStrategy]?
+    public let grossCents: Int?
+    public let automatic: ItemAutomatic?
+    /// Three check marks: what they get. They change with the level.
+    public let get: [String]?
+    /// "Starts at $70 · asks about four things"; nil where this level has nothing to adjust.
+    public let adjustLine: String?
+    /// That private matches are part of it, and what becomes of the heads-up it began from.
+    public let privateLine: String?
+    public let linkedLine: String?
+    /// By the term's name; nil for one the sheet has to ask.
+    public let suggested: [String: DealSuggestion?]?
+    /// Whose search it is. Without it, nothing is said about the home.
+    public let household: DealHousehold?
+    /// For a seller: what is left of each amount.
+    public let sums: SellerSums?
 
     private enum CodingKeys: String, CodingKey {
-        case revision, title, terms, summary, allowed, never, problems, levels, typical
+        case revision, title, terms, summary, allowed, never, problems, levels, typical, strategies, automatic, get, suggested
+        case household, sums
+        case adjustLine = "adjust_line"
+        case privateLine = "private_line"
+        case linkedLine = "linked_line"
+        case grossCents = "gross_cents"
         case coversOptions = "covers_options"
         case cardId = "card_id"
         case ruleId = "rule_id"
@@ -190,6 +236,13 @@ public struct DealRuleResponse: Decodable, Sendable, Hashable {
         public let revision: Int?
         public let enabled: Bool?
         public let state: String?
+        /// How it stands after "Our home's": false when it couldn't be shared.
+        public let homeShared: Bool?
+
+        private enum CodingKeys: String, CodingKey {
+            case id, revision, enabled, state
+            case homeShared = "home_shared"
+        }
     }
 
     public let rule: Rule
@@ -238,6 +291,8 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
     }
 
     public struct Time: Decodable, Sendable, Hashable {
+        /// When it was, exactly.
+        public let at: String?
         public let day: String
         public let line: String?
     }
@@ -265,6 +320,8 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
     public enum Terms: Sendable, Hashable {
         case poster(PosterTerms)
         case helper(HelperTerms)
+        case buyer(BuyerTerms)
+        case seller(SellerTerms)
     }
 
     public let id: String
@@ -295,22 +352,40 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
     /// The discussions it speaks in, newest first.
     public let talks: [GigTalkItem]
     public let wouldOffer: [WouldOffer]
+    /// What a buyer's or a seller's has beside all this.
+    public let item: ItemGoalPage?
+    /// What it did so far, from what is on record.
+    public let progress: DealProgress?
+    /// Whose search it is, for its owner.
+    public let household: DealHousehold?
 
     public var isHelpers: Bool {
         role == "helper"
     }
 
-    /// Later versions have more ("buyer", "seller"). One this app doesn't know is shown, paused and stopped here, and never
-    /// read back or changed as if it were one of these two.
-    public var isKnown: Bool {
-        isHelpers || role == "poster"
+    public var isBuyers: Bool {
+        role == "buyer"
     }
+
+    public var isSellers: Bool {
+        role == "seller"
+    }
+
+    /// Later versions may have more. One this app doesn't know is shown, paused and stopped here, and never read back or changed
+    /// as if it were one of these.
+    public var isKnown: Bool {
+        Self.known.contains(role)
+    }
+
+    private static let known = ["helper", "poster", "buyer", "seller"]
 
     /// How much Pantopus does here; nil for a level of a later version, which is read here and not changed.
     public var level: DealLevel? {
         switch terms {
         case let .poster(terms): DealLevel(rawValue: terms.level)
         case let .helper(terms): DealLevel(rawValue: terms.level ?? DealLevel.assist.rawValue)
+        case let .buyer(terms): DealLevel(rawValue: terms.level)
+        case let .seller(terms): DealLevel(rawValue: terms.level)
         default: nil
         }
     }
@@ -323,6 +398,7 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case id, role, state, revision, title, sentence, line, rows, summary, promise, matches, none, terms, controls, history, link, talks
+        case progress, household
         case wouldOffer = "would_offer"
         case statusLine = "status_line"
         case matchesLine = "matches_line"
@@ -347,8 +423,10 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
         summary = try container.decodeIfPresent([DealRowDTO].self, forKey: .summary) ?? []
         promise = try container.decodeIfPresent(String.self, forKey: .promise)
         // What fits a goal of another kind isn't a job: it would be read wrongly, or not at all, and take the page with it.
-        let isKnown = role == "helper" || role == "poster"
-        matches = isKnown ? try container.decodeIfPresent([Match].self, forKey: .matches) ?? [] : []
+        let isKnown = Self.known.contains(role)
+        let isWork = role == "helper" || role == "poster"
+        item = isKnown && !isWork ? try ItemGoalPage(from: decoder) : nil
+        matches = isWork ? try container.decodeIfPresent([Match].self, forKey: .matches) ?? [] : []
         matchesLine = try container.decodeIfPresent(String.self, forKey: .matchesLine)
         matchesNote = try container.decodeIfPresent(String.self, forKey: .matchesNote)
         none = isKnown ? try container.decodeIfPresent(Nothing.self, forKey: .none) : nil
@@ -356,12 +434,16 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
         controls = isKnown ? given : given.filter { control in control.known.map(Self.always.contains) == true }
         history = try container.decodeIfPresent([Time].self, forKey: .history) ?? []
         link = try container.decodeIfPresent(String.self, forKey: .link)
-        talks = isKnown ? try container.decodeIfPresent([GigTalkItem].self, forKey: .talks) ?? [] : []
-        wouldOffer = isKnown ? try container.decodeIfPresent([WouldOffer].self, forKey: .wouldOffer) ?? [] : []
+        talks = isWork ? try container.decodeIfPresent([GigTalkItem].self, forKey: .talks) ?? [] : []
+        wouldOffer = isWork ? try container.decodeIfPresent([WouldOffer].self, forKey: .wouldOffer) ?? [] : []
+        progress = try container.decodeIfPresent(DealProgress.self, forKey: .progress)
+        household = try container.decodeIfPresent(DealHousehold.self, forKey: .household)
         gigId = try? container.nestedContainer(keyedBy: TermsKeys.self, forKey: .terms).decodeIfPresent(String.self, forKey: .gigId)
         terms = switch role {
         case "helper": try container.decodeIfPresent(HelperTerms.self, forKey: .terms).map(Terms.helper)
         case "poster": try container.decodeIfPresent(PosterTerms.self, forKey: .terms).map(Terms.poster)
+        case "buyer": try container.decodeIfPresent(BuyerTerms.self, forKey: .terms).map(Terms.buyer)
+        case "seller": try container.decodeIfPresent(SellerTerms.self, forKey: .terms).map(Terms.seller)
         default: nil
         }
     }

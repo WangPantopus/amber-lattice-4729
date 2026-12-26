@@ -63,9 +63,17 @@ class MyItemOfferRoutes(
 @Composable
 fun MyItemOfferScreen(
     routes: MyItemOfferRoutes,
+    /** They have looked at what the seller corrected, and kept their offer or withdrawn it. */
+    onLooked: () -> Unit = {},
     viewModel: MyItemOfferViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val isCorrected = ui.offer?.view?.outdated != null
+    var wasCorrected by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(isCorrected) {
+        if (wasCorrected && !isCorrected) onLooked()
+        wasCorrected = isCorrected
+    }
     val online by viewModel.online.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }

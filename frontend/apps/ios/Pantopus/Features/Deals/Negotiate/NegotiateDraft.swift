@@ -88,7 +88,7 @@ struct NegotiateDraft: Equatable {
         guard terms.level == DealLevel.negotiate.rawValue else { return [] }
         let draft = NegotiateDraft(terms)
         var rows = [
-            DealRowDTO(label: "Aim for", value: terms.targetCents.map(DealMoney.text(cents:)) ?? "Not said"),
+            DealRowDTO(label: "First offer", value: terms.targetCents.map(DealMoney.text(cents:)) ?? "Not said"),
             DealRowDTO(label: "Last offer", value: terms.lastCents.map(DealMoney.text(cents:)) ?? "None")
         ]
         let worth = asked.filter { item in terms.trades?.contains { $0.kind == "include" && $0.key == item.id } == true }
