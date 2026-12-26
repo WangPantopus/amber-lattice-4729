@@ -6,6 +6,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import app.pantopus.android.data.plans.PlanKind
 import app.pantopus.android.ui.theme.PantopusColors
 
 /**
