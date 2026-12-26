@@ -496,6 +496,9 @@ async function worded(page, now) {
 
 const clockIn = (zone, now) => DateTime.fromJSDate(now, { zone });
 const byNext = (a, b) => (Date.parse(a.next_at) || Infinity) - (Date.parse(b.next_at) || Infinity) || 0;
+// What waits for this person's decision stands first, a reservation before the rest: only rows of the deal agent have a badge (services/deals/rows.js).
+const waits = (one) => ({ reserved: 0, approval: 1 }[one.badge?.key] ?? 2);
+const byDecision = (a, b) => waits(a) - waits(b) || byNext(a, b);
 
 /**
  * What Pantopus does for this person, as rows: what is coming up, soonest first, and what is off. `found` is what they are made
@@ -526,7 +529,7 @@ async function rowsNow(user, now, { weather = true } = {}) {
   const comingUp = [
     ...[...found.on.map((rule) => ruleRow(rule, state)), ...found.waiting.map((item) => checkBackRow(item, { now, state })), ...found.series.map((one) => withForecast(seriesRow(one, { now, state }), weekly.has(one.plan.post_id) ? null : forecastOf.get(one.plan.post_id))), ...found.asks.map((ask) => askRow(ask, { now })),
       ...found.refunds.map((one) => refundRow(one, { now })), ...forecasts.map((one) => forecastRow(one, { now, state })),
-      ...found.tables.map((one) => tableRow(one, { now })), ...found.deals.coming].sort(byNext),
+      ...found.tables.map((one) => tableRow(one, { now })), ...found.deals.coming].sort(byDecision),
     ...found.alerts.map((alert) => alertRow(alert, { now, state })),
   ];
   const off = [

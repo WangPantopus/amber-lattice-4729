@@ -225,7 +225,7 @@ The same four calls as in contract 02, section 8, with `role: "buyer"`: `POST /a
   - Where it decided, `proposal.why` begins with it: "$10 more, and it’s delivered. You said that’s worth $15." · "$15 more, and you can pick it up today. You said that’s worth $20." · "$20 more, and it’s delivered today. You said delivery is worth $15 and today $10." The summary has the row "Worth to you".
   - In a discussion, where the price says one thing and this says another, Pantopus leaves the answer to the person ("Alex’s $220 costs more than another one that fits. You said what it brings is worth more to you, so this one is yours to answer."). The seller hears nothing of it.
 - For "Negotiate for me" also `target_cents`, `last_cents`, `same_day_cents` ("More for the same day"), `can_load`, `per_day`.
-- The preview has `summary`, `allowed`, `never`, `others_see`, `ends_line`, `levels` and `problems` as in the pilot. `levels[1].line`: "I can ask about delivery and propose terms. You approve before I buy."
+- The preview has `summary`, `allowed`, `never`, `others_see`, `ends_line`, `levels` and `problems` as in the pilot. `levels[1].line`: "I find and negotiate. You confirm."
 
 **Its page** has, beside the pilot's fields: `proposal` (03B: `kind`, `title` "$230 delivered Saturday", `needs_title`, `needs_line`, `rows` with every charge, `why_title`, `why`, `note`, `button`, `terms`, `talk`), `matches[]`, `ask[]` (would fit, but the listing doesn't say: `why`, `missing`, `asked`), `offers[]` (their own), `talks[]`, `evidence`, and `none` when nothing fits: "Nothing fits yet." and "I’ll keep looking until Friday at 6 PM.", with "Change search" and "Stop".
 
