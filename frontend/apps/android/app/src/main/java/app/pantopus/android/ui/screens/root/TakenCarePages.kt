@@ -233,7 +233,7 @@ fun NavGraphBuilder.takenCarePages(
     host: TakenCareHost,
 ) {
     val back: () -> Unit = { nav.popBackStack() }
-    composable(TakenCarePages.LIST) { TakenCareOrRules(host, back) }
+    composable(TakenCarePages.LIST) { TakenCareOrRules(host, nav, back) }
     composable(
         route = TakenCarePages.THING,
         arguments = listOf(navArgument(TakenCareViewModel.THING_KEY) { type = NavType.StringType }),
@@ -287,9 +287,15 @@ fun NavGraphBuilder.takenCarePages(
 @Composable
 private fun TakenCareOrRules(
     host: TakenCareHost,
+    nav: NavHostController,
     onBack: () -> Unit,
 ) {
-    if (host.on) TakenCareScreen(host.routes) else RulesSettingsScreen(onBack = onBack)
+    val findItem = rememberFindItemOpener(nav)
+    if (host.on) {
+        TakenCareScreen(host.routes, onFindItem = findItem?.let { open -> { open("", null) } })
+    } else {
+        RulesSettingsScreen(onBack = onBack)
+    }
 }
 
 /** A page of the simpler Today closes when the switch goes off under it. */

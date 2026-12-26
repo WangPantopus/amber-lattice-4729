@@ -17,6 +17,7 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,6 +38,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -53,6 +56,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,6 +96,10 @@ import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.screens.deals.DealNote
+import app.pantopus.android.ui.screens.deals.items.FactFields
+import app.pantopus.android.ui.screens.deals.items.HandoffFields
+import app.pantopus.android.ui.screens.deals.items.lines
 import app.pantopus.android.ui.screens.shared.wizard.WizardShell
 import app.pantopus.android.ui.screens.shared.wizard.blocks.HeadlineBlock
 import app.pantopus.android.ui.screens.shared.wizard.blocks.ReviewSummaryBlock
@@ -144,6 +152,10 @@ fun ListingComposeWizardScreen(
         onListingUpdated = onListingUpdated,
     )
     ListingComposeInitialLoadEffect(state = state, viewModel = viewModel)
+    if (state.sell.isOpen) {
+        SellOverForm(state, viewModel)
+        return
+    }
 
     val screenTag = if (viewModel.isEditMode) LISTING_EDIT_SCREEN_TAG else LISTING_COMPOSE_SCREEN_TAG
     WizardShell(
@@ -270,6 +282,7 @@ private fun ListingComposeStepContent(
             if (viewModel.isCameraCaptureStep) {
                 CameraCaptureStep(state = state, vm = viewModel, onOpenLibrary = openPhotoPicker)
             } else {
+                FromDraft(state, viewModel::startOver)
                 PhotosStep(
                     state = state,
                     onAdd = openPhotoPicker,
@@ -292,8 +305,8 @@ private fun ListingComposeStepContent(
         ListingComposeStep.ConditionDescription -> ConditionDescriptionStep(state, viewModel)
         ListingComposeStep.Price -> PriceStep(state, viewModel)
         ListingComposeStep.Location -> LocationStep(state, viewModel)
-        ListingComposeStep.Review -> ReviewStep(state)
-        ListingComposeStep.Success -> SuccessStep()
+        ListingComposeStep.Review -> ReviewStep(state, viewModel)
+        ListingComposeStep.Success -> SuccessStep(state.sell)
     }
 }
 
@@ -1033,7 +1046,49 @@ private fun SnapReviewStep(
     )
     SuggestedPriceField(state = state, vm = vm)
     SuggestedConditionControl(state = state, vm = vm)
-    PickupDeliveryPanel(state = state, vm = vm)
+    if (state.asksItem) {
+        ItemFacts(state, vm)
+        ItemHandoff(state, vm)
+        SellWithPantopus(state, vm)
+    } else {
+        PickupDeliveryPanel(state = state, vm = vm)
+    }
+}
+
+/** What buyers can check about it (drawing 28A), where `deal_items` is on. */
+@Composable
+private fun ItemFacts(
+    state: ListingComposeUiState,
+    vm: ListingComposeWizardViewModel,
+) = ComesIntoView(vm.opensOn == ListingComposeStep.ConditionDescription && state.factList != null) {
+    FactFields(state.factList, state.form.item, vm::setItem, state.factListFailed, vm::readFactList)
+}
+
+/** When it can be picked up or brought (28B), in place of "Fulfillment". */
+@Composable
+private fun ItemHandoff(
+    state: ListingComposeUiState,
+    vm: ListingComposeWizardViewModel,
+) = ComesIntoView(vm.opensOn == ListingComposeStep.Price) {
+    HandoffFields(state.form.item, vm::setItem, loads = state.factList?.needsLoading == true, free = state.form.isFree)
+}
+
+/** Once, as soon as it is [there]: the step was opened for this part of it. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ComesIntoView(
+    there: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val place = remember { BringIntoViewRequester() }
+    var came by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(there) {
+        if (there && !came) {
+            came = true
+            place.bringIntoView()
+        }
+    }
+    Box(modifier = Modifier.bringIntoViewRequester(place)) { content() }
 }
 
 /**
@@ -1918,6 +1973,7 @@ private fun ConditionDescriptionStep(
             color = PantopusColors.appTextSecondary,
         )
     }
+    if (state.asksItem) ItemFacts(state, vm)
 }
 
 // MARK: - Step 4: Price
@@ -1961,6 +2017,11 @@ private fun PriceStep(
             keyboardType = KeyboardType.Decimal,
             fieldTestTag = "listingCompose_priceAmount",
         )
+        state.leaves?.let { DealNote(it, Modifier.testTag("listingCompose.leaves")) }
+    }
+    if (state.asksItem) {
+        ItemHandoff(state, vm)
+        return
     }
     SectionLabel("Fulfillment")
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -2010,11 +2071,15 @@ private fun LocationStep(
 // MARK: - Step 6: Review
 
 @Composable
-private fun ReviewStep(state: ListingComposeUiState) {
+private fun ReviewStep(
+    state: ListingComposeUiState,
+    vm: ListingComposeWizardViewModel?,
+) {
     HeadlineBlock("Review & list")
     SubcopyBlock("Take one last look — you can edit after listing.")
     val rows = buildReviewRows(state)
     ReviewSummaryBlock(rows = rows)
+    if (vm != null) SellWithPantopus(state, vm)
 }
 
 private fun buildReviewRows(state: ListingComposeUiState): List<ReviewSummaryRow> {
@@ -2034,7 +2099,11 @@ private fun buildReviewRows(state: ListingComposeUiState): List<ReviewSummaryRow
     }
     rows += ReviewSummaryRow("Description", state.form.bodyText.trim())
     rows += ReviewSummaryRow("Price", priceSummary(state.form))
-    rows += ReviewSummaryRow("Fulfillment", state.form.fulfillment.label)
+    if (state.asksItem) {
+        rows += state.form.item.lines(state.factList, state.form.isFree).map { (label, said) -> ReviewSummaryRow(label, said) }
+    } else {
+        rows += ReviewSummaryRow("Fulfillment", state.form.fulfillment.label)
+    }
     rows += ReviewSummaryRow("Location", locationSummary(state.form))
     return rows
 }
@@ -2072,10 +2141,16 @@ private fun locationSummary(form: ListingComposeFormState): String {
 // MARK: - Success
 
 @Composable
-private fun SuccessStep() {
+private fun SuccessStep(sell: ListingSell) {
     SuccessHeroBlock(
         headline = "Your listing is live",
-        subcopy = "People near you can find it in Marketplace now. We'll notify you when an offer comes in.",
+        subcopy =
+            when (sell.started) {
+                null -> "People near you can find it in Marketplace now. We'll notify you when an offer comes in."
+                SellStart.On -> "I compare its offers, and ${if (sell.accepts) "accept only what you allowed" else "you accept"}."
+                SellStart.Not -> "“Sell with Pantopus” isn’t on yet. Look at your instructions once more on the listing."
+                SellStart.Unheard -> "I couldn’t confirm that “Sell with Pantopus” is on. Look at the listing before you turn it on again."
+            },
     )
 }
 
@@ -2202,8 +2277,8 @@ internal fun ListingComposeStepPreview(
             ListingComposeStep.ConditionDescription -> ConditionDescriptionStepPreview(state)
             ListingComposeStep.Price -> PriceStepPreview(state)
             ListingComposeStep.Location -> LocationStepPreview(state)
-            ListingComposeStep.Review -> ReviewStep(state)
-            ListingComposeStep.Success -> SuccessStep()
+            ListingComposeStep.Review -> ReviewStep(state, null)
+            ListingComposeStep.Success -> SuccessStep(state.sell)
         }
         state.errorMessage?.let { ErrorBanner(it) }
     }
