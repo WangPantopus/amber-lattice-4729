@@ -10,6 +10,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -57,7 +60,7 @@ fun PreferenceScreen(
             forgotten != null -> {
                 DealGroup(Modifier.testTag("preference.forgotten")) {
                     DealHeading("Forgotten")
-                    page?.let { DealCard(it.title, null, live = true) }
+                    page?.let { DealNote(it.title, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
                     if (forgotten.isEmpty()) DealNote("Nothing else changed.")
                 }
                 TouchedDeals(forgotten, routes.onOpenLink)
@@ -75,7 +78,7 @@ fun PreferenceScreen(
     }
     if (asksForget && page != null) {
         CareQuestion(
-            AICareConfirmDto("Forget this preference?", "${page.forget.line} ${page.forget.note}", "Forget preference", "Keep it"),
+            AICareConfirmDto("Forget “${page.title}”?", "${page.forget.line} ${page.forget.note}", "Forget preference", "Keep it"),
             onYes = {
                 asksForget = false
                 viewModel.forget()

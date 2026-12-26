@@ -153,6 +153,9 @@ data class WeekendScheduleDto(
     val button: WeekendButtonDto? = null,
     val breakdown: WeekendBreakdownDto = WeekendBreakdownDto(),
 ) {
+    /** The goal is reached, or there are as many jobs as they wanted: nothing has to be changed. */
+    val hasStopped: Boolean get() = line.endsWith("I stopped looking.")
+
     override fun toString(): String = "WeekendSchedule"
 }
 
