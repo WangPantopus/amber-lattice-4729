@@ -147,6 +147,7 @@ Seen on December 25, 2026 on an iPhone, a 13" iPad and the iPhone Duo with three
 | R3.3 | "Your December with Pantopus" by its link; its row in Taken care of comes in the month after | ✓ (the row itself: not seen) |
 | The home’s search (no number) | "Just mine" and "Our home's", the question for whoever starts the same, joining, its page, and what is left once it is taken back | ✓ |
 | R2.3 | The new words | ✓ (the server still says "Aim for" in places) |
+| R1.6 | The largest text on the short sheets and a search's page on the iPhone, on "Selling", an offer and "Suggest a change" on the open Duo; the main button is always in reach; what is typed stays through a fold | ✓ (the largest text on the iPad: not seen) |
 | R3.1 | What Pantopus did, on the rows of Taken care of and on a deal's page | ✓ |
 | R3.2 | One filled card from Ask Pantopus, its sheet filled in, and the composer where the words end | ✓ (the cards were put into a test conversation) |
 | 29.1, 30.1 | Offers beside the open offer on the iPad and the open Duo, one side of the fold each; what is open stays through folding, what is typed stays through a turn | ✓ |
@@ -159,6 +160,7 @@ Seen on December 25, 2026 on an iPhone, a 13" iPad and the iPhone Duo with three
 | A form that was private and was left comes back private; its minimum and hours lie in the file no backup holds | Kept without the choice, it would come back as a public listing |
 | From a private match to a public listing, what was confirmed is suggested again and has to be tapped | It was said to people it fits, not to everyone |
 | "Selling" opens from My listings, and is a page of the tab's own list | Opened from inside that page it drew itself without end on an iPad |
+| On a big screen "Selling" has what waits for an answer in the first column and the rest in the second | One wide column left half of the open Duo empty |
 | A private offer opens over "Selling"; a public one on its own page | A private one has no name, no chat and nothing to change: yes or no |
 | Whoever starts what somebody at home shared is asked once, when nobody is typing, and again only at "Start looking" | The question takes the place of the form |
 | Without a photo a small drawing stands for the thing: a sofa, a chair, a desk lamp, a bed, a bicycle | Never an empty box, and a house for a desk misleads |
@@ -182,6 +184,7 @@ of another, and a yes to an offer that was told before the server showed it.
 ## Still weak
 
 - "Sell with Pantopus" on a private match starts with an empty minimum, although its owner has just said one on the form. The server doesn't fill it in.
+- "Save draft" on the form that starts with photos closes it and keeps nothing. That is older than this work and the same in `dev`.
 - Who can see something that is already up can't be changed on the phones, as decided: it is taken down and put up again.
 - The handover of phase 5 (the code at the door, "Something is wrong", reasons for canceling) isn't on the phones yet.
 - A seller's own bids on tasks show no "You receive" yet beyond what the bid form has always had.

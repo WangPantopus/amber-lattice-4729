@@ -312,7 +312,7 @@ December 25, 2026, the rules in [17-founder-review.md](./17-founder-review.md). 
 | R1.4a | One list of statuses, from the server, on every page | | | ✓ | |
 | R1.4b | No "Reserve" on a bid; the poster’s "Handle everything" reserves one helper | | | | |
 | R1.5 | The real card fee and what is left of it | | | ✓ | |
-| R1.6 | Everything scrolls, the main button can be reached, at 200% text and every size | – | | | |
+| R1.6 | Everything scrolls, the main button can be reached, at 200% text and every size | – | | ✓ | |
 | R1.7 | A follower counts only their own matches | | | ✓ | |
 | R2.1 | The short sheet with "Adjust negotiation preferences" | | | ✓ | |
 | R2.2 | Photo or portrait, the final price, one true difference, the badge | | | ✓ | |
