@@ -3,7 +3,8 @@
 //  Pantopus
 //
 //  The forms a link begins (`docs/product/deal-agent/10-learning-contract.md`, section 11): a search that repeats, instructions for each new
-//  task, and a weekend plan. While they are switched off the ordinary form stands there. A link starts nothing.
+//  task, and a weekend plan. While they are switched off the ordinary form stands there, or "Taken care of" where there
+//  is none. A link starts nothing.
 //
 
 import SwiftUI
@@ -37,7 +38,11 @@ struct DealStartScreen: View {
         if let started {
             DealPageView(id: started, onBack: onBack)
         } else if !DealLearningFlags.shared.isOn {
-            if start.isAboutItems { FindItemScreen(start: FindItemStart(), onBack: onBack) } else { FindWorkScreen(onBack: onBack) }
+            switch start {
+            case .repeatItem: FindItemScreen(start: FindItemStart(), onBack: onBack)
+            case .repeatWork: FindWorkScreen(onBack: onBack)
+            case .repeatTasks, .planWeekend: AssistantRulesScreen(onBack: onBack)
+            }
         } else {
             switch start {
             case .planWeekend: PlanWeekendView(model: PlanWeekendModel(), onBack: onBack) { started = $0 }
