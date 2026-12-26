@@ -417,14 +417,16 @@ public final class RootTabModel {
         selected = .place
     }
 
-    /// The send flow of a Christmas card, in the Mail tab, as Mail's own row
-    /// opens it; with `toUserId`, that person already chosen (as "Send one
-    /// back" does). Today's countdown, a person's page, a chat's details and
-    /// the side menu open it (TABCARD).
-    func openChristmasCard(toUserId: String? = nil, toName: String? = nil) {
+    /// The send flow of a Christmas card, as Mail's own row opens it; with
+    /// `toUserId`, that person already chosen (as "Send one back" does).
+    /// Today's countdown, a person's page, a chat's details and the side menu
+    /// open it (TABCARD), over the screen it was asked for on: Back returns there.
+    /// `draft` is a card the assistant wrote.
+    func openChristmasCard(toUserId: String? = nil, toName: String? = nil, draft: AIChristmasCardDraft? = nil) {
         guard LaunchFeatures.mailbox, LaunchFeatures.holidayCards else { return }
-        pendingMailRequest = .route(.christmasCards(toUserId: toUserId, toName: toName))
-        selected = .mail
+        comesBackHere()
+        pendingMenuAction = .christmasCard(toUserId: toUserId, toName: toName, draft: draft)
+        selected = .place
     }
 
     /// Messages shows again after a screen it opened: its Back is still the tab it was opened from.
@@ -891,7 +893,7 @@ extension RootTabView {
         model.selected = destination == .pulse ? .place : .nearby
     }
 
-    /// The side menu's "Send a Christmas card": the send flow, in the Mail tab.
+    /// The side menu's "Send a Christmas card": the send flow, over the tab on screen.
     private func sendChristmasCardFromMenu() {
         model.showsNavigationMenu = false
         model.openChristmasCard()
@@ -1452,8 +1454,9 @@ extension RootTabView {
 
     /// "Open in Moments", "Open in Mail" or "Open the card" on a draft the assistant wrote: the app's own composer with
     /// the draft filled in, where the person sends it. A Moment opens where Moments are for this person: Pulse's Studio
-    /// while "Pulse, reinvented" is on, else the composer over the Moments tab. A letter and a card open in the Mail
-    /// tab, behind its Face ID, as every way into Mail does. Choosing one of those tabs closes Business Mode.
+    /// while "Pulse, reinvented" is on, else the composer over the Moments tab. A letter opens in the Mail tab, behind its
+    /// Face ID, as every way into Mail does; a card, which shows no mail, opens outside it. Choosing one of those tabs closes
+    /// Business Mode.
     private func openAssistantDraft(_ draft: AIComposerDraft) {
         // The profile cover sits above every tab: it closes, or the composer would open hidden under it.
         showProfile = false
@@ -1471,8 +1474,7 @@ extension RootTabView {
             model.pendingMailRequest = .route(.ceremonialMail(draft: letter))
             model.selected = .mail
         case let .christmasCard(card):
-            model.pendingMailRequest = .route(.christmasCards(draft: card))
-            model.selected = .mail
+            model.openChristmasCard(draft: card)
         }
     }
 }

@@ -1691,6 +1691,8 @@ public struct HubTabRoot: View {
             path.removeAll { _ in true }
         case .identityCenter:
             navDrawerIdentityCenter = LaunchFeatures.personas
+        case let .christmasCard(toUserId, toName, draft):
+            openMenuRow(.christmasCards(toUserId: toUserId, toName: toName, draft: draft))
         }
     }
 

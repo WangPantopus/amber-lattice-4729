@@ -20,6 +20,8 @@ enum NavigationMenuAction: Equatable {
     case backToPlace
     /// The Identity Center (launch cut #2, Personas).
     case identityCenter
+    /// The send flow of a Christmas card, where it was asked for (`openChristmasCard`).
+    case christmasCard(toUserId: String?, toName: String?, draft: AIChristmasCardDraft? = nil)
 }
 
 /// The menu button that opens the side menu. Outside the tab view (a
