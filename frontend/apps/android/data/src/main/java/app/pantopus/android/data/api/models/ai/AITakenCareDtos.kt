@@ -4,6 +4,7 @@ package app.pantopus.android.data.api.models.ai
 
 import app.pantopus.android.data.api.models.away.AwayRowLinkDto
 import app.pantopus.android.data.api.models.deals.DealProgressDto
+import app.pantopus.android.data.api.models.deals.LearningBlockDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -27,6 +28,8 @@ data class AITakenCareResponse(
     @Json(name = "away_row") val awayRow: AwayRowLinkDto? = null,
     /** The person can have deals (`deal_agent`): "Pause all" first asks the server what would stop. */
     val deals: Boolean? = null,
+    /** With `deal_learning`: a question, a suggestion and the week behind, each of them or null. */
+    val learning: LearningBlockDto? = null,
 )
 
 @JsonClass(generateAdapter = true)
