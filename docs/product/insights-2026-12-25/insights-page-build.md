@@ -62,6 +62,21 @@ page: {
 - **The letter names its dates.** Its week is Monday to Sunday, and the page's 7 days end today, so the two rarely match.
 - **The free note goes to every customer and follower,** and the card says so: there is no way yet to send one to quiet regulars only.
 
+## Times people wanted and couldn't have (4b)
+
+The customer's booking page says what it is asking for when it reads the free times (`GET /api/public/book/:slug/:service/slots`):
+`asked=page` as it opens, `asked=2027-01-09` when somebody taps a day that has none. The server answers as always and notes it
+when there was nothing to give (`backend/services/scheduling/noTimes.js`): the service and the day in one `FunnelEvent`,
+`booking_no_times`, with no person, browser or address. The website, iPhone and Android send the same two words.
+
+- **A coming day with no times can be tapped now,** in a month that has some. It used to be dead. It opens the note each app already
+  had ("No open times this day", "See next available"), and it is the only way to know which day somebody wanted.
+- **One person asking for three days in half an hour is one time asked.** The other two days only say which are wanted.
+- **The business's own team never counts,** and its own screens read the times without `asked`.
+- **The row shows only while online booking is on** and once somebody has asked. Apps from before this don't send `asked`, so their
+  customers aren't in it.
+- One button on the card, for whichever turned more people away: the sold-out item or the times. The other is a link under it.
+
 ## The owner's letter
 
 `backend/services/businessInsights/ownerLetter.js`, once a day before the morning's mail (`jobs/ownerLetters.js`). It covers Monday to

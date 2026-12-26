@@ -572,6 +572,8 @@ data class BusinessInsightsResponse(
     @Json(name = "action_queue") val actionQueue: BusinessActionQueueDto? = null,
     /** The sections that failed or timed out this time (each is null above). */
     val unavailable: List<String>? = null,
+    /** What Insights draws, written once for every app; null from an older server. */
+    val page: BusinessInsightsPageDto? = null,
 ) {
     /** A Wave F server answered: the sections, the zero-filled days and the honest (nullable) trends apply. */
     val isV2: Boolean get() = capabilities != null

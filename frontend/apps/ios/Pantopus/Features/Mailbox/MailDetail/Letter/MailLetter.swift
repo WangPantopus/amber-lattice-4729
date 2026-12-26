@@ -29,6 +29,8 @@ struct MailLetter: Hashable {
     let reference: String?
     let paragraphs: [String]
     let enclosures: [MailEnclosure]
+    /// Where Pantopus's own letter says to go next; the first is what it suggests.
+    let actions: [MailLetterWay]
     /// Due, or put on the counter, and not done yet.
     let onCounter: Bool
     /// Filed in the Vault, or archived: it can come back to Incoming.
@@ -152,6 +154,7 @@ extension MailLetter {
             reference: reference(in: detail.object),
             paragraphs: paragraphs(detail.contentText ?? item.content ?? item.previewText),
             enclosures: item.enclosures,
+            actions: item.letterActions,
             onCounter: item.onCounter,
             isFiled: isFiled(item),
             invoice: item.invoice,

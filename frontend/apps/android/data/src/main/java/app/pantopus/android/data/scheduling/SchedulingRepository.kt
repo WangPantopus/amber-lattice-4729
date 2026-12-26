@@ -335,6 +335,25 @@ open class SchedulingRepository
                 api.getBookings(owner.basePath, status, eventTypeId, from, to, query, owner.ownerType, owner.ownerId)
             }
 
+        /** Every booking of a window for a report to count (`report=1`), never the newest 200. */
+        open suspend fun bookingsReport(
+            owner: SchedulingOwner,
+            eventTypeId: String?,
+            from: String?,
+            to: String?,
+        ): NetworkResult<GetBookingsResponse> =
+            safeApiCall {
+                api.getBookings(
+                    owner.basePath,
+                    eventTypeId = eventTypeId,
+                    from = from,
+                    to = to,
+                    ownerType = owner.ownerType,
+                    ownerId = owner.ownerId,
+                    report = "1",
+                )
+            }
+
         open suspend fun getBookingsSummary(owner: SchedulingOwner): NetworkResult<BookingSummaryResponse> =
             safeApiCall { api.getBookingsSummary(owner.basePath, owner.ownerType, owner.ownerId) }
 
@@ -616,13 +635,18 @@ open class SchedulingRepository
         open suspend fun publicGetPage(slug: String): NetworkResult<PublicBookingPageResponse> =
             safeApiCall { publicApi.getBookingPage(slug) }
 
+        /**
+         * [asked], from a customer's page only: `page` as it opens, or the day (yyyy-MM-dd) somebody tapped that has no
+         * time. A business is told how many asked and had none, never who.
+         */
         open suspend fun publicGetSlots(
             slug: String,
             eventTypeSlug: String,
             from: String,
             to: String,
             tz: String? = null,
-        ): NetworkResult<PublicSlotsResponse> = safeApiCall { publicApi.getSlots(slug, eventTypeSlug, from, to, tz) }
+            asked: String? = null,
+        ): NetworkResult<PublicSlotsResponse> = safeApiCall { publicApi.getSlots(slug, eventTypeSlug, from, to, tz, asked) }
 
         open suspend fun publicCreateBooking(
             slug: String,

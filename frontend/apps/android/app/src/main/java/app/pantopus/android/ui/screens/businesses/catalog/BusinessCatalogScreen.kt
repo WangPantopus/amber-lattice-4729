@@ -110,6 +110,8 @@ fun BusinessCatalogScreen(
     pos: BusinessPosViewModel = hiltViewModel(),
     /** Opens the importer with this website filled in (blank: none), from the dashboard's "Import your menu and services". */
     importUrl: String? = null,
+    /** The item something else asked for (Insights' "Update … stock"): its editor opens over the list, once. */
+    openItemId: String? = null,
 ) {
     val importing by importer.ui.collectAsStateWithLifecycle()
     val posUi by pos.ui.collectAsStateWithLifecycle()
@@ -138,6 +140,14 @@ fun BusinessCatalogScreen(
     }
 
     var editorTarget by remember { mutableStateOf<CatalogEditorTarget?>(null) }
+    var openedAsked by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state, canEditItems) {
+        val row = (state as? BusinessCatalogUiState.Loaded)?.content?.items?.firstOrNull { it.id == openItemId }
+        if (row != null && canEditItems && !openedAsked) {
+            openedAsked = true
+            editorTarget = CatalogEditorTarget.Edit(row)
+        }
+    }
     var showsCategories by remember { mutableStateOf(false) }
     var showsBooking by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<BusinessCatalogItemRow?>(null) }

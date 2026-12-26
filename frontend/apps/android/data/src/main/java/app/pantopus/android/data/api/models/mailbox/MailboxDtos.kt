@@ -168,6 +168,8 @@ data class MailDetail(
     val invoice: MailInvoice? = null,
     /** What came inside (SRV-4). */
     val enclosures: List<MailEnclosure>? = null,
+    /** Buttons under Pantopus's own letter (the owner's week): words and an address in the app. */
+    @Json(name = "letter_actions") val letterActions: List<MailLetterWay>? = null,
     /** When anyone in the household first opened it. */
     @Json(name = "first_opened_at") val firstOpenedAt: String? = null,
     /** A Christmas card (its note is [contentText]); null for everything else. */
@@ -278,4 +280,11 @@ data class ShreddedMailDto(
 @JsonClass(generateAdapter = true)
 data class RestoreMailResponse(
     val message: String,
+)
+
+/** A button under Pantopus's own letter: its words, and an address in the app (`/app/…`). */
+@JsonClass(generateAdapter = true)
+data class MailLetterWay(
+    val label: String,
+    val href: String,
 )

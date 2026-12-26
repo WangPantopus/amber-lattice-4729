@@ -2,11 +2,9 @@
 //  BusinessInsightsView.swift
 //  Pantopus
 //
-//  Business Insights (Wave F, spec §5.2), a frame of the owner dashboard (A10.7) like its catalog and inbox: a
-//  7d · 30d · 90d switcher, the headline tiles (views, actions, customers, and revenue with `finance.view`), then the
-//  cards: page views by day and where people found you, how people reach you, Moments and Pulse, quotes and
-//  bookings, customers and retention, revenue, and the verified homes near the business. A business with nothing yet
-//  sees one warm card with three things to do, and the verified-homes card, which is useful from the first day.
+//  Business Insights: Business Mode's Customers · Insights, and a frame of the owner dashboard (A10.7). A 7, 30 and 90
+//  days switcher, then the page as the server wrote it for this reader (`BusinessInsightsPageDTO`): the headline tiles and
+//  the cards, in one column on a phone and two on a wide window. Its words and numbers are the web's and Android's own.
 //
 //  Android twin: `BusinessInsightsScreen.kt`; web: `InsightsTab.tsx`.
 //
@@ -22,36 +20,27 @@ public struct BusinessInsightsView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private let onBack: @MainActor () -> Void
-    /// Drawn as Business Mode's Customers · Insights (2026-12-20): the tab's header replaces the bar.
-    private var embedded = false
+    private let embedded: Bool
     private let shareText: String?
-    private let onShareMoment: (@MainActor () -> Void)?
-    private let onOpenAsks: (@MainActor () -> Void)?
-    private let onOpenCustomers: (@MainActor () -> Void)?
-    private let onSendMailer: (@MainActor () -> Void)?
+    private let actions: BizInsightsActions
 
     /// - Parameters:
     ///   - seed: an answer already read for `period` (the Owner Home's 7-day read), shown at once.
     ///   - shareText: "Share your page link"'s words; nil hides it.
-    public init(
+    ///   - actions: what the page's buttons do here; one left out isn't drawn.
+    init(
         businessId: String,
         period: BusinessInsightsPeriod = .week,
         seed: BusinessInsightsResponse? = nil,
         shareText: String? = nil,
         onBack: @escaping @MainActor () -> Void,
-        onShareMoment: (@MainActor () -> Void)? = nil,
-        onOpenAsks: (@MainActor () -> Void)? = nil,
-        onOpenCustomers: (@MainActor () -> Void)? = nil,
-        onSendMailer: (@MainActor () -> Void)? = nil,
+        actions: BizInsightsActions = BizInsightsActions(),
         embedded: Bool = false
     ) {
         _viewModel = State(initialValue: BusinessInsightsViewModel(businessId: businessId, period: period, seed: seed))
         self.shareText = shareText
         self.onBack = onBack
-        self.onShareMoment = onShareMoment
-        self.onOpenAsks = onOpenAsks
-        self.onOpenCustomers = onOpenCustomers
-        self.onSendMailer = onSendMailer
+        self.actions = actions
         self.embedded = embedded
     }
 
@@ -60,10 +49,8 @@ public struct BusinessInsightsView: View {
         _viewModel = State(initialValue: viewModel)
         shareText = nil
         self.onBack = onBack
-        onShareMoment = nil
-        onOpenAsks = nil
-        onOpenCustomers = nil
-        onSendMailer = nil
+        actions = BizInsightsActions()
+        embedded = false
     }
 
     public var body: some View {
@@ -106,7 +93,7 @@ public struct BusinessInsightsView: View {
                 ForEach(BusinessInsightsPeriod.allCases) { option in
                     let isOn = viewModel.period == option
                     Button { Task { await viewModel.select(option) } } label: {
-                        Text(option.label)
+                        Text(option.spoken)
                             .scaledFont(13.5, weight: .semibold)
                             .lineLimit(1)
                             .fixedSize()
@@ -128,6 +115,8 @@ public struct BusinessInsightsView: View {
             .padding(.horizontal, 3)
             .background(Theme.Color.appSurfaceSunken)
             .clipShape(Capsule())
+            // "Updated 12 min ago" gives way, on two lines if it must, never the three choices.
+            .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
             if !typeSize.isAccessibilitySize { Spacer(minLength: Spacing.s0) }
             // Re-read every 30 s so "Updated N min ago" appears (and counts up) while the screen stays open.
             TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -181,132 +170,56 @@ public struct BusinessInsightsView: View {
 
     @ViewBuilder
     private func loaded(_ response: BusinessInsightsResponse) -> some View {
-        let period = viewModel.period
         if let note = viewModel.staleNote {
             Text(note)
                 .scaledFont(12.5)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .accessibilityIdentifier("insights.staleNote")
         }
-        let isEmpty = response.isWaveF && response.hasNoActivity
-        if !isEmpty {
-            Text("\(period.heading). Trends compare with the \(period.spoken) before.")
-                .scaledFont(12.5)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            BizInsightsKPIGrid(tiles: response.kpis(for: period), period: period)
-        }
-        // On a wide window: traffic (views, how people reach you, Moments and Pulse) in one column, the business it
-        // brings (quotes and bookings, customers, revenue, homes near you) beside it. Elsewhere one column, in this
-        // order, as on a phone.
-        WideColumns {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                if isEmpty {
-                    // Nothing yet: one warm card, never a wall of zeros.
-                    emptyCard
-                } else {
-                    trafficCards(response, period: period)
+        if let page = response.page {
+            if let intro = page.intro { BizInsightsWords.quiet(intro) }
+            if !page.tiles.isEmpty { BizInsightsTiles(tiles: page.tiles) { actions.run($0) } }
+            // The server's order is a phone's; on a wide window each card stands in the column it names.
+            let firstTrailing = page.cards.firstIndex(where: \.isTrailing)
+            WideColumns {
+                ForEach(Array(page.cards.enumerated()), id: \.element.id) { index, card in
+                    cardView(card, response)
+                        // The gap to the card above; the first of the other column has none.
+                        .padding(.top, index == 0 ? Spacing.s0 : Spacing.s3)
+                        .placeColumn(
+                            card.isTrailing ? .trailing : .leading,
+                            order: index,
+                            trimsTop: index == firstTrailing ? Spacing.s3 : Spacing.s0
+                        )
                 }
             }
-            .placeColumn(.leading, order: 0)
-            if response.isWaveF {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    if !isEmpty {
-                        businessCards(response, period: period)
-                    }
-                    BizInsightsLocalPotentialCard(
-                        potential: viewModel.localPotential,
-                        radiusMiles: $viewModel.radiusMiles,
-                        onSendMailer: onSendMailer
-                    )
-                }
-                // In one column the gap between the two groups is the cards' own gap; beside the other column it is
-                // left out.
-                .padding(.top, Spacing.s3)
-                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+            if let foot = page.foot { BizInsightsWords.quiet(foot) }
+        } else {
+            // An older server: its counts, plainly.
+            BizInsightsCard(title: "Your page", identifier: "insights.card.legacy") {
+                BizInsightsWords.strong(BusinessInsightsFormat.count(response.views?.total ?? 0, "page view"))
+                BizInsightsWords.quiet(BusinessInsightsFormat.count(response.followers?.total ?? 0, "follower") + " all time")
             }
         }
     }
 
-    /// How people found the business: page views, how they reach you, Moments and Pulse.
-    @ViewBuilder
-    private func trafficCards(_ response: BusinessInsightsResponse, period: BusinessInsightsPeriod) -> some View {
-        if response.views != nil || response.isWaveF {
-            BizInsightsViewsCard(views: response.views, period: period, timezone: response.timezone)
-        }
-        if response.isWaveF, let capabilities = response.capabilities {
-            BizInsightsFunnelCard(funnel: response.funnel, views: response.views, showsMap: capabilities.businessMapOn, period: period)
-            if capabilities.businessMomentsOn || capabilities.businessPulseRepliesOn {
-                BizInsightsPresenceCard(
-                    presence: response.presence,
-                    capabilities: capabilities,
-                    period: period,
-                    onShareMoment: onShareMoment,
-                    onOpenAsks: onOpenAsks
-                )
+    private func cardView(_ card: BusinessInsightsPageDTO.Card, _ response: BusinessInsightsResponse) -> some View {
+        BizInsightsPageCard(card: card) { way in
+            if way.action == .sharePage { return shareText.map { text in { sharing = BizInsightsShareText(text: text) } } }
+            return actions.run(way.action, itemId: way.itemId)
+        } views: {
+            if let views = response.views {
+                BizInsightsDailyBars(days: views.byDay, period: viewModel.period, timezone: response.timezone)
             }
-        }
-    }
-
-    /// What it brought: quotes and bookings, customers, and revenue with `finance.view`.
-    @ViewBuilder
-    private func businessCards(_ response: BusinessInsightsResponse, period: BusinessInsightsPeriod) -> some View {
-        if response.isWaveF, let capabilities = response.capabilities {
-            BizInsightsServicesCard(
-                services: response.services,
-                reviews: response.reviews,
-                showsBookings: capabilities.publicSchedulingOn || (response.services?.bookingsCompleted ?? 0) > 0,
-                period: period
+        } homes: { canSend in
+            BizInsightsNearbyHomes(
+                potential: viewModel.localPotential,
+                radiusMiles: $viewModel.radiusMiles,
+                canSend: canSend,
+                onSendMailer: actions.sendMailer
             )
-            BizInsightsCustomersCard(customers: response.customers, period: period, onOpenCustomers: onOpenCustomers)
-            if capabilities.canViewFinance {
-                BizInsightsRevenueCard(revenue: response.revenue, period: period)
-            }
         }
-    }
-
-    /// A business with nothing yet: one warm card and three things to do.
-    private var emptyCard: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            Icon(.sparkles, size: 22, color: Theme.Color.business)
-                .accessibilityHidden(true)
-            Text("Your Insights will fill in as people find your page")
-                .scaledFont(17, weight: .semibold)
-                .foregroundStyle(Theme.Color.appText)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("Views, taps, quotes and customers show here as they happen.")
-                .scaledFont(13.5)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if let shareText {
-                BizInsightsCardButton(title: "Share your page link", icon: .share, identifier: "insights.empty.share") {
-                    sharing = BizInsightsShareText(text: shareText)
-                }
-                .systemShareSheet(item: $sharing) { [$0.text] }
-            }
-            if let onShareMoment {
-                BizInsightsCardButton(
-                    title: "Share a Business Moment",
-                    icon: .camera,
-                    identifier: "insights.empty.shareMoment",
-                    action: onShareMoment
-                )
-            }
-            if let onOpenAsks {
-                BizInsightsCardButton(
-                    title: "Check nearby Pulse asks",
-                    icon: .messageSquare,
-                    identifier: "insights.empty.asks",
-                    action: onOpenAsks
-                )
-            }
-        }
-        .padding(Spacing.s4)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.businessBg)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("insights.empty")
+        .systemShareSheet(item: card.key == "empty" ? $sharing : .constant(nil)) { [$0.text] }
     }
 }
 
@@ -325,9 +238,9 @@ private struct BizInsightsSkeleton: View {
     @State private var hinge: PlaceHinge?
 
     var body: some View {
-        // The tiles' own rule (`BizInsightsKPIGrid`), inside the page's margins.
+        // The tiles' own rule (`BizInsightsTiles`), inside the page's margins.
         let isWide = WideLayout.splits(width: width + 2 * Spacing.s4, dynamicTypeSize: typeSize)
-        let columns = BizInsightsKPIGrid.columns(isWide ? 4 : 2, width: width, hinge: isWide ? hinge : nil)
+        let columns = BizInsightsTiles.columns(isWide ? 4 : 2, width: width, hinge: isWide ? hinge : nil)
         VStack(alignment: .leading, spacing: Spacing.s3) {
             Shimmer(width: 220, height: 14, cornerRadius: Radii.sm)
             LazyVGrid(columns: columns, spacing: Spacing.s3) {

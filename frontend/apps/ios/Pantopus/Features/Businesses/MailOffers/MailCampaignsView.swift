@@ -24,15 +24,19 @@ struct MailCampaignsView: View {
     private let access: MailOffersAccess
     private let isVerified: Bool
     private let onBack: @MainActor () -> Void
+    /// A new one of this kind to start with ("Write them a free note"), once.
+    @State private var starts: String?
 
     init(
         businessId: String,
+        starts: String? = nil,
         businessName: String,
         access: MailOffersAccess,
         isVerified: Bool,
         onBack: @escaping @MainActor () -> Void
     ) {
         _viewModel = State(initialValue: MailCampaignsViewModel(businessId: businessId))
+        _starts = State(initialValue: starts)
         self.businessName = businessName
         self.access = access
         self.isVerified = isVerified
@@ -110,7 +114,12 @@ struct MailCampaignsView: View {
         .refreshFailureToast($viewModel.refreshError)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mailOffers.screen")
-        .task { await viewModel.load() }
+        .task {
+            await viewModel.load()
+            guard let kind = starts, isVerified, composer == nil else { return }
+            starts = nil
+            openComposer(draft: nil, startsAs: kind)
+        }
     }
 
     /// `beside`: a tap opens a campaign's numbers beside the list.
@@ -221,12 +230,13 @@ struct MailCampaignsView: View {
         if closing.isUnavailable { onBack() }
     }
 
-    private func openComposer(draft: MailCampaignDTO?, on step: MailComposerStep? = nil, said: String? = nil) {
+    private func openComposer(draft: MailCampaignDTO?, on step: MailComposerStep? = nil, said: String? = nil, startsAs: String? = nil) {
         composer = MailCampaignComposerViewModel(
             businessId: viewModel.businessId,
             businessName: businessName,
             isVerified: isVerified,
             draft: draft,
+            startsAs: startsAs,
             opensOn: step
         )
         if let said, let step { composer?.madeFrom = (said, step) }

@@ -59,7 +59,8 @@ fun OwnerActionQueuePills(
                 pill(queue.unreadMessages, "unread message", "unread messages", PantopusIcon.MessageCircle, "messages") {
                     onOpenInbox(BusinessInboxSection.Messages)
                 }
-                pill(queue.pendingQuotes, "pending quote", "pending quotes", PantopusIcon.FileText, "quotes") {
+                // Sent, and not answered yet: they wait on the customer, not on the business.
+                pill(queue.pendingQuotes, "quote waiting on a customer", "quotes waiting on customers", PantopusIcon.FileText, "quotes") {
                     onOpenInbox(BusinessInboxSection.Messages)
                 }
                 pill(queue.matchedPulseAsks, "nearby Pulse ask", "nearby Pulse asks", PantopusIcon.Sparkles, "asks") {

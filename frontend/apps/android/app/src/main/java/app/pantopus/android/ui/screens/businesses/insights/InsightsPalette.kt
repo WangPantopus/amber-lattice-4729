@@ -32,6 +32,8 @@ data class InsightsPalette(
     val up: Color,
     val down: Color,
     val barIdle: Color,
+    /** Page views, apart from the violet of money. */
+    val views: Color,
 )
 
 /** True when the surrounding theme is dark (the background's luminance, as Plans reads it). */
@@ -64,6 +66,7 @@ val insightsPalette: InsightsPalette
                 up = PantopusColors.successOnDark,
                 down = PantopusColors.errorOnDark,
                 barIdle = PantopusColors.businessOnDark.copy(alpha = BAR_IDLE_ALPHA),
+                views = PantopusColors.primary400,
             )
         } else {
             InsightsPalette(
@@ -82,5 +85,6 @@ val insightsPalette: InsightsPalette
                 up = PantopusColors.success,
                 down = PantopusColors.error,
                 barIdle = PantopusColors.business.copy(alpha = BAR_IDLE_ALPHA),
+                views = PantopusColors.primary600,
             )
         }

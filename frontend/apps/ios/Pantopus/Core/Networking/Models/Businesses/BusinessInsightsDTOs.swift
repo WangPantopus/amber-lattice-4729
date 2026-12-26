@@ -44,6 +44,8 @@ public struct BusinessInsightsResponse: Decodable, Sendable, Hashable {
     public let revenue: BusinessInsightsRevenueDTO?
     public let localPotential: BusinessLocalPotentialDTO?
     public let actionQueue: BusinessActionQueueDTO?
+    /// What Insights draws, written once for every app; nil from an older server.
+    public let page: BusinessInsightsPageDTO?
 
     /// The server answered with the Wave F payload: the upgraded Insights, CRM and Owner Home surfaces show.
     public var isWaveF: Bool {
@@ -52,7 +54,7 @@ public struct BusinessInsightsResponse: Decodable, Sendable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case period, days, capabilities, views, followers, reviews, funnel, presence, services, customers, revenue
-        case timezone, unavailable
+        case timezone, unavailable, page
         case generatedAt = "generated_at"
         case localPotential = "local_potential"
         case actionQueue = "action_queue"
@@ -76,6 +78,7 @@ public struct BusinessInsightsResponse: Decodable, Sendable, Hashable {
         revenue = container.lenient(BusinessInsightsRevenueDTO.self, forKey: .revenue)
         localPotential = container.lenient(BusinessLocalPotentialDTO.self, forKey: .localPotential)
         actionQueue = container.lenient(BusinessActionQueueDTO.self, forKey: .actionQueue)
+        page = container.lenient(BusinessInsightsPageDTO.self, forKey: .page)
     }
 }
 

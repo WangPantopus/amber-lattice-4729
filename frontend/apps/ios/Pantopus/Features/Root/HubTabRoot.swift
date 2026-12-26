@@ -575,7 +575,7 @@ public enum HubRoute: Hashable {
     case businessQuotes(businessId: String)
     /// C2 — the catalog manager, from the side menu's Catalog row (the owner
     /// screen draws the same view in place).
-    case businessCatalog(businessId: String)
+    case businessCatalog(businessId: String, itemId: String? = nil)
     /// The storefront's order queue (Wave D), at one order when a notice names it. `pantopus://business/:id/orders/:id`.
     case businessOrders(businessId: String, orderId: String?)
     /// A storefront order's pass, for its buyer (Wave D). `pantopus://order/:id`.
@@ -596,8 +596,8 @@ public enum HubRoute: Hashable {
     /// draws the same view in place).
     case businessInbox(businessId: String, section: BusinessInboxSection = .messages)
     /// Business Mode's Mail & Offers, a screen of its own over Loyalty & Offers or Insights (the owner view draws the
-    /// same one in place).
-    case businessMailOffers(businessId: String)
+    /// same one in place). `starts`: a new one of that kind opens over it ("coupon", "customer_note").
+    case businessMailOffers(businessId: String, starts: String? = nil)
     /// A18.5 — "View as" identity preview. `pantopus://identity/preview`.
     case viewAs
     /// A18.4 — Persistent "waiting for approval" room.
@@ -1848,7 +1848,11 @@ public struct HubTabRoot: View {
     }
 
     /// The screens a business notice's section opens, the last one on top.
-    static func businessSectionRoutes(_ section: DeepLinkRouter.BusinessOwnerSection, businessId: String) -> [HubRoute] {
+    static func businessSectionRoutes(
+        _ section: DeepLinkRouter.BusinessOwnerSection,
+        businessId: String,
+        opens: String? = nil
+    ) -> [HubRoute] {
         let owner = HubRoute.businessOwner(businessId: businessId)
         return switch section {
         case .payments: [owner, .businessPaymentsOwner(businessId: businessId)]
@@ -1857,12 +1861,13 @@ public struct HubTabRoot: View {
         case .money: [owner, .businessMoney(businessId: businessId)]
         case .quotes: [owner, .businessQuotes(businessId: businessId)]
         case .file: [owner, .businessFile(businessId: businessId)]
+        case .mail where opens != nil: [owner, .businessMailOffers(businessId: businessId, starts: opens)]
         case .mail: [.businessOwnerAt(businessId: businessId, opening: .mailOffers)]
         case .reviews: [.businessOwnerAt(businessId: businessId, opening: .reviews)]
         // The web dashboard's other tabs (2026-12-20): their screen over the owner view.
         case .bookings: [owner, .scheduling(.bookingsInbox(owner: .business(id: businessId)))]
         case .inbox: [owner, .businessInbox(businessId: businessId)]
-        case .catalog: [owner, .businessCatalog(businessId: businessId)]
+        case .catalog: [owner, .businessCatalog(businessId: businessId, itemId: opens)]
         case .customers: [owner, .businessCustomers(businessId: businessId, filter: "all")]
         case .loyalty: [owner, .businessPunchCard(businessId: businessId)]
         case .insights: [.businessOwnerAt(businessId: businessId, opening: .insights)]
@@ -2193,11 +2198,11 @@ public struct HubTabRoot: View {
         case let .businessOwner(businessId):
             path.append(.businessOwner(businessId: businessId))
             _ = router.consume()
-        case let .businessOwnerSection(businessId, section):
+        case let .businessOwnerSection(businessId, section, opens):
             // A payment, invoice or verification notice: the owner view underneath, so Back lands on the
             // business, then the section the notice is about (the web opens that dashboard tab). Mail & Offers and
             // the reviews are part of the owner view, which opens on them.
-            for route in Self.businessSectionRoutes(section, businessId: businessId) {
+            for route in Self.businessSectionRoutes(section, businessId: businessId, opens: opens) {
                 path.append(route)
             }
             _ = router.consume()
@@ -4723,9 +4728,10 @@ public struct HubTabRoot: View {
             businessOwnerScreen(businessId: businessId, push: push)
         case let .businessOwnerAt(businessId, opening):
             businessOwnerScreen(businessId: businessId, opening: opening, push: push)
-        case let .businessMailOffers(businessId):
+        case let .businessMailOffers(businessId, starts):
             MailCampaignsView(
                 businessId: businessId,
+                starts: starts,
                 businessName: rootTabs.businessMode?.name ?? "",
                 access: MailOffersAccess { rootTabs.businessMode?.access?.business($0) == true },
                 isVerified: rootTabs.businessMode?.isVerified == true,
@@ -4807,9 +4813,10 @@ public struct HubTabRoot: View {
                 onOpenChat: { push(.chatConversation($0)) },
                 onOpenRequest: { push(.dispatchDetail(id: $0, businessId: businessId)) }
             )
-        case let .businessCatalog(businessId):
+        case let .businessCatalog(businessId, itemId):
             BusinessCatalogView(
                 businessId: businessId,
+                itemId: itemId,
                 onBack: { pop() },
                 onOpenLocations: { push(.businessLocations(businessId: businessId)) },
                 onOpenPayments: { push(.businessPaymentsOwner(businessId: businessId)) }

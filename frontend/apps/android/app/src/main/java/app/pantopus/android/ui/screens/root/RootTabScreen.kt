@@ -2881,9 +2881,15 @@ private object ChildRoutes {
     ): String = "businesses/$businessId/locations/$locationId"
 
     /** C2 — the catalog manager, from the side menu's Catalog row (the owner screen draws it in place). */
-    const val BUSINESS_CATALOG = "businesses/{$BUSINESS_CATALOG_BUSINESS_ID_KEY}/catalog"
+    const val BUSINESS_CATALOG_ITEM_KEY = "item"
+    const val BUSINESS_CATALOG =
+        "businesses/{$BUSINESS_CATALOG_BUSINESS_ID_KEY}/catalog?$BUSINESS_CATALOG_ITEM_KEY={$BUSINESS_CATALOG_ITEM_KEY}"
 
-    fun businessCatalog(businessId: String): String = "businesses/$businessId/catalog"
+    /** [itemId]: the item to open there (Insights' "Update … stock"). */
+    fun businessCatalog(
+        businessId: String,
+        itemId: String? = null,
+    ): String = "businesses/$businessId/catalog" + itemId?.let { "?$BUSINESS_CATALOG_ITEM_KEY=$it" }.orEmpty()
 
     /** The business's inbox, from the side menu's Inbox row (the owner screen draws it in place). */
     const val BUSINESS_INBOX = "businesses/{$BUSINESS_INBOX_BUSINESS_ID_KEY}/inbox"
@@ -4215,7 +4221,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 // Business Mode (NAV-6): a business the person works in opens in its mode, on the tab and sub-tab the
                 // link's section names; anything else opens as it always has.
                 // Tapped on Today: only that page, over Today, so the first Back returns there.
-                val section = if (overPage) businessSectionRoute(pending.businessId, pending.section) else null
+                val section = if (overPage) businessSectionRoute(pending.businessId, pending.section, pending.opens) else null
                 if (section != null) {
                     navController.navigate(section)
                     DeepLinkRouter.consume()
@@ -4225,7 +4231,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 val landing = inMode?.let { bizLanding(pending.section) }
                 if (inMode != null && landing != null && bizLinks.open != null) {
                     bizLinks.open?.invoke(inMode, landing.tab, landing.sub, null)
-                    landing.over?.let { over -> overRouteFor(pending.businessId, over, inMode.title)?.let { navController.navigate(it) } }
+                    landing.over?.let { over ->
+                        overRouteFor(pending.businessId, over, inMode.title, pending.opens)?.let { navController.navigate(it) }
+                    }
+                    if (pending.section == "catalog" && pending.opens != null) {
+                        navController.navigate(ChildRoutes.businessCatalog(pending.businessId, pending.opens))
+                    }
                     DeepLinkRouter.consume()
                     return@LaunchedEffect
                 }
@@ -4238,7 +4249,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     "legal" -> navController.navigate(ChildRoutes.businessLegal(pending.businessId))
                     "file" -> navController.navigate(ChildRoutes.businessFile(pending.businessId))
                     "loyalty" -> navController.navigate(ChildRoutes.businessLoyalty(pending.businessId))
-                    else -> businessSectionRoute(pending.businessId, pending.section)?.let { navController.navigate(it) }
+                    else -> businessSectionRoute(pending.businessId, pending.section, pending.opens)?.let { navController.navigate(it) }
                 }
                 DeepLinkRouter.consume()
             }
@@ -10507,6 +10518,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         MailOffersScreen(
                             businessName = businessName,
                             canManage = access.allows("ads.manage"),
+                            starts = it.arguments?.getString(MailOffersRoutes.STARTS_KEY),
                             onBack = { navController.popBackStack() },
                             onOpenCampaign = {
                                     campaignId ->
@@ -10702,10 +10714,19 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 composable(
                     route = ChildRoutes.BUSINESS_CATALOG,
-                    arguments = listOf(navArgument(BUSINESS_CATALOG_BUSINESS_ID_KEY) { type = NavType.StringType }),
+                    arguments =
+                        listOf(
+                            navArgument(BUSINESS_CATALOG_BUSINESS_ID_KEY) { type = NavType.StringType },
+                            navArgument(ChildRoutes.BUSINESS_CATALOG_ITEM_KEY) {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
+                        ),
                 ) { backStackEntry ->
                     val businessId = backStackEntry.arguments?.getString(BUSINESS_CATALOG_BUSINESS_ID_KEY).orEmpty()
                     BusinessCatalogScreen(
+                        openItemId = backStackEntry.arguments?.getString(ChildRoutes.BUSINESS_CATALOG_ITEM_KEY),
                         onBack = { navController.popBackStack() },
                         onFixBooking = { fix ->
                             navController.navigate(
@@ -11589,16 +11610,17 @@ private fun launchCutFeatureLabel(destination: DeepLinkRouter.Destination): Stri
 private fun businessSectionRoute(
     businessId: String,
     section: String?,
+    opens: String? = null,
 ): String? =
     when (section) {
         "insights" -> ChildRoutes.businessOwnerSection(businessId, OwnerSection.Insights)
         "reviews" -> ChildRoutes.businessOwnerSection(businessId, OwnerSection.Reviews)
         "customers" -> ChildRoutes.businessCustomers(businessId)
-        "mail-offers", "mail", "mail_offers" -> MailOffersRoutes.businessMailOffers(businessId, "")
+        "mail-offers", "mail", "mail_offers" -> MailOffersRoutes.businessMailOffers(businessId, "", opens)
         "money" -> ChildRoutes.businessMoney(businessId)
         "statement" -> ChildRoutes.businessStatement(businessId)
         "quotes" -> ChildRoutes.businessQuotes(businessId)
-        "catalog" -> ChildRoutes.businessCatalog(businessId)
+        "catalog" -> ChildRoutes.businessCatalog(businessId, opens)
         "orders" -> ChildRoutes.businessOrders(businessId)
         "team" -> ChildRoutes.businessTeam(businessId)
         "locations" -> ChildRoutes.businessLocations(businessId)
@@ -11655,7 +11677,9 @@ private fun BusinessOwnerRoute(
             tabs?.invoke(BusinessTab.Customers, BusinessSub.Customers) ?: navController.navigate(ChildRoutes.businessCustomers(businessId))
         },
         onOpenStatement = { navController.navigate(ChildRoutes.businessStatement(businessId)) },
-        onOpenMailOffers = { name -> navController.navigate(MailOffersRoutes.businessMailOffers(businessId, name)) },
+        onOpenMailOffers = { name, starts -> navController.navigate(MailOffersRoutes.businessMailOffers(businessId, name, starts)) },
+        onOpenCatalogItem = { itemId -> navController.navigate(ChildRoutes.businessCatalog(businessId, itemId)) },
+        onOpenReviewsTab = tabs?.let { open -> { open(BusinessTab.Customers, BusinessSub.Reviews) } },
         onOpenBookings =
             ({ navController.navigate(SchedulingRoutes.businessBookings(businessId)) }).takeIf { LaunchFeatures.publicScheduling },
         onOpenBookingSetup = {
@@ -12114,10 +12138,11 @@ private fun overRouteFor(
     businessId: String,
     over: String,
     name: String,
+    opens: String? = null,
 ): String? =
     when (over) {
         "statement" -> ChildRoutes.businessStatement(businessId)
-        "mail" -> MailOffersRoutes.businessMailOffers(businessId, name)
+        "mail" -> MailOffersRoutes.businessMailOffers(businessId, name, opens)
         "legal" -> ChildRoutes.businessLegal(businessId)
         "file" -> ChildRoutes.businessFile(businessId)
         "team" -> ChildRoutes.businessTeam(businessId)

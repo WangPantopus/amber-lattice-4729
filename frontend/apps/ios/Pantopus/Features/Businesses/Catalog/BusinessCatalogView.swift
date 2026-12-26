@@ -14,36 +14,6 @@
 
 import SwiftUI
 
-/// Which editor is open. An item stays the same one after it is saved and read again.
-enum BusinessCatalogEditorTarget: Identifiable, Hashable {
-    case create
-    /// A new item that starts as this one.
-    case copy(BusinessCatalogItemRow)
-    case edit(BusinessCatalogItemRow)
-
-    var id: String {
-        switch self {
-        case .create: "create"
-        case let .copy(row): "copy-\(row.id)"
-        case let .edit(row): row.id
-        }
-    }
-
-    /// An item of the catalog, not a new one or a copy that isn't added yet.
-    var isSaved: Bool {
-        if case .edit = self { return true }
-        return false
-    }
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.id == rhs.id
-    }
-
-    func hash(into hasher: inout Hasher) {
-        hasher.combine(id)
-    }
-}
-
 /// Owner catalog manager frame.
 @MainActor
 public struct BusinessCatalogView: View {
@@ -57,6 +27,8 @@ public struct BusinessCatalogView: View {
     @State private var pendingDelete: BusinessCatalogItemRow?
     @State private var isImporting = false
     @State var filter = BusinessCatalogFilter()
+    /// The item Insights' "Update … stock" asked for: its editor opens over the list, once.
+    @State private var asked: String?
 
     private let onBack: @MainActor () -> Void
     /// Where the address and hours are, and payouts: what an import can find still missing.
@@ -71,6 +43,7 @@ public struct BusinessCatalogView: View {
 
     init(
         businessId: String,
+        itemId: String? = nil,
         onBack: @escaping @MainActor () -> Void,
         onOpenLocations: (@MainActor () -> Void)? = nil,
         onOpenPayments: (@MainActor () -> Void)? = nil,
@@ -79,6 +52,7 @@ public struct BusinessCatalogView: View {
         changes: Int = 0
     ) {
         _viewModel = State(initialValue: BusinessCatalogViewModel(businessId: businessId))
+        _asked = State(initialValue: itemId)
         self.onBack = onBack
         self.onOpenLocations = onOpenLocations
         self.onOpenPayments = onOpenPayments
@@ -128,7 +102,10 @@ public struct BusinessCatalogView: View {
         }
         .overlay(alignment: .bottom) { toastOverlay }
         .accessibilityIdentifier("businessCatalog")
-        .task { await viewModel.load() }
+        .task {
+            await viewModel.load()
+            if let row = viewModel.state.items.first(where: { $0.id == asked }), rights.edits { (asked, editorTarget) = (nil, .edit(row)) }
+        }
         .onChange(of: changes) { _, _ in Task { await viewModel.refresh() } }
         .onChange(of: filter.show) { _, show in if show == .archived { Task { await viewModel.loadArchived() } } }
         // The role was changed while an item was open: nothing left here to save.

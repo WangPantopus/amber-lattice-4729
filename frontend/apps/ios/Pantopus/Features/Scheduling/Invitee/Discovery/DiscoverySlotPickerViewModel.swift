@@ -47,6 +47,8 @@ final class DiscoverySlotPickerViewModel {
     private(set) var takenSlotStart: String?
 
     private var didLoad = false
+    /// The first read says a customer's page opened (`asked`, `SchedulingPublicEndpoints.slots`).
+    private var opened = false
     /// Bumped on every fetch; stale completions (overlapping nav taps) are dropped.
     private var fetchGeneration = 0
 
@@ -198,9 +200,11 @@ final class DiscoverySlotPickerViewModel {
                 offer(view.hosts)
                 phase = .ready
             } else {
+                let asked = opened ? nil : "page"
+                opened = true
                 let response: PublicSlotsResponse = try await client.request(
                     SchedulingPublicEndpoints.slots(
-                        slug: slug, eventTypeSlug: eventTypeSlug, from: from, to: to, tz: timezoneId
+                        slug: slug, eventTypeSlug: eventTypeSlug, from: from, to: to, tz: timezoneId, asked: asked
                     )
                 )
                 guard generation == fetchGeneration else { return }
@@ -244,9 +248,30 @@ final class DiscoverySlotPickerViewModel {
     }
 
     func selectDate(_ date: Date) {
+        let repeated = date == selectedDate
         selectedDate = date
         selectedSlotStart = nil
         takenSlotStart = nil
+        if phase == .ready, daySlots.isEmpty, !repeated { askFor(date) }
+    }
+
+    /// A day with no time was tapped: the business learns which days people want, never who asked. Only a count, so
+    /// nothing here waits for it or fails with it.
+    private func askFor(_ date: Date) {
+        guard oneOffToken == nil else { return }
+        let cal = DiscoveryCalendar.calendar(tz: timezoneId)
+        let day = cal.dateComponents([.year, .month, .day], from: date)
+        guard let from = cal.date(byAdding: .day, value: -1, to: date),
+              let to = cal.date(byAdding: .day, value: 2, to: date) else { return }
+        let endpoint = SchedulingPublicEndpoints.slots(
+            slug: slug,
+            eventTypeSlug: eventTypeSlug,
+            from: from.formatted(.iso8601),
+            to: to.formatted(.iso8601),
+            tz: timezoneId,
+            asked: String(format: "%04d-%02d-%02d", day.year ?? 0, day.month ?? 0, day.day ?? 0)
+        )
+        Task { [client] in _ = try? await client.request(endpoint) as PublicSlotsResponse }
     }
 
     func selectSlot(_ slot: SlotDTO) {
