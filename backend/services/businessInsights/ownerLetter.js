@@ -70,7 +70,7 @@ function suggestion(businessId, value, { mailOn, monthly }) {
     return { text: `${count(loyal.quiet)} regulars haven’t been back in 45 days. A free note to your customers may bring some of them in.`,
       action: { label: 'Write a free note', href: tab(businessId, 'mail', '&view=new&format=customer_note') } };
   }
-  const grid = mailOn && monthly && busy ? levelsOf(busy, hourBands(busy), value.window.dates) : null;
+  const grid = mailOn && monthly && busy ? levelsOf(busy, hourBands(busy), busy.dates) : null;
   const slow = grid && !busy.away.length ? quietest(grid) : null;
   if (slow) {
     return { text: `Your quietest time is ${slow.band.words} on ${slow.days.map((d) => `${DAY_NAMES[d]}s`).join(' and ')}. An offer for those hours may help.`,

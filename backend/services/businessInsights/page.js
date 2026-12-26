@@ -269,10 +269,10 @@ function missedCard(value, finance, place) {
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const listed = (names) => (names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
-function busyCard(value, w, place) {
+function busyCard(value, place) {
   const b = value.busy;
   if (!b) return card('busy', 'Busy hours', place, [], { failed: true });
-  const grid = levelsOf(b, hourBands(b), w.dates);
+  const grid = levelsOf(b, hourBands(b), b.dates);
   if (!grid) {
     const some = b.came.reduce((sum, x) => sum + x[2], 0);
     return some > 0 ? card('busy', 'Busy hours', place, [note('Your busy hours show once there are enough orders and visits to tell them apart.')]) : null;
@@ -421,7 +421,7 @@ function pageOf({ value, period, capabilities: caps, held, finance }) {
     finance ? revenueCard(value, w, at(2, 'trailing')) : null,
     sellersCard(value, finance, at(3, 'trailing')),
     missedCard(value, finance, at(3, 'trailing')),
-    busyCard(value, w, at(2, 'trailing')),
+    busyCard(value, at(2, 'trailing')),
     customersCard(value, at(2, 'leading')),
     presenceCard(value, caps, at(1, 'leading')),
     servicesCard(value, caps, at(3, 'trailing')),

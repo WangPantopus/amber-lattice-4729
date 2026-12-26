@@ -15,6 +15,7 @@
  *   reply_minutes   the average first reply to a new message (BusinessProfile.avg_response_minutes, kept by its job)
  */
 
+const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { schedulingOn } = require('../scheduling/schedulingShared');
 const { rpc } = require('./db');
@@ -55,9 +56,18 @@ async function missedSection(businessId, w) {
     no_times: n(t?.asked), wanted: t?.top || null };
 }
 
+/** As many days as the window has, all of them over: today's afternoon isn't quiet because it is still morning. */
+function wholeDays(w) {
+  const last = DateTime.fromISO(w.dates[w.dates.length - 1], { zone: w.timezone });
+  if (DateTime.fromISO(w.to) >= last.plus({ days: 1 })) return w;
+  return { from: DateTime.fromISO(w.from, { zone: w.timezone }).minus({ days: 1 }).toUTC().toISO(), to: last.toUTC().toISO(),
+    dates: w.dates.map((date) => DateTime.fromISO(date, { zone: 'utc' }).minus({ days: 1 }).toISODate()) };
+}
+
 async function busySection(businessId, w) {
-  const d = await read('business_insights_busy', { p_business_user_id: businessId, p_from: w.from, p_to: w.to, p_tz: w.timezone });
-  return { came: d?.came || [], away: d?.away || [], hours: d?.hours || [] };
+  const { from, to, dates } = wholeDays(w);
+  const d = await read('business_insights_busy', { p_business_user_id: businessId, p_from: from, p_to: to, p_tz: w.timezone });
+  return { came: d?.came || [], away: d?.away || [], hours: d?.hours || [], dates };
 }
 
 async function loyalSection(businessId, w) {
