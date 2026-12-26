@@ -198,7 +198,7 @@ async function householdPage(booking, given = null) {
     request: booking.option_id ? { option_id: booking.option_id, add_on_ids: booking.add_on_ids, label: bookings.detailsLabel(booking), note: booking.request_note, photos: requestPhotos } : null,
     quote: quoteView(booking, day),
     agreement: reserved ? { total_cents: booking.price_cents, tax_cents: booking.tax_cents, items: booking.line_items, scope: booking.quote_scope, accepted_at: booking.quote_accepted_at,
-      consent_text: booking.consent_text, card_text: cards.label(booking), card_status: ['paid', 'refunded'].includes(booking.status) ? 'Charged' : booking.hold_state === 'placed' ? `${rules.formatMoney(booking.price_cents)} on hold, not charged` : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged' } : null,
+      consent_text: booking.consent_text, card_text: cards.label(booking), card_status: ['paid', 'refunded'].includes(booking.status) ? 'Charged' : booking.hold_state === 'placed' ? `${rules.formatMoney(booking.price_cents)} on hold, not charged` : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged', card_change_text: words.cardChange(booking) } : null,
     extra: booking.extra?.status === 'open' ? { ...booking.extra, hold_text: cards.extraConsent(day, booking, booking.extra) } : null,
     proposal: booking.status === 'new_dates' ? datesView(booking.proposal, day) : null,
     access: { note: booking.access_note, gate_ready_at: booking.gate_ready_at },
@@ -289,11 +289,11 @@ async function forBusiness(businessUserId, userId = null) {
   if (!/^[0-9a-f-]{36}$/i.test(String(businessUserId))) return [];
   if (userId && await blockService.isBlocked(userId, businessUserId)) return [];
   const { data, error } = await supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').eq('status', 'open').eq('discoverable', true).eq('business_user_id', businessUserId)
-    .gt('booking_closes_at', new Date().toISOString()).order('service_date').limit(5);
+    .gt('booking_closes_at', new Date().toISOString()).order('service_date').limit(50);
   if (error) throw store.unavailable('business_days', error);
   const facts = data.length ? await factsOf(data[0]) : null;
   if (!facts?.published) return [];
-  return data.filter((day) => bookings.isTaking(day)).map((day) => { const o = offer(day); return { code: o.code, title: o.title, city: o.city, date_text: o.date_text, window_text: o.window_text, price_from: o.price_from }; });
+  return data.filter((day) => bookings.isTaking(day)).slice(0, 5).map((day) => { const o = offer(day); return { code: o.code, title: o.title, city: o.city, date_text: o.date_text, window_text: o.window_text, price_from: o.price_from }; });
 }
 
 // ── The crew ───────────────────────────────────────────────────
@@ -421,7 +421,7 @@ async function crewHomePage(bookingId, userId) {
   const index = rowsOf.get(String(day.id)).findIndex((b) => b.id === booking.id);
   const [asked, done, problem] = await Promise.all([photos.signedUrls(booking.request_photo_paths), photos.signedUrls(booking.photo_paths), photos.signedUrls(booking.problem_photo_paths)]);
   await messages.markRead(booking, 'crew');
-  const share = booking.price_cents && access.canEdit ? await money.shareOf(day, booking.price_cents, booking.tax_cents) : null;
+  const share = booking.price_cents && access.canEdit && !rules.ENDED.includes(booking.status) ? await money.shareOf(day, booking.price_cents, booking.tax_cents) : null;
   return { ...crewHome(booking, index, day, access), day: { id: day.id, title: day.title, timezone: day.timezone, window_start: rules.hhmm(day.window_start), window_end: rules.hhmm(day.window_end), tax_included: day.tax_rate_bp > 0 },
     thread, request_photos: asked, photos: done, summary: booking.done_note, problem_photos: problem, net_cents: share?.net_cents ?? null, included: day.included || [], can_message: booking.status !== 'unverified' };
 }

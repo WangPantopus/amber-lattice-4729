@@ -224,7 +224,7 @@ export function useHomeTaskForm(open: boolean, homeId: string | undefined, taskI
    *  cut short keeps it, and the form says so. */
   const finishCreate = useCallback(async () => {
     const ctx = context.current;
-    if (ctx?.active && ctx.creation?.pending?.confirmed) await ctx.creation.startAnother().catch(() => {});
+    if (ctx?.active) await ctx.creation?.release().catch(() => {});
   }, []);
 
   return { fields, change, task, pending, ready, loading, error, retired, save, acknowledge, startAnother, finishCreate,

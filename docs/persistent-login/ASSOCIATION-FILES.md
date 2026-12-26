@@ -74,6 +74,9 @@ site is built, so set it and redeploy. Unset, the file above is served byte for 
   build after 2.3.0 (`Core/Routing/ProfileWebLink.swift`); builds 2.0.3 to 2.3.0 open and send it straight on to Safari. The rule comes last
   and leaves out the site's own one-word pages, which the route reads from `src/app` when the site is built, so a new page needs
   nothing here. Android claims every path already, so its next build opens these addresses without any change on the web.
+- **Crew Day too.** With it on, `/crew-day/<code>` (a street's invitation) and `/app/crew-days/*` open in the iPhone app, from the first
+  build that has Crew Day. `/crew-day/visit/<token>` stays in the browser: that link is the visit's key, and whoever holds it may
+  have no account.
 - **What else it changes:** the rules are also written as `components`, which iOS 13 and later read instead of `paths`. Two things
   stay in the browser: any address with `payment_intent`, which Stripe adds when a bank's own page sends someone back (the tab that
   is paying has their receipt; this covers `/plans/*` too), and `/book/<page>/packages/<id>`, which the app has no screen for.
