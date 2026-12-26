@@ -46,11 +46,14 @@ const nextWeek = (saturday: string, weeks: number) => { const [y, m, d] = saturd
 const thisSaturday = () => { const now = new Date(); return nextWeek(`${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate() + ((6 - now.getDay() + 7) % 7)}`, 0); };
 const emptyPlan = (weekend_of: string | null) => ({ plan: { weekend_of, target_cents: null, most_jobs: 4 } });
 const FOUR = [0, 1, 2, 3];
-/** There is one plan for a weekend: the first one without. */
+/** There is one plan for a weekend: the first one without, and which one has a plan before it. */
 async function nextFree() {
+  let planned: string | null = null;
   for (const n of FOUR) {
-    const first = await deals.previewSearch(emptyPlan(nextWeek(thisSaturday(), n)), null).catch((error) => { if (codeOf(error) !== 'DEAL_EXISTS') throw error; return null; });
-    if (first) return first;
+    const saturday = nextWeek(thisSaturday(), n);
+    const first = await deals.previewSearch(emptyPlan(saturday), null).catch((error) => { if (codeOf(error) !== 'DEAL_EXISTS') throw error; planned ??= weekendLabel(saturday); return null; });
+    // One whose hours are over is no choice either.
+    if (first && !first.problems.some((problem) => problem.field === 'plan.weekend_of')) return { first, planned };
   }
   return null;
 }
@@ -171,8 +174,8 @@ export default function PlanWeekend({ id = null }: { id?: string | null }) {
       const first = await deals.previewSearch(now ? now.terms : emptyPlan(null), now ? { id: now.id, revision: now.revision } : null).catch(async (error) => {
         const free = !now && codeOf(error) === 'DEAL_EXISTS' ? await nextFree() : null;
         if (!free) throw error;
-        taken = { words: reasonOf(error), id: (error as { data?: { rule_id?: string } }).data?.rule_id };
-        return free;
+        taken = { words: free.planned ? `You already have a plan for ${free.planned}.` : reasonOf(error), id: (error as { data?: { rule_id?: string } }).data?.rule_id };
+        return free.first;
       });
       const start = draftOf(first.terms);
       const from = taken ? thisSaturday() : start.weekend;
