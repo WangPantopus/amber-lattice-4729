@@ -19,6 +19,7 @@ const compare = require('./compare');
 const places = require('./places');
 const scope = require('./scope');
 const words = require('./words');
+const badges = require('./badge');
 
 const RESERVE = 'deal_reserve';
 const reserveOn = async (user) => await scopeOn(user) && isFeatureEnabled(RESERVE, user);
@@ -102,7 +103,7 @@ function viewForPoster(gig, bid, claim, now = Date.now()) {
   const [from, to] = [bid.starts_at, bid.ends_at].map((value) => value && words.at(value, zone));
   const stays = bid.expires_at && Date.parse(bid.expires_at) > Date.parse(claim.reserved_until) + MINUTE;
   return {
-    bid_id: bid.id, state: paying ? 'paying' : 'reserved', until: claim.reserved_until, title: `I reserved ${name} until ${until}`,
+    bid_id: bid.id, badge: badges.forReservation(paying ? 'paying' : 'reserved'), state: paying ? 'paying' : 'reserved', until: claim.reserved_until, title: `I reserved ${name} until ${until}`,
     lead: paying ? 'You’ve begun to pay.' : `Pay ${price} to book.`, line: paying ? 'Finish the payment to book, or cancel it.' : 'Nothing is held on your card.',
     rows: [
       { label: scope.asked(gig).length ? words.capital(words.listed(scope.notable(scope.asked(gig)).map((item) => item.short.toLowerCase()))) : gig.title, value: price },
@@ -119,7 +120,7 @@ function viewForPoster(gig, bid, claim, now = Date.now()) {
 function viewForHelper(gig, claim, posterName, now = Date.now()) {
   const until = clock(gig, claim.reserved_until, now);
   const paying = claim.expires_at == null;
-  return { state: paying ? 'paying' : 'reserved', until: claim.reserved_until, title: `Pantopus reserved you for ${posterName} until ${until}`, line: paying ? `${posterName} is paying now. ${HELPER_LINE}` : `${posterName} hasn’t paid yet. You can take other work: withdrawing is free.` };
+  return { badge: badges.forReservation(paying ? 'paying' : 'reserved'), state: paying ? 'paying' : 'reserved', until: claim.reserved_until, title: `Pantopus reserved you for ${posterName} until ${until}`, line: paying ? `${posterName} is paying now. ${HELPER_LINE}` : `${posterName} hasn’t paid yet. You can take other work: withdrawing is free.` };
 }
 /** For a helper's own bid, or null. */
 async function forHelper(gig, bid) {
@@ -161,7 +162,7 @@ async function receipt(gig, bidId) {
     ...(one.refunded_amount > 0 ? [{ label: `${words.dollars(one.refunded_amount)} given back`, value: when(one.updated_at) }] : []),
   ]);
   return {
-    bid_id: bidId, state: booked ? 'booked' : isLive(claim) ? (claim.expires_at == null ? 'paying' : 'reserved') : 'ended',
+    bid_id: bidId, badge: badges.forReservation(booked ? 'booked' : isLive(claim) ? 'reserved' : 'ended'), state: booked ? 'booked' : isLive(claim) ? (claim.expires_at == null ? 'paying' : 'reserved') : 'ended',
     rows: [
       { label: 'Total', value: words.dollars(claim.reserved_cents) }, { label: 'Reserved', value: when(claim.created_at) },
       { label: isLive(claim) || booked ? 'Pay by' : 'It would have ended', value: when(claim.reserved_until) },

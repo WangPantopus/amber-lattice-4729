@@ -209,7 +209,7 @@ function decidedIn(found, terms, { all = false } = {}) {
 const preferLine = (prefer) => (prefer ? `Another one costs the same. You prefer ${prefer}, so I put this one first.` : null);
 /** What this person did by themself about such an item since the goal began: open offers, a yes, a purchase. */
 async function offersOf(row, terms) {
-  const { data, error } = await supabaseAdmin.from('ListingOffer').select(`id, listing_id, status, amount, terms, facts_version, expires_at, responded_at, created_at, updated_at, listing:listing_id!inner(${FIELDS})`).eq('buyer_id', row.user_id).in('status', [...OPEN, 'completed']).gte('updated_at', row.created_at).order('updated_at', { ascending: false }).limit(100);
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select(`id, listing_id, buyer_id, seller_id, status, amount, terms, facts_version, expires_at, responded_at, created_at, updated_at, ending, ending_at, ending_note, handover, reversal, listing:listing_id!inner(${FIELDS})`).eq('buyer_id', row.user_id).in('status', [...OPEN, 'completed']).gte('updated_at', row.created_at).order('updated_at', { ascending: false }).limit(100);
   if (error) throw new Error(`Own offers read failed: ${error.message}`);
   // One of several that repeat: what was agreed before its period belongs to the one before, also when it is collected now.
   const from = row.config?.period ? Date.parse(row.config.period.from) : 0;
@@ -272,7 +272,8 @@ function talkProposal(listing, thread, step, terms, now, { settled, until, link,
   const by = words.longWhen(words.at(until, terms.zone), now);
   const hours = packet.window && offers.localWindow(packet);
   return {
-    kind: settled ? 'settled' : 'suggested', listing_id: listing.id, title: offers.buyerTitle(packet, now), name: listing.title, needs_title: other ? 'Not all you asked for' : 'Matches your requirements',
+    // Either way it is theirs to send or to answer.
+    kind: settled ? 'settled' : 'suggested', badge: require('../badge').badge('approval'), listing_id: listing.id, title: offers.buyerTitle(packet, now), name: listing.title, needs_title: other ? 'Not all you asked for' : 'Matches your requirements',
     needs_line: [other ? DIFFERS[other] : null, met.length ? `${words.capital(words.listed(met))}, confirmed by the seller.` : null, hours ? `${packet.handoff === 'delivery' ? 'Delivery' : 'Pickup'} ${offers.dayIn(hours[0], now.setZone(packet.window.zone))} ${words.fromTo(hours[0], hours[1])}.` : null].filter(Boolean).join(' '),
     rows, why_title: 'Why this one', why: [listing.price && packet.item_cents < Math.round(Number(listing.price) * 100) ? `They ask ${words.dollars(Number(listing.price) * 100)} on the listing.` : null, evidenceLine].filter(Boolean).join(' '),
     note: `${step.side === 'seller' ? 'Seller proposed these terms.' : 'You both like these terms.'} Review by ${by}.`, button: 'Review agreement', terms: null, talk: { id: thread.id, revision: step.revision }, link,

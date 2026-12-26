@@ -89,7 +89,7 @@ async function list(user, listingId, at = new Date()) {
 async function listed(listing, threads, role, at, { on = true } = {}) {
   const steps = await store.stepsOf(threads);
   const [people, sent] = await Promise.all([view.peopleOf(threads.map((thread) => store.personOn(thread, store.other(role)))), view.sentFor(threads, steps)]);
-  return threads.filter((thread) => steps.get(thread.id).length).map((thread) => view.listItem(listing, thread, steps.get(thread.id), { role, them: people.get(store.personOn(thread, store.other(role))), sent: sent.get(thread.id) || null, on, at }));
+  return Promise.all(threads.filter((thread) => steps.get(thread.id).length).map((thread) => view.listItem(listing, thread, steps.get(thread.id), { role, them: people.get(store.personOn(thread, store.other(role))), sent: sent.get(thread.id) || null, on, at })));
 }
 
 /** Whether these two can discuss this item now: for sale at a price, neither blocked, the switch on both sides. */

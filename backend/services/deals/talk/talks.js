@@ -359,8 +359,8 @@ async function forCompare(gig, bids, at = new Date(), { on = true } = {}) {
   const sent = await view.bidsFor(new Map([[gig.id, gig]]), threads, steps);
   const item = (thread, them) => view.listItem(gig, thread, steps.get(thread.id), { role: 'poster', them, bid: sentFor(sent, thread), on, at });
   const byHelper = new Map(threads.filter((thread) => helpers.has(store.personOn(thread, 'helper'))).map((thread) => {
-    const { id, state, waiting_on: waiting, status_line: line, link } = item(thread, null);
-    return [store.personOn(thread, 'helper'), { id, state, waiting_on: waiting, line: line.replace(/Someone/g, compare.firstName(bids.find((bid) => bid.user_id === store.personOn(thread, 'helper')))), link }];
+    const { id, badge, state, waiting_on: waiting, status_line: line, link } = item(thread, null);
+    return [store.personOn(thread, 'helper'), { id, badge, state, waiting_on: waiting, line: line.replace(/Someone/g, compare.firstName(bids.find((bid) => bid.user_id === store.personOn(thread, 'helper')))), link }];
   }));
   return { byHelper, others: without.map((thread) => item(thread, people.get(store.personOn(thread, 'helper')))) };
 }

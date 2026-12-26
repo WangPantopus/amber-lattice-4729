@@ -109,7 +109,7 @@ function OneProblem({ problem, onChanged, onStale }: { problem: Problem; onChang
     setBusy(true); setRefused('');
     try {
       const { problem: next } = await api.admin.lookAtHandoverProblem(problem.offer_id, {
-        what, ...(note.trim() ? { note: note.trim() } : {}), ...(what === 'new_time' ? { starts_at: new Date(from).toISOString(), ends_at: new Date(to).toISOString() } : {}), ...(what === 'give_back' && refundKey.current ? { request_id: refundKey.current } : {}),
+        what, ...(step.note && note.trim() ? { note: note.trim() } : {}), ...(what === 'new_time' ? { starts_at: new Date(from).toISOString(), ends_at: new Date(to).toISOString() } : {}), ...(what === 'give_back' && refundKey.current ? { request_id: refundKey.current } : {}),
       });
       onChanged(next);
       if (next.refund === 'pending') { setRefused('The money isn’t back yet. Press “Give the money back” again in a few minutes.'); return; }
@@ -159,7 +159,7 @@ function OneProblem({ problem, onChanged, onStale }: { problem: Problem; onChang
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="submit" disabled={busy || !note.trim() || !timed} className={MAIN} data-testid="admin-handover-send">{busy ? 'Saving…' : STEPS[open].label}</button>
-            <button type="button" disabled={busy} onClick={() => { setOpen(null); setRefused(''); }} className="min-h-[44px] rounded-lg px-4 text-sm font-medium text-app-text-secondary transition hover:bg-app-hover disabled:opacity-50">Not now</button>
+            <button type="button" disabled={busy} onClick={() => { setOpen(null); setNote(''); setFrom(''); setTo(''); setRefused(''); }} className="min-h-[44px] rounded-lg px-4 text-sm font-medium text-app-text-secondary transition hover:bg-app-hover disabled:opacity-50">Not now</button>
           </div>
         </form>
       ) : (
