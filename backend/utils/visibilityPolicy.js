@@ -91,9 +91,6 @@ async function isBlocked(userA, userB) {
   return status === 'blocked';
 }
 
-/** Access that ends on a day (HomeOccupancy.access_end_at) counts until then, as in homeAccessPolicy.currentOccupancy. */
-const notEndedYet = () => `access_end_at.is.null,access_end_at.gt.${new Date().toISOString()}`;
-
 /**
  * Check if user is an active home member. Somebody whose request to join is waiting or was turned down isn't one, though
  * their row stays active (homeMailAccess, MAIL_TRUSTED_VERIFICATION_STATUSES).
