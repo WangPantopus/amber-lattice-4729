@@ -1,0 +1,156 @@
+'use strict';
+
+/**
+ * A household without an account on a street day: known by an email address it proved with a code, and let in by a
+ * private link.
+ *
+ *  - The link's token is made from the booking, its link number and the server's key, so every email can carry the same
+ *    one and nothing secret is stored. Raising `link_version` closes every link sent before.
+ *  - The code is six digits, lasts ten minutes and takes six tries. Only a keyed hash of it is kept.
+ *  - No answer says whether an address or an email already has something on the day until the code has been typed.
+ */
+
+const crypto = require('crypto');
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const rules = require('./rules');
+
+const { CrewDayError } = rules;
+const TOKEN = /^([0-9a-f]{32})([A-Za-z0-9_-]{43})$/;
+const EMAIL = /^[^\s@<>"',;:()\\[\]]+@[^\s@<>"',;:()\\[\]]+\.[^\s@<>"',;:()\\[\]]{2,}$/;
+const CODE_MINUTES = 10;
+const CODE_TRIES = 6;
+const RESEND_SECONDS = 30;
+// New requests one email address can start in a day, on every street day together.
+const STARTS_PER_EMAIL = 10;
+
+function keys() {
+  const all = [String(process.env.BOOKING_MANAGE_TOKEN_SECRET || '').trim(), process.env.SUPABASE_SERVICE_ROLE_KEY].filter(Boolean);
+  if (!all.length) throw new Error('No key to make a private link with');
+  return all;
+}
+const sign = (key, text) => crypto.createHmac('sha256', key).update(text).digest('base64url');
+const same = (a, b) => {
+  const [x, y] = [Buffer.from(String(a)), Buffer.from(String(b))];
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+};
+const linkText = (booking) => `pantopus:crew-day-link:v1:${booking.id}:${booking.link_version}`;
+
+/** The private link's token: the booking's id, then its signature. */
+function tokenFor(booking) {
+  return `${String(booking.id).replace(/-/g, '')}${sign(keys()[0], linkText(booking))}`;
+}
+
+/** The household's own page: by the private link for a guest, in the app for an account. */
+function pagePath(booking) {
+  return booking.household_user_id ? `/app/crew-days/bookings/${booking.id}` : `/crew-day/visit/${tokenFor(booking)}`;
+}
+
+/** The booking id a token names (not yet proven), or null. */
+function idIn(token) {
+  const m = TOKEN.exec(String(token || ''));
+  return m ? m[1].replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5') : null;
+}
+
+/** Whether a token opens this booking now. */
+function opens(booking, token) {
+  const m = TOKEN.exec(String(token || ''));
+  return Boolean(m && booking && idIn(token) === booking.id && keys().some((key) => same(m[2], sign(key, linkText(booking)))));
+}
+
+/** A new name and email address as a guest typed them. */
+function contactFrom(body = {}) {
+  const email = String(body.email || '').trim().toLowerCase();
+  if (email.length > 320 || !EMAIL.test(email)) {
+    throw new CrewDayError(422, 'VALIDATION', 'Enter the email address the crew can answer you at.', { field: 'email' });
+  }
+  // eslint-disable-next-line no-control-regex
+  const name = String(body.name || '').replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!name) throw new CrewDayError(422, 'VALIDATION', 'Enter your name.', { field: 'name' });
+  return { email, name };
+}
+
+async function checkStarts(email) {
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const { count, error } = await supabaseAdmin.from('CrewDayBooking').select('id', { count: 'exact', head: true })
+    .eq('contact_email', email).gt('created_at', since);
+  if (error) throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't start your request. Please try again in a moment.");
+  if ((count || 0) >= STARTS_PER_EMAIL) {
+    throw new CrewDayError(429, 'TOO_MANY_REQUESTS', 'That is a lot of requests for one day. Please try again tomorrow.');
+  }
+}
+
+const hashCode = (booking, code) => crypto.createHmac('sha256', keys()[0]).update(`pantopus:crew-day-code:v1:${booking.id}:${code}`).digest('hex');
+
+/** Emails a fresh code for a request that hasn't been proven. Throws when it can't go out. */
+async function sendCode(booking, day) {
+  const wait = booking.code_sent_at ? RESEND_SECONDS - (Date.now() - Date.parse(booking.code_sent_at)) / 1000 : 0;
+  if (wait > 0) {
+    throw new CrewDayError(429, 'CODE_JUST_SENT', 'We just sent a code. Check your email, or try again in half a minute.',
+      { retry_after_seconds: Math.ceil(wait) });
+  }
+  const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+  const now = Date.now();
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').update({
+    code_hash: hashCode(booking, code), code_sent_at: new Date(now).toISOString(),
+    code_expires_at: new Date(now + CODE_MINUTES * 60 * 1000).toISOString(), code_attempts: 0, updated_at: new Date(now).toISOString(),
+  }).eq('id', booking.id).eq('status', 'unverified').select('*').maybeSingle();
+  if (error || !data) throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't send your code. Please try again in a moment.");
+  const sent = await require('../emailService').sendCrewDayCodeEmail({ toEmail: booking.contact_email, code, title: day.title, minutes: CODE_MINUTES });
+  if (!sent?.success) {
+    await supabaseAdmin.from('CrewDayBooking').update({ code_sent_at: null }).eq('id', booking.id);
+    throw new CrewDayError(503, 'EMAIL_NOT_SENT', "We couldn't send your code. Check the email address and try again.", { field: 'email' });
+  }
+  return data;
+}
+
+/** Checks a typed code. Each try is counted before it is compared, so guesses at once can't share one count. */
+async function checkCode(booking, typed) {
+  const code = String(typed || '').replace(/\D/g, '');
+  const gone = () => new CrewDayError(410, 'CODE_EXPIRED', 'That code has expired. Send a new one.');
+  if (!booking.code_hash || !booking.code_expires_at || Date.parse(booking.code_expires_at) <= Date.now()) throw gone();
+  if (booking.code_attempts >= CODE_TRIES) throw new CrewDayError(429, 'CODE_LOCKED', 'Too many tries. Send a new code.');
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').update({ code_attempts: booking.code_attempts + 1 })
+    .eq('id', booking.id).eq('status', 'unverified').eq('code_attempts', booking.code_attempts).select('id').maybeSingle();
+  if (error || !data) throw new CrewDayError(409, 'CHANGED', 'Please try that again.');
+  if (code.length !== 6 || !same(booking.code_hash, hashCode(booking, code))) {
+    throw new CrewDayError(422, 'CODE_WRONG', "That isn't the code we sent. Check the newest email.", { field: 'code' });
+  }
+}
+
+/** The guest's email account id on Stripe, made once for a booking. */
+async function customerFor(booking) {
+  if (booking.card_customer_id) return booking.card_customer_id;
+  const customerId = await require('../../stripe/stripeService')._guestCustomer({ ref: `crew-day-${booking.id}`,
+    email: booking.contact_email, name: booking.contact_name });
+  const { error } = await supabaseAdmin.from('CrewDayBooking').update({ card_customer_id: customerId }).eq('id', booking.id).is('card_customer_id', null);
+  if (error) {
+    logger.error('crewDay.guest_customer_not_saved', { bookingId: booking.id, error: error.message });
+    throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't open the card form. Please try again.");
+  }
+  return customerId;
+}
+
+/**
+ * Someone who booked as a guest signs in with the same proven email address: their bookings move into their account.
+ * The private link closes (the page is in the account now); the card stays the one they approved.
+ */
+async function claim(booking, user) {
+  if (booking.household_user_id) {
+    if (String(booking.household_user_id) === String(user.id)) return booking;
+    throw new CrewDayError(404, 'NOT_FOUND', "We couldn't find that booking.");
+  }
+  const { data: account } = await supabaseAdmin.from('User').select('id, email').eq('id', user.id).maybeSingle();
+  if (!account?.email || account.email.trim().toLowerCase() !== booking.contact_email) {
+    throw new CrewDayError(409, 'OTHER_EMAIL', `Sign in with ${booking.contact_email} to keep this visit in your account.`);
+  }
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').update({ household_user_id: user.id,
+    link_version: booking.link_version + 1, updated_at: new Date().toISOString() })
+    .eq('id', booking.id).is('household_user_id', null).select('*').maybeSingle();
+  if (error?.code === '23505') throw new CrewDayError(409, 'ALREADY_BOOKED', 'Your account already has a home on this Crew Day.');
+  if (error || !data) throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't save this visit to your account. Please try again.");
+  return data;
+}
+
+module.exports = { tokenFor, pagePath, idIn, opens, contactFrom, checkStarts, sendCode, checkCode, customerFor, claim, RESEND_SECONDS, CODE_TRIES };

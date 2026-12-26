@@ -1,0 +1,79 @@
+'use strict';
+
+/**
+ * Saving a card for one home, with consent, before anything is held or charged. The card form (Stripe's) is opened for a
+ * SetupIntent made for that booking; the server then reads from Stripe which card was saved, never from the browser. A
+ * guest's card lives on a Stripe customer made for that one booking; an account's, on its own.
+ */
+
+const store = require('./store');
+const guests = require('./guests');
+const rules = require('./rules');
+
+const { CrewDayError } = rules;
+const stripe = () => require('../../stripe/getStripeClient').getStripeClient();
+const stripeService = () => require('../../stripe/stripeService');
+
+/** Whether this booking pays as a guest: it was started without an account, or its card was saved as one. */
+const paysAsGuest = (booking) => Boolean(booking.card_customer_id) || !booking.household_user_id;
+
+async function customerOf(booking) {
+  return paysAsGuest(booking) ? guests.customerFor(booking) : stripeService().getOrCreateCustomer(booking.household_user_id);
+}
+
+/** POST /bookings/:id/card-setup: what the card form opens with. */
+async function setup(booking) {
+  const customer = await customerOf(booking);
+  let intent;
+  try {
+    intent = await stripe().setupIntents.create({ customer, usage: 'off_session', payment_method_types: ['card'],
+      metadata: { type: 'crew_day_card', crew_day_booking_id: booking.id } });
+  } catch (err) {
+    require('../../utils/logger').error('crewDay.card_setup_failed', { bookingId: booking.id, error: err.message });
+    throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't open the card form. Please try again in a moment.");
+  }
+  const ephemeral = await stripeService().createEphemeralKey(customer).catch(() => null);
+  return { setup_intent_id: intent.id, client_secret: intent.client_secret, customer_id: customer,
+    ephemeral_key: ephemeral?.secret || null, publishable_key: process.env.STRIPE_PUBLISHABLE_KEY || null };
+}
+
+const notSaved = () => new CrewDayError(422, 'PAYMENT_METHOD_INVALID', "Your card couldn't be saved. Try another card.");
+
+/** The card the household chose: { payment_method_id, card_brand, card_last4 } to keep on the booking. */
+async function chosen(booking, body = {}) {
+  if (body.setup_intent_id) {
+    if (!/^seti_[A-Za-z0-9_]+$/.test(String(body.setup_intent_id))) throw notSaved();
+    let intent;
+    try {
+      intent = await stripe().setupIntents.retrieve(String(body.setup_intent_id), { expand: ['payment_method'] });
+    } catch (_) {
+      throw notSaved();
+    }
+    const customer = typeof intent.customer === 'string' ? intent.customer : intent.customer?.id;
+    if (intent.metadata?.crew_day_booking_id !== booking.id || customer !== await customerOf(booking)
+      || intent.status !== 'succeeded' || !intent.payment_method?.id) throw notSaved();
+    const { card } = intent.payment_method;
+    return { payment_method_id: intent.payment_method.id, card_brand: card?.brand || 'card', card_last4: card?.last4 || null };
+  }
+  if (body.payment_method_id && booking.household_user_id && !booking.card_customer_id) {
+    const saved = await store.savedCard(booking.household_user_id, String(body.payment_method_id));
+    if (saved) return { payment_method_id: saved.stripe_payment_method_id, card_brand: saved.card_brand || 'card', card_last4: saved.card_last4 || null };
+  }
+  throw notSaved();
+}
+
+/** "Visa ending 4242" */
+function label(booking) {
+  if (!booking.card_last4) return 'your card';
+  return `${String(booking.card_brand || 'card').replace(/^\w/, (c) => c.toUpperCase())} ending ${booking.card_last4}`;
+}
+
+/** The words the household agrees to when it reserves; kept on the booking as they were shown. */
+function consentText(day, totalCents, timezone = day.timezone, visit = day) {
+  const total = rules.formatMoney(totalCents);
+  const near = rules.hoursUntil(visit.service_date, visit.window_start, timezone) <= rules.HOLD_WITHIN_HOURS;
+  return `Save this card for this visit only. ${near ? `Hold ${total} now` : `Hold ${total} 24 to 48 hours before the visit`}, and charge it `
+    + 'when I say the work looks good, or 24 hours after the crew reports it done unless I report a problem.';
+}
+
+module.exports = { paysAsGuest, setup, chosen, label, consentText };

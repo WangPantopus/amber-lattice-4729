@@ -1,0 +1,173 @@
+/**
+ * Crew Day (docs/product/crew-day/README.md), at /api/crew-days: one street invitation, each household's private booking,
+ * and the crew's day. Mounted for anyone (the invitation and a guest's first steps), a household (its account, or its
+ * private link's token) and the crew (its business team).
+ */
+
+const express = require('express');
+const multer = require('multer');
+const rateLimit = require('express-rate-limit');
+
+const verifyToken = require('../middleware/verifyToken');
+const optionalAuth = require('../middleware/optionalAuth');
+const { previewLimiter } = require('../middleware/rateLimiter');
+const { clientIpKey } = require('../utils/clientIpKey');
+const { answer, asHousehold } = require('../services/crewDay/http');
+const days = require('../services/crewDay/days');
+const bookings = require('../services/crewDay/bookings');
+const reads = require('../services/crewDay/reads');
+const dayOf = require('../services/crewDay/dayOf');
+const money = require('../services/crewDay/money');
+const cards = require('../services/crewDay/cards');
+const guests = require('../services/crewDay/guests');
+const messages = require('../services/crewDay/messages');
+const problems = require('../services/crewDay/problems');
+const changes = require('../services/crewDay/changes');
+const requests = require('../services/crewDay/requests');
+
+const router = express.Router();
+
+const limiter = (name, windowMs, limit) => rateLimit({ windowMs, limit, standardHeaders: 'draft-7', legacyHeaders: false, keyGenerator: (req) => `crew-day-${name}:${clientIpKey(req)}`,
+  message: { error: 'Too many tries from here. Please wait a few minutes and try again.', code: 'TOO_MANY_REQUESTS' } });
+const startLimiter = limiter('start', 10 * 60 * 1000, 20);
+const codeLimiter = limiter('code', 10 * 60 * 1000, 40);
+const privateLimiter = limiter('private', 60 * 1000, 120);
+
+// ── The invitation (no account) ────────────────────────────────
+
+router.get('/public/:code', previewLimiter, optionalAuth, answer('invitation', (req) => reads.invitation(req.params.code, req.user)));
+router.post('/public/:code/opened', previewLimiter, answer('opened', async (req) => { await reads.countOpening(req.params.code); return { ok: true }; }));
+router.post('/public/:code/quote', previewLimiter, answer('quote', (req) => bookings.quote(req.params.code, req.body)));
+// The open days a crew chose to be found by, on its page.
+router.get('/public/business/:businessId', previewLimiter, optionalAuth, answer('business_days', async (req) => ({ days: await reads.forBusiness(req.params.businessId, req.user?.id) })));
+
+/** What a household gets back: its page; a guest's comes with its private link's token. */
+async function page(booking, { withToken = false } = {}) {
+  const body = await reads.householdPage(booking);
+  return { booking: body, ...(withToken && !booking.household_user_id ? { token: guests.tokenFor(booking) } : {}) };
+}
+
+// A question, a price or a place in line. Signed in: the page. Without an account: a code goes to the email address.
+router.post('/public/:code/start', startLimiter, optionalAuth, answer('start', async (req, res) => {
+  if (!req.user && req.authUnavailable) return res.status(503).json({ error: "We couldn't check your sign-in. Please try again in a moment.", code: 'UNAVAILABLE' });
+  const { booking, code_sent: codeSent } = await bookings.start(req.params.code, req.user, req.body || {});
+  return codeSent ? { code_sent: codeSent } : page(booking);
+}));
+router.post('/starts/:id/resend', startLimiter, answer('resend', (req) => bookings.resend(req.params.id)));
+router.post('/starts/:id/verify', codeLimiter, answer('verify', async (req) => {
+  const { booking, existing } = await bookings.verify(req.params.id, req.body?.code);
+  return { ...await page(booking, { withToken: true }), existing };
+}));
+
+// ── A household ────────────────────────────────────────────────
+
+// The private link's own page, by its token alone.
+router.get('/private', privateLimiter, asHousehold, answer('private', async (req) => {
+  const { booking } = await bookings.householdBooking(guests.idIn(req.who.token), req.who);
+  await messages.markRead(booking, 'household');
+  return page(booking);
+}));
+router.get('/mine', verifyToken, answer('mine', (req) => reads.mine(req.user.id)));
+router.get('/today', verifyToken, answer('today', (req) => reads.today(req.user.id)));
+
+router.use('/visits/:id', privateLimiter, asHousehold);
+const visit = (where, fn) => answer(`visit_${where}`, async (req) => {
+  const done = await fn(req.params.id, req.who, req.body || {}, req);
+  const booking = done?.booking || done;
+  return { ...await page(booking), ...(done?.approve !== undefined ? { approve: done.approve } : {}) };
+});
+const own = async (id, who) => bookings.householdBooking(id, who);
+
+router.get('/visits/:id', answer('visit', async (req) => {
+  const { booking } = await own(req.params.id, req.who);
+  await messages.markRead(booking, 'household');
+  return page(booking);
+}));
+router.post('/visits/:id/details', visit('details', (id, who, body) => bookings.details(id, who, body)));
+router.post('/visits/:id/messages', visit('message', async (id, who, body) => {
+  const { booking, day } = await own(id, who);
+  return messages.fromHousehold(day, booking, who, body.text);
+}));
+router.post('/visits/:id/card-setup', answer('visit_card_setup', async (req) => cards.setup((await own(req.params.id, req.who)).booking)));
+router.post('/visits/:id/reserve', visit('reserve', (id, who, body) => bookings.reserve(id, who, body)));
+router.post('/visits/:id/card', visit('card', (id, who, body) => bookings.useCard(id, who, body)));
+// After the household approved a hold with its bank: what Stripe says now.
+router.post('/visits/:id/card-check', visit('card_check', async (id, who) => { await own(id, who); return money.checkCard(id); }));
+router.post('/visits/:id/leave', visit('leave', (id, who) => bookings.leave(id, who)));
+router.put('/visits/:id/access', visit('access', (id, who, body) => bookings.access(id, who, body)));
+router.post('/visits/:id/gate-ready', visit('gate_ready', (id, who) => dayOf.gateReady(id, who)));
+router.post('/visits/:id/new-date', visit('new_date', (id, who, body) => changes.answerDate(id, who, body)));
+router.post('/visits/:id/extra-answer', visit('extra_answer', (id, who, body) => bookings.answerExtra(id, who, body)));
+router.post('/visits/:id/looks-good', visit('looks_good', async (id, who) => {
+  const { booking, day } = await own(id, who);
+  return money.confirm(booking, day, who);
+}));
+router.post('/visits/:id/problem', visit('problem', (id, who, body) => problems.report(id, who, body)));
+router.put('/visits/:id/photos', visit('photos', (id, who, body) => bookings.requestPhotos(id, who, body.photo_paths)));
+router.patch('/visits/:id', visit('remind', (id, who, body) => bookings.remindNextSeason(id, who, body.remind_next_season)));
+
+// One photo a request, up to 10 MB (JPEG, PNG or HEIC; kept without its location or camera).
+const photoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
+const onePhoto = (req, res, next) => photoUpload.single('photo')(req, res, (err) => {
+  if (!err) return next();
+  const tooBig = err.code === 'LIMIT_FILE_SIZE';
+  return res.status(tooBig ? 413 : 400).json({ error: tooBig ? 'This photo is over 10 MB. Try a smaller copy.' : 'Send one photo at a time.', code: tooBig ? 'PHOTO_TOO_LARGE' : 'VALIDATION' });
+});
+router.post('/visits/:id/uploads', onePhoto, answer('visit_upload', (req) => dayOf.upload(req.params.id, { who: req.who,
+  purpose: req.body?.purpose === 'problem' ? 'problem' : 'request', buffer: req.file?.buffer }), 201));
+// A guest signs in with the same email address and keeps the visit in the account.
+router.post('/claim', verifyToken, answer('claim', async (req) => {
+  const token = String(req.headers['x-crew-day-token'] || '');
+  const { booking } = await bookings.householdBooking(guests.idIn(token), { token });
+  return { booking_id: (await guests.claim(booking, req.user)).id };
+}));
+
+router.get('/requests/crew/:businessId', verifyToken, answer('request_crew', async (req) => ({ nearby: await reads.forBusiness(req.params.businessId, req.user.id) })));
+router.post('/requests', verifyToken, answer('request', async (req) => ({ id: (await requests.create(req.user.id, req.body || {})).id }), 201));
+router.post('/requests/:id/withdraw', verifyToken, answer('request_withdraw', (req) => requests.withdraw(req.params.id, req.user.id)));
+router.post('/requests/:id/decline', verifyToken, answer('request_decline', async (req) => { await requests.decline(req.params.id, req.user.id, req.body || {}); return { declined: true }; }));
+router.post('/:id/dismiss', verifyToken, answer('dismiss', (req) => bookings.dismiss(req.params.id, req.user.id)));
+
+// ── The crew ───────────────────────────────────────────────────
+
+router.get('/business/:businessId', verifyToken, answer('crew_list', (req) => reads.crewList(req.params.businessId, req.user.id)));
+router.get('/business/:businessId/jobs', verifyToken, answer('crew_jobs', (req) => days.jobsOn(req.params.businessId, req.user.id, req.query.date)));
+router.post('/', verifyToken, answer('create', async (req) => reads.crewDay((await days.create(req.user.id, req.body || {})).id, req.user.id), 201));
+
+const crewDay = (where, fn) => answer(`crew_${where}`, async (req) => {
+  const extra = await fn(req.params.id, req.user.id, req.body || {});
+  return { ...(extra?.sent !== undefined || extra?.invited !== undefined || extra?.moved !== undefined ? { result: extra } : {}), crew_day: await reads.crewDay(req.params.id, req.user.id) };
+});
+router.get('/:id/crew', verifyToken, answer('crew_day', (req) => reads.crewDay(req.params.id, req.user.id)));
+router.patch('/:id', verifyToken, crewDay('edit', (id, userId, body) => days.edit(id, userId, body)));
+router.post('/:id/open', verifyToken, crewDay('open', (id, userId) => days.openDay(id, userId)));
+router.post('/:id/confirm', verifyToken, crewDay('confirm', (id, userId) => days.confirmEarly(id, userId)));
+router.post('/:id/cancel', verifyToken, crewDay('cancel', (id, userId, body) => changes.cancelDay(id, userId, { reason: body.reason, byOperator: false })));
+router.post('/:id/propose-dates', verifyToken, crewDay('propose_dates', (id, userId, body) => changes.proposeDates(id, userId, body)));
+router.post('/:id/message-all', verifyToken, crewDay('message_all', (id, userId, body) => messages.toEveryone(id, userId, body)));
+router.post('/:id/invite-past', verifyToken, crewDay('invite_past', (id, userId) => changes.invitePast(id, userId)));
+router.post('/:id/route/order', verifyToken, crewDay('route_order', (id, userId, body) => dayOf.order(id, userId, body)));
+router.post('/:id/running-late', verifyToken, crewDay('running_late', (id, userId, body) => dayOf.runningLate(id, userId, body)));
+
+const home = (where, fn) => answer(`home_${where}`, async (req) => {
+  await fn(req.params.id, req.user.id, req.body || {});
+  return { home: await reads.crewHomePage(req.params.id, req.user.id) };
+});
+router.get('/homes/:id', verifyToken, home('read', async () => {}));
+router.post('/homes/:id/messages', verifyToken, home('message', async (id, userId, body) => {
+  const { booking, day } = await bookings.crewBooking(id, userId);
+  return messages.fromCrew(day, booking, userId, body.text);
+}));
+router.post('/homes/:id/quote', verifyToken, home('quote', (id, userId, body) => bookings.sendQuote(id, userId, body)));
+router.post('/homes/:id/decline', verifyToken, home('decline', (id, userId, body) => bookings.declineHome(id, userId, body)));
+router.post('/homes/:id/release', verifyToken, home('release', (id, userId, body) => bookings.release(id, userId, body)));
+router.post('/homes/:id/extra', verifyToken, home('extra', (id, userId, body) => bookings.proposeExtra(id, userId, body)));
+router.delete('/homes/:id/extra', verifyToken, home('extra_withdraw', (id, userId) => bookings.withdrawExtra(id, userId)));
+router.post('/homes/:id/propose-dates', verifyToken, home('propose_dates', (id, userId, body) => changes.proposeForHome(id, userId, body)));
+router.post('/homes/:id/on-the-way', verifyToken, home('on_the_way', (id, userId, body) => dayOf.onTheWay(id, userId, body)));
+router.post('/homes/:id/start', verifyToken, home('start', (id, userId) => dayOf.startWork(id, userId)));
+router.post('/homes/:id/cant-get-in', verifyToken, home('cant_get_in', (id, userId, body) => dayOf.cantGetIn(id, userId, body)));
+router.post('/homes/:id/done', verifyToken, home('done', (id, userId, body) => dayOf.markDone(id, userId, body)));
+router.post('/homes/:id/uploads', verifyToken, onePhoto, answer('home_upload', (req) => dayOf.upload(req.params.id, { crewUserId: req.user.id, purpose: 'done', buffer: req.file?.buffer }), 201));
+
+module.exports = router;

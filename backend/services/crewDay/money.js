@@ -1,0 +1,536 @@
+'use strict';
+
+/**
+ * Crew Day money. A home's price is held on its card 24 to 48 hours before the visit, and charged once the household
+ * says the work looks good, or 24 hours after the crew reports it done with nothing wrong reported.
+ *
+ *  - Each hold is one invoice of the home (BusinessInvoice.crew_day_booking_id) with one payment on the invoice rail
+ *    (services/businessMoney/invoicePayments), so payouts, refunds, disputes, receipts and the business's own books need
+ *    nothing of their own. The rail asks `mayCapture` before it takes a held payment, so a webhook or a sweep never takes
+ *    it before the work is done and reviewed.
+ *  - A home has one live hold. A new date or a new total makes a new one and lets the old one go. When the total
+ *    changes, the new hold is placed first: if the card refuses it, the agreed price and its hold still stand.
+ *  - A hold that ran out (a long case with support) is charged again on the saved card, never lost and never twice: the
+ *    old payment is closed at Stripe first.
+ *  - A card that fails leaves the home off the route until it is fixed, by a stated time.
+ */
+
+const crypto = require('crypto');
+const { DateTime } = require('luxon');
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const rules = require('./rules');
+const store = require('./store');
+const notices = require('./notices');
+const cards = require('./cards');
+
+const { CrewDayError } = rules;
+// A claim older than this belongs to a run that died; the next run may take the home again.
+const CLAIM_STALE_MS = 15 * 60 * 1000;
+const TAKEN = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full'];
+
+const rail = () => require('../businessMoney/invoicePayments');
+const guestCheckout = () => require('../guestCheckout');
+const stripeService = () => require('../../stripe/stripeService');
+const nowIso = () => new Date().toISOString();
+
+async function readBooking(id) {
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('id', id).maybeSingle();
+  if (error) throw store.unavailable('money_booking', error);
+  return data || null;
+}
+
+async function patch(bookingId, fields, guard = (q) => q) {
+  const { data, error } = await guard(supabaseAdmin.from('CrewDayBooking').update({ ...fields, updated_at: nowIso() }).eq('id', bookingId))
+    .select('*').maybeSingle();
+  if (error) throw store.unavailable('money_write', error);
+  return data || null;
+}
+
+// ── What the crew keeps ────────────────────────────────────────
+
+/** Who brought this household to the crew: Pantopus, unless it had paid the crew before (as on a street's payment link). */
+async function basisFor(day, booking) {
+  const viewer = cards.paysAsGuest(booking) ? { id: null, guest: { email: booking.contact_email } } : { id: booking.household_user_id };
+  return require('../businessMoney/crewDayLinks').basisFor({ business_user_id: day.business_user_id, crew_day_link_id: 'none' }, viewer);
+}
+
+/** Pantopus's fee and the crew's share of one home's total, at the rate a new customer pays. */
+async function shareOf(day, totalCents, taxCents = 0, basis = 'pantopus') {
+  const priced = await stripeService().priceSale({ businessUserId: day.business_user_id, soldType: 'invoice', amountCents: totalCents - taxCents, taxCents, basis });
+  return { fee_cents: totalCents - priced.amountToPayeeCents, net_cents: priced.amountToPayeeCents, fee_pct: priced.feePct };
+}
+
+/** The payments of these homes' invoices, by booking id. */
+async function paymentsOf(rows) {
+  const ids = rows.map((b) => b.invoice_id).filter(Boolean);
+  if (!ids.length) return new Map();
+  const { data: invoices, error } = await supabaseAdmin.from('BusinessInvoice').select('id, crew_day_booking_id, payment:payment_id(*)').in('id', ids);
+  if (error) throw store.unavailable('money_payments', error);
+  return new Map((invoices || []).filter((i) => i.payment).map((i) => [String(i.crew_day_booking_id), i.payment]));
+}
+
+/** A day's money, projected and real kept apart. */
+async function summary(day, rows) {
+  const homes = rows.filter((b) => rules.COMMITTED.includes(b.status) && b.price_cents);
+  const payments = await paymentsOf(rows);
+  const out = { homes: homes.length, fee_pct: null, customer_total_cents: 0, fee_cents: 0, projected_net_cents: 0, collected_cents: 0,
+    awaiting_payout_cents: 0, paid_out_cents: 0, in_review_cents: 0, paused_cents: 0, refunded_cents: 0, card_problem_cents: 0 };
+  for (const b of homes) {
+    const payment = payments.get(String(b.id));
+    const taken = payment && TAKEN.includes(payment.payment_status);
+    // eslint-disable-next-line no-await-in-loop -- at most eight homes
+    const share = taken ? { fee_cents: payment.amount_total - payment.amount_to_payee, net_cents: payment.amount_to_payee, fee_pct: Number(payment.fee_pct) }
+      : await shareOf(day, b.price_cents, b.tax_cents); // eslint-disable-line no-await-in-loop
+    out.fee_pct ??= share.fee_pct;
+    out.customer_total_cents += b.price_cents;
+    out.fee_cents += share.fee_cents;
+    out.projected_net_cents += share.net_cents;
+    if (b.status === 'paid' && taken) {
+      out.collected_cents += payment.amount_total - (payment.refunded_amount || 0);
+      if (payment.payment_status === 'transferred') out.paid_out_cents += share.net_cents;
+      else out.awaiting_payout_cents += share.net_cents;
+    }
+    if (b.status === 'done') out[b.problem_status === 'open' ? 'paused_cents' : 'in_review_cents'] += b.price_cents;
+    if (b.status === 'payment_failed' || b.hold_state === 'failed') out.card_problem_cents += b.price_cents;
+  }
+  out.refunded_cents = rows.reduce((sum, b) => sum + (b.refunded_cents || 0), 0);
+  if (out.fee_pct === null) out.fee_pct = (await shareOf(day, 10000)).fee_pct;
+  return out;
+}
+
+// ── The invoice behind a hold ──────────────────────────────────
+
+/** Its lines before tax, adding up to the subtotal exactly. */
+function linesBeforeTax(items, totalCents, taxCents) {
+  const subtotal = totalCents - taxCents;
+  const lines = items.map((item) => ({ description: item.label.slice(0, 255), quantity: 1,
+    amount_cents: Math.round((item.price_cents * subtotal) / totalCents) }));
+  lines[lines.length - 1].amount_cents += subtotal - lines.reduce((sum, line) => sum + line.amount_cents, 0);
+  return lines;
+}
+
+async function makeInvoice(day, booking) {
+  const id = crypto.randomUUID();
+  const asGuest = cards.paysAsGuest(booking);
+  const basis = await basisFor(day, booking);
+  const share = await shareOf(day, booking.price_cents, booking.tax_cents, basis);
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice').insert({
+    id,
+    business_user_id: day.business_user_id,
+    recipient_user_id: asGuest ? null : booking.household_user_id,
+    ...(asGuest ? { guest_email: booking.contact_email, guest_name: booking.contact_name,
+      guest_token_hash: guestCheckout().receiptToken('invoice', id, booking.id).hash } : {}),
+    line_items: linesBeforeTax(booking.line_items, booking.price_cents, booking.tax_cents),
+    subtotal_cents: booking.price_cents - booking.tax_cents,
+    tax_cents: booking.tax_cents,
+    tips_on: false,
+    fee_cents: share.fee_cents,
+    fee_basis: basis,
+    total_cents: booking.price_cents,
+    currency: 'usd',
+    status: 'sent',
+    way_in: 'invoice',
+    started_by: 'business',
+    memo: `Crew Day: ${day.title}, ${rules.formatDay(booking.service_date)}`.slice(0, 200),
+    crew_day_booking_id: booking.id,
+  }).select('*').single();
+  if (error) {
+    logger.error('crewDay.invoice_not_made', { bookingId: booking.id, error: error.message });
+    throw store.unavailable('invoice', error);
+  }
+  return data;
+}
+
+/** Whoever pays this home's invoice, for the rail. */
+function payerOf(booking, invoice) {
+  if (!cards.paysAsGuest(booking)) return { id: booking.household_user_id };
+  return { id: null, guest: { email: booking.contact_email, name: booking.contact_name, hash: invoice.guest_token_hash,
+    ref: invoice.guest_token_hash.slice(0, 32), customerId: booking.card_customer_id } };
+}
+
+/** Closes an invoice nobody will pay: its hold is let go (or, taken by a race, given back). Safe to repeat. */
+async function closeInvoice(invoiceId) {
+  if (!invoiceId) return;
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice').update({ status: 'void' }).eq('id', invoiceId).neq('status', 'paid')
+    .select('id, payment_id').maybeSingle();
+  if (error) throw store.unavailable('invoice_close', error);
+  if (data?.payment_id) await rail().undoPayment(data.payment_id, 'void');
+}
+
+function cardFailure(err) {
+  if (!err) return null;
+  const code = err.code || err.raw?.code;
+  if (code === 'authentication_required') return 'authentication_required';
+  if (err.type === 'StripeCardError' || err.rawType === 'card_error') return err.decline_code || code || 'card_declined';
+  // The card was taken off the customer since: only a new one helps.
+  if (code === 'resource_missing' && /payment_method/.test(String(err.param || err.message))) return 'card_removed';
+  return null;
+}
+
+/**
+ * Asks the card for this home's total on a fresh invoice. Answers { invoice, payment } once it is held; { failure } when
+ * the card refused; { sheet, invoice } when `onSession` and the bank wants the household to approve it. Throws otherwise,
+ * with the invoice closed.
+ */
+async function authorize(day, booking, { onSession = false } = {}) {
+  const invoice = await makeInvoice(day, booking);
+  try {
+    const sheet = await rail().startPayment(invoice, payerOf(booking, invoice), {
+      paymentMethodId: booking.payment_method_id, offSession: !onSession, attemptKey: invoice.id, expectedTotalCents: booking.price_cents,
+    });
+    if (onSession) return { sheet, invoice };
+    let payment = await rail().readPayment(sheet.payment_id);
+    if (payment.payment_status !== 'authorized') {
+      await stripeService().syncPaymentAuthorizationStatus(payment.id);
+      payment = await rail().readPayment(sheet.payment_id);
+    }
+    if (payment.payment_status === 'authorized') return { invoice, payment };
+    await closeInvoice(invoice.id);
+    return { failure: 'authentication_required' };
+  } catch (err) {
+    await closeInvoice(invoice.id).catch((again) => logger.warn('crewDay.invoice_left_open', { invoiceId: invoice.id, error: again.message }));
+    const failure = cardFailure(err);
+    if (failure) return { failure };
+    logger.error('crewDay.hold_not_asked', { bookingId: booking.id, error: err.message, code: err.code });
+    throw err;
+  }
+}
+
+// ── Holds ──────────────────────────────────────────────────────
+
+/** Whether a hold still stands through the visit and its 24 hours of review. */
+function covers(booking, day) {
+  if (booking.hold_state !== 'placed' || !booking.hold_expires_at) return false;
+  const end = rules.localInstant(booking.service_date, booking.window_end, day.timezone);
+  return Date.parse(booking.hold_expires_at) >= end.plus({ hours: rules.CHARGE_DELAY_HOURS }).toMillis();
+}
+
+/** When a failed card has to be fixed: in good time before the visit, and never sooner than an hour from now. */
+function fixBy(booking, day, now = new Date()) {
+  const start = rules.localInstant(booking.service_date, booking.window_start, day.timezone);
+  const at = DateTime.min(DateTime.fromJSDate(now).plus({ hours: 12 }), start.minus({ hours: 3 }));
+  return DateTime.max(at, DateTime.fromJSDate(now).plus({ hours: 1 })).toUTC().toISO();
+}
+
+async function claimHold(booking) {
+  const stale = new Date(Date.now() - CLAIM_STALE_MS).toISOString();
+  return patch(booking.id, { hold_claimed_at: nowIso(), hold_attempts: (booking.hold_attempts || 0) + 1 },
+    (q) => q.in('status', rules.ON_ROUTE).eq('hold_attempts', booking.hold_attempts || 0).or(`hold_claimed_at.is.null,hold_claimed_at.lt.${stale}`));
+}
+
+/**
+ * Holds a home's total for its visit. Answers the booking as it stands after: held, or marked as needing its card fixed.
+ * `quiet`: the caller tells the household itself (it is waiting for the answer on its screen). `first`: it is only just
+ * reserving, so a refusal is told to nobody else and leaves nothing on its timeline.
+ */
+async function placeHold(row, day, { quiet = false, first = false } = {}) {
+  if (covers(row, day)) return row;
+  const booking = await claimHold(row);
+  if (!booking) return readBooking(row.id);
+  const before = booking.invoice_id;
+  let asked;
+  try {
+    asked = await authorize(day, booking);
+  } catch (err) {
+    await patch(booking.id, { hold_claimed_at: null });
+    throw err;
+  }
+  if (asked.failure) {
+    const fields = { hold_state: 'failed', hold_failure: asked.failure, hold_expires_at: null, hold_claimed_at: null,
+      hold_fix_by: booking.hold_state === 'failed' && booking.hold_fix_by ? booking.hold_fix_by : fixBy(booking, day), invoice_id: null };
+    const failed = await patch(booking.id, fields, (q) => q.in('status', rules.ON_ROUTE));
+    await closeInvoice(before);
+    if (failed && booking.hold_state !== 'failed' && !first) {
+      await store.addEvent({ day, booking: failed, actorRole: 'system', kind: 'hold_failed', data: { fix_by: failed.hold_fix_by }, visibleTo: 'both' });
+      if (!quiet) await notices.holdFailed(day, failed).catch(() => {});
+      await notices.homeNeedsCard(day, failed).catch(() => {});
+    }
+    return failed || readBooking(booking.id);
+  }
+  return keepHold(day, booking, asked, before);
+}
+
+/** The card said yes: the home points at the new hold, and any earlier one is let go. */
+async function keepHold(day, booking, { invoice, payment }, before, fields = {}) {
+  const held = await patch(booking.id, { ...fields, invoice_id: invoice.id, hold_state: 'placed', hold_expires_at: payment.authorization_expires_at,
+    hold_failure: null, hold_fix_by: null, hold_claimed_at: null }, (q) => q.in('status', rules.ON_ROUTE));
+  if (!held) {
+    // Cancelled or moved while the card was being asked: this hold is nobody's.
+    await closeInvoice(invoice.id);
+    return readBooking(booking.id);
+  }
+  if (before && before !== invoice.id) await closeInvoice(before);
+  await store.addEvent({ day, booking: held, actorRole: 'system', kind: 'hold_placed', data: { amount_cents: held.price_cents }, visibleTo: 'both' });
+  return held;
+}
+
+/** Lets a home's hold go in full (it was cancelled, or its day changed). Never throws: the sweep tries again. */
+async function letGo(booking) {
+  try {
+    if (booking.invoice_id && !['paid', 'refunded'].includes(booking.status)) {
+      await closeInvoice(booking.invoice_id);
+      await patch(booking.id, { invoice_id: null, hold_state: null, hold_expires_at: null, hold_failure: null, hold_fix_by: null },
+        (q) => q.eq('invoice_id', booking.invoice_id));
+    } else if (booking.hold_state) {
+      await patch(booking.id, { hold_state: null, hold_expires_at: null, hold_failure: null, hold_fix_by: null });
+    }
+  } catch (err) {
+    logger.warn('crewDay.hold_left_for_sweep', { bookingId: booking.id, error: err.message });
+  }
+}
+
+/**
+ * An approved new total. While nothing is held yet, only the total changes. With a hold, the new total is held first and
+ * the old hold is let go after; a refusal changes nothing.
+ */
+async function changeTotal(booking, day, fields) {
+  const changed = { ...booking, ...fields };
+  if (booking.hold_state !== 'placed') return patch(booking.id, fields, (q) => q.in('status', rules.ON_ROUTE));
+  const claimed = await claimHold(booking);
+  if (!claimed) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
+  let asked;
+  try {
+    asked = await authorize(day, { ...changed, hold_attempts: claimed.hold_attempts });
+  } catch (err) {
+    await patch(booking.id, { hold_claimed_at: null });
+    throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't check your card just now, so nothing changed. Please try again.");
+  }
+  if (asked.failure) {
+    await patch(booking.id, { hold_claimed_at: null });
+    throw new CrewDayError(402, 'CARD_DECLINED',
+      `${cards.label(booking)} didn't cover ${rules.formatMoney(changed.price_cents)}, so your ${rules.formatMoney(booking.price_cents)} agreement stands. Use another card, or keep the original work.`);
+  }
+  const held = await keepHold(day, booking, asked, booking.invoice_id, fields);
+  if (!held || held.price_cents !== changed.price_cents) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
+  return held;
+}
+
+/**
+ * The household saved another card, or approved one with its bank. Tries what the card is needed for now: the hold, or the
+ * charge that failed. Answers { booking, approve }: `approve` opens the bank's own approval when it asks for one.
+ */
+async function useCard(booking, day, card) {
+  let current = await patch(booking.id, card);
+  const needsCharge = current.status === 'payment_failed';
+  const needsHold = rules.ON_ROUTE.includes(current.status) && current.hold_state === 'failed';
+  if (!needsCharge && !needsHold) return { booking: current, approve: null };
+  current = needsCharge ? await charge(current, { reason: 'new_card', quiet: true }) : await placeHold(current, day, { quiet: true });
+  const failure = needsCharge ? current.charge_failure : current.hold_failure;
+  const stillFailing = needsCharge ? current.status === 'payment_failed' : current.hold_state === 'failed';
+  if (!stillFailing) return { booking: current, approve: null };
+  if (failure !== 'authentication_required') {
+    throw new CrewDayError(402, 'CARD_DECLINED', `${cards.label(current)} was declined. Nothing was charged. Try another card.`);
+  }
+  return approval(current, day);
+}
+
+/** The bank wants the household itself to approve this one: a payment sheet for the same total. Answers { booking, approve }. */
+async function approval(current, day) {
+  const { sheet, invoice } = await authorize(day, current, { onSession: true });
+  const waiting = await patch(current.id, { invoice_id: invoice.id });
+  if (current.invoice_id && current.invoice_id !== invoice.id) await closeInvoice(current.invoice_id);
+  return { booking: waiting, approve: { client_secret: sheet.client_secret, payment_intent_id: sheet.payment_intent_id, customer_id: sheet.customer_id,
+    ephemeral_key: sheet.ephemeral_key, publishable_key: sheet.publishable_key, payment_method_id: current.payment_method_id } };
+}
+
+/** After the household approved a payment with its bank (its app says so, or the webhook does): what Stripe says now. */
+async function checkCard(bookingId) {
+  const booking = await readBooking(bookingId);
+  if (!booking?.invoice_id) return booking;
+  const invoice = await rail().readInvoice(booking.invoice_id);
+  if (!invoice?.payment_id || invoice.status === 'void') return booking;
+  await stripeService().syncPaymentAuthorizationStatus(invoice.payment_id);
+  const payment = await rail().readPayment(invoice.payment_id);
+  if (payment.payment_status !== 'authorized') return booking;
+  const day = await store.getDay(booking.crew_day_id);
+  if (rules.ON_ROUTE.includes(booking.status) && booking.hold_state !== 'placed') return keepHold(day, booking, { invoice, payment }, null);
+  if (booking.status === 'payment_failed') return charge(booking, { reason: 'approved' });
+  return booking;
+}
+
+// ── The charge ─────────────────────────────────────────────────
+
+/** Asked by the rail before it takes a home's held payment: only for finished work, reviewed or due, with no open problem. */
+async function mayCapture(invoice) {
+  const booking = await readBooking(invoice.crew_day_booking_id);
+  if (!booking || booking.invoice_id !== invoice.id || !['done', 'payment_failed'].includes(booking.status)) return false;
+  if (booking.problem_status === 'open') return false;
+  return Boolean(booking.household_confirmed_at) || Date.parse(booking.charge_due_at) <= Date.now();
+}
+
+async function claimCharge(booking) {
+  const stale = new Date(Date.now() - CLAIM_STALE_MS).toISOString();
+  return patch(booking.id, { charge_claimed_at: nowIso(), charge_attempts: (booking.charge_attempts || 0) + 1 },
+    (q) => q.in('status', ['done', 'payment_failed']).eq('charge_attempts', booking.charge_attempts || 0)
+      .or(`charge_claimed_at.is.null,charge_claimed_at.lt.${stale}`));
+}
+
+/** Charges a finished home now: its hold, or its saved card when the hold is gone. Answers the booking as it is after. */
+async function charge(row, { reason = 'due', quiet = false } = {}) {
+  const booking = await claimCharge(row);
+  if (!booking) return readBooking(row.id);
+  const day = await store.getDay(booking.crew_day_id);
+  const freed = () => patch(booking.id, { charge_claimed_at: null });
+  if (booking.problem_status === 'open') return freed();
+  try {
+    const ranOut = booking.hold_expires_at && Date.parse(booking.hold_expires_at) <= Date.now();
+    let result = booking.invoice_id && !ranOut ? await rail().finalize(booking.invoice_id, { source: 'crew_day' }) : { outcome: 'none' };
+    if (result.outcome === 'not_paid' && ['authorized', 'capture_pending'].includes(result.paymentStatus)) return freed();
+    if (result.outcome !== 'paid') {
+      // No hold to take (it ran out, or was never placed): the old payment is closed, then the saved card is charged.
+      await closeInvoice(booking.invoice_id);
+      const asked = await authorize(day, booking);
+      if (asked.failure) return await chargeFailed(day, booking, asked.failure, { reason, quiet });
+      await patch(booking.id, { invoice_id: asked.invoice.id, hold_state: 'placed', hold_expires_at: asked.payment.authorization_expires_at });
+      result = await rail().finalize(asked.invoice.id, { source: 'crew_day' });
+    }
+    if (result.outcome === 'paid') return (await onInvoicePaid(result.invoice)) || readBooking(booking.id);
+    return freed();
+  } catch (err) {
+    logger.error('crewDay.charge_not_finished', { bookingId: booking.id, reason, error: err.message });
+    return freed();
+  }
+}
+
+async function chargeFailed(day, booking, failure, { reason, quiet }) {
+  const failed = await patch(booking.id, { status: 'payment_failed', charge_failure: failure, charge_claimed_at: null, invoice_id: null,
+    hold_state: null, hold_expires_at: null }, (q) => q.in('status', ['done', 'payment_failed']));
+  if (failed && booking.status !== 'payment_failed') {
+    await store.addEvent({ day, booking: failed, actorRole: 'system', kind: 'charge_failed', data: { reason }, visibleTo: 'both' });
+    if (!quiet) await notices.chargeFailed(day, failed).catch(() => {});
+  }
+  return failed || readBooking(booking.id);
+}
+
+/** The rail marked a home's invoice paid (whoever got there first): the home is paid, once. */
+async function onInvoicePaid(invoice) {
+  const paid = await patch(invoice.crew_day_booking_id, { status: 'paid', paid_at: invoice.paid_at || nowIso(), charge_claimed_at: null,
+    charge_failure: null, hold_state: null }, (q) => q.eq('invoice_id', invoice.id).in('status', ['done', 'payment_failed']));
+  if (!paid) return null;
+  const day = await store.getDay(paid.crew_day_id);
+  await store.addEvent({ day, booking: paid, actorRole: 'system', kind: 'charged', data: { amount_cents: invoice.total_cents }, visibleTo: 'both' });
+  await notices.charged(day, paid).catch(() => {});
+  return paid;
+}
+
+/** A refund of a home's payment went through, whoever made it: the home shows it. */
+async function onRefundRecorded(payment) {
+  const bookingId = payment?.metadata?.crew_day_booking_id;
+  if (!bookingId) return;
+  const booking = await readBooking(bookingId);
+  if (!booking || !['paid', 'refunded'].includes(booking.status)) return;
+  const back = payment.refunded_amount || 0;
+  if (back === booking.refunded_cents) return;
+  const full = back >= payment.amount_total;
+  const updated = await patch(booking.id, { refunded_cents: back, status: full ? 'refunded' : 'paid' }, (q) => q.eq('refunded_cents', booking.refunded_cents));
+  if (!updated) return;
+  const day = await store.getDay(booking.crew_day_id);
+  await store.addEvent({ day, booking: updated, actorRole: 'system', kind: 'refunded', data: { amount_cents: back - booking.refunded_cents, total_cents: back }, visibleTo: 'both' });
+}
+
+/** "Looks good": the household confirms and is charged now. */
+async function confirm(booking, day, who) {
+  if (booking.status === 'paid') return booking;
+  if (booking.status !== 'done') throw new CrewDayError(409, 'NOT_DONE', "The crew hasn't reported your work done yet.");
+  if (booking.problem_status === 'open') {
+    throw new CrewDayError(409, 'PROBLEM_OPEN', 'Pantopus support has your report, and the charge waits until it is sorted.');
+  }
+  let confirmed = booking;
+  if (!booking.household_confirmed_at) {
+    confirmed = await patch(booking.id, { household_confirmed_at: nowIso() }, (q) => q.eq('status', 'done').is('household_confirmed_at', null)) || await readBooking(booking.id);
+    await store.addEvent({ day, booking: confirmed, actorUserId: who.userId, actorRole: 'household', kind: 'household_confirmed', visibleTo: 'both' });
+  }
+  return charge(confirmed, { reason: 'confirmed' });
+}
+
+// ── Pausing a payout ───────────────────────────────────────────
+
+/** A problem reported after the charge: the crew's payout waits until it is settled. Answers false when it already left. */
+async function pausePayout(booking) {
+  const payment = (await paymentsOf([booking])).get(String(booking.id));
+  if (!payment || payment.transfer_completed_at) return false;
+  const { data, error } = await supabaseAdmin.from('Payment').update({ payout_after: 'infinity' }).eq('id', payment.id)
+    .is('transfer_completed_at', null).neq('payment_status', 'transferred').select('id');
+  if (error) throw store.unavailable('payout_pause', error);
+  return data.length > 0;
+}
+
+async function resumePayout(booking) {
+  const payment = (await paymentsOf([booking])).get(String(booking.id));
+  if (!payment || payment.payout_after !== 'infinity' || payment.payment_status === 'disputed') return;
+  const { error } = await supabaseAdmin.from('Payment').update({ payout_after: new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString() })
+    .eq('id', payment.id).eq('payout_after', 'infinity').is('transfer_completed_at', null);
+  if (error) throw store.unavailable('payout_resume', error);
+}
+
+// ── The clock ──────────────────────────────────────────────────
+
+/** Every ten minutes: homes whose visit is within 48 hours have their card held, on days that are going ahead. */
+async function runHolds({ now = new Date(), limit = 100 } = {}) {
+  const soon = DateTime.fromJSDate(now).plus({ hours: rules.HOLD_WITHIN_HOURS + 24 }).toISODate();
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('*').in('status', rules.ON_ROUTE).is('missed_at', null)
+    .or('hold_state.is.null,hold_state.eq.placed').lte('service_date', soon).order('service_date').limit(limit);
+  if (error) throw store.unavailable('holds_due', error);
+  const days = await store.daysById((data || []).map((b) => b.crew_day_id));
+  const result = { looked: 0, placed: 0, failed: 0, strays: await releaseStrays(now) };
+  for (const booking of data || []) {
+    const day = days.get(String(booking.crew_day_id));
+    if (!day?.confirmed_at || !['open', 'in_progress'].includes(day.status) || covers(booking, day)) continue;
+    const hours = rules.hoursUntil(booking.service_date, booking.window_start, day.timezone, now);
+    if (hours > rules.HOLD_WITHIN_HOURS || booking.service_date < rules.todayIn(day.timezone, now)) continue;
+    result.looked += 1;
+    try {
+      const after = await placeHold(booking, day); // eslint-disable-line no-await-in-loop -- one card at a time
+      if (after?.hold_state === 'placed') result.placed += 1;
+      else if (after?.hold_state === 'failed') result.failed += 1;
+    } catch (err) {
+      logger.warn('crewDay.hold_next_run', { bookingId: booking.id, error: err.message });
+    }
+  }
+  return result;
+}
+
+/** Holds no home points at any more (a release that failed, a run that stopped halfway): let go. */
+async function releaseStrays(now = new Date()) {
+  const { data, error } = await supabaseAdmin.from('Payment').select('id, metadata').eq('payment_status', 'authorized')
+    .not('metadata->>crew_day_booking_id', 'is', null).lte('updated_at', new Date(now.getTime() - 20 * 60 * 1000).toISOString()).limit(100);
+  if (error) {
+    logger.warn('crewDay.strays_unread', { error: error.message });
+    return 0;
+  }
+  let released = 0;
+  for (const payment of data || []) {
+    try {
+      const booking = await readBooking(payment.metadata.crew_day_booking_id); // eslint-disable-line no-await-in-loop
+      const stands = booking && booking.invoice_id === payment.metadata.invoice_id && !rules.ENDED.includes(booking.status);
+      if (stands) continue;
+      await closeInvoice(payment.metadata.invoice_id); // eslint-disable-line no-await-in-loop
+      await rail().undoPayment(payment.id, 'void'); // eslint-disable-line no-await-in-loop
+      released += 1;
+    } catch (err) {
+      logger.warn('crewDay.stray_left', { paymentId: payment.id, error: err.message });
+    }
+  }
+  return released;
+}
+
+/** Every ten minutes: finished homes whose 24 hours passed, or that the household confirmed, with no open problem. */
+async function runCharges({ now = new Date(), limit = 50 } = {}) {
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('status', 'done')
+    .or('problem_status.is.null,problem_status.neq.open')
+    .or(`charge_due_at.lte.${now.toISOString()},household_confirmed_at.not.is.null`).order('charge_due_at', { ascending: true }).limit(limit);
+  if (error) throw store.unavailable('charges_due', error);
+  const result = { due: (data || []).length, paid: 0, failed: 0, waiting: 0 };
+  for (const booking of data || []) {
+    const after = await charge(booking); // eslint-disable-line no-await-in-loop -- one card at a time
+    if (after?.status === 'paid') result.paid += 1;
+    else if (after?.status === 'payment_failed') result.failed += 1;
+    else result.waiting += 1;
+  }
+  return result;
+}
+
+module.exports = { readBooking, patch, shareOf, paymentsOf, summary, covers, placeHold, letGo, changeTotal, useCard, approval, checkCard, mayCapture, charge,
+  onInvoicePaid, onRefundRecorded, confirm, pausePayout, resumePayout, runHolds, runCharges };
