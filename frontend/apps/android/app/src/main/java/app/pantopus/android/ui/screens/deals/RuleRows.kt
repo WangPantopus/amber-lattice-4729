@@ -90,11 +90,12 @@ internal fun DayAndHourRow(
     tag: String,
     problem: String?,
     canClear: Boolean = at != null,
+    from: String? = null,
     onPick: (String?) -> Unit,
 ) {
     var picking by rememberSaveable { mutableStateOf(false) }
     Column {
-        DealRow(label, untilWords(at, zone) ?: none, Modifier.testTag(tag), onClick = { picking = true })
+        DealRow(label, untilWords(at, zone) ?: none, Modifier.testTag(tag), onClick = { picking = true }, from = from)
         if (canClear) CareTextAction("Clear", { onPick(null) }, Modifier.testTag("$tag.clear"))
         problem?.let { DealProblem(it, Modifier.padding(horizontal = 14.dp).padding(bottom = 10.dp).testTag("$tag.problem")) }
     }
@@ -121,6 +122,7 @@ internal fun DollarsRow(
     /** Under the field: where it comes from, or that it can stay empty. */
     note: String? = null,
     placeholder: String = "None",
+    from: String? = null,
     onChange: (String) -> Unit,
 ) = Column {
     DealNumberRow(
@@ -132,6 +134,7 @@ internal fun DollarsRow(
         decimal = true,
         problem = problem,
         tag = tag,
+        from = from,
     )
     note?.takeIf { problem == null }?.let { DealNote(it, Modifier.padding(horizontal = 12.dp).padding(bottom = 9.dp).testTag("$tag.note")) }
 }

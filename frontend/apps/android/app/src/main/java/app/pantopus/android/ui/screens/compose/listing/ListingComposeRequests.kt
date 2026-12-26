@@ -18,7 +18,8 @@ internal fun ListingComposeFormState.createRequest(
     point: PlacePoint?,
 ) = CreateListingRequest(
     title = title.trim(),
-    description = bodyText.trim(),
+    // The page after the camera has no field for it: without a suggestion from the photos there is none, and the server refuses an empty one.
+    description = bodyText.trim().ifEmpty { null },
     price = submittedPrice,
     isFree = isFree,
     category = submittedCategory(category),

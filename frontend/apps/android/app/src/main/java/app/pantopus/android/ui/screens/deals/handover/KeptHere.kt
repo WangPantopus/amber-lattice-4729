@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.deals.handover
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -109,11 +110,17 @@ class KeptHereViewModel
     ) : ViewModel() {
         private val _kept = MutableStateFlow<KeptOfferDto?>(null)
         val kept: StateFlow<KeptOfferDto?> = _kept.asStateFlow()
+        private val _hasBadge = MutableStateFlow<Boolean?>(null)
+
+        /** Whether its badge stands here; null until that is known. */
+        val hasBadge: StateFlow<Boolean?> = _hasBadge.asStateFlow()
 
         fun load(listingId: String) {
             viewModelScope.launch {
-                val offers = (handover.offers(listingId) as? NetworkResult.Success)?.data ?: return@launch
-                _kept.value = offers.filter { it.reservation.isOpen }.maxByOrNull { it.updatedAt.orEmpty() }
+                (handover.offers(listingId) as? NetworkResult.Success)?.data?.let { offers ->
+                    _kept.value = offers.filter { it.reservation.isOpen }.maxByOrNull { it.updatedAt.orEmpty() }
+                }
+                _hasBadge.value = _kept.value?.badge != null
             }
         }
     }
@@ -127,9 +134,13 @@ private val KeptReservationDto?.isOpen: Boolean
 fun KeptHere(
     listingId: String,
     onOpen: (offerId: String) -> Unit,
+    /** Whether this card has the server's badge: then the page says nothing of its own about how it stands. */
+    onBadge: (Boolean) -> Unit,
     viewModel: KeptHereViewModel = hiltViewModel(),
 ) {
     val offer by viewModel.kept.collectAsStateWithLifecycle()
+    val hasBadge by viewModel.hasBadge.collectAsStateWithLifecycle()
+    LaunchedEffect(hasBadge) { hasBadge?.let(onBadge) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load(listingId) }
     val kept = offer?.reservation ?: return
     val now = kept.now

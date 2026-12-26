@@ -283,6 +283,9 @@ data class GigBidDto(
 
     /** A counter from the poster is outstanding on this bid. */
     val hasPendingCounter: Boolean get() = counterStatus == "pending" && counterAmount != null
+
+    /** Pantopus keeps this helper for the poster, for a while. */
+    val isReserved: Boolean get() = badge?.key == "reserved"
 }
 
 /** Envelope from `GET /api/gigs/:gigId/bids`. */

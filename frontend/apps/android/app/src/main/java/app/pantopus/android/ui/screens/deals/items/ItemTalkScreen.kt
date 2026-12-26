@@ -90,7 +90,8 @@ internal fun ItemOfferCard(
     automatic: Boolean = false,
     whenLine: String? = null,
     why: List<String> = emptyList(),
-) = OfferCard(by, offer.asOffer(), modifier, automatic, whenLine, why = why) {
+    leaves: String? = null,
+) = OfferCard(by, offer.asOffer(), modifier, automatic, whenLine, why = why, leaves = leaves) {
     offer.rows.forEach {
         CareRowDivider(startsAtWords = false)
         DealRow(it.label, it.value, strong = it.strong)
@@ -291,7 +292,15 @@ private fun ItemTalkSteps(talk: ItemTalkDto) {
         }
         if (earlier.size < FOLD_FROM || all) earlier.forEach { StepCard(it.asStep(), why(it.revision)) }
         table?.offer?.let { offer ->
-            ItemOfferCard(table.by, offer, Modifier.testTag("talk.table"), table.automatic, table.whenLine, why(table.revision))
+            ItemOfferCard(
+                table.by,
+                offer,
+                Modifier.testTag("talk.table"),
+                table.automatic,
+                table.whenLine,
+                why(table.revision),
+                leaves = talk.money?.rows?.receives,
+            )
         }
         talk.steps.filter { it.revision > at }.forEach { StepCard(it.asStep(), why(it.revision)) }
     }

@@ -45,8 +45,14 @@ data class NegotiateTerms(
     val on: Boolean get() = level != DealLevelDto.ASSIST
     val handles: Boolean get() = level == DealLevelDto.HANDLE
 
+    /** It really negotiates: with "Handle everything" only once a first offer is named. */
+    val talks: Boolean get() = level == DealLevelDto.NEGOTIATE || (handles && aimCents != null)
+
     /** Another level. A first offer that wasn't typed is never carried into "Handle everything". */
     fun at(level: String): NegotiateTerms = copy(level = level, aim = if (aim.own) aim else FirstOffer())
+
+    /** For a task with a set price: somebody can be reserved there, and there is nothing to offer. */
+    fun withoutOffers(): NegotiateTerms = copy(aim = FirstOffer(), last = "", more = emptyMap(), provide = emptySet())
 
     val aimCents: Int? get() = dollarsToCents(aim.typed)?.takeIf { it > 0 }
     val lastCents: Int? get() = dollarsToCents(last)?.takeIf { it > 0 }

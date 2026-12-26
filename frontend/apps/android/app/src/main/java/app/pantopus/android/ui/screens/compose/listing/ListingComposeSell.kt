@@ -117,10 +117,11 @@ internal class ListingComposeSell(
         val form = state.value.form
         change {
             // Who loads was said on the form already.
-            val draft = it.form.draft.let { now -> if (now.loading == null) now.copy(loading = form.item.loading) else now }
+            val now = it.form.draft
+            val draft = if (now.loading == null && !now.loadingSaid) now.copy(loading = form.item.loading) else now
             it.copy(
                 isOpen = true,
-                form = it.form.copy(title = form.title.trim(), photo = form.firstPhoto, draft = draft, tried = false),
+                form = it.form.copy(title = form.title.trim(), photo = form.firstPhoto, draft = draft, tries = 0),
             )
         }
         follow()
@@ -166,7 +167,7 @@ internal class ListingComposeSell(
             agree(read.permission)
             change { it.copy(isOpen = false, chosen = read, stale = null) }
         } else {
-            change { it.copy(form = form.copy(tried = true)) }
+            change { it.copy(form = form.copy(tries = form.tries + 1)) }
         }
     }
 

@@ -991,7 +991,8 @@ class GigDetailViewModel
                                 )
                         }
                     _bidsReadError.value = null
-                    return scored.data.offers.map { it.asBid() }
+                    val offers = scored.data.offers.map { it.asBid() }
+                    return if (gig.requirements.isNullOrEmpty()) offers else withBadges(offers)
                 }
             }
             return when (val bidsResult = repo.bids(gigId)) {
@@ -1005,6 +1006,13 @@ class GigDetailViewModel
                     _bids.value
                 }
             }
+        }
+
+        /** Where a bid stands is only in the task's plain list (docs/product/deal-agent/18-badge-contract.md), not in the ranked one. */
+        private suspend fun withBadges(offers: List<GigBidDto>): List<GigBidDto> {
+            val listed = (repo.bids(gigId) as? NetworkResult.Success)?.data?.bids ?: return offers
+            val badges = listed.associate { it.id to it.badge }
+            return offers.map { it.copy(badge = badges[it.id]) }
         }
 
         // MARK: - Share live status

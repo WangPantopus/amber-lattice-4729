@@ -54,7 +54,7 @@ class DealStartViewModel
             onOpen: (String) -> Unit,
         ) {
             val task = deal.task ?: return
-            AskedInChat.give(AskedInChat.COMPOSER, AskedInChat.Task(task.task, task.terms, deal.permission, opensSheet))
+            AskedInChat.give(AskedInChat.COMPOSER, AskedInChat.Task(task.task, task.terms, deal.permission, opensSheet, task.said))
             onOpen("pantopus://gigs/new")
         }
 
@@ -94,7 +94,7 @@ class DealStartViewModel
                             if (role == ItemGoalDto.BUYER) {
                                 AskedInChat.give(AskedInChat.FIND_ITEM, AskedInChat.Item(answer.data.terms, answer.data.said))
                             } else if (about != null) {
-                                SellHandOver.give(about, SellDraft.from(answer.data.terms, saved = false))
+                                SellHandOver.give(about, SellDraft.from(answer.data.terms, saved = false), answer.data.said)
                             }
                             onOpen(addressOf(role, about))
                             null
