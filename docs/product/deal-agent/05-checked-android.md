@@ -153,7 +153,7 @@ of the home and learning are other sessions' and have their own lists.
 
 | Line | Where on Android | Seen as |
 |---|---|---|
-| R1.3 | One level chosen on every sheet; another one drops the old permission at once and shows the new one a moment later. Helper and seller have three, a buyer two | poster, helper, buyer, seller |
+| R1.3 | One level chosen on every sheet; another one drops the old permission at once and shows the new one a moment later. Poster, helper and seller have three, a buyer two | poster, helper, buyer, seller |
 | R1.4b, 81A | "I reserved Jamie until 11:55 PM", "Pay $80 and book", "Release reservation", what happens at the end and what Jamie sees. No bid has a button to reserve | poster; paying only to where Stripe's own form begins |
 | R1.4b | "I said yes. The poster picks.", with "Offer sent" and until when; on the poster's side "Pantopus, for Alex" | helper and poster |
 | R1.5 | "You receive $140 after the card fee" under the price of a listing, an offer, a suggestion and the minimum; it stands when a sheet is opened again | seller |
@@ -162,7 +162,7 @@ of the home and learning are other sessions' and have their own lists.
 | R2.2, 80 | The photo of the thing over the card, the price as the largest thing on it, the badge, one line, and the reason closed under "Why I chose this one" | poster, buyer, seller |
 | R2.3 | "What happened", "Withdraw offer", "Release reservation", "Max total"; words that follow the badge: a sale that is looked at doesn't say that it is done | all four |
 | R3.1, 84 | A row that waits for a decision stands first, with what is on record and its badge; a goal's page has the trail, the hour for today and the day before that | poster, helper |
-| R3.2, 85 | One card in the chat: the whole permission, "Start looking" and "Looking", "Review task" to the posted task with its instructions on, "Adjust preferences" with everything kept, "Look at it again" once it ran out | buyer, poster, helper (its sheet) |
+| R3.2, 85 | One card in the chat: the whole permission, "Start looking" and "Looking", "Review task" to the posted task with its instructions on, "Adjust preferences" with everything kept, "Look at it again" once it ran out. With the answer lost it doesn't say that it is on, and the second press finds the one search the first one made | buyer and poster; helper and seller up to their sheet |
 | R3.3, 86 | "Your November" in Taken care of, one sale with what was received, and "Nothing completed this week." | seller |
 
 Also seen: instructions chosen on a listing's form that stay with another price and after the system ended the app; a listing and a
