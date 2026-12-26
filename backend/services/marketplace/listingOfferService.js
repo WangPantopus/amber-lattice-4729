@@ -712,7 +712,8 @@ async function isGoingBack(offer) {
 
 /** Whether the seller corrected something about this item that the offer's buyer hasn't looked at yet. */
 async function isUnread(offer) {
-  if (offer.facts_version == null || !(await itemsOn(offer.seller_id))) return false;
+  // (One that Pantopus holds a card for keeps this for good, whatever is switched off since.)
+  if (offer.facts_version == null || !(await itemsOn(offer.seller_id) || (await require('../deals/spend/hold').heldAmong([offer.id])).size)) return false;
   const { data: listing, error } = await supabaseAdmin.from('Listing').select('item_facts, handoff, condition, price, is_free, facts_version, facts_changed').eq('id', offer.listing_id).maybeSingle();
   if (error) throw PAYMENT_UNCHECKED();
   return Boolean(listing) && itemFacts().isOutdated(listing, offer);

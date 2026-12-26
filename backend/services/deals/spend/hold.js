@@ -145,8 +145,10 @@ async function overWithoutCard(offer) {
 const tellTakenBack = (offer) => once(offer, 'back', async () => sales().tellOver({ offer, title: await titleOf(offer), back: true }, 'seller'));
 /** Whether this offer went with the permission behind it (take_back_rule_offers, which is asked once more). Nobody is told of a yes then, or asked to decide. */
 async function isTakenBack(offer) {
-  if (!offer.sent_by_rule || offer.gone) return false;
-  await rpc('take_back_rule_offers', { p_rule_id: offer.sent_by_rule });
+  // Its search may have been deleted since: then the permission knows which it was.
+  const rule = offer.gone || offer.sent_by_revision == null ? null : offer.sent_by_rule || await rpc('item_offer_rule', { p_offer_id: offer.id });
+  if (!rule) return false;
+  await rpc('take_back_rule_offers', { p_rule_id: rule });
   const now = await sales().fetchOffer(offer.id);
   if (now.ending_note?.via !== 'permission') return false;
   await tellTakenBack(now);
@@ -154,7 +156,7 @@ async function isTakenBack(offer) {
 }
 /** Every seller whose yes was taken back so in the last hour: the step that did it tells nobody. Each hears it once. */
 async function tellSellers(now = Date.now()) {
-  const { data, error } = await supabaseAdmin.from('ListingOffer').select('*').not('sent_by_rule', 'is', null).eq('ending_note->>via', 'permission').gte('ending_at', new Date(now - HOUR).toISOString()).limit(PAGE);
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('*').not('sent_by_revision', 'is', null).eq('ending_note->>via', 'permission').gte('ending_at', new Date(now - HOUR).toISOString()).limit(PAGE);
   if (error) throw failed('Offers read failed', error);
   return each(data, 'hold_taken_back', tellTakenBack);
 }
@@ -187,7 +189,10 @@ async function tellAsk(offer, why, more = {}) {
     await once(offer, 'closed', async () => tell(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '💳', key: `item-hold:${offer.id}:closed`, title: `Nothing is held on your card: ${await titleOf(offer)}`, body: 'The Marketplace is closed for now, so I don’t hold anything by myself. You haven’t been charged.' }));
     return;
   }
-  if (why === 'NOT_FOR_SALE') { await once(offer, 'ask', () => overWithoutCard(offer)); return; }
+  // Sold elsewhere meanwhile: nobody keeps it for them, whatever the reason was.
+  const { data: item, error } = await supabaseAdmin.from('Listing').select('status').eq('id', offer.listing_id).maybeSingle();
+  if (error) throw failed('Listing read failed', error);
+  if (why === 'NOT_FOR_SALE' || ['sold', 'traded'].includes(item?.status)) { await once(offer, 'ask', () => overWithoutCard(offer)); return; }
   // Whoever ended it meanwhile has said so.
   const now = await sales().fetchOffer(offer.id);
   if (now.status !== 'accepted' || now.ending) return;
@@ -412,9 +417,10 @@ async function letGoChanged(attempt) {
   await tellChanged(offer);
   return true;
 }
-/** Something that the bank had approved by hand before this hold came to us only after it was written: the month is asked once more, for an hour. It is no mistake, and the buyer hears it. */
+/** Something that the bank had approved by hand before this hold came to us only after it was written: the month is asked once more, for an hour from then. It is no mistake, and the buyer hears it. */
 async function letGoOverMonth(attempt, now) {
-  if (Date.parse(attempt.reserved_at) < now - HOUR) return false;
+  // (Not from when the bank was asked: the server may have been away in between.)
+  if (Date.parse(attempt.events.find((one) => one.did === 'held').at) < now - HOUR) return false;
   const { over, ids } = await approvedBefore(attempt, async () => {
     const { data, error } = await supabaseAdmin.from('Payment').select('stripe_payment_intent_id').eq('id', attempt.payment_id).single();
     if (error) throw failed('Payment read failed', error);

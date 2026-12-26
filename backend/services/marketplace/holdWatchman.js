@@ -113,8 +113,8 @@ function faultsOf({ payment, attempt, watch, offer, limits, all, automatic, paus
   // The offer forgets which search sent it, and in which version, as soon as anybody changes it. Unchanged and without either, none had sent it. (A search that was
   // deleted since leaves the version behind.)
   if (offer && !offer.sent_by_rule && offer.sent_by_revision == null && offer.facts_version === agreed.facts_version && Math.round(Number(offer.amount) * 100) === agreed.total_cents && isSame(offer.terms, agreed.terms)) found.push('NOT_SENT');
-  // Never accepted at all, or accepted only later.
-  if (offer && (!offer.accepted_until || (offer.status === 'accepted' && !offer.ending && !(ms(offer.responded_at) <= sent + CLOCKS)))) found.push('NO_SELLER_YES');
+  // Never accepted at all, or accepted only later, or open again while a card is held for it.
+  if (offer && (!offer.accepted_until || (!offer.ending && ['authorized', 'capture_pending'].includes(payment.payment_status) && !['accepted', 'completed'].includes(offer.status)) || (offer.status === 'accepted' && !offer.ending && !(ms(offer.responded_at) <= sent + CLOCKS)))) found.push('NO_SELLER_YES');
   if (!(ms(attempt.terms_snapshot?.terms?.window?.start) >= sent + HOUR - CLOCKS)) found.push('SOON');
   // Two of the buyer's, or of the seller's, within thirty days: thirty days of rest from the second.
   const days = 30 * 24 * HOUR;
@@ -146,8 +146,9 @@ function faultsOf({ payment, attempt, watch, offer, limits, all, automatic, paus
   const leaving = ms(did(attempt, 'letting_go')?.at);
   const mayStay = !Number.isFinite(leaving) && inHours(permission, held);
   const longEnough = ms(payment.authorization_expires_at) >= ms(attempt.occurrence_end_at) + 24 * HOUR;
-  // Counted from the moment it had to go: whatever kept it from being written down before is another matter. And what its buyer has confirmed is theirs.
-  if (payment.payment_status !== 'canceled' && !payment.metadata?.buyer_confirmed_at && now - (Number.isFinite(leaving) ? leaving : held) > GONE_WITHIN) { if (!mayStay) found.push('STAYED'); else if (!longEnough) found.push('TOO_SHORT'); }
+  // Counted from the moment it had to go: whatever kept it from being written down before is another matter. And what its buyer has confirmed is theirs, also when the charge didn't go
+  // through and the sale is open again.
+  if (payment.payment_status !== 'canceled' && !payment.metadata?.buyer_confirmed_at && !offer?.handover?.received_at && now - (Number.isFinite(leaving) ? leaving : held) > GONE_WITHIN) { if (!mayStay) found.push('STAYED'); else if (!longEnough) found.push('TOO_SHORT'); }
   // Its attempt was closed, and the money counts as free.
   if (LIVE.has(payment.payment_status) && attempt.reservation_state === 'released' && attempt.processor_payment_state === 'released' && now - held > GONE_WITHIN) found.push('CLOSED');
   if (CHARGED.has(payment.payment_status) && !payment.metadata?.buyer_confirmed_at) found.push('NO_YES');

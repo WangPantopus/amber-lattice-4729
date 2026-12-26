@@ -468,12 +468,18 @@ async function end(user, id) {
 
 /** DELETE /api/ai/rules/:id for a deal: gone, with what it did and every preview that wasn't used. Bids, bookings and payments stay. */
 async function remove(row) {
+  // As "Stop looking": a yes that nothing is held for goes as well, and its seller hears it.
+  const nothing = 'Nothing was deleted. Try again in a moment.';
+  const back = row.kind !== repeats().KIND && isItem(row.config.role) && await require('./spend/permission').endFor(row, nothing);
   const { error: previews } = await supabaseAdmin.from('AgentRequest').delete().eq('user_id', row.user_id).eq('origin', 'chat').eq('kind', 'deal_preview');
   if (previews) throw new Error(`Deal previews delete failed: ${previews.message}`);
   if (row.kind === repeats().KIND) { await repeats().remove(row); return; }
   if (row.config.repeat_id) await repeats().noteGone(row);
   const { error } = await supabaseAdmin.from('AgentRule').delete().eq('id', row.id).eq('user_id', row.user_id).eq('kind', store.KIND);
-  if (error) throw new Error(`Deal delete failed: ${error.message}`);
+  if (error) {
+    logger.warn('deals.not_deleted', { ruleId: row.id, error: error.message });
+    throw new DealError(409, 'TRY_AGAIN', back ? 'What I sent for you is canceled, and the search is still there. Try again in a moment.' : nothing);
+  }
 }
 
 // ─── Its own page ──────────────────────────────────────────────────────────

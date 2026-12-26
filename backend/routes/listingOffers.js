@@ -260,9 +260,13 @@ router.post('/:listingId/offers/:offerId/accept', verifyToken, verifyOfferBelong
 
 /**
  * POST /api/listings/:listingId/offers/:offerId/review
- * The seller corrected something: the buyer keeps their offer, or leaves one that was accepted. Behind `deal_items`.
+ * The seller corrected something: the buyer keeps their offer, or leaves one that was accepted. Behind `deal_items`, but for one whose card Pantopus held.
  */
-router.post('/:listingId/offers/:offerId/review', verifyToken, verifyOfferBelongsToListing, validate(Joi.object({ facts_version: Joi.number().integer().min(1).required(), keep: Joi.boolean().required() })), itemsRoute(async (req, res) => {
+const itemsOrHeldRoute = (handler) => async (req, res, next) => {
+  const held = !(await itemsOn(req.user)) && (await require('../services/deals/spend/hold').heldAmong([req.params.offerId]).catch(() => new Set())).size > 0;
+  return (held ? handler : itemsRoute(handler))(req, res, next);
+};
+router.post('/:listingId/offers/:offerId/review', verifyToken, verifyOfferBelongsToListing, validate(Joi.object({ facts_version: Joi.number().integer().min(1).required(), keep: Joi.boolean().required() })), itemsOrHeldRoute(async (req, res) => {
   try {
     const { offer } = await listingOfferService.reviewOffer({ offerId: req.params.offerId, buyerId: req.user.id, factsVersion: req.body.facts_version, keep: req.body.keep });
     return res.json({ offer: shownOffer(offer, req.user.id) });

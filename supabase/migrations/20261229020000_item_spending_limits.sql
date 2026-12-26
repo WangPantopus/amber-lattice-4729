@@ -183,9 +183,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
 $$;
 
 -- Whether one hold passes its buyer's month together with what else counts there: { over, ids }. p_only: the payments that the bank had approved before this hold. Only those may take it
--- away again (settle_item_hold, release_item_hold): what somebody buys by hand afterwards never does.
+-- away again (settle_item_hold, release_item_hold): what somebody buys by hand afterwards never does, and neither does a lower number of ours since: the highest that was so since the
+-- bank was asked counts.
 CREATE FUNCTION public.item_month_of_hold(p_attempt_id uuid, p_only uuid[] DEFAULT NULL) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
- SELECT jsonb_build_object('over', (m.spent->>'all')::bigint + a.reserved_cents > least((w.permission->>'month_cents')::integer, coalesce((SELECT (limits->>'month_cents')::integer FROM public."FeatureFlag" WHERE flag_name = 'deal_auto_hold'), 50000), 50000), 'ids', m.spent->'ids')
+ SELECT jsonb_build_object('over', (m.spent->>'all')::bigint + a.reserved_cents > least((w.permission->>'month_cents')::integer, coalesce((SELECT greatest(coalesce((f.limits->>'month_cents')::integer, 50000), (SELECT max(coalesce((was->>'month_cents')::integer, 50000)) FROM jsonb_array_elements(coalesce(f.limits->'was', '[]'::jsonb)) was WHERE (was->>'until')::timestamptz > a.reserved_at))
+   FROM public."FeatureFlag" f WHERE f.flag_name = 'deal_auto_hold'), 50000), 50000), 'ids', m.spent->'ids')
   FROM public."AgentAttempt" a JOIN public."AgentWatch" w ON w.id = a.watch_id CROSS JOIN LATERAL (SELECT public.person_card_month(a.user_id, w.permission->>'zone', clock_timestamp(), a.id, NULL, p_only) AS spent) m WHERE a.id = p_attempt_id
 $$;
 

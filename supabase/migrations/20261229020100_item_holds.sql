@@ -4,7 +4,7 @@
 -- (docs/product/deal-agent/13-spending-rules.md, sections 5, 7, 10 and 11). The attempt is written before Stripe is asked (reserve_item_hold); here is what is
 -- written after. Money counts as free again only with Stripe's word for it, on whatever way the payment came to its end.
 --
--- Backwards compatible: yes. Three columns on an offer, two unique indexes that no row of today can break, three that only find rows, triggers that only look at rows with a value the old backend never writes, and
+-- Backwards compatible: yes. Three columns on an offer, two unique indexes that no row of today can break, four that only find rows, triggers that only look at rows with a value the old backend never writes, and
 -- functions that only the new backend calls.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -65,23 +65,31 @@ END $$;
 
 -- ─── The offer a search sends ──────────────────────────────────────────────
 
+-- Which search an offer belongs to, by its permission: also when that search was deleted since.
+CREATE FUNCTION public.item_offer_rule(p_offer_id uuid) RETURNS uuid LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
+ SELECT (w.permission->>'rule_id')::uuid FROM public."AgentWatch" w WHERE w.permission IS NOT NULL
+  AND (w.used_for = p_offer_id OR w.id = (SELECT watch_id FROM public."AgentAttempt" WHERE provider_kind = 'pantopus_native' AND provider_ref = p_offer_id::text LIMIT 1)) LIMIT 1
+$$;
+
 /*
  Takes back what this search sent and may not be there any more, in the step that ends its permission, and again every two minutes (take_back_over). An offer that waits for
  an answer is withdrawn, and the seller reads no more than that. One that the seller has said yes to, while nothing is held for it yet, ends as well when its buyer
  ended a permission for their card themself (`cancelled`: they took it back, stopped the search or deleted it): nobody keeps a thing for somebody who has stopped. A pause, a change and
  whatever Pantopus ends (`expired`) never cancel an agreement (17-founder-review.md, 83B). Not when the buyer is paying it by hand, and not while the bank is being asked or
  has said yes: the hold decides about that one (settle_item_hold), and this is asked once more. Answers how many. Somebody else's lock is no reason to keep a
- permission: then it is done two minutes later, and the seller's yes is refused until then (guard_rule_offer).
+ permission: then it is done two minutes later, and the seller's yes is refused until then (guard_rule_offer). A yes to a search that was deleted since is found by its permission.
 */
 CREATE FUNCTION public.take_back_rule_offers(p_rule_id uuid) RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '3s' AS $$
 DECLARE one record; o public."ListingOffer"; w public."AgentWatch"; n integer := 0;
 BEGIN
- FOR one IN SELECT id, listing_id FROM public."ListingOffer" WHERE sent_by_rule = p_rule_id AND (status IN ('pending', 'countered') OR (status = 'accepted' AND ending IS NULL)) LOOP
+ FOR one IN SELECT id, listing_id FROM public."ListingOffer" WHERE sent_by_rule = p_rule_id AND (status IN ('pending', 'countered') OR (status = 'accepted' AND ending IS NULL))
+  UNION ALL SELECT x.id, x.listing_id FROM public."ListingOffer" x JOIN public."Listing" l ON l.id = x.listing_id WHERE x.sent_by_rule IS NULL AND x.sent_by_revision IS NOT NULL AND x.status = 'accepted' AND x.ending IS NULL
+   AND public.item_offer_rule(x.id) = p_rule_id AND NOT public.item_sold_to_another(x, l) LOOP
   BEGIN
    PERFORM FROM public."Listing" WHERE id = one.listing_id FOR UPDATE;
    SELECT * INTO o FROM public."ListingOffer" WHERE id = one.id FOR UPDATE;
-   -- (One that its buyer changed since is their own.)
-   IF o.sent_by_rule IS DISTINCT FROM p_rule_id THEN CONTINUE; END IF;
+   -- (One that its buyer changed since is their own, and has neither.)
+   IF o.sent_by_revision IS NULL OR (o.sent_by_rule IS NOT NULL AND o.sent_by_rule <> p_rule_id) THEN CONTINUE; END IF;
    IF o.status IN ('pending', 'countered') AND NOT public.rule_offer_stands(o) THEN
     UPDATE public."ListingOffer" SET status = 'withdrawn', updated_at = clock_timestamp() WHERE id = o.id;
     UPDATE public."Listing" SET active_offer_count = greatest(coalesce(active_offer_count, 1) - 1, 0) WHERE id = o.listing_id;
@@ -137,11 +145,16 @@ EXCEPTION WHEN OTHERS THEN
  RETURN NULL;
 END $$;
 
--- What ran out by itself, and whatever a lock kept from being taken back. Answers how many offers.
+-- What ran out by itself, and whatever a lock kept from being written in the step that did it: that a permission was used, that it ended with a pause or a change, and what is taken back
+-- with it. Answers how many offers.
 CREATE FUNCTION public.take_back_over() RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE one uuid; n integer := 0;
 BEGIN
- UPDATE public."AgentWatch" SET status = 'expired', updated_at = clock_timestamp() WHERE permission IS NOT NULL AND status = 'active' AND expires_at <= clock_timestamp();
+ UPDATE public."AgentWatch" w SET used_for = o.id FROM public."ListingOffer" o WHERE w.id IN (SELECT id FROM public."AgentWatch" WHERE permission IS NOT NULL AND status = 'active' AND used_for IS NULL FOR UPDATE SKIP LOCKED)
+  AND o.sent_by_rule::text = w.permission->>'rule_id' AND o.accepted_until IS NOT NULL AND o.responded_at >= w.created_at AND NOT EXISTS (SELECT FROM public."AgentWatch" y WHERE y.used_for = o.id AND y.id <> w.id);
+ UPDATE public."AgentWatch" SET status = 'expired', updated_at = clock_timestamp() WHERE id IN (SELECT w.id FROM public."AgentWatch" w WHERE w.permission IS NOT NULL AND w.status = 'active'
+  AND (w.expires_at <= clock_timestamp() OR EXISTS (SELECT FROM public."UserNotificationPreferences" WHERE user_id = w.user_id AND autopilot_paused_at IS NOT NULL)
+   OR NOT EXISTS (SELECT FROM public."AgentRule" r WHERE r.id::text = w.permission->>'rule_id' AND r.enabled AND r.revision = (w.permission->>'rule_revision')::integer)) FOR UPDATE SKIP LOCKED);
  FOR one IN SELECT DISTINCT sent_by_rule FROM public."ListingOffer" WHERE sent_by_rule IS NOT NULL AND (status IN ('pending', 'countered') OR (status = 'accepted' AND ending IS NULL)) LOOP n := n + public.take_back_rule_offers(one); END LOOP;
  RETURN n;
 END $$;
@@ -457,16 +470,13 @@ END $$;
 
 -- ─── On the tables that people are using ───────────────────────────────────
 
--- One permission for a search at a time. A new one takes the place of the one before.
-CREATE UNIQUE INDEX IF NOT EXISTS agent_watch_one_permission_idx ON public."AgentWatch" ((permission->>'rule_id')) WHERE permission IS NOT NULL AND status = 'active';
-
--- Last, and only for as long as this takes. All four at one instant, or none of them and once more: people's own steps take a sale and its payment in both orders, so whoever waits for one
+-- Last, and only for as long as this takes. All five at one instant, or none of them and once more: people's own steps take a sale and its payment in both orders, so whoever waits for one
 -- of these with another in hand can stand in the way of somebody who waits for that. From here on this step waits for nobody.
 DO $$
 BEGIN
  FOR i IN 1..200 LOOP
   BEGIN
-   LOCK TABLE public."UserNotificationPreferences", public."AgentRule", public."Payment" IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+   LOCK TABLE public."UserNotificationPreferences", public."AgentRule", public."AgentWatch", public."Payment" IN SHARE ROW EXCLUSIVE MODE NOWAIT;
    LOCK TABLE public."ListingOffer" IN ACCESS EXCLUSIVE MODE NOWAIT;
    RETURN;
   EXCEPTION WHEN lock_not_available THEN PERFORM pg_sleep(0.05);
@@ -482,6 +492,8 @@ ALTER TABLE public."ListingOffer" ADD COLUMN IF NOT EXISTS sent_by_rule uuid REF
 CREATE INDEX IF NOT EXISTS listing_offer_sent_by_rule_idx ON public."ListingOffer" (sent_by_rule) WHERE sent_by_rule IS NOT NULL;
 -- Those whose search was deleted since, while they are reserved (services/deals/spend/hold.js, sweep).
 CREATE INDEX IF NOT EXISTS listing_offer_without_search_idx ON public."ListingOffer" (id) WHERE sent_by_rule IS NULL AND sent_by_revision IS NOT NULL AND status = 'accepted' AND ending IS NULL;
+-- Those that ended with their permission, whose sellers are told (tellSellers), also when the search is gone.
+CREATE INDEX IF NOT EXISTS listing_offer_by_search_ended_idx ON public."ListingOffer" (ending_at) WHERE sent_by_revision IS NOT NULL AND ending_at IS NOT NULL;
 -- What was said of it because Pantopus had sent it: { ask: { at, line }, held: { at }, … }. Kept here, since anybody can delete a notice, and for its page.
 ALTER TABLE public."ListingOffer" ADD COLUMN IF NOT EXISTS rule_told jsonb;
 
@@ -521,6 +533,8 @@ CREATE FUNCTION public.rule_offer_stands(o public."ListingOffer") RETURNS boolea
     AND (jsonb_typeof(w.permission->'card') IS DISTINCT FROM 'object' OR EXISTS (SELECT FROM public."PaymentMethod" c WHERE c.user_id = o.buyer_id AND c.id::text = w.permission->'card'->>'id' AND c.stripe_payment_method_id = w.permission->'card'->>'stripe_id')))
 $$;
 
+-- One permission for a search at a time. A new one takes the place of the one before.
+CREATE UNIQUE INDEX IF NOT EXISTS agent_watch_one_permission_idx ON public."AgentWatch" ((permission->>'rule_id')) WHERE permission IS NOT NULL AND status = 'active';
 -- One at a time for a search, whatever two servers do in the same moment.
 CREATE UNIQUE INDEX IF NOT EXISTS listing_offer_one_by_rule_idx ON public."ListingOffer" (sent_by_rule) WHERE sent_by_rule IS NOT NULL AND (status IN ('pending', 'countered') OR (status = 'accepted' AND (ending IS NULL OR ending IN ('charging', 'charged'))));
 CREATE TRIGGER end_permission_of_search AFTER UPDATE OF enabled, revision ON public."AgentRule" FOR EACH ROW WHEN (OLD.kind = 'deal' AND OLD.config->>'role' = 'buyer' AND (NOT NEW.enabled OR NEW.revision IS DISTINCT FROM OLD.revision))
@@ -539,7 +553,7 @@ CREATE TRIGGER keep_pantopus_problem BEFORE UPDATE ON public."ListingOffer" FOR 
  EXECUTE FUNCTION public.keep_pantopus_problem();
 CREATE TRIGGER guard_item_charge BEFORE UPDATE OF ending ON public."ListingOffer" FOR EACH ROW WHEN (NEW.ending = 'charging' AND OLD.ending IS NULL) EXECUTE FUNCTION public.guard_item_charge();
 
-REVOKE ALL ON FUNCTION public.item_sold_to_another(public."ListingOffer", public."Listing"), public.item_goal_met(public."AgentRule", uuid), public.item_permission_used(public."AgentWatch", uuid), public.rule_offer_stands(public."ListingOffer"), public.take_back_rule_offers(uuid), public.note_rule_told(uuid, text, jsonb), public.end_item_permission(uuid, uuid, boolean), public.end_permission_of_search(), public.end_permissions_with_pause(), public.take_back_over(), public.item_sold_at_the_door(public."ListingOffer"), public.item_sale_ended(jsonb, public."ListingOffer"), public.note_item_hold_sale(), public.keep_pantopus_problem(), public.release_item_hold(uuid, text, uuid[]), public.guard_item_charge(), public.note_hold_stop_told(uuid), public.catch_up_item_holds(), public.guard_item_payment(), public.stop_for_item_hold(uuid, uuid, text), public.allow_item_hold(uuid, uuid, integer, text, jsonb, timestamptz), public.guard_rule_offer(), public.follow_item_hold(uuid, public."Payment"), public.follow_item_hold(),
+REVOKE ALL ON FUNCTION public.item_offer_rule(uuid), public.item_sold_to_another(public."ListingOffer", public."Listing"), public.item_goal_met(public."AgentRule", uuid), public.item_permission_used(public."AgentWatch", uuid), public.rule_offer_stands(public."ListingOffer"), public.take_back_rule_offers(uuid), public.note_rule_told(uuid, text, jsonb), public.end_item_permission(uuid, uuid, boolean), public.end_permission_of_search(), public.end_permissions_with_pause(), public.take_back_over(), public.item_sold_at_the_door(public."ListingOffer"), public.item_sale_ended(jsonb, public."ListingOffer"), public.note_item_hold_sale(), public.keep_pantopus_problem(), public.release_item_hold(uuid, text, uuid[]), public.guard_item_charge(), public.note_hold_stop_told(uuid), public.catch_up_item_holds(), public.guard_item_payment(), public.stop_for_item_hold(uuid, uuid, text), public.allow_item_hold(uuid, uuid, integer, text, jsonb, timestamptz), public.guard_rule_offer(), public.follow_item_hold(uuid, public."Payment"), public.follow_item_hold(),
  public.settle_item_hold(uuid, text, uuid, text, text, uuid[]) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.item_sold_to_another(public."ListingOffer", public."Listing"), public.item_goal_met(public."AgentRule", uuid), public.item_permission_used(public."AgentWatch", uuid), public.rule_offer_stands(public."ListingOffer"), public.take_back_rule_offers(uuid), public.note_rule_told(uuid, text, jsonb), public.end_item_permission(uuid, uuid, boolean), public.take_back_over(), public.release_item_hold(uuid, text, uuid[]), public.note_hold_stop_told(uuid), public.catch_up_item_holds(), public.stop_for_item_hold(uuid, uuid, text), public.allow_item_hold(uuid, uuid, integer, text, jsonb, timestamptz), public.settle_item_hold(uuid, text, uuid, text, text, uuid[]) TO service_role;
+GRANT EXECUTE ON FUNCTION public.item_offer_rule(uuid), public.item_sold_to_another(public."ListingOffer", public."Listing"), public.item_goal_met(public."AgentRule", uuid), public.item_permission_used(public."AgentWatch", uuid), public.rule_offer_stands(public."ListingOffer"), public.take_back_rule_offers(uuid), public.note_rule_told(uuid, text, jsonb), public.end_item_permission(uuid, uuid, boolean), public.take_back_over(), public.release_item_hold(uuid, text, uuid[]), public.note_hold_stop_told(uuid), public.catch_up_item_holds(), public.stop_for_item_hold(uuid, uuid, text), public.allow_item_hold(uuid, uuid, integer, text, jsonb, timestamptz), public.settle_item_hold(uuid, text, uuid, text, text, uuid[]) TO service_role;
 COMMIT;
