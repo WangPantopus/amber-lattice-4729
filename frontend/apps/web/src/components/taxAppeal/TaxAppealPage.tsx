@@ -16,7 +16,7 @@ import { DetailHeader, InfoNote, PlaceHomeContext, placeHomeParam } from '@/comp
 import { ShimmerBlock } from '@/components/ui/Shimmer';
 import { downloadIcs } from '@/components/hub/around-you/calendar';
 import TaxAppealCard, { keyOf } from './TaxAppealCard';
-import { TAX_APPEAL_TAGLINE, TAX_APPEAL_TITLE } from './words';
+import { TAX_APPEAL_TITLE } from './words';
 
 type Notice = { tone: 'good' | 'plain' | 'bad'; text: string } | null;
 const NOTICE_TONES = {
@@ -151,7 +151,7 @@ export default function TaxAppealPage() {
         <div data-testid="tax-appeal-page">
           <DetailHeader title={data?.title ?? TAX_APPEAL_TITLE} address={data?.home?.address} addressPending={page.isLoading} />
           <div className="px-4 pb-16 pt-4 sm:px-5">
-            <p className="px-1 text-[17px] font-semibold leading-[23px] -tracking-[0.01em] text-app-text">{data?.tagline ?? TAX_APPEAL_TAGLINE}</p>
+            {data?.tagline ? <p className="px-1 text-[17px] font-semibold leading-[23px] -tracking-[0.01em] text-app-text">{data.tagline}</p> : null}
             {data && data.homes.length > 1 ? (
               <label className="mt-3 flex flex-wrap items-center gap-2 px-1 text-[13.5px] font-semibold text-app-text-secondary">
                 Home
@@ -165,7 +165,7 @@ export default function TaxAppealPage() {
             ) : null}
             {notice ? <div role={notice.tone === 'bad' ? 'alert' : 'status'} className={`mt-4 rounded-2xl border px-4 py-3 text-[14px] leading-[20px] ${NOTICE_TONES[notice.tone]}`} data-testid="tax-appeal-notice">{notice.text}</div> : null}
             {busy === 'confirm' ? <div role="status" className="mt-4 rounded-2xl border border-app-border bg-app-surface-muted px-4 py-3 text-[14px] text-app-text-strong">Checking the payment…</div> : null}
-            <div className="mt-4">
+            <div className={data?.tagline || notice || busy === 'confirm' || (data && data.homes.length > 1) ? 'mt-4' : ''}>
               {page.isLoading ? <Skeleton /> : null}
               {problem ? (
                 <div role="alert" className="rounded-2xl border border-app-border bg-app-surface p-[18px] shadow-sm">

@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ChevronRight, Landmark } from 'lucide-react';
+import { ChevronRight, Scale } from 'lucide-react';
 import { placeHomeQuery } from '@/components/archetypes/place';
 import { TAX_APPEAL_PATH, TAX_APPEAL_TAGLINE, TAX_APPEAL_TITLE } from './words';
 
@@ -12,7 +12,7 @@ export default function TaxAppealButton({ homeId, className = '' }: { homeId: st
       className={`flex items-center gap-3 rounded-2xl border border-app-home/30 bg-app-home-bg p-4 shadow-sm transition hover:border-app-home/60 ${className}`}
     >
       <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-app-home text-white">
-        <Landmark size={22} strokeWidth={2} aria-hidden />
+        <Scale size={22} strokeWidth={2} aria-hidden />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-[16px] font-bold -tracking-[0.01em] text-app-text">{TAX_APPEAL_TITLE}</span>

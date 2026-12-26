@@ -119,6 +119,10 @@ Support Train, an order, a booking, a home and a task, by the card or by a link 
 they were in the chat, with their unsent words. On Android these open over the chat. On iOS a Moment plays over the chat
 and the others open in their own tab, whose Back returns to the chat; in Business Mode the business's tabs stay under
 them. Opened from anywhere else (a notification, a shared link, their own tabs) they go where they went.
+On December 26 the founder asked for a "Tax appeal" button in the side menu and on Place, with a line beside it saying what it is
+for ("See if you could save on your property tax"). It is the last row of DO, a button near the top of Place (not for somebody who
+rents or only visits) and one in Money signals. All three open one page, `/app/tax-appeal` on the web and `pantopus://tax-appeal` in the
+apps, which the server writes (`backend/services/taxAppeal.js`).
 The founder doesn't want "Neighborhood" as a name in the app. The side menu
 (☰) is on the top screen of every tab on iOS and Android; web keeps its
 sidebar and menu. New tabs and redesigned tab screens keep the menu button,

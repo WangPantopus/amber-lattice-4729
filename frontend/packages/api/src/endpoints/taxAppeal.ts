@@ -45,7 +45,8 @@ export interface TaxAppealCard {
 
 export interface TaxAppealPage {
   title: string;
-  tagline: string;
+  /** Null once the page has an answer of its own. */
+  tagline: string | null;
   home: { id: string; address: string } | null;
   homes: { id: string; name: string }[];
   cards: TaxAppealCard[];

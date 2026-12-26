@@ -46,7 +46,7 @@ const { parcelSuppressed } = require('./propertyRecords/suppressions');
 const similarHomes = require('./propertyRecords/similarHomes');
 const router = require('./propertyRecords/router');
 const { stateCode } = require('./propertyRecords/addressKey');
-const { appealForState, filingDate, todayIn50States, CHECKED_AT } = require('../data/appealPrograms');
+const { appealFor, filingDate, todayIn50States, CHECKED_AT } = require('../data/appealPrograms');
 const logger = require('../utils/logger');
 
 const HOME_COLUMNS = 'id, address, address2, city, state, zipcode, niche_data';
@@ -93,6 +93,12 @@ function filingOf({ appeal, found }, noticeDate, now = new Date()) {
   return { by, own: false, passed: by < today };
 }
 
+/** A comparison with when its value can be questioned, for a home that has no packet (services/taxAppeal.js). */
+function withFiling(packet, state, fips, noticeDate) {
+  const appeal = packet.appeal || appealFor(state, fips);
+  return { ...packet, appeal, filing: packet.filing || filingOf({ appeal, found: packet.found }, noticeDate) };
+}
+
 /** Where a county taxes a home on less than its market value (Texas's homestead cap), a lower market value above that changes nothing. */
 const taxedLower = ({ copy, found, state }) => state === 'TX' && found.basis === 'market_value'
   && positive(copy.facts?.assessed_value) && copy.facts.assessed_value < found.yours && copy.facts.assessed_value <= found.at_typical;
@@ -112,7 +118,7 @@ async function facts(home, { list = false, waitMs, copy: read, noticeDate } = {}
   const copy = read || (home ? await homeRecords.liveCopy(home) : null);
   if (!copy || !router.appealPacketFor(copy.jurisdiction)) return { ok: false, reason: 'off' };
   const state = stateCode(home.state);
-  const appeal = appealForState(state);
+  const appeal = appealFor(state, copy.jurisdiction);
   if (!appeal?.evidence) return { ok: false, reason: 'no_state' };
   const packet = { ok: true, home, copy, appeal, state };
   packet.found = await similarHomes.forHome(home, copy, { list, sales: restsOnSales(packet), waitMs });
@@ -213,7 +219,7 @@ async function checkout(packet, userId, requestId, { surface = 'web', email = nu
       price_data: {
         currency: CURRENCY,
         unit_amount: PRICE_CENTS,
-        product_data: { name: TITLE, description: restsOnSales(packet) ? SALES_CHECKOUT_DESCRIPTION : CHECKOUT_DESCRIPTION },
+        product_data: { name: PRODUCT, description: restsOnSales(packet) ? SALES_CHECKOUT_DESCRIPTION : CHECKOUT_DESCRIPTION },
       },
     }],
     success_url: pages.success,
@@ -310,7 +316,7 @@ async function keep(row, { noticeDate } = {}) {
 
 /** A kept packet, in the shape `pdf` prints. */
 function fromKept(kept) {
-  const appeal = appealForState(kept.state);
+  const appeal = appealFor(kept.state, kept.copy.jurisdiction);
   return { ok: true, home: kept.home, copy: kept.copy, found: kept.found, state: kept.state, appeal, filing: { by: kept.file_by || null, own: false, passed: false } };
 }
 
@@ -378,8 +384,10 @@ async function stripeRefundFailed(refund, connectedAccount) {
 
 // ─── The words ─────────────────────────────────────────────────────────────
 
+// On screens and at the payment page. The PDF keeps the plainer name, since a board may read it.
+const PRODUCT = 'Tax appeal packet';
 const TITLE = 'Property value review packet';
-const fileName = (valueYear) => `pantopus-property-value-review-packet${valueYear ? `-${valueYear}` : ''}.pdf`;
+const fileName = (valueYear) => `pantopus-tax-appeal-packet${valueYear ? `-${valueYear}` : ''}.pdf`;
 const CHECKOUT_DESCRIPTION = 'A PDF for one home and one county value year, to file yourself: the home in the county\'s records, similar homes on its street, and how the state reviews a value. Information, not tax or legal advice. Pantopus does not file for you.';
 const SALES_CHECKOUT_DESCRIPTION = 'A PDF for one home and one county value year, to file yourself: the home in the county\'s records, recent sales of similar homes nearby, and how the state reviews a value. Information, not tax or legal advice. Pantopus does not file for you.';
 const NOT_ADVICE = 'Information, not tax or legal advice. You file any petition yourself; Pantopus does not file for you or represent you.';
@@ -391,11 +399,12 @@ const whatThisIs = (packet, stateName) => (restsOnSales(packet)
   ? `This packet puts recent sales of homes like yours in one place, with the county's own figures for your home and how ${stateName} says a value is reviewed. ${YOUR_DECISION}`
   : `This packet puts the county's own figures for your home in one place, beside similar homes on your street, with how ${stateName} says a value is reviewed. ${YOUR_DECISION}`);
 
+// Texas, where the county's values of similar homes are the evidence.
 const STEPS = [
   'Find the notice of value the county sent you. The deadline printed on your own notice is the one that counts.',
-  'Get the form from the official page named in part 3, or from your county assessor.',
+  'Get the form from the official page named in part 3, or from your appraisal district.',
   'Check part 1 against your notice. If the county has your home\'s size, age or features wrong, say so on the form: a wrong record is its own reason for a review.',
-  'Look up the homes in part 5 on your county assessor\'s public site by parcel number, and check each figure before you rely on it. Boards usually ask for specific homes. Add others like yours in the blank rows.',
+  'Look up the homes in part 5 on your appraisal district\'s public site by parcel number (it calls it the account number), and check each figure before you rely on it. Boards usually ask for specific homes. Add others like yours in the blank rows.',
   'File the form with the board named in part 3 before the deadline, with a copy of this packet if it helps. Keep a copy of everything you file.',
 ];
 
@@ -500,7 +509,7 @@ function summary(packet) {
   const sales = restsOnSales(packet);
   return {
     available: true,
-    title: TITLE,
+    title: PRODUCT,
     lead: whatThisIs(packet, stateName),
     contents: sales ? [
       'Your home in the county\'s records',
@@ -538,7 +547,7 @@ async function card(home, url, userId) {
   const stateName = STATE_NAMES[packet.state] || packet.state;
   return {
     id: 'appeal_packet',
-    title: 'Appeal packet',
+    title: PRODUCT,
     chip: null,
     lead: restsOnSales(packet)
       ? `A document to file yourself: recent sales of ${packet.found.sales.homes} homes like yours nearby, your home in the county's records, and how ${stateName} reviews a value.`
@@ -677,7 +686,7 @@ function pdf(packet, { now = new Date() } = {}) {
     if (sales) para(`${appeal.evidence.note} ${BOARD_CAN}`);
     official('Official page', appeal.source);
     if (sales) official('What boards go by', appeal.evidence.source);
-    para(`Read from ${sales ? 'those pages' : 'that page'} on ${longDay(CHECKED_AT)}. Rules and dates change: the deadline on your own notice from the county is the one that counts.`, { color: FAINT, size: 9 });
+    para(`Read from ${sales ? 'those pages' : 'that page'} on ${longDay(appeal.read || CHECKED_AT)}. Rules and dates change: the deadline on your own notice from the county is the one that counts.`, { color: FAINT, size: 9 });
 
     heading('4. Filing it yourself');
     (sales ? SALES_STEPS(found) : STEPS).forEach((step, index) => {
@@ -717,4 +726,4 @@ function pdf(packet, { now = new Date() } = {}) {
   });
 }
 
-module.exports = { forOwner, facts, summary, card, pdf, pdfFor, purchased, purchasesOf, checkout, confirm, SELLS_ON, STEPS, SALES_STEPS, CAP_NOTE, NOT_ADVICE, AT_TYPICAL, apart, restsOnSales, valueYearOf, stripeChargeChanged, stripeRefundFailed, canSell, recordRows, comparisonRows, TITLE, PRICE_CENTS };
+module.exports = { forOwner, facts, withFiling, summary, card, pdf, pdfFor, purchased, purchasesOf, checkout, confirm, SELLS_ON, STEPS, SALES_STEPS, AT_TYPICAL, restsOnSales, valueYearOf, fileName, stripeChargeChanged, stripeRefundFailed, canSell, recordRows, comparisonRows, TITLE, PRICE_CENTS };

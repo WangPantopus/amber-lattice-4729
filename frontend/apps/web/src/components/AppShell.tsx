@@ -91,7 +91,7 @@ import { hubTodayQuery } from '@/lib/hubToday';
 import { doorwayHref } from '@/lib/doorway';
 import { useChristmasMail, useMenuCardRow, useWaitingCardLanding } from '@/components/mailbox/cards/cardDoors';
 import type { CSSProperties } from 'react';
-import { Search, Menu, X, ChevronsLeft, ChevronsRight, WifiOff, Sparkles, UserRound, Store, PlusCircle, Plus, Wallet, Building2, House, Landmark, HelpCircle, MoreHorizontal, ChevronDown, HandHeart, type LucideIcon } from 'lucide-react';
+import { Search, Menu, X, ChevronsLeft, ChevronsRight, WifiOff, Sparkles, UserRound, Store, PlusCircle, Plus, Wallet, Building2, House, Scale, HelpCircle, MoreHorizontal, ChevronDown, HandHeart, type LucideIcon } from 'lucide-react';
 import MessagesGlyph from '@/components/MessagesGlyph';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { useOfflineSaid } from '@/components/takenCareOf/offlineSaid';
@@ -1238,7 +1238,7 @@ function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: P
       <SidebarItem icon={PlusCircle} label="Post or ask" onClick={() => { onNavigate(); openCreateSheet(); }} showLabel={showLabels} testId="menu-post-or-ask" />
       <SidebarItem icon={Wallet} label="Pay & Wallet" active={onWallet} onClick={() => go('/app/wallet')} onPrefetch={() => router.prefetch('/app/wallet', { kind: 'full' })} showLabel={showLabels} count={rows.toPayCount} countLabel="to pay" testId="menu-pay-wallet" />
 
-      <SidebarItem icon={Landmark} label={TAX_APPEAL_TITLE} hint={TAX_APPEAL_TAGLINE} active={currentPath === TAX_APPEAL_PATH} onClick={() => go(TAX_APPEAL_PATH)} onPrefetch={() => router.prefetch(TAX_APPEAL_PATH, { kind: 'full' })} showLabel={showLabels} testId="menu-tax-appeal" />
+      <SidebarItem icon={Scale} label={TAX_APPEAL_TITLE} hint={TAX_APPEAL_TAGLINE} active={currentPath === TAX_APPEAL_PATH} onClick={() => go(TAX_APPEAL_PATH)} onPrefetch={() => router.prefetch(TAX_APPEAL_PATH, { kind: 'full' })} showLabel={showLabels} testId="menu-tax-appeal" />
 
       <SidebarSectionLabel label="Activity" showLabel={showLabels} />
       {rows.takenCareOf && <SidebarItem icon={Sparkles} label="Taken care of" active={currentPath === TAKEN_CARE_OF_PATH || currentPath.startsWith(`${TAKEN_CARE_OF_PATH}/`)} onClick={() => go(TAKEN_CARE_OF_PATH)} onPrefetch={() => router.prefetch(TAKEN_CARE_OF_PATH, { kind: 'full' })} showLabel={showLabels} count={rows.takingCareCount} countLabel="things" quietCount testId="menu-taken-care-of" />}

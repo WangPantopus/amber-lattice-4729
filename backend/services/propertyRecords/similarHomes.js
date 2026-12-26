@@ -197,6 +197,9 @@ function sold(own, sales, basis, valueDate, { list = false } = {}) {
     // What the typical price comes to for a home its size. For the PDF: a screen gets no figure made from prices.
     at_typical: Math.round(typical * own.facts[basis.size]),
     points_lower: homes.length >= MIN_SALES && pct > NEAR_PCT && !(ownPrice >= value),
+    // Why they don't, for the words: too few of them, or this home's own sale says otherwise.
+    enough: homes.length >= MIN_SALES,
+    own_sale_at_value: ownPrice >= value,
     ...(list ? {
       neighborhood: own.facts.neighborhood,
       list: homes.map(({ facts }) => ({

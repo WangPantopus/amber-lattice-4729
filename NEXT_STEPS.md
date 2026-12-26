@@ -671,16 +671,26 @@ Tells a verified homeowner whether their home costs more than it should, from re
 - [ ] Don't switch the packet on for Clark County (53011) or any other Washington county until three things are true: the change above is in production, the county's weekly file has been read once since then (that build is the first to carry the sales; without them no home is offered a packet), and you have said yes to the next item. Clark County is the only Washington county whose sales are read this way so far.
 - [ ] Decide whether the Washington PDF may show sale prices by parcel number. Your November 10 rule covered county values by parcel number. Sale prices are in the county's public file, and the PDF shows no address and no name; no screen shows a price.
 - [ ] Decide whether someone may buy the packet without proving they own the home. Today only a confirmed owner can.
-- [ ] Choose the first county and the month. The packet is about the value in the county's file. Clark County mails most notices in June and Texas protests are usually due May 15, so a packet sold in winter is about last year's value, whose deadline has passed. The app doesn't check this.
+- [ ] Choose the first county and the month. The packet is about the value in the county's file. Clark County mails most notices in June and Texas protests are usually due May 15, so in winter the page says the date has passed and sells nothing, unless an owner's own notice gives a later one.
 - [ ] Know before you switch the packet on: real Stripe payments are already on in production (configured October 26, section 0), so the packet is sold for a real $29 from the moment a county goes on the `appeal_packet` list in production. There is no separate payments step. The live webhook already sends the three events the packet uses (`checkout.session.completed`, `charge.refunded`, `charge.dispute.created`, per the release checklist's P11 list). A server without a live key (staging, a test rig) says "The packet is not on sale yet. It will cost $29." unless it sets `APPEAL_PACKET_SANDBOX=true`, which sells it for test money.
-- [ ] Before the packet is switched on, check Apple's and Google's current rules on an app linking to a web page that sells a digital item: the card on the phones opens the packet's web page. If you'd rather the phones not link there, say so and the card can leave its link off for them.
+- [x] Apple's and Google's current rules on an app linking to a page that sells a digital item: read December 26, see Tax appeal below.
 - [ ] Have a lawyer read the card's and the packet's wording, and say whether a refund rule should be printed. Every word is in `backend/services/appealPacket.js`.
 - [ ] Choose an insurance quote partner. The insurance check is built and names no insurer and no partner; a "get quotes" link waits for this.
+
+**Tax appeal (added December 26).** You asked for a button people see at once, a page that works from start to finish, and a purchase that gives people their value.
+
+- [x] "Tax appeal" is in the side menu and on Place, on the web, iPhone and Android, with "See if you could save on your property tax" beside it. It opens one page that is of use in every county, free: when to file in 27 states from their own pages (Clark County's 60 days too), what the county has on file, the steps, and exemptions. Where a county is switched on, it says how the value compares with what that state's boards count.
+- [x] The $29 packet is sold only while its value can still be questioned. After the state's date an owner can type the later date on their own notice; otherwise the page says when the next date is. This replaces "the app doesn't check this" above.
+- [x] What somebody bought stays theirs: the PDF is kept as it was sold, through the county's next file and with the county switched off. A second payment for the same packet goes back to the card by itself.
+- [x] The stores' rules, read December 26: Apple allows a link to a payment page in US apps without asking first ([3.1.1(a)](https://developer.apple.com/app-store/review/guidelines/)), so the iPhone app opens Stripe's page in the browser and comes back. Google asks you to enroll in its [external content links program](https://support.google.com/googleplay/android-developer/answer/16470497), show its screen first and report each sale, with a fee. So the Android app has everything but the button to buy, and a packet bought on the web or an iPhone downloads there.
+- [ ] Yours: decide whether to enroll in Google's program (Play Console → Monetization settings → External content links). Selling on Android needs that and a small app change after it.
+- [ ] Yours: one real $29 purchase and refund on your own home once a county is on. Only a stand-in for Stripe was used here.
+- [ ] Yours: the lawyer's read now covers `backend/services/taxAppeal.js` too, and the PDF's new last line, what the typical figure comes to for a home that size.
+- [ ] Decide whether to offer the packet in Washington to a home that recent sales put below the county's value but its street doesn't. The page tells that owner so today and sells them nothing.
 
 **Not built yet.**
 
 - [ ] A Today card: set aside on November 10. The apps accept only the Today kinds they know, so it needs iPhone and Android code and store builds; the yearly notice already tells the owner.
-- [ ] Selling the packet inside the phone apps (it is on the web only).
 
 ## Background backlog
 

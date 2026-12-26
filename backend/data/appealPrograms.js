@@ -17,6 +17,8 @@
  *   * `deadline` is the date that page prints, the earliest a filing can be due: an owner's own notice can only move it
  *     later. A state whose page prints none, counts from each owner's notice, goes by a weekday or leaves it to each county has none.
  *
+ *   * `notice_days`: how many days after the county sends its notice an owner may still file, where that is the later date.
+ *
  * Refresh: once a year against each `source`, and whenever a state changes its rule.
  */
 
@@ -34,6 +36,7 @@ const STATE_APPEALS = {
     note: 'In Texas, an owner files a notice of protest (Form 50-132) with the appraisal review board, usually by May 15 or 30 days after the appraisal district mails the notice of appraised value, whichever is later.',
     source: { name: 'Texas Comptroller', url: 'https://comptroller.texas.gov/taxes/property-tax/protests/' },
     deadline: { month: 5, day: 15 },
+    notice_days: 30,
     // Its pages 25 and 26 (the file's 28 and 29): an owner can protest the value itself, or an unequal appraisal, which is a
     // value out of line with those of similar properties.
     evidence: {
@@ -46,6 +49,7 @@ const STATE_APPEALS = {
     note: 'In Washington, an owner files a Taxpayer Petition for Review of Property Valuation Determination with the county\'s Board of Equalization, by July 1 of the assessment year or within 30 days of the assessor\'s Change of Value Notice, whichever is later. Some counties allow 60 days.',
     source: { name: 'Washington Department of Revenue', url: 'https://dor.wa.gov/taxes-rates/property-tax/appealing-your-property-assessment-county-board-equalization' },
     deadline: { month: 7, day: 1 },
+    notice_days: 30,
     // Its pages 9, 47 and 65: boards have to look at what similar property sold for, and can't consider the county's values of
     // it. Clark County's board says the same: https://clark.wa.gov/internal-services/board-equalization
     evidence: {
@@ -186,8 +190,26 @@ const STATE_APPEALS = {
   },
 };
 
+// Counties whose own page gives owners more than the state's: what differs, over the state's entry.
+const COUNTY_APPEALS = {
+  // Clark County, WA: https://clark.wa.gov/internal-services/frequently-asked-questions says the same. Most of its notices go out around
+  // June, so for many owners the 60 days end after July 1.
+  53011: {
+    note: 'In Clark County, an owner files a Taxpayer Petition for Review of Property Valuation Determination with the Board of Equalization by July 1, or within 60 days of the day the county mailed the Notice of Value, whichever is later.',
+    source: { name: 'Clark County Board of Equalization', url: 'https://clark.wa.gov/internal-services/board-equalization' },
+    notice_days: 60,
+    read: '2026-12-26',
+  },
+};
+
 /** A state's entry, or null: no entry is no appeal line. */
 const appealForState = (state) => STATE_APPEALS[String(state || '').trim().toUpperCase()] || null;
+
+/** The rule for a home: its county's where that gives more time, on top of its state's. `fips` may be unknown. */
+function appealFor(state, fips) {
+  const appeal = appealForState(state);
+  return appeal && COUNTY_APPEALS[fips] ? { ...appeal, ...COUNTY_APPEALS[fips] } : appeal;
+}
 
 /** Today as a calendar date, by the last clock in the fifty states to get there: a date never passes while an owner still has its evening. */
 const HAWAII_MS = 10 * 60 * 60 * 1000;
@@ -214,4 +236,4 @@ function nextAppealDeadline(state, now = new Date()) {
   return { date: date >= today ? date : filingDate(appeal, year + 1), note: appeal.note, source: appeal.source };
 }
 
-module.exports = { CHECKED_AT, STATE_APPEALS, appealForState, filingDate, nextAppealDeadline, todayIn50States };
+module.exports = { CHECKED_AT, STATE_APPEALS, COUNTY_APPEALS, appealForState, appealFor, filingDate, nextAppealDeadline, todayIn50States };
