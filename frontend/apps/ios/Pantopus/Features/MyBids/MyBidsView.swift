@@ -54,16 +54,6 @@ public struct MyBidsView: View {
                     failure: editBidFailure
                 )
             }
-            .sheet(item: $bindable.formTarget) { target in
-                BidFormSheet(
-                    target: target,
-                    onSent: { viewModel.bidFormSent($0) },
-                    onSetUpPayouts: {
-                        viewModel.formTarget = nil
-                        DeepLinkRouter.shared.handle(path: "/settings/payments")
-                    }
-                )
-            }
             .sheet(item: $bindable.leaveReviewTarget) { target in
                 LeaveReviewSheetView(
                     target: target,

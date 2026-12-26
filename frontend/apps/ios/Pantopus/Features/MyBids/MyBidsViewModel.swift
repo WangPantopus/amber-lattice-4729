@@ -296,8 +296,6 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     /// Bound to the Edit Bid sheet — populated when the user taps the
     /// "Edit bid" footer action on an Active row.
     public var editBidTarget: EditBidSheetTarget?
-    /// The bid form with answers (`gig_scope`).
-    var formTarget: BidFormTarget?
 
     /// Bound to the Leave Review sheet — populated when the user taps
     /// "Leave a review" on a Done row.
@@ -590,15 +588,6 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     /// The view binds `editBidTarget` and renders the sheet on demand.
     public func requestEditBid(_ dto: BidDTO) {
         guard let gigId = dto.gigId else { return }
-        // A task that says what it includes is answered row by row; one from before the list keeps the older form.
-        if GigScopeFlags.shared.isOn, dto.scopeState != nil {
-            formTarget = BidFormTarget(gigId: gigId, kind: dto.postedPrice == nil ? .bid : dto.isSuggestedPrice ? .suggest : .yes)
-        } else {
-            openOlderForm(dto, gigId: gigId)
-        }
-    }
-
-    private func openOlderForm(_ dto: BidDTO, gigId: String) {
         let messageParts = Self.splitMessageAndTerms(dto.message)
         editBidTarget = EditBidSheetTarget(
             id: dto.id,
@@ -610,12 +599,6 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
             initialProposedTime: dto.proposedTime,
             initialTerms: messageParts.terms
         )
-    }
-
-    /// A bid saved from the form with answers: the list is read again and says so.
-    func bidFormSent(_ words: String) {
-        toast = ToastMessage(text: words, kind: .success)
-        Task { await refresh() }
     }
 
     /// Tear down the Edit Bid sheet without committing.
@@ -719,11 +702,6 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     public func acceptCounter(_ dto: BidDTO) async {
         guard let gigId = dto.gigId, let counter = dto.counterAmount,
               let index = bids.firstIndex(where: { $0.id == dto.id }) else { return }
-        if GigScopeFlags.shared.isOn, dto.counterInclude?.isEmpty == false || dto.counterMessage?.isEmpty == false {
-            // What else is asked for, in rows or in words, is read on the task's page before anyone says yes to it.
-            onOpenBid(dto)
-            return
-        }
         let previous = bids
         bids[index] = Self.counterRespondedCopy(of: bids[index], accepted: true)
         rebuild()
@@ -736,7 +714,6 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
                 text: "Counter accepted — your bid is now \(OffersViewModel.formatPrice(counter)).",
                 kind: .success
             )
-            if GigScopeFlags.shared.isOn { await refresh() }
         } catch {
             bids = previous
             rebuild()
@@ -761,7 +738,6 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
                 as: PlaceBidResponse.self
             )
             toast = ToastMessage(text: "Counter declined — your original bid stands.", kind: .success)
-            if GigScopeFlags.shared.isOn { await refresh() }
         } catch {
             bids = previous
             rebuild()
@@ -1028,10 +1004,6 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     /// a sentence prefix when the backend lands a `poster: {…}` field
     /// (planned with the P3 enrichment PR).
     private static func subtitle(for dto: BidDTO, now: Date) -> String {
-        // The poster can't take it until the helper has looked at it again.
-        if GigScopeFlags.isOnAnywhere, dto.scopeOutdated == true, dto.status == "pending" {
-            return dto.postedPrice == nil ? "The task changed. Check your bid." : "The task changed. Check your offer."
-        }
         var parts: [String] = []
         if let category = dto.gig?.category, !category.isEmpty {
             parts.append(humanizeCategory(category))
@@ -1203,8 +1175,7 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     }
 
     public static func formatBudgetSublabel(_ price: Double?) -> String? {
-        // A task without a price is stored with 0, or with 1 when it came from the composer.
-        guard let price, price > (GigScopeFlags.shared.isOn ? 1 : 0) else { return nil }
+        guard let price, price > 0 else { return nil }
         return "budget \(OffersViewModel.formatPrice(price))"
     }
 
@@ -1321,8 +1292,6 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
             topPrice: dto.topPrice,
             postedPrice: dto.postedPrice
         )
-        // What the bid covers stays with it, or an edit would open without it.
-        .withScope(of: dto)
     }
 
     /// Build an optimistic copy of a bid that's just been withdrawn.

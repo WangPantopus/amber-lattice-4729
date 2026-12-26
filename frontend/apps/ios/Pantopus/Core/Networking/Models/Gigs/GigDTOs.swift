@@ -88,15 +88,6 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
     public let creator: GigCreator?
     /// How the price works, as the server says it. Nil from an older server.
     public let priceStyle: GigPriceStyle?
-    /// When it can be done, where the poster said so.
-    public let timeWindowStart: String?
-    /// The clock at the task ("America/Los_Angeles"), for a helper who names a time from somewhere else.
-    public let timeZone: String?
-    public let timeWindowEnd: String?
-    /// What the job must include (`gig_scope`): empty when the poster chose nothing, nil on a task from before the list.
-    public let requirements: [GigRequirementRow]?
-    /// Goes up when what is asked for changes; a bid answers one version.
-    public let scopeVersion: Int?
 
     enum CodingKeys: String, CodingKey {
         case id, title, description, price, category, status
@@ -143,11 +134,6 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         case creator
         case legacyCreator = "User"
         case priceStyle = "price_style"
-        case timeWindowStart = "time_window_start"
-        case timeZone = "time_zone"
-        case timeWindowEnd = "time_window_end"
-        case requirements
-        case scopeVersion = "scope_version"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -205,11 +191,6 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
             ?? c.decodeIfPresent(GigCreator.self, forKey: .legacyCreator)
         // A style this build doesn't know reads as none, never as a task that can't open.
         priceStyle = try? c.decodeIfPresent(GigPriceStyle.self, forKey: .priceStyle)
-        timeWindowStart = try? c.decodeIfPresent(String.self, forKey: .timeWindowStart)
-        timeZone = try? c.decodeIfPresent(String.self, forKey: .timeZone)
-        timeWindowEnd = try? c.decodeIfPresent(String.self, forKey: .timeWindowEnd)
-        requirements = try? c.decodeIfPresent([GigRequirementRow].self, forKey: .requirements)
-        scopeVersion = try? c.decodeIfPresent(Int.self, forKey: .scopeVersion)
     }
 
     public init(
@@ -259,11 +240,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         startsAsap: Bool? = nil,
         paymentId: String? = nil,
         completionReview: String? = nil,
-        priceStyle: GigPriceStyle? = nil,
-        timeWindowStart: String? = nil,
-        timeWindowEnd: String? = nil,
-        requirements: [GigRequirementRow]? = nil,
-        scopeVersion: Int? = nil
+        priceStyle: GigPriceStyle? = nil
     ) {
         self.id = id
         self.title = title
@@ -312,11 +289,6 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         self.items = items
         self.startsAsap = startsAsap
         self.priceStyle = priceStyle
-        self.timeWindowStart = timeWindowStart
-        timeZone = nil
-        self.timeWindowEnd = timeWindowEnd
-        self.requirements = requirements
-        self.scopeVersion = scopeVersion
     }
 }
 
@@ -555,9 +527,6 @@ public struct GigBidDTO: Decodable, Sendable, Hashable, Identifiable {
     public let bidderIsNew: Bool?
     public let bidderDistanceMiles: Double?
 
-    /// Goes back with a yes to it, so nothing is booked that the poster didn't see (`gig_scope`).
-    public let updatedAt: String?
-
     /// They live at a verified home. A verified account alone doesn't say so.
     public var hasVerifiedHome: Bool {
         bidderVerifiedHome ?? bidder?.badges?.contains("verified_resident") ?? false
@@ -582,7 +551,6 @@ public struct GigBidDTO: Decodable, Sendable, Hashable, Identifiable {
         case bidderVerifiedHome = "bidder_verified_home"
         case bidderIsNew = "bidder_is_new"
         case bidderDistanceMiles = "bidder_distance_miles"
-        case updatedAt = "updated_at"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -605,7 +573,6 @@ public struct GigBidDTO: Decodable, Sendable, Hashable, Identifiable {
         bidderVerifiedHome = try c.decodeIfPresent(Bool.self, forKey: .bidderVerifiedHome)
         bidderIsNew = try c.decodeIfPresent(Bool.self, forKey: .bidderIsNew)
         bidderDistanceMiles = try c.decodeIfPresent(Double.self, forKey: .bidderDistanceMiles)
-        updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt)
     }
 
     public init(
@@ -625,8 +592,7 @@ public struct GigBidDTO: Decodable, Sendable, Hashable, Identifiable {
         isSuggestedPrice: Bool? = nil,
         bidderVerifiedHome: Bool? = nil,
         bidderIsNew: Bool? = nil,
-        bidderDistanceMiles: Double? = nil,
-        updatedAt: String? = nil
+        bidderDistanceMiles: Double? = nil
     ) {
         self.id = id
         self.gigId = gigId
@@ -645,7 +611,6 @@ public struct GigBidDTO: Decodable, Sendable, Hashable, Identifiable {
         self.bidderVerifiedHome = bidderVerifiedHome
         self.bidderIsNew = bidderIsNew
         self.bidderDistanceMiles = bidderDistanceMiles
-        self.updatedAt = updatedAt
     }
 }
 
@@ -829,8 +794,6 @@ public struct CreateGigBody: Encodable, Sendable, Equatable {
     /// The saved card a Need now price is held on once someone accepts.
     public let holdPaymentMethodId: String?
     public let location: CreateGigLocation
-    /// What the job must include; left out while `gig_scope` is off.
-    public let requirements: [GigRequirementChoice]?
 
     public init(
         title: String,
@@ -850,8 +813,7 @@ public struct CreateGigBody: Encodable, Sendable, Equatable {
         items: [GigItemDTO]? = nil,
         engagementMode: String? = nil,
         holdPaymentMethodId: String? = nil,
-        location: CreateGigLocation,
-        requirements: [GigRequirementChoice]? = nil
+        location: CreateGigLocation
     ) {
         self.title = title
         self.description = description
@@ -871,7 +833,6 @@ public struct CreateGigBody: Encodable, Sendable, Equatable {
         self.engagementMode = engagementMode
         self.holdPaymentMethodId = holdPaymentMethodId
         self.location = location
-        self.requirements = requirements
     }
 
     enum CodingKeys: String, CodingKey {
@@ -890,7 +851,6 @@ public struct CreateGigBody: Encodable, Sendable, Equatable {
         case estimatedDuration = "estimated_duration"
         case items
         case location
-        case requirements
     }
 }
 
@@ -921,11 +881,6 @@ public struct UpdateGigBody: Encodable, Sendable, Equatable {
     public let estimatedDuration: Double?
     public let items: [GigItemDTO]?
     public let location: CreateGigLocation?
-    /// What the job must include; left out while `gig_scope` is off, or when nobody changed it.
-    public let requirements: [GigRequirementChoice]?
-    /// The time it can be done in, when its start moved.
-    public let timeWindowStart: String?
-    public let timeWindowEnd: String?
 
     public init(
         title: String?,
@@ -942,13 +897,8 @@ public struct UpdateGigBody: Encodable, Sendable, Equatable {
         tags: [String]? = nil,
         estimatedDuration: Double? = nil,
         items: [GigItemDTO]? = nil,
-        location: CreateGigLocation?,
-        requirements: [GigRequirementChoice]? = nil,
-        timeWindowStart: String? = nil,
-        timeWindowEnd: String? = nil
+        location: CreateGigLocation?
     ) {
-        self.timeWindowStart = timeWindowStart
-        self.timeWindowEnd = timeWindowEnd
         self.title = title
         self.description = description
         self.category = category
@@ -964,7 +914,6 @@ public struct UpdateGigBody: Encodable, Sendable, Equatable {
         self.estimatedDuration = estimatedDuration
         self.items = items
         self.location = location
-        self.requirements = requirements
     }
 
     enum CodingKeys: String, CodingKey {
@@ -980,9 +929,6 @@ public struct UpdateGigBody: Encodable, Sendable, Equatable {
         case estimatedDuration = "estimated_duration"
         case items
         case location
-        case requirements
-        case timeWindowStart = "time_window_start"
-        case timeWindowEnd = "time_window_end"
     }
 }
 

@@ -54,7 +54,6 @@ public struct PostGigV1View: View {
             photos.forEach { viewModel.addPhotoData($0.data) }
         }
         .task { await viewModel.load() }
-        .task(id: "\(viewModel.includesCategory ?? "")|\(viewModel.state.loadState == .ready)") { await viewModel.readIncludes() }
         .hidesTabBar()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("postGigV1")
@@ -120,8 +119,6 @@ public struct PostGigV1View: View {
                 error: viewModel.error(for: .description)
             )
         }
-
-        includesGroup
 
         payGroup
 
@@ -235,18 +232,6 @@ public struct PostGigV1View: View {
         }
 
         PostGigV1LegacyStamp()
-    }
-
-    /// "What must the job include?", where this kind of work has a list.
-    @ViewBuilder private var includesGroup: some View {
-        if GigScopeFlags.shared.isOn, let category = viewModel.includesCategory, !viewModel.includes.isEmpty(for: category) {
-            FormFieldGroup("What must the job include?") {
-                GigIncludesPicker(
-                    list: viewModel.includes,
-                    chosen: Binding(get: { viewModel.state.form.requirements ?? [] }, set: { viewModel.updateRequirements($0) })
-                ) { await viewModel.readIncludes() }
-            }
-        }
     }
 
     /// A new task gets the price step both composers share. An edit keeps the way the task was posted: its price where

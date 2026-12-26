@@ -266,15 +266,6 @@ final class DeepLinkRouter {
         /// `/app/businesses/:businessId/dispatch/:id` (`pantopus://business/:businessId/dispatch/:id`): a quote request
         /// or a job, for that business's team. Opens the owner view, then the request acting as the business.
         case businessDispatch(businessId: String, dispatchId: String)
-        /// `/gigs/:id/bids` and `/gigs/:id/bids/:bidId` (`pantopus://gigs/:id/bids`): the poster's Compare bids, or one bid.
-        case gigBids(gigId: String, bidId: String?)
-        /// `/gigs/:id/talks/:talkId` (`pantopus://gigs/:id/talks/:talkId`): the terms of a task two people discuss. It opens for
-        /// them whatever its switch says.
-        case gigTalk(gigId: String, talkId: String)
-        /// `/deals/:id` (`pantopus://deals/:id`): what Pantopus does for the person about one task or search.
-        case deal(id: String)
-        /// `pantopus://deals/new?role=helper` (web `/app/deals/find-work`): "Find work for me".
-        case findWork
         /// `/tables/:id` (`pantopus://tables/:id`): a table asked for at a café, for the person who asked.
         case table(id: String)
         /// `/business/:businessId/tables` and `…/tables/:id`: a café's table requests, for its team.
@@ -818,12 +809,6 @@ final class DeepLinkRouter {
             if let id = segments.dropFirst().first { return .post(id: id) }
             return .unknown(url)
         case "gig", "gigs":
-            if LaunchFeatures.openGigs, segments.count >= 3, segments[2] == "bids" {
-                return .gigBids(gigId: segments[1], bidId: segments.count > 3 ? segments[3] : nil)
-            }
-            if LaunchFeatures.openGigs, segments.count > 3, segments[2] == "talks", UUID(uuidString: segments[3]) != nil {
-                return .gigTalk(gigId: segments[1], talkId: segments[3].lowercased())
-            }
             if let id = segments.dropFirst().first { return .gig(id: id) }
             return .unknown(url)
         case "listing", "listings":
@@ -853,14 +838,6 @@ final class DeepLinkRouter {
         case "dispatch":
             guard segments.count == 2, UUID(uuidString: segments[1]) != nil else { return .unknown(url) }
             return .dispatch(id: segments[1].lowercased())
-        case "deals":
-            guard segments.count == 2 else { return .unknown(url) }
-            if ["new", "find-work"].contains(segments[1]) {
-                // Other roles come later: a form for one of those isn't a search for work.
-                return ["helper", nil].contains(queryValue("role", in: comps)) ? .findWork : .unknown(url)
-            }
-            guard UUID(uuidString: segments[1]) != nil else { return .unknown(url) }
-            return .deal(id: segments[1].lowercased())
         case "tables":
             guard segments.count == 2, UUID(uuidString: segments[1]) != nil else { return .unknown(url) }
             return .table(id: segments[1].lowercased())
@@ -1494,8 +1471,6 @@ extension DeepLinkRouter.Destination {
         // task's own detail stays (the lifecycle of a task you are part of).
         case let .gig(id):
             id != "new" || LaunchFeatures.openGigs
-        case .gigBids, .gigTalk, .deal, .findWork:
-            LaunchFeatures.openGigs
         // Launch cut #5 (Public scheduling).
         case .bookingDetail, .myBookings, .bookPage, .bookService, .bookOnce, .manageBooking:
             LaunchFeatures.publicScheduling

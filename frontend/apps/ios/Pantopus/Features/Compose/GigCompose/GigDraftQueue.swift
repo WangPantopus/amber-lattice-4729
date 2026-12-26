@@ -7,7 +7,7 @@
 //  URLError network-class failure), the wizard persists its full
 //  `GigComposeFormState` here; the Gigs feed surfaces a "draft waiting"
 //  banner and replays the post through the same magic-post path via
-//  `GigMagicPostBuilder`. JSON in a file no backup holds, capped at 5 drafts each
+//  `GigMagicPostBuilder`. JSON-in-UserDefaults, capped at 5 drafts each
 //  for the people who sign in on this phone: nobody sees or posts
 //  another's.
 //
@@ -31,147 +31,6 @@ public struct GigPendingDraft: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
-/// A small file that stays on this phone: no backup holds it, and it is closed until the phone was unlocked once.
-struct PhoneOnlyFile {
-    let name: String
-
-    private var folder: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("SavedDrafts", isDirectory: true)
-    }
-
-    private var path: URL {
-        folder.appendingPathComponent(name).appendingPathExtension("json")
-    }
-
-    func read() -> Data? {
-        try? Data(contentsOf: path)
-    }
-
-    /// Nil removes it. False where the phone couldn't keep it.
-    @discardableResult
-    func write(_ data: Data?) -> Bool {
-        guard let data else {
-            try? FileManager.default.removeItem(at: path)
-            return true
-        }
-        do {
-            let protection = FileProtectionType.completeUntilFirstUserAuthentication
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: protection])
-            var kept = folder
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try kept.setResourceValues(values)
-            try data.write(to: path, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            return true
-        } catch {
-            return false
-        }
-    }
-}
-
-/// Tasks and bids someone saved without posting or sending them. They are on this phone alone, under the account that
-/// wrote them, and go as the privacy page says: when they are posted or sent, on signing out, when someone else signs
-/// in here, and after a month.
-@MainActor
-enum SavedDrafts {
-    nonisolated static let month: TimeInterval = 30 * 24 * 60 * 60
-
-    nonisolated static func isOver(_ savedAt: Date) -> Bool {
-        Date().timeIntervalSince(savedAt) > month
-    }
-
-    /// The app opens, whoever is signed in: what is older than a month goes.
-    static func appOpened() {
-        keepOnly { _ in true }
-    }
-
-    /// A session that ran out without a sign-out leaves its drafts: they stay for that person, not for the next one.
-    static func signedIn(_ account: String) {
-        keepOnly { $0 == account }
-    }
-
-    static func clear() {
-        keepOnly { _ in false }
-    }
-
-    private static func keepOnly(_ stays: (String) -> Bool) {
-        GigDraftQueue.shared.keepOnly(stays)
-        BidDraftStore.keepOnly(stays)
-        UnfinishedInstructions.keepOnly(stays)
-        UnfinishedItem.keepOnly(stays)
-    }
-}
-
-/// The private instructions of a task someone is still writing. The form itself waits with its window (`@SceneStorage`), which
-/// isn't meant for private numbers, so a limit never goes in there.
-@MainActor
-enum UnfinishedInstructions {
-    private struct Kept: Codable {
-        let owner: String
-        let savedAt: Date
-        let terms: PosterTerms
-    }
-
-    private static let file = PhoneOnlyFile(name: "unfinished")
-    /// By the form they belong to; read once.
-    private static var all: [String: Kept] = file.read().flatMap { try? JSONDecoder().decode([String: Kept].self, from: $0) } ?? [:]
-
-    static func terms(for form: String) -> PosterTerms? {
-        guard let kept = all[form], kept.owner == ScreenStore.accountKey, !SavedDrafts.isOver(kept.savedAt) else { return nil }
-        return kept.terms
-    }
-
-    static func keep(_ terms: PosterTerms?, for form: String) {
-        guard all[form]?.terms != terms else { return }
-        all[form] = terms.map { Kept(owner: ScreenStore.accountKey, savedAt: Date(), terms: $0) }
-        save()
-    }
-
-    static func keepOnly(_ stays: (String) -> Bool) {
-        let kept = all.filter { stays($0.value.owner) && !SavedDrafts.isOver($0.value.savedAt) }
-        guard kept.count < all.count else { return }
-        all = kept
-        save()
-    }
-
-    private static func save() {
-        file.write(all.isEmpty ? nil : try? JSONEncoder().encode(all))
-    }
-}
-
-/// What a seller confirmed on a listing they are still writing, with the hours somebody is at home. Beside the form, which waits with
-/// its window, for the same reason as the instructions above.
-@MainActor
-enum UnfinishedItem {
-    private struct Kept: Codable {
-        let owner: String
-        let savedAt: Date
-        let draft: ListingItemDraft
-    }
-
-    private static let file = PhoneOnlyFile(name: "unfinished-item")
-    private static var kept: Kept? = file.read().flatMap { try? JSONDecoder().decode(Kept.self, from: $0) }
-
-    static var draft: ListingItemDraft? {
-        guard let kept, kept.owner == ScreenStore.accountKey, !SavedDrafts.isOver(kept.savedAt) else { return nil }
-        return kept.draft
-    }
-
-    static func keep(_ draft: ListingItemDraft?) {
-        let wanted = draft.flatMap { $0.isEmpty ? nil : $0 }
-        guard kept?.draft != wanted else { return }
-        kept = wanted.map { Kept(owner: ScreenStore.accountKey, savedAt: Date(), draft: $0) }
-        file.write(kept.flatMap { try? JSONEncoder().encode($0) })
-    }
-
-    static func keepOnly(_ stays: (String) -> Bool) {
-        guard let kept, !stays(kept.owner) || SavedDrafts.isOver(kept.savedAt) else { return }
-        self.kept = nil
-        file.write(nil)
-    }
-}
-
 /// Injection seam shared by the composer (enqueue) and the feed (retry /
 /// discard). Tests drive a `GigDraftQueue` over an ephemeral suite.
 @MainActor
@@ -187,64 +46,30 @@ public protocol GigDraftQueueing: AnyObject {
     func remove(id: String)
 }
 
-/// The queue on this phone. `@Observable` so the feed banner re-renders
+/// UserDefaults-backed queue. `@Observable` so the feed banner re-renders
 /// when drafts are added / posted / discarded.
 @Observable
 @MainActor
 public final class GigDraftQueue: GigDraftQueueing {
-    /// Where the queue lies: its own file, or a test's defaults.
-    struct Shelf {
-        let read: () -> Data?
-        let write: (Data?) -> Void
-
-        static func defaults(_ defaults: UserDefaults) -> Shelf {
-            Shelf(
-                read: { defaults.data(forKey: storageKey) },
-                write: { data in
-                    if let data { defaults.set(data, forKey: storageKey) } else { defaults.removeObject(forKey: storageKey) }
-                }
-            )
-        }
-
-        /// Earlier versions kept it in the app's settings, which backups hold: what is there moves over, once.
-        static func file(_ file: PhoneOnlyFile, movingFrom defaults: UserDefaults) -> Shelf {
-            Shelf(
-                read: {
-                    guard let old = defaults.data(forKey: storageKey) else { return file.read() }
-                    if file.write(old) { defaults.removeObject(forKey: storageKey) }
-                    return old
-                },
-                write: { file.write($0) }
-            )
-        }
-    }
-
-    public static let shared = GigDraftQueue(shelf: .file(PhoneOnlyFile(name: "tasks"), movingFrom: .standard))
+    public static let shared = GigDraftQueue()
 
     /// Hard cap — enqueueing past it drops the oldest draft.
     public static let maxDrafts = 5
-    private nonisolated static let storageKey = "gigPendingDraftsV1"
+    private static let storageKey = "gigPendingDraftsV1"
 
     /// Everybody's on this phone, oldest first.
     private var all: [GigPendingDraft]
 
     public var drafts: [GigPendingDraft] {
         let account = ScreenStore.accountKey
-        return all.filter { $0.owner == account && !SavedDrafts.isOver($0.savedAt) }
+        return all.filter { $0.owner == account }
     }
 
-    /// The draft the task list asked to go on with: the composer opens it.
-    @ObservationIgnored var opensNext: String?
+    private let defaults: UserDefaults
 
-    @ObservationIgnored private let shelf: Shelf
-
-    public convenience init(defaults: UserDefaults) {
-        self.init(shelf: .defaults(defaults))
-    }
-
-    init(shelf: Shelf) {
-        self.shelf = shelf
-        if let data = shelf.read(),
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        if let data = defaults.data(forKey: Self.storageKey),
            let stored = try? Self.decoder.decode([GigPendingDraft].self, from: data) {
             // One that doesn't say whose it is could be anybody's: it goes, from the phone too.
             all = stored.filter { $0.owner != nil }
@@ -272,18 +97,9 @@ public final class GigDraftQueue: GigDraftQueueing {
         persist()
     }
 
-    /// Drops the drafts of accounts that don't stay, and those older than a month.
-    func keepOnly(_ stays: (String) -> Bool) {
-        let kept = all.filter { draft in draft.owner.map(stays) == true && !SavedDrafts.isOver(draft.savedAt) }
-        guard kept.count < all.count else { return }
-        all = kept
-        persist()
-    }
-
     private func persist() {
-        guard !all.isEmpty else { return shelf.write(nil) }
         guard let data = try? Self.encoder.encode(all) else { return }
-        shelf.write(data)
+        defaults.set(data, forKey: Self.storageKey)
     }
 
     private static let encoder: JSONEncoder = {
@@ -343,10 +159,6 @@ enum GigMagicPostBuilder {
         // (`gig-v2/new.tsx:325-343`).
         let delivery = group == .delivery ? form.deliveryDetails : nil
         let pro = group == .proService ? form.proServiceDetails : nil
-        let usesScope = GigScopeFlags.shared.isOn
-        // Only what was chosen for the kind of work the task is now.
-        let requirements = form.requirementsCategory == form.category ? form.requirements ?? [] : []
-        let windowEnd = usesScope && form.scheduleType == .oneTime ? form.windowEndISO : nil
         let draft = MagicPostDraft(
             title: title,
             description: description,
@@ -359,7 +171,7 @@ enum GigMagicPostBuilder {
             scheduleType: wireSchedule,
             timeWindowStart: form.scheduleType == .oneTime ? form.scheduledStartISO : nil,
             // E.1's optional deadline rides as the window's end.
-            timeWindowEnd: windowEnd ?? form.deadlineISO,
+            timeWindowEnd: form.deadlineISO,
             locationMode: draftLocationMode(for: form),
             privacyLevel: privacyLevel,
             isUrgent: form.isUrgent,
@@ -382,8 +194,7 @@ enum GigMagicPostBuilder {
             requiresInsurance: pro.map { $0.requiresInsurance ?? false },
             scopeDescription: trimmedOrNil(pro?.scopeDescription),
             depositRequired: pro.map { $0.depositRequired ?? false },
-            depositAmount: pro.flatMap { $0.depositRequired == true ? Double($0.depositAmount ?? "") : nil },
-            requirements: usesScope ? requirements : nil
+            depositAmount: pro.flatMap { $0.depositRequired == true ? Double($0.depositAmount ?? "") : nil }
         )
         // magic-post requires `text` (min 3 chars) — manual/classic posts
         // may have an empty describe field, so fall back to the title.

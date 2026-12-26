@@ -34,13 +34,6 @@ enum GigAdultAsk {
         return try await api.request(endpoint, as: type)
     }
 
-    /// Asks, and keeps a yes, for an answer that said so itself instead of refusing. True once the server has it.
-    static func confirm(_ message: String?, api: APIClient) async throws -> Bool {
-        guard await confirmed(message) else { return false }
-        _ = try await api.request(MoneyEndpoints.adultConfirm(), as: JSONValue.self)
-        return true
-    }
-
     /// The question, over whatever is on screen (the bid sheet is itself a sheet). False when nothing can present it.
     private static func confirmed(_ message: String?) async -> Bool {
         guard let top = topViewController() else { return false }

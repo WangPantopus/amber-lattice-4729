@@ -49,8 +49,7 @@ struct GigViewerBidPanel: View {
             }
             Button("Keep bid", role: .cancel) {}
         } message: {
-            Text("The poster is notified and \(amountLabel) is removed from this task."
-                + (viewModel.isDiscussing ? " It also ends the discussion you have about it." : ""))
+            Text("The poster is notified and \(amountLabel) is removed from this task.")
         }
         .confirmationDialog(
             "Decline this counter-offer?",
@@ -85,30 +84,7 @@ struct GigViewerBidPanel: View {
             }
             if viewModel.viewerHasPendingCounter {
                 counterCallout
-                if let asks = viewModel.counterAlsoAsks {
-                    Text(asks)
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(Theme.Color.appTextStrong)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("gigDetail.yourBid.counterAsks")
-                }
-                if let words = viewModel.counterWords {
-                    Text(words)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(Theme.Color.appTextStrong)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("gigDetail.yourBid.counterWords")
-                }
-                if viewModel.usesScope {
-                    Text("A yes isn\u{2019}t a booking yet. They still pick and pay.")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
                 counterActions
-            } else if viewModel.viewerBidIsOutdated {
-                outdatedNote
-                editActions
             } else if viewModel.viewerCanEditBid {
                 editActions
             } else {
@@ -210,23 +186,10 @@ struct GigViewerBidPanel: View {
         .disabled(viewModel.viewerBidActionInFlight)
     }
 
-    /// The poster can't take it until the helper has looked at it again.
-    private var outdatedNote: some View {
-        Text("The task changed. Check your bid.")
-            .font(.system(size: 12.5, weight: .semibold))
-            .foregroundStyle(Theme.Color.warning)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Spacing.s2)
-            .background(Theme.Color.warningBg)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-            .accessibilityIdentifier("gigDetail.yourBid.outdated")
-    }
-
     private var editActions: some View {
         HStack(spacing: Spacing.s2) {
             panelButton(
-                viewModel.viewerBidIsOutdated ? "Check your bid" : "Update bid",
+                "Update bid",
                 icon: .pencil,
                 style: .primary,
                 identifier: "gigDetail.yourBid.update",

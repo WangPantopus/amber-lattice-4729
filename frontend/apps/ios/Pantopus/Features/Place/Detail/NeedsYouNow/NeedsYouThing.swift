@@ -363,19 +363,10 @@ struct NeedsYouLook: Equatable {
         "table_request": business(.store),
         "dispatch_done": NeedsYouLook(.checkCircle, Theme.Color.success, Theme.Color.successBg),
         "dispatch_changed": amber(.alertCircle),
-        "dispatch_invite": business(.wrench),
-        "deal_work": sky(.wrench),
-        "deal_matches": sky(.wrench),
-        "deal_bids": sky(.copy),
-        "deal_talk": sky(.messageSquare),
-        // A receipt doesn't say whether it was a search or a comparison.
-        "deal": sky(.sparkles),
-        "bid_outdated": amber(.alertCircle)
+        "dispatch_invite": business(.wrench)
     ]
 
     static let off = NeedsYouLook(.pause, Theme.Color.appTextSecondary, Theme.Color.appHover)
-    /// A search or comparison that ended: there is nothing to turn on again.
-    static let over = NeedsYouLook(.check, Theme.Color.appTextSecondary, Theme.Color.appHover)
 }
 
 extension NeedsYouNowModel {
@@ -403,12 +394,8 @@ extension NeedsYouNowModel {
         ]
         let plans = PlansFlags.shared.plans ? ["plan", "plan_requests", "plan_tell"] : []
         let week = YourWeekFlags.shared.isOn ? ["week"] : []
-        // Compare bids, one bid, a task's own page, terms two people discuss, and a deal's page
-        // (docs/product/deal-agent/02-pilot-contract.md, section 11, and 05-negotiation-contract.md, section 8).
-        let scope = GigScopeFlags.shared.isOn ? ["bids", "bid", "gig", "talk"] : []
-        let deals = DealAgentFlags.shared.isOn ? ["deal"] : []
         // Also with its switch off: what was paused for a trip is asked about once more.
-        return plans + week + ["away"] + scope + deals
+        return plans + week + ["away"]
             + links.filter { DeepLinkRouter.shared.canResolve(path: "pantopus://\($0.link)") }.map(\.name)
             + (homeId == nil ? [] : ["pickup_days"])
     }

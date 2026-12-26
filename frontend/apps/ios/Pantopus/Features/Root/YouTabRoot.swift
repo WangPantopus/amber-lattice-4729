@@ -1500,8 +1500,6 @@ public struct YouTabRoot: View {
                     Task { @MainActor in path.append(.publicProfile(userId: userId)) }
                 }
             )
-            .id(gigId)
-            .pushedPage(gigId)
         case .marketplace:
             MarketplaceView(
                 onOpenListing: { listingId in

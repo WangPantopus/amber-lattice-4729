@@ -15,35 +15,6 @@
 import PhotosUI
 import SwiftUI
 
-/// On the app's root: a task someone was writing, their private limit with it, doesn't wait in this window for the next
-/// composer once they have signed out or someone else is here.
-struct ForgetsUnfinishedTask: ViewModifier {
-    @Environment(AuthManager.self) private var auth
-    @SceneStorage("composeGigWizardFormV2") private var storedForm: String = ""
-    @SceneStorage("composeGigWizardFormOwner") private var storedFormOwner: String = ""
-
-    func body(content: Content) -> some View {
-        content.onChange(of: auth.state, initial: true) { previous, now in
-            switch now {
-            case let .signedIn(user):
-                if storedFormOwner != user.id { forget() }
-            case .signedOut:
-                // A session the server ended leaves it for the same person; so does a start without a connection.
-                let isOver = auth.sessionEndReason == nil || auth.sessionEndReason == .accountDeletionUnconfirmed
-                if case .signedIn = previous, isOver { forget() }
-            case .unknown, .resumable:
-                break
-            }
-        }
-    }
-
-    private func forget() {
-        guard !storedForm.isEmpty else { return }
-        storedForm = ""
-        storedFormOwner = ""
-    }
-}
-
 /// Pushed onto a tab stack from the Gigs FAB (Hub) and the You tab's
 /// "Post a task" / "Repost" entry points. On success the host pops the
 /// wizard and routes to the new gig's detail via `onOpenGigDetail`.
@@ -54,10 +25,6 @@ public struct GigComposeWizardView: View {
     @SceneStorage("composeGigWizardFormV2") private var storedForm: String = ""
     /// Whose form it is: the next person to sign in here starts with an empty one.
     @SceneStorage("composeGigWizardFormOwner") private var storedFormOwner: String = ""
-    /// The saved draft it goes on with.
-    @SceneStorage("composeGigWizardFormDraft") private var storedFormDraft: String = ""
-    /// Under which its private instructions are kept (`UnfinishedInstructions`).
-    @SceneStorage("composeGigWizardFormKey") private var storedFormKey: String = ""
     @State private var hasRestored = false
     @Environment(\.dismiss) private var dismiss
 
@@ -90,8 +57,7 @@ public struct GigComposeWizardView: View {
         // `activePickerSheet` so the E.1 picker sheets present via
         // `.sheet(item:)`.
         @Bindable var bindable = viewModel
-        // Each step starts at its top: the review would open halfway down after a long one.
-        return WizardShell(model: viewModel, scrollResetID: viewModel.usesScope ? viewModel.currentStep : nil) {
+        return WizardShell(model: viewModel) {
             stepContent
             if let info = viewModel.infoMessage {
                 GigComposeInfoBanner(message: info)
@@ -107,7 +73,7 @@ public struct GigComposeWizardView: View {
         .livePreview { draftPreview }
         .onAppear {
             restoreIfNeeded()
-            if let stepNumber = viewModel.number(of: viewModel.currentStep) {
+            if let stepNumber = viewModel.currentStep.stepNumber {
                 Analytics.track(
                     .screenComposeGigWizardStepViewed(
                         stepNumber: stepNumber,
@@ -130,14 +96,6 @@ public struct GigComposeWizardView: View {
         .sheet(item: $bindable.activePickerSheet) { sheet in
             GigPickerSheetHost(sheet: sheet, viewModel: viewModel)
         }
-        .sheet(item: $bindable.instructing) { model in
-            LetPantopusSheet(
-                model: model,
-                onUse: { viewModel.useInstructions($0) },
-                onManual: { viewModel.useInstructions(nil) },
-                onClose: { viewModel.instructing = nil }
-            )
-        }
     }
 
     /// How many more photos the step takes, dropped from another app: only the steps that show the photos take any.
@@ -145,7 +103,7 @@ public struct GigComposeWizardView: View {
         let showsPhotos = switch viewModel.currentStep {
         case .describe: viewModel.form.composeMode == .magic
         case .fillGaps: true
-        case .includes, .budget, .review, .success: false
+        case .budget, .review, .success: false
         }
         return showsPhotos ? max(0, GigComposeLimits.maxPhotos - viewModel.attachments.count) : 0
     }
@@ -166,7 +124,6 @@ public struct GigComposeWizardView: View {
         case .describe:
             // Step 1 renders Magic describe (default) or the manual
             // category picker, toggled by `form.composeMode`.
-            GigSavedDraftCard(viewModel: viewModel)
             if viewModel.form.composeMode == .magic {
                 MagicDescribeStep(viewModel: viewModel)
                     .task { await viewModel.loadTemplatesIfNeeded() }
@@ -174,16 +131,8 @@ public struct GigComposeWizardView: View {
                 ManualPickerStep(viewModel: viewModel)
             }
         case .fillGaps: FillGapsStep(viewModel: viewModel)
-        case .includes: GigIncludesStep(viewModel: viewModel)
-        case .budget:
-            if viewModel.usesScope { GigDealPriceStep(viewModel: viewModel) } else { BudgetStep(viewModel: viewModel) }
-        case .review:
-            if viewModel.usesScope {
-                GigDealReviewStep(viewModel: viewModel)
-                    .task { await viewModel.readIncludes(ticks: false) }
-            } else {
-                ReviewStep(viewModel: viewModel)
-            }
+        case .budget: BudgetStep(viewModel: viewModel)
+        case .review: ReviewStep(viewModel: viewModel)
         case .success: SuccessStep(viewModel: viewModel)
         }
     }
@@ -191,7 +140,6 @@ public struct GigComposeWizardView: View {
     private func restoreIfNeeded() {
         guard !hasRestored else { return }
         hasRestored = true
-        if viewModel.opensAskedDraft() { return }
         if let words, !words.isEmpty {
             viewModel.setDescribeText(words)
             return
@@ -199,9 +147,8 @@ public struct GigComposeWizardView: View {
         if storedFormOwner != ScreenStore.accountKey {
             storedForm = ""
         } else if let data = storedForm.data(using: .utf8),
-                  var snapshot = try? JSONDecoder().decode(GigComposeFormState.self, from: data) {
-            snapshot.instructions = UnfinishedInstructions.terms(for: storedFormKey)
-            viewModel.restore(from: snapshot, draftId: storedFormDraft.isEmpty ? nil : storedFormDraft)
+                  let snapshot = try? JSONDecoder().decode(GigComposeFormState.self, from: data) {
+            viewModel.restore(from: snapshot)
         }
         // Apply the route's preselected category last — `restore(from:)`
         // is a no-op if a snapshot already populated the form, so we
@@ -215,35 +162,24 @@ public struct GigComposeWizardView: View {
     }
 
     private func persist() {
-        var form = viewModel.form
-        if storedFormKey.isEmpty { storedFormKey = UUID().uuidString }
-        UnfinishedInstructions.keep(form.instructions, for: storedFormKey)
-        form.instructions = nil
-        guard let data = try? JSONEncoder().encode(form),
+        guard let data = try? JSONEncoder().encode(viewModel.form),
               let json = String(data: data, encoding: .utf8)
         else { return }
         storedForm = json
         storedFormOwner = ScreenStore.accountKey
-        storedFormDraft = viewModel.queuedDraftId ?? ""
     }
 
     private func handle(_ event: GigComposeOutboundEvent?) {
         guard let event else { return }
         switch event {
         case .dismiss:
-            forgetStored()
+            storedForm = ""
             dismiss()
         case let .openGigDetail(gigId):
-            forgetStored()
+            storedForm = ""
             onOpenGigDetail(gigId)
         }
         viewModel.pendingEvent = nil
-    }
-
-    private func forgetStored() {
-        storedForm = ""
-        UnfinishedInstructions.keep(nil, for: storedFormKey)
-        storedFormKey = ""
     }
 }
 
@@ -527,7 +463,6 @@ private struct OneTimeDatePicker: View {
             .datePickerStyle(.compact)
             .tint(Theme.Color.primary600)
             .accessibilityIdentifier("composeGig_scheduledStart")
-            if viewModel.usesScope { GigWindowEndPicker(viewModel: viewModel) }
         }
     }
 
@@ -542,7 +477,7 @@ private struct OneTimeDatePicker: View {
                 // plausible value but the form only counts as valid once
                 // the user actually taps it (we only mirror the binding
                 // setter, never the getter, into the form state).
-                return viewModel.usesScope ? GigComposeViewModel.nextFullHour : Date().addingTimeInterval(3600)
+                return Date().addingTimeInterval(3600)
             },
             set: { viewModel.setScheduledStart($0) }
         )
@@ -1510,33 +1445,27 @@ private struct ReviewStep: View {
 /// Tappable field rows on the Review step that open the composer picker
 /// sheets and reflect their bound values. Mirrors the design's composer
 /// field list (Category · Deadline · Cancellation policy · Urgency · Tags).
-struct GigComposeOptionsBlock: View {
+private struct GigComposeOptionsBlock: View {
     @Bindable var viewModel: GigComposeViewModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            // The review has a row of its own for each of these.
-            if !viewModel.usesScope {
-                Text("ADD DETAILS (OPTIONAL)")
-                    .font(.system(size: 11, weight: .semibold))
-                    .tracking(0.6)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                OptionFieldRow(
-                    label: "Category",
-                    value: viewModel.form.category?.label,
-                    placeholder: "Tap to choose",
-                    identifier: "gigPicker.row.category"
-                ) { viewModel.presentPicker(.category) }
-            }
-            // "Any time until" closes the task by itself.
-            if !viewModel.usesScope || viewModel.windowEnd == nil {
-                OptionFieldRow(
-                    label: "Deadline",
-                    value: deadlineText,
-                    placeholder: "Flexible",
-                    identifier: "gigPicker.row.deadline"
-                ) { viewModel.presentPicker(.deadline) }
-            }
+            Text("ADD DETAILS (OPTIONAL)")
+                .font(.system(size: 11, weight: .semibold))
+                .tracking(0.6)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+            OptionFieldRow(
+                label: "Category",
+                value: viewModel.form.category?.label,
+                placeholder: "Tap to choose",
+                identifier: "gigPicker.row.category"
+            ) { viewModel.presentPicker(.category) }
+            OptionFieldRow(
+                label: "Deadline",
+                value: deadlineText,
+                placeholder: "Flexible",
+                identifier: "gigPicker.row.deadline"
+            ) { viewModel.presentPicker(.deadline) }
             OptionFieldRow(
                 label: "Cancellation policy",
                 value: viewModel.form.cancellationPolicy?.label,
@@ -1621,9 +1550,7 @@ private struct SuccessStep: View {
     private var nextLine: String {
         switch viewModel.priceStyle {
         case .needNow: "We'll tell you as soon as someone accepts."
-        case .quotes:
-            viewModel.usesScope && viewModel.form.category?.isLicensedWork != true
-                ? "We'll tell you when bids come in." : "We'll tell you when quotes come in."
+        case .quotes: "We'll tell you when quotes come in."
         case .setPrice, .openBids: "We'll tell you when someone says yes."
         }
     }
@@ -1633,7 +1560,6 @@ private struct SuccessStep: View {
             headline: "Task posted",
             subcopy: "Helpers can now see it on the Gigs feed. \(nextLine)"
         )
-        GigInstructionsNote(viewModel: viewModel)
         if viewModel.notifiedCount > 0 || viewModel.nearbyHelpers > 0 {
             HStack(spacing: Spacing.s2) {
                 Icon(.bell, size: 15, strokeWidth: 2.2, color: Theme.Color.success)

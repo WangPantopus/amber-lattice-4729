@@ -81,18 +81,6 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
     public let postedPrice: Double?
     /// The server's word for a suggested price, where a reply carries it.
     private let suggestsPrice: Bool?
-    /// The helper's own time, and what the bid says about the task's rows (`gig_scope`).
-    public let startsAt: String?
-    public let endsAt: String?
-    public let scope: GigBidScope?
-    /// `complete`, `partial`, `unknown` or `none`; nil on a task from before the list.
-    public let scopeState: String?
-    /// The task changed after this bid: it waits until the helper has confirmed it.
-    public let scopeOutdated: Bool?
-    /// The rows a waiting counter-offer also asks for.
-    public let counterInclude: [GigCounterInclude]?
-    /// What the poster wrote with a counter-offer.
-    public let counterMessage: String?
 
     public init(
         id: String,
@@ -116,14 +104,7 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
         yourRank: Int? = nil,
         topPrice: Double? = nil,
         postedPrice: Double? = nil,
-        suggestsPrice: Bool? = nil,
-        startsAt: String? = nil,
-        endsAt: String? = nil,
-        scope: GigBidScope? = nil,
-        scopeState: String? = nil,
-        scopeOutdated: Bool? = nil,
-        counterInclude: [GigCounterInclude]? = nil,
-        counterMessage: String? = nil
+        suggestsPrice: Bool? = nil
     ) {
         self.id = id
         self.gigId = gigId
@@ -147,13 +128,6 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
         self.topPrice = topPrice
         self.postedPrice = postedPrice
         self.suggestsPrice = suggestsPrice
-        self.startsAt = startsAt
-        self.endsAt = endsAt
-        self.scope = scope
-        self.scopeState = scopeState
-        self.scopeOutdated = scopeOutdated
-        self.counterInclude = counterInclude
-        self.counterMessage = counterMessage
     }
 
     /// The helper suggested another price than the posted one.
@@ -181,13 +155,6 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
         case topPrice = "top_price"
         case postedPrice = "posted_price"
         case suggestsPrice = "is_suggested_price"
-        case startsAt = "starts_at"
-        case endsAt = "ends_at"
-        case scope
-        case scopeState = "scope_state"
-        case scopeOutdated = "scope_outdated"
-        case counterInclude = "counter_include"
-        case counterMessage = "counter_message"
     }
 }
 

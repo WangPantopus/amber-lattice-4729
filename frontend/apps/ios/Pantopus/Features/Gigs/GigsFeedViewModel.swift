@@ -732,8 +732,7 @@ extension GigsFeedViewModel {
             Self.ageLabel(timestamp: gig.createdAt).map { $0 == "now" ? "just now" : "\($0) ago" }
         ].compactMap { $0 }
         let meta = metaPieces.joined(separator: " · ")
-        let isOpen = GigScopeFlags.shared.isOn && GigOffers.isOpen(payType: gig.payType, acceptedBy: gig.acceptedBy)
-        let price = isOpen ? GigOffers.label : Self.priceLabel(price: gig.price, payType: gig.payType)
+        let price = Self.priceLabel(price: gig.price, payType: gig.payType)
         return GigCardContent(
             id: gig.id,
             category: category,
@@ -780,7 +779,7 @@ extension GigsFeedViewModel {
             metaLine: metaPieces.joined(separator: " · "),
             title: gig.title,
             body: gig.description ?? "",
-            price: browsePrice(gig.price),
+            price: priceLabel(price: gig.price, payType: nil),
             bidCount: nil,
             distanceLabel: distance,
             isUrgent: gig.isUrgent ?? false
@@ -793,7 +792,7 @@ extension GigsFeedViewModel {
             id: gig.id,
             category: GigsCategory.from(backendKey: gig.category),
             title: gig.title,
-            price: browsePrice(gig.price),
+            price: priceLabel(price: gig.price, payType: nil),
             distanceLabel: distanceLabel(miles: gig.distanceMeters.map { $0 / metersPerMile }),
             imageUrl: gig.firstImage
         )
@@ -863,12 +862,6 @@ extension GigsFeedViewModel {
         value.truncatingRemainder(dividingBy: 1) == 0
             ? "$\(Int(value))"
             : String(format: "$%.2f", value)
-    }
-
-    /// These rows don't say how a task is priced; one without a price has the database's floor.
-    private static func browsePrice(_ price: Double?) -> String {
-        guard GigScopeFlags.shared.isOn, let price, price <= 1 else { return priceLabel(price: price, payType: nil) }
-        return GigOffers.label
     }
 
     /// Also the task composer's preview of the draft (`GigComposeDraftPreview`).

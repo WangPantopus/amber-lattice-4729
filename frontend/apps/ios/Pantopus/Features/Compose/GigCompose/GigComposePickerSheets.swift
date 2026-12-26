@@ -1032,7 +1032,6 @@ private struct GigWhenSheet: View {
                     .tint(Theme.Color.primary600)
                     .padding(.top, Spacing.s2)
                     .accessibilityIdentifier("gigPicker.when.date")
-                    if viewModel.usesScope { GigWindowEndPicker(viewModel: viewModel) }
                 }
             }
         }

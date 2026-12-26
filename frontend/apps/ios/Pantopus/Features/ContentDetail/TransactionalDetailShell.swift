@@ -277,7 +277,7 @@ public struct TransactionalDetailShell: View {
                     }
                     contentBody(content)
                     scrollFooter
-                    Spacer(minLength: content.dock.quiet == nil ? 110 : content.dock.quietNote == nil ? 154 : 194)
+                    Spacer(minLength: content.dock.quiet == nil ? 110 : 154)
                 }
             }
             .scrollIndicators(.hidden)
@@ -900,26 +900,6 @@ public struct TransactionalDetailShell: View {
                     .lineSpacing(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-        case let .included(m):
-            sectionCard(title: m.title, icon: .listChecks) {
-                VStack(alignment: .leading, spacing: Spacing.s2) {
-                    ForEach(m.rows) { row in
-                        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
-                            Icon(row.isPosters ? .home : .check, size: 13, strokeWidth: 2.4, color: Theme.Color.primaryInk)
-                                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
-                                .accessibilityHidden(true)
-                            Text(row.label)
-                                .font(.system(size: 13.5))
-                                .foregroundStyle(Theme.Color.appTextStrong)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("gigDetail.included")
-            }
         case let .detailRow(m):
             sectionCard(title: m.title, icon: m.sectionIcon) {
                 HStack(spacing: Spacing.s2) {
@@ -1505,15 +1485,6 @@ public struct TransactionalDetailShell: View {
                 .buttonStyle(.plain)
                 .disabled(!quiet.enabled)
                 .accessibilityIdentifier("contentDetailDockQuiet")
-            }
-            if let note = dock.quietNote {
-                Text(note)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityIdentifier("contentDetailDockQuietNote")
             }
         }
         // On a big screen the buttons keep a button row's width, centered under the page; half folded like a book,

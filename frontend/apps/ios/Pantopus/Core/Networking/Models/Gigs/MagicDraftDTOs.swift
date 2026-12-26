@@ -474,8 +474,6 @@ public struct MagicPostDraft: Encodable, Sendable {
     public let scopeDescription: String?
     public let depositRequired: Bool?
     public let depositAmount: Double?
-    /// What the job must include; left out while `gig_scope` is off.
-    public let requirements: [GigRequirementChoice]?
 
     public init(
         title: String,
@@ -513,10 +511,8 @@ public struct MagicPostDraft: Encodable, Sendable {
         requiresInsurance: Bool? = nil,
         scopeDescription: String? = nil,
         depositRequired: Bool? = nil,
-        depositAmount: Double? = nil,
-        requirements: [GigRequirementChoice]? = nil
+        depositAmount: Double? = nil
     ) {
-        self.requirements = requirements
         self.title = title
         self.description = description
         self.category = category
@@ -556,7 +552,7 @@ public struct MagicPostDraft: Encodable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case title, description, category, tags, items, attachments, requirements
+        case title, description, category, tags, items, attachments
         case payType = "pay_type"
         case budgetFixed = "budget_fixed"
         case hourlyRate = "hourly_rate"
