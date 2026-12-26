@@ -90,6 +90,8 @@ abstract class ListingComposeWizardViewModelTestCase {
             mockk(),
             mockk(),
             dealSwitches,
+            mockk(relaxed = true),
+            mockk(),
         )
     }
 
