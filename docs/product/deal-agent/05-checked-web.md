@@ -189,13 +189,21 @@ Played in Chrome with four made-up people against a real local server and databa
 | "Repeat this" and what goes first at the same price stand in the closed row, or as one quiet row under it | They aren't essentials |
 | On a phone a job of the weekend opens what it leaves, with the way to the task; on a wide page it opens beside the days | Drawing 76 |
 | The words of "Repeat this", and what a card in the chat had, go to the next page in memory for fifteen seconds | A limit may be in them: never an address, never storage. A reload forgets them |
-| After the hold the form waits up to five seconds for the server to have read it at the bank | The page says "held" only then |
+| After the hold the form waits up to twelve seconds until the bank said yes. "Processing" isn't a yes | The page says "held" only then |
+| A first offer is filled in once. Whoever changed or emptied it keeps what they did, until the sheet is opened again | It had come back while somebody typed: 55 became 4055 |
+| What was filled in goes when "Handle everything" is chosen, and is there again with "Negotiate for me" | 1.3: with that level a first offer is only ever their own |
+| With "Handle everything" the last offer can only be typed after a first one, and isn't sent without it | It negotiates only from a first offer of their own. A last one alone allowed nothing, and a seller's was refused for it |
+| On a wide page the recommended bid stands large and first in the list, with the one filled button; its details open beside it | 2.2 |
+| On a task's page a bid that is reserved has no "Reject" and "Counter" | Paying and releasing are on Compare bids |
 | A bid that isn't in the list any more asks for its receipt | Once a task is booked the page says nothing about reserving |
 
 ## What fresh looks found
 
 One agent that hadn't built it played contract 09, another contract 10. They found 25 and 31 points. What was the website's is repaired and was played again as it was found; the rest went to the server's sessions.
-The worst: a hold that had ended before the buyer confirmed read as "It's done"; a cancellation promised a release that waited for the seller; a form stayed stuck after its preference was forgotten on another device; "Repeat this" widened a search from tables to all furniture.
+The worst of these: a hold that had ended before the buyer confirmed read as "It's done"; a cancellation promised a release that waited for the seller; a form stayed stuck after its preference was forgotten on another device; "Repeat this" widened a search from tables to all furniture.
+
+A third agent then played both contracts and the review together, and found 19 points and seven small ones. The website's are repaired and were played again: the first offer that filled itself in again, also for "Handle everything"; "held on your card" while the bank had only said "processing"; an offer that ended while the buyer paid;
+green for something nobody had paid; two words for one status; a second tab that was stuck; the keyboard lost after "Start looking"; a row that opened by itself. The server's went to its two sessions. Played again after their repairs: a sale the seller cancels without a reason is on sale again (it had been archived); a reserved helper reads the same in Taken care of, on the task and in Compare bids; "Not paid yet" on the seller's page; Pause all with a way to each promise.
 
 ## Not checked, and still weak
 

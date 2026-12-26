@@ -147,7 +147,17 @@ async function inviteOf(row, userId) {
  * @returns {Promise<{ made: boolean, turnedAway: boolean, row: object, invite: object|null, retryAt?: string|null }>}
  *   `turnedAway`: under the owner's floor. Nothing was written to the item; the owner is not told.
  */
-async function makeOffer({ user, dispatchId, amountCents = null, window = null, days = null }) {
+async function makeOffer(input) {
+  const turn = { rule: null };
+  try {
+    return await tryOffer(input, turn);
+  } catch (err) {
+    // It failed, and nothing was said about the price: sending it again at once isn't a second try.
+    if (turn.rule && !(err?.statusCode < 500)) await floor.giveTurnBack(turn.rule, input.user.id);
+    throw err;
+  }
+}
+async function tryOffer({ user, dispatchId, amountCents = null, window = null, days = null }, turn) {
   const row = await store.readDispatch(dispatchId);
   if (!row || !scope.isOffer(row) || row.status === 'drafting') throw notFound();
   if (same(row.origin_user_id, user.id)) throw fail(409, 'OWN_ITEM', 'This one is yours.', { dispatchId: row.id });
@@ -187,6 +197,7 @@ async function makeOffer({ user, dispatchId, amountCents = null, window = null, 
       if (waits.length) throw tooSoon(waits[waits.length - 1], row.id);
       // One price at a time, noted before it is judged.
       rule = rule && await floor.takeTurn(rule, user.id);
+      turn.rule = rule;
       if (!rule) throw fail(409, 'OFFER_TOO_SOON', 'One offer at a time. Try again in a few seconds.', { dispatchId: row.id, details: { retry_at: new Date(Date.now() + 5000).toISOString() } });
       if (floor.offerAgainAt(rule, user.id)) throw tooSoon(floor.offerAgainAt(rule, user.id), row.id);
     }
@@ -451,9 +462,12 @@ async function approve({ user, dispatchId, offerId, termsDigest, accessKind = nu
   // A paid item: the approval is noted, the person has a day to put the hold on their card, and nobody else is
   // released until they have.
   const payBy = new Date(Date.now() + LIMITS.pay_hours * HOUR).toISOString();
+  // The fee as it is now goes with their yes: what they are paid can't change before the other one pays.
+  // eslint-disable-next-line global-require
+  const itemRate = await require('./money').rateNow(row.route_mode, row.origin_user_id);
   const noted = await rewrite(row, (packet, now) => {
     if (packet.deal || now.accepted_fulfiller_id || !OPEN.includes(now.status)) return null;
-    return { ...packet, deal: { invite_id: invite.id, terms_digest: invite.terms_digest, approved_at: new Date().toISOString(), pay_by: payBy } };
+    return { ...packet, deal: { invite_id: invite.id, terms_digest: invite.terms_digest, approved_at: new Date().toISOString(), pay_by: payBy, ...(itemRate ? { item_rate: itemRate } : {}) } };
   }, access);
   if (!same(noted.scope_packet?.deal?.invite_id, invite.id)) throw invalidState(row.id);
   // The offer stays open exactly as long as the time to pay.

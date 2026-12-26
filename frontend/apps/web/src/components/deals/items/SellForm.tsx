@@ -10,7 +10,7 @@ import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import Link from '@/components/takenCareOf/OnlineLink';
 import { FILLED_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { TAKEN_CARE_OF_PATH } from '@/lib/takenCareOf';
-import { Caption, FIELD, FIELDS, FieldRow, InfoCard, OneOf, SheetButtons, centsOf, dollarsOf } from '../parts';
+import { Caption, FIELD, FIELDS, FieldRow, InfoCard, OneOf, SheetButtons, centsOf, dollarsOf, toProblem } from '../parts';
 import Permission, { Levels } from '../Permission';
 import { Adjust, Goal, WhatYouGet, useFirstOffer } from '../sheet';
 import { toField } from '../times';
@@ -23,15 +23,15 @@ import { sellWrong, type SellDraft } from './sell';
 const LOADS = [{ value: 'buyer', label: 'Buyer handles it' }, { value: 'seller', label: 'I help' }, { value: 'open', label: 'Leave open' }] as const;
 const STRATEGIES = [{ value: 'fast', label: 'Sell fast' }, { value: 'balanced', label: 'Balanced' }, { value: 'top', label: 'Top price' }] as const;
 
-function Dollars({ id, value, onChange, placeholder = 'None', testId }: { id: string; value: string; onChange: (value: string) => void; placeholder?: string; testId: string }) {
-  return <span className="flex items-center gap-1.5"><span aria-hidden className="text-[16px] font-semibold text-app-text-secondary">$</span><input id={id} inputMode="decimal" autoComplete="off" placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value.replace(/[^\d.]/g, '').slice(0, 8))} className={`w-24 text-right ${FIELD}`} data-testid={testId} /></span>;
+function Dollars({ id, value, onChange, off = false, placeholder = 'None', testId }: { off?: boolean; id: string; value: string; onChange: (value: string) => void; placeholder?: string; testId: string }) {
+  return <span className="flex items-center gap-1.5"><span aria-hidden className="text-[16px] font-semibold text-app-text-secondary">$</span><input id={id} inputMode="decimal" autoComplete="off" disabled={off} placeholder={placeholder} value={off ? '' : value} onChange={(event) => onChange(event.target.value.replace(/[^\d.]/g, '').slice(0, 8))} className={`w-24 text-right ${FIELD}`} data-testid={testId} /></span>;
 }
 
-export default function SellForm({ id, title, hidden = false, photos = null, draft, onChange, back, yes, no, start, working, failure, onYes, onNo }: {
+export default function SellForm({ id, title, hidden = false, photos = null, draft, onChange, back, yes, no, start, working, failure, onReload, onYes, onNo }: {
   id: string; title: string; /** A private match: collected only. What isn't offered there isn't drawn. */ hidden?: boolean; /** "Good condition", when the form was filled from photos. */ photos?: string | null; draft: SellDraft; onChange: (part: Partial<SellDraft>) => void;
   /** The terms as the server reads them now. */
   back: { read: dealItems.SellerPreview | null; settled: boolean; error: unknown; again: () => void };
-  yes: string; no: string; /** When it starts. */ start: string; working: boolean; failure: { words: string; paused?: boolean } | null; onYes: () => void; onNo: () => void;
+  yes: string; no: string; /** When it starts. */ start: string; working: boolean; failure: { words: string; paused?: boolean } | null; /** What is saved now, after it changed elsewhere. */ onReload?: () => void; onYes: () => void; onNo: () => void;
 }) {
   const offline = !useOnlineStatus().isOnline;
   const [tried, setTried] = useState(false);
@@ -45,9 +45,11 @@ export default function SellForm({ id, title, hidden = false, photos = null, dra
   const others = problems.filter((problem) => !['min_net_cents', 'by', 'until', 'target_cents', 'last_cents', 'auto'].includes(problem.field ?? ''));
   const negotiating = draft.level !== 'assist';
   const handling = draft.level === 'handle';
+  /** With "Handle everything" a last offer counts only after a first one of their own. */
+  const noFirst = handling && !draft.aim.trim();
   const zone = read?.terms.zone;
   // The first offer comes from what such things were sold for, or they say it: then it stands among the rules.
-  const first = useFirstOffer(draft.aim, draft.level === 'negotiate' && read && back.settled ? read.suggested?.target_cents ?? null : undefined, (aim) => onChange({ aim }));
+  const first = useFirstOffer(draft.aim, draft.level === 'negotiate' && read && back.settled ? read.suggested?.target_cents ?? null : undefined, draft.level === 'handle', (aim) => onChange({ aim }));
   const asking = draft.level === 'negotiate' && first.asked;
   /** "You receive $344.25 after the card fee": the server's own words, and only for the price that stands there. */
   const leaves = (field: 'from' | 'target' | 'last', price: string, words: string) => {
@@ -55,7 +57,7 @@ export default function SellForm({ id, title, hidden = false, photos = null, dra
     return sum && back.settled && sum.amount_cents === centsOf(price) ? <span className="block font-semibold text-app-text" data-testid={`sell.receive.${field}`}>{words} {dollarsOf(sum.amount_cents)} → {sum.line}</span> : null;
   };
   const ready = !!read && back.settled && !problems.length && !Object.keys(wrong).length;
-  const press = () => { setTried(true); if (ready) onYes(); else document.querySelector('[data-testid="sell"] [data-problem]')?.scrollIntoView({ block: 'center' }); };
+  const press = () => { setTried(true); if (ready) onYes(); else toProblem('sell'); };
   const hint = (text: string | undefined) => (text ? <span data-problem>{text}</span> : undefined);
   const firstOffer = (
     <FieldRow label="First offer" tag={first.from?.label} note={<>{first.from?.line ?? (handling ? 'It can stay empty: then I don’t negotiate.' : 'What I’d come down to first, for the item.')}{leaves('target', draft.aim, 'Buyer pays')}</>} hint={hint(wrong.aim ?? said('target_cents'))}>{(field) => <Dollars id={field} value={draft.aim} placeholder={handling ? 'None' : ''} onChange={(aim) => onChange({ aim })} testId="sell.aim" />}</FieldRow>
@@ -85,13 +87,13 @@ export default function SellForm({ id, title, hidden = false, photos = null, dra
         </FieldRow>
         {asking ? firstOffer : null}
       </div>
-      <Adjust title={negotiating ? undefined : 'Adjust preferences'} line={read?.adjust_line ?? (hidden ? 'Until when' : 'Loading and until when')} wrong={insideWrong}>
+      <Adjust title={negotiating ? undefined : 'Adjust preferences'} line={read?.adjust_line ?? (hidden ? 'Until when' : 'Loading and until when')} wrong={(back.settled || Object.keys(wrong).length > 0) && insideWrong}>
         {hidden ? null : <OneOf label="Loading" options={[...LOADS]} value={draft.loading} onChange={(loading) => onChange({ loading, learned: draft.learned?.filter((one) => one.field !== 'loading') })} testId="sell.loading" />}
         {read?.uses?.some((one) => one.field === 'loading') ? <div className="px-3.5 py-2.5"><UsedHere uses={read.uses} field="loading" /></div> : null}
         {negotiating ? (
           <>
             {asking ? null : firstOffer}
-            <FieldRow label="Last offer" note={<>My second and last one. It can stay empty.{leaves('last', draft.last, 'Buyer pays')}</>} hint={hint(wrong.last ?? said('last_cents'))}>{(field) => <Dollars id={field} value={draft.last} onChange={(last) => onChange({ last })} testId="sell.last" />}</FieldRow>
+            <FieldRow label="Last offer" note={noFirst ? 'Only with a first offer: then I negotiate too.' : <>My second and last one. It can stay empty.{leaves('last', draft.last, 'Buyer pays')}</>} hint={noFirst ? undefined : hint(wrong.last ?? said('last_cents'))}>{(field) => <Dollars id={field} value={draft.last} off={noFirst} onChange={(last) => onChange({ last })} testId="sell.last" />}</FieldRow>
           </>
         ) : null}
         <FieldRow label="Compare until" hint={hint(said('until'))}>
@@ -104,7 +106,7 @@ export default function SellForm({ id, title, hidden = false, photos = null, dra
           <WhatYouGet lines={read.get} />
           <Permission words={read} ends={`${start} ${read.ends_line}`} mark={(line) => !!read.terms.auto && /^Accept /.test(line)} />
         </div>
-      ) : back.error ? <InfoCard tone="warn" title={isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED} status testId="sell.unread">{codeOf(back.error) === 'DEAL_LIMIT' ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : <button type="button" onClick={back.again} className={TEXT_BUTTON}>Try again</button>}</InfoCard>
+      ) : back.error ? <InfoCard tone="warn" title={isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED} status testId="sell.unread">{codeOf(back.error) === 'DEAL_LIMIT' ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : codeOf(back.error) === 'DEAL_CHANGED' && onReload ? <button type="button" onClick={onReload} className={TEXT_BUTTON} data-testid="sell.reload">Show what’s saved</button> : <button type="button" onClick={back.again} className={TEXT_BUTTON}>Try again</button>}</InfoCard>
         : <p role="status" className="px-1 text-[15px] text-app-text-secondary">{Object.keys(wrong).length ? 'Check the amounts above first.' : 'Reading them back…'}</p>}
       {others.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status />)}
       {/* The permission is read before it is given: its button comes after it. */}

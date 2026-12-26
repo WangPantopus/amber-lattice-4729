@@ -3,6 +3,7 @@ import type { ListingStatus } from '@pantopus/api';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 
+/** `confirmed`: whether the buyer has already said that they have it. A server from before that question leaves it out, and charges on the seller's yes. */
 type Refusal = { code?: string; buyer_name?: string; amount_cents?: number; confirmed?: boolean };
 const refusalOf = (error: unknown) => (error as { data?: Refusal } | null)?.data;
 
@@ -19,12 +20,14 @@ export async function changeListingStatus(listingId: string, status: ListingStat
     if (data?.code !== 'BUYER_CARD_HELD') throw error;
     const buyer = data.buyer_name || 'the buyer';
     const amount = `$${((data.amount_cents || 0) / 100).toFixed(2)}`;
+    // The website is live before the server at every release: only a server that says the buyer is still to be asked asks them.
+    const asks = data.confirmed === false;
     const theirs = await confirmStore.open({
       title: `Did you sell it to ${buyer}?`,
-      description: data.confirmed
-        ? `They confirmed it, and their card is held for ${amount}. It’s charged now.`
-        : `Their card is held for ${amount}. It’s charged when they confirm they have it.`,
-      confirmLabel: data.confirmed ? `Yes, charge ${amount}` : 'Yes, ask them to confirm',
+      description: asks
+        ? `Their card is held for ${amount}. It’s charged when they confirm they have it.`
+        : `${data.confirmed ? 'They confirmed it, and their' : 'Their'} card is held for ${amount}. Selling it to them charges it now.`,
+      confirmLabel: asks ? 'Yes, ask them to confirm' : `Yes, charge ${amount}`,
       cancelLabel: 'No, sold another way',
     });
     if (!theirs) {
