@@ -39,7 +39,7 @@ import app.pantopus.android.data.moments.UnsentMoment
 import app.pantopus.android.data.plans.PlanLocationResolver
 import app.pantopus.android.ui.components.CompactButton
 import app.pantopus.android.ui.components.CompactButtonSize
-import app.pantopus.android.ui.components.CompactButtonVariant
+import app.pantopus.android.ui.screens.shared.list_of_rows.CompactButtonVariant
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
