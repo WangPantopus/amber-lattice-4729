@@ -152,7 +152,9 @@ internal fun AfterYes(
     viewModel: OfferInboxViewModel,
     routes: OfferInboxRoutes,
 ) {
-    offer.payment?.let {
+    val kept = HeldForSeller(offer.id, routes.onHandover)
+    // Where it is kept, its own words say whether it is paid.
+    offer.payment?.takeIf { !kept }?.let {
         val tone =
             when {
                 it.state == HELD -> DealTone.Info
@@ -162,7 +164,7 @@ internal fun AfterYes(
         DealCard(it.line, null, Modifier.testTag("offer.payment"), tone = tone, live = true)
     }
     OfferMoney(offer)
-    offer.heldLine?.let { DealNote(it, Modifier.testTag("offer.held")) }
+    offer.heldLine?.takeIf { !kept }?.let { DealNote(it, Modifier.testTag("offer.held")) }
     if (offer.status != InboxOfferDto.ACCEPTED) return
     DealGroup {
         DealLabel("Next")

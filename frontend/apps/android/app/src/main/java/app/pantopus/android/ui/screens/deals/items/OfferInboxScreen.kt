@@ -67,6 +67,8 @@ class OfferInboxRoutes(
     val onMessage: (userId: String, name: String) -> Unit,
     val onProfile: (handle: String) -> Unit,
     val onTalk: (talkId: String) -> Unit,
+    /** Where it changes hands, while the buyer's card is held. */
+    val onHandover: (offerId: String) -> Unit,
 )
 
 /** Over the page's buttons. */

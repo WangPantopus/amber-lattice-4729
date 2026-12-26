@@ -57,6 +57,8 @@ class MyItemOfferRoutes(
     val onListing: () -> Unit,
     /** The chat with the seller about this listing. */
     val onMessage: (ListingDto) -> Unit,
+    /** Where it changes hands, while their card is held. */
+    val onHandover: (offerId: String) -> Unit,
 )
 
 /** A buyer's own offer (32A), wherever it stands. Only its buyer ever sees this. */
@@ -86,7 +88,7 @@ fun MyItemOfferScreen(
             footer = if (offer != null && listing != null) ({ MyOfferFooter(offer, listing, ui, online, viewModel, routes) }) else null,
         ) {
             when {
-                offer != null && listing != null -> MyOfferBody(offer, listing, ui)
+                offer != null && listing != null -> MyOfferBody(offer, listing, ui) { routes.onHandover(offer.id) }
                 ui.failed -> DealCouldntLoad(viewModel::load, busy = ui.loading)
                 listing == null -> CareRowsPlaceholder(rows = 4)
                 else ->
@@ -117,6 +119,7 @@ private fun MyOfferBody(
     offer: ListingOfferDto,
     listing: ListingDto,
     ui: MyItemOfferUi,
+    onHandover: () -> Unit,
 ) {
     val outdated = offer.view?.outdated
     DealGroup {
@@ -143,6 +146,8 @@ private fun MyOfferBody(
                 "Keep it and it stays as it is, with this day and hour. Withdraw it and it’s gone; you can make a new one."
             },
         )
+    } else if (offer.reservation != null) {
+        HeldForBuyer(offer.reservation, onHandover)
     } else if (offer.isAccepted) {
         AcceptedNotes(offer, listing)
     }
@@ -251,6 +256,7 @@ private fun MyOfferFooter(
                 secondEnds = true,
             )
         !offer.isAccepted -> DealFooter(null, why = offline, second = back, secondEnds = true)
+        offer.reservation != null -> HeldFooter(offer, step, message, offline, viewModel, routes)
         offer.checkout?.confirm != null ->
             DealFooter(
                 step(offer.checkout.confirm.yes, MyOfferStep.Finish, "myOffer.have") { viewModel.ask(MyOfferStep.Finish) },
@@ -269,6 +275,33 @@ private fun MyOfferFooter(
     }
 }
 
+/** The one step that is missing is the button (83A): the hold, or the handover once there is one. Everything else is quiet. */
+@Composable
+@Suppress("LongParameterList")
+private fun HeldFooter(
+    offer: ListingOfferDto,
+    step: (String, MyOfferStep, String, () -> Unit) -> DealAction,
+    message: DealAction,
+    offline: String?,
+    viewModel: MyItemOfferViewModel,
+    routes: MyItemOfferRoutes,
+) {
+    val held = offer.reservation ?: return
+    val pay = held.pay
+    val first =
+        when {
+            held.now != null -> DealAction("See the handover", { routes.onHandover(offer.id) }, tag = "myOffer.handover")
+            // A card is held on the listing's page, where every payment for it is made.
+            pay != null -> DealAction(pay.button, routes.onListing, tag = "myOffer.hold")
+            else -> null
+        }
+    val release =
+        held.cancel?.takeIf { held.now == null }?.let {
+            step(it.label, MyOfferStep.Release, "myOffer.release") { viewModel.ask(MyOfferStep.Release) }
+        }
+    DealFooter(first ?: message, quiet = release, why = offline, second = message.takeIf { first != null })
+}
+
 @Composable
 private fun MyOfferQuestion(
     offer: ListingOfferDto,
@@ -276,8 +309,21 @@ private fun MyOfferQuestion(
     viewModel: MyItemOfferViewModel,
 ) {
     val asking = ui.asking ?: return
-    val question = if (asking == MyOfferStep.Finish) offer.haveItQuestion() else offer.takeBackQuestion()
-    question.Dialog(viewModel::yes, viewModel::dontAsk, ends = asking == MyOfferStep.TakeBack)
+    val question =
+        when (asking) {
+            MyOfferStep.Finish -> offer.haveItQuestion()
+            MyOfferStep.Release ->
+                Question("Release this reservation?", "It’s on sale again, and the seller is told.", "Release reservation", "Keep it")
+            MyOfferStep.Agree ->
+                Question(
+                    "Agree to ${offer.counterPrice}?",
+                    ui.overLimit.orEmpty(),
+                    "Agree to ${offer.counterPrice}",
+                    "Not now",
+                )
+            else -> offer.takeBackQuestion()
+        }
+    question.Dialog(viewModel::yes, viewModel::dontAsk, ends = asking == MyOfferStep.TakeBack || asking == MyOfferStep.Release)
 }
 
 private fun ListingOfferDto.haveItQuestion(): Question =

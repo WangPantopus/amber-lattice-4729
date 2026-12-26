@@ -42,6 +42,9 @@ class ListingDetailViewModel
         savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
         companion object {
+            /** Not once a hold has ended: then it is a payment again. */
+            private val AT_THE_HANDOVER = setOf("held", "asked", "problem", "checking", "paid")
+
             const val LISTING_ID_KEY = "listingId"
 
             /** The listing's public web page, the link the cover's share chip sends (as the gig detail's share does). */
@@ -193,6 +196,10 @@ class ListingDetailViewModel
         fun confirmSnapshot(): ListingConfirmDto? =
             acceptedOffer?.checkout?.confirm?.takeIf { !isAwaitingConfirmation && !checkoutReadFailed && it.yes.isNotBlank() }
 
+        /** Their offer while it changes hands: the page for that has everything, also the confirmation. */
+        fun handoverSnapshot(): ListingOfferDto? =
+            acceptedOffer?.takeIf { it.reservation?.now?.state in AT_THE_HANDOVER && !isAwaitingConfirmation && !checkoutReadFailed }
+
         private fun checkoutButton(): ContentDetailDockButton? {
             val summary = acceptedOffer?.checkout
             return when {
@@ -203,6 +210,7 @@ class ListingDetailViewModel
                 checkoutReadFailed -> ContentDetailDockButton("Check payment", PantopusIcon.Clock)
                 acceptedOffer == null -> null
                 summary == null -> ContentDetailDockButton("Check payment", PantopusIcon.Clock)
+                handoverSnapshot() != null -> ContentDetailDockButton("See the handover")
                 confirmSnapshot() != null -> ContentDetailDockButton(confirmSnapshot()?.yes.orEmpty())
                 summary.canContinue && summary.state in setOf("ready", "retry", "pending") ->
                     ContentDetailDockButton(if (summary.state == "retry") "Retry checkout" else "Continue checkout")

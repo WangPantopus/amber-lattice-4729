@@ -22,6 +22,7 @@ import app.pantopus.android.ui.screens.compose.listing.ListingComposeStep
 import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealTone
+import app.pantopus.android.ui.screens.deals.items.HeldForSeller
 import app.pantopus.android.ui.screens.deals.items.ItemAskPart
 import app.pantopus.android.ui.screens.deals.items.ItemFactsPart
 import app.pantopus.android.ui.screens.deals.items.ItemHandoffPart
@@ -59,6 +60,8 @@ class ListingItemRoutes(
     val onSell: (listingId: String) -> Unit,
     val onDeal: (dealId: String) -> Unit,
     val onTalk: (listingId: String, talkId: String) -> Unit,
+    /** Where it changes hands, while a card is held for it. */
+    val onHandover: (listingId: String, offerId: String) -> Unit,
     /** What the offer's form left to say once it closed: "Sent. Your $365 offer is with the seller." */
     val said: StateFlow<String?>,
     val onSaid: () -> Unit,
@@ -82,6 +85,7 @@ internal fun ListingItemNotice(
         verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         if (viewModel.isOwnedByMe()) {
+            HeldForSeller(null, { offerId -> routes.onHandover(listing.id, offerId) })
             if (listing.status == "active") WaitingQuestions({ routes.onQuestion(listing.id, it) })
             SellCardHere(SellRoutes(onSell = { routes.onSell(listing.id) }, onDeal = routes.onDeal))
         } else if (mine != null) {

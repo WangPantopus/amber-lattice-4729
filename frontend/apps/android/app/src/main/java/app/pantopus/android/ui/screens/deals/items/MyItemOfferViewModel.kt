@@ -12,7 +12,9 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.deals.DealSwitches
+import app.pantopus.android.data.deals.HandoverRepository
 import app.pantopus.android.data.deals.ItemsRepository
+import app.pantopus.android.data.deals.dealCode
 import app.pantopus.android.data.listing_offers.ListingOffersRepository
 import app.pantopus.android.data.listings.ListingsRepository
 import app.pantopus.android.data.network.NetworkMonitor
@@ -28,7 +30,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-enum class MyOfferStep { Keep, TakeBack, Agree, Finish }
+enum class MyOfferStep { Keep, TakeBack, Agree, Finish, Release }
 
 data class MyItemOfferUi(
     val loading: Boolean = true,
@@ -41,6 +43,8 @@ data class MyItemOfferUi(
     /** The step that is asked about first. */
     val asking: MyOfferStep? = null,
     val problem: String? = null,
+    /** "That’s $240, over the $230 you said you’d pay.": theirs alone, and asked once more. */
+    val overLimit: String? = null,
 ) {
     val isFree: Boolean get() = busy == null && !held
 
@@ -72,6 +76,7 @@ class MyItemOfferViewModel
         private val listings: ListingsRepository,
         private val auth: AuthRepository,
         private val switches: DealSwitches,
+        private val handover: HandoverRepository,
         saved: SavedStateHandle,
         network: NetworkMonitor,
     ) : ViewModel() {
@@ -118,6 +123,8 @@ class MyItemOfferViewModel
             when (_ui.value.asking) {
                 MyOfferStep.TakeBack -> takeBack()
                 MyOfferStep.Finish -> finish()
+                MyOfferStep.Release -> release()
+                MyOfferStep.Agree -> agree(overLimit = true)
                 else -> dontAsk()
             }
         }
@@ -142,11 +149,17 @@ class MyItemOfferViewModel
             }
         }
 
-        /** A yes to the seller's other price, for the offer that was read. */
-        fun agree() {
+        /** Nothing is held yet: it is on sale again, and nobody is asked why. */
+        private fun release() {
+            val offer = _ui.value.offer ?: return
+            step(MyOfferStep.Release, "Released.", went = { it != null && !it.stands }) { handover.letGo(listingId, offer.id, null) }
+        }
+
+        /** A yes to the seller's other price, for the offer that was read. Over their own limit it is asked once more (63B). */
+        fun agree(overLimit: Boolean = false) {
             val offer = _ui.value.offer ?: return
             step(MyOfferStep.Agree, "You agreed on ${offer.counterPrice}.", went = { it?.isAccepted == true }) {
-                offers.accept(listingId, offer.id, offer.view?.termsKey)
+                offers.accept(listingId, offer.id, offer.view?.termsKey, overLimit)
             }
         }
 
@@ -176,8 +189,9 @@ class MyItemOfferViewModel
                 val refused = error is NetworkError.ClientError || error is NetworkError.Forbidden || error == NetworkError.NotFound
                 val done = error == null || (!refused && mine != null && went(mine.firstOrNull { it.id == id }))
                 if (done) _toast.value = ToastMessage(said, ToastKind.Success)
-                val problem = if (done) null else error?.message.takeIf { refused } ?: DealWords.UNHEARD
-                _ui.update { it.copy(busy = null, held = true, problem = problem) }
+                val over = error?.takeIf { it.dealCode == OVER_LIMIT }?.message
+                val problem = if (done || over != null) null else error?.message.takeIf { refused } ?: DealWords.UNHEARD
+                _ui.update { it.copy(busy = null, held = true, problem = problem, overLimit = over, asking = what.takeIf { over != null }) }
                 delay(HOLD)
                 _ui.update { it.copy(held = false) }
             }
@@ -190,5 +204,6 @@ class MyItemOfferViewModel
         companion object {
             const val LISTING_KEY = "listingId"
             private const val HOLD = 1_500L
+            private const val OVER_LIMIT = "OVER_LIMIT"
         }
     }

@@ -341,7 +341,10 @@ private fun onListingPrimaryAction(
 ) {
     if (openedItemOffer(viewModel, items)) return
     val listing = viewModel.listingSnapshot()
-    if (viewModel.hasCheckoutAction() && viewModel.confirmSnapshot() != null) {
+    val handover = viewModel.handoverSnapshot()
+    if (handover != null && listing != null && items != null) {
+        items.onHandover(listing.id, handover.id)
+    } else if (viewModel.hasCheckoutAction() && viewModel.confirmSnapshot() != null) {
         askHaveIt()
     } else if (viewModel.hasCheckoutAction()) {
         continueCheckout()

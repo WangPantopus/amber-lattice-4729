@@ -3,6 +3,8 @@
 package app.pantopus.android.data.api.models.listing_offers
 
 import app.pantopus.android.data.api.models.deals.DealBadgeDto
+import app.pantopus.android.data.api.models.deals.HandoverReasonDto
+import app.pantopus.android.data.api.models.deals.HeldItemDto
 import app.pantopus.android.data.api.models.deals.LabeledValueDto
 import app.pantopus.android.data.api.models.deals.OfferOutdatedDto
 import app.pantopus.android.data.api.models.deals.OfferTermsSeenDto
@@ -57,6 +59,8 @@ data class ListingOfferDto(
     val badge: DealBadgeDto? = null,
     /** An accepted one holds the item until then. */
     @Json(name = "accepted_until") val acceptedUntil: String? = null,
+    /** What both read while it is kept, and where the handover stands (`deal_reserve`). */
+    val reservation: HeldItemDto? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -76,6 +80,7 @@ data class ListingOfferViewDto(
 @JsonClass(generateAdapter = true)
 data class AcceptListingOfferBody(
     @Json(name = "terms_key") val termsKey: String? = null,
+    @Json(name = "over_limit") val overLimit: Boolean? = null,
 )
 
 /**
@@ -130,6 +135,11 @@ data class ListingConfirmDto(
     /** "I have it. Pay $230" */
     val yes: String = "",
     val no: String = "",
+    /** From when it can be pressed; an older server says neither, and then it can. */
+    @Json(name = "opens_at") val opensAt: String? = null,
+    val enabled: Boolean = true,
+    /** What they look at first. The ticks stay on the phone. */
+    val checks: List<HandoverReasonDto> = emptyList(),
 )
 
 /**

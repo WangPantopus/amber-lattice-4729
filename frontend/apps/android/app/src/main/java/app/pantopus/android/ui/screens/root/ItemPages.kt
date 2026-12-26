@@ -25,6 +25,9 @@ import app.pantopus.android.ui.screens.deals.items.FindItemRoutes
 import app.pantopus.android.ui.screens.deals.items.FindItemScreen
 import app.pantopus.android.ui.screens.deals.items.FindItemViewModel
 import app.pantopus.android.ui.screens.deals.items.FindItemWords
+import app.pantopus.android.ui.screens.deals.items.HandoverRoutes
+import app.pantopus.android.ui.screens.deals.items.HandoverScreen
+import app.pantopus.android.ui.screens.deals.items.HandoverViewModel
 import app.pantopus.android.ui.screens.deals.items.HomeSearchRoutes
 import app.pantopus.android.ui.screens.deals.items.HomeSearchScreen
 import app.pantopus.android.ui.screens.deals.items.HomeSearchViewModel
@@ -90,6 +93,9 @@ object ItemPages {
     /** A search somebody at home shared. */
     const val HOME_SEARCH = "home-searches/{$HOME_SEARCH_ID}"
 
+    /** Handing over what is kept for a buyer: one page for both. */
+    const val HANDOVER = "listings/{$LISTING}/handover/{$OFFER}"
+
     /** Everything this person sells, public and private together. */
     const val SELLING = "selling"
 
@@ -131,6 +137,11 @@ object ItemPages {
             listOf(DEAL to dealId, SEARCH to searchId, WATCH to watchId).mapNotNull { (key, id) -> id?.let { "$key=${Uri.encode(it)}" } }
         return "deals/find-item" + if (said.isEmpty()) "" else said.joinToString("&", prefix = "?")
     }
+
+    fun handover(
+        listingId: String,
+        offerId: String,
+    ) = "listings/${Uri.encode(listingId)}/handover/${Uri.encode(offerId)}"
 
     fun homeSearch(id: String) = "home-searches/${Uri.encode(id)}"
 
@@ -176,6 +187,7 @@ internal fun rememberListingItemRoutes(nav: NavHostController): ListingItemRoute
             onSell = { id -> nav.openOnce(ItemPages.sell(id)) },
             onDeal = { id -> nav.openOnce(DealPages.deal(id)) },
             onTalk = { id, talkId -> nav.openOnce(ItemPages.talk(id, talkId)) },
+            onHandover = { id, offerId -> nav.openOnce(ItemPages.handover(id, offerId)) },
             said = page?.savedStateHandle?.getStateFlow<String?>(SAID, null) ?: MutableStateFlow(null),
             onSaid = { page?.savedStateHandle?.set<String?>(SAID, null) },
         )
@@ -264,6 +276,7 @@ private fun rememberInboxRoutes(
             onMessage = { userId, name -> nav.openOnce(listingChatRoute(userId, name, listingId, title.ifEmpty { "Listing" })) },
             onProfile = { handle -> nav.openOnce(publicProfileRoute(Uri.encode(handle))) },
             onTalk = { talkId -> nav.openOnce(ItemPages.talk(listingId, talkId)) },
+            onHandover = { offerId -> nav.openOnce(ItemPages.handover(listingId, offerId)) },
         )
     }
 
@@ -274,6 +287,22 @@ private fun NavHostController.toListing(listingId: String) {
         under?.destination?.route == listingDetailPattern() && under.arguments?.getString(ItemOfferViewModel.LISTING_KEY) == listingId
     if (isListing) popBackStack() else openOnce(listingDetailRoute(listingId))
 }
+
+/** It opens for its two people whatever the switches say: what is held can be confirmed and called off. */
+private fun NavGraphBuilder.handoverPage(nav: NavHostController) =
+    composable(ItemPages.HANDOVER, listingArgument() + navArgument(HandoverViewModel.OFFER_KEY) { type = NavType.StringType }) { entry ->
+        val listingId = entry.arguments?.getString(ItemOfferViewModel.LISTING_KEY).orEmpty()
+        val routes =
+            remember(nav, listingId) {
+                HandoverRoutes(
+                    onBack = { nav.popBackStack() },
+                    onListing = { nav.toListing(listingId) },
+                    onMessage = { userId, name -> nav.openOnce(listingChatRoute(userId, name, listingId, "Listing")) },
+                    onProfile = { handle -> nav.openOnce(publicProfileRoute(Uri.encode(handle))) },
+                )
+            }
+        HandoverScreen(routes)
+    }
 
 /** It opens for its two people whatever the switches say: one that is there can be read and ended. */
 private fun NavGraphBuilder.itemTalkPage(nav: NavHostController) =
@@ -394,6 +423,7 @@ private fun NavGraphBuilder.privatePages(nav: NavHostController) {
 internal fun NavGraphBuilder.itemPages(nav: NavHostController) {
     goalForms(nav)
     privatePages(nav)
+    handoverPage(nav)
     itemTalkPage(nav)
     val back: () -> Unit = { nav.popBackStack() }
     composable(ItemPages.OFFER_FORM, listingArgument()) {
@@ -420,6 +450,7 @@ internal fun NavGraphBuilder.itemPages(nav: NavHostController) {
                             nav.openOnce(listingChatRoute(sellerId, listing.creator?.resolvedDisplayName() ?: title, listingId, title))
                         }
                     },
+                    onHandover = { offerId -> nav.openOnce(ItemPages.handover(listingId, offerId)) },
                 )
             }
         WhileDealing(Need.Items, onOff = { nav.popBackStack(ItemPages.MY_OFFER, inclusive = true) }) { MyItemOfferScreen(routes) }

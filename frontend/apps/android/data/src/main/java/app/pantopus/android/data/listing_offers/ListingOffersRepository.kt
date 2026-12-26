@@ -46,8 +46,10 @@ class ListingOffersRepository
             listingId: String,
             offerId: String,
             termsKey: String?,
+            /** A buyer's second yes, to a price over what they said they'd pay. */
+            overLimit: Boolean = false,
         ): NetworkResult<ListingOfferResponseEnvelope> =
-            safeApiCall { api.acceptOffer(listingId, offerId, AcceptListingOfferBody(termsKey)) }
+            safeApiCall { api.acceptOffer(listingId, offerId, AcceptListingOfferBody(termsKey, true.takeIf { overLimit })) }
 
         /** Marks a sale done. [paidAnotherWay]: a card that is held is let go, and nobody is charged. */
         suspend fun finishSale(
