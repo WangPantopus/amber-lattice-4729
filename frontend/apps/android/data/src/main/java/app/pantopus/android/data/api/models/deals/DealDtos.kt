@@ -327,6 +327,8 @@ data class DealYesDto(
     val badge: DealBadgeDto? = null,
     /** "They pick by Sat at 11 AM. Nothing is booked yet." */
     @Json(name = "state_line") val stateLine: String = "",
+    /** `booked` once the poster has picked it, whatever became of it since; before that where the bid stands. */
+    val state: String? = null,
     val link: String? = null,
 ) {
     override fun toString(): String = "DealYes"

@@ -14,12 +14,16 @@ import {
 } from './listing-detail.types';
 import { sellerIsVerifiedNeighbor } from '../../constants';
 import type { ListingDetail } from '@pantopus/types';
+import type { deals } from '@pantopus/api';
+import Badge from '@/components/deals/Badge';
 
 interface ListingInfoProps {
   listing: ListingDetail;
+  /** How the sale stands, in the server's own words, or 'above' when a card over the listing says it. Then the page has none of its own beside it ("Pending pickup" of something nobody paid for). */
+  stands?: deals.Badge | 'above' | null;
 }
 
-export default function ListingInfo({ listing }: ListingInfoProps) {
+export default function ListingInfo({ listing, stands }: ListingInfoProps) {
   const [descExpanded, setDescExpanded] = useState(false);
 
   const description = listing.description || '';
@@ -50,7 +54,7 @@ export default function ListingInfo({ listing }: ListingInfoProps) {
             )}
           </div>
           <div className="flex items-center gap-2">
-            {listing.status && listing.status !== 'active' && (
+            {listing.status && listing.status !== 'active' && !(listing.status === 'pending_pickup' && stands) && (
               <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase ${
                 listing.status === 'sold' ? 'bg-red-100 text-red-700' :
                 listing.status === 'pending_pickup' ? 'bg-amber-100 text-amber-700' :
@@ -69,6 +73,7 @@ export default function ListingInfo({ listing }: ListingInfoProps) {
           </div>
         </div>
 
+        {stands && stands !== 'above' ? <Badge badge={stands} className="mb-2" /> : null}
         <h1 className="text-2xl font-bold text-app-text mb-3">{listing.title}</h1>
 
         {/* Meta chips */}

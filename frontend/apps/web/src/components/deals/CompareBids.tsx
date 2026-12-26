@@ -272,6 +272,7 @@ export default function CompareBids({ gigId, talkId = null }: { gigId: string; t
   const held = useHeld(page ? (reservation ? `${reservation.bid_id}:${reservation.state}` : 'none') : undefined);
   const keptBid = bids.find((bid) => bid.id === reservation?.bid_id) ?? null;
   const ended = useEndedReservation(gigId, reservation);
+  const over = reservation ? null : page?.ended_reservation ?? null;
   const readAgain = () => client.fetchQuery({ queryKey: [...COMPARE_KEY, gigId], queryFn: () => deals.compareBids(gigId), staleTime: 0 }).catch(() => null);
   const reservedCard = reservation ? <ReservedCard gigId={gigId} reservation={reservation} bid={keptBid} held={held} onChanged={readAgain} /> : null;
   const talks = page?.talks ?? [];
@@ -290,7 +291,7 @@ export default function CompareBids({ gigId, talkId = null }: { gigId: string; t
   const bookedCard = page?.booked ? <InfoCard tone="good" title={page.booked.title} line={page.booked.line} testId="compare.bookedCard"><Badge badge={page.booked.badge} className="mt-1 !flex" /><Link href={webPathForAppLink(page.booked.link) ?? task} className={`-ml-2 ${TEXT_BUTTON}`}>{page.booked.button}<span aria-hidden> ›</span></Link></InfoCard> : null;
   const theList = !page ? null : page.empty ? (
     <div ref={list} onKeyDown={arrows} className="space-y-4" data-testid="compare.empty">
-      {bookedCard ?? <EndedReservation gigId={gigId} ended={ended} />}
+      {bookedCard ?? <EndedReservation gigId={gigId} ended={ended} said={over} />}
       {booked ? null : <InfoCard tone="plain" title={page.empty.title} line={page.empty.line} />}
       {forDiscussion}
       {!dealsOn || booked ? null : page.deal ? <DealStatusCard deal={page.deal} bids={0} askAgain={() => setInstructing(true)} /> : <HandleItCard onPress={() => setInstructing(true)} />}
@@ -305,7 +306,7 @@ export default function CompareBids({ gigId, talkId = null }: { gigId: string; t
         <Link href={bidPath(gigId, reservation.bid_id)} replace={!!shown} aria-current={named === reservation.bid_id ? 'page' : undefined} className={`block space-y-0.5 rounded-xl border-2 border-primary-600 bg-primary-50 p-3 ${FOCUS}`} data-testid="compare.reserved"><ReservedLines reservation={reservation} /></Link>
       ) : null}
       {bookedCard}
-      <EndedReservation gigId={gigId} ended={bookedCard ? null : ended} stands={(id) => bids.some((bid) => bid.id === id && bid.review.enabled)} />
+      <EndedReservation gigId={gigId} ended={bookedCard ? null : ended} said={bookedCard ? null : over} stands={(id) => bids.some((bid) => bid.id === id && bid.review.enabled)} />
       {rest.length ? <ul className="space-y-3" aria-label={page.title}>{rest.map((bid) => <BidRow key={bid.id} gigId={gigId} bid={bid} open={bid.id === named || (!!talkId && bid.talk?.id === talkId)} wide={wide} inPlace={wide && !!shown} />)}</ul> : null}
       {forDiscussion}
       {page.recommendation && !best ? <InfoCard title={page.recommendation.title} line={page.recommendation.line} testId="compare.pick" /> : null}

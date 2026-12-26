@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,8 +79,7 @@ fun ContentDetailLocationMapSection(
                     .height(200.dp)
                     .shadow(10.dp, RoundedCornerShape(Radii.lg), clip = false)
                     .clip(RoundedCornerShape(Radii.lg))
-                    .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
-                    .clickable(enabled = renderGoogleMap) { expanded = true },
+                    .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg)),
         ) {
             LocationMapCanvas(
                 map = map,
@@ -88,12 +88,15 @@ fun ContentDetailLocationMapSection(
                 modifier = Modifier.fillMaxSize(),
             )
             if (renderGoogleMap) {
-                ExploreChip(
-                    modifier =
-                        Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(Spacing.s3),
-                )
+                // Over the map, which takes every tap for itself, also where it can't be moved.
+                Box(modifier = Modifier.matchParentSize().clickable(role = Role.Button) { expanded = true }) {
+                    ExploreChip(
+                        modifier =
+                            Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(Spacing.s3),
+                    )
+                }
             }
         }
         Text(

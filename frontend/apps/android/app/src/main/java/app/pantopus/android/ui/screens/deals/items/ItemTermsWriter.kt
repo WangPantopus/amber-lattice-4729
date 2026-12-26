@@ -57,7 +57,7 @@ internal data class ItemWriterUi(
     /** The preview that was read is what is sent: exactly these terms. */
     val seen: Pair<ItemTermsDto, ItemTalkPreviewDto>? = null,
     /** A seller's: what the amount leaves them. */
-    val leaves: String? = null,
+    val leaves: SumOf? = null,
     val problem: String? = null,
     val working: Boolean = false,
     val held: Boolean = false,
@@ -247,7 +247,7 @@ internal fun ItemTermsSheet(
             onClose = writer::close,
             picture = {
                 DealGroup {
-                    ItemOfferCard("You, for discussion", preview.offer)
+                    ItemOfferCard("You, for discussion", preview.offer, leaves = preview.money?.rows?.receives)
                     preview.money?.let { ItemMoney(it) }
                     preview.turnsLine?.let { DealNote(it) }
                     preview.note?.let { DealNote(it) }

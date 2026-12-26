@@ -103,6 +103,30 @@ fun ThingPhoto(
     }
 }
 
+/** "You receive $344.25 after the card fee", right under what the buyer pays (17-founder-review.md, 1.5). */
+@Composable
+internal fun Leaves(
+    line: String?,
+    modifier: Modifier = Modifier,
+) {
+    if (line == null) return
+    Text(
+        line,
+        fontSize = 15.sp,
+        lineHeight = 21.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = PantopusColors.primary700,
+        modifier = modifier,
+    )
+}
+
+/** "$45 below asking", under the price: only what is on record. */
+@Composable
+internal fun BelowAsking(difference: String?) {
+    val line = difference?.takeIf { it.isNotBlank() } ?: return
+    Text(line, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.success)
+}
+
 /** "Private match", over a title: who can see a thing is read before what it is. */
 @Composable
 fun AudienceLabel(
@@ -131,6 +155,10 @@ fun ResultCard(
     photo: (@Composable () -> Unit)? = null,
     /** What it is called, or who. */
     who: (@Composable () -> Unit)? = null,
+    /** What the seller is left with, right under the price. */
+    leaves: String? = null,
+    /** "Fees included", under the price as well. */
+    fees: String? = null,
     /** What else has to be read before the button. */
     lines: List<String> = emptyList(),
     action: DealAction? = null,
@@ -158,9 +186,9 @@ fun ResultCard(
             BigPrice(card.price, card.priceNote)
             DealBadge(badge, Modifier.align(Alignment.CenterVertically))
         }
-        card.difference?.takeIf { it.isNotBlank() }?.let {
-            Text(it, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.success)
-        }
+        Leaves(leaves)
+        fees?.let { Text(it, fontSize = 15.sp, lineHeight = 21.sp, color = PantopusColors.appTextSecondary) }
+        BelowAsking(card.difference)
         card.whenLine?.takeIf { it.isNotBlank() }?.let {
             Text(it, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
         }

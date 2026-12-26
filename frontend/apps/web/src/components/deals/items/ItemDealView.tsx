@@ -23,6 +23,7 @@ import { Caption, InfoCard, Lines, Note, dollarsOf } from '../parts';
 import { FIND_ITEM_PATH } from '../paths';
 import { Face } from '../TalkView';
 import { NOT_CONFIRMED, isRefusal, reasonOf } from '../words';
+import TakeBack from '../hold/TakeBack';
 import ItemOffer from './ItemOffer';
 import { Receives } from './YouReceive';
 import { itemTalkPath, listingPath, offerPath, offersPath } from './paths';
@@ -191,6 +192,7 @@ export default function ItemDealView({ deal, titled, busy, readAt, updating, onG
       <Caption>{buyer ? 'What I’m looking for' : 'Your instructions'}</Caption>
       <Lines rows={deal.summary.length ? deal.summary : deal.rows} testId="deal.terms" />
       {deal.promise ? <Note testId="deal.promise">{deal.promise}{buyer ? ' Nobody sees your limit.' : ''}</Note> : null}
+      {deal.role === 'buyer' && deal.permission && !over ? <TakeBack dealId={deal.id} permission={deal.permission} opens onChanged={changed} /> : null}
       {deal.role === 'buyer' && deal.household && !over ? <HomeShare dealId={deal.id} household={deal.household} onChanged={changed} /> : null}
       <div className="flex flex-wrap gap-2.5">
         <DealControls controls={deal.controls} dealId={deal.id} revision={deal.revision} about={deal.title} role={deal.role} skipOpen first={buyer && deal.none ? 'deal_edit' : null} busy={busy} onGone={onGone} listingId={buyer ? null : deal.listing_id} />

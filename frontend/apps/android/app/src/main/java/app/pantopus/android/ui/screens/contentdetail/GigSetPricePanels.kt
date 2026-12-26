@@ -188,9 +188,13 @@ private fun OfferRow(
             color = PantopusColors.appText,
             modifier = Modifier.testTag("$tag.price"),
         )
+        DealBadge(offer.badge)
         offer.message?.takeIf { it.isNotBlank() }?.let { Text(text = it, fontSize = 13.sp, color = PantopusColors.appTextSecondary) }
         when (offer.status?.lowercase(Locale.US)) {
-            "accepted" -> Text("Picked", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.success)
+            "accepted" ->
+                if (offer.badge == null) {
+                    Text("Picked", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.success)
+                }
             "pending_payment" ->
                 BidActionButton(
                     label = "Finish payment",
@@ -201,13 +205,16 @@ private fun OfferRow(
                 )
             else ->
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                    BidActionButton(
-                        label = "Pass",
-                        prominent = false,
-                        enabled = !busy,
-                        modifier = Modifier.weight(1f).testTag("$tag.reject"),
-                        onClick = onPass,
-                    )
+                    // Reserved by Pantopus: releasing is on Compare helpers.
+                    if (!offer.isReserved) {
+                        BidActionButton(
+                            label = "Pass",
+                            prominent = false,
+                            enabled = !busy,
+                            modifier = Modifier.weight(1f).testTag("$tag.reject"),
+                            onClick = onPass,
+                        )
+                    }
                     BidActionButton(
                         label = "Pick",
                         prominent = true,
@@ -286,7 +293,7 @@ internal fun GigMyOfferPanel(
                     )
                 }
                 BidActionButton(
-                    label = if (reserved || mine.byLine != null) "Withdraw offer" else "Take it back",
+                    label = "Withdraw offer",
                     prominent = false,
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth().testTag("gigDetail.yourOffer.takeBack"),
