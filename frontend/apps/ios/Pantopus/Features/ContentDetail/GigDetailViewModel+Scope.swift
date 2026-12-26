@@ -66,9 +66,10 @@ extension GigDetailViewModel {
         )
     }
 
-    /// The poster picked them and is on the payment step: nothing is booked, and nobody can change the bid meanwhile.
+    /// The poster picked them and is on the payment step: nothing is booked, nobody can change the bid meanwhile, and there
+    /// is no second one to send. On every task, with or without a list of what it includes.
     var viewerIsBeingPaidFor: Bool {
-        usesScope && !viewerIsOwner && viewerBid?.status?.lowercased() == "pending_payment"
+        !viewerIsOwner && rawGig?.status?.lowercased() == "open" && viewerBid?.status?.lowercased() == "pending_payment"
     }
 
     /// Pantopus reserved them until a moment ago, and their bid stands as before.

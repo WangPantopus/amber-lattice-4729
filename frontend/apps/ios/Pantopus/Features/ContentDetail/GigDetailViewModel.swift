@@ -1545,7 +1545,7 @@ public final class GigDetailViewModel {
         proposedTime: String? = nil,
         failure: EditBidFailure? = nil
     ) async -> Bool {
-        guard rawGig?.status?.lowercased() == "open", !viewerIsOwner, !viewerHasActiveBid else { return false }
+        guard rawGig?.status?.lowercased() == "open", !viewerIsOwner, !viewerHasActiveBid, !viewerIsBeingPaidFor else { return false }
         do {
             let _: PlaceBidResponse = try await GigAdultAsk.send(
                 GigsEndpoints.placeBid(
@@ -2030,7 +2030,7 @@ public extension GigDetailViewModel {
     /// with the reason. The server's refusal is kept in `failure`.
     func makeOffer(suggesting amount: Double? = nil, reason: String? = nil, failure: EditBidFailure) async -> Bool {
         guard priceStyle == .setPrice, rawGig?.status?.lowercased() == "open", let price = rawGig?.price,
-              !viewerIsOwner, !viewerHasActiveBid, !viewerBidActionInFlight else { return false }
+              !viewerIsOwner, !viewerHasActiveBid, !viewerIsBeingPaidFor, !viewerBidActionInFlight else { return false }
         viewerBidActionInFlight = true
         defer { viewerBidActionInFlight = false }
         let body = PlaceBidBody(bidAmount: amount ?? price, message: reason, atPostedPrice: amount == nil ? true : nil)

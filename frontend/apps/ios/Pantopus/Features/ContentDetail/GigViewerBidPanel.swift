@@ -168,7 +168,7 @@ struct GigViewerBidPanel: View {
         }
         return HStack(spacing: 5) {
             Icon(statusIcon(status), size: 11, strokeWidth: 2.4, color: foreground)
-            Text(status.prefix(1).uppercased() + String(status.dropFirst()))
+            Text(status == "pending_payment" ? "Payment started" : status.prefix(1).uppercased() + String(status.dropFirst()))
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(foreground)
         }
