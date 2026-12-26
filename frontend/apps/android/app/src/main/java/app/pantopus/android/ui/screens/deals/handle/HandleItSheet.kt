@@ -39,6 +39,7 @@ import app.pantopus.android.ui.screens.deals.Reading
 import app.pantopus.android.ui.screens.deals.WhatYouAllow
 import app.pantopus.android.ui.screens.deals.WhatYouGet
 import app.pantopus.android.ui.screens.deals.bid.otherClock
+import app.pantopus.android.ui.screens.deals.bid.rangeWords
 import app.pantopus.android.ui.screens.deals.found
 import app.pantopus.android.ui.screens.deals.rememberAsksFirst
 import app.pantopus.android.ui.screens.deals.way
