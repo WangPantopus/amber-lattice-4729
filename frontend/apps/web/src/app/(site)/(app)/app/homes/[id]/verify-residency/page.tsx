@@ -79,6 +79,9 @@ export default function VerifyResidencyPage() {
   const billMode = !personOnly && (billOutcome !== null || (!existingClaimId && documentOption?.available === true
     // The server says whether the photo is read at once; older answers had no hint (a claim then meant yes).
     && (documentOption.fast ?? verifyOptions?.level === 'added')));
+  // A document added to a claim that exists is read at once too, where the server says so. Version 2 keeps some from
+  // the reader (one sent for a person only) and its answer doesn't say which, so nothing is claimed there.
+  const aiReads = !personOnly && !isVersion2(verifyOptions) && documentOption?.fast === true;
 
   // What a Pantopus reviewer asked for on this claim (Request info), until a document answers it.
   const myClaims = useQuery({ ...myClaimsQuery(), ...(existingClaimId ? { staleTime: 0 } : {}) });
@@ -357,8 +360,8 @@ export default function VerifyResidencyPage() {
         <div className="flex gap-3 p-4 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-xl mb-6">
           <FileText className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" />
           <p className="text-sm text-blue-800 dark:text-blue-200">
-            Your document is seen by one reviewer, never by others, and deleted once your claim is decided. Cover account numbers if you like; we only
-            need your name and this address. Own this home? Use the ownership flow instead.
+            Your document is seen only by Pantopus, never by others, and deleted once your claim is decided. Cover account numbers if you like; we only
+            need your name and this address. {aiReads ? 'Pantopus AI reads it for the name, address and date. It runs on Claude, made by Anthropic. ' : null}Own this home? Use the ownership flow instead.
           </p>
         </div>
 
