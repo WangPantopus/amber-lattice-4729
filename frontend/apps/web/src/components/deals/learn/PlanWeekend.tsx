@@ -17,7 +17,7 @@ import { TAKEN_CARE_OF_PATH, useLearning } from '@/lib/takenCareOf';
 import { previewAsking } from '../adult';
 import { useDealPage } from '../guard';
 import { DEAL_KEY } from '../keys';
-import { FIELD, FIELDS, FieldRow, InfoCard, centsOf } from '../parts';
+import { FIELD, FIELDS, FieldRow, InfoCard, centsOf, toProblem } from '../parts';
 import { dealPath } from '../paths';
 import Permission, { samePermission, useReadBack } from '../Permission';
 import { WhatYouGet } from '../sheet';
@@ -67,7 +67,7 @@ function PlanForm({ start, saved, uses, weekends, onDone, onReload }: Loaded & {
   const build = async () => {
     setTried(true);
     if (working || !readable || !back.settled || !back.read) return;
-    if (back.read.problems.some((problem) => problem.code !== 'ADULT_CONFIRM_NEEDED')) { requestAnimationFrame(() => document.querySelector('[data-testid="planWeekend"] [data-problem]')?.scrollIntoView({ block: 'center' })); return; }
+    if (back.read.problems.some((problem) => problem.code !== 'ADULT_CONFIRM_NEEDED')) { toProblem('planWeekend'); return; }
     setWorking(true); setFailure(null);
     try {
       const fresh = back.read.card_id && Date.parse(back.read.expires_at ?? '') > Date.now() + 60_000 ? back.read : await previewAsking(() => deals.previewSearch(terms, saved));

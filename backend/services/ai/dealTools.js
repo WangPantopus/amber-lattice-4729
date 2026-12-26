@@ -145,16 +145,19 @@ const READ = {
 };
 // The row of the summary that a term stands in. Not said, the card says so instead of showing what is usual as if they had asked for it.
 const ROWS = {
-  buyer: [['Must have', 'must'], ['Condition', 'condition'], [/ by$|^How$/, 'by', 'handoff'], ['Search within', 'radius_miles'], ['Max total', 'limit_cents'], ['What matters most', 'priority']],
-  poster: [[/^(Total|Max)/, 'limit_cents'], ['What matters most', 'priority'], ['Compare until', 'until']], helper: [[/^Within|^Search within/, 'radius_miles'], ['Available', 'windows'], ['Minimum net rate', 'min_net_cents_per_hour']], seller: [[/^Minimum/, 'min_net_cents'], [/by$/, 'by']],
+  buyer: [['Must have', 'must'], ['Condition', 'condition'], [/ by$|^How$/, 'by', 'handoff'], ['Search within', 'radius_miles'], ['Max total', 'limit_cents'], ['Stop looking', 'until'], ['What matters most', 'priority']],
+  poster: [[/^(Total|Max)/, 'limit_cents'], ['What matters most', 'priority'], ['Compare until', 'until']], helper: [['Categories', 'categories'], [/^Within|^Search within/, 'radius_miles'], ['Available', 'windows'], ['Minimum net rate', 'min_net_cents_per_hour'], ['Round-trip time allowance', 'trip_minutes'], ['Cost per mile', 'cents_per_mile'], ['Time between jobs', 'buffer_minutes'], ['Search ends', 'until']],
+  seller: [[/^Minimum/, 'min_net_cents'], [/by$/, 'by'], ['Loading', 'loading'], ['What matters most', 'strategy'], ['Compare until', 'until']],
 };
-const USUAL = { radius_miles: true, until: true, windows: true, priority: true };
+const USUAL = { radius_miles: true, until: true, windows: true, priority: true, trip_minutes: true, cents_per_mile: true, buffer_minutes: true, loading: true, strategy: true };
+// Nothing is there to suggest: it stays "Not said".
+const NOTHING = ['Not said', 'None', 'None yet', 'No day', '$0.00'];
 /** What was understood, row by row: their own words' values, "Not said", or what is usual and marked so. */
 function understood(role, preview, given) {
   return preview.summary.map(({ label, value }) => {
     const row = ROWS[role].find(([name]) => (typeof name === 'string' ? name === label : name.test(label)));
     if (!row || row.slice(1).some((field) => field in given)) return line(label, value);
-    return line(label, row.slice(1).some((field) => USUAL[field]) ? `${value}, my suggestion` : 'Not said');
+    return line(label, row.slice(1).some((field) => USUAL[field]) && !NOTHING.includes(value) ? `${value}, my suggestion` : 'Not said');
   });
 }
 

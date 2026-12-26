@@ -91,9 +91,9 @@ function ownLine(role, decision, { name, offer, config }) {
   const over = said && config.same_day_cents && decision.terms.total_cents - said > 0 && decision.terms.total_cents - said <= config.same_day_cents ? decision.terms.total_cents - said : 0;
   const today = over ? ` and ${words.dollars(over)} more for the same day` : '';
   if (what === 'offer') {
-    if (why === 'open') return `I suggested ${next} to ${name}, what you aim for${today}.`;
+    if (why === 'open') return `I suggested ${next} to ${name}, your first offer${today}.`;
     if (why === 'time') return `I suggested another time to ${name}, at ${next}.`;
-    return why === 'last_offer' ? `I offered ${name} ${next}, your last offer${today}${decision.terms.loading === role && offer?.loading !== role ? ', and that you load it' : ''}.` : role === 'buyer' ? `I offered ${name} ${next}, what you aim for${today}.` : `I offered ${name} ${next}, what you’d come down to first.`;
+    return why === 'last_offer' ? `I offered ${name} ${next}, your last offer${today}${decision.terms.loading === role && offer?.loading !== role ? ', and that you load it' : ''}.` : role === 'buyer' ? `I offered ${name} ${next}, your first offer${today}.` : `I offered ${name} ${next}, your first offer.`;
   }
   if (what === 'agree') return `I settled terms with ${name} at ${price}. Nothing is ${role === 'buyer' ? 'bought' : 'sold'}.`;
   if (what === 'pass') {
@@ -104,7 +104,7 @@ function ownLine(role, decision, { name, offer, config }) {
     }[why];
   }
   return {
-    no_basis: role === 'buyer' ? `${name} asks ${price}. Tell me what to aim for, or answer yourself.` : `${name} offers ${price}. Tell me what you’d come down to, or answer yourself.`, beaten: `${name}’s ${price} fits, but ${role === 'buyer' ? 'another one that fits' : 'another offer you have'} is better. Compare them.`,
+    no_basis: role === 'buyer' ? `${name} asks ${price}. Choose a first offer, or answer yourself.` : `${name} offers ${price}. Choose a first offer, or answer yourself.`, beaten: `${name}’s ${price} fits, but ${role === 'buyer' ? 'another one that fits' : 'another offer you have'} is better. Compare them.`,
     worth: `${name}’s ${price} costs more than another one that fits. You said what it brings is worth more to you, so this one is yours to answer.`,
     item_changed: 'The listing changed, so I stopped here. Answer yourself.', taken: role === 'buyer' ? 'You’ve settled on another one, so I left this one to you.' : 'You’ve settled terms with someone else, so I left this one to you.', gone: 'Someone else is settling this one, so I stopped here.',
     way: `${name} suggests ${offer?.handoff === 'delivery' ? 'a delivery, and you asked for a pickup' : 'a pickup, and you asked for a delivery'}. Answer yourself.`, far: `${name} suggests a delivery that doesn’t come as far as your home. Answer yourself.`, busy: `That’s all I do in a day for one instruction. Answer ${name} yourself.`,

@@ -110,10 +110,10 @@ function forBuyer(home, given, now, { negotiation = false, saved = null, live = 
   const { level, target_cents: target, last_cents: last, same_day_cents: sameDay } = given;
   const limit = given.limit_cents === undefined ? saved?.limit_cents ?? null : given.limit_cents;
   if ((level === 'negotiate' && !negotiation) || (given.handle && !holding)) problems.push({ field: 'level', line: OFF_LINE });
-  if (level === 'negotiate' && !target) problems.push({ field: 'target_cents', line: 'Say what to aim for. That’s the first offer I’d make.' });
+  if (level === 'negotiate' && !target) problems.push({ field: 'target_cents', line: 'Choose a first offer. I start there.' });
   if (target && limit && target > limit) problems.push({ field: 'target_cents', line: `That’s over your ${words.dollars(limit)} limit.` });
-  else if (last && target && last < target) problems.push({ field: 'last_cents', line: 'Your last offer can’t be less than what you aim for.' });
-  else if (last && !target) problems.push({ field: 'target_cents', line: 'Say what to aim for first.' });
+  else if (last && target && last < target) problems.push({ field: 'last_cents', line: 'Your last offer can’t be less than your first offer.' });
+  else if (last && !target) problems.push({ field: 'target_cents', line: 'Choose a first offer as well.' });
   else if (limit && (last || target || 0) + (sameDay || 0) > limit) problems.push({ field: sameDay ? 'same_day_cents' : 'last_cents', line: `${sameDay ? 'With the same day that could pass' : 'That’s over'} your ${words.dollars(limit)} limit. Lower one of them.` });
   const terms = {
     role: 'buyer', level, saved_search_id: given.saved_search_id, ...(given.watch_id ? { watch_id: given.watch_id } : {}), query, category, kind, must, condition: given.condition, handoff: given.handoff, by: by ? by.toUTC().toISO() : null, radius_miles: given.radius_miles ?? saved?.radius_miles ?? 10, limit_cents: limit,
@@ -145,11 +145,11 @@ function buyerWords(terms, now) {
       { label: by ? `${WAYS[terms.handoff]} by` : 'How', value: by ? whenText(by, now) : WAYS[terms.handoff] }, ...(terms.prefer ? [{ label: 'At the same price', value: `${WAYS[terms.prefer]} first` }] : []), { label: 'Search within', value: `${terms.radius_miles} ${words.plural(terms.radius_miles, 'mile')}` },
       { label: 'Max total', value: terms.limit_cents ? words.dollars(terms.limit_cents) : 'None' }, { label: 'Stop looking', value: whenText(until, now) }, { label: 'What matters most', value: PRIORITY_WORDS[terms.priority] }, ...(worthText(terms) ? [{ label: 'Worth to you', value: worthText(terms) }] : []),
       ...(negotiate ? [
-        { label: 'Aim for', value: terms.target_cents ? words.dollars(terms.target_cents) : 'Not said' }, { label: 'Last offer', value: terms.last_cents ? words.dollars(terms.last_cents) : 'None' },
+        { label: 'First offer', value: terms.target_cents ? words.dollars(terms.target_cents) : 'Not said' }, { label: 'Last offer', value: terms.last_cents ? words.dollars(terms.last_cents) : 'None' },
         ...(terms.same_day_cents ? [{ label: 'More for the same day', value: `up to ${words.dollars(terms.same_day_cents)}` }] : []), { label: 'Loading', value: terms.can_load ? 'I can load it' : 'I need help loading' },
       ] : []),
     ],
-    allowed: ['Look for ones that fit, at the full price with delivery', ...(terms.ask ? ['Ask sellers what their listing doesn’t say'] : []), ...(negotiate ? [`Make up to ${terms.per_day} sellers a day an offer for discussion, starting at ${terms.target_cents ? words.dollars(terms.target_cents) : 'what you aim for'}${terms.target_cents && terms.same_day_cents ? `, or up to ${words.dollars(terms.target_cents + terms.same_day_cents)} for the same day` : ''}`, 'Answer offers there with one more of your own, a yes or a pass'] : ['Tell you when something fits'])],
+    allowed: ['Look for ones that fit, at the full price with delivery', ...(terms.ask ? ['Ask sellers what their listing doesn’t say'] : []), ...(negotiate ? [`Make up to ${terms.per_day} sellers a day an offer for discussion, starting at ${terms.target_cents ? words.dollars(terms.target_cents) : 'your first offer'}${terms.target_cents && terms.same_day_cents ? `, or up to ${words.dollars(terms.target_cents + terms.same_day_cents)} for the same day` : ''}`, 'Answer offers there with one more of your own, a yes or a pass'] : ['Tell you when something fits'])],
     never: ['Buy or pay', ...(negotiate ? ['Share your limit or your address'] : ['Make an offer', ...(terms.ask ? [] : ['Ask a seller anything unless you tap it'])]), 'Go over your total or farther than you said'],
     others_see: negotiate ? `A seller sees each offer I send, marked as from Pantopus for you. Nobody sees your limit, your last offer before it’s made, or what else you look at.${worthText(terms) ? ' What something is worth to you stays with you, and no offer is made from it.' : ''}` : `Nobody sees this search or your limit.${worthText(terms) ? ' What something is worth to you stays with you.' : ''} A seller reads a question, never who asked it.`,
     sentence: negotiate ? 'Pantopus looks for it and negotiates for you, inside your total. You approve before anything is bought.' : 'Pantopus looks for it. You make every offer.',
@@ -180,11 +180,11 @@ function forSeller(listing, given, now, { negotiation = false, automatic = false
   if (gross && ask && gross > ask) problems.push({ field: 'min_net_cents', line: `You ask ${words.dollars(ask)}. ${sum(ask).line}. ${offers.leastLine(gross, least)}` });
   if (level === 'negotiate') {
     if (!negotiation) problems.push({ field: 'level', line: OFF_LINE });
-    if (!target) problems.push({ field: 'target_cents', line: 'Say what you’d come down to first.' });
+    if (!target) problems.push({ field: 'target_cents', line: 'Choose a first offer. I start there.' });
   }
   if (target && ask && target > ask) problems.push({ field: 'target_cents', line: `That’s more than the ${words.dollars(ask)} you ask.` });
   else if (last && target && last > target) problems.push({ field: 'last_cents', line: 'Your last offer can’t be more than your first.' });
-  else if (last && !target) problems.push({ field: 'target_cents', line: 'Say what you’d come down to first.' });
+  else if (last && !target) problems.push({ field: 'target_cents', line: 'Choose a first offer as well.' });
   else if (gross && (last || target) && (last || target) < gross) problems.push({ field: last ? 'last_cents' : 'target_cents', line: offers.leastLine(gross, least) });
   // "Handle everything" without a price it may accept from: that is never guessed.
   if (given.handle && !given.auto) problems.push({ field: 'auto', line: gross ? `Say from which price I may accept. ${offers.leastLine(gross, least)}` : 'Say from which price I may accept.' });
@@ -223,8 +223,8 @@ function sellerWords(listing, terms, now, { gross = null, sum = null, handle = f
     summary: [
       { label: 'Who can see it', value: 'private_id' in terms ? 'Private match' : 'Public listing' }, { label: 'Asking price', value: terms.ask_cents ? words.dollars(terms.ask_cents) : 'Not said', ...under(terms.ask_cents) },
       { label: 'Minimum after fees', value: terms.min_net_cents ? words.dollars(terms.min_net_cents) : 'None' }, ...(gross ? [{ label: 'That means', value: `${words.dollars(gross)} or more, paid by card` }] : []),
-      { label: 'Collect by', value: by ? whenText(by, now) : 'No day' }, ...(terms.loading ? [{ label: 'Loading', value: LOADING[terms.loading] }] : []), { label: 'Selling strategy', value: STRATEGY[terms.strategy].title },
-      ...(negotiate ? [{ label: 'Come down to first', value: terms.target_cents ? words.dollars(terms.target_cents) : 'Not said', ...under(terms.target_cents) }, { label: 'Last offer', value: terms.last_cents ? words.dollars(terms.last_cents) : 'None', ...under(terms.last_cents) }] : []),
+      { label: 'Collect by', value: by ? whenText(by, now) : 'No day' }, ...(terms.loading ? [{ label: 'Loading', value: LOADING[terms.loading] }] : []), { label: 'What matters most', value: STRATEGY[terms.strategy].title },
+      ...(negotiate ? [{ label: 'First offer', value: terms.target_cents ? words.dollars(terms.target_cents) : 'Not said', ...under(terms.target_cents) }, { label: 'Last offer', value: terms.last_cents ? words.dollars(terms.last_cents) : 'None', ...under(terms.last_cents) }] : []),
       ...(yes ? [{ label: 'Automatically accept one offer', value: `${words.dollars(terms.auto.from_cents)} or more`, ...under(terms.auto.from_cents) }] : []),
     ],
     allowed: ['Compare offers and say which I’d accept', ...(yes ? [`Accept ${yes}. Once, and everyone else is told`, 'After my yes it’s kept for that buyer for up to a week, or until a day after the agreed time, also if they haven’t paid'] : []), 'Answer questions from what you confirmed', ...(negotiate ? [`Make each buyer up to two offers for discussion, starting at ${terms.target_cents ? words.dollars(terms.target_cents) : 'what you’d come down to'}`, 'Settle terms inside your minimum with one of them. That sells nothing: you accept the offer'] : [])],

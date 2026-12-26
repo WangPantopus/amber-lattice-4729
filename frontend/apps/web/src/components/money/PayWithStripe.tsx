@@ -25,6 +25,8 @@ interface FormProps<T> {
   onCancel?: () => void;
   /** True from the tap on Pay until Stripe and the server have answered: whatever holds the form stays open. */
   onBusy?: (busy: boolean) => void;
+  /** Stripe said no: whoever opened the form may look whether what is paid for is still there. */
+  onRefused?: () => void;
   /** The payment can't happen any more; the form says so in the server's words. */
   onOver?: () => void;
   /** More of the server's codes that mean so, for what is paid here. */
@@ -37,7 +39,7 @@ interface FormProps<T> {
   appearance?: Appearance;
 }
 
-function Form<T>({ sheet, returnUrl, purchaseScope, confirm, onPaid, onCancel, onBusy, onOver, overCodes, payLabel, afterDecline }: FormProps<T>) {
+function Form<T>({ sheet, returnUrl, purchaseScope, confirm, onPaid, onCancel, onBusy, onRefused, onOver, overCodes, payLabel, afterDecline }: FormProps<T>) {
   const stripe = useStripe();
   const elements = useElements();
   const [busy, setBusy] = useState(false);
@@ -70,6 +72,7 @@ function Form<T>({ sheet, returnUrl, purchaseScope, confirm, onPaid, onCancel, o
             // No words from Stripe: it may have gone through. A reload isn't suggested, since not every page with this form shows the payment after one.
             const refused = afterDecline && error.type === 'card_error' ? ` ${afterDecline}` : '';
             setMessage(error.message ? `${error.message}${refused}` : 'We couldn’t confirm this payment yet. Check whether it went through before paying again.');
+            onRefused?.();
             return;
           }
           setAccepted(true);

@@ -40,12 +40,9 @@ export default function Permission({ words, more, ends, mark }: { words: Allowed
   );
 }
 
-/** What the server says of a level whose switch is off. */
-const UNAVAILABLE = 'This isn’t available right now.';
 /** The ways to be helped, and exactly one of them chosen. One that isn't offered is there only with its reason, in gray. */
 export function Levels({ id, levels, value, onChange }: { id: string; levels: deals.LevelChoice[]; value: deals.Level; onChange: (level: deals.Level) => void }) {
-  // A reason nobody can do anything about is no reason to show it (17-founder-review.md, drawing 77).
-  const shown = levels.filter((level) => level.offered || (level.why && level.why !== UNAVAILABLE));
+  const shown = levels.filter((level) => level.offered || level.why);
   return (
     <div role="radiogroup" aria-labelledby={id} className="space-y-2.5" data-testid="levels">
       {shown.map((level) => <Choice key={level.id} type="radio" name={`${id}-level`} on={value === level.id} disabled={!level.offered} title={level.title} line={level.offered ? value === level.id && level.also ? <>{level.line} <span className="block">{level.also}</span></> : level.line : level.why} onChange={() => onChange(level.id as deals.Level)} testId={`level.${level.id}`} />)}

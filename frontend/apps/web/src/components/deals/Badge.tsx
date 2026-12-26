@@ -1,7 +1,7 @@
 import type { deals } from '@pantopus/api';
 
 const TONE: Record<string, string> = {
-  gray: 'bg-app-surface-sunken text-app-text-secondary dark:bg-app-surface-raised', blue: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300',
+  gray: 'bg-app-surface-sunken text-app-text-secondary dark:bg-app-surface-raised', blue: 'bg-primary-100 text-primary-800 dark:bg-primary-900/60 dark:text-primary-200',
   amber: 'bg-amber-100 text-amber-900 dark:bg-amber-900/30 dark:text-amber-300', green: 'bg-app-success-bg text-app-success',
 };
 

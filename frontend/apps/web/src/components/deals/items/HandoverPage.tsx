@@ -16,6 +16,7 @@ import { CouldNotLoad, DANGER_BUTTON, FILLED_BUTTON, PageFrame, QUIET_BUTTON, Ro
 import { askFirst } from '@/components/takenCareOf/useSettling';
 import { useMe } from '@/lib/me';
 import { useDealItems } from '@/lib/takenCareOf';
+import Badge from '../Badge';
 import ClockNote from '../ClockNote';
 import { useDealPage } from '../guard';
 import { DEAL_KEY } from '../keys';
@@ -273,7 +274,7 @@ function SellerPart({ listingId, offer, now, act, busy, off, said }: { listingId
 function Nothing({ listingId, offer, seller, said }: { listingId: string; offer: dealItems.SeenOffer | null; seller: boolean; said: string | null }) {
   const kept = offer?.status === 'accepted';
   const [title, line] = !offer ? ['There’s nothing to hand over here.', 'It may be someone else’s, or it’s gone.'] : kept ? ['No card is held for this right now.', seller ? 'You haven’t been paid in Pantopus. Don’t hand it over unless you were paid another way.' : 'Nothing was charged. Agree with the seller on how you pay before you take it.']
-    : offer.status === 'completed' ? ['This sale is done.', undefined] : ['This was let go.', seller ? 'Don’t hand it over.' : 'Your card isn’t charged for it.'];
+    : offer.status === 'completed' ? ['This sale is done.', undefined] : ['This isn’t agreed any more.', seller ? 'Don’t hand it over.' : 'Your card isn’t charged for it.'];
   return (
     <div className="space-y-3">
       {said ? <InfoCard tone="warn" title={said} status testId="handover.said" /> : null}
@@ -339,6 +340,7 @@ export default function HandoverPage({ listingId, offerId }: { listingId: string
             : (
               <div className="space-y-4" data-testid="handover" data-state={now.state} data-side={seller ? 'seller' : 'buyer'}>
                 <div role="status" className={`rounded-2xl border px-4 py-3.5 ${TONES[toneFor(now.state, seller)].box}`}>
+                  <Badge badge={offer.badge} className="mb-1.5" />
                   <h2 ref={top} tabIndex={-1} className="break-words text-[21px] font-bold leading-7 text-app-text outline-none" data-testid="handover.title">{now.title}</h2>
                   <p className="mt-0.5 break-words text-[16px] leading-6 text-app-text" data-testid="handover.line">{now.line}</p>
                   {now.note ? <p className="mt-0.5 text-[15px] leading-6 text-app-text-secondary" data-testid="handover.note">{now.note}</p> : null}
@@ -356,8 +358,14 @@ export default function HandoverPage({ listingId, offerId }: { listingId: string
 }
 
 /** The way to it: on the listing, on the buyer's own offer and on the seller's. */
-export function HandoverCard({ listingId, offer, seller, className = '' }: { listingId: string; offer: dealItems.SeenOffer; seller: boolean; className?: string }) {
+export function HandoverCard({ listingId, offer, seller, marked = false, className = '' }: { /** With its badge, where nothing beside it says it. */ marked?: boolean; listingId: string; offer: dealItems.SeenOffer; seller: boolean; className?: string }) {
   const now = offer.reservation?.now;
   if (!now) return null;
-  return <div className={className}><InfoCard tone={toneFor(now.state, seller)} title={now.title} line={now.line} href={handoverPath(listingId, offer.id)} testId="item.handover" /></div>;
+  return (
+    <div className={`space-y-2.5 ${className}`}>
+      <InfoCard tone={toneFor(now.state, seller)} title={now.title} line={now.line} href={handoverPath(listingId, offer.id)} badge={marked ? offer.badge : null} testId="item.handover" />
+      {/* "Not paid yet. Their card is held, … Don’t hand it over until this page says Paid." */}
+      {seller && now.warning ? <InfoCard tone="warn" title={offer.reservation?.line ?? now.warning} testId="item.handover.warning" /> : null}
+    </div>
+  );
 }
