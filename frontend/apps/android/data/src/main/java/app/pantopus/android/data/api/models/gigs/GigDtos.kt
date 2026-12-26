@@ -4,6 +4,7 @@ package app.pantopus.android.data.api.models.gigs
 
 import app.pantopus.android.core.identity.MadeUpUsername
 import app.pantopus.android.data.api.models.deals.BidScopeDto
+import app.pantopus.android.data.api.models.deals.DealBadgeDto
 import app.pantopus.android.data.api.models.deals.GigRequirementDto
 import app.pantopus.android.data.api.models.deals.RequirementPickDto
 import app.pantopus.android.data.api.models.payments.PaymentIntentSheetParamsDto
@@ -254,6 +255,8 @@ data class GigBidDto(
     @Json(name = "bid_amount") val bidAmount: Double? = null,
     val amount: Double? = null,
     val status: String? = null,
+    /** On a task that says what it includes: where the bid stands, in the server's one word for it. */
+    val badge: DealBadgeDto? = null,
     val message: String? = null,
     @Json(name = "created_at") val createdAt: String? = null,
     // Phase 5 — counter-offer fields (`POST .../bids/:bidId/counter`).

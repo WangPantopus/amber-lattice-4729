@@ -83,6 +83,12 @@ class DealsRepository
 
         suspend fun compare(gigId: String): NetworkResult<CompareBidsResponse> = safeApiCall { api.compare(gigId) }
 
+        /** "Release reservation": the helper is free again, and nothing was held or charged. */
+        suspend fun release(
+            gigId: String,
+            bidId: String,
+        ): NetworkResult<Unit> = safeApiCall { api.release(gigId, bidId).close() }
+
         suspend fun counterDraft(
             gigId: String,
             bidId: String,

@@ -178,6 +178,8 @@ data class LabeledValueDto(
     val label: String = "",
     val value: String = "",
     val strong: Boolean = false,
+    /** Right under it: "You receive $344.25 after the card fee". */
+    val note: String? = null,
 ) {
     override fun toString(): String = "LabeledValue"
 }

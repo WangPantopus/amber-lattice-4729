@@ -2,6 +2,8 @@
 
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.listing_offers.AcceptListingOfferBody
+import app.pantopus.android.data.api.models.listing_offers.CompleteListingOfferBody
 import app.pantopus.android.data.api.models.listing_offers.CounterListingOfferBody
 import app.pantopus.android.data.api.models.listing_offers.CreateListingOfferBody
 import app.pantopus.android.data.api.models.listing_offers.ListingOfferResponseEnvelope
@@ -45,6 +47,18 @@ interface ListingOffersApi {
     suspend fun acceptOffer(
         @Path("listingId") listingId: String,
         @Path("offerId") offerId: String,
+        @Body body: AcceptListingOfferBody,
+    ): ListingOfferResponseEnvelope
+
+    /**
+     * `POST /api/listings/:listingId/offers/:offerId/complete` (`backend/routes/listingOffers.js`), by the buyer: they have it,
+     * and their held card is charged for the total they read. 409 when that isn't the total or the offer any more.
+     */
+    @POST("api/listings/{listingId}/offers/{offerId}/complete")
+    suspend fun completeOffer(
+        @Path("listingId") listingId: String,
+        @Path("offerId") offerId: String,
+        @Body body: CompleteListingOfferBody,
     ): ListingOfferResponseEnvelope
 
     /**
