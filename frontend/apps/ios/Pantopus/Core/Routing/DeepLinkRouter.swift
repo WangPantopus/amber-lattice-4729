@@ -304,6 +304,8 @@ final class DeepLinkRouter {
         case bookingDetail(bookingId: String, owner: SchedulingOwner)
         /// `/app/scheduling/my-bookings` — the existing customer My bookings list.
         case myBookings
+        /// `/app/scheduling/my-packages` — the session packages this person bought.
+        case myPackages
         /// Invoice notification links: `/app/invoice/:id` (`invoice_received`,
         /// `invoice_sent`) and the older `/app/invoices/:id`. They open the
         /// existing recipient invoice detail, whose endpoint only returns an
@@ -572,8 +574,10 @@ final class DeepLinkRouter {
                 // still hydrating. Bind it to that stored account so a
                 // server-ended session keeps it for the same account's
                 // re-sign-in; a different account or an explicit sign-out
-                // still clears it (`PendingDeepLinkStore`).
-                PendingDeepLinkStore.stash(persistencePath, expectedUserID: Self.hydratingUserIDProvider())
+                // still clears it (`PendingDeepLinkStore`). An emailed
+                // invitation is nobody's yet: it may be for a new account.
+                let isInvitation = ParkedInvitation.link(in: persistencePath) != nil
+                PendingDeepLinkStore.stash(persistencePath, expectedUserID: isInvitation ? nil : Self.hydratingUserIDProvider())
                 parkedArrivals += 1
                 pending = nil
                 prefersLoginPresentation = true
@@ -744,6 +748,8 @@ final class DeepLinkRouter {
 
         switch firstSegment {
         case "feed":
+            // `/app/feed/post/:id`: the web's own address of a post.
+            if segments.count == 3, segments[1] == "post" { return .post(id: segments[2]) }
             if let postId = idValue("post", in: comps), !postId.isEmpty { return .post(id: postId) }
             return queryValue("surface", in: comps) == "personas" ? .beacons : .feed
         case "home":
@@ -934,6 +940,7 @@ final class DeepLinkRouter {
             // Host booking links; a Home- or Business-owned booking names its
             // owner with `?ot=home|business&oid=<id>`.
             if segments.count == 2, segments[1] == "my-bookings" { return .myBookings }
+            if segments.count == 2, segments[1] == "my-packages" { return .myPackages }
             if segments.count == 3, segments[1] == "bookings", UUID(uuidString: segments[2]) != nil,
                let owner = bookingOwner(type: queryValue("ot", in: comps), id: queryValue("oid", in: comps)) {
                 return .bookingDetail(bookingId: segments[2].lowercased(), owner: owner)
@@ -1472,7 +1479,7 @@ extension DeepLinkRouter.Destination {
         case let .gig(id):
             id != "new" || LaunchFeatures.openGigs
         // Launch cut #5 (Public scheduling).
-        case .bookingDetail, .myBookings, .bookPage, .bookService, .bookOnce, .manageBooking:
+        case .bookingDetail, .myBookings, .myPackages, .bookPage, .bookService, .bookOnce, .manageBooking:
             LaunchFeatures.publicScheduling
         // Launch cuts #6 + #4 + #3: the Discover hub rails businesses, open
         // tasks and listings, so it needs all three switched on.

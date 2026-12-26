@@ -848,9 +848,9 @@ export default function HubTodayPage() {
             {/* Main card */}
             <div className="rounded-2xl border border-app bg-surface dark:bg-surface-dark overflow-hidden">
               {/* Location + freshness */}
-              <div className="flex items-center justify-between px-5 pt-4">
-                <div className="flex items-center gap-1.5 text-xs text-app-text-muted">
-                  <MapPin className="w-3.5 h-3.5" />
+              <div className="flex flex-wrap items-center justify-between gap-x-3 px-5 pt-4">
+                <div className="flex min-w-0 items-center gap-1.5 text-xs text-app-text-muted">
+                  <MapPin className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">{placeIntel ? detailAddress(placeIntel.place) : briefing.location.label}</span>
                 </div>
                 <span className="text-[11px] text-app-text-muted">

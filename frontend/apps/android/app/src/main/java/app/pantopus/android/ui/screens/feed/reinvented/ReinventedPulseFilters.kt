@@ -353,6 +353,7 @@ internal fun ReinventedFiltersSheet(
     onDismiss: () -> Unit,
     kinds: List<String> = REINVENTED_KINDS,
     onUsed: (String) -> Unit = {},
+    onLeftOut: () -> Unit = {},
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -363,7 +364,7 @@ internal fun ReinventedFiltersSheet(
         val edge = Modifier.navigationBarsPadding()
         // PHASE-6 G: the sheet moves only by its handle; the groups scroll inside it at every rest.
         Box(Modifier.keepsSheetStill()) {
-            ReinventedFiltersBody(filters, time, canFresh, onFilters, onTime, onClear, onDismiss, kinds, onUsed, edge)
+            ReinventedFiltersBody(filters, time, canFresh, onFilters, onTime, onClear, onDismiss, kinds, onUsed, edge, onLeftOut)
         }
     }
 }
@@ -385,6 +386,8 @@ internal fun ReinventedFiltersBody(
     kinds: List<String>,
     onUsed: (String) -> Unit,
     edge: Modifier,
+    /** "What Pulse leaves out": deals, safety alerts, politics and muted topics. */
+    onLeftOut: () -> Unit,
     onClose: (() -> Unit)? = null,
 ) {
     Column(
@@ -452,6 +455,7 @@ internal fun ReinventedFiltersBody(
                 enabled = canFresh || filters.fresh,
             ) { onFilters(filters.copy(fresh = !filters.fresh)) }
         }
+        LeftOutRow(onLeftOut)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             FootButton("Clear", false, "reinventedPulse.filters.clear", onClear, Modifier.weight(1f))
             FootButton("Done", true, "reinventedPulse.filters.done", onDismiss, Modifier.weight(1f))
@@ -527,6 +531,26 @@ private fun Choice(
                     .heightIn(min = 28.dp)
                     .padding(horizontal = 12.dp, vertical = 5.dp),
         )
+    }
+}
+
+/** The way to the choices that hold every day, not only for this look at the map (Pulse Preferences). */
+@Composable
+private fun LeftOutRow(onOpen: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 44.dp)
+                .clickable(role = Role.Button, onClick = onOpen)
+                .testTag("reinventedPulse.filters.leftOut"),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("What Pulse leaves out", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
+            Text("Deals, safety alerts, politics and muted topics", fontSize = 12.sp, color = PantopusColors.appTextSecondary)
+        }
+        PantopusIconImage(PantopusIcon.ChevronRight, null, size = 18.dp, tint = PantopusColors.appTextMuted)
     }
 }
 

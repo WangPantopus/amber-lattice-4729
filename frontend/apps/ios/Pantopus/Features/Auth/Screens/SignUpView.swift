@@ -11,7 +11,8 @@ import SwiftUI
 
 struct SignUpView: View {
     @Environment(AuthManager.self) private var auth
-    @State private var viewModel = SignUpViewModel()
+    @State private var viewModel: SignUpViewModel
+    @State private var invitation: ParkedInvitation?
     /// Return moves to the next field, which scrolls into view above the keyboard and the Create account bar.
     @FocusState private var focusedField: SignUpField?
 
@@ -28,12 +29,29 @@ struct SignUpView: View {
     /// **not** toggle the acceptance checkbox — mirrors RN
     /// (`src/app/(auth)/register.tsx:303-341`).
     var onOpenLegal: (LegalDocument) -> Void = { _ in }
-    /// "Already have an account? Log in" — back to Log in.
+    /// "Already have an account? Sign in" — back to Log in.
     var onLogIn: (() -> Void)?
     /// Invoked when signUp returns 201, with the email that was registered
     /// so the host can push `AuthRoute.verifyEmail(email:)` onto the auth
     /// stack and the verify-email surface can render + resend correctly.
-    let onSuccess: (String) -> Void
+    /// The form comes along, for "Change email" to open again as it was filled in.
+    let onSuccess: (String, SignUpViewModel) -> Void
+
+    init(
+        form: SignUpViewModel? = nil,
+        inviteCode: String? = nil,
+        onClose: @escaping () -> Void,
+        onOpenLegal: @escaping (LegalDocument) -> Void = { _ in },
+        onLogIn: (() -> Void)? = nil,
+        onSuccess: @escaping (String, SignUpViewModel) -> Void
+    ) {
+        _viewModel = State(initialValue: form ?? SignUpViewModel())
+        self.inviteCode = inviteCode
+        self.onClose = onClose
+        self.onOpenLegal = onOpenLegal
+        self.onLogIn = onLogIn
+        self.onSuccess = onSuccess
+    }
 
     var body: some View {
         FormShell(
@@ -57,7 +75,9 @@ struct SignUpView: View {
             }
 
             if hasInvite, viewModel.inviteSender != .invalid {
-                invitedNote
+                invitedNote(invitedLine)
+            } else if let invitation {
+                invitedNote(invitation.note)
             }
 
             OAuthButtonGroup(
@@ -78,7 +98,7 @@ struct SignUpView: View {
                         .pantopusTextStyle(.small)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                     Button(action: onLogIn) {
-                        Text("Log in")
+                        Text("Sign in")
                             .pantopusTextStyle(.small)
                             .fontWeight(.semibold)
                             .foregroundStyle(Theme.Color.primaryInk)
@@ -126,7 +146,7 @@ struct SignUpView: View {
             guard succeeded else { return }
             let email = viewModel.email.trimmingCharacters(in: .whitespaces).lowercased()
             viewModel.acknowledgeSuccess()
-            onSuccess(email)
+            onSuccess(email, viewModel)
         }
     }
 
@@ -140,12 +160,13 @@ struct SignUpView: View {
     /// RN swaps the sign-up subtitle for the invited copy when the register
     /// route carries `invite_code`
     /// (`pantopus/frontend/apps/mobile/src/app/(auth)/register.tsx:174`).
-    private var invitedNote: some View {
-        HStack(spacing: Spacing.s2) {
+    private func invitedNote(_ line: String) -> some View {
+        HStack(alignment: .top, spacing: Spacing.s2) {
             Icon(.userPlus, size: 16, color: Theme.Color.primaryInk)
-            Text(invitedLine)
+            Text(line)
                 .pantopusTextStyle(.small)
                 .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(Spacing.s3)
@@ -174,10 +195,11 @@ struct SignUpView: View {
         viewModel.suggestedInviteCode = code
     }
 
-    /// An emailed household invitation waiting for sign-in only works for its address, so the Email field
-    /// starts with it, never over something the person already typed.
+    /// An emailed invitation waiting for sign-in only works for its address: the note above the form says who sent it
+    /// and where, and the Email field starts with that address, never over something the person already typed.
     private func seedInvitedEmail() async {
-        guard viewModel.email.isEmpty, let email = await ParkedInvitationEmail.load(), viewModel.email.isEmpty else { return }
+        invitation = await ParkedInvitation.load()
+        guard let email = invitation?.email, viewModel.email.isEmpty else { return }
         viewModel.email = email
         viewModel.suggestedEmail = email
     }
@@ -461,6 +483,6 @@ struct ErrorBanner: View {
 }
 
 #Preview {
-    SignUpView(onClose: {}, onSuccess: { _ in })
+    SignUpView(onClose: {}, onSuccess: { _, _ in })
         .environment(AuthManager.previewSignedOut)
 }

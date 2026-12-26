@@ -4,7 +4,7 @@
 // The homepage's top bar (docs/product/homepage-redesign/DESIGN.md, section 3.1).
 //
 // Wide (960 px and up): the mark, the scale pill, the six engines (Address · Plans · Cards · Businesses · Today ·
-// Pulse), Sign in and Try free. Narrower: the mark, Try free and a menu button that opens a slide-over with every
+// Pulse), Sign in and Try free. Narrower: the mark, Sign in, Try free and a menu button that opens a slide-over with every
 // engine, Support Train, Pricing, Get the app, Help and Sign in. The slide-over is a modal dialog: the focus stays in
 // it, Escape or the backdrop closes it, the page under it doesn't scroll, and the focus goes back to the menu button.
 //
@@ -50,17 +50,17 @@ function scaleAtMiddle(): string {
 }
 
 /** The slide-over's rows: the engines first, then the rest of the site. Pages switched off for launch are left out. */
-const DRAWER_LINKS: Array<{ label: string; href: string; hint: string }> = [
-  { label: 'Address & home', href: '/start', hint: '/start' },
-  { label: 'Plans', href: '/plans', hint: '/plans' },
-  { label: 'Keepsake cards & Mail', href: '/cards', hint: '/cards' },
-  { label: 'Businesses', href: '/businesses', hint: '/businesses' },
-  { label: 'Today & Around you', href: '/today', hint: '/today' },
-  { label: 'Pulse & Atlas', href: '/pulse', hint: '/pulse' },
-  { label: 'Support Train', href: '/support-train', hint: '/support-train' },
-  { label: 'Pricing', href: '/pricing', hint: '/pricing' },
+const DRAWER_LINKS: Array<{ label: string; href: string; hint?: string }> = [
+  { label: 'Address & home', href: '/start' },
+  { label: 'Plans', href: '/plans' },
+  { label: 'Keepsake cards & Mail', href: '/cards' },
+  { label: 'Businesses', href: '/businesses' },
+  { label: 'Today & Around you', href: '/today' },
+  { label: 'Pulse & Atlas', href: '/pulse' },
+  { label: 'Support Train', href: '/support-train' },
+  { label: 'Pricing', href: '/pricing' },
   { label: 'Get the app', href: '#get-the-app', hint: 'iPhone · Android' },
-  { label: 'Help', href: '/help', hint: '/help' },
+  { label: 'Help', href: '/help' },
 ].filter((link) => link.href.startsWith('#') || !isLaunchCutPath(link.href));
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -156,7 +156,7 @@ export default function HomeNav() {
         <div className={styles.navInner}>
           <a className={styles.brand} href="#top" aria-label="Pantopus, back to the top">
             <PantopusMark size={26} variant="reverse" />
-            Pantopus
+            <span className={styles.brandWord}>Pantopus</span>
           </a>
           <span className={styles.hud} aria-hidden="true">
             <i className={styles.hudDot} />
@@ -226,12 +226,11 @@ export default function HomeNav() {
             link.href.startsWith('#') ? (
               <a key={link.href} href={link.href} onClick={close}>
                 {link.label}
-                <span aria-hidden="true">{link.hint}</span>
+                {link.hint && <span aria-hidden="true">{link.hint}</span>}
               </a>
             ) : (
               <Link key={link.href} href={link.href} onClick={close}>
                 {link.label}
-                <span aria-hidden="true">{link.hint}</span>
               </Link>
             ),
           )}

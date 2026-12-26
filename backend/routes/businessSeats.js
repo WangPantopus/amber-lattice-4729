@@ -102,6 +102,15 @@ const inviteLimiter = rateLimit({
   message: { error: 'Too many invites in the last hour. Please try again later.', code: 'RATE_LIMITED' },
 });
 
+// Signed out, by the invitation's link alone.
+const inviteLookupLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'Too many tries. Please wait a few minutes and open the link again.', code: 'RATE_LIMITED' },
+});
+
 // ============================================================
 // Helpers
 // ============================================================
@@ -207,10 +216,13 @@ router.get('/my-seats', verifyToken, async (req, res) => {
 // GET /seats/invite-details?token=XXX — Preview invite before accepting
 // ============================================================
 
-router.get('/seats/invite-details', verifyToken, async (req, res) => {
+// No sign-in: whoever holds the link reads who invites them and which address it was sent to, as for a household
+// (GET /api/homes/invitations/token/:token), so sign-up can start with that address. Accepting asks for the account.
+router.get('/seats/invite-details', inviteLookupLimiter, async (req, res) => {
   try {
     const { token } = req.query;
-    if (!token) {
+    res.set('Cache-Control', 'no-store');
+    if (typeof token !== 'string' || !token) {
       return res.status(400).json({ error: 'token query parameter is required' });
     }
 

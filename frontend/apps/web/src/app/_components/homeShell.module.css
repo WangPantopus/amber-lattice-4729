@@ -944,8 +944,7 @@
   }
 }
 @media (max-width: 959px) {
-  .navLinks,
-  .signIn {
+  .navLinks {
     display: none;
   }
   .navActions {
@@ -998,6 +997,12 @@
   .navCta {
     min-height: 44px;
   }
+  .navActions .signIn {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-inline: 4px;
+  }
   .credit a {
     display: inline-block;
     padding-block: 14px;
@@ -1039,6 +1044,18 @@
   }
   .navCta {
     padding-inline: 12px;
+  }
+  .navInner {
+    gap: 8px;
+  }
+  .navActions {
+    gap: 8px;
+  }
+}
+/* The narrowest phones: the mark alone, so that Sign in, Try free and the menu keep their size. */
+@media (max-width: 345px) {
+  .brandWord {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

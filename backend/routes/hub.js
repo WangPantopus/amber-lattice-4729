@@ -21,6 +21,7 @@ const { staleAffectsTrust } = require('../utils/verificationAge');
 const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const logger = require('../utils/logger');
+const { inWords } = require('../utils/inWords');
 const { getHubToday, clearHubTodayCache } = require('../services/context/providerOrchestrator');
 const { dayBriefWithin, publicBrief, briefStoryIds, BRIEF_KIDS } = require('../services/context/dayBrief');
 const { excludeHiddenLaunchNotifications, isLaunchFeatureEnabled } = require('../utils/featureFlags');
@@ -1374,7 +1375,7 @@ router.get('/discovery', verifyToken, async (req, res) => {
             type: 'business',
             title: b.name || b.username,
             meta: [ratingStr, b.city].filter(Boolean).join(' · '),
-            subtitle: [category, b.city].filter(Boolean).join(' · ') || null,
+            subtitle: [inWords(category), b.city].filter(Boolean).join(' · ') || null,
             category,
             rating: b.average_rating != null ? Number(b.average_rating.toFixed(1)) : null,
             avatarUrl: b.profile_picture_url,

@@ -674,9 +674,18 @@ internal class ReinventedFollowArea(
         read()
     }
 
+    /**
+     * The map has stood still for a while and nothing was read: it is at rest, whatever a glide that never ended or tiles that
+     * never drew say. Without this the list kept its placeholders until the app was opened again.
+     */
+    fun restedAnyway() {
+        opened = true
+        read(anyway = true)
+    }
+
     /** Following began, or the map or the sheet rested: ask for what the map shows uncovered. */
-    fun read() {
-        if (!rests || !mapShows) return
+    fun read(anyway: Boolean = false) {
+        if ((!rests && !anyway) || !mapShows) return
         if (!on && !(covered && wholeAround != null)) return
         // Every pin whose picture shows: down by a pin's height (its spot may sit under the sheet's edge), half a pin to
         // each side.
@@ -705,6 +714,13 @@ internal fun rememberFollowArea(
         area.pinPx = pinPx
     }
     LaunchedEffect(on, needed) { if (on) area.read() }
+    LaunchedEffect(on) {
+        while (on && !model.followed) {
+            val stood = camera.position
+            delay(STANDS_STILL_MS)
+            if (!model.followed && camera.position == stood) area.restedAnyway()
+        }
+    }
     return area
 }
 
@@ -737,6 +753,9 @@ internal fun CameraPositionState.boxIn(
 
 /** A longitude difference brought into -180..180. */
 private fun wrapLongitude(degrees: Double): Double = ((degrees + MAX_LNG) % FULL_TURN + FULL_TURN) % FULL_TURN - MAX_LNG
+
+/** A map that has stood still this long is at rest. */
+private const val STANDS_STILL_MS = 4_000L
 
 /** Less of the map than this in view (pixels) is none: the sheet at full. */
 private const val MIN_OPEN_PX = 80f

@@ -144,11 +144,11 @@ public struct EditBusinessHoursEditor: View {
             Icon(
                 icon,
                 size: 13,
-                color: tint == .violet ? Theme.Color.businessDark : Theme.Color.appTextStrong
+                color: tint == .violet ? Theme.Color.businessInk : Theme.Color.appTextStrong
             )
             Text(label)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(tint == .violet ? Theme.Color.businessDark : Theme.Color.appTextStrong)
+                .foregroundStyle(tint == .violet ? Theme.Color.businessInk : Theme.Color.appTextStrong)
         }
         .frame(maxWidth: .infinity, minHeight: 44)
         .padding(.horizontal, Spacing.s2)
@@ -249,7 +249,7 @@ private struct EditHoursRowView: View {
                 if isEnabled {
                     Text("Add")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.Color.businessDark)
+                        .foregroundStyle(Theme.Color.businessInk)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
                         .background(Theme.Color.businessBg)
@@ -307,7 +307,7 @@ private struct TimePill: View {
             .init(id: "sat", dayLabel: "Sat", state: .open(openLabel: "8:00 AM", closeLabel: "9:00 PM")),
             .init(id: "sun", dayLabel: "Sun", state: .open(openLabel: "8:00 AM", closeLabel: "2:00 PM"))
         ],
-        footerHint: "Holiday hours can be added per date — neighbors see a banner."
+        footerHint: "Holiday hours can be added per date — people see a banner."
     ))
     .padding()
     .background(Theme.Color.appBg)

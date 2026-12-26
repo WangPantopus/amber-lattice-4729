@@ -74,6 +74,7 @@ import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.rememberAddressSearchArea
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.screens.compose.gig.GigEngagementMode
 import app.pantopus.android.ui.screens.compose.gig.GigHoldCardSection
 import app.pantopus.android.ui.screens.compose.gig.GigPriceChoice
@@ -532,6 +533,7 @@ private fun DeadlineField(
                         checkedThumbColor = PantopusColors.appTextInverse,
                         checkedTrackColor = PantopusColors.primary600,
                     ),
+                modifier = Modifier.switchName("Set a deadline"),
             )
         }
         if (deadline != null) {
@@ -610,6 +612,7 @@ private fun UrgentToggle(
                     checkedThumbColor = PantopusColors.appTextInverse,
                     checkedTrackColor = PantopusColors.primary600,
                 ),
+            modifier = Modifier.switchName("Mark as urgent"),
         )
     }
 }

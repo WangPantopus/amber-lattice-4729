@@ -277,11 +277,19 @@ async function notifyInvoiceRefunded(invoice, payment) {
   const body = paidOut
     ? `${payerName}'s ${total} payment was refunded in full${voidWords}.`
     : `${payerName}'s ${total} payment was refunded in full${voidWords}${named ? ' and' : ', so'} nothing will be paid out for it.`;
+  // Somebody with several businesses hears which one it is.
+  let which = '';
+  // eslint-disable-next-line global-require
+  if ((await require('../utils/businessPermissions').onSeveralTeams([ownerId])).size) {
+    const { loadChatPeople } = require('./chatPeople');
+    const name = (await loadChatPeople([invoice.business_user_id])).get(String(invoice.business_user_id))?.displayName;
+    if (name) which = `${name}. `;
+  }
   await require('./notificationService').createNotification({
     userId: ownerId,
     type: 'invoice_refunded',
     title: named ? `Invoice refunded: ${total}` : `Payment refunded: ${total}`,
-    body,
+    body: `${which}${body}`,
     link: `/app/businesses/${invoice.business_user_id}/dashboard?tab=invoices`,
     metadata: { invoice_id: invoice.id, business_id: invoice.business_user_id, amount_cents: invoice.total_cents },
     context: 'personal',

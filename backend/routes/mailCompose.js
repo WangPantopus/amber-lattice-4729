@@ -18,7 +18,7 @@ const { findPersonCandidates, checkedSearchPeople } = require('../services/perso
 const { getAccessibleHomeIds, mailReaderIdsOrThrow, hasVerifiedSenderHome, canSendToMailHome, MAIL_TRUSTED_VERIFICATION_STATUSES } = require('../utils/homeMailAccess');
 const { unpublishedBusinessIds, isSearchable, isScopedBlocked, isConnected } = require('../utils/visibilityPolicy');
 const { localProfileVisibilityFor, localDisplayNames } = require('../utils/identityProfiles');
-const { hasBlocked } = require('../services/blockService');
+const { hasBlocked, blockedUserIds } = require('../services/blockService');
 // Other people are named the way neighbors see them: by their Local Profile (a business by the business).
 const { loadChatPeople } = require('../services/chatPeople');
 const { notEndedYet } = require('../utils/homeAccessPolicy');
@@ -344,17 +344,22 @@ async function searchRecipients(senderId, { query, homeId = null, peopleOnly = f
     }
   }
 
+  // Somebody blocked, by either of the two, can't be written to: offered here, that was said only once the letter or the
+  // card was finished.
+  const blocked = await blockedUserIds(senderId);
+  const offered = results.filter((result) => !blocked.has(String(result.userId)));
   // Sort by rank, limit to 10
-  results.sort((a, b) => a._rank - b._rank);
+  offered.sort((a, b) => a._rank - b._rank);
   // Each person by their Local Profile's name and handle, as neighbors see them (a business, or anyone without one,
   // by the account); someone who can't be read keeps the account row's name.
-  const shown = results.slice(0, 10);
+  const shown = offered.slice(0, 10);
   const people = await loadChatPeople(shown.map((result) => result.userId));
   const recipients = shown.map(({ _rank, ...rest }) => {
     const person = people.get(String(rest.userId));
     if (!person) return rest;
     const { displayName, handle } = person;
-    return { ...rest, name: displayName, username: handle || null };
+    // A handle the sign-up made up ("user_7fafadfdd4c5") tells nobody who this is.
+    return { ...rest, name: displayName, username: handle && !/^user_[a-z0-9_-]+$/i.test(handle) ? handle : null };
   });
 
   return recipients;
